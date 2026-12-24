@@ -57,6 +57,18 @@ it("parks a pane scrolled entirely off stage and restores it as it scrolls back"
   expect(frame().closest<HTMLElement>(".fl-host")?.style.clipPath).toContain("200px");
 });
 
+it("shows the side panel's frame whole beside the stage, in the column on the right", () => {
+  // The stage ends where the column starts: a frame cut to the stage would have no area left and be parked.
+  act(() => render(h("div", {}, h("main", { class: "main" }), h("aside", { class: "sb-panel tools-panel" }, h(FrameSlot, { item })), h(FrameLayer, {})), root));
+  const slot = root.querySelector<HTMLElement>(".fl-slot");
+  if (!slot) throw new Error("Expected a frame slot");
+  vi.spyOn(slot, "getBoundingClientRect").mockReturnValue(new DOMRect(800, 0, 300, 600));
+  act(() => syncFrameLayerNow());
+  expect(visibleFrames.peek().has(item.id)).toBe(true);
+  const host = frame().closest<HTMLElement>(".fl-host");
+  expect([host?.style.width, host?.style.clipPath || "none"]).toEqual(["300px", "none"]);
+});
+
 it("places and focuses the selected embedding element synchronously during navigation", () => {
   const focus = vi.spyOn(frame(), "focus");
   open();

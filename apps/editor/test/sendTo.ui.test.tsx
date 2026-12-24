@@ -61,11 +61,11 @@ it("has no row while no text file is open", async () => {
   expect(row()).toBeUndefined();
 });
 
-it("sends the file with what was typed, then only the selection, from the last row of More", async () => {
+it("sends the file with what was typed, then only the selection, from the More menu, after the other places to go", async () => {
   const v = await openUtil();
   await act(async () => { v.dispatch({ changes: { from: 0, insert: "// new\n" } }); });
   await more();
-  expect([...document.querySelectorAll('[role="menuitem"]')].at(-1)).toBe(row());
+  expect(row()?.previousElementSibling?.textContent).toBe("Open a terminal here");
   await click(row());
   expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", choose: true, data: {
     text: "```ts\n// new\nexport const one = 1;\nexport const two = 2;\n```", title: "util.ts", back: { view: "main", params: { path: "util.ts", line: 1 } } } });

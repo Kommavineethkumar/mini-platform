@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Dialog, Icon, Sheet, useListMotion } from "@mini/kit";
+import { Button, Dialog, EmptyPanel, Icon, Sheet, useListMotion } from "@mini/kit";
 import { api, explain } from "./api";
 import { formatBytes, type TrashItem } from "./core";
 import { focusFell } from "./focus";
@@ -90,7 +90,7 @@ export function TrashSheet({ onClose, onRestored }: { onClose: () => void; onRes
           </span></span>
           <Button size="sm" disabled={!!busy} label={`Put back ${item.name}`} onClick={() => { pressed.current = index; void putBack(item); }}>Put back</Button>
         </li>)}</ul>
-        {items !== undefined && !count && !error && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="trash" size={20} /></span><strong>Trash is empty</strong><span>Files and folders you move to Trash wait here until you empty it.</span></div>}
+        {items !== undefined && !count && !error && <EmptyPanel size="compact" icon="trash" title="Trash is empty" body="Files and folders you move to Trash wait here until you empty it." />}
       </section>
     </Sheet>
     {asking && <Dialog title="Empty Trash?" sub={`${count === 1 ? "1 item" : `${count} items`} will be deleted for good. This cannot be undone.`} onClose={() => setAsking(false)}

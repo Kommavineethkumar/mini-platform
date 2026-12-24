@@ -7,7 +7,7 @@ import { gapSnap, type GapSnap } from "./gaps";
 import { boxOf, topLevel, type ParentId, type Rect, type ShapeId } from "./model";
 import type { Layout } from "./spatial";
 import type { Ctx, Handle } from "./tools";
-import { IDENTITY, apply, applyLinear, boxBounds, invert, localMatrix, multiply, turnOf, type Mat } from "./transform";
+import { IDENTITY, apply, applyLinear, boxBounds, invert, isTranslation, localMatrix, multiply, turnOf, type Mat } from "./transform";
 
 /** Grid pitch, in the units of the frame the selection lives in (canvas units at the root). */
 export const GRID = 8;
@@ -253,20 +253,24 @@ function gapGuides(space: Mat, g: GapSnap, axis: "x" | "y"): Guide[] {
   });
 }
 
+/** The way a straight move does not go (Shift held): it neither shifts nor meets a line. */
+const HELD = { d: 0, line: false };
+
 /**
  * Snap a move. `dx, dy` is the pointer's offset in canvas coordinates since the drag began; the result
  * is the offset to use instead, with the guides to show. `zoom` turns the pixel threshold into canvas units.
  */
-export function snapMove(s: MoveSnap, dx: number, dy: number, zoom: number, mode: SnapMode = "all"): Snapped {
-  if (mode === "off") return { dx, dy, guides: [] };
+export function snapMove(s: MoveSnap, dx: number, dy: number, zoom: number, mode: SnapMode = "all", along?: "x" | "y"): Snapped {
+  // In a turned frame the board's across and down are not the frame's, so a straight move there is left as it is.
+  if (mode === "off" || (along && !isTranslation(s.space))) return { dx, dy, guides: [] };
   const p = applyLinear(invert(s.space), { x: dx, y: dy });
   const reach = SNAP_PX / zoom;
-  const ex = shiftOf(thirds(s.box.x + p.x, s.box.w), s.xs, reach, s.grid, mode);
-  const ey = shiftOf(thirds(s.box.y + p.y, s.box.h), s.ys, reach, s.grid, mode);
+  const ex = along === "y" ? HELD : shiftOf(thirds(s.box.x + p.x, s.box.w), s.xs, reach, s.grid, mode);
+  const ey = along === "x" ? HELD : shiftOf(thirds(s.box.y + p.y, s.box.h), s.ys, reach, s.grid, mode);
   let px = p.x + ex.d, py = p.y + ey.d;
   // Even gaps (Labs): each axis looks for a matching space with the box where the other axis put it.
-  const gx = mode === "all" ? gapOver(s.others, { x: s.box.x + p.x, y: s.box.y + py, w: s.box.w, h: s.box.h }, "x", reach, ex) : null;
-  const gy = mode === "all" ? gapOver(s.others, { x: s.box.x + px, y: s.box.y + p.y, w: s.box.w, h: s.box.h }, "y", reach, ey) : null;
+  const gx = mode === "all" && along !== "y" ? gapOver(s.others, { x: s.box.x + p.x, y: s.box.y + py, w: s.box.w, h: s.box.h }, "x", reach, ex) : null;
+  const gy = mode === "all" && along !== "x" ? gapOver(s.others, { x: s.box.x + px, y: s.box.y + p.y, w: s.box.w, h: s.box.h }, "y", reach, ey) : null;
   if (gx) px = p.x + gx.shift;
   if (gy) py = p.y + gy.shift;
   const box = { x: s.box.x + px, y: s.box.y + py, w: s.box.w, h: s.box.h };
@@ -351,17 +355,26 @@ export interface Snapper {
   end(): void;
 }
 
+/** The same move for a copy in hand (Alt, leaveCopy.ts): it lines up with the shapes it was copied from as with any neighbour. */
+export function withOriginal(m: MoveSnap): MoveSnap {
+  const { box: b } = m, xs = new Map<number, SnapLine>(), ys = new Map<number, SnapLine>();
+  for (const l of [...m.xs, ...[b.x, b.x + b.w / 2, b.x + b.w].map((at) => ({ at, lo: b.y, hi: b.y + b.h }))]) addLine(xs, l.at, l.lo, l.hi);
+  for (const l of [...m.ys, ...[b.y, b.y + b.h / 2, b.y + b.h].map((at) => ({ at, lo: b.x, hi: b.x + b.w }))]) addLine(ys, l.at, l.lo, l.hi);
+  return { ...m, xs: sorted(xs), ys: sorted(ys), ...(m.others ? { others: [...m.others, b] } : {}) };
+}
+
 const NO_GUIDES: readonly Guide[] = [];
 
 export function createSnapper(grid = GRID, gaps: () => boolean = () => false): Snapper {
-  let move: MoveSnap | null | undefined, resize: ResizeSnap | null | undefined;
+  let move: MoveSnap | null | undefined, copied: MoveSnap | null = null, resize: ResizeSnap | null | undefined;
   let guides = NO_GUIDES;
   const keep = (s: Snapped) => { guides = s.guides.length ? s.guides : NO_GUIDES; return { dx: s.dx, dy: s.dy }; };
   return {
     bind: (layout, zoom, mode) => ({
-      move(ids, dx, dy) {
+      move(ids, dx, dy, copy, along) {
         if (move === undefined) move = beginMove(layout, ids, grid, gaps());
-        return move ? keep(snapMove(move, dx, dy, zoom, mode)) : { dx, dy };
+        if (copy && move) { copied ??= withOriginal(move); return keep(snapMove(copied, dx, dy, zoom, mode, along)); }
+        return move ? keep(snapMove(move, dx, dy, zoom, mode, along)) : { dx, dy };
       },
       resize(id, handle, dx, dy) {
         if (resize === undefined) resize = beginResize(layout, id, grid);
@@ -369,6 +382,6 @@ export function createSnapper(grid = GRID, gaps: () => boolean = () => false): S
       },
     }),
     guides: () => guides,
-    end() { move = undefined; resize = undefined; guides = NO_GUIDES; },
+    end() { move = undefined; copied = null; resize = undefined; guides = NO_GUIDES; },
   };
 }

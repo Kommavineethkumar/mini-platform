@@ -19,6 +19,8 @@ import {
   forgetHighlight, forgetPageHighlights, highlight, HighlightNoteConflict, highlightStore, recolorHighlightWithKey, refreshHighlights, setHighlightColor, setHighlightNote, type HighlightPage,
 } from "../highlights";
 import { copyText } from "../clipboard";
+import { copyRich } from "../clipboardRich";
+import { escapeHtml, markdownWithSource, quoteHtml, sourceHtml } from "../core/copySource";
 import { focusFell } from "./focusFell";
 import { quietToast } from "../live";
 import { mini } from "../mini";
@@ -431,6 +433,12 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
     const ok = await copyText(text, currentRail);
     if (currentRail()) quietToast(ok ? `${what} copied` : "Couldn't copy. Select the text and copy it instead.");
   };
+  /** This page's highlights with the page they are from under them, so a pasted quote can be opened again. */
+  const copyFrom = async (these: readonly RailItem[], what: string) => {
+    const html = inReadingOrder(these).map((h) => quoteHtml(quoteOf(h)) + (h.note ? `<p>${escapeHtml(h.note).replace(/\n/g, "<br>")}</p>` : "")).join("");
+    const ok = await copyRich({ text: markdownWithSource(gatheredMarkdown(these), page), html: html + sourceHtml(page) }, currentRail);
+    if (currentRail()) quietToast(ok ? `${what} copied with ${these.length === 1 ? "its" : "their"} source` : "Couldn't copy. Select the text and copy it instead.");
+  };
   const share = (text: string) => send("share.text", { title: page.title, text, url: page.url, sourceTitle: page.title, app: "Browser", ...sendBack({ view: "main", params: { url: page.url } }) });
   const visible = useRef(true);
   useLayoutEffect(() => () => { visible.current = false; }, []);
@@ -516,7 +524,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
         <span class="cap">Highlights{view === "page" ? (items.length ? ` · ${items.length}` : "") : ` · ${onSite || q.trim() ? shownCount : total}`}</span>
         {view === "page" && items.length > 0 && <span class="hl-head-acts">
           <IconButton icon="agent" size={14} label="Ask the agent about your highlights" onClick={askPage} />
-          <IconButton icon="copy" size={14} label="Copy all highlights" onClick={() => void copy(gatheredMarkdown(items), "Highlights")} />
+          <IconButton icon="copy" size={14} label="Copy all highlights" onClick={() => void copyFrom(items, items.length === 1 ? "Highlight" : "Highlights")} />
           <IconButton icon="note" size={14} label="Send all highlights to Notes" onClick={() => toNotes(items)} />
         </span>}
         {view === "all" && shown.length > 0 && <span class="hl-head-acts">
@@ -573,7 +581,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
                   }
                   setEditing({ id: h.id, original: h.note, row: (e.currentTarget as HTMLButtonElement).closest("li"), scope: railScope });
                 }} /></span>
-                <IconButton icon="copy" size={13} label="Copy" onClick={() => void copy(highlightMarkdown(h), "Highlight")} />
+                <IconButton icon="copy" size={13} label="Copy" onClick={() => void copyFrom([h], "Highlight")} />
                 <IconButton icon="note" size={13} label="Save to Notes" onClick={() => toNotes([h])} />
                 <IconButton icon="send" size={13} label={SEND_TO} onClick={() => void share(quoteOf(h))} />
                 <IconButton icon="trash" size={13} label="Remove" onClick={() => { removedAt.current = index; void forgetHighlight(page, h.id).catch(fail); }} />

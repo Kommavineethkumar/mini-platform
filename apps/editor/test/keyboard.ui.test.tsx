@@ -130,7 +130,9 @@ describe("the code keeps Tab, and says how to leave", () => {
     expect(root.querySelector(".cm-content")?.getAttribute("aria-description")).toContain("Escape, then Tab");
     const row = async () => {
       await push(root.querySelector<HTMLElement>('.phead button[aria-label="More"]'));
-      return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => r.textContent?.startsWith("Tab leaves code"));
+      const find = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => r.textContent?.startsWith(name));
+      await push(find("More…"));
+      return find("Tab leaves code");
     };
     const tab = async () => {
       act(() => root.querySelector<HTMLElement>(".cm-content")?.focus());

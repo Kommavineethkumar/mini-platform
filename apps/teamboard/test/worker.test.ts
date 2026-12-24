@@ -36,6 +36,9 @@ describe("teamboard.task.create.v1", () => {
       { method: "GET", path: "projects/prj_1/board", body: undefined },
     ]);
     expect(p.tasks).toHaveLength(1);
+    // What was sent to Board can be opened from the notice (manifest `intents[].result`, CONTRACT § 3.8): the id is where it says.
+    for (const i of manifest.intents.filter((x) => x.action === "teamboard.task.create.v1")) expect(i.result).toEqual({ view: "main", params: { task: "$.task.id" } });
+    expect(task.id).toBe(p.tasks[0]?.id);
   });
 
   it("falls back to the workspace board when the context has no project", async () => {
@@ -183,6 +186,18 @@ describe("teamboard.tasks.list.v1", () => {
     expect(r.tasks.map((t) => t.title)).toEqual(["Port reader mode", "Release notes", "Triage parity rows", "Tab sleeping"]);
     expect(r.tasks[1]!.notes!.endsWith("…")).toBe(true);
     expect(r.tasks[2]!.assignee).toBe("agent:Parity agent");
+  });
+
+  it("says when the reader may not change the board, and nothing when they may", async () => {
+    const p = fakePortal();
+    const ctx = p.ctxFor();
+    expect((await list({}, ctx)).board).not.toHaveProperty("readOnly");
+    const fromPortal = ctx.cap.bind(ctx);
+    const cap: typeof ctx.cap = async <T>(capability: string, op: string, args?: unknown) => {
+      const reply = await fromPortal<{ status: number; body: BoardData }>(capability, op, args);
+      return { ...reply, body: { ...reply.body, can: { ...reply.body.can, write: false } } } as T;
+    };
+    expect((await list({}, { ...ctx, cap })).board.readOnly).toBe(true);
   });
 
   it("includes only the configured completion column from the review workflow in list results", async () => {

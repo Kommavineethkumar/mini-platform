@@ -21,7 +21,7 @@ export const HARNESS_LINES: Record<HarnessKind, string> = {
   external: "An agent on this computer that Mini starts and drives. Its steps and requests show in the chat.",
 };
 
-/** The runtimes Mini knows how to start (the presets of the Register agent provider dialog). */
+/** The runtimes Mini knows how to start (the presets of the Add an assistant dialog). */
 export const RUNTIME_PRESETS = [
   { label: "Claude", command: "claude", args: [] as string[], profile: "CLAUDE_CONFIG_DIR" },
   { label: "ChatGPT (Codex)", command: "codex", args: ["app-server"], profile: "CODEX_HOME" },
@@ -31,6 +31,14 @@ export const RUNTIME_PRESETS = [
   { label: "Hermes", command: "hermes", args: ["acp"], profile: "HERMES_HOME" },
 ];
 export type RuntimePreset = (typeof RUNTIME_PRESETS)[number];
+
+/** Whether the technical fields of the Add an assistant dialog hold something of the person's own, not only what the preset put there. */
+export function ownDetails(preset: RuntimePreset, now: { command: string; args: readonly string[]; profilePath: string }): boolean {
+  return now.command !== preset.command || now.profilePath.trim() !== "" || now.args.length !== preset.args.length || now.args.some((a, i) => a !== preset.args[i]);
+}
+
+/** Whether what the host said is wrong is in those fields (`Registration::validate` names the field), so they must be in sight. */
+export const technicalError = (error: string | undefined): boolean => /executable|argument|profile directory/i.test(error ?? "");
 
 /**
  * Which protocol a runtime started this way speaks. The same rules as the host's `Registration::protocol()`

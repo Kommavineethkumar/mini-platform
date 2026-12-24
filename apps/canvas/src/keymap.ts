@@ -8,6 +8,7 @@ import type { ToolEntry } from "./kinds";
 import { drawnOrder, type ShapeId } from "./model";
 import { cardOf } from "./cards";
 import type { Layout } from "./spatial";
+import type { OrderSide } from "./stacking";
 import { tidyActionFor, type SnapKeys, type TidyAction } from "./Tidy";
 import type { Input, Mode, Tool } from "./tools";
 
@@ -19,7 +20,7 @@ export interface KeyActs {
   dispatch(input: Input): void;
   travel(dir: "undo" | "redo"): void;
   removeSelection(): void;
-  reorderSelection(side: "front" | "back"): void;
+  reorderSelection(side: OrderSide): void;
   nudge(dx: number, dy: number): void;
   setTool(tool: Tool): void;
   setSelection(ids: ShapeId[]): void;
@@ -157,8 +158,9 @@ export function useBoardKeys(host: KeyHost): void {
       const arrow = arrows[e.key];
       if (arrow && selRef.current.length) { e.preventDefault(); a.nudge(...arrow); return; }
       if ((e.key === "Delete" || e.key === "Backspace") && selRef.current.length) { e.preventDefault(); a.removeSelection(); return; }
-      if (e.key === "]") { a.reorderSelection("front"); return; }
-      if (e.key === "[") { a.reorderSelection("back"); return; }
+      // With Shift (which types a brace on most layouts) one step, without it all the way.
+      if (e.key === "]" || e.key === "}") { a.reorderSelection(e.shiftKey ? "forward" : "front"); return; }
+      if (e.key === "[" || e.key === "{") { a.reorderSelection(e.shiftKey ? "backward" : "back"); return; }
       // C means one thing, a comment for the Agent (Labs) on the one selected shape, and nothing otherwise:
       // it is no tool's key, so what it does never depends on a setting or on the selection. The Connector is L.
       if (k === "c") { if (annotating.current.allowed && selRef.current.length === 1) { e.preventDefault(); a.setComposeFor(selRef.current[0] ?? null); } return; }

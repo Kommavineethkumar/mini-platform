@@ -262,22 +262,24 @@ describe("Regenerate in the answer's ⋯ menu", () => {
     await show(c);
     const menus = () => root.querySelectorAll('[aria-label="More actions for this answer"]');
     await click(menus()[0]);
-    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Save to Notes", "Fork from here", "Send to…"]);
+    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Save to Notes", "Send to…", "Fork from here"]);
     await click(menus()[0]);
     await click(menus()[1]);
-    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Save to Notes", "Regenerate", "Fork from here", "Send to…"]);
+    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Save to Notes", "Send to…", "Regenerate", "Fork from here"]);
     expect(menuRow("Regenerate")?.querySelector(".s")?.textContent).toBe("Ask again for a new answer. This one is kept.");
     await click(menuRow("Regenerate"));
     await idle(c);
     expect(document.querySelector('[role="menu"]')).toBeNull();
-    expect(root.textContent).toContain("Second try.");
-    expect(root.textContent).not.toContain("First try.");
+    // What the chat shows: the line a screen reader was told last ("The agent answered: Second try.") stays in its hidden region.
+    const shown = () => { const copy = root.cloneNode(true) as HTMLElement; copy.querySelectorAll('[role="status"], [aria-live]').forEach((n) => { n.remove(); }); return copy.textContent; };
+    expect(shown()).toContain("Second try.");
+    expect(shown()).not.toContain("First try.");
     const versions = root.querySelector('[role="group"][aria-label="Version 2 of 2 of this message"]');
     expect(versions?.querySelector(".num")?.textContent).toBe("2/2");
     await click(versions?.querySelector('[aria-label="Previous version"]'));
     await idle(c);
-    expect(root.textContent).toContain("First try.");
-    expect(root.textContent).not.toContain("Second try.");
+    expect(shown()).toContain("First try.");
+    expect(shown()).not.toContain("Second try.");
     expect(root.querySelector('[role="group"][aria-label="Version 1 of 2 of this message"]')).not.toBeNull();
   });
 

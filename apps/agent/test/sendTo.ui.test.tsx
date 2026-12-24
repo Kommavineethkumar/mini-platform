@@ -4,10 +4,11 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Conversation, ConvItem, Run } from "../src/core/types";
+import type { Conversation, ConvItem, Run, Source } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { seamItemOf } from "../src/ui/chatPlace";
 import { Controller } from "../src/ui/controller";
+import { withSources } from "../src/ui/notesFromChat";
 import { answerRequest, selectedMarkdown } from "../src/ui/sendTo";
 
 const ANSWER = "# Before the offsite\n\nThree things are left:\n\n- [ ] Book the **room**\n- [x] Ask the caterer\n  - no nuts\n- [ ] Send the [agenda](https://example.com/a)\n\n1. First\n2. Second";
@@ -28,6 +29,13 @@ describe("selectedMarkdown", () => {
 });
 
 describe("answerRequest", () => {
+  it("carries what the answer read, as Copy with sources writes it, for a part of it too", () => {
+    const sources: Source[] = [{ url: "https://venues.example/list", title: "Venues", how: "read" } as Source];
+    const list = withSources("x", sources).slice(1);
+    expect(list).toContain("https://venues.example/list");
+    expect(answerRequest(chat, "i1", ANSWER, "", "", sources)?.data.text).toBe(`${ANSWER.trim()}${list}`);
+    expect(answerRequest(chat, "i1", ANSWER, "Three things are left:", "", sources)?.data.text).toBe(`Three things are left:${list}`);
+  });
   const chat = { id: "conv_1", title: "Offsite" };
   it("is the answer's Markdown under its heading, with a way back this app reads", () => {
     const r = answerRequest(chat, "i1", ANSWER, "", "What is left?");
@@ -98,10 +106,11 @@ async function open(result: () => Promise<Sent> = async () => ({ ok: true, handl
 const more = () => root.querySelector<HTMLElement>('[aria-label="More actions for this answer"]');
 
 describe("Send to… in the Agent", () => {
-  it("is the last row of an answer's menu, and not on the person's own message", async () => {
+  it("follows Save to Notes in an answer's menu, and not on the person's own message", async () => {
     const { mini, calls } = await open();
     await press(more());
-    expect([...document.querySelectorAll('[role="menu"] [role="menuitem"] .l')].at(-1)?.textContent).toBe("Send to…");
+    const names = [...document.querySelectorAll('[role="menu"] [role="menuitem"] .l')].map((l) => l.textContent);
+    expect(names[names.indexOf("Send to…") - 1]).toBe("Save to Notes");
     await press(row());
     expect(document.querySelector('[role="menu"]')).toBeNull();
     expect(mini.intents.send).toHaveBeenCalledExactlyOnceWith(answerRequest({ id: "conv_1", title: "Offsite" }, "i1", ANSWER, "", "What is left?"));

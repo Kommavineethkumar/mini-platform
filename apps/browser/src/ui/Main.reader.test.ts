@@ -6,6 +6,7 @@ import { mini, ready as init } from "../mini";
 import { activeTab, boot, dispatch, settings } from "../state";
 import { fetchArticle, findIn, onFrameLoad, pages } from "../pages";
 import { KV } from "../core/types";
+import { readerLeave } from "../readerLeave";
 import type { ReaderPrefs } from "./Reader";
 
 // Draw the in-pane More menu's share item while keeping the fixture's storage-only Mini bridge.
@@ -557,4 +558,15 @@ it("drops previous article text when a frame completes without a start callback 
   expect(ask).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.agent", params: expect.objectContaining({
     page: { url: A, title: "Fresh same-address excerpt", text: "Fresh same-address excerpt" },
   }) }));
+});
+
+it("steps aside when the page behind it is opened at a passage, and only for that tab", async () => {
+  await go(A);
+  vi.mocked(fetchArticle).mockResolvedValueOnce(result("Article to step aside"));
+  await startReader();
+  await articleVisible("Article to step aside");
+  await act(async () => { readerLeave.value = { tabId: "another-tab" }; });
+  expect(root.textContent).toContain("Article to step aside");
+  await act(async () => { readerLeave.value = { tabId }; });
+  expect(root.textContent).not.toContain("Article to step aside");
 });

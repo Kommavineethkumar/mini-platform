@@ -1,14 +1,15 @@
 // "Send to…" on an answer (its ⋯ menu) and on a whole chat (the chat's menu): the words go to an app the person picks, as clean
 // Markdown, with the way back to this chat. An answer is sent as Copy reply copies it, and a chat as "Copy this chat as Markdown"
-// writes it: never a step, what a tool returned, reasoning, or what was attached (core/chat-export.ts).
+// writes it: never a step, what a tool returned, reasoning, or what was attached (core/chat-export.ts). What an answer read goes
+// under it, as "Copy with sources" puts it there: `sources` already leaves out what came from a private tab (core/sources.ts).
 import { type SendBack, sendTextRequest, sendTitle, sendTo } from "@mini/sdk/sendTo";
 import { closeOpenFence } from "../core/chat-export";
-import type { Conversation } from "../core/types";
+import type { Conversation, Source } from "../core/types";
 import { toastError } from "./common";
 import type { Controller } from "./controller";
 import { type ChatFileSource, chatFile } from "./export";
 import { plainTextOf } from "./MessageMenu";
-import { selectionIn } from "./notesFromChat";
+import { selectionIn, withSources } from "./notesFromChat";
 import { answerTitle } from "./slides";
 
 /** The words selected in the answer's own text. Selected steps, output, cards or sources are not the answer: "" then. */
@@ -56,17 +57,17 @@ export function questionOf(conv: Pick<Conversation, "items"> | undefined, itemId
 export const chatBack = (conversationId: string, item?: string): SendBack =>
   ({ view: "main", params: { conversationId, ...(item ? { seamItem: item, seam: true } : {}) } });
 
-export function answerRequest(chat: { id: string; title: string }, itemId: string, text: string, picked = "", question?: string) {
+export function answerRequest(chat: { id: string; title: string }, itemId: string, text: string, picked = "", question?: string, sources: readonly Source[] = []) {
   return sendTextRequest({
-    text: closeOpenFence(picked ? selectedMarkdown(text, picked) : text),
+    text: withSources(closeOpenFence(picked ? selectedMarkdown(text, picked) : text).trim(), sources),
     title: sendTitle(answerTitle(text), question, chat.title), back: chatBack(chat.id, itemId),
   });
 }
 
 /** An answer, or the part of it that was selected, to an app the person picks. */
-export async function sendAnswer(c: Pick<Controller, "mini" | "state">, chat: { id: string; title: string }, itemId: string, text: string, picked: string | undefined, stay?: () => void): Promise<void> {
+export async function sendAnswer(c: Pick<Controller, "mini" | "state">, chat: { id: string; title: string }, itemId: string, text: string, of: { picked?: string; sources?: readonly Source[] }, stay?: () => void): Promise<void> {
   const conv = c.state.conv?.id === chat.id ? c.state.conv : undefined;
-  const req = answerRequest(chat, itemId, text, picked, questionOf(conv, itemId));
+  const req = answerRequest(chat, itemId, text, of.picked, questionOf(conv, itemId), of.sources);
   if (req) await sendTo(c.mini, req, stay);
 }
 

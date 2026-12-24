@@ -16,6 +16,8 @@ vi.mock("../agentReadPages", async (original) => ({ ...await original<typeof imp
 vi.mock("../live", () => ({ quietToast: vi.fn() }));
 vi.mock("../tabActions", () => ({ copyText: vi.fn(), openTab: vi.fn(), splitTab: vi.fn() }));
 vi.mock("../shell", () => ({ postShell: vi.fn() }));
+const saveLinkForLater = vi.fn(async (_url: string, _from: unknown) => true);
+vi.mock("../readLater", () => ({ saveLinkForLater }));
 vi.mock("../siteLayoutLive", () => ({ editSite: vi.fn(), revertSite: vi.fn(), siteEditCount: () => 0 }));
 vi.mock("./common", () => ({ Popup: ({ children }: { children: preact.ComponentChildren }) => h("div", { role: "menu" }, children) }));
 const { PageContextMenu } = await import("./PageContextMenu");
@@ -111,12 +113,50 @@ it("offers selection rows only with a selection: Copy and Ask at rest, the rest 
   for (const l of ["Save selection to Notes", "Open selection in Editor", "Read selection aloud"]) expect(labels()).toContain(l);
 });
 
+it("offers Send to… for the selected words: at rest where there is room, else under More…, and never in a private tab", () => {
+  const send = () => labels().find((l) => l.startsWith("Send to…"));
+  show();
+  expect(send()).toBeUndefined();
+  show({ selectionText: "tides" });
+  expect(send()).toBe("Send to…, The words you selected");
+  expect(labels().length).toBeLessThanOrEqual(10);
+  more();
+  expect(labels().filter((l) => l.startsWith("Send to…"))).toHaveLength(1);
+  render(null, root);
+  show({ selectionText: "tides", linkUrl: "https://link.example/" });
+  expect(send()).toBeUndefined();
+  more();
+  expect(send()).toBeDefined();
+  render(null, root);
+  tabs.value = { activeId: "a", tabs: [{ ...tab, private: true }] };
+  show({ selectionText: "tides" }); more();
+  expect(send()).toBeUndefined();
+});
+
 it("keeps Open link in split pane under More… on a link", () => {
   show({ linkUrl: "https://link.example/" });
   for (const l of ["Preview link", "Open link in new tab", "Copy link address"]) expect(labels()).toContain(l);
   expect(labels()).not.toContain("Open link in split pane");
   more();
   expect(labels()).toContain("Open link in split pane");
+});
+
+it("saves a link for later without opening it, inside the menu's budget, and offers it nowhere in a private tab", async () => {
+  const row = () => rows().find((b) => b.textContent?.trim() === "Read link later");
+  show({ linkUrl: "https://link.example/" });
+  expect(labels().length).toBeLessThanOrEqual(10);
+  await act(async () => { row()?.click(); });
+  expect(saveLinkForLater).toHaveBeenCalledExactlyOnceWith("https://link.example/", tab);
+  // With a selection the menu is long already, so the row waits under More….
+  show({ linkUrl: "https://link.example/", selectionText: "tides" });
+  expect(row()).toBeUndefined();
+  more();
+  expect(row()).toBeDefined();
+  render(null, root);
+  tabs.value = { activeId: "a", tabs: [{ ...tab, private: true }] };
+  show({ linkUrl: "https://link.example/" });
+  more();
+  expect(row()).toBeUndefined();
 });
 
 it("offers Reopen in Built-in only for a page in another engine, when more than one engine exists", async () => {

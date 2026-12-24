@@ -15,6 +15,7 @@ import { api } from "../api/client";
 import { broadcast, framesOf } from "../frame/bridge";
 import { BROWSER_APP, labById, readLab } from "./labs";
 import { forgetBrowsedLayouts } from "./layoutRecallStore";
+import { forgetBrowsedOpened } from "./openedLately";
 
 /** The command the Browser listens for (`HISTORY_CLEARED_COMMAND` in apps/browser/src/core/lookAgainHistoryTie.ts). */
 export const HISTORY_CLEARED_COMMAND = "lookAgain.historyCleared";
@@ -135,6 +136,8 @@ export async function clearBrowsingHistory(b: ClearBrowsingBody = {}): Promise<{
   const r = await api.clearBrowsingHistory(b);
   void tellBrowsersCleared(b, until);
   if (b.agentStorage) tellBrowsersAgentStorageCleared();
-  const pages = forgetBrowsedLayouts({ ...(b.since !== undefined ? { since: b.since } : {}), until, ...(b.agentOnly ? { agentOnly: true } : {}) });
+  const range = { ...(b.since !== undefined ? { since: b.since } : {}), until, ...(b.agentOnly ? { agentOnly: true } : {}) };
+  const pages = forgetBrowsedLayouts(range);
+  forgetBrowsedOpened(range); // and the pages in the launcher's "Pick up again"
   return pages ? { ...r, layoutPages: pages } : r;
 }

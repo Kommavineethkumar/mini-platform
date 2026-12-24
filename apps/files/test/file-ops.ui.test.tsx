@@ -27,6 +27,7 @@ vi.mock("../src/api", () => {
       read: (path: string, options?: { trackRecent?: boolean }) => worker["files.read.v1"]({ path, ...options }, ctx()),
       write: (path: string, content: string, expectedRevision: string) => worker["files.write.v1"]({ path, content, expectedRevision }, ctx()),
       create: (path: string, content = "") => worker["files.create.v1"]({ path, content }, ctx()),
+      createFolder: (path: string) => worker["files.folder.create.v1"]({ path }, ctx()),
       rename: (path: string, name: string) => worker["files.rename.v1"]({ path, name }, ctx()),
       checkpoints: (path?: string) => worker["files.checkpoint.list.v1"](path ? { path } : {}, ctx()),
       recent: () => worker["files.widget.recent.v1"]({ limit: 20 }, ctx()),
@@ -40,11 +41,12 @@ vi.mock("../src/api", () => {
     },
   };
 });
-const sdk = vi.hoisted(() => ({ saved: new Map<string, unknown>(), toast: vi.fn(), handlers: new Map<string, () => Promise<unknown>>(), kvSet: vi.fn(), send: vi.fn(), toastError: vi.fn() }));
+const sdk = vi.hoisted(() => ({ saved: new Map<string, unknown>(), toast: vi.fn(), handlers: new Map<string, () => Promise<unknown>>(), kvSet: vi.fn(), heard: new Map<string, Set<(data: unknown) => void>>(), send: vi.fn(), toastError: vi.fn() }));
 vi.mock("@mini/sdk", () => ({ mini: {
   context: { workspace: "fixture" },
+  cap: (capability: string, op: string, args: unknown) => disk.fake.ctx.cap(capability, op, args),
   view: { params: {}, slot: "full-page" },
-  on: () => () => {},
+  on: (event: string, fn: (data: unknown) => void) => { const all = sdk.heard.get(event) ?? new Set(); sdk.heard.set(event, all.add(fn)); return () => { all.delete(fn); }; },
   handle: (id: string, fn: () => Promise<unknown>) => { sdk.handlers.set(id, fn); return () => { if (sdk.handlers.get(id) === fn) sdk.handlers.delete(id); }; },
   ui: { setTitle: () => {}, toast: sdk.toast, toastError: sdk.toastError },
   intents: { send: sdk.send },
@@ -89,7 +91,7 @@ it("moves a file to Trash from its More menu and puts it back from Trash", async
   await press(moreRow(root, "Move to Trash"));
   await settle();
   expect(rows()).toEqual(["notes"]);
-  expect(toasts()).toContain("Moved README.md to Trash. Open Trash from More to put it back.");
+  expect(toasts()).toContain("Moved README.md to Trash");
   expect(root.querySelector(".preview-title h2")?.textContent).toBe("Preview");
   expect(disk.fake.files.has("README.md")).toBe(false);
 
@@ -289,7 +291,7 @@ it("sends a text file's words with Send to…, prose as written and code as a bl
   await opened("README.md");
   expect(moreRow(root, "Send to…")).not.toBeNull();
   const names = [...document.body.querySelectorAll('[role="menuitem"] .t')].map((el) => el.textContent);
-  expect(names.slice(-2)).toEqual(["Send to…", "Move to Trash"]);
+  expect(names[names.indexOf("Send to…") - 1]).toBe("Ask the Agent about this file");
   await press(menuItem("Send to…"));
   await settle();
   expect(sdk.send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", choose: true, data: { text: "# Trip\n\n- [ ] Book", title: "README.md", back: { view: "main", params: { path: "README.md" } } } });
@@ -310,4 +312,295 @@ it("sends a text file's words with Send to…, prose as written and code as a bl
   await enter("src.ts");
   await press(buttonIn(root, "Edit"));
   expect(moreRow(root, "Send to…")).toBeNull();
+});
+
+const field = (scope: ParentNode | null, label: string) => scope?.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`) ?? null;
+const write = (input: HTMLInputElement | HTMLTextAreaElement | null, text: string) => act(() => {
+  if (!input) throw new Error("missing the field");
+  input.value = text;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+});
+const key = (target: EventTarget | null, init: KeyboardEventInit) => act(() => { target?.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })); });
+
+it("makes a new folder from More, says so and puts the keyboard on its row", async () => {
+  await mount({ "README.md": "r", "archive/a.md": "a" });
+  await press(moreRow(root, "New folder"));
+  const ask = () => modal("New folder");
+  expect(ask()?.textContent).toContain("Created in the workspace root.");
+  await write(field(ask(), "Name"), "  Plans ");
+  await press(buttonIn(ask(), "Create folder"));
+  await settle();
+  expect(ask()).toBeNull();
+  expect(disk.fake.dirs.has("Plans")).toBe(true);
+  expect(rows()).toEqual(["archive", "Plans", "README.md"]);
+  expect(toasts()).toContain("Created the folder Plans");
+  const list = root.querySelector('[role="listbox"]');
+  expect(document.activeElement).toBe(list);
+  expect(document.getElementById(list?.getAttribute("aria-activedescendant") ?? "")?.textContent).toContain("Plans");
+  await key(list, { key: "Enter" });
+  await settle();
+  expect(root.querySelector("h1")?.textContent).toBe("Plans");
+  expect(root.textContent).toContain("Folder is empty");
+});
+
+it("keeps the New folder dialog open when the name is empty or in use, and changes nothing", async () => {
+  await mount({ "archive/a.md": "a" });
+  await press(moreRow(root, "New folder"));
+  await press(buttonIn(modal("New folder"), "Create folder"));
+  await settle();
+  expect(modal("New folder")?.querySelector('[role="alert"]')?.textContent).toContain("Enter a name.");
+  await write(field(modal("New folder"), "Name"), "archive");
+  await press(buttonIn(modal("New folder"), "Create folder"));
+  await settle();
+  expect(modal("New folder")?.querySelector('[role="alert"]')?.textContent).toContain('"archive" already exists in this folder.');
+  expect(rows()).toEqual(["archive"]);
+  expect(disk.fake.dirs.size).toBe(0);
+});
+
+it("leaves an edit that is not saved alone while a folder is made", async () => {
+  await mount({ "README.md": "# Hello" });
+  await opened("README.md");
+  await press(buttonIn(root, "Edit"));
+  await write(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit README.md"]'), "# Changed");
+  await press(moreRow(root, "New folder"));
+  await write(field(modal("New folder"), "Name"), "Plans");
+  await press(buttonIn(modal("New folder"), "Create folder"));
+  await settle();
+  expect(rows()).toEqual(["Plans", "README.md"]);
+  expect(modal("Discard unsaved changes?")).toBeNull();
+  expect(root.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("# Changed");
+});
+
+it("moves a file into a folder made on the way there", async () => {
+  await mount({ "README.md": "mine", "archive/k.md": "k" });
+  await opened("README.md");
+  await press(moreRow(root, "Move to…"));
+  await settle();
+  const picker = () => modal("Move README.md");
+  await press(buttonIn(picker(), "New folder"));
+  expect(document.activeElement).toBe(field(picker(), "Folder name"));
+  expect(buttonIn(picker(), "Move here")?.disabled).toBe(true);
+  // A name in use is refused in place; Escape then puts away the name, not the whole chooser.
+  await write(field(picker(), "Folder name"), "archive");
+  await press(buttonIn(picker(), "Create"));
+  await settle();
+  expect(picker()?.querySelector('[role="alert"]')?.textContent).toContain("already exists");
+  await key(field(picker(), "Folder name"), { key: "Escape" });
+  expect(picker()).not.toBeNull();
+  expect(field(picker(), "Folder name")).toBeNull();
+  expect(picker()?.contains(document.activeElement)).toBe(true);
+
+  await press(buttonIn(picker(), "New folder"));
+  await write(field(picker(), "Folder name"), "Plans");
+  await key(field(picker(), "Folder name"), { key: "Enter" });
+  await settle();
+  expect(picker()?.textContent).toContain("In Plans");
+  expect(picker()?.textContent).toContain("No folders inside Plans.");
+  await press(buttonIn(picker(), "Move here"));
+  await settle();
+  expect(disk.fake.files.get("Plans/README.md")?.content).toBe("mine");
+  expect(rows()).toEqual(["archive", "Plans"]);
+});
+
+const pressUndo = async () => {
+  await act(async () => { for (const fn of [...sdk.heard.get("command") ?? []]) fn({ name: "toast.action", args: { action: "Undo" } }); });
+  await settle();
+};
+const undoKey = async (target: EventTarget = document.body) => { await key(target, { key: "z", ctrlKey: true }); await settle(); };
+
+it("Undo on the Trash line puts the file back and opens it again", async () => {
+  await mount({ "README.md": "# Hello", "notes/a.md": "a" });
+  await opened("README.md");
+  await press(moreRow(root, "Move to Trash"));
+  await settle();
+  expect(rows()).toEqual(["notes"]);
+  expect(sdk.toast).toHaveBeenLastCalledWith("Moved README.md to Trash", "Undo");
+  await pressUndo();
+  expect(disk.fake.files.get("README.md")?.content).toBe("# Hello");
+  expect(rows()).toEqual(["notes", "README.md"]);
+  expect(toasts()).toContain("Put back README.md");
+  await opened("README.md");
+  // Pressed once more there is nothing behind it, and it says so.
+  await pressUndo();
+  expect(toasts().at(-1)).toBe("There is nothing left to undo here.");
+});
+
+it("Ctrl+Z takes back a rename and then the move before it, one press each", async () => {
+  await mount({ "README.md": "mine", "archive/README.md": "theirs" });
+  await opened("README.md");
+  await press(moreRow(root, "Move to…"));
+  await settle();
+  await press(buttonIn(modal("Move README.md"), "archive"));
+  await settle();
+  await press(buttonIn(modal("Move README.md"), "Move here"));
+  await settle();
+  expect(disk.fake.files.get("archive/README 2.md")?.content).toBe("mine");
+  await press(moreRow(root, "Rename file"));
+  await write(field(modal("Rename README 2.md"), "Name"), "mine.md");
+  await press(buttonIn(modal("Rename README 2.md"), "Rename"));
+  await settle();
+  expect(sdk.toast).toHaveBeenLastCalledWith("Renamed to archive/mine.md", "Undo");
+  await undoKey();
+  expect(disk.fake.files.get("archive/README 2.md")?.content).toBe("mine");
+  expect(toasts().at(-1)).toBe("Renamed back to README 2.md");
+  await undoKey();
+  expect(disk.fake.files.get("README.md")?.content).toBe("mine");
+  expect(disk.fake.files.get("archive/README.md")?.content).toBe("theirs");
+  expect(toasts().at(-1)).toBe("Moved README.md back to the workspace folder");
+  expect(root.querySelector(".preview-title h2")?.textContent).toBe("README.md");
+});
+
+it("leaves Ctrl+Z to the text while a person is typing", async () => {
+  await mount({ "README.md": "# Hello", "b.md": "b" });
+  await opened("b.md");
+  await press(moreRow(root, "Move to Trash"));
+  await settle();
+  await undoKey(root.querySelector('input[aria-label="Filter and search workspace files"]') ?? undefined);
+  expect(disk.fake.files.has("b.md")).toBe(false);
+});
+
+it("takes a move back without losing an edit that is not saved", async () => {
+  await mount({ "README.md": "# Hello", "archive/k.md": "k" });
+  await opened("README.md");
+  await press(moreRow(root, "Move to…"));
+  await settle();
+  await press(buttonIn(modal("Move README.md"), "archive"));
+  await settle();
+  await press(buttonIn(modal("Move README.md"), "Move here"));
+  await settle();
+  await press(buttonIn(root, "Edit"));
+  await write(root.querySelector<HTMLTextAreaElement>("textarea"), "# Changed");
+  await pressUndo();
+  expect(disk.fake.files.get("README.md")?.content).toBe("# Hello");
+  expect(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit README.md"]')?.value).toBe("# Changed");
+});
+
+it("says why an undo did not work and leaves everything where it is", async () => {
+  await mount({ "README.md": "# Hello", "b.md": "b" });
+  await opened("b.md");
+  await press(moreRow(root, "Rename file"));
+  await write(field(modal("Rename b.md"), "Name"), "c.md");
+  await press(buttonIn(modal("Rename b.md"), "Rename"));
+  await settle();
+  disk.fake.files.set("b.md", { content: "someone else's", kind: "file", mtime: 5 });
+  await pressUndo();
+  expect(root.querySelector('.error-note, [role="alert"]')?.textContent).toContain('Undo did not finish. "b.md" already exists in this folder.');
+  expect(disk.fake.files.get("c.md")?.content).toBe("b");
+  expect(disk.fake.files.get("b.md")?.content).toBe("someone else's");
+});
+
+// happy-dom has no drag handlers on elements, and Preact asks for them before it settles on an event's name.
+for (const name of ["ondragover", "ondragleave", "ondrop"]) if (!(name in HTMLElement.prototype)) Object.defineProperty(HTMLElement.prototype, name, { value: null, writable: true, configurable: true });
+const pickFiles = async (...files: File[]) => {
+  const input = root.querySelector<HTMLInputElement>('input[type="file"]');
+  if (!input) throw new Error("missing the file field");
+  Object.defineProperty(input, "files", { value: files, configurable: true });
+  await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+  await settle();
+};
+const drag = async (type: string, target: Element | null | undefined, files: File[] = [], types = ["Files"]) => {
+  const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { dataTransfer: { types, files, items: [], dropEffect: "none" } });
+  await act(() => { target?.dispatchEvent(event); });
+  await settle();
+  return event;
+};
+const optionRow = (name: string) => [...root.querySelectorAll('[role="option"]')].find((r) => r.querySelector(".file-name")?.textContent === name);
+
+it("adds a file from this computer to the open folder, shows it, and one Undo takes it to Trash", async () => {
+  await mount({ "README.md": "# Hello", "Plans/a.md": "a" });
+  expect(moreRow(root, "Add files…")).not.toBeNull();
+  await pickFiles(new File(["mine"], "README.md"));
+  expect(disk.fake.files.get("README.md")?.content).toBe("# Hello");
+  expect(disk.fake.files.get("README 2.md")?.content).toBe("mine");
+  expect(sdk.toast).toHaveBeenLastCalledWith("Added README 2.md, because README.md is in use", "Undo");
+  await opened("README 2.md");
+  await pressUndo();
+  expect(rows()).toEqual(["Plans", "README.md"]);
+  expect(toasts().at(-1)).toBe("Moved README 2.md to Trash");
+  await press(moreRow(root, "Open Trash"));
+  await settle();
+  expect(buttonIn(document.body, "Put back README 2.md")).not.toBeNull();
+});
+
+it("a drop on a folder's row adds the files there, says so first, and one Undo takes them all back", async () => {
+  await mount({ "README.md": "# Hello", "Plans/a.md": "a" });
+  const over = await drag("dragover", optionRow("Plans")?.querySelector(".file-name"));
+  expect(over.defaultPrevented).toBe(true);
+  expect(root.querySelector(".add-drop")?.textContent).toBe("Add to Plans");
+  await drag("dragover", root.querySelector(".preview-column"));
+  expect(root.querySelector(".add-drop")?.textContent).toBe("Add to the workspace folder");
+  await drag("drop", optionRow("Plans"), [new File(["1"], "one.txt"), new File(["2"], "two.txt"), new File(["k"], "id.key")]);
+  expect(root.querySelector(".add-drop")).toBeNull();
+  expect(disk.fake.files.get("Plans/one.txt")?.content).toBe("1");
+  expect(sdk.toast).toHaveBeenLastCalledWith("Added 2 files to Plans", "Undo");
+  expect(root.querySelector(".error-note")?.textContent).toBe("Error: id.key was not added. Secret or private-key files are blocked.");
+  await pressUndo();
+  expect([...disk.fake.files.keys()].filter((p) => p.startsWith("Plans/"))).toEqual(["Plans/a.md"]);
+});
+
+it("leaves a drag that holds no files alone, and keeps an edit that is not saved when a file is added", async () => {
+  await mount({ "README.md": "# Hello" });
+  expect((await drag("dragover", root.querySelector("main"), [], ["text/plain"])).defaultPrevented).toBe(false);
+  await opened("README.md");
+  await press(buttonIn(root, "Edit"));
+  await write(root.querySelector<HTMLTextAreaElement>("textarea"), "# Changed");
+  await pickFiles(new File(["b"], "b.md"));
+  expect(disk.fake.files.get("b.md")?.content).toBe("b");
+  expect(root.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("# Changed");
+});
+
+const findField = () => root.querySelector<HTMLInputElement>('input[aria-label="Find in this file"]');
+const count = () => root.querySelector(".find-count")?.textContent;
+
+it("finds words in the open file with Ctrl+F, steps round them, and Escape hands focus back", async () => {
+  await mount({ "README.md": "plan a\nPlan b\nplan c", "b.md": "b" });
+  await enter("README.md");
+  await opened("README.md");
+  await key(document.body, { key: "f", ctrlKey: true });
+  await settle();
+  expect(document.activeElement).toBe(findField());
+  await write(findField(), "plan");
+  await settle();
+  expect(count()).toBe("1 of 3");
+  await key(findField() ?? document.body, { key: "Enter" });
+  expect(count()).toBe("2 of 3");
+  await press(buttonIn(root, "Previous match"));
+  await press(buttonIn(root, "Previous match"));
+  expect(count()).toBe("3 of 3");
+  await write(findField(), "nowhere");
+  await settle();
+  expect(count()).toBe("No matches");
+  expect(buttonIn(root, "Next match")?.disabled).toBe(true);
+  await key(findField() ?? document.body, { key: "Escape" });
+  await settle();
+  expect(findField()).toBeNull();
+  expect(root.querySelector(".preview-column")?.contains(document.activeElement)).toBe(true);
+});
+
+it("a file found by its text opens at the words, with focus left where it was; one found by name does not", async () => {
+  await mount({ "README.md": "# Hello", "docs/trip.md": "Pack light.\nMuseum tickets", "docs/museum.md": "x" });
+  await opened("README.md");
+  await write(root.querySelector<HTMLInputElement>('input[aria-label="Filter and search workspace files"]'), "museum");
+  await vi.waitFor(() => expect(rows().sort()).toEqual(["museum.md", "trip.md"]));
+  await enter("trip.md");
+  await opened("trip.md");
+  expect(findField()?.value).toBe("museum");
+  expect(count()).toBe("1 of 1");
+  expect(document.activeElement).not.toBe(findField());
+  await enter("museum.md");
+  await opened("museum.md");
+  expect(findField()).toBeNull();
+});
+
+it("offers no find while a file is edited, and none for a file without text", async () => {
+  await mount({ "README.md": "# Hello", "x.pdf": "%PDF" });
+  await opened("README.md");
+  expect(moreRow(root, "Find in this file")).not.toBeNull();
+  await press(buttonIn(root, "Edit"));
+  await key(document.body, { key: "f", ctrlKey: true });
+  expect(findField()).toBeNull();
+  await press(buttonIn(root, "Cancel"));
+  await enter("x.pdf");
+  await key(document.body, { key: "f", ctrlKey: true });
+  expect(findField()).toBeNull();
 });

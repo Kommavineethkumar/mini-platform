@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActivityEvent } from "@mini/types";
-import { applyFilter, busiestWeekday, exportPayload, externalAgents, heatDays, heatTitles, eventWhatShown, kindLabel, readWho, resultView, ruleFromEvent, sinceFor, summarize, weekdayIndex, whoOptions, eventLine } from "../activity/logic";
+import { applyFilter, busiestWeekday, exportPayload, externalAgents, heatDays, heatTitles, eventWhatShown, kindLabel, mostActive, readWho, resultView, ruleFromEvent, sinceFor, summarize, weekdayIndex, whoOptions, eventLine } from "../activity/logic";
 
 const ev = (o: Partial<ActivityEvent> = {}): ActivityEvent => ({ id: "e", at: 1_000_000, actor: { kind: "agent", runId: "r1", appId: "dev.mini.agent" }, kind: "action.invoke", summary: "Read FEASIBILITY.md", result: "ok", detail: {}, ...o });
 
@@ -17,6 +17,17 @@ describe("what happened, beside a Who", () => {
     expect(what({ kind: "user" }, "Your notes: exported")).toBe("Your notes: exported");
     expect(what({ kind: "app", appId: "dev.mini.focus" }, "dev.mini.notes: List notes")).toBe("dev.mini.notes: List notes");
     expect(what({ kind: "user" }, "You: ")).toBe("You: ");
+  });
+});
+
+describe("most active apps", () => {
+  const now = 100 * 86_400_000;
+  const at = (days: number, appId?: string) => ev({ at: now - days * 86_400_000, ...(appId ? { appId } : {}) });
+  it("counts the range's events by app, busiest first, and leaves out events of no app", () => {
+    const events = [at(1, "a"), at(1, "b"), at(2, "b"), at(20, "a"), at(20, "a"), at(1)];
+    expect(mostActive(events, "7d", 4, now)).toEqual([{ appId: "b", count: 2, share: 1 }, { appId: "a", count: 1, share: 0.5 }]);
+    expect(mostActive(events, "30d", 1, now)).toEqual([{ appId: "a", count: 3, share: 1 }]);
+    expect(mostActive([], "7d", 4, now)).toEqual([]);
   });
 });
 

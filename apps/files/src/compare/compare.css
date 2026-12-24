@@ -51,7 +51,7 @@
 .cmp-part.place.at { box-shadow: inset 3px 0 0 var(--ink); /* style-ok: marks the difference the keys are at */ }
 
 .cmp-fold { display: flex; align-items: center; gap: var(--sp-15); width: 100%; min-height: var(--hit-sm); margin: var(--sp-05) 0; padding: 0 var(--sp-3); border: 0; background: var(--fill); color: var(--ink2); font-family: var(--font); font-size: var(--fs-sm); text-align: left; cursor: pointer; }
-.cmp-fold:hover { background: var(--hover); color: var(--ink); }
+.cmp-fold:hover { background: linear-gradient(var(--hover), var(--hover)), var(--fill); color: var(--ink); } /* over its own fill: alone, the hover wash is the same grey */
 .cmp-fold:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 .cmp-table { min-width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }

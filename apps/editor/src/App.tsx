@@ -4,7 +4,7 @@ import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { type FsEntry, mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
-import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, fileNameProblem, formatShortcut, isWindowsPath, keepLineEndings as keepWindowsEndings, platformKind, usesCrlf, inShell, isApplePlatform, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useListMotion, useScrollEdges } from "@mini/kit";
+import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, fileNameProblem, formatShortcut, keepLineEndings as keepWindowsEndings, platformKind, usesCrlf, inShell, isApplePlatform, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useListMotion, useScrollEdges } from "@mini/kit";
 import { SEND_TO, sendTo } from "@mini/sdk/sendTo";
 import { fileRequest } from "./sendTo";
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
@@ -24,15 +24,23 @@ import { LazyLinesPanel, useLines } from "./lines/useLines";
 import { LazyParts } from "./parts/LazyParts";
 import { followSet, watchFolders } from "./liveWatch";
 import { lazyModule } from "./lazy";
-import { LANG_LABEL, type Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, extname, fileUrlPath, folderHints, isMarkdownPath, join, kindLabel, langOf, looksBinary, relCandidates, relPath, toHostPath, wrapsLines } from "./paths";
+import { isFullPath } from "@mini/kit/src/workspacePath";
+import { fileToOpen, openPath } from "./openPath";
+import { LANG_LABEL, type Lang, MAX_OPEN_BYTES, basename, dirname, extname, fileUrlPath, folderHints, isMarkdownPath, join, kindLabel, langOf, looksBinary, relPath, toHostPath, wrapsLines } from "./paths";
 import { Reviews, parseReview, wrongProject, type Review } from "./review";
 import { GHOST_REDRAW_MS, ghostDraw, ghostDrawnText } from "./rewindGhost";
 import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
 import { type RecentFile, RecentStore } from "./recent";
+import { WelcomeFiles } from "./WelcomeFiles";
 import { copyText } from "./clipboard";
+import type { FindMemory } from "./findMemory";
+import { pathWithLine, useNeighbours } from "./handOff";
+import { PathRows } from "./PathRows";
 import { ChangeCount, ChangesCard } from "./changes/ChangesCard";
 import { useChanges } from "./changes/useChanges";
+import { useGitChanges } from "./gitchanges/useGitChanges";
+import { type ChangedFile, lineNow, nextFile } from "./gitchanges/model";
 import { countSelection, linesLabel, selectionLabel, type SelectionCount } from "./counts";
 import { autosaveOn, wrapLinesOn } from "./settings";
 import { AUTOSAVE_PAUSE_MS, Autosaver, autosaveHold } from "./autosave";
@@ -42,7 +50,10 @@ import { stainLab, stainLineOf, type StainMark } from "./stainMarks";
 import { numbersMasked } from "./stainNumber";
 import { useGravityPlace } from "./placePane";
 import { useGravityFront } from "./gravityFront";
-import { kinMoves, madeMoved, placesMoved, type KinMove } from "./kinMoves";
+import { kinMoves, madeMoved, movedPath, placesMoved, type KinMove } from "./kinMoves";
+import { moveKeys, moveSet, renameProblem } from "./rename";
+import { RenameDialog } from "./RenameDialog";
+import { type ClosedFile, ClosedFiles, putAt } from "./closed";
 import { CLOSE_FILE, fileRows } from "./openRows";
 import { type FileEntry, type FileSpot, type MadeFile, type MorePlaceState, OpenedFrom, type Places, type PinStatus, MAX_MORE_PLACES, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, madeKey, morePlaceStates, pinnable, placeStateOf, readMade, resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withFork, withPin, withoutFork, withoutMade, withoutPin, withoutSpot } from "./place";
 import { type DirState, Tree } from "./Tree";
@@ -75,6 +86,9 @@ const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffVie
 const LazyFindInFiles = lazyModule(() => import("./FindInFiles").then((m) => m.FindInFiles));
 const LazyQuickOpen = lazyModule(() => import("./QuickOpen").then((m) => m.QuickOpen));
 const LazyReviewPanel = lazyModule(() => import("./ReviewPanel").then((m) => m.ReviewPanel));
+/** Changes since your last commit (Labs, ./gitchanges): the panel, and the file against that commit under Diff. */
+const LazyChangedFiles = lazyModule(() => import("./gitchanges/ChangedFiles").then((m) => m.ChangedFiles));
+const LazyCommitDiff = lazyModule(() => import("./gitchanges/CommitDiff").then((m) => m.CommitDiff));
 /** Write beside the preview (Labs, ./beside): loads the first time Both shows. */
 const LazyBesidePane = lazyModule(() => import("./beside/BesidePane").then((m) => m.BesidePane));
 /** Keep a second file in view (Labs, ./twofiles): loads the first time a file is kept beside. */
@@ -125,17 +139,6 @@ function createCursorTracker(): CursorTracker {
   };
 }
 
-/** The path inside the workspace of a file named by its full path: the same file, by size and time. Throws when it is not in there. */
-async function workspaceRel(abs: string): Promise<string> {
-  const [root, target] = await Promise.all([mini.fs.stat(WORKSPACE), mini.fs.stat(abs)]);
-  if (!target.exists) throw new Error(`${abs} does not exist.`);
-  for (const rel of relCandidates(abs, typeof root.name === "string" ? root.name : "")) {
-    const st = await fsx.stat(rel).catch(() => null);
-    if (st?.exists && st.size === target.size && st.mtime === target.mtime) return rel;
-  }
-  throw new Error(`${abs} is not inside your workspace folder.`);
-}
-
 /** Why this computer would refuse a new file at this path (a `:` or a name such as `aux` on Windows), or undefined. */
 const nameRefused = (rel: string): string | undefined => rel.split("/").map((part) => fileNameProblem(part, platformKind())).find((x) => x !== null) ?? undefined;
 
@@ -166,6 +169,10 @@ const toMs = (t: number): number => (t > 0 && t < 1e11 ? t * 1000 : t);
 const clock = (at: number): string => new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const wholeNumber = (v: unknown): number | undefined => { const n = typeof v === "string" ? Number(v) : v; return typeof n === "number" && Number.isFinite(n) && n >= 1 ? Math.floor(n) : undefined; };
 const WALK_TTL_MS = 30_000;
+/** The button on the line that says a file was closed without saving; the shell sends it back as `toast.action`. */
+const BRING_BACK = "Bring back";
+/** The same, on the line that says a file was renamed. */
+const UNDO_RENAME = "Undo";
 /** How many recent files the welcome screen lists. */
 const WELCOME_RECENT = 5;
 /** Selections longer than this (in UTF-16 units) show their length only. */
@@ -230,7 +237,8 @@ export function App() {
   const [compact, setCompact] = useState(false);
   const [showTree, setShowTree] = useState(true);
   const [mode, setMode] = useState<Mode>("edit");
-  const [diffBase, setDiffBase] = useState<"saved" | "checkpoint">("saved");
+  const [diffAgainst, setDiffBase] = useState<"saved" | "checkpoint" | "commit">("saved");
+  const [commitRows, setCommitRows] = useState<DiffRow[]>([]);
   const [checkpoint, setCheckpoint] = useState<CheckpointDiff | null>(null);
   const [checkpointAttempt, setCheckpointAttempt] = useState(0);
   const retriedCheckpoint = useRef<CheckpointDiff>();
@@ -287,14 +295,16 @@ export function App() {
   const crlf = useRef(new Set<string>());
   const noteEnding = (path: string, disk: string) => { if (usesCrlf(disk)) crlf.current.add(path); else crlf.current.delete(path); };
   const tabsRef = useRef<Tab[]>([]); tabsRef.current = tabs;
+  /** The file or folder being renamed (RenameDialog.tsx), whether Files is still at it, and the last rename, for Undo. */
+  const [renaming, setRenaming] = useState<{ path: string; folder: boolean; fromList: boolean } | null>(null);
+  const renameBusy = useRef(false), lastRename = useRef<{ from: string; to: string } | null>(null), rowAfter = useRef<string | null>(null);
+  /** Files closed here, to bring back (closed.ts), and the one whose edits the last "closed without saving" line offers. */
+  const closed = useRef(new ClosedFiles()), dropped = useRef<number | null>(null);
   const activeRef = useRef<string | null>(null);
   const modeRef = useRef<Shown>("edit"); modeRef.current = mode; // "table" once it is known below that the grid shows
   /** Tables as a grid (Labs): the grid edits the same document, so what is being typed in it goes in before the document is read. */
   const grid = useGridMode();
   const gridLink = grid.link;
-  /** See what you changed (Labs, ./changes): the text each open file started from, and the marks where it differs now. */
-  const textShows = useRef(false);
-  const changes = useChanges(view, activeRef, active, textShows);
   /** Say what is wrong in this file (Labs, ./problems): for the kinds of file it can be sure of, the one in front. */
   const problems = useProblems(view, activeRef, active, tabs.find((t) => t.path === active && t.kind === "text")?.name);
   /** Living seams (labs): this frame's session ids for files, so a copy's place names its file without its path (seams.ts). */
@@ -308,6 +318,7 @@ export function App() {
   const wsRef = useRef(mini.context.workspace);
   const contextSeq = useRef(0);
   const lastQuery = useRef("");
+  const findPlace = useRef<FindMemory | null>(null);
   const walked = useRef<{ at: number; ws: string; data: Awaited<ReturnType<typeof walkFiles>> } | null>(null);
   const askSeq = useRef(0);
   const mounted = useRef(true);
@@ -325,6 +336,12 @@ export function App() {
   const setTaken = useCallback((next: string[]) => { takenRef.current = next; paintTaken(next); }, []);
   const folderGone = taken.includes(FOLDER_CAP);
   const folderTaken = (): boolean => takenRef.current.includes(FOLDER_CAP);
+  /** See what you changed (Labs, ./changes): the text each open file started from, and the marks where it differs now. */
+  const textShows = useRef(false);
+  /** Changes since your last commit (Labs, ./gitchanges): what git says of the folder, only read, and the texts the marks count from. */
+  const frontFile = tabs.find((t) => t.path === active && t.kind === "text" && !t.draft && !t.unavailable)?.path ?? null;
+  const git = useGitChanges({ front: frontFile, files: tabs, taken: folderGone, other: quick || find !== null || parts !== null || lines.open, onShow: () => { setQuick(false); setFind(null); setParts(null); setAskMenu(null); setMoreMenu(null); lines.close(); } });
+  const changes = useChanges(view, activeRef, active, textShows, git.bases);
   /**
    * Counts each time the folder was taken back or put back. A read begun under one count (Quick Open's index, Find in Files, a
    * pinned file's check) is dropped when it lands under another, so an answer sent before the word never shows after it.
@@ -422,7 +439,8 @@ export function App() {
 
   /** Keep a second file in view (Labs, ./twofiles): a file beside the one being edited, read only. */
   const two = useTwoFiles({ area: bodyRef, tabs, taken: folderGone, view, active: activeRef, docOf: (p) => stateOf(p)?.doc });
-  const fileMenu = useFileMenu(two);
+  const neighbours = useNeighbours();
+  const fileMenu = useFileMenu(neighbours.look);
 
   const newState = (core: EditorCore, doc: string | Text, lang: Lang, path: string): EditorState => {
     const seq = contextSeq.current;
@@ -644,7 +662,7 @@ export function App() {
   const openFile = useCallback(async (input: string, at?: Pos): Promise<string> => {
     const seq = contextSeq.current;
     let path: string;
-    try { path = isWindowsPath(input) ? await workspaceRel(input) : relPath(input); if (!live(seq)) throw new Error("Workspace changed while opening the file."); if (!path) throw new Error("That is the workspace folder, not a file."); } catch (e) { setError((e as Error).message); throw e; }
+    try { path = isFullPath(input) ? await openPath(input, (p) => mini.fs.stat(p)) : relPath(input); if (!live(seq)) throw new Error("Workspace changed while opening the file."); if (!path) throw new Error("That is the workspace folder, not a file."); } catch (e) { setError((e as Error).message); throw e; }
     setQuick(false); setFind(null);
     // Recent files (recent.ts): only the path, and not while the person has taken the Editor's storage back on Mini's map.
     const noteOpened = () => { if (!takenRef.current.includes(STORAGE_CAP)) void recentFiles.opened(wsRef.current, path); };
@@ -777,6 +795,7 @@ export function App() {
 
   const openMore = (at: { x: number; y: number }) => {
     setMoreMenu(at);
+    neighbours.look();
     void Promise.resolve(mini.addOns?.menu(COMMAND_POINT)).then((rows) => { if (rows) setAddOnRows(rows); }, () => {});
   };
 
@@ -822,6 +841,8 @@ export function App() {
     // What is saved: the text in front as the view holds it, or for an autosave the file's own buffer, in front or not.
     const doc = auto ? (p ? stateOf(p) : undefined)?.doc : v?.state.doc;
     if (!p || !t || t.kind !== "text" || !doc) return false;
+    // A write under the old name while Files renames the file would make a second one.
+    if (renameBusy.current) { if (!auto) mini.ui.toast("Wait for the rename to finish, then save"); return false; }
     if (auto) {
       const base = saved.current.get(p);
       const edited = t.dirty || !base || !doc.eq(base);
@@ -900,9 +921,15 @@ export function App() {
     }
   }, [patchTab, saver]);
 
-  const doClose = useCallback((path: string) => {
-    const list = tabsRef.current; const i = list.findIndex((t) => t.path === path);
-    if (i < 0) return;
+  const doClose = useCallback((path: string): ClosedFile | undefined => {
+    const list = tabsRef.current; const i = list.findIndex((t) => t.path === path), t = list[i];
+    if (!t) return undefined;
+    const st = stateOf(path), base = saved.current.get(path), head = st?.doc.lineAt(st.selection.main.head);
+    const file = closed.current.add({
+      path, name: t.name, lang: t.lang, index: i, sourceUrl: t.sourceUrl,
+      ...(st && head ? { line: head.number, column: st.selection.main.head - head.from + 1 } : {}),
+      ...(st && !base?.eq(st.doc) ? { edits: { text: st.doc.toString(), base: base?.toString() } } : {}),
+    });
     const next = list.filter((t) => t.path !== path);
     states.current.delete(path); saved.current.delete(path); changes.end(path);
     saver.discard(wsRef.current, path); // closed without saving: the edits were given up
@@ -910,6 +937,7 @@ export function App() {
     if (activeRef.current === path) { activeRef.current = null; stash(); }
     setTabs(next); tabsRef.current = next;
     if (activeRef.current === null && next.length) activate((next[i] ?? next[i - 1])!.path); else if (!next.length) { activeRef.current = null; setActive(null); setSel(null); }
+    return file;
   }, [activate, saver]);
 
   const closeTab = (path: string) => {
@@ -926,9 +954,59 @@ export function App() {
     if (closeReview.current !== review) return;
     setConfirmClose(null);
     if (choice === "cancel" || saves.current.size > 0 || !tabsRef.current.some(tab => tab.path === review.path)) return;
-    if (choice === "discard") { doClose(review.path); return; }
+    if (choice === "discard") {
+      const file = doClose(review.path);
+      dropped.current = file?.edits ? file.id : null;
+      if (file?.edits) mini.ui.toast(`Closed ${file.name} without saving`, BRING_BACK);
+      return;
+    }
     if (activeRef.current !== review.path) activate(review.path);
     if (activeRef.current === review.path) void save(true).then(clean => { if (clean) doClose(review.path); });
+  };
+
+  /**
+   * Bring back a file that was closed: the one named, or the last. It goes where it was, at its line, with the edits given up
+   * when it was closed; one Undo takes those out again. Edits that no longer fit are never lost: when the file changed on disk
+   * meanwhile the changed-on-disk notice offers both versions, and when it is gone or has newer edits they come back as a draft.
+   */
+  const reopenClosed = async (id = closed.current.last(tabsRef.current.map((t) => t.path))?.id): Promise<void> => {
+    const file = id === undefined ? undefined : closed.current.get(id), seq = contextSeq.current;
+    if (!file) { mini.ui.toast("That file was already reopened"); return; }
+    if (folderTaken()) { setHeld({ kind: "open", name: file.name }); return; }
+    closed.current.take(file.id);
+    const { path, name, edits } = file;
+    const place = (at: string) => {
+      const list = tabsRef.current, from = list.findIndex((t) => t.path === at);
+      if (from < 0) return;
+      tabsRef.current = putAt(list, from, file.index);
+      setTabs(tabsRef.current);
+    };
+    const asDraft = (why: string) => {
+      openDraft({ text: edits?.text, title: name, language: file.lang, sourceUrl: file.sourceUrl });
+      if (why) mini.ui.toast(why);
+    };
+    if (path.startsWith("draft:")) { asDraft(""); const at = activeRef.current; if (at?.startsWith("draft:")) place(at); return; }
+    const wasOpen = tabsRef.current.some((t) => t.path === path);
+    try { await openFile(path, { line: file.line, column: file.column }); }
+    catch { if (edits && live(seq)) asDraft(`${name} could not be opened, so your edits are back as a draft`); return; }
+    if (!live(seq)) return;
+    if (!wasOpen) place(path);
+    const st = stateOf(path), core = loadedEditorCore();
+    if (!edits || st?.doc.toString() === edits.text) return;
+    if (!st || !core || isEdited(path)) { asDraft(`${name} has other edits now, so the earlier ones are back as a draft`); return; }
+    const moved = saved.current.get(path)?.toString() !== edits.base;
+    if (activeRef.current === path && view.current) {
+      const v = view.current;
+      core.replaceDocOnce(v, edits.text);
+      const line = v.state.doc.line(Math.min(file.line ?? 1, v.state.doc.lines)), head = Math.min(line.to, line.from + (file.column ?? 1) - 1);
+      v.dispatch({ selection: core.EditorSelection.cursor(head), effects: core.EditorView.scrollIntoView(head, { y: "center" }) });
+    } else {
+      states.current.set(path, st.update({ changes: { from: 0, to: st.doc.length, insert: edits.text } }).state);
+      const ws = wsRef.current;
+      saver.schedule(ws, path, () => draftSource(ws, path));
+    }
+    patchTab(path, { dirty: true, ...(moved ? { external: true } : {}) });
+    mini.ui.toast(`Your edits to ${name} are back`);
   };
 
   /** Whether the buffer of `path` differs from what was last saved or loaded, as of this instant (the tab's flag can lag a keystroke behind). */
@@ -1056,6 +1134,111 @@ export function App() {
     }
   };
 
+  /** Start renaming a file (open or not) or a folder. A snippet with no file yet is named by saving it. */
+  const openRename = (path: string, folder = false, fromList = false) => {
+    if (renameBusy.current || path.startsWith("draft:") || tabsRef.current.some((t) => t.path === path && t.unavailable)) return;
+    if (folderTaken()) { mini.ui.toast(`${basename(path)} can't be renamed until access comes back`); return; }
+    setRenaming({ path, folder, fromList });
+  };
+
+  /** Everything the Editor holds for `from`, or for the files in it, goes to the same place under `to`: tabs, edits not saved, Undo, the tree. */
+  const moveOpen = (from: string, to: string) => {
+    stash();
+    const ws = wsRef.current, core = loadedEditorCore();
+    const before = tabsRef.current;
+    const next = before.map((t): Tab => { const path = t.draft ? null : movedPath(t.path, from, to); return path === null ? t : { ...t, path, name: basename(path), lang: langOf(basename(path)) }; });
+    before.forEach((t, i) => {
+      const now = next[i];
+      if (!now || now === t) return;
+      saver.discard(ws, t.path); store.created(ws, now.path);
+      changes.renamed(t.path, now.path); grid.renamed(t.path, now.path); two.renamed(t.path, now.path);
+      seamFollow.current.rename(t.path, now.path); fileRefs.current.rename(t.path, now.path);
+      if (crlf.current.delete(t.path)) crlf.current.add(now.path);
+      if (autoFailed.current.delete(t.path)) autoFailed.current.add(now.path);
+    });
+    moveKeys(states.current, from, to); moveKeys(saved.current, from, to);
+    closed.current.moved(from, to);
+    tabsRef.current = next; setTabs(next);
+    const front = activeRef.current === null ? null : movedPath(activeRef.current, from, to);
+    if (front !== null) {
+      activeRef.current = front; setActive(front); setParts(null); setError(null); setSaveFail(null);
+      if (ghostRef.current) setGhost({ ...ghostRef.current, path: movedPath(ghostRef.current.path, from, to) ?? ghostRef.current.path });
+    }
+    const seq = contextSeq.current;
+    before.forEach((t, i) => {
+      const now = next[i];
+      if (!core || !now || now === t || now.kind !== "text") return;
+      // Another ending can be another language, and prose wraps where code does not.
+      void loadLang(now.lang).then((ext) => {
+        const st = live(seq) ? stateOf(now.path) : undefined;
+        if (!st) return;
+        const effects = [core.langCompartment.reconfigure(ext ?? []), core.wrapCompartment.reconfigure(core.wrapExtension(wrapLinesOn() || wrapsLines(now.path)))];
+        if (activeRef.current === now.path && view.current) view.current.dispatch({ effects });
+        else states.current.set(now.path, st.update({ effects }).state);
+      });
+      if (isEdited(now.path)) { saver.schedule(ws, now.path, () => draftSource(ws, now.path)); if (autosaveOn()) autosaver.touch(now.path); }
+    });
+    expandedRef.current = moveSet(expandedRef.current, from, to); setExpanded(expandedRef.current);
+    setSelectedDir((dir) => movedPath(dir, from, to) ?? dir);
+    setDirs((all) => Object.fromEntries(Object.entries(all).filter(([dir]) => movedPath(dir, from, to) === null)));
+    refreshTree();
+    void recentFiles.moved(ws, from, to);
+    void followMove({ workspace: ws, from, to }).then(() => act.current.refreshPlaces()).catch(() => {});
+  };
+
+  /** Rename through Files, then follow. Answers why it did not work, or null. */
+  const renameTo = async (from: string, typed: string): Promise<string | null> => {
+    const name = typed.trim(), to = join(dirname(from), name), seq = contextSeq.current;
+    const refused = name === basename(from) ? null : renameProblem(typed) ?? nameRefused(to);
+    if (refused) return refused;
+    if (to === from) return null;
+    gridLink.commit();
+    const within = tabsRef.current.filter((t) => movedPath(t.path, from, to) !== null);
+    if (renameBusy.current || savingCopy.current || within.some((t) => saves.current.has(t.path))) return "The Editor is still saving. Try again in a moment.";
+    if (tabsRef.current.some((t) => movedPath(t.path, to, "") !== null)) return `${name} is open in another tab. Close that one first.`;
+    renameBusy.current = true;
+    for (const t of within) autosaver.cancel(t.path);
+    try {
+      const out = await mini.call<{ path?: unknown; from?: unknown }>("files.rename.v1", { path: from, name });
+      if (!live(seq)) return null;
+      if (out?.from !== from || out.path !== to) return "The rename could not be confirmed. Refresh the files before you try again.";
+    } catch (e) {
+      return live(seq) ? `Could not rename ${basename(from)}: ${explain(e)}` : null;
+    } finally {
+      renameBusy.current = false;
+      if (live(seq) && autosaveOn()) for (const t of within) if (isEdited(t.path)) autosaver.touch(t.path);
+    }
+    moveOpen(from, to);
+    return null;
+  };
+  const finishRename = async (from: string, typed: string): Promise<string | null> => {
+    const seq = contextSeq.current, to = join(dirname(from), typed.trim());
+    const why = await renameTo(from, typed);
+    if (why || !live(seq)) return why;
+    setRenaming(null);
+    if (to === from) return null;
+    // The row it was asked from goes away with the old name: the keyboard goes to the new one.
+    if (renaming?.fromList) rowAfter.current = to;
+    lastRename.current = { from, to };
+    mini.ui.toast(`Renamed to ${basename(to)}`, UNDO_RENAME);
+    return null;
+  };
+  const undoRename = async (): Promise<void> => {
+    const last = lastRename.current;
+    lastRename.current = null;
+    if (!last) return;
+    const why = await renameTo(last.to, basename(last.from));
+    if (why) setError(why); else mini.ui.toast(`Renamed back to ${basename(last.from)}`);
+  };
+  useEffect(() => {
+    const row = rowAfter.current && rootRef.current?.querySelector<HTMLElement>(`.trow[data-path="${CSS.escape(rowAfter.current)}"]`);
+    if (!row) return;
+    rowAfter.current = null;
+    // Closing the dialog may have left the keyboard on the page or on a row next to the old one; anywhere else it stays.
+    const at = document.activeElement;
+    if (!at || at === document.body || at.closest(".tree")) row.focus();
+  }, [dirs]);
+
   const closeSaveAs = (token: symbol) => {
     if (!savingCopy.current && activeSaveAs.current?.token === token) setSaveAs(null);
   };
@@ -1103,13 +1286,11 @@ export function App() {
     } finally { savingCopy.current = false; setCreating(false); }
   };
 
-  /** A file: URL → the workspace-relative path of the same file (same size and time), then open it. */
+  /** A file: URL of a file in the workspace folder. */
   const openFileUrl = async (url: unknown) => {
     const abs = fileUrlPath(url);
     if (!abs) { setError("Editor opens files on this computer (file: links) only."); return; }
-    let rel: string;
-    try { rel = await workspaceRel(abs); } catch (e) { setError(explain(e)); return; }
-    await openFile(rel).catch(() => {}); // it says itself what went wrong
+    await openFile(abs).catch(() => {}); // it says itself what went wrong
   };
 
   /** `{ path, line, column }` as view params (at open and on later hand-offs): open the file there. */
@@ -1623,8 +1804,8 @@ export function App() {
   };
 
   /** What the window-level handlers call: always the functions of the latest render. */
-  const act = useRef({ openFind, openParts, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows });
-  act.current = { openFind, openParts, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows };
+  const act = useRef({ openFind, openParts, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename });
+  act.current = { openFind, openParts, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename };
 
   // Kin, round eighty-three: a rename the person made in Files, as the shell said it (kinMoves.ts); heard since the document
   // started, taken here once the view is up, oldest first.
@@ -1827,8 +2008,11 @@ export function App() {
     const launch = mini.view.params;
     // The remembered tabs come back first; a file asked for at launch then lands in front of them.
     // The pinned files' sidebar rows are read and published after that, so the remembered tabs are not kept waiting.
-    if ((launch as { draft?: unknown } | null | undefined)?.draft) { act.current.openParams(launch); void loadDir("").then(() => act.current.restoreTabs(true)).finally(() => void act.current.refreshPlaces()); }
-    else void loadDir("").then(() => act.current.restoreTabs(false)).then(() => act.current.openParams(launch)).finally(() => void act.current.refreshPlaces());
+    // So does a file from an intent (`tabsBack`): its listener below hears the one this view was opened with too.
+    const draft = !!(launch as { draft?: unknown } | null | undefined)?.draft;
+    if (draft) act.current.openParams(launch);
+    const tabsBack = loadDir("").then(() => act.current.restoreTabs(draft)).catch(() => {});
+    void tabsBack.then(() => { if (!draft) act.current.openParams(launch); }).finally(() => void act.current.refreshPlaces());
     // Nothing is looked at while hidden; showing the app again catches up on everything missed.
     let hidden = false;
     // Open files are always probed on show (a change made while parked must show); the folder listings only when it was parked long enough for them to have moved.
@@ -1876,9 +2060,9 @@ export function App() {
       if (nextWs !== wsRef.current) { setTaken([]); setHeld(null); }
       wsRef.current = nextWs;
       askSeq.current++;
-      tabsRef.current.forEach((t) => { states.current.delete(t.path); }); saved.current.clear(); changes.clear(); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
+      tabsRef.current.forEach((t) => { states.current.delete(t.path); }); saved.current.clear(); changes.clear(); closed.current.clear(); dropped.current = null; lastRename.current = null; rowAfter.current = null; setRenaming(null); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
       flights.clear(); // work of the workspace being left must not be shared with the new one
-      setDirs({}); setExpanded(new Set()); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; lastQuery.current = "";
+      setDirs({}); setExpanded(new Set()); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; lastQuery.current = ""; findPlace.current = null;
       pinKnown.current.clear(); // what pinned files were found to be belongs to the workspace being left
       setFind(null); setQuick(false); setParts(null); setAskMenu(null); setMoreMenu(null); setAddOnMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit");
       setSaveAs(null); setConfirmClose(null); setDiskReview(null);
@@ -1891,13 +2075,18 @@ export function App() {
       openedFrom.current.clear(); // so does where its files were opened from
       void loadDir("").then(() => act.current.restoreTabs(false)).finally(() => void act.current.refreshPlaces());
     });
-    // open.url with a file: URL (CONTRACT § 3.8): open it here when it is inside the workspace folder.
+    // open.file, and open.url with a file: URL (CONTRACT § 3.8): open it here when it is inside the workspace folder.
     const offIntent = mini.on("intent", (i) => {
-      if (i.intent === "open.url") void act.current.openFileUrl((i.data as { url?: unknown }).url);
+      if (i.intent === "open.url") void tabsBack.then(() => act.current.openFileUrl((i.data as { url?: unknown }).url));
+      else if (i.intent === "open.file") void tabsBack.then(() => act.current.openParams({ ...i, ...fileToOpen(i.data) })); // `i` itself says who sent it (Kin)
       else if (i.intent === "share.text") act.current.openDraft(i.data);
     });
     // New params for a view that is already open (the shell's search, another app's "open at line").
-    const offCmd = mini.on("command", (c) => { if (c.name === "view.params") act.current.openParams((c.args as { params?: unknown } | undefined)?.params ?? c.args); });
+    const offCmd = mini.on("command", (c) => {
+      if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === UNDO_RENAME) void act.current.undoRename();
+      if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === BRING_BACK && dropped.current !== null) void act.current.reopenClosed(dropped.current);
+      if (c.name === "view.params") act.current.openParams((c.args as { params?: unknown } | undefined)?.params ?? c.args);
+    });
     const offOpen = mini.handle("editor.open.v1", async (input: { path: string; line?: number; column?: number; review?: unknown }) => {
       if (input.review !== undefined) return act.current.showReview(input.review);
       const path = await openFile(input.path, { line: wholeNumber(input.line), column: wholeNumber(input.column) });
@@ -1913,11 +2102,19 @@ export function App() {
       const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
       // Format document: Alt+Shift+F (by the key's place, since Option changes the letter it types on a Mac).
       if (!mod && e.altKey && e.shiftKey && (e.code === "KeyF" || (!e.code && k === "f"))) { e.preventDefault(); formatDocument(); return; }
+      if (e.key === "F2" && !mod && !e.altKey && !e.shiftKey && !document.querySelector('[aria-modal="true"]')) {
+        // The file or folder the keyboard is on in the list or the row of tabs, else the one in front.
+        const row = e.target instanceof Element ? e.target.closest<HTMLElement>(".trow[data-path], .tab[data-tab]") : null;
+        const path = row?.dataset.path ?? row?.dataset.tab ?? activeRef.current;
+        if (path) { e.preventDefault(); act.current.openRename(path, row?.hasAttribute("aria-expanded"), !!row?.dataset.path); }
+        return;
+      }
       if (!mod || e.altKey) return;
       if (!e.shiftKey && k === "p") { e.preventDefault(); void openQuick(); }
       else if (!e.shiftKey && k === "s") { e.preventDefault(); void save(); }
       else if (!e.shiftKey && k === "g" && view.current && modeRef.current === "edit") { e.preventDefault(); view.current.focus(); loadedEditorCore()?.gotoLine(view.current); }
       else if (e.shiftKey && k === "o") { if (act.current.openParts()) e.preventDefault(); }
+      else if (e.shiftKey && k === "t" && closed.current.last(tabsRef.current.map((t) => t.path))) { e.preventDefault(); void act.current.reopenClosed(); }
       else if (e.shiftKey && k === "f") { e.preventDefault(); act.current.openFind(); }
       else if (e.shiftKey && (k === "e" || k === "r" || k === "x") && modeRef.current === "edit" && view.current?.hasFocus) { e.preventDefault(); void act.current.ask(k === "e" ? "explain" : k === "r" ? "review" : "fix"); }
     };
@@ -1937,6 +2134,7 @@ export function App() {
   onWatched.current = (listingMoved) => {
     if (listingMoved) reloadTree(false);
     void checkExternal();
+    void git.refresh();
   };
   useEffect(() => {
     let timer: number | undefined, listingMoved = false;
@@ -2011,6 +2209,8 @@ export function App() {
   const shown: Shown = plain === "edit" && grid.shows(tab) ? "table" : plain;
   if (shown === "table") modeRef.current = "table";
   const showEditor = isText && shown === "edit";
+  /** The last commit is a choice only where there is one. */
+  const diffBase = diffAgainst === "commit" && (!git.ready || !frontFile) ? "saved" : diffAgainst;
   const picked = view.current?.state.selection.main;
   const runnable = showEditor && (moreMenu || addOnMenu) ? rowsNow(addOnRows, !!picked && picked.to > picked.from) : [];
   const both = showEditor && isMd && beside.offered && beside.chosen && !two.second; // two sides at most: the kept file, or the page
@@ -2025,6 +2225,7 @@ export function App() {
     else if (shown === "table") gridLink.focus(true);
     else (row ?? near(".welcome .btn.primary") ?? near('.phead button[aria-label="More"]'))?.focus();
   });
+  const lastClosed = moreMenu ? closed.current.last(tabs.map((t) => t.path)) : undefined;
   const pinnedNow = !!tab && pins.has(tab.path);
   // Gravity, Pins as places (placePane.ts): tell the shell which pinned file this pane shows, so going back to it opens here.
   useGravityPlace(pinnedNow && tab ? tab.path : null, gravityLab);
@@ -2097,6 +2298,17 @@ export function App() {
     return () => { reading = false; };
   }, [shown, diffBase, active, tab?.mtime, checkpointAttempt]);
 
+  /** Open a file that changed since the last commit, at its first change; a new folder opens in Files. */
+  const openChanged = async (f: ChangedFile) => {
+    git.close();
+    if (f.kind === "folder") { mini.ui.openView({ app: "dev.mini.files", view: "main", params: { path: f.path.replace(/\/$/, "") } }); return; }
+    const seq = contextSeq.current, pick = picks.current, line = await git.placeOf(f);
+    if (!live(seq) || pick !== picks.current) return; // something else was opened meanwhile
+    const now = stateOf(f.path)?.doc, disk = saved.current.get(f.path);
+    await openFile(f.path, line ? { line: now && disk && !now.eq(disk) ? lineNow(disk.toString(), now.toString(), line) : line } : undefined).catch(() => {});
+  };
+  const nextChanged = git.ready && frontFile ? nextFile(git.files, frontFile) : undefined;
+
   const dirtyPaths = useMemo(() => new Set(tabs.filter((t) => t.dirty).map((t) => t.path)), [tabs]);
   const onTreeOpen = useCallback((p: string) => { void openFile(p).catch(() => {}); if (compactRef.current) setShowTree(false); }, [openFile]);
   const hints = useMemo(() => folderHints(tabs.filter((t) => !t.draft).map((t) => t.path)), [tabs]);
@@ -2107,7 +2319,7 @@ export function App() {
   const closingDir = closingTab && !closingTab.draft ? dirname(closingTab.path) : "";
   const crumbs = tab ? (tab.draft ? [tab.name] : tab.path.split("/")) : [];
   const cp = checkpoint && tab && checkpoint.path === tab.path ? checkpoint : null;
-  const diffRows = diffBase === "saved" ? unsaved : cp && "rows" in cp ? cp.rows : [];
+  const diffRows = diffBase === "commit" ? commitRows : diffBase === "saved" ? unsaved : cp && "rows" in cp ? cp.rows : [];
   // Round two hundred and eighty-seven: the checkpoint's added lines, what a write through Files brought in, are drawn with a
   // card or routing number masked (`checkpointShown`); the +/− counts are of the rows as Files gave them.
   const cpRows = cp && "rows" in cp ? cp.rows : undefined;
@@ -2203,6 +2415,10 @@ export function App() {
   // "N more notices" opens the rest for this file only; another file starts calm again.
   const noticesOpen = allNoticesFor !== undefined && allNoticesFor === (tab?.path ?? null);
 
+  /** In the More menu: behind "More…" for a file on disk, whose rows are many. */
+  const tabLeavesRow = moreMenu && showEditor && view.current && <MenuItem check={!!loadedEditorCore()?.tabLeaves(view.current)} shortcut={formatShortcut(isApplePlatform() ? "Shift+Alt+M" : "Ctrl+M")}
+    onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.toggleTabOut(v); } }}>Tab leaves code</MenuItem>;
+
   return (
     <div ref={rootRef} class={`ed mini-root${compact ? " compact" : ""}${shell ? " in-shell" : ""}`}>
       {(noWorkspace || fatal) && !tab?.draft && !tab?.unavailable && <div class="center ed-blocker">{noWorkspace ?
@@ -2212,7 +2428,7 @@ export function App() {
       {/* Over the file while the drawer is open: a press beside the list puts it away, as with any menu. */}
       {showTree && compact && <button type="button" class="tree-scrim" tabIndex={-1} aria-label="Close the file list" onClick={() => setShowTree(false)} />}
       {showTree && (
-        <aside class="tree-col" onKeyDown={(e) => { if (compact && e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); setShowTree(false); } }} aria-label="File explorer" onContextMenu={fileMenu.onMenu} data-mini-region="file-tree" data-mini-region-label="File explorer">
+        <aside class="tree-col" onKeyDown={(e) => { if (compact && e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); setShowTree(false); } }} aria-label="File explorer" onContextMenu={fileMenu.onMenu} onKeyDownCapture={fileMenu.onMenuKey} data-mini-region="file-tree" data-mini-region-label="File explorer">
           <div class="tree-head" data-mini-region="file-tree/header" data-mini-region-label="Explorer header"><span class="grow">Files</span>
             <IconButton icon="plus" label="New file" onClick={openNewFile} size={14} />
             <IconButton icon="refresh" label="Refresh files" onClick={refreshTree} size={14} />
@@ -2238,7 +2454,7 @@ export function App() {
         </div>
 
         {(tabs.length > 0 || dryTab?.ghost) && (
-          <ul ref={tabStrip} class="tabs" aria-label="Open files" onContextMenu={fileMenu.onMenu} {...tabRow.props} onWheel={(e) => {
+          <ul ref={tabStrip} class="tabs" aria-label="Open files" onContextMenu={fileMenu.onMenu} onKeyDownCapture={fileMenu.onMenuKey} {...tabRow.props} onWheel={(e) => {
             // The strip has no scrollbar, and an ordinary mouse wheel only turns up and down. On Windows the kit does this for every strip (windowsPointer.ts).
             if (platformKind() !== "windows" && e.deltaY && !e.deltaX && !e.shiftKey && !e.ctrlKey) e.currentTarget.scrollLeft += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
           }} data-mini-region="tabs" data-mini-region-label="Open files">
@@ -2283,7 +2499,7 @@ export function App() {
           {both && <LazyBesidePane key={tab.path} name={tab.name} view={() => view.current} beside={beside} onLink={(url) => openLink(url, pinsRef.current.has(tab.path) ? tab.path : undefined)} stain={stainMarks.length ? stainMarks : undefined} />}
           {two.second && <LazySecondFile file={two.second} two={two} front={active} onSwap={() => void two.swap(openFile)} onClose={() => { two.close(); view.current?.focus(); gridLink.focus(); }} />}
           {tab && tab.kind !== "text" && <div class="center"><Empty icon={fileIcon(tab.name)} title={tab.name} sub={tab.kind === "binary" && fileIcon(tab.name) === "image" ? "This is a picture, and the Editor shows only text." : tab.note}
-            action={<Button size="sm" icon="folder" onClick={() => mini.ui.openView({ app: "dev.mini.files", view: "main", params: { path: tab.path } })}>Open in Files</Button>} /></div>}
+            action={<Button size="sm" icon="folder" onClick={() => void mini.intents.send({ intent: "show.file", data: { path: toHostPath(tab.path) } }).catch(() => {})}>Open in Files</Button>} /></div>}
           {!tab && (
             <div class="center"><div class="welcome">
               <span class="welcome-icon" aria-hidden="true"><Icon name="code" size={20} /></span>
@@ -2299,15 +2515,8 @@ export function App() {
                 <div class="welcome-a">
                   <Button kind="primary" icon="search" onClick={() => void openQuick()}>Open a file <Kbd>{formatShortcut("Mod+P")}</Kbd></Button>
                 </div>
-                {!tabs.length && !storageTaken && recentShown?.ws === wsRef.current && recentShown.files.length > 0 && (
-                  <nav class="welcome-recent" aria-label="Recent files">
-                    <h3 class="welcome-rh">Recent</h3>
-                    {recentShown.files.map((f) => (
-                      <Button key={f.path} kind="ghost" size="sm" icon={fileIcon(basename(f.path))} class="welcome-rf" title={f.path} onClick={() => void openFile(f.path).catch(() => {})}>
-                        <span class="welcome-rn"><FileName name={basename(f.path)} /></span>{dirname(f.path) && <span class="welcome-rd">{dirname(f.path)}</span>}
-                      </Button>
-                    ))}
-                  </nav>
+                {!tabs.length && !storageTaken && recentShown?.ws === wsRef.current && (
+                  <WelcomeFiles recent={recentShown.files.map((f) => f.path)} onOpen={(path) => void openFile(path).catch(() => {})} />
                 )}
               </>}
             </div></div>
@@ -2327,13 +2536,13 @@ export function App() {
           {tab && shown === "diff" && (
             <div class="ed-pane">
               <div class="pane-bar">
-                <Segmented label="Compare with" items={[{ value: "saved", label: "Unsaved changes" }, { value: "checkpoint", label: "Last checkpoint" }]} value={diffBase} onChange={setDiffBase} />
-                <span class="what" title={diffBase === "checkpoint" && cp && "rows" in cp ? `${cp.label} → file on disk` : undefined}>{diffBase === "saved" ? "Saved file → your edits" : cp && "rows" in cp ? `${cp.label} → file on disk` : ""}</span>
+                <Segmented label="Compare with" items={[{ value: "saved", label: "Unsaved changes" }, { value: "checkpoint", label: "Last checkpoint" }, ...(git.ready && frontFile ? [{ value: "commit" as const, label: "Last commit" }] : [])]} value={diffBase} onChange={setDiffBase} />
+                <span class="what" title={diffBase === "checkpoint" && cp && "rows" in cp ? `${cp.label} → file on disk` : undefined}>{diffBase === "commit" ? `Last commit → saved file${dirtyTab ? ", without your unsaved edits" : ""}` : diffBase === "saved" ? "Saved file → your edits" : cp && "rows" in cp ? `${cp.label} → file on disk` : ""}</span>
                 <span class="grow" />
                 {diffRows.length > 0 && <span class="num"><span class="add">+{stats.added}</span> <span class="del">−{stats.removed}</span></span>}
               </div>
               <div class="pane-body">
-                {diffBase === "saved" ? (
+                {diffBase === "commit" ? <LazyCommitDiff git={git} path={tab.path} from={git.files.find((f) => f.path === tab.path)?.from} name={tab.name} stamp={tab.mtime} onRows={setCommitRows} /> : diffBase === "saved" ? (
                   unsaved.length ? <LazyDiffView rows={unsaved} label={`Unsaved changes in ${tab.name}`} /> : <div class="center"><Empty icon="check" title="No unsaved changes" sub={`${tab.name} matches the saved file.`} /></div>
                 ) : !cp || "loading" in cp ? <div class="center"><Spinner color="var(--muted)" /></div>
                   : "error" in cp ? <div class="center"><Empty icon="warn" title="Can't compare with a checkpoint" sub={`Checkpoints are kept by the Files app. ${cp.error}`}
@@ -2359,8 +2568,9 @@ export function App() {
           )}
 
           {dryRun && <BarDryRunView run={dryRun} />}
-          {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} held={viewsHeld} onLibrary={openLibrary} onPick={(p) => void openFile(p).catch(() => {})} onBeside={two.on ? (p) => { setQuick(false); two.keep(p); view.current?.focus(); } : undefined} onClose={() => { setQuick(false); view.current?.focus(); gridLink.focus(); }} />}
-          {find !== null && <LazyFindInFiles initial={find} run={runSearch} replace={replaceFiles} held={viewsHeld} onLibrary={openLibrary} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); gridLink.focus(); }} />}
+          {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} current={isText ? tab : undefined} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} held={viewsHeld} onLibrary={openLibrary} onPick={(p, at) => void openFile(p, at).catch(() => {})} onBeside={two.on ? (p) => { setQuick(false); two.keep(p); view.current?.focus(); } : undefined} onClose={() => { setQuick(false); view.current?.focus(); gridLink.focus(); }} />}
+          {git.shown && <LazyChangedFiles git={git} front={active} unsaved={dirtyPaths.size > 0} onLibrary={openLibrary} onOpen={(f) => void openChanged(f)} />}
+          {find !== null && <LazyFindInFiles initial={find} memory={findPlace} run={runSearch} replace={replaceFiles} held={viewsHeld} onLibrary={openLibrary} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); gridLink.focus(); }} />}
         </div>
 
         {/* Not a live region: the line and column change with every key, and a save says its own words. */}
@@ -2371,7 +2581,7 @@ export function App() {
         </div>
       </main>
 
-      {showEditor && <ChangesCard changes={changes} />}
+      {showEditor && <ChangesCard changes={changes} next={nextChanged && { name: basename(nextChanged.path), path: nextChanged.path, go: () => void openChanged(nextChanged) }} />}
       {askMenu && (
         <Popover x={askMenu.x} y={askMenu.y} width={Math.min(330, window.innerWidth - 16)} label="Ask Agent" onClose={() => setAskMenu(null)}>
           <MenuItem icon="info" agent shortcut={formatShortcut("Mod+Shift+E")} sub="What this code does" onClick={() => void ask("explain")}>Explain</MenuItem>
@@ -2379,27 +2589,31 @@ export function App() {
           <MenuItem icon="wand" agent shortcut={formatShortcut("Mod+Shift+X")} sub="Find what is wrong and correct it" onClick={() => void ask("fix")}>Fix</MenuItem>
         </Popover>
       )}
-      {fileMenu.at && <FileMenu at={fileMenu.at} two={two} onOpen={onTreeOpen} onCloseTab={closeTab} onClose={fileMenu.close} />}
+      {fileMenu.at && <FileMenu at={fileMenu.at} two={two} to={neighbours} draft={!!tabs.find((t) => t.path === fileMenu.at?.path)?.draft} onOpen={onTreeOpen} onRename={openRename} onCloseTab={closeTab} onClose={fileMenu.close} />}
       {moreMenu && (
         <Popover x={moreMenu.x} y={moreMenu.y} width={248} label="More" onClose={() => setMoreMenu(null)}>
           <MenuItem icon="filter" shortcut={formatShortcut("Mod+Shift+F")} onClick={() => { setMoreMenu(null); openFind(); }}>Find in files</MenuItem>
+          {git.offered && <MenuItem icon="history" shortcut={formatShortcut("Shift+Alt+G")} onClick={git.show}>Changed files</MenuItem>}
           {showEditor && <MenuItem shortcut={formatShortcut("Mod+G")} onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.gotoLine(v); } }}>Go to line</MenuItem>}
           {partsLab && isText && shown !== "preview" && shown !== "diff" && <MenuItem icon="list" shortcut={formatShortcut("Mod+Shift+O")} onClick={() => { openParts(); }}>Go to a part</MenuItem>}
-          {showEditor && view.current && <MenuItem check={!!loadedEditorCore()?.tabLeaves(view.current)} shortcut={formatShortcut(isApplePlatform() ? "Shift+Alt+M" : "Ctrl+M")}
-            onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.toggleTabOut(v); } }}>Tab leaves code</MenuItem>}
+          {tab?.draft && tabLeavesRow}
           {showEditor && isText && canFormat(tab.lang) && <MenuItem shortcut={formatShortcut("Shift+Alt+F")} onClick={() => { setMoreMenu(null); formatDocument(); }}>Format document</MenuItem>}
           {showEditor && problems.on && problems.told.now().count > 0 && <MenuItem icon="warn" shortcut={formatShortcut("F8")} onClick={() => { setMoreMenu(null); problems.step(1); }}>Next problem</MenuItem>}
           {lines.on && showEditor && isText && <MenuItem onClick={() => { setMoreMenu(null); lines.show(); }}>Sort and tidy lines</MenuItem>}
           {showEditor && changes.on && changes.count.now() > 0 && <>
             <MenuItem shortcut={formatShortcut("Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(1); }}>Next change</MenuItem>
             <MenuItem shortcut={formatShortcut("Shift+Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(-1); }}>Previous change</MenuItem>
-            <MenuItem onClick={() => { setMoreMenu(null); changes.beginHere(); }}>Start again from here</MenuItem>
+            {!changes.fromCommit() && <MenuItem onClick={() => { setMoreMenu(null); changes.beginHere(); }}>Start again from here</MenuItem>}
           </>}
           {two.on && tab && two.path !== tab.path && <MenuItem icon="beside" onClick={() => { setMoreMenu(null); two.keep(tab.path); view.current?.focus(); }}>Keep this file beside</MenuItem>}
           {two.path && (!two.wide || two.path === tab?.path) && <MenuItem icon="beside" onClick={() => { setMoreMenu(null); two.close(); }}>Close {two.name} beside</MenuItem>}
           <MenuItem icon="plus" onClick={() => { setMoreMenu(null); openNewFile(); }}>New file</MenuItem>
-          {tab && !tab.draft && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); const p = tab.path; void copyText(p).then((ok) => { if (ok) mini.ui.toast("Copied the file's path"); else mini.ui.toastError("Could not copy the path. Your browser did not allow it."); }); }}>Copy path</MenuItem>}
-          {tab && !tab.draft && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); const n = tab.name; void copyText(n).then((ok) => { if (ok) mini.ui.toast("Copied the file's name"); else mini.ui.toastError("Could not copy the name. Your browser did not allow it."); }); }}>Copy file name</MenuItem>}
+          {lastClosed && <MenuItem icon="history" shortcut={formatShortcut("Mod+Shift+T")} onClick={() => { setMoreMenu(null); void reopenClosed(lastClosed.id); }}>Reopen {lastClosed.name}</MenuItem>}
+          {tab && !tab.draft && !tab.unavailable && <MenuItem icon="edit" shortcut="F2" onClick={() => { setMoreMenu(null); openRename(tab.path); }}>Rename file</MenuItem>}
+          {tab && !tab.draft && <PathRows path={tab.path} to={neighbours} run={(fn) => () => { setMoreMenu(null); fn(); }}
+            rare={tabLeavesRow}
+            withLine={showEditor ? () => (view.current && activeRef.current === tab.path ? pathWithLine(tab.path, view.current.state) : undefined) : undefined} />}
+          {isText && <MenuItem icon="send" sub={showEditor && picked && picked.to > picked.from ? "Only the text you selected" : undefined} onClick={() => void sendFile()}>{SEND_TO}</MenuItem>}
           {isText && !tab.draft && mini.kv && !taken.includes(STORAGE_CAP) && <>
             <MenuSep />
             <MenuItem icon="pin" check={pinnedNow} onClick={() => { setMoreMenu(null); void togglePin(); }}>{pinnedNow ? "Unpin this file" : "Pin this file"}</MenuItem>
@@ -2408,10 +2622,6 @@ export function App() {
           {runnable.length > ROWS_INLINE
             ? <MenuItem icon="plus" sub={String(runnable.length)} onClick={() => { setAddOnMenu(moreMenu); setMoreMenu(null); }}>Commands from add-ons…</MenuItem>
             : runnable.map((r) => <MenuItem key={r.id} sub={r.from} onClick={() => { setMoreMenu(null); void runAddOn(r); }}>{r.title}</MenuItem>)}
-          {isText && <>
-            <MenuSep />
-            <MenuItem icon="send" sub={showEditor && picked && picked.to > picked.from ? "Only the text you selected" : undefined} onClick={() => void sendFile()}>{SEND_TO}</MenuItem>
-          </>}
         </Popover>
       )}
       {addOnMenu && (
@@ -2425,6 +2635,7 @@ export function App() {
           {answer.text === undefined ? <div class="asking" role="status"><Spinner /> Asking the agent…</div> : <div class="md answer"><LazyMarkdown text={answer.text} onLink={openLink} /></div>}
         </Dialog>
       )}
+      {renaming && <RenameDialog key={renaming.path} path={renaming.path} folder={renaming.folder} onRename={(name) => finishRename(renaming.path, name)} onClose={() => setRenaming(null)} />}
       {newFile !== null && (
         <Dialog title="New file" sub={newFile.dir ? `in ${newFile.dir}/` : "in the workspace folder"} width={400} onClose={closeNewFile}
           footer={<><Button disabled={creatingFile} onClick={closeNewFile}>Cancel</Button><Button kind="primary" onClick={() => void createFile()} disabled={creatingFile || !newFile.name.trim()}>{creatingFile ? "Creating…" : "Create"}</Button></>}>
