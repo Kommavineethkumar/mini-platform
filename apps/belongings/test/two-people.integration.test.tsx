@@ -91,6 +91,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
     await asha.press("Hand Projector to");
     await ben.says("You have it since today");
     await vic.says("has it since today");
+    await until("the notice for Ben", () => ben.told().length > 0);
     expect([asha.told(), ben.told(), vic.told()]).toEqual([["Ben asks for Projector"], ["Asha handed you Projector"], []]);
     // The answered ask is gone from the room: Ben's page took it away.
     await until("one entry left", () => things().length === 1);
