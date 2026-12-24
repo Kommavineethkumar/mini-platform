@@ -1851,8 +1851,10 @@ const ONE_PER_TASK: &str = "kind IN ('task_assigned','task_work','review_request
 const SETTLED: &str = "settled";
 /// A task comment that hands the task to its recipient, or gives it back to them (`handoverBody`, `giveBackBody` in `@mini/briefs/handover`).
 const HANDED: [&str; 2] = ["Handed over to", "Giving this back."];
+/// The note that asks whoever has the task to give it back.
+const ASKED_BACK: &str = "Can I have this back?";
 /// Notes that ask something of whoever has the task: to give it back, or to change what was not approved.
-const WANTED: [&str; 2] = ["Can I have this back?", "Sent back."];
+const WANTED: [&str; 2] = [ASKED_BACK, "Sent back."];
 /// The note that asks somebody to look at work that stays with the person who did it.
 const TO_REVIEW: [&str; 1] = ["Ready for review."];
 /// SQL for a comment's notification whose text starts with one of `firsts` and names the person it is for.
@@ -5624,10 +5626,10 @@ impl SqliteTx<'_> {
         )?;
         Ok(())
     }
-    /// `user` said "I have this": what gave them the task is read.
+    /// `user` said "I have this": what gave them the task is read, and so is what asked for it back, which it answers.
     pub fn notifications_taken(&mut self, task: &str, user: &str) -> MiniResult<()> {
         self.exec(
-            &format!("UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND (kind = 'task_assigned' OR {})", note_to_reader(&HANDED)),
+            &format!("UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND (kind = 'task_assigned' OR {})", note_to_reader(&[HANDED[0], HANDED[1], ASKED_BACK])),
             params![task, user, mini_contract::now_ms()],
         )?;
         Ok(())
