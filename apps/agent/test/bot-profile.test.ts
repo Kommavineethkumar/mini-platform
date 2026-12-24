@@ -100,7 +100,7 @@ describe("botProfile", () => {
   });
 
   it("leads how it is doing with the same state line its chat shows", () => {
-    expect(profile({ lastStatus: undefined }).doing).toEqual(["No runs yet"]);
+    expect(profile({ lastStatus: undefined }).doing).toEqual(["New"]);
     expect(profile({ lastStatus: "error" }).doing[0]).toBe("Last run failed");
     const working = botProfile(view({ b: { running: true, runId: "r", queue: [] } }, { r: { status: "running", steps: [] } }), bot(), { now: NOW });
     expect(working.doing[0]).toMatch(/^(Working|Thinking)/);

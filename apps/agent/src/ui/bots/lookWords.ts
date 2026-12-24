@@ -22,12 +22,19 @@ const listed = (w: readonly string[]) => (w.length < 2 ? w.join("") : `${w.slice
 export const appsWords = (l: Pick<BotLooks, "apps">): string => listed(l.apps.map((a) => APP_WORDS[a]));
 export const levelLine = (l: Pick<BotLooks, "level">): string => (l.level === "prepare" ? "I look, and get things ready for you. I never send, change or buy anything without your yes." : "I look, and tell you what I found. I never send, change or buy anything.");
 export const comesLine = (l: Pick<BotLooks, "perDay">): string => (l.perDay === undefined ? "Whenever there's something you'd want to act on." : `At most ${l.perDay === 1 ? "once" : `${l.perDay} times`} a day, with what you'd want to act on.`);
-export const capLine = (cap: number): string => (cap > 0 ? `${money(cap)} of AI a day for all your bots together. Then I stop until tomorrow.` : "Nothing: your daily AI limit is $0, so I can't look until you raise it.");
 /** What the chosen model costs, at most: seeing that something changed is free, so that is said first. */
 export function modelLine(m: { label: string; askUsd: number; runUsd: number } | undefined): string {
   if (!m) return noModelWords.none_known;
   if (m.runUsd <= 0) return `${m.label} runs on this device and costs nothing.`;
   return `Seeing whether anything changed is free. Then ${m.label} costs ${money(m.askUsd)} at most to judge it, and ${money(m.runUsd)} at most for a closer look.`;
+}
+
+/** The card's one line about money: what is free, the most one closer look costs on which model, and where the day stops. */
+export function costLine(m: { label: string; askUsd: number; runUsd: number } | undefined, cap: number): string {
+  if (!(cap > 0)) return "Your daily AI limit is $0, so I can't look until you raise it.";
+  if (!m) return noModelWords.none_known;
+  if (m.runUsd <= 0) return `Nothing. ${m.label} runs on this device.`;
+  return `Nothing while nothing changes. A closer look costs ${money(m.askUsd + m.runUsd)} at most with ${m.label}, and all your bots together stop at ${money(cap)} a day.`;
 }
 
 /** When a put-off update comes back: in three hours, or when the bot's hours open after that. */

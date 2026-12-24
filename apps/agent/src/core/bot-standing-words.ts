@@ -30,7 +30,7 @@ const STANDING_WORDS: Record<Exclude<BotStandingWhy, "step" | "retry" | "elsewhe
   archived: "Archived",
   "triggers-off": "Paused: its triggers are off",
   ready: "Ready",
-  new: "No runs yet",
+  new: "New",
 };
 
 /** The words every surface uses to say a bot's trouble: Fleet and its chip, the profile, the Dashboard widget. `ui/bot.ts` re-exports them. */

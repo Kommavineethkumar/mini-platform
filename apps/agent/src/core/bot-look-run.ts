@@ -125,10 +125,11 @@ export async function runLook(d: LookDeps, bot: Conversation, o: { asked?: boole
   };
 
   // what waited for the hours to open, for tomorrow or for "later" comes first; it needs no look
+  // (a look the person asked for comes to them where they asked: the view that pressed it shows it)
   const tellDue = async () => {
-    if (!(await d.mayTell())) return;
+    if (!o.asked && !(await d.mayTell())) return;
     const due = await takeDueUpdates(d.kv, bot.id, d.now()).catch(() => []);
-    if (due.length) await d.tell(due).catch(() => undefined);
+    if (due.length && !o.asked) await d.tell(due).catch(() => undefined);
   };
   await tellDue();
 

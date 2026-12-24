@@ -112,8 +112,8 @@ describe("the empty chat screen's bots", () => {
     const c = await start();
     await make(c, "Scout");
     await leave(c);
-    expect(picks()[0]?.textContent).toContain("No runs yet");
-    expect(picks()[0]?.getAttribute("title")).toBe("No runs yet");
+    expect(picks()[0]?.textContent).toContain("New");
+    expect(picks()[0]?.getAttribute("title")).toBe("New");
   });
 
   it("opens the chosen bot's chat", async () => {

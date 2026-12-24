@@ -13,7 +13,7 @@ import { toast, toastError } from "../common";
 import { copyText } from "../copy";
 import type { Controller, UiState } from "../controller";
 import { errText } from "./actions";
-import { APP_WORDS, appsWords, capLine, clock, comesLine, dayLine, hoursLine, levelLine, lookedWords, lookLine, modelLine, waitingOf } from "./lookWords";
+import { APP_WORDS, appsWords, clock, comesLine, costLine, dayLine, hoursLine, levelLine, lookedWords, lookLine, modelLine, waitingOf } from "./lookWords";
 import { botByline, botName } from "./Thread";
 
 const offsetNow = () => -new Date().getTimezoneOffset();
@@ -25,7 +25,7 @@ export function useBotLooks(c: Controller, s: UiState, on = true): void {
   const models = s.models.length;
   useEffect(() => {
     if (!on || !stamp) return;
-    const read = () => { if (document.visibilityState !== "hidden") void c.loadBotLooks(); };
+    const read = () => { if (typeof document !== "undefined" && document.visibilityState !== "hidden") void c.loadBotLooks(); };
     read();
     const t = setInterval(read, EVERY_MS);
     window.addEventListener("focus", read);
@@ -70,8 +70,7 @@ export function LookOffer({ c, s, conv, onChange }: { c: Controller; s: UiState;
             {row("When", hoursLine(terms))}
             {row("By myself", levelLine(terms))}
             {row("I'll come to you", comesLine(terms))}
-            {row("Most I'll use", capLine(v.capUsd))}
-            {row("What it costs", modelLine(v.models.find((m) => m.key === terms.model)))}
+            {row("What it costs", costLine(v.models.find((m) => m.key === terms.model), v.capUsd))}
           </dl>
         ) : <div class="look-none">{noModelWords.none_known} Looking around needs one with a known price of $6 or less per million tokens in and out together.</div>}
         <div class="look-foot">
@@ -171,7 +170,7 @@ type Level = BotLooks["level"] | "ask";
 /** Until tomorrow: the start of the next day here; the bot's own hours still hold after it. */
 const tomorrow = (now: number) => { const d = new Date(now); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime(); };
 
-export function LookSheet({ c, s, conv, onClose, onSettings }: { c: Controller; s: UiState; conv: Conversation; onClose: () => void; onSettings: () => void }) {
+export function LookSheet({ c, s, conv, onClose, onSettings }: { c: Controller; s: UiState; conv: Conversation; onClose: () => void; onSettings: (tab?: "triggers") => void }) {
   const saved = looksOf(conv.botLooks);
   const offer = c.offerBotLooks();
   const v = s.botLooks;
@@ -199,9 +198,10 @@ export function LookSheet({ c, s, conv, onClose, onSettings }: { c: Controller; 
   });
   const quiet = (until: number | null | undefined) => void save("That could not be saved", () => c.quietBot(conv.id, until));
   const off = level === "ask";
+  const schedules = (conv.botTriggers ?? []).filter((t) => t.kind === "schedule" && t.enabled).length;
   return (
     <Sheet title={`How ${name} works for you`} sub={botByline(conv)} width={480} onClose={onClose}
-      footer={<><Button onClick={onSettings}>All settings</Button><span class="look-gap" />{saved && <Button disabled={busy} onClick={() => { void c.lookNow(conv.id); onClose(); }}>Look now</Button>}
+      footer={<><Button onClick={() => onSettings()}>All settings</Button><span class="look-gap" />{saved && <Button disabled={busy} onClick={() => { void c.lookNow(conv.id); onClose(); }}>Look now</Button>}
         <Button kind="primary" disabled={busy || !changed || !!problem} busy={busy} onClick={() => void apply()}>{off || saved ? "Save" : "Start"}</Button></>}>
       <div class="look-sheet">
         {saved && (
@@ -235,6 +235,7 @@ export function LookSheet({ c, s, conv, onClose, onSettings }: { c: Controller; 
           <Select label="AI all your bots may use a day" value={String(v?.capUsd ?? 0)} options={[...new Set([...CAPS, v?.capUsd ?? 0])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: n > 0 ? money(n) : "None" }))} onChange={(x) => void save("The limit could not be saved", () => c.setBackgroundCap(Number(x)))}
             hint={v?.usedUsd === undefined ? undefined : `${money(v.usedUsd)} used today${mine?.day === localClock(now, offsetNow()).day && mine.usd > 0 ? `, ${money(mine.usd)} of it by ${name}` : ""}. Mini's other background AI shares it.`} />
         </div>
+        <div class="look-quiet"><span>{schedules ? `Runs on ${schedules === 1 ? "a schedule" : `${schedules} schedules`} you set` : "At a set time, too"}</span><Button size="sm" onClick={() => onSettings("triggers")}>{schedules ? "Change" : "Add a schedule"}</Button></div>
         {saved && (
           <div class="look-field"><span class="lbl">What you've told it</span>
             {!!saved.told?.length && <ul class="look-told">{saved.told.map((t) => <li key={t.text}><span>{t.text}</span><IconButton icon="x" size={13} label={`Forget: ${t.text}`} disabled={busy} onClick={() => void save("That could not be saved", () => c.untellBot(conv.id, t.text))} /></li>)}</ul>}

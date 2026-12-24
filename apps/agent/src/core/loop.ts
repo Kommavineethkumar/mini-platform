@@ -1070,7 +1070,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const run: Run = input.resume ?? {
     id: runId,
     conversationId: conv.id,
-    title: titleFrom(input.text),
+    title: conv.bot && opts.look ? "Looked around" : titleFrom(input.text),
     prompt: input.text,
     status: "running",
     startedAt,
@@ -1333,7 +1333,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const dialogBlocked = new Set<string>();
   const toolSteps = () => run.steps.filter((s) => s.kind === "tool" && !s.blocked && s.countsTowardLimit !== false).length;
   const island = (state: "working" | "needs" | "done" | "rest", text: string) =>
-    !isSub &&
+    // a look says nothing on the way: only what it brings comes to the person (core/bot-look-tell.ts)
+    !isSub && !opts.look &&
     p.emit({ type: "island", state, text, progress: state === "working" || state === "needs" ? { done: toolSteps(), total: maxSteps } : undefined });
   island("working", `${run.title} · starting`);
 
@@ -2416,7 +2417,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const r = await botMemoryTool(BOT_STATE_SET, { state: tu.input.statePatch });
         if (r?.isError) return res(r.content, true);
       }
-      conv!.quietChecks = { count: (conv!.quietChecks?.count ?? 0) + 1, lastAt: now(), lastSummary: summary };
+      if (!looking) conv!.quietChecks = { count: (conv!.quietChecks?.count ?? 0) + 1, lastAt: now(), lastSummary: summary };
       quietCheckFinished = true;
       return res("Quiet check recorded.");
     }

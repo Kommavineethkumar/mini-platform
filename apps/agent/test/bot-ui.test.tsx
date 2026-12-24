@@ -43,7 +43,7 @@ it("creates and chats with a bot through the rendered interface", async () => {
   // the bot as its chat will show it, before it exists
   expect(root.querySelector('[aria-label="Preview"]')?.textContent).toContain("Orion");
   expect(root.querySelector('[aria-label="Preview"] .mini-bot')?.getAttribute("data-state")).toBe("idle");
-  expect(root.querySelector(".bot-presence")?.textContent).toContain("No runs yet");
+  expect(root.querySelector(".bot-presence")?.textContent).toContain("New");
   // Cancel is on the first step; later steps offer Back
   await act(() => { [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Back")!.click(); });
   await act(() => { [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Cancel")!.click(); });
@@ -57,7 +57,7 @@ it("creates and chats with a bot through the rendered interface", async () => {
   expect(root.textContent).toContain("Last 7 days");
   await act(() => { root.querySelector<HTMLButtonElement>('button[aria-label="Tasks"]')!.click(); });
   expect(root.querySelector("textarea")).not.toBeNull();
-  expect([...root.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Add responsibility")).toBe(true);
+  expect([...root.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Add responsibility")).toBe(false);
   expect([...root.querySelectorAll("button")].some((b) => b.textContent?.trim() === "New bot")).toBe(true);
   c.applyLaunch(parseLaunch({ attachments: [{ kind: "terminal", label: "output", text: "private" }] }));
   const originalCap = mini.cap;
@@ -83,7 +83,5 @@ it("creates and chats with a bot through the rendered interface", async () => {
   await act(async () => { await c.send("Hello"); await c.session.idle(); });
   expect(root.textContent).toContain("Hello from fake model");
   expect(root.querySelector(".bot-presence-state")?.textContent).toBe("Ready");
-  await act(() => { [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Add responsibility")?.click(); });
-  expect(views).toContainEqual(expect.objectContaining({ app: "dev.mini.recipes", params: expect.objectContaining({ conversationId: c.state.conv?.id, bot: true }) }));
   await act(() => render(null, root)); root.remove(); c.dispose();
 });

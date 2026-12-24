@@ -6,7 +6,8 @@ import { eligibleBackgroundModels, resolveBackground } from "../core/background-
 import { readSpendToday } from "../core/background-spend";
 import { lookAskUsd, lookRunUsd, lookStateKey, lookStateOf } from "../core/bot-look-run";
 import { type BotLooks, LOOK_DEFAULTS, LOOK_LIMITS, LOOK_TRIGGER_ID, looksOf, oneLine } from "../core/bot-looks";
-import { type BotUpdate, readBotUpdates, setBotUpdate } from "../core/bot-updates";
+import { lookTeller } from "../core/bot-look-tell";
+import { type BotUpdate, isWaiting, readBotUpdates, setBotUpdate } from "../core/bot-updates";
 import { readSettings } from "../core/settings";
 import type { AgentStore } from "../core/store";
 import type { Conversation, KvStore } from "../core/types";
@@ -50,9 +51,11 @@ export class LookActions {
       const spend = await readSpendToday(this.h.kv, this.now()).catch(() => undefined);
       const st = this.h.state;
       const input = { models: st.models, ...(st.modelProviders ? { providers: st.modelProviders } : {}), modelPrices: s.modelPrices };
-      const models: LookModel[] = eligibleBackgroundModels(input).map((m) => ({ key: m.key, label: m.name ?? m.model, askUsd: lookAskUsd(m), runUsd: lookRunUsd(m) }));
       // the model a person already agreed to for background AI comes first: it is the one they know the price of
       const chosen = s.backgroundModel ? resolveBackground({ ...input, setting: s.backgroundModel }) : undefined;
+      const usable = eligibleBackgroundModels(input);
+      if (chosen?.kind === "model" && !usable.some((m) => m.key === chosen.model.key)) usable.unshift(chosen.model);
+      const models: LookModel[] = usable.map((m) => ({ key: m.key, label: m.name ?? m.model, askUsd: lookAskUsd(m), runUsd: lookRunUsd(m) }));
       const suggested = chosen?.kind === "model" ? chosen.model.key : models[0]?.key;
       if (seq !== this.seq) return;
       const byId = Object.fromEntries(rows.filter((r) => !!r));
@@ -115,7 +118,9 @@ export class LookActions {
     this.patch({ looking: [...this.view.looking, id] });
     try {
       const r = await this.h.mini.invoke("agent.bot.trigger.v1", { conversationId: id, triggerId: LOOK_TRIGGER_ID });
-      return r.status === "ok" ? (r.output as { reason?: string } | undefined)?.reason : "failed";
+      const reason = r.status === "ok" ? (r.output as { reason?: string } | undefined)?.reason : "failed";
+      if (reason === "brought") await this.comeBack(id);
+      return reason;
     } catch {
       return "failed";
     } finally {
@@ -124,10 +129,20 @@ export class LookActions {
     }
   }
 
+  /** They pressed Look now and went on to something else: what it brought comes to them there. In front of its chat it is already on screen. */
+  private async comeBack(id: string): Promise<void> {
+    if (this.h.state.conv?.id === id && typeof document !== "undefined" && document.visibilityState === "visible" && document.hasFocus()) return;
+    const bot = this.h.state.convs.find((x) => x.id === id);
+    const due = (await readBotUpdates(this.h.kv, id)).filter((u) => isWaiting(u, this.now()) && this.now() - u.at < 10 * 60_000);
+    if (!bot || !due.length) return;
+    const t = lookTeller((cap, op, args) => this.h.mini.cap(cap, op, args), bot);
+    if (await t.mayTell()) await t.tell(due).catch(() => undefined);
+  }
+
   /** The day's limit all background AI shares: Mini's own setting, changed by the person here. */
   async setCap(usd: number): Promise<void> {
     if (!Number.isFinite(usd) || usd < 0) throw new Error("Choose a limit.");
-    await this.h.mini.updateSettings({ backgroundDailyBudgetUsd: usd });
+    await this.h.mini.updateSettings({ backgroundDailyBudgetUsd: String(usd) });
     await this.load();
   }
 

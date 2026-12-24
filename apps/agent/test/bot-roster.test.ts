@@ -124,7 +124,7 @@ describe("a roster card", () => {
   });
 
   it("says so when it has never run", () => {
-    expect(card({ lastStatus: undefined })).toMatchObject({ state: "idle", status: "No runs yet" });
+    expect(card({ lastStatus: undefined })).toMatchObject({ state: "idle", status: "New" });
     expect(card({ lastStatus: undefined, botTriggers: [trigger({ scheduleHint: "Every day at 15:30" })] }).status).toBe("Next run today 15:30");
   });
 
