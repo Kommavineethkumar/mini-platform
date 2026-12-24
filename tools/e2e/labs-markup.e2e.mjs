@@ -2,7 +2,7 @@
 // `host.webview` is answered here by a second page of the same Chrome: its scripts and pictures are real, the site is made up.
 // `--binary <mini>` or MINI_E2E_BINARY; pictures go to MINI_SHOTS.
 import assert from "node:assert/strict";
-import { check, done, setup, snap } from "./lib.mjs";
+import { browserMenuRow, check, done, setup, snap } from "./lib.mjs";
 
 const t = await setup();
 const APP = "dev.mini.browser", URL_ = "https://harbour-roastery.example/wholesale?account=marta%40sousafilhos.example";
@@ -32,15 +32,15 @@ try {
   await check("switch off: no row in the menu", async () => {
     const { page, frame } = await open({ settings: {} });
     await menu(frame);
-    await frame.getByRole("menuitem", { name: "Select part of the page…" }).waitFor();
-    assert.equal(await frame.getByRole("menuitem", { name: "Take a picture of this page…" }).count(), 0);
+    assert.ok(await browserMenuRow(frame, "Select part of the page…"));
+    assert.equal(await browserMenuRow(frame, "Take a picture of this page…"), undefined);
     await page.close();
   });
 
   await check("a numbered box, a cover, the whole page, and what the Agent is handed", async () => {
     const { page, frame } = await open();
     await menu(frame);
-    await frame.getByRole("menuitem", { name: "Take a picture of this page…" }).click();
+    await (await browserMenuRow(frame, "Take a picture of this page…")).click();
     const editor = frame.getByRole("dialog", { name: "Mark up this page" });
     await editor.waitFor();
     const at = await editor.locator(".mkp-svg").boundingBox(), k = at.width / 1180, price = await site.locator("#price").boundingBox();
@@ -68,7 +68,7 @@ try {
     await check(`looks right: ${theme}, ${w} px`, async () => {
       const { page, frame } = await open({ theme, w });
       await menu(frame);
-      await frame.getByRole("menuitem", { name: "Take a picture of this page…" }).click();
+      await (await browserMenuRow(frame, "Take a picture of this page…")).click();
       await frame.locator(".mkp").waitFor();
       await page.keyboard.press("b"); await page.keyboard.press("Enter");
       await snap(page, `markup-${theme}-${w}`);

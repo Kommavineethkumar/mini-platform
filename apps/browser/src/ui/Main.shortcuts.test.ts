@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { openMenuGroup } from "../test-support/moreMenu";
 import { Main } from "./Main";
 import { ready as init, mini } from "../mini";
 import { isApplePlatform } from "@mini/kit";
@@ -126,6 +127,7 @@ it.each([
     if (visible && surface === "keyboard") {
       await openMore();
       await act(() => [...document.querySelectorAll<HTMLButtonElement>('[aria-label="More"] [role="menuitem"]')].find((el) => el.textContent?.includes("More…"))?.click());
+      await openMenuGroup("Snoozed (1)");
       const wake = document.querySelector<HTMLElement>(`[data-snoozed-tab="${old}"]`)?.closest("button");
       if (!wake) throw new Error("Missing explicit Snoozed-tab row");
       await act(() => wake.click());
