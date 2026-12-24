@@ -24,7 +24,8 @@ function monthOf(word: string): number {
 /** A day, or two numbers that fit both ways round, or null when the cell is not a day at all. */
 type Read = { date: string | null } | { a: number; b: number; year: number } | null;
 
-const century = (y: string): number => (y.length === 2 ? 2000 + Number(y) : Number(y));
+/** Two digits: 99 has been, as in day.ts. */
+const century = (y: string): number => (y.length === 2 ? (Number(y) >= 70 ? 1900 : 2000) + Number(y) : Number(y));
 
 function readCell(cell: string): Read {
   // A day with its time is short, and a long cell would make the patterns below slow.
