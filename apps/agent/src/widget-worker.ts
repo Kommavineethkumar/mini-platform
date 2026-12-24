@@ -4,10 +4,12 @@
 import type { WorkerCtx } from "@mini/sdk/worker";
 import type { WidgetAvatar } from "@mini/types";
 import { readBotRuntime } from "./core/bot-engine";
+import { looksOf } from "./core/bot-looks";
+import { isWaiting, readBotUpdates } from "./core/bot-updates";
 import type { RemoteCommand } from "./core/control";
 import { AgentStore, K } from "./core/store";
 import type { KvStore } from "./core/types";
-import { avatarOfLook, botsWidget, LIVE_READS, needsYouWidget, runsWidget, type AvatarLookup, type LiveRun } from "./core/widgets";
+import { avatarOfLook, botsWidget, LIVE_READS, needsYouWidget, runsWidget, type AvatarLookup, type BroughtRow, type LiveRun } from "./core/widgets";
 import { createWorkerPlatform } from "./platform/worker";
 
 /** The "Agent runs" widget from the store: the list, and for the few runs that are going what each is on and whether it was asked to pause. */
@@ -31,6 +33,13 @@ async function botAvatars(kv: KvStore): Promise<AvatarLookup> {
   return (id) => faces.get(id);
 }
 
+/** What the bots their person started have found and still wait with. */
+async function broughtNow(store: AgentStore): Promise<BroughtRow[]> {
+  const now = Date.now();
+  const bots = (await store.listConversations()).filter((b) => b.bot && !b.archived && looksOf(b.botLooks));
+  return (await Promise.all(bots.map(async (b) => (await readBotUpdates(store.kv, b.id).catch(() => [])).filter((u) => isWaiting(u, now)).map((u) => ({ botId: b.id, bot: b.title, id: u.id, title: u.title, at: u.showAt }))))).flat();
+}
+
 export default {
   async "agent.widget.runs.v1"(input: { limit?: number }, ctx: WorkerCtx) {
     return runsNow(input, ctx);
@@ -40,7 +49,7 @@ export default {
     const store = new AgentStore(createWorkerPlatform(ctx).store);
     const waiting = (await store.listRuns()).filter((r) => r.status === "waiting").slice(0, 20);
     const runs = (await Promise.all(waiting.map((r) => store.getRun(r.id)))).filter((r): r is NonNullable<typeof r> => !!r);
-    return needsYouWidget(runs, input, Date.now(), await botAvatars(createWorkerPlatform(ctx).store));
+    return needsYouWidget(runs, input, Date.now(), await botAvatars(store.kv), await broughtNow(store));
   },
 
   /** The Bots widget: every bot, archived ones last, those that need a look first. */
