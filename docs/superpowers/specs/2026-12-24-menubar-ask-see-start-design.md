@@ -34,10 +34,14 @@ A click on the icon, or its key from any app (D130). The key is the person's bin
 
 A press can take the keyboard from the window before it is reported (a click on the Windows icon, a held key on X11). The window has then just closed, so that press does not open it again.
 
+## Keeping it open
+
+A press on the head sends `menubar.drag` and then the window op `startDrag` (`pages/menubar/tearOff.tsx`). The desktop knows where it last put the window: more than 8 points away during a drag, the person has torn it off (D131), and `menubarShown` says `kept: true`. More › Keep this window open (`menubar.keep`) does the same without a drag, for the keyboard and for Wayland, where a window cannot know its place. Kept, its top stays where the person put it while its height follows its content. `menubar.close` puts it back on the icon.
+
 ## Privacy
 
 Locked: counts only, and what was asked and made is forgotten. Presenting: no titles, chats, notes or box; the switches stay, so Presenting can be turned off. A private sidebar row is never named. An answer's links are shown as words. The island can neither ask nor switch.
 
 ## Not in this change
 
-Files or pictures with a message, the window on Linux, tearing it off, and calls with bots.
+Files or pictures with a message, the window on Linux, and calls with bots.

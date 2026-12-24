@@ -126,7 +126,7 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </path>
 </svg>
 </button>
-<button type="button" class="ib mini-ib" aria-label="Export" title="Export as PNG or SVG" aria-expanded="false" aria-haspopup="menu">
+<button type="button" class="ib mini-ib" aria-label="Export" title="Export as a picture or slides" aria-expanded="false" aria-haspopup="menu">
 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
 <path d="M12 15V3">
 </path>
@@ -333,7 +333,7 @@ exports[`the board view > draws an empty board with its first-run card 1`] = `
 </path>
 </svg>
 </button>
-<button type="button" class="ib mini-ib" aria-label="Export" title="Export as PNG or SVG" aria-expanded="false" aria-haspopup="menu">
+<button type="button" class="ib mini-ib" aria-label="Export" title="Export as a picture or slides" aria-expanded="false" aria-haspopup="menu">
 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
 <path d="M12 15V3">
 </path>

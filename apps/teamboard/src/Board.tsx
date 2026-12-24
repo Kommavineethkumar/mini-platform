@@ -15,6 +15,7 @@ import { boardDoneColumn, reviewMoveReason } from "./core";
 import { AssigneeMark, BlockedPill, BotRun, MilestoneBadge, ProgressMark, RiskPills, WorkPill } from "./parts";
 import { CardField, FieldControl } from "./fields";
 import { onSidebarActivate, syncSidebar } from "./sidebar";
+import { openTasks, shownTask, type OpenTasks } from "./openTasks";
 import { PERSONAL_ME, VIEW_RUN_BUDGET_MS, declinePersonalWork, drivePersonalWork, noSwap, personalBoard, personalKey, postPersonalHeld, startPersonalWork, type PersonalHeld } from "./personal";
 import { useBoardSurface } from "./BoardSurface";
 import { SURFACE_WRITER } from "./surface";
@@ -174,6 +175,9 @@ export function taskParam(p: unknown): string | undefined {
   return v;
 }
 
+/** `{ newTask: true }`: a view opened to start a new task (the plus on Board's row while another view has a draft). */
+export const newTaskParam = (p: unknown): boolean => !!p && typeof p === "object" && (p as { newTask?: unknown }).newTask === true;
+
 const activeInspectionScope = (ctx: Ctx) => {
   const active = mini.context;
   return active?.account === ctx.account && active?.org === ctx.org && active?.workspace === ctx.workspace && active?.project === ctx.project;
@@ -197,6 +201,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const openEpoch = useRef(0);
   const openIdNow = useRef<string | null>(null);
   const blockFollowing = useRef<(() => boolean) | null>(null);
+  const closeSheet = useRef<(() => void) | null>(null);
   const openTaskDraft = useRef<ReadOpenTaskDraft>();
   const [recoveredTaskDraft, setRecoveredTaskDraft] = useState<{ api: typeof api; draft: OpenTaskDraft }>();
   useLayoutEffect(() => setRecoveredTaskDraft(undefined), [api]);
@@ -591,43 +596,95 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   // A task named in view params opens after its board loads.
   const initialTask = taskParam(mini.view.params);
-  const wanted = useRef<{ id: string; sidebar: boolean; epoch: number } | undefined>(
-    initialTask ? { id: initialTask, sidebar: false, epoch: openEpoch.current } : undefined,
-  );
-  const queueOpen = (id: string, sidebar: boolean) => {
-    wanted.current = { id, sidebar, epoch: ++openEpoch.current };
+  type Wanted = { id: string; row?: "mine" | "open" | undefined; epoch: number };
+  const wanted = useRef<Wanted | undefined>(initialTask ? { id: initialTask, epoch: openEpoch.current } : undefined);
+  const wantNew = useRef(newTaskParam(mini.view.params));
+  const queueOpen = (id: string, row?: Wanted["row"]) => {
+    wanted.current = { id, row, epoch: ++openEpoch.current };
     setWantTick((n) => n + 1);
   };
+  const queueNew = () => { wantNew.current = true; setWantTick((n) => n + 1); };
   useEffect(() => mini.on("command", (c) => {
-    const t = taskParam((c as { args?: unknown }).args);
-    if (t) queueOpen(t, false);
+    const args = (c as { args?: unknown }).args;
+    const t = taskParam(args);
+    if (t) queueOpen(t);
+    else if (newTaskParam(args)) queueNew();
   }), []);
-  useEffect(() => onSidebarActivate((id) => { queueOpen(id, true); return undefined; }), []);
+  // The open task's row in Mini's sidebar, and what a press there does while its sheet is open.
+  const openRows = useRef<OpenTasks | null>(null);
+  const sheetHeld = () => openIdNow.current !== null && !!blockFollowing.current?.();
+  const refuseLeave = () => mini.ui.toastError("Finish or close the current task before opening another task.");
+  useEffect(() => {
+    let rows: OpenTasks | null = null;
+    const offActivate = onSidebarActivate((id) => {
+      const answer = rows?.press(id);
+      if (answer) return "another" in answer ? answer : false;
+      queueOpen(id, "mine");
+      return undefined;
+    });
+    try {
+      rows = openTasks({ sidebar: mini.sidebar, instance: mini.view.instance }, {
+        held: sheetHeld,
+        here: (id) => !!latestBoard.current?.tasks.some((t) => t.id === id),
+        refuse: refuseLeave,
+        open: (id) => queueOpen(id, "open"),
+        close: (id) => {
+          if (closeSheet.current) closeSheet.current(); else setOpenId(null);
+          return openIdNow.current !== id;
+        },
+        create: queueNew,
+      });
+    } catch { /* no sidebar in this shell */ }
+    openRows.current = rows;
+    const offLifecycle = mini.on("lifecycle", ({ state }) => { if (state === "active") rows?.again(); });
+    // This board goes (another project or workspace is shown here): so does its sheet.
+    return () => { offActivate(); offLifecycle(); rows?.show(null); rows?.stop(); openRows.current = null; };
+  }, []);
+  useEffect(() => {
+    if (!data || !wantNew.current) return;
+    wantNew.current = false;
+    if (sheetHeld()) { refuseLeave(); return; }
+    if (!data.can.write) { mini.ui.toast("You can view this board but not add tasks to it."); return; }
+    setOpenId(null);
+    startAdding(firstAddColumn);
+  }, [data, wantTick]);
   useEffect(() => {
     if (!data || !wanted.current) return;
-    const { id, sidebar, epoch } = wanted.current;
+    const { id, row, epoch } = wanted.current;
     wanted.current = undefined;
     const current = () => openEpoch.current === epoch;
-    const canLeaveCurrentTask = () => {
-      if (openIdNow.current === id || !blockFollowing.current?.()) return true;
-      mini.ui.toastError("Finish or close the current task before opening another task.");
-      return false;
+    const mayLeave = () => openIdNow.current === id || !sheetHeld();
+    if (!current()) return;
+    if (data.tasks.some(t => t.id === id)) {
+      if (mayLeave()) setOpenId(id);
+      // The sheet here has a draft. A new view has nothing open, so it takes the task and does not ask again.
+      else mini.ui.openView({ view: "main", params: { task: id }, newInstance: true });
+      return;
+    }
+    // Showing another board changes this view too, so a draft here comes first.
+    if (!mayLeave()) { refuseLeave(); return; }
+    const unfound = () => mini.ui.toastError("That task was not found on this board. It may be on another board, or deleted.");
+    const missing = () => { unfound(); openRows.current?.forget(id); };
+    if (!row || personal) { missing(); return; }
+    // Sidebar entries span projects in this workspace. Only a still-assigned exact card can redirect the board; an open task
+    // need not be assigned to me, so the portal is asked where it is.
+    const find = async (): Promise<{ workspace: string; project: string } | undefined> => {
+      if (row === "open") {
+        const { task } = await api.task(id);
+        return task?.id === id ? { workspace: bare(task.workspaceId), project: bare(task.projectId) } : undefined;
+      }
+      const task = (await api.orgTasks({ assignee: "me" })).find(t => t.id === id && !t.done);
+      return task && { workspace: bare(task.scope.workspace.id), project: bare(task.scope.project?.id) };
     };
-    if (!current() || !canLeaveCurrentTask()) return;
-    if (data.tasks.some(t => t.id === id)) { setOpenId(id); return; }
-    const missing = () => mini.ui.toastError("That task was not found on this board. It may be on another board, or deleted.");
-    if (!sidebar || personal) { missing(); return; }
-    // Sidebar entries span projects in this workspace. Only a still-assigned exact card can redirect the board.
-    void api.orgTasks({ assignee: "me" }).then(rows => {
-      if (!current() || !canLeaveCurrentTask()) return;
-      const task = rows.find(row => row.id === id && !row.done);
-      const workspace = bare(ctx.workspace), project = bare(task?.scope.project?.id);
-      if (!task || bare(task.scope.workspace.id) !== workspace || project === bare(ctx.project)) { missing(); return; }
+    void find().then(at => {
+      if (!current()) return;
+      if (!mayLeave()) { refuseLeave(); return; }
+      if (!at || at.workspace !== bare(ctx.workspace) || at.project === bare(ctx.project)) { missing(); return; }
       mini.ui.openView({
         view: "main", params: { task: id },
-        context: { account: ctx.account, org: bare(ctx.org), workspace: ctx.workspace, ...(project ? { project } : {}) },
+        context: { account: ctx.account, org: bare(ctx.org), workspace: ctx.workspace, ...(at.project ? { project: at.project } : {}) },
       });
-    }).catch(() => { if (current()) missing(); });
+    }).catch(() => { if (current()) unfound(); }); // the portal may just be out of reach: the row stays
   }, [data, wantTick, api, personal, ctx.account, ctx.org, ctx.workspace, ctx.project, setOpenId]);
 
   // The shell shows Team board's icon and name; the live title is the view in use (where the board lives is in the head).
@@ -712,6 +769,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const canApprove = !personal && canApproveRuns(can, mePerson);
   const canConfigure = !!data && (can.columns || !!can.levels?.org || !!can.levels?.workspace || !!can.levels?.project);
   const open = openId ? tasks.find((t) => t.id === openId) ?? null : null;
+  // Not before it is known who I am: a task of mine has its row already.
+  const openRow = open && data && meId ? shownTask(open, data.board, meId) : null;
+  useEffect(() => openRows.current?.show(openRow), [openRow?.id, openRow?.title, openRow?.subtitle, openRow?.mine]);
 
   const openMention = async (id: string, active: () => boolean): Promise<boolean | "routed"> => {
     if (!active() || liveBoardApi.current !== api) return false;
@@ -1537,7 +1597,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           stale={!!boardReadError} canWrite={can.write} onHand={handTask} onOpen={(t) => setOpenId(t.id)} onClose={() => labs.show(null)} />
       )}
       {data && open && (
-        <TaskSheet presenceRoom={presenceRoom} blockFollowing={blockFollowing} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}
+        <TaskSheet presenceRoom={presenceRoom} blockFollowing={blockFollowing} closeSheet={closeSheet} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}
           confirmedBlockerColumns={inspectionRead && inspectionRead.scope === inspectionScope && inspectionRead.epoch === openEpoch.current &&
             inspectionRead.data === data && activeInspectionScope(inspectionRead.scope.ctx) && open.boardId === data.board.id &&
             open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} linked={surface.strip(open.id)} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}

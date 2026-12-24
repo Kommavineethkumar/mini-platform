@@ -97,7 +97,7 @@ describe("the meta-prompt", () => {
     const text = briefSystemPrompt();
     expect(text).toContain("before -> action -> after, one failure or Undo, and a reopen");
     expect(text).toContain("DONE WHEN: <one worked example with exact values, one failure or undo, one reopen check>");
-    expect(text).toContain("SAMPLE: <up to four realistic examples in DATA format, or none. Supply real game content separately.>");
+    expect(text).toContain("SAMPLE: <up to four realistic examples in DATA format, or none. Supply real game content separately.");
     expect(text).toMatch(/TRY: <only when the worked example takes a few clicks/);
     // The example TRY block in the prompt is one the smoke run can read.
     const example = text.slice(text.lastIndexOf("Example:\npress"));

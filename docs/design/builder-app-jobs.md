@@ -24,6 +24,7 @@ return "Summed up " + open.length + " tasks";
 | `id` | lowercase letters, digits and dashes, at most 24 |
 | `data-title` | what it does, in the words the person reads |
 | `data-daily` | a time of day, 24-hour; `data-days="mon wed"`, `"weekdays"` or `"weekend"` narrows it |
+| `data-date` | with `data-daily`: once a month, on day `1` to `28` or the `last` day. The last day is a `cron` trigger on the 28th to the 31st; the job does nothing on the days that are not it. Its time cannot be moved in the panel |
 | `data-every` | `"15m"` to `"7d"`; at least an hour for a job that calls `mini.ask` |
 
 A job has no page. It gets `localStorage`, `mini.table` (records.ts), `mini.fetch`, `mini.ask`, `mini.use` and `mini.notify`, works in
@@ -46,7 +47,8 @@ The same text goes to two places, over the same calls (`jobKit`, `jobTables`), s
 ## What the person sees
 
 Mini draws a **Runs by itself** panel at the foot of the app: each job's times, how the last run went in the job's own
-words (or why it did not work), **Run now** and an On switch. Settings, Background tasks shows the same work with everything
+words (or why it did not work), **Run now** and an On switch. An app that may show notifications also shows one when a job
+stops working while nobody has it open: once, not at every try until it works again. Settings, Background tasks shows the same work with everything
 the host knows. Builder says what will run before "Add to my Mini", and Mini's install review and its offer to turn
 background work on come after it, as for any package from outside Mini.
 

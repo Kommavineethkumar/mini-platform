@@ -223,7 +223,8 @@ describe("my tasks in the shell's sidebar", () => {
   it("does not republish stale assigned tasks after a newer sidebar refresh", async () => {
     vi.useFakeTimers();
     resetSidebarState();
-    const set = vi.spyOn(mini.sidebar, "set").mockResolvedValue(1);
+    vi.spyOn(mini.sidebar, "list").mockResolvedValue([]);
+    const publish = vi.spyOn(mini.sidebar, "upsert").mockResolvedValue(1);
     let finish!: (items: MyTask[]) => void;
     const earlier = new Promise<MyTask[]>(resolve => { finish = resolve; });
     const orgTasks = vi.fn().mockReturnValueOnce(earlier)
@@ -237,11 +238,11 @@ describe("my tasks in the shell's sidebar", () => {
       const second = syncSidebar(api, ctx, true);
       await vi.advanceTimersByTimeAsync(400);
       await second;
-      expect(set).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ id: "same", title: "Current assignment" })]);
+      expect(publish).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ id: "same", title: "Current assignment" })]);
       finish([mine({ id: "old", title: "Previous assignment" })]);
       await first;
-      expect(set).toHaveBeenCalledTimes(1);
-    } finally { finish([]); set.mockRestore(); resetSidebarState(); vi.useRealTimers(); }
+      expect(publish).toHaveBeenCalledTimes(1);
+    } finally { finish([]); vi.restoreAllMocks(); resetSidebarState(); vi.useRealTimers(); }
   });
 
   it("one entry per open task of this workspace, with the due date as time and words", () => {

@@ -135,6 +135,20 @@ describe("reading the jobs of a page", () => {
     expect(sanitize(page(block('save("app:x", { id: uid() });\nreturn "ok";'))).html).toMatch(/text\/mini-job[^>]*>[^<]*function uid\(\)[^<]*function save\(/);
   });
 
+  it("reads a day of the month", () => {
+    const when = (attrs: string) => jobsOf(page(block("return 1;", `id="a" data-title="A" ${attrs}`)))[0]?.when;
+    expect(when('data-daily="09:00" data-date="1"')).toEqual({ daily: "09:00", date: 1 });
+    expect(when('data-daily="09:00" data-date="Last"')).toEqual({ daily: "09:00", date: "last" });
+    expect(messages(page(block("return 1;", 'id="a" data-title="A" data-daily="09:00" data-date="31"')))).toContain('or "last"');
+    expect(messages(page(block("return 1;", 'id="a" data-title="A" data-daily="09:00" data-date="1" data-days="mon"')))).toContain("Use one");
+    expect(jobWords({ daily: "09:00", date: 22 })).toBe("Every month on the 22nd at 09:00");
+    expect(jobWords({ daily: "09:00", date: "last" })).toBe("Every month on the last day at 09:00");
+    const schedule = (date: string) => (draftToManifest(draft(page(block("return 1;", `id="a" data-title="A" data-daily="09:05" data-date="${date}"`)))) as Json);
+    expect(schedule("1").background.triggers[0].schedule).toEqual({ cron: "5 9 1 * *" });
+    expect(schedule("last").background.triggers[0].schedule).toEqual({ cron: "5 9 28-31 * *" });
+    expect(manifestProblems(schedule("last"))).toEqual([]);
+  });
+
   it("says the times in words", () => {
     expect(jobWords({ daily: "08:30" })).toBe("Every day at 08:30");
     expect(jobWords({ daily: "18:00", days: [1, 5] })).toBe("Monday and Friday at 18:00");
@@ -256,6 +270,37 @@ describe("a run while the app is closed", () => {
     expect((await run({}, m)).text).toBe(String(at(7, 5, 25)));
   });
 
+  it("runs a monthly job on its day, and one for the last day only on the last day", async () => {
+    const job = (date: string) => jobOf(draft(page(block("return mini.due.toDateString();", `id="daily-summary" data-title="T" data-daily="09:00" data-date="${date}"`))));
+    const m = mini();
+    const last = job("last");
+    vi.setSystemTime(at(8, 0, 20));
+    await last({ why: "start" }, m);
+    vi.setSystemTime(at(9, 0, 28));
+    expect((await last({ why: "time" }, m)).text).toBe("Not today.");
+    vi.setSystemTime(at(9, 0, 31));
+    expect((await last({ why: "time" }, m)).text).toBe("Thu Dec 31 2026");
+    // Mini was closed on the 1st and started on the 3rd.
+    const first = mini();
+    vi.setSystemTime(at(8, 0, 20));
+    await job("1")({ why: "start" }, first);
+    vi.setSystemTime(at(8, 0, 34));
+    expect((await job("1")({ why: "start" }, first)).text).toBe("Fri Jan 01 2027");
+  });
+
+  it("tells the person once when a job stops working, and only an app that may notify", async () => {
+    const told = async (body: string, inputs: Json[]) => {
+      const m = mini();
+      const run = jobOf(draft(page(block(body))));
+      for (const input of inputs) await run(input, m).catch(() => undefined);
+      return m.calls.filter((c) => c[0] === "notify").length;
+    };
+    const fails = 'mini.notify("Ready"); throw new Error("No answer.");';
+    expect(await told(fails, [{ why: "time" }, { why: "time" }, { why: "time" }])).toBe(1);
+    expect(await told(fails, [{}])).toBe(0);
+    expect(await told('throw new Error("No answer.");', [{ why: "time" }])).toBe(0);
+  });
+
   it("goes by the time the person moved it to, until a version names another", async () => {
     const moved = { [`${JOB_AT_PREFIX}daily-summary`]: { at: "10:00", was: "08:30" } };
     const runs = async (html: string) => {
@@ -285,7 +330,7 @@ describe("a run while the app is closed", () => {
     expect(order.indexOf("notify.toast")).toBeGreaterThan(order.indexOf("storage.kv.setMany"));
     const failed = mini();
     await expect(jobOf(draft(page(block('mini.notify("Ready"); throw new Error("No answer.");'))))({ why: "time" }, failed)).rejects.toThrow("No answer.");
-    expect(failed.calls.some((c) => c[0] === "notify")).toBe(false);
+    expect(failed.calls.filter((c) => c[0] === "notify").map((c) => c[2].text)).toEqual(['Day notes: "Write the daily summary" did not work. No answer.']);
     // A notification Mini refuses does not undo the run.
     const refused = mini();
     const cap = refused.cap.getMockImplementation();

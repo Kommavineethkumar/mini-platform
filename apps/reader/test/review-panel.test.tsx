@@ -685,6 +685,16 @@ describe("review panel", () => {
     expect(host.textContent).not.toContain("Wrong fixture review");
   });
 
+  it("tells the Reader at once while a comment is written and not sent", async () => {
+    const unsent = { current: false };
+    await act(async () => { render(<ReviewPanel {...base} client={client().c} active={active()} selection={() => ""} unsent={unsent} />, host); });
+    expect(unsent.current).toBe(false);
+    await type(must(host.querySelector("textarea")), "Which build?");
+    expect(unsent.current).toBe(true);
+    await act(async () => { render(null, host); });
+    expect(unsent.current).toBe(false);
+  });
+
   it("P105 keeps an unsent comment on its original page and passage", async () => {
     const { c, request } = client();
     const display = (page: number, selection: string, revision = 1) => act(async () => {

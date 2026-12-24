@@ -1085,7 +1085,8 @@
     },
     {
       "id": "shell.sidebar",
-      "reason": "Show your pinned and recently edited notes in Mini's sidebar",
+      "create": "New note",
+      "reason": "Show your pinned, open and recently edited notes in Mini's sidebar",
       "privacy": "private"
     },
     {
