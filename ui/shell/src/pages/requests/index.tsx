@@ -377,7 +377,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
     const el = bar.current;
     if (!el) return;
     const box = () => { const b = el.getBoundingClientRect(); return { left: b.left, top: b.top, width: b.width, height: b.height, scale: 1 }; };
-    setKeepClear(`requests:${r.id}`, { rects: [{ x: 0, y: 0, w: OVERLAY_COORD_MAX, h: OVERLAY_COORD_MAX }], frame: el, box, shown: () => el.isConnected });
+    setKeepClear(`requests:${r.id}`, { rects: [{ x: 0, y: 0, w: OVERLAY_COORD_MAX, h: OVERLAY_COORD_MAX }], frame: el, box, shown: () => el.isConnected, part: true });
     return () => setKeepClear(`requests:${r.id}`, null);
   }, [r.id, r.status]);
   const routed = r.routedTo !== "user";
