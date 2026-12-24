@@ -25,7 +25,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The shape menu's glyph stands in the row's empty icon place. */
 .shape-pick { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .mi:has(> .t > .shape-pick) > .mi-ic:empty { display: none; }
-.shape-pick .tool-ico, .canvas-app .layers .tool-ico { color: var(--muted); }
+.shape-pick :is(.tool-ico, .open-lock), .canvas-app .layers .tool-ico { color: var(--muted); }
 .canvas-app .bar[data-narrow] .tool-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .canvas-app .cap-note { flex: none; margin: 0; padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--warn-wash); color: var(--ink2); font-size: var(--fs-sm); }
 /* The notes under the toolbar share one slot; the rest wait behind a quiet "Show N more notes". */

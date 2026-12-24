@@ -49,7 +49,7 @@ import { tidyTargets } from "./align";
 import { tidyScope } from "./lineup";
 import type { TidyAction } from "./Tidy";
 import { ArrangeMenu, BoardMoreMenu, ShapePicker, useAnchored, ZoomMenu, type MoreRow } from "./boardMenus";
-import { ToolIcon } from "./toolIcons";
+import { OpenLock, ToolIcon } from "./toolIcons";
 import { hintText } from "./CommandMenu";
 import type { StarterId } from "./starters";
 import { MENU_SHORTCUT } from "./navigation";
@@ -70,7 +70,7 @@ import { revealLayerRow } from "./deleteNotice";
 import { useSettleBoard } from "./settlePicked";
 import { NOTICE_EXIT_MS, PANE_EXIT_MS, leavingProps, useLeaving, useLeavingValue } from "./useLeaving";
 import { BoardOverview, type OverviewApi } from "./Overview";
-import { BoardContextMenu, boardRows, selectionRows, type ContextActs } from "./BoardContextMenu";
+import { BoardContextMenu, boardRows, lockedRows, selectionRows, type ContextActs } from "./BoardContextMenu";
 import { alike } from "./alike";
 import type { ReshapeKind } from "./reshape";
 import type { BoardClipboard } from "./useBoardClipboard";
@@ -294,7 +294,7 @@ export interface BoardViewProps {
   /** What Export has in scope as one note, with its sources (boardWords.ts). */
   saveToNotes?: (scope: ExportScope) => void;
   /** What the board's right-click menu (BoardContextMenu.tsx) needs beside the rest: what is under the pointer, the clipboard, and adding a shape there. */
-  pressMenu?: { under(e: MouseEvent): { at: { x: number; y: number }; shape: ShapeId | null }; clipboard: BoardClipboard; duplicate(): void; add(kind: "sticky" | "text", at: { x: number; y: number }): void; frame(): void; unframe(): void; reshape(kind: ReshapeKind): void };
+  pressMenu?: { under(e: MouseEvent): { at: { x: number; y: number }; shape: ShapeId | null; locked?: ShapeId | null }; clipboard: BoardClipboard; duplicate(): void; add(kind: "sticky" | "text", at: { x: number; y: number }): void; frame(): void; unframe(): void; reshape(kind: ReshapeKind): void };
   setToast: Dispatch<StateUpdater<string | null>>;
   setTool: (t: Tool) => void;
   setWorkshopOpen: (on: boolean) => void;
@@ -771,7 +771,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   );
   // The menu a right-click opens, and Shift+F10 or the menu key from the keyboard: on the shapes under the pointer, which
   // are picked first when they were not, or on the empty board. `at` is the board point it was opened on.
-  const [pressed, setPressed] = useState<{ x: number; y: number; at: { x: number; y: number }; on: "selection" | "board"; inList?: boolean } | null>(null);
+  const [pressed, setPressed] = useState<{ x: number; y: number; at: { x: number; y: number }; on: "selection" | "board"; inList?: boolean; /** The locked shape it was opened on. */ locked?: ShapeId } | null>(null);
   const finger = useRef(false);
   const noMenu = !p.pressMenu || unavailable || !room || rs.status === "loading" || nav.presenting || past.open;
   const openPressMenu = (e: MouseEvent) => {
@@ -780,7 +780,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     if (noMenu || finger.current || !p.pressMenu) return;
     // Ctrl and a click on a Mac began as an ordinary press: let go of what it took hold of.
     if (!editing) p.dispatch({ type: "cancel" });
-    const { at, shape } = p.pressMenu.under(e);
+    const { at, shape, locked } = p.pressMenu.under(e);
+    if (locked) { if (selection.length) setSelection([]); setPressed({ x: e.clientX, y: e.clientY, at, on: "board", locked }); return; }
     if (shape ? !selection.includes(shape) : selection.length > 0) setSelection(shape ? [shape] : []);
     setPressed({ x: e.clientX, y: e.clientY, at, on: shape ? "selection" : "board" });
   };
@@ -823,6 +824,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     copyLink: () => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection")),
     zoomToSelection: () => nav.goTo(selection), add: (kind) => p.pressMenu?.add(kind, menuUp.at),
     selectAll: () => setSelection(selectable(store.current)), selectAlike: (by) => setSelection(alike(store.current.doc, selectable(store.current), selection, by)), fit, layouts: () => p.setLayoutPicker(true), commandMenu: nav.openMenu,
+    // A shape unlocked where it was pressed is picked, as a press on it now does.
+    flag: (flag, on) => { const { locked } = menuUp; p.flagLayer?.(locked ? [locked] : selection, flag, on); if (locked) setSelection([locked]); },
   } : null;
   const toggleCommenting = () => { setCommenting(!commenting); setComposeFor(null); };
   if (canAnnotate) moreRest.push({ label: "Comment for the Agent", icon: "agent", check: commenting, run: toggleCommenting });
@@ -1158,8 +1161,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       </div>
       {bottomNotice.value && <div key={bottomNotice.value.key} class={bottomNotice.value.cls} {...leavingProps(bottomNotice.leaving)}>{bottomNotice.value.node}</div>}
       <div class="sr-only" role="status" aria-live="polite">{own ? `${own.text}${own.n % 2 ? "" : "\u00a0"}` : said}</div>
-      {menuUp && menuActs && <BoardContextMenu x={menuUp.x} y={menuUp.y} label={menuUp.on === "selection" ? "Selected shapes" : "Board"} onClose={() => setPressed(null)}
-        menu={menuUp.on === "selection" ? selectionRows({ doc: store.current.doc, order: selectable(store.current), selection, readOnly, inList: menuUp.inList, task: p.tasks?.row, loose: p.lineUp ? tidyScope(store.current, selection).ids.length : 0 }, menuActs) : boardRows({ count, readOnly }, menuActs)} />}
+      {menuUp && menuActs && <BoardContextMenu x={menuUp.x} y={menuUp.y} label={menuUp.locked ? "Locked shape" : menuUp.on === "selection" ? "Selected shapes" : "Board"} onClose={() => setPressed(null)}
+        menu={menuUp.on === "selection" ? selectionRows({ doc: store.current.doc, order: selectable(store.current), selection, readOnly, inList: menuUp.inList, task: p.tasks?.row, loose: p.lineUp ? tidyScope(store.current, selection).ids.length : 0 }, menuActs) : (menuUp.locked ? lockedRows : boardRows)({ count, readOnly }, menuActs)} />}
       {nav.overlay}
       {p.tasks?.dialog}
       {mermaid.overlay}
@@ -1474,7 +1477,7 @@ class LayerRow extends Component<LayerRowProps> {
     const inside = `${holds} ${holds === 1 ? "layer" : "layers"} inside`;
     const locked = isLocked(shape as Shape), hidden = isHidden(shape as Shape);
     const mark = (what: LayerFlag, set: boolean, icon: string, verb: string, title: string) => (flag || set) && (
-      <button type="button" class="layer-mark" tabIndex={tabIndex} data-set={set ? "" : undefined} data-layer-mark={what} disabled={!flag} aria-label={`${verb} ${name}`} title={title} onClick={() => flag?.(id, what, !set)}><Icon name={icon} size={13} /></button>
+      <button type="button" class="layer-mark" tabIndex={tabIndex} data-set={set ? "" : undefined} data-layer-mark={what} disabled={!flag} aria-label={`${verb} ${name}`} title={title} onClick={() => flag?.(id, what, !set)}>{what === "locked" && !set ? <OpenLock size={13} /> : <Icon name={icon} size={13} />}</button>
     );
     return (
       <li data-flip-key={id} data-holds={holds ? "" : undefined} data-marked={locked || hidden ? "" : undefined} data-off={off ? "" : undefined} data-on={on ? "" : undefined} style={{ paddingLeft: rowIndent(depth) }}>

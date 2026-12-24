@@ -419,9 +419,11 @@ describe("the lock and the eye of a row", () => {
   it("a locked shape is passed by when pressed on the board, still picked in Layers, and free again once unlocked", async () => {
     await layers();
     expect(mark("me1:2", "locked").getAttribute("aria-label")).toBe("Lock Rectangle: Second");
+    expect(mark("me1:2", "locked").querySelector(".open-lock")).not.toBeNull();
     await press("me1:2", "locked");
     await vi.waitFor(async () => { expect((await shapes()).get("me1:2")).toMatchObject({ locked: true, text: "Second" }); });
     expect(mark("me1:2", "locked").getAttribute("aria-label")).toBe("Unlock Rectangle: Second");
+    expect(mark("me1:2", "locked").querySelector("svg:not(.open-lock)")).not.toBeNull();
     expect(need(row("me1:2"), "row").textContent).toContain("locked");
     await click(250, 50);
     expect(picked()).toEqual([]);

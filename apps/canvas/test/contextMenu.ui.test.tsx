@@ -22,7 +22,7 @@ vi.mock("@mini/sdk", async (actual) => {
 import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
-import { boardRows, selectionRows, type ContextActs, type ContextMenu } from "../src/BoardContextMenu";
+import { boardRows, lockedRows, selectionRows, type ContextActs, type ContextMenu } from "../src/BoardContextMenu";
 import { validShape, type BoxShape as Shape, type Doc, type ShapeId } from "../src/model";
 import { closeMenus, menuRows, openMenu, rowLabel } from "./fixtures/boardMenus";
 import { connector } from "./fixtures/boards";
@@ -107,7 +107,7 @@ const choose = async (menu: string, label: string) => {
 const label = () => stage().getAttribute("aria-label");
 
 describe("the rows", () => {
-  const acts = Object.fromEntries(["edit", "cut", "copy", "paste", "duplicate", "order", "tidyUp", "copyLink", "remove", "zoomToSelection", "frame", "unframe", "reshape", "add", "selectAll", "selectAlike", "fit", "layouts", "commandMenu"].map((k) => [k, vi.fn()])) as unknown as ContextActs;
+  const acts = Object.fromEntries(["edit", "cut", "copy", "paste", "duplicate", "order", "tidyUp", "copyLink", "remove", "zoomToSelection", "frame", "unframe", "reshape", "add", "selectAll", "selectAlike", "fit", "layouts", "commandMenu", "flag"].map((k) => [k, vi.fn()])) as unknown as ContextActs;
   const A = "a:1" as ShapeId, F = "a:2" as ShapeId, L = "a:3" as ShapeId;
   const doc: Doc = new Map([[A, rect()], [F, rect({ kind: "frame", fill: "ok", stroke: "ok" })], [L, connector()]] as [ShapeId, Shape][]);
   const names = (m: ContextMenu) => m.groups.flat().map((r) => r.label);
@@ -142,6 +142,15 @@ describe("the rows", () => {
     expect(names(boardRows({ count: 2, readOnly: true }, acts))).toEqual(["Select all", "Zoom to fit", "Command menu"]);
     expect(names(boardRows({ count: 0, readOnly: false }, acts))).toEqual(["Add a sticky note", "Add text", "Paste here", "Start from a layout…", "Command menu"]);
   });
+
+  it("offer a locked shape Unlock and nothing that would change it", () => {
+    const held: Doc = new Map([[A, { ...rect(), locked: true }], [F, rect({ kind: "pill", fill: "ok" })]] as [ShapeId, Shape][]);
+    const rows = selectionRows({ doc: held, order: [F], selection: [A], readOnly: false }, acts);
+    expect([names(rows), behind(rows)]).toEqual([["Unlock", "Copy", "Copy link to selection", "Zoom to selection"], []]);
+    expect(names(lockedRows({ count: 2, readOnly: false }, acts))).toEqual(["Unlock", ...names(boardRows({ count: 2, readOnly: false }, acts))]);
+    expect(names(lockedRows({ count: 2, readOnly: false }, acts)).length).toBeLessThanOrEqual(10);
+    expect(names(lockedRows({ count: 2, readOnly: true }, acts))).not.toContain("Unlock");
+  });
 });
 
 describe("a right-click on the board", () => {
@@ -157,6 +166,22 @@ describe("a right-click on the board", () => {
     expect(await front()).toBe(false);
     await key("}", { shiftKey: true });
     expect(await front()).toBe(true);
+  });
+
+  it("unlocks a locked shape where it is pressed, and picks it", async () => {
+    const r = await room("canvas");
+    await r.batch([{ op: "set", id: "me1:2", value: { ...rect({ x: 200, text: "Second" }), locked: true } as Shape }]);
+    r.close();
+    await mount();
+    await rightClick(250, 50);
+    expect(openMenu("Selected shapes")).toBeNull();
+    expect(labels("Locked shape")[0]).toBe("Unlock");
+    expect(menuRows("Locked shape")[0]?.querySelector(".open-lock")).not.toBeNull();
+    await choose("Locked shape", "Unlock");
+    await vi.waitFor(async () => { expect((await shapes()).get("me1:2")).not.toHaveProperty("locked"); });
+    expect(label()).toContain("1 selected");
+    await rightClick(250, 50);
+    expect(openMenu("Selected shapes")).not.toBeNull();
   });
 
   it("picks the shape under the pointer and acts on it", async () => {

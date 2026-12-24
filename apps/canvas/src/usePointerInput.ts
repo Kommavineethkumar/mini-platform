@@ -170,8 +170,8 @@ export interface PointerApi {
   keepRemovedText(id: ShapeId, text: string): void;
   /** Where a mouse event is on the canvas, in screen pixels from its top-left corner. */
   local(e: MouseEvent): Pt;
-  /** The board point under a mouse event, and the shape a press there would take hold of. */
-  under(e: MouseEvent): { at: Pt; shape: ShapeId | null };
+  /** The board point under a mouse event, the shape a press there would take hold of, and the locked one on top of it, which a press goes through. */
+  under(e: MouseEvent): { at: Pt; shape: ShapeId | null; locked: ShapeId | null };
   /** My cursor in board coordinates, for teammates; `null` when it has left the canvas. */
   sendCursor(cursor: { x: number; y: number } | null): void;
   /** The presentation I am running, or `null` once it ends. */
@@ -590,11 +590,12 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const hit = hitTest(hostRef.current.store.current, at.x, at.y, 3 / hostRef.current.vpRef.current.zoom, true);
     return nameAt(at, hit) ?? hit;
   };
-  const under = (e: MouseEvent): { at: Pt; shape: ShapeId | null } => {
+  const under = (e: MouseEvent): { at: Pt; shape: ShapeId | null; locked: ShapeId | null } => {
     // The board may have moved on the page since it was last pressed.
     hostRef.current.canvasRect.current = null;
     const at = toWorld(local(e));
-    return { at, shape: shapeAt(at) };
+    const { store, vpRef } = hostRef.current, hit = hitTest(store.current, at.x, at.y, 3 / vpRef.current.zoom), named = nameAt(at, hit);
+    return { at, shape: shapeAt(at), locked: !named && hit && isLocked(store.current.doc.get(hit)) ? hit : null };
   };
   /** The resize handle of the one selected shape under a canvas point, and how far that shape is turned on the canvas. Handles sit on the shape's own corners and sides. */
   const handleUnder = (at: Pt, slop = GRAB_SLOP): { handle: Handle; rot: number } | null => {
