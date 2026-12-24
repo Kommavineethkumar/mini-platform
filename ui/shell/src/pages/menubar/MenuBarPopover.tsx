@@ -24,6 +24,7 @@ import { canRecord, wireTalkMic } from "./talkMic";
 import { CloseKept, isKept, KeepOpenItem, useHeadDrag } from "./tearOff";
 import { Face, WhoName } from "./Who";
 import { useMenubarUnfold } from "./unfold";
+import { foldWidget } from "./WidgetUnfold";
 import "./menubar.css";
 
 /** How long Pause pauses background work: crates/mini-desktop/src/background.rs `PAUSE_MINUTES`, which the op runs. */
@@ -265,10 +266,10 @@ export function MenuBarPopover() {
     wireTalkMic();
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
-      // Escape goes one step back: a menu closes itself first, then the conversation or the panel, then the window.
+      // Escape goes one step back: a menu closes itself first, then the conversation, the panel or a widget's rows, then the window.
       if (e.key === "Escape") {
         e.preventDefault();
-        if (live.current.talking) endTalk(); else if (live.current.deep) live.current.back(); else if (!menubarSession.peek().kept) closeMenubarPopover();
+        if (live.current.talking) endTalk(); else if (live.current.deep) live.current.back(); else if (!foldWidget() && !menubarSession.peek().kept) closeMenubarPopover();
         return;
       }
       if (e.altKey || e.metaKey || e.ctrlKey || document.querySelector("[role='menu']")) return;
