@@ -45,6 +45,9 @@ export interface PlanCardProps {
   busy?: boolean;
 }
 
+const SKILL_RUNNING: { label: string; kind: PillKind } = { label: "Working", kind: "progress" };
+const SKILL_STOPPED: { label: string; kind: PillKind } = { label: "Stopped", kind: "neutral" };
+
 export function PlanCard(props: PlanCardProps) {
   const { id, title, summary, createdAt, steps, risks } = props.plan;
   // The approval can be recorded before its follow-up is confirmed; a status update is not a new draft.
@@ -75,7 +78,8 @@ function PlanDecisionCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardP
   const steps = plan.steps ?? [];
   const done = steps.filter((s) => s.status === "done").length;
   const current = steps.findIndex((s) => s.status === "in_progress");
-  const st = PLAN_STATUS[plan.status] ?? PLAN_STATUS.draft;
+  // A skill's own steps are shown as progress. Nobody approved a plan, so the plan's words would mislead.
+  const st = plan.skill && plan.status !== "completed" ? (busy ? SKILL_RUNNING : done === steps.length ? PLAN_STATUS.completed : SKILL_STOPPED) : PLAN_STATUS[plan.status] ?? PLAN_STATUS.draft;
   const risks = (plan.risks ?? []).filter(Boolean);
   const canAct = plan.status === "draft" && !sent && (!!onApprovePlan || !!onRevisePlan);
   const decide = async (submit: () => boolean | Promise<boolean>, accepted: () => void, action: "approval" | "revision request") => {
@@ -120,7 +124,7 @@ function PlanDecisionCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardP
       <div style={headRow}>
         <Icon name="list" size={14} color="var(--agent)" style={{ marginTop: "var(--sp-05)", flex: "none" }} />
         <div style={titleStyle}>{plan.title || "Plan"}</div>
-        <Pill kind={st.kind} dot={plan.status === "executing"}>{st.label}</Pill>
+        <Pill kind={st.kind} dot={plan.status === "executing" && st !== SKILL_STOPPED}>{st.label}</Pill>
       </div>
       {plan.summary && <div style={{ fontSize: "var(--fs-sm)", lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{plan.summary}</div>}
       {steps.length > 0 && (
@@ -136,7 +140,7 @@ function PlanDecisionCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardP
                 <StepMark status={s.status} />
                 <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
                   <div style={{ fontSize: "var(--fs-sm)", overflowWrap: "anywhere", color: s.status === "done" ? "var(--muted)" : "var(--ink)" }}>
-                    {s.text}<span class="visually-hidden"> ({STEP_SPOKEN[s.status] ?? "to do"})</span>
+                    {s.text}{s.stop && s.status !== "done" && <span class="muted"> · Checks with you</span>}<span class="visually-hidden"> ({STEP_SPOKEN[s.status] ?? "to do"})</span>
                   </div>
                   {s.files && s.files.length > 0 && (
                     <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1)", minWidth: 0 }}>

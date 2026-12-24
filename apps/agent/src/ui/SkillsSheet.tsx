@@ -6,6 +6,7 @@
 import { Button, Checkbox, Empty, ErrorNote, Field, Sheet, Spinner, textPx, useFieldId } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { editOrigin, sourceLabel, usable } from "../core/skills";
+import { runbookWords } from "../core/skillSteps";
 import type { Controller, UiState } from "./controller";
 import { dragHasFiles } from "./images";
 import { SKILL_ACCEPT, takeSkillDrop } from "./skillDrop";
@@ -18,11 +19,31 @@ const TITLE_CUT = 40;
 const oneLine = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n);
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
+/** What the text makes Mini do as it runs, read from the text as it is typed; and how to write one, for who wants it. */
+function RunbookHint({ body }: { body: string }) {
+  const words = runbookWords(body);
+  return (
+    <div class="muted" style={{ fontSize: textPx(11.5) }}>
+      {words && <div role="status">{words}</div>}
+      <details>
+        <summary>Track steps, check with me, ask for details</summary>
+        <ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: "var(--sp-4)" }}>
+          <li>Put the steps in a list under a line that says <code>## Steps</code>. Each one is ticked off as it is done.</li>
+          <li>Start a step with <code>Check with me</code>. The Agent stops there, and asks you before it sends, publishes or deletes anything.</li>
+          <li>Write <code>{"{{client}}"}</code> where a detail goes. Mini asks for it before the skill starts.</li>
+        </ul>
+      </details>
+    </div>
+  );
+}
+
 /** The two boxes of one skill being changed. Uncontrolled, so typing in an input method is never cut into; Save reads what is there. */
 function SkillEditor({ c, edit }: { c: Controller; edit: SkillEditState }) {
   const description = useRef<HTMLInputElement>(null);
   const steps = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
+  const [body, setBody] = useState(edit.steps);
+  useEffect(() => { setBody(edit.steps); }, [edit.steps]);
   const busy = edit.phase !== "editing";
   const save = () => {
     if (!busy && !composing.current && description.current && steps.current) void c.saveSkillEdit(description.current.value, steps.current.value);
@@ -46,7 +67,8 @@ function SkillEditor({ c, edit }: { c: Controller; edit: SkillEditState }) {
           <label class="lbl" for={`skill-edit-description-${edit.name}`}>What it does</label>
           <input ref={description} id={`skill-edit-description-${edit.name}`} class="inp" defaultValue={edit.description} disabled={busy} {...compose} onKeyDown={keys} aria-label="What it does" />
           <label class="lbl" for={`skill-edit-steps-${edit.name}`}>Steps</label>
-          <textarea ref={steps} id={`skill-edit-steps-${edit.name}`} class="inp skill-steps" rows={8} defaultValue={edit.steps} disabled={busy} {...compose} onKeyDown={keys} aria-label="Steps" />
+          <textarea ref={steps} id={`skill-edit-steps-${edit.name}`} class="inp skill-steps" rows={8} defaultValue={edit.steps} disabled={busy} {...compose} onInput={(e) => setBody(e.currentTarget.value)} onKeyDown={keys} aria-label="Steps" />
+          <RunbookHint body={body} />
         </>
       )}
       {edit.error && <ErrorNote error={edit.error} />}
@@ -68,6 +90,7 @@ function SkillAdd({ c, add }: { c: Controller; add: SkillAddState }) {
   const steps = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
   const draft = add.draft;
+  const [body, setBody] = useState(draft?.body ?? "");
   const saving = add.phase === "saving";
   useEffect(() => { if (add.phase === "preview") name.current?.focus(); }, [add.phase]);
   const save = (replace: boolean) => {
@@ -82,7 +105,8 @@ function SkillAdd({ c, add }: { c: Controller; add: SkillAddState }) {
       <label class="lbl" for={id}>Name</label>
       <input ref={name} id={id} class="inp" defaultValue={draft.name} disabled={saving} {...compose} aria-invalid={add.error ? true : undefined} />
       <label class="lbl" for={`${id}-steps`}>What it tells the Agent</label>
-      <textarea ref={steps} id={`${id}-steps`} class="inp skill-steps" rows={10} defaultValue={draft.body} disabled={saving} {...compose} />
+      <textarea ref={steps} id={`${id}-steps`} class="inp skill-steps" rows={10} defaultValue={draft.body} disabled={saving} {...compose} onInput={(e) => setBody(e.currentTarget.value)} />
+      <RunbookHint body={body} />
       <div class="muted" style={{ fontSize: textPx(11.5) }}>
         Read it first. A skill guides the Agent; it never gives it more access.
         {add.others ? " Other files in its folder are not added." : ""}
