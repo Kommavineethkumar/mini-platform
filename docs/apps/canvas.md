@@ -28,7 +28,7 @@ After the tools, the toolbar holds the following controls, left to right. It sta
 
 On a pane up to 1080 pixels wide the tool tabs show only their drawings (the name stays in the tooltip and for screen readers), so selecting a shape does not fold the bar onto a second row. On a narrow pane (560 pixels wide or less) the bar keeps one row: `Comments` moves into `More` (with the number of open threads beside it), `Zoom to fit`, `Zoom in` and `Zoom out` move into `More…`, and `Delete`, `Arrange`, `Comment` and `Copy link` float in a small bar at the foot of the board while something is selected. Every one of them is still in the command menu and keeps its key.
 
-The side panels (`Layers`, `Comments`, `Chat`) share one header: the title and a close button. A row in Layers shows the shape's drawing and its own words; a shape with no words is named by its kind, and a connector with none by what it joins (`Start to First step`). Double-click a row, or press `F2` on it, to type its name in place: a frame's name, or the words of a shape or a connector. `Enter` or a press elsewhere keeps it, `Escape` leaves it as it was, and it is one undo step. A text box left empty keeps its words, and words over several lines, like the cards of a session board, open on the board instead. A right-click on a row (or `Shift+F10`) opens the same menu as on the board. A panel with nothing in it yet says so in one line with what to do next: `No shapes yet` in Layers, `No comments yet` (or `No comments on this frame yet`) in Comments and `No messages yet` in Chat. On a narrow pane Layers and Comments open as a sheet from the bottom and Chat covers the board.
+The side panels (`Layers`, `Comments`, `Chat`) share one header: the title and a close button. A row in Layers shows the shape's drawing and its own words; a shape with no words is named by its kind, and a connector with none by what it joins (`Start to First step`). Double-click a row, or press `F2` on it, to type its name in place: a frame's name, or the words of a shape or a connector. `Enter` or a press elsewhere keeps it, `Escape` leaves it as it was, and it is one undo step. A text box left empty keeps its words, and words over several lines, like the cards of a session board, open on the board instead. A right-click on a row (or `Shift+F10`) opens the same menu as on the board. A frame stands above what it holds, and at each level the front shape is first. The arrow at the end of a frame's row folds what is inside away and leaves how many rows that is (`Show 3 layers inside`); this device remembers which frames are folded on each board. A folded frame opens by itself when you pick something in it, and a search looks inside every frame. Pointing at a row, or moving to it with `Tab`, outlines its shape on the board, so you can see which one it is before you pick it. A panel with nothing in it yet says so in one line with what to do next: `No shapes yet` in Layers, `No comments yet` (or `No comments on this frame yet`) in Comments and `No messages yet` in Chat. On a narrow pane Layers and Comments open as a sheet from the bottom and Chat covers the board.
 
 ### Starting a board
 
@@ -83,7 +83,7 @@ Select one or more shapes and choose `Change shape…` in the right-click menu (
 
 ### Selecting
 
-Click a shape to select it, or click empty ground to clear the selection. `Shift`+click adds a shape to the selection or takes it out again. Dragging on empty ground draws a selection rectangle (the marquee) with the `Select` tool: every shape that fits wholly inside it is selected, and holding `Shift` as you start keeps the shapes already selected. `Mod+A` selects everything. To pick everything of a kind, right-click one and choose `Select all sticky notes` (or whichever kind it is) behind `More…`; `Select all in this colour` picks every shape and connector in the same colour. Each row is there only while there is more to pick, and the command menu has them as `Select all of the same kind` and `Select all in the same colour`. `Escape` clears the selection when nothing else is in progress. A click inside a frame selects a shape on top of it if there is one, otherwise the frame itself.
+Click a shape to select it, or click empty ground to clear the selection. `Shift`+click adds a shape to the selection or takes it out again when you let go; dragging a selected shape with `Shift` moves the whole selection in a straight line instead. Dragging on empty ground draws a selection rectangle (the marquee) with the `Select` tool: every shape that fits wholly inside it is selected, and holding `Shift` as you start keeps the shapes already selected. `Mod+A` selects everything. To pick everything of a kind, right-click one and choose `Select all sticky notes` (or whichever kind it is) behind `More…`; `Select all in this colour` picks every shape and connector in the same colour. Each row is there only while there is more to pick, and the command menu has them as `Select all of the same kind` and `Select all in the same colour`. `Escape` clears the selection when nothing else is in progress. A click inside a frame selects a shape on top of it if there is one, otherwise the frame itself.
 
 ### The right-click menu
 
@@ -93,7 +93,7 @@ A right-click on empty ground lets go of the selection and opens a menu for that
 
 ### Moving, resizing and rotating
 
-Drag a selected shape, or drag any unselected shape, to move it together with the rest of the selection. A press that moves less than 3 screen pixels counts as a click. The arrow keys nudge the selection by 1 canvas unit, and `Shift`+arrow by 10. Pressing `Escape` during a drag puts the shapes back where they were. Teammates see a drag as it happens, and the whole drag is one undo step. Dragging snaps to neighbouring shapes and to a grid (see Snapping, guides, align and distribute below).
+Drag a selected shape, or drag any unselected shape, to move it together with the rest of the selection. A press that moves less than 3 screen pixels counts as a click. The arrow keys nudge the selection by 1 canvas unit, and `Shift`+arrow by 10. Pressing `Escape` during a drag puts the shapes back where they were. Teammates see a drag as it happens, and the whole drag is one undo step. Hold `Shift` while dragging to go straight across or straight down, whichever way the pointer has gone further; let go of `Shift` and the shapes come back to the pointer. It works for a copy left with `Alt` too. Dragging snaps to neighbouring shapes and to a grid (see Snapping, guides, align and distribute below).
 
 With several shapes selected each has a thin outline, inside one dashed box round them all. With exactly one shape (not a connector) selected, eight handles appear: one at each corner and one in the middle of each edge. Drag a handle to resize, and drag it past the opposite edge to flip the shape over. Dragging a handle on a multiple selection is not possible: there are no handles then. Hold `Shift` to keep the proportions. A resize is one undo step, and `Escape` during one restores the old size.
 
@@ -103,7 +103,7 @@ There is no rotate handle. A shape is rotated by typing an angle into the `Rotat
 
 ### Duplicating, deleting and ordering
 
-`Mod+D`, or `Duplicate selection` in the command menu, makes a copy of the selection 24 canvas units down and to the right of the original, and selects the copy. The copy of a frame includes everything the frame holds. Connectors between two copied shapes are copied too, and now join the copies, even if you did not select them. A connector that joins a copied shape to a shape that was not copied keeps its other end on the original shape. There is no duplicate button on the toolbar; it is a row of the right-click menu.
+`Mod+D`, or `Duplicate selection` in the command menu, makes a copy of the selection 24 canvas units down and to the right of the original, and selects the copy. The copy of a frame includes everything the frame holds. Connectors between two copied shapes are copied too, and now join the copies, even if you did not select them. A connector that joins a copied shape to a shape that was not copied keeps its other end on the original shape. Pressed again while the copy is still selected, it repeats the step: move the copy where the next one in a row belongs, or leave it there with an `Alt`-drag (below), and each further `Mod+D` puts another copy as far on again, in the frame under its middle. Selecting something else starts over. There is no duplicate button on the toolbar; it is a row of the right-click menu.
 
 Hold `Alt` (Option on a Mac) while dragging to leave a copy behind: the shapes stay where they are and the copy goes where you let go, selected, in the frame under its middle. `Alt` can go down or up at any point of the drag, and what counts is whether it is held when you let go. The copy takes along what `Duplicate` does, lines up with the shapes it came from as with any neighbour, and is one undo step. `Escape` leaves no copy. With `Labs: Borrow a look` on and something selected, `Alt` and a press on another shape still borrows its look: select a shape first, or press `Alt` once the drag has begun.
 
@@ -1371,7 +1371,7 @@ Board keys act when the focus is on the canvas, on the page background, or in th
 | `Mod+C` | Copy the selected shapes, and their words. Works on a view-only canvas. |
 | `Mod+X` | Cut the selected shapes. Does nothing on a view-only canvas. |
 | `Mod+V` | Paste shapes or words under the pointer, or in the middle of the view. Does nothing on a view-only canvas. |
-| `Mod+D` | Duplicate the selection. Does nothing on a view-only canvas. |
+| `Mod+D` | Duplicate the selection. Pressed again after the copy was moved, or after an `Alt`-drag, it repeats that step. Does nothing on a view-only canvas. |
 | `Mod+G` | Put a new frame round the selection and type its name. |
 | `Alt+Arrow` | With exactly one shape selected (not a frame or a connector): add a copy of it in that direction and join the two with a connector. |
 | `Arrow` | Move the selection by 1 canvas unit. Each press is one undo step. A nudge never moves a shape into or out of a frame. |
@@ -1438,12 +1438,13 @@ Other behaviour of editing: a new `Text` shape opens for typing immediately; any
 | Middle-button drag, or `Space` + left-drag | Pan. Works on a view-only canvas. |
 | Mouse wheel or two-finger scroll | Pan. |
 | `Mod` + wheel | Zoom around the pointer. A trackpad pinch arrives as this on a desktop browser. |
+| Hold `Shift` while dragging a shape | Move straight across or straight down. |
 | Hold `Alt` while dragging | Leave a copy behind: the shapes stay and the copy goes where you let go. |
 | Hold `Mod` while dragging | Snap to the 8-unit grid only (no neighbour snapping, no guides). |
 | Hold `` ` `` while dragging | No snapping. Wins over `Mod`. |
 | `Escape` while dragging | Cancel and restore the previous position or size. |
 
-Notes: a press that moves less than 3 screen pixels counts as a click. The zoom stays between 10% and 800%. There is no `Alt`-drag to duplicate. A finger held on the board starts a selection rectangle, so it opens no menu.
+Notes: a press that moves less than 3 screen pixels counts as a click. The zoom stays between 10% and 800%. A finger held on the board starts a selection rectangle, so it opens no menu.
 
 
 ### Mind map
