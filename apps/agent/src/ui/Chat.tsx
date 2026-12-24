@@ -22,7 +22,9 @@ import { botActivity } from "./bot";
 import { BotFace } from "./BotFace";
 import { BotWorking } from "./bots/Working";
 import { BotTurn, BotWelcome, botActor, botName } from "./bots/Thread";
-import { inShell, openView } from "./common";
+import { inShell, openView, toast } from "./common";
+import { KeptAnswers } from "./KeptAnswers";
+import { UndoNote } from "./UndoNote";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
 import { CustomsArrivalLine, CustomsCarryingLine } from "./CustomsCarrying";
 import { useAskAbout } from "./AskAbout";
@@ -624,7 +626,7 @@ function ArchivedNote({ c, cv, onDone, onLeave }: { c: Controller; cv: Conversat
   );
 }
 
-const CHAT_FILTERS: [ChatFilter, string][] = [["all", "All"], ["bots", "Bots"], ["running", "Running"], ["needs", "Needs you"], ["unread", "Unread"]];
+const CHAT_FILTERS: [ChatFilter, string][] = [["all", "All"], ["bots", "Bots"], ["running", "Running"], ["needs", "Needs you"], ["unread", "Unread"], ["kept", "Kept"]];
 
 /** Is a chat stopped on the person: an approval or a question it cannot go on without? */
 type LiveView = Pick<UiState, "conv"> & Partial<Pick<UiState, "sessions" | "runs">>;
@@ -656,6 +658,8 @@ export function attention(s: Pick<UiState, "convs"> & LiveView, { openChat = tru
 /** Does a chat pass the navigator's filter? */
 export function matchesFilter(s: Pick<UiState, "sessions" | "conv"> & LiveView, x: ConversationSummary, f: ChatFilter): boolean {
   if (f === "bots") return !!x.bot;
+  // Kept lists answers, not chats (KeptAnswers.tsx).
+  if (f === "kept") return false;
   // A chat stopped on the person is still mid-run, so it is under Running too; "Needs you" is only those.
   if (f === "needs") return needsYou(s, x);
   if (f === "running") return !!s.sessions[x.id]?.running || x.lastStatus === "running" || x.lastStatus === "waiting";
@@ -721,6 +725,10 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
     };
   }, [s.convs, s.sessions, openId, project, filter, needing, s.showArchived]);
   const { projects, active, bots, pinned, archived, eligible, eligibleKey, groups, byId } = list;
+  // Kept answers whose chat is still here, and in the project picked above. Archived chats count: the mark was the person's.
+  const chatOf = new Map(s.convs.map((x) => [x.id, x]));
+  const kept = (s.keptAnswers ?? []).filter((k) => { const x = chatOf.get(k.chat); return x && (!project || projectKey(x) === project); });
+  if (kept.length) filled.add("kept");
   const running = Object.values(s.sessions).filter((x) => x.running).length;
   const listRead = s.convs.length === 0 ? s.chatListRead : undefined;
   const missingProject = s.ready && !s.chatListRead && !!project && !projects.some(([key]) => key === project);
@@ -764,6 +772,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
       first.focus();
     } else if (e.key === "Enter" && query) {
       e.preventDefault();
+      if (filter === "kept") { chatRows.current?.querySelector<HTMLElement>(".hit")?.click(); return; }
       const top = currentSearch() ? search?.hits : undefined;
       if (top?.[0]) openHit(top[0].id);
       else if (!top) enterFor.current = query;
@@ -802,7 +811,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
         <IconButton icon="plus" label="New chat" onClick={() => { c.newChat(); onPicked?.(); }} />
       </div>
       <div style={{ padding: "0 var(--sp-2) var(--sp-15)" }}>
-        <input ref={searchInput} class="inp" type="search" aria-label="Search chats" placeholder="Search chats" value={q} style={{ width: "100%", height: 26 }}
+        <input ref={searchInput} class="inp" type="search" aria-label={filter === "kept" ? "Search kept answers" : "Search chats"} placeholder={filter === "kept" ? "Search kept answers" : "Search chats"} value={q} style={{ width: "100%", height: 26 }}
           onInput={(e) => onSearch(e.currentTarget.value)} onKeyDown={searchKey}
           onCompositionStart={() => { composingNow.current = true; clearTimeout(timer.current); setComposing(true); }}
           onCompositionEnd={(e) => { composingNow.current = false; onSearch(e.currentTarget.value); setComposing(false); }} />
@@ -836,7 +845,9 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
           </div>
         ) : missingProject ? (
           <div class="muted" role="status" style={{ fontSize: textPx(12.5) /* style-ok: no exact token for 12.5px */, padding: "var(--sp-15) var(--sp-35)" }}>No chats from the selected project are in this list.</div>
-        ) : composing ? null : query ? (
+        ) : composing ? null : filter === "kept" ? (
+          <KeptAnswers c={c} kept={kept} chats={chatOf} query={query} onPicked={onPicked} onAll={() => c.setChatFilter("all")} />
+        ) : query ? (
           search?.failed ? (
             <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-1)", padding: "var(--sp-15) var(--sp-35)" }}>
               <span role="alert">Could not search chats.</span>
@@ -1054,6 +1065,18 @@ export function Chat({ c }: { c: Controller }) {
   useEffect(() => setCompare((cur) => (cur && cur.convId !== convId ? null : cur)), [convId]);
   useEffect(() => { if (settingsOf && settingsOf !== convId) setStudio(null); }, [convId]);
   const conv = s.conv;
+  // Kept answers are in the chat list: asking for them from ⌘K opens it.
+  useEffect(() => { if (s.chatFilter === "kept") setShowList(true); }, [s.chatFilter]);
+  // A kept answer that was opened: its chat is on screen now, so the thread goes to it, after the thread has gone to its end.
+  useEffect(() => {
+    const to = s.keptOpen;
+    if (!to || conv?.id !== to.chat) return;
+    c.set({ keptOpen: undefined });
+    setPage("chat");
+    setCompare(null);
+    if (!conv.items.some((it) => it.id === to.item)) { toast(c, "That answer is not in the part of the chat on screen. It may be on another branch."); return; }
+    setTimeout(() => scrollToItem(to.item), 60);
+  }, [s.keptOpen, conv]);
   const currentRun = conv?.lastRunId ? s.runs[conv.lastRunId] : undefined;
   const liveRun = s.session.running && s.session.conversationId === conv?.id ? s.runs[s.session.runId ?? ""] : undefined;
   const carryingRun = liveRun ?? currentRun;
@@ -1354,6 +1377,8 @@ export function Chat({ c }: { c: Controller }) {
       {worktreeOpen && <LazyWorktreeDialog c={c} onClose={() => setWorktreeOpen(false)} />}
       {conv?.bot && settingsOf === conv.id && <LazyBotSettingsSheet key={conv.id} c={c} s={s} conv={conv} onClose={() => setStudio(null)} />}
       {s.profileBotId && <BotProfileModal c={c} s={s} onEdit={editBot} />}
+      {/* Outside the thread, so the chat list open over a narrow window does not cover it. */}
+      <UndoNote c={c} s={s} />
     </div>
     </TeamDoor.Provider>
   );

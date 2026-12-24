@@ -3,7 +3,7 @@
 // string in a fresh happy-dom window, the way the generated page runs it.
 import { Window } from "happy-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type AppHost, appBootSource, FLUSH_MS } from "../src/core/app/runtime";
+import { type AppHost, appBootSource, FLUSH_MS, RETRY_MAX_MS, VALUE_MAX } from "../src/core/app/runtime";
 
 interface Shim {
   getItem(k: string): string | null;
@@ -255,5 +255,118 @@ describe("app runtime: start", () => {
   it("booting twice keeps the first runtime", () => {
     const first = boot();
     expect(boot()).toBe(first);
+  });
+});
+
+describe("app runtime: a save Mini refuses", () => {
+  const notice = () => win.document.querySelector("[data-mini-notice]");
+  const words = () => (notice() as unknown as { shadowRoot: { textContent: string } } | null)?.shadowRoot.textContent ?? "";
+
+  /** A host that keeps what it is given, and refuses while `down`. */
+  function refusingHost() {
+    const kept: Record<string, unknown> = {};
+    const state = { down: false };
+    const host: AppHost = {
+      cap: async (_c, op, args) => {
+        if (op === "getPrefix") return { entries: [] };
+        if (state.down) throw new Error("Mini could not be reached.");
+        if (op === "setMany") Object.assign(kept, args.entries);
+        if (op === "deleteMany") for (const k of args.keys as string[]) delete kept[k];
+        return { ok: true };
+      },
+    };
+    return { host, kept, state };
+  }
+
+  it("is sent again until Mini takes it, and the person is told meanwhile", async () => {
+    vi.useFakeTimers();
+    const { host, kept, state } = refusingHost();
+    boot().kv(host);
+    const { local } = await run();
+    state.down = true;
+    local.setItem("app:items", "[1]");
+    await vi.advanceTimersByTimeAsync(FLUSH_MS);
+    expect(kept).toEqual({});
+    expect(words()).toContain("Your latest changes aren't saved.");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(words()).toContain("Mini keeps trying.");
+    state.down = false;
+    await vi.advanceTimersByTimeAsync(RETRY_MAX_MS);
+    expect(kept).toEqual({ "ls:app:items": "[1]" });
+    expect(notice()).toBeNull();
+  });
+
+  it("goes out with the next change too, removals as well", async () => {
+    vi.useFakeTimers();
+    const { host, kept, state } = refusingHost();
+    kept["ls:app:old"] = "x";
+    boot().kv(host);
+    const { local } = await run();
+    local.setItem("app:old", "y");
+    await vi.advanceTimersByTimeAsync(FLUSH_MS);
+    state.down = true;
+    local.setItem("app:items", "[1]");
+    local.removeItem("app:old");
+    await vi.advanceTimersByTimeAsync(FLUSH_MS);
+    state.down = false;
+    local.setItem("app:other", "2");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(kept).toEqual({ "ls:app:items": "[1]", "ls:app:other": "2" });
+  });
+
+  it("never puts an older value over a newer one that was saved", async () => {
+    vi.useFakeTimers();
+    const kept: Record<string, unknown> = {};
+    let refuseFirst: (() => void) | undefined;
+    let writes = 0;
+    boot().kv({
+      cap: (_c, op, args) => {
+        if (op === "getPrefix") return Promise.resolve({ entries: [] });
+        writes += 1;
+        if (writes === 1) return new Promise((_ok, no) => { refuseFirst = () => no(new Error("late")); });
+        Object.assign(kept, args.entries);
+        return Promise.resolve({ ok: true });
+      },
+    });
+    const { local } = await run();
+    local.setItem("app:n", "1");
+    await vi.advanceTimersByTimeAsync(FLUSH_MS);
+    local.setItem("app:n", "2");
+    await vi.advanceTimersByTimeAsync(FLUSH_MS);
+    refuseFirst?.();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(kept).toEqual({ "ls:app:n": "2" });
+  });
+
+  it("a value over the 1 MB Mini keeps under one key is refused at once, and what was kept stays", async () => {
+    vi.useFakeTimers();
+    const { host, kept } = refusingHost();
+    boot().kv(host);
+    const { local } = await run();
+    local.setItem("app:items", "[1]");
+    // Quotes take two characters once stored, so this is over although the text itself is shorter than the limit.
+    const big = '"'.repeat(VALUE_MAX * 0.6);
+    let thrown: Error | undefined;
+    try { local.setItem("app:items", big); } catch (e) { thrown = e as Error; }
+    expect(thrown?.name).toBe("QuotaExceededError");
+    expect(thrown?.message).toContain("mini.table");
+    expect(local.getItem("app:items")).toBe("[1]");
+    local.setItem("app:note", "still saved");
+    await vi.advanceTimersByTimeAsync(FLUSH_MS);
+    expect(kept).toEqual({ "ls:app:items": "[1]", "ls:app:note": "still saved" });
+    expect(words()).toContain("longer than Mini can keep");
+    local.setItem("app:items", "[1,2]");
+    expect(notice()).toBeNull();
+  });
+
+  it("says when the saved data could not be read, and keeps what is there", async () => {
+    vi.useFakeTimers();
+    const calls: string[] = [];
+    boot().kv({ cap: async (_c, op) => { calls.push(op); throw new Error("offline"); } });
+    const { local } = await run();
+    local.setItem("app:items", "[]");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(calls).toEqual(["getPrefix"]);
+    expect(words()).toContain("Nothing was deleted");
   });
 });
