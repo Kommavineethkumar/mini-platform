@@ -84,10 +84,13 @@ export function parseMarks(raw: unknown): Record<string, Marks> {
   return out;
 }
 
+/** The mark for a conversation; 0 for none. Its id is a teammate's word, so only a mark that was put there counts. */
+export const seqIn = (marks: Marks | undefined, conversation: string): number => (marks && Object.hasOwn(marks, conversation) ? marks[conversation] : 0);
+
 /** One mark moved forward, never back. The newest are kept: a mark that moves goes to the end. */
 export function markSeq(all: Record<string, Marks>, who: string, conversation: string, seq: number): Record<string, Marks> {
   const mine = all[who] ?? {};
-  if ((mine[conversation] ?? 0) >= seq) return all;
+  if (seqIn(mine, conversation) >= seq) return all;
   const { [conversation]: _old, ...rest } = mine;
   return { ...all, [who]: Object.fromEntries([...Object.entries(rest), [conversation, seq] as const].slice(-MARKS_MAX)) };
 }

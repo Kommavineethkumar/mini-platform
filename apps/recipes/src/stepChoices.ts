@@ -44,6 +44,8 @@ const FRONT: Readonly<Record<string, { say?: string; also: string }>> = {
   "browser.tabs.export.v1": { say: "List my open tabs", also: "pages websites save links" },
   "browser.bookmarks.list.v1": { say: "List my bookmarks", also: "saved pages websites links favourites favorites" },
   "browser.history.search.v1": { say: "Look through my browsing history", also: "pages visited read websites" },
+  "articles.recipes.unread.v1": { say: "List what I have left to read", also: "articles saved pages read later reading list unread" },
+  "articles.recipes.highlights.v1": { say: "List what I highlighted lately", also: "articles marked passages quotes notes reading" },
   "schedule.events.list.v1": { say: "Look at my schedule", also: "calendar meetings events appointments agenda diary list" },
   "schedule.event.create.v1": { say: "Add an event to my schedule", also: "calendar meeting appointment plan" },
   "teamboard.report.v1": { say: "Look at how the Board is going", also: "tasks done late overdue report team progress update list" },
