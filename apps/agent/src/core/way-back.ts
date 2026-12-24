@@ -25,7 +25,7 @@ const NAMES_ITS_UNDO: Readonly<Record<string, string>> = {
   platform: "items.link items.unlink reminder.remove reminder.set",
   reader: "dates.done",
   recipes: "delete routine.create routine.delete routine.pause routine.restore routine.resume routine.skip routines.pause routines.resume save",
-  schedule: "event.change event.create event.remove",
+  schedule: "day.save event.change event.create event.remove",
   sharedcosts: "cost.add cost.again cost.answer cost.question cost.update entry.delete entry.restore group.add group.delete group.restore group.update import payment.add payment.confirm payment.update person.remove person.save spending.set",
   spending: "add delete import limit.set update",
   tables: "forget",

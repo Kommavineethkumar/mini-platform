@@ -2512,6 +2512,10 @@
             "type": "integer",
             "minimum": 0,
             "description": "Leave the note alone if it changed after this time (an undo's guard)"
+          },
+          "expectedMark": {
+            "type": "string",
+            "description": "With expectedUpdatedAt: a note whose text has this mark is still as the change left it, whatever was changed and taken back since"
           }
         },
         "required": [

@@ -1,5 +1,6 @@
 // Pure note logic shared by the worker (headless actions) and the UI. Imports types only: it is bundled into worker.js.
 import type { LauncherAnswer } from "@mini/types";
+import { markOf } from "./mark";
 import type { DatedTodo } from "./todos/model";
 import type { TickedTodo } from "./todos/ticked";
 
@@ -120,7 +121,7 @@ export type NotesActions = {
   "notes.todo.add.v1": { input: { text: string; id?: string; /** `YYYY-MM-DD`: when it is due, written into its words. */ day?: string; expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
   "notes.launcher.search.v1": { input: { query?: string } | undefined; output: LauncherAnswer };
   "notes.revisions.list.v1": { input: { id: string }; output: { revisions: RevisionView[] } };
-  "notes.revisions.restore.v1": { input: { id: string; revisionId: string; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
+  "notes.revisions.restore.v1": { input: { id: string; revisionId: string; expectedWorkspace?: string; expectedUpdatedAt?: number; expectedMark?: string }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
   "notes.about.v1": { input: import("./about/match").AboutInput | undefined; output: import("./about/match").AboutAnswer };
   "notes.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: import("@mini/sdk/linked").LinkedItem[] } };
   "notes.page.links.v1": { input: Record<string, never> | undefined; output: import("@mini/sdk/page-links").PageLinks };
@@ -152,16 +153,16 @@ export const undoTrash = (n: Pick<Note, "id" | "text">, trashedAt: number): Undo
 
 /** The undo of taking a note out of Trash: move it back, while it is as it came out. */
 export const undoRestore = (n: Pick<Note, "id" | "text" | "updatedAt">): UndoHint =>
-  ({ action: "notes.delete.v1", input: { id: n.id, expectedUpdatedAt: n.updatedAt }, title: `Move “${titleOf(n.text)}” back to Trash` });
+  ({ action: "notes.delete.v1", input: { id: n.id, expectedUpdatedAt: n.updatedAt, expectedMark: markOf(n.text) }, title: `Move “${titleOf(n.text)}” back to Trash` });
 
 /**
  * The undo of a change to a note's text: restore the newest kept version that holds the text before the change, while
- * the note is still as the change left it. Null when no kept version holds that text (an edit inside a burst keeps none).
+ * the note is still as the change left it, or is so again because what came after was taken back too. Null when no kept version holds that text (an edit inside a burst keeps none).
  */
 export function undoText(revs: readonly Revision[], before: string, after: Pick<Note, "id" | "text" | "updatedAt">): UndoHint | null {
   const rev = [...revs].reverse().find((r) => r.text === before);
   if (!rev || before === after.text) return null;
-  return { action: "notes.revisions.restore.v1", input: { id: after.id, revisionId: rev.id, expectedUpdatedAt: after.updatedAt }, title: `Put back “${titleOf(before)}” as it was` };
+  return { action: "notes.revisions.restore.v1", input: { id: after.id, revisionId: rev.id, expectedUpdatedAt: after.updatedAt, expectedMark: markOf(after.text) }, title: `Put back “${titleOf(before)}” as it was` };
 }
 
 /** Thrown when an undo finds the note changed since the change it would take back. */

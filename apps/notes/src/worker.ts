@@ -33,7 +33,8 @@ import { MEETING_KEY } from "./meeting/record";
 import { teamMeetingId } from "./meeting/team";
 import { openAnswer, openAsk, openTodos, type OpenTodo } from "./todos/list";
 import { appendAsk, appendPut, foldName, foldedTitle, newRunningNote, notYetIn } from "./append";
-import { NOTE_GONE, ONLY_READ, addedLines, linesHint, markOf, takeOut, undoAppend } from "./appendUndo";
+import { NOTE_GONE, ONLY_READ, addedLines, linesHint, takeOut, undoAppend } from "./appendUndo";
+import { markOf } from "./mark";
 import { copiedText, copyAsk } from "./copyNote";
 import { type UnchangedNote, unchangedAnswer, unchangedAsk, unchangedIn } from "./unchanged";
 import { backupAsk, backupPage } from "./backup";
@@ -999,7 +1000,7 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     if (!cur) throw noNote(id);
     mayChange(cur, ctx);
     if (isTrashed(cur)) throw inTrash(IN_TRASH);
-    if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== cur.updatedAt) throw changedSince();
+    if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== cur.updatedAt && (input.expectedMark === undefined || markOf(cur.text) !== input.expectedMark)) throw changedSince();
     const rev = (await revs.get(ctx, id, input.expectedWorkspace)).find((r) => r.id === revisionId);
     if (!rev) throw Object.assign(new Error("That revision is no longer kept. Notes keeps the last 10 versions of each note."), { code: "not_found" });
     if (rev.text === cur.text) return { note: view(cur), restored: false };

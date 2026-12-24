@@ -55,7 +55,8 @@ export const VIEWS: Record<string, View> = {
   "schedule.day.save.v1": async (kv, input) => {
     const [{ saveDay }, { expandEvents }] = await Promise.all([schedule("daySave.ts"), schedule("model.ts")]), own = room(kv, await onlyMe());
     const stored = own.entries().map((e) => ({ id: e.id, private: true, readOnly: false, value: e.value }));
-    return (await saveDay(input, { me: ME, now: Date.now(), room: own, project: "", remindersOn: true, newId: () => crypto.randomUUID(), taking: (range: unknown) => expandEvents(stored, range) })).answer;
+    const { answer, written } = await saveDay(input, { me: ME, now: Date.now(), room: own, project: "", remindersOn: true, newId: () => crypto.randomUUID(), taking: (range: unknown) => expandEvents(stored, range) });
+    return written.length ? { ...answer, ...await (await schedule("askedChange.ts")).planWayBack(written, before(kv)) } : answer;
   },
   "schedule.event.change.v1": async (kv, input, actor) => (await schedule("askedChange.ts")).changeAsked(input, { app: asking(actor), reads: actor.kind === "user" }, room(kv, await onlyMe()), before(kv), Date.now()),
   "schedule.event.remove.v1": async (kv, input, actor) => (await schedule("askedChange.ts")).removeAsked(input, asking(actor), room(kv, await onlyMe()), before(kv)),

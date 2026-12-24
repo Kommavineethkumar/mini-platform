@@ -227,6 +227,9 @@ describe("the packing list", () => {
     expect((await get()).packing.packed).toBe(2);
     await expect(run("trips.packing.tick.v1", { item: "boat" })).rejects.toThrow("There is no thing on the packing list called “boat”.");
     await expect(run("trips.packing.tick.v1", {})).rejects.toThrow("Say which thing");
+    // Several by name too, and what fits nothing is said.
+    await expect(run("trips.packing.tick.v1", { items: ["boat", "oars"] })).rejects.toThrow("There is no thing on the packing list called “boat”.");
+    expect(await run("trips.packing.tick.v1", { items: ["Hat", "boat"], packed: false })).toMatchObject({ missing: ["boat"] });
   });
   it("starts from questions, with the nights and the flight taken from the trip", async () => {
     await add();

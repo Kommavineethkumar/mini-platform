@@ -3573,7 +3573,7 @@
           },
           "items": {
             "type": "array",
-            "description": "Several, by id",
+            "description": "Several, by name or id",
             "items": {
               "type": "string"
             }
@@ -3635,6 +3635,13 @@
               "input",
               "title"
             ]
+          },
+          "missing": {
+            "type": "array",
+            "description": "What was asked for and fits nothing on the list",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [

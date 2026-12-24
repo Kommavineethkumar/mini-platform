@@ -82,7 +82,7 @@ export type Actions = FileActions & {
   "trips.todo.update.v1": { input: Which & { item: string; text?: string; day?: string; who?: string; done?: boolean; instead?: boolean }; output: { item: TodoOut; undo?: Undo } };
   "trips.packing.add.v1": { input: Which & { item?: string; items?: string[]; group?: string }; output: { added: Added[]; there: string[]; progress: Progress; undo?: Undo } };
   "trips.packing.update.v1": { input: Which & PackFields & { item: string }; output: { item: PackItem; undo: Undo } };
-  "trips.packing.tick.v1": { input: Which & { item?: string; items?: string[]; all?: boolean; packed?: boolean }; output: { changed: string[]; progress: Progress; /** Null: they were so already. */ undo: Undo | null } };
+  "trips.packing.tick.v1": { input: Which & { item?: string; items?: string[]; all?: boolean; packed?: boolean }; output: { changed: string[]; /** What was asked for and fits nothing on the list. */ missing?: string[]; progress: Progress; /** Null: they were so already. */ undo: Undo | null } };
   "trips.packing.start.v1": { input: Which & StartFrom; output: { added: number; there: number; progress: Progress; undo?: Undo } };
   "trips.packing.lists.v1": { input: Record<string, never>; output: Lists };
   "trips.packing.save.v1": { input: Which & { name: string; items?: Packable[] }; output: { list: { id: string; name: string; count: number }; replaced: boolean; undo: Undo } };
@@ -428,16 +428,19 @@ export default defineWorker<Actions>({
   async "trips.packing.tick.v1"(input, ctx) {
     const { trip: ref, item, items, all, packed = true } = input ?? {};
     if (typeof packed !== "boolean") throw problem("“packed” is true or false.");
-    if (items !== undefined && !Array.isArray(items)) throw problem("Give the things as a list of their ids.");
+    if (items !== undefined && !Array.isArray(items)) throw problem("Give the things as a list of their names or ids.");
     const { id } = await which(ctx, ref);
-    const { ids, changed, progress } = await change(ctx, id, (_trip, c) => {
-      const wanted = new Set(all ? c.packing.map((p) => p.id) : (items ?? [pick(c.packing, item, "thing on the packing list", (p) => p.name).id]));
+    const { ids, missing, changed, progress } = await change(ctx, id, (_trip, c) => {
+      const one = (ref: unknown): string => pick(c.packing, ref, "thing on the packing list", (p) => p.name).id;
+      const missing: string[] = [], some = (items ?? []).flatMap((ref) => { try { return [one(ref)]; } catch { missing.push(String(ref)); return []; } });
+      if (missing.length && !some.length) one(items?.[0]);
+      const wanted = new Set(all ? c.packing.map((p) => p.id) : items ? some : [one(item)]);
       const turned = c.packing.filter((p) => wanted.has(p.id) && p.packed !== packed), turn = new Set(turned);
       const packing = c.packing.map((p) => (turn.has(p) ? { ...p, packed } : p));
-      return { ...(turned.length ? { contents: { ...c, packing } } : {}), out: { ids: turned.map((p) => p.id), changed: turned.map((p) => p.name), progress: progressOf(packing) } };
+      return { ...(turned.length ? { contents: { ...c, packing } } : {}), out: { ids: turned.map((p) => p.id), missing, changed: turned.map((p) => p.name), progress: progressOf(packing) } };
     });
     const undo = { action: "trips.packing.tick.v1", input: { trip: id, items: ids, packed: !packed }, title: packed ? "Untick again" : "Tick again" };
-    return { changed, progress, undo: ids.length ? undo : null };
+    return { changed, ...(missing.length ? { missing } : {}), progress, undo: ids.length ? undo : null };
   },
 
   async "trips.packing.start.v1"(input, ctx) {

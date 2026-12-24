@@ -209,13 +209,13 @@ function steps<T>(all: readonly T[], most: number, chars: number, size: (x: T) =
 }
 const lengthOf = (v: unknown): number => JSON.stringify(v)?.length ?? 0;
 
-/** `bin` is where someone who comes back was kept. */
-export async function addPeople(ctx: WorkerCtx, people: readonly { person: Person; bin?: string }[]): Promise<void> {
+/** `bin` is where someone who comes back was kept, and `changes` how to take back what was changed before they went. */
+export async function addPeople(ctx: WorkerCtx, people: readonly { person: Person; bin?: string; changes?: Change[] }[]): Promise<void> {
   for (const some of steps(people, STEP, STEP_CHARS, (p) => lengthOf(p.person))) {
     await trying(async () => {
       const { before, cards } = await parts(ctx, some.map((p) => p.person.id));
       for (const { person } of some) put(cards, person);
-      const pages = Object.fromEntries(some.map(({ person }) => [PAGE + person.id, pageOf(person)]));
+      const pages = Object.fromEntries(some.map(({ person, changes }) => [PAGE + person.id, pageOf(person, changes)]));
       return (await commit(ctx, before, { ...written(cards), ...pages }, some.flatMap((p) => p.bin ?? []))) ? true : null;
     });
   }
@@ -253,11 +253,11 @@ export async function deletePeople(ctx: WorkerCtx, ids: readonly string[], today
   return out;
 }
 
-async function readBin(ctx: WorkerCtx, bin: readonly Bin[]): Promise<{ at: Bin; person: Person }[]> {
-  const out: { at: Bin; person: Person }[] = [];
+async function readBin(ctx: WorkerCtx, bin: readonly Bin[]): Promise<{ at: Bin; person: Person; changes: Change[] }[]> {
+  const out: { at: Bin; person: Person; changes: Change[] }[] = [];
   for (let i = 0; i < bin.length; i += STEP) {
     const some = bin.slice(i, i + STEP), values = await getMany(ctx, some.map((b) => b.key));
-    for (const at of some) { const v = values[at.key], card = isObj(v) ? readCard(v.card) : null; if (card && isObj(v)) out.push({ at, person: personOf(card, readPage(v.page)) }); }
+    for (const at of some) { const v = values[at.key], card = isObj(v) ? readCard(v.card) : null; if (card && isObj(v)) { const page = readPage(v.page); out.push({ at, person: personOf(card, page), changes: page.changes }); } }
   }
   return out;
 }
@@ -269,6 +269,6 @@ export async function restorePeople(ctx: WorkerCtx, ids: readonly string[], toda
   const found = await readBin(ctx, fresh(await inBin(ctx), today).filter((b) => ids.includes(b.id)));
   if (!found.length) throw problem("That person can no longer be brought back.", "not_found");
   full((await readCards(ctx)).length, found.length);
-  await addPeople(ctx, found.map((f) => ({ person: f.person, bin: f.at.key })));
+  await addPeople(ctx, found.map((f) => ({ person: f.person, bin: f.at.key, changes: f.changes })));
   return found.map((f) => f.person);
 }
