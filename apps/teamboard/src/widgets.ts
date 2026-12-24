@@ -78,7 +78,8 @@ const isMineOrFree = (t: Task, meId: string): boolean => !assigneeKind(t) || (!!
 function toColumn(t: Task, column: string, data: BoardData, at: At): { input: Move; undo: { id: string; input: Move } } {
   const on = at.project ? { project: at.project } : {}, whole = at.whole ?? data;
   // Only a personal board is always read whole here; on a shared one the portal puts it at the end of the column.
-  const index = whole.board.personal ? { index: whole.tasks.reduce((n, x) => n + Number(x.column === t.column && x.order < t.order), 0) } : {};
+  let index = {};
+  if (whole.board.personal) { let n = 0; for (const x of whole.tasks) if (x.column === t.column && x.order < t.order) n++; index = { index: n }; }
   return { input: { id: t.id, column, base: { column: t.column }, ...on }, undo: { id: UPDATE, input: { id: t.id, column: t.column, base: { column }, ...index, ...on } } };
 }
 /** `whole`: the board before a label was chosen, to know where a task stands in its column. */
@@ -142,7 +143,8 @@ function item(t: Task, data: BoardData, today: string, o: { who?: string; tick: 
 
 /** "3 open, 1 overdue", or without the number, for the word beside it. */
 const counted = (word: string, overdue: number): string => `${word}${overdue ? `, ${overdue} overdue` : ""}`;
-const byDue = (a: Task, b: Task): number => (a.due ?? "9999").localeCompare(b.due ?? "9999") || a.order - b.order;
+// Days compare as plain text; comparing them as words of a language is many times slower, and a long board has thousands.
+const byDue = (a: Task, b: Task): number => { const x = a.due ?? "9999", y = b.due ?? "9999"; return x < y ? -1 : x > y ? 1 : a.order - b.order; };
 
 /** Open tasks due within `days` (overdue first, then soonest), anyone's. `meId`: whose tasks may be ticked here, besides nobody's. */
 export function dueSoonWidget(whole: BoardData, input: ({ days?: number; limit?: number } & Chosen) | undefined, now = Date.now(), meId = ""): TaskWidget {
@@ -150,7 +152,8 @@ export function dueSoonWidget(whole: BoardData, input: ({ days?: number; limit?:
   const c = input ?? {}, data = chosenTasks(whole, c);
   const today = dayString(new Date(now));
   const until = addDays(today, days);
-  const due = data.tasks.filter((t) => t.due && !isDone(t, data) && t.due <= until).sort(byDue);
+  const last = boardDoneColumn(data.board);
+  const due = data.tasks.filter((t) => t.due && t.column !== last && t.due <= until).sort(byDue);
   const add = addLine(data, "Add a task for today", { due: "today" }, c);
   const base = { title: "Due soon", updatedAt: now, ...chosenWords(data, c), ...(add ? { add } : {}) };
   if (!due.length) return { ...base, kind: "empty", empty: { text: days === 1 ? "Nothing due in the next day." : `Nothing due in the next ${days} days.`, icon: "check" } };
@@ -166,7 +169,8 @@ export function myOpenWidget(whole: BoardData, input: ({ limit?: number } & Chos
   const limit = clampInt(input?.limit, 6, 1, 20);
   const c = input ?? {}, data = chosenTasks(whole, c);
   const today = dayString(new Date(now));
-  const open = mineOf(data).filter((t) => !isDone(t, data)).sort(byDue);
+  const last = boardDoneColumn(data.board);
+  const open = mineOf(data).filter((t) => t.column !== last).sort(byDue);
   const add = addLine(data, "Add a task", { assignee: "me" }, c);
   const base = { title: "My open tasks", updatedAt: now, ...chosenWords(data, c), ...(add ? { add } : {}) };
   if (!open.length) return { ...base, kind: "empty", empty: { text: data.board.personal ? "Nothing open. Add a task when one comes up." : "Nothing assigned to you is open.", icon: "check" } };

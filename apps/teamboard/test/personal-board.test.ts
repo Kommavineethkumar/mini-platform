@@ -69,6 +69,23 @@ vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: sdk.min
 const whoField = (): HTMLButtonElement => { const b = document.querySelector<HTMLButtonElement>('button.mini-listbox[aria-label^="Assignee"]'); if (!b) throw new Error("no assignee field"); return b; };
 const whoRows = async () => { await act(async () => { whoField().click(); }); return [...document.querySelectorAll<HTMLElement>('[role="option"]')]; };
 const whoPick = async (label: string) => { const r = (await whoRows()).find((x) => x.querySelector(".t")?.textContent === label); if (!r) throw new Error(`no row ${label}`); await act(async () => { r.click(); }); };
+describe("a long personal board", () => {
+  it("is read without going through every wait again for each task, and still says who waits for whom", async () => {
+    let looks = 0;
+    const [base] = seedState("local:ws_1").tasks;
+    const tasks = Array.from({ length: 400 }, (_, i): Task => ({ ...(base as Task), id: `t${i}`, title: `Task ${i}`, column: i === 1 ? "done" : "todo", order: i }));
+    const dep = (taskId: string, dependsOn: string) => ({ get taskId() { looks++; return taskId; }, dependsOn });
+    const deps = [...Array.from({ length: 100 }, (_, i) => dep(`t${i + 10}`, "t0")), dep("t10", "t1"), dep("t11", "gone")];
+    const state: PersonalState = { v: 1, seq: 400, createdAt: 1, tasks, comments: [], deps };
+    const board = await personalApi({ get: async <T>() => state as T, set: async () => {} }, { workspace: "local:ws_1" }).board();
+    const of = (id: string) => board.tasks.find((t) => t.id === id);
+    expect(of("t10")).toMatchObject({ blocked: true, blockedBy: [{ id: "t0", title: "Task 0", done: false }, { id: "t1", title: "Task 1", done: true }] });
+    expect(of("t11")?.blockedBy).toHaveLength(1);
+    expect(of("t5")).toMatchObject({ blocked: false, blockedBy: [] });
+    expect(looks).toBeLessThan(1000);
+  });
+});
+
 describe("auto-seeded personal Kanban", () => {
   it("seeds To do, Doing, Done with three useful cards the first time, and saves it under the workspace's key", async () => {
     const store = memStore();

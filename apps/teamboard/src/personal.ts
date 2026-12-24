@@ -95,8 +95,13 @@ export function seedState(workspace: string, now = Date.now()): PersonalState {
   return { v: 1, seq: tasks.length, createdAt: now, tasks: tasks.map((t) => ({ ...t, writtenBy: [OWNER_WRITER] })), comments: [] };
 }
 
+let starters: Set<string> | undefined;
+const isStarterTitle = (title: string): boolean => {
+  starters ??= new Set(seedState("").tasks.map((s) => s.title));
+  return starters.has(title);
+};
 /** One of the board's own starting points that nobody has touched yet: it says what the board is for and is nothing to do. */
-export const isUntouchedStarter = (t: Task): boolean => !t.assignee && t.updatedAt === t.createdAt && seedState("").tasks.some((s) => s.title === t.title);
+export const isUntouchedStarter = (t: Task): boolean => !t.assignee && t.updatedAt === t.createdAt && isStarterTitle(t.title);
 
 /**
  * A task saved before assignees were addresses held `{kind: "user", id, name}` or `{kind: "agent", name}`: read as the address
@@ -104,6 +109,7 @@ export const isUntouchedStarter = (t: Task): boolean => !t.assignee && t.updated
  */
 export function upgradeAssignee(t: Task): Task {
   const old = t.assignee as unknown;
+  if ((old === null || typeof old === "string") && t.assigneeLabel !== undefined) return t; // nearly all of them, and copying a long board takes time
   if (old === null || old === undefined || typeof old === "string") return { ...t, assignee: (old as Task["assignee"]) ?? null, assigneeLabel: t.assigneeLabel ?? null };
   const o = old as { kind?: unknown; id?: unknown; name?: unknown };
   const name = typeof o.name === "string" && o.name ? o.name : null;
@@ -212,15 +218,20 @@ const FIRST_COLUMN = PERSONAL_COLUMNS[0]!.id;
  * A task with the blockers the portal would send. A board that never had a blocker returns plain tasks, as before; once one
  * was added every task says what it waits on (possibly nothing), so the view's merge never keeps a blocker that was removed.
  */
-function withBlockers(s: PersonalState, t: Task): Task {
-  if (!s.deps) return t;
-  const mine = s.deps.filter((d) => d.taskId === t.id);
-  if (!mine.length) return { ...t, blockedBy: [], blocked: false };
-  const blockedBy: BlockedBy[] = mine.flatMap((d) => {
-    const b = s.tasks.find((x) => x.id === d.dependsOn);
-    return b ? [{ id: b.id, title: b.title, done: b.column === LAST_COLUMN }] : [];
-  });
-  return { ...t, blockedBy, blocked: blockedBy.some((b) => !b.done) };
+const withBlockers = (s: PersonalState, t: Task): Task => blockersIn(s)(t);
+/** The same for many tasks of one board: its waits and tasks are gone through once, not once for each task. */
+function blockersIn(s: PersonalState): (t: Task) => Task {
+  if (!s.deps) return (t) => t;
+  const waits = new Map<string, string[]>();
+  for (const d of s.deps) { const on = waits.get(d.taskId); if (on) on.push(d.dependsOn); else waits.set(d.taskId, [d.dependsOn]); }
+  const byId = waits.size ? new Map(s.tasks.map((t) => [t.id, t] as const)) : new Map<string, Task>();
+  return (t) => {
+    const blockedBy = (waits.get(t.id) ?? []).flatMap((id): BlockedBy[] => {
+      const b = byId.get(id);
+      return b ? [{ id: b.id, title: b.title, done: b.column === LAST_COLUMN }] : [];
+    });
+    return { ...t, blockedBy, blocked: blockedBy.some((b) => !b.done) };
+  };
 }
 
 /** The portal's gate: a blocked task cannot leave the first column unless it is forced. */
@@ -422,7 +433,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
   const find = (s: PersonalState, id: string) => { const t = s.tasks.find((x) => x.id === id); if (!t) throw notFound(); return t; };
   const out = (s: PersonalState, id: string) => withBlockers(s, find(s, id));
   const data = (s: PersonalState, f?: ListFilter): BoardData => ({
-    board: personalBoardMeta(ws), tasks: filterPersonal(s.tasks, f).map((t) => withBlockers(s, t)), people: [PERSONAL_ME], can: { write: true, delete: true, columns: false },
+    board: personalBoardMeta(ws), tasks: filterPersonal(s.tasks, f).map(blockersIn(s)), people: [PERSONAL_ME], can: { write: true, delete: true, columns: false },
   });
   const nextId = (s: PersonalState, now: number) => { s.seq += 1; return taskId(now, s.seq); };
   const place = (s: PersonalState, id: string, column: string, index?: number) => { s.tasks = moveLocal(s.tasks, id, column, index); };
