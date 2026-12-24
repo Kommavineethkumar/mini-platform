@@ -18,7 +18,7 @@ export interface WorkRow { id: string; icon: string; label: string; sub: string;
 const counted = (n: number, word: string) => `${n.toLocaleString("en-US")} ${word}${n === 1 ? "" : "s"}`;
 /** "2 errors", "3 warnings", or nothing when none was counted. */
 const named = (r: LastRun) => (r.errors ? `${counted(r.errors, "error")}${r.more ? " or more" : ""}` : r.warnings ? counted(r.warnings, "warning") : "");
-export const runSub = (r: LastRun): string => [r.command ?? "The command was not kept", "failed", named(r), ...(r.running ? ["running again now"] : [])].filter(Boolean).join(", ");
+export const runSub = (r: LastRun): string => [r.command ?? "The command was not kept", r.server ? "still running" : "failed", named(r), ...(r.running ? ["running again now"] : [])].filter(Boolean).join(", ");
 export const frontSub = (f: EditorFront): string => `${f.path}, ${f.selection ? `${linesWords(f.selection.from, f.selection.to)} selected` : `line ${f.line}`}${f.unsaved ? ", with edits not saved" : ""}`;
 
 const short = (path: string, folder: string) => (folder && path.startsWith(`${folder}/`) ? path.slice(folder.length + 1) : path);
@@ -26,7 +26,7 @@ const short = (path: string, folder: string) => (folder && path.startsWith(`${fo
 export function runText(r: LastRun): string {
   const rows = r.files.flatMap((f) => f.problems.map((p) => `${short(f.path, r.folder)}:${p.line}${p.column ? `:${p.column}` : ""} ${p.words}${p.warning ? " (warning)" : ""}`));
   const all = r.errors + r.warnings;
-  return [`Command: ${r.command ?? "not kept, so it is not shown here"}`, ...(r.folder ? [`Folder: ${r.folder}`] : []), `Exit code: ${r.exit}`,
+  return [`Command: ${r.command ?? "not kept, so it is not shown here"}`, ...(r.folder ? [`Folder: ${r.folder}`] : []), r.watching ? "It is still running." : `Exit code: ${r.exit}`,
     `\nErrors it named:\n${rows.join("\n")}${all > rows.length ? `\nand ${all - rows.length} more` : ""}`, "\nIts full output is not here."].join("\n");
 }
 
@@ -71,7 +71,7 @@ export class WorkLook {
     const run = this.work.run;
     if (!run) throw new Error("There are no errors in Terminal any more.");
     const plain = (): ContextAttachment => ({ kind: "terminal", refId: RUN_CHIP, label: run.command ?? "Terminal", text: runText(run) });
-    if (run.running || run.watching) return plain();
+    if (run.running || (run.watching && !run.server)) return plain();
     const said = parseLastRunWords(await this.runs?.call(LAST_RUN_READ, { id: run.id }).catch(() => null));
     // The hand-off's own reader checks it: the kind, the size, and the command that may be offered again.
     const chip = said.ok ? parseLaunch({ attachments: [{ kind: "terminal", title: said.title, text: said.text, ran: said.ran }] })?.attachments?.[0] : undefined;

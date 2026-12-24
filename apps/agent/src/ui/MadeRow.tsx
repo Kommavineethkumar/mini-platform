@@ -9,7 +9,6 @@ import { fileElsewhere } from "../core/worksIn";
 import { openView } from "./common";
 import type { Controller, UiState } from "./controller";
 import { shownMasked } from "./numbersShown";
-import { readRuns } from "./readRuns";
 import { appIconSrc } from "./stepIcons";
 
 /** Chips under an answer before "+N more". */
@@ -21,6 +20,19 @@ const CHIP_CHARS = 32;
 export function openMade(c: Pick<Controller, "mini">, t: MadeThing): void {
   const context = t.key.startsWith("file:") ? fileElsewhere({ context: t.place }, undefined, c.mini.context) : placeToName(t.place, c.mini.context);
   openView(c, { app: t.app, view: t.view, slot: "pane", params: t.params, ...(context ? { context } : {}) });
+}
+
+/** The runs being read, by controller: two parts of one answer that need the same sub-agent's run read it once. */
+const reading = new WeakMap<Controller, Set<string>>();
+export function readRuns(c: Controller, ids: readonly string[]): void {
+  if (typeof c.loadRun !== "function") return;
+  const now = reading.get(c) ?? new Set<string>();
+  reading.set(c, now);
+  for (const id of ids) {
+    if (now.has(id)) continue;
+    now.add(id);
+    void c.loadRun(id).catch(() => undefined).finally(() => now.delete(id));
+  }
 }
 
 /** What an ended run made. The sub-agents' runs this view lacks are read once, so what they made is listed too. */

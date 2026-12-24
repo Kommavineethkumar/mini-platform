@@ -3,9 +3,9 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, ErrorNote, Icon, IconButton, MenuItem, SETTLE_SM, Skeleton, useSettle } from "@mini/kit";
 import { COUNTS_ID, LINE_ID, RAW_ID, TABLE_ID, typeName, type ViewDef, type ViewSpec } from "../core/views";
 import { errorText } from "@mini/moldscript";
-import { csvText, tableText } from "../core/tableText";
+import { csvText, MARKDOWN_ROWS, markdownText, tableText } from "../core/tableText";
 import type { Services } from "../services";
-import type { Inspect } from "./BasicViews";
+import { numberColumns, type Inspect } from "./BasicViews";
 import { toTable } from "./ChartViews";
 import { MenuButton } from "./MenuButton";
 import type { PaneState } from "./panes";
@@ -100,6 +100,12 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
     const rows = shownRows.current ?? asTable.rows;
     setSaid((await services.copy(tableText(asTable.columns, rows))) ? `Copied ${rows.length} ${rows.length === 1 ? "row" : "rows"}.` : "Could not copy the table.");
   };
+  const copyMarkdown = async () => {
+    if (!asTable) return;
+    const rows = shownRows.current ?? asTable.rows, n = rows.length;
+    const said = n > MARKDOWN_ROWS ? `Copied the first ${MARKDOWN_ROWS} of ${n.toLocaleString("en-US")} rows.` : `Copied ${n} ${n === 1 ? "row" : "rows"} as Markdown.`;
+    setSaid((await services.copy(markdownText(asTable.columns, rows, numberColumns(asTable)))) ? said : "Could not copy the table.");
+  };
   const saveTable = () => {
     if (!asTable) return;
     const rows = shownRows.current ?? asTable.rows;
@@ -133,6 +139,7 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
               <>
                 <MenuItem icon="pin" shortcut="Alt+P" onClick={() => { close(); onPin(); }}>{pane.pinned ? "Unpin this pane" : "Keep this pane open"}</MenuItem>
                 {asTable && <MenuItem icon="copy" onClick={() => { close(); void copyTable(); }}>Copy as a table</MenuItem>}
+                {asTable && <MenuItem icon="copy" onClick={() => { close(); void copyMarkdown(); }}>Copy as a Markdown table</MenuItem>}
                 {asTable && <MenuItem icon="download" onClick={() => { close(); saveTable(); }}>Save as a CSV file</MenuItem>}
                 {chart && <MenuItem icon="image" onClick={() => { close(); void picture(chart, "copy"); }}>Copy as a picture</MenuItem>}
                 {chart && <MenuItem icon="download" onClick={() => { close(); void picture(chart, "save"); }}>Save as a picture</MenuItem>}

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.recipes",
   "name": "Recipes",
-  "version": "1.34.1",
+  "version": "1.34.2",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -333,6 +333,10 @@
           "inputs": {
             "type": "object",
             "description": "Input values by name"
+          },
+          "since": {
+            "type": "integer",
+            "description": "When the card this was pressed on was made, in unix milliseconds. If it has run since then, this press is left out."
           },
           "alone": {
             "type": "boolean",
@@ -2300,6 +2304,10 @@
         "properties": {
           "id": {
             "type": "string"
+          },
+          "since": {
+            "type": "integer",
+            "description": "When the card this was pressed on was made, in unix milliseconds. If it has run since then, this press is left out."
           },
           "alone": {
             "type": "boolean",

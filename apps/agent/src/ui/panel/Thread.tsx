@@ -29,7 +29,6 @@ import { Markdown } from "../markdown";
 import { MeetingOffers } from "../MeetingOffer";
 import { useSentMotion } from "../motion";
 import { stepTitleMasked } from "../numbersShown";
-import { readRuns } from "../readRuns";
 import { AskCard, LiveDur, QuietLiveSteps, RequestCard, STATUS_LABEL, StepsBlock } from "../parts";
 import { runEnd } from "../run/summary";
 import { ReceiptCard } from "../ReceiptCard";
@@ -359,7 +358,8 @@ export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState
   // A sub-agent's answer is read from its own run, so those not in memory are read once.
   const unread = run.steps.flatMap((st) => [st.subRunId, ...(st.children ?? []).map((ch) => ch.subRunId)]).filter((id): id is string => !!id && !s.runs[id]).join(",");
   useEffect(() => {
-    if (unread) readRuns(c, unread.split(","));
+    if (!unread || typeof c.loadRun !== "function") return;
+    for (const id of unread.split(",")) void c.loadRun(id).catch(() => undefined);
   }, [unread]);
   const answered = answeredBy(run, s.runs);
   const agentSteps = new Set(run.steps.filter(startsAgents).map((st) => st.id));

@@ -2,7 +2,7 @@
 import { BusyButton, Button, Dialog, Disclosure, ErrorNote, Field, Select, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { NAME_MAX } from "./book";
-import { CURRENCIES } from "./currencies";
+import { CURRENCIES } from "@mini/types/currencies";
 import { readMoney } from "./entryText";
 import { decimalsToShow, toDecimal } from "./money";
 import { type Desk, messageOf, minorOf, spending, type Undo } from "./shared";

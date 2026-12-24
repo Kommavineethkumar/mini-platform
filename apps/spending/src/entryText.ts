@@ -1,7 +1,7 @@
 // The entry line: "12.50 lunch", "₹120 auto yesterday", "coffee 3.40", "1.234,50 rent 3 dec". One amount, at the start or the
 // end, then what it was for, then perhaps a day. The rule for all of it: a reading that could be wrong is not made. The words
 // then stay in the text, or the person is told what to type. Pure.
-import { currencyOf, isCurrency } from "./currencies";
+import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { addDays, dayOf, isDay, makeDay, monthFromWord } from "./days";
 import { amountHelp, type AmountProblem, type Cash, example, isSmallUnit, readDigits } from "./money";
 
@@ -54,6 +54,16 @@ export function takeDay(text: string, today: string): { rest: string; date: stri
   // A day still to come could mean last year's or the next one: only last winter's is certain.
   const lastYear = makeDay(year - 1, month, day);
   return lastYear && lastYear >= addDays(today, -LAST_YEAR_DAYS) ? found(m.index, lastYear) : null;
+}
+
+/** Where a day stands at the end of `text` that ends in a number: "dec 30", "dec 30 2026", "3 dec 25". Its numbers are no amount while there is another one. */
+function dayFrom(text: string): number {
+  const m = /(?:^|\s)(?:(\d{1,2})(?:st|nd|rd|th)?\s+(\p{L}+)\.?,?\s+(?:\d\d|20\d\d)|(\p{L}+)\.?\s+(\d{1,2})(?:,?\s+20\d\d)?)$/iu.exec(text), day = Number(m?.[1] ?? m?.[4]);
+  if (!m || !monthFromWord(m[2] ?? m[3] ?? "") || day < 1 || day > 31) return text.length;
+  const words = text.slice(0, m.index).trimEnd().split(" ");
+  while (DOUBT.has(words[words.length - 1]?.toLowerCase() ?? "")) words.pop();
+  const rest = words.join(" ");
+  return /\d/.test(rest) ? rest.length : text.length;
 }
 
 // ------------------------------------------------------------------ the amount
@@ -113,10 +123,11 @@ function foreignMark(before: string, after: string): string | null {
 
 interface Found { start: number; end: number; marked: boolean; digits: string; foreign: string | null; signed: boolean }
 
-/** Every number that stands on its own at the start or the end of the text, or anywhere with a currency beside it. */
-function candidates(text: string, cash: Cash): Found[] {
+/** Every number that stands on its own at the start or the end of the text, or anywhere with a currency beside it. A day from `until` on is passed over. */
+function candidates(text: string, cash: Cash, until: number): Found[] {
   const out: Found[] = [];
   for (const m of text.matchAll(/\d[\d.,'’]*|(?<![\p{L}\d])[.,]\d+/gu)) {
+    if (m.index >= until) break;
     const digits = m[0].replace(/[.,'’]+$/, "");
     let start = m.index, end = m.index + digits.length;
     const before = markBefore(text.slice(0, start), cash), after = markAfter(text.slice(end), cash);
@@ -134,7 +145,7 @@ function candidates(text: string, cash: Cash): Found[] {
     }
     const marked = !!before || !!after;
     const foreign = marked ? null : foreignMark(left, right);
-    if (marked || foreign || !left.trim() || !right.replace(/[\s.,;:)]/g, "")) out.push({ start, end, marked, digits, foreign, signed });
+    if (marked || foreign || !left.trim() || !text.slice(end, until).replace(/[\s.,;:)]/g, "")) out.push({ start, end, marked, digits, foreign, signed });
   }
   return out;
 }
@@ -174,7 +185,7 @@ const CAME_BACK = /\b(?:refund(?:s|ed)?|cash ?back|money back)\b/i;
 function amountIn(text: string, cash: Cash): { minor: number; what: string } | { help: string; missing?: true } {
   const { name, symbol } = currencyOf(cash.code);
   if (/(^|\s)\d{1,3}( \d{3})+[.,]\d{1,2}(\s|$)/.test(text)) return { help: "Write the amount without spaces, like 1234.50." };
-  const f = pick(candidates(text, cash), cash);
+  const f = pick(candidates(text, cash, dayFrom(text)), cash);
   if ((!f || f.foreign) && SHORT.test(text)) return { help: IN_FULL };
   if (!f) return { missing: true, help: `Start with the amount, like ${example(cash)} lunch.` };
   if (f.foreign) return { help: `Amounts here are in ${name}. Type it in ${symbol}, without ${f.foreign}.` };

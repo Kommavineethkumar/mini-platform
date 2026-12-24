@@ -22,6 +22,7 @@ const m = vi.hoisted(() => {
     listeners: new Map<string, Set<(v: unknown) => void>>(),
     kv: new Map<string, unknown>(),
     missingRemote: false,
+    widgetFails: false,
   };
   const emit = (event: string, v: unknown) => state.listeners.get(event)?.forEach((cb) => cb(v));
   const mini = {
@@ -43,6 +44,7 @@ const m = vi.hoisted(() => {
       if (method === "GET" && path === "/api/v1/remote/pairing") return structuredClone(state.pairing);
       if (method === "POST" && path === "/api/v1/remote/act") {
         state.acts.push(body);
+        if (body.op === "read_widget" && state.widgetFails) return { ok: false, error: { code: "unavailable", message: "The app is not running." } };
         if (body.op === "read_widget") return { ok: true, widget: { status: "ok", data: { kind: "metric", title: "Pinned notes", value: 7, unit: "notes", caption: "Pinned this week" } } };
         return { ok: true, status: "ok", output: {} };
       }
@@ -87,6 +89,7 @@ vi.mock("@mini/sdk", () => ({ mini: m.mini }));
 import { GUARD_MS } from "@mini/kit";
 import { asksToPair, mount } from "../src/ui/App";
 import { PairEntry } from "../src/ui/PairEntry";
+import { KEEP_MS } from "../src/ui/TouchBar";
 import type { LinkSource } from "../src/client";
 
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
@@ -1120,6 +1123,89 @@ describe("declutter: moved controls stay reachable", () => {
     expect(acts("invoke_action").at(-1)).toMatchObject({ op: "invoke_action", action: "notes.sync.v1", input: { n: 12 } });
   });
 
+  describe("Keep on the bar", () => {
+    const search = async () => {
+      await inMore("Search notes…");
+      const sheet = byLabel<HTMLFormElement>("Action: Search notes");
+      await type(sheet.querySelector<HTMLInputElement>("input")!, "milk");
+      await submit(sheet);
+    };
+    const offer = () => host.querySelector<HTMLButtonElement>(".keep-offer");
+
+    it.each(["pane", "dock"])("is offered after an action from More went well, and pins it (%s)", async (slot) => {
+      m.mini.view.slot = slot;
+      await mountDesktop();
+      expect(offer()).toBeNull();
+      await search();
+      expect(offer()?.textContent).toBe("Keep on the bar");
+      expect(offer()?.getAttribute("aria-label")).toBe("Keep on the bar: Search notes");
+      expect(host.querySelector(".tb .keep-offer")).toBeTruthy();
+      expect(document.activeElement).not.toBe(offer());
+      offer()!.focus();
+      await click(offer()!);
+      expect(offer()).toBeNull();
+      expect(m.state.kv.get(PINS_KEY)).toEqual({ "dev.mini.notes": ["notes.search.v1"] });
+      expect(byLabel("Notes actions").textContent).toContain("Search notes");
+      expect((document.activeElement as HTMLElement).dataset.opens).toBe("act:act:notes.search.v1");
+    });
+
+    it("is offered once for an action, and goes when another app comes to the front", async () => {
+      await mountDesktop();
+      await search();
+      expect(offer()).toBeTruthy();
+      const to = async (id: string) => { await act(async () => { m.emit("remote.state", { type: "remote.state", snapshot: snapshot({}, { activeAppId: id }) }); }); await flush(); };
+      await to("dev.mini.terminal");
+      expect(offer()).toBeNull();
+      await to("dev.mini.notes");
+      expect(offer()).toBeNull();
+      await search();
+      expect(offer()).toBeNull();
+    });
+
+    it("goes after a few seconds, but not while the keyboard is on it", async () => {
+      await mountDesktop();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+      try {
+        await act(async () => { byLabel("More").click(); }); await tick(50);
+        await act(async () => { btn("Search notes…").click(); }); await tick(50);
+        const sheet = byLabel<HTMLFormElement>("Action: Search notes");
+        await type(sheet.querySelector<HTMLInputElement>("input")!, "milk");
+        await act(async () => { sheet.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await tick(50);
+        offer()!.focus();
+        await tick(KEEP_MS + 100);
+        expect(offer()).toBeTruthy();
+        await act(async () => { byLabel("More").focus(); }); await tick(50);
+        expect(offer()).toBeNull();
+      } finally { vi.useRealTimers(); }
+    });
+
+    it.each([
+      ["failed", { ok: false, error: { code: "x", message: "No." } }],
+      ["waits for a yes", { ok: true, status: "pending" }],
+    ])("is not offered for one that %s", async (_n, answer) => {
+      await mountDesktop();
+      const real = m.mini.request.getMockImplementation()!;
+      m.mini.request.mockImplementation(async (method: string, path: string, body?: any) => (path === "/api/v1/remote/act" ? answer : real(method, path, body)) as never);
+      try { await search(); } finally { m.mini.request.mockImplementation(real); }
+      expect(host.querySelector(".notice.show")).toBeTruthy();
+      expect(offer()).toBeNull();
+    });
+
+    it("is not offered where the bar has no place left for a pin", async () => {
+      m.state.snap = withNotes({ topbarActions: Array.from({ length: 4 }, (_, i) => ({ id: `t${i}`, title: `Act ${i}`, icon: "plus", action: "notes.sync.v1", input: { n: i } })) });
+      await mountDesktop();
+      await click(byLabel("More"));
+      if (buttons().some((b) => b.textContent === "More actions…")) await click(btn("More actions…"));
+      await click(btn("Search notes…"));
+      const sheet = byLabel<HTMLFormElement>("Action: Search notes");
+      await type(sheet.querySelector<HTMLInputElement>("input")!, "milk");
+      await submit(sheet);
+      expect(acts("invoke_action")).toHaveLength(1);
+      expect(offer()).toBeNull();
+    });
+  });
+
   it("hides the alerts pill when nothing is live, and More opens the top bar with Do Not Disturb first", async () => {
     await mountDesktop();
     expect(host.querySelector(".tb-pill.alerts")).toBeNull();
@@ -1135,6 +1221,27 @@ describe("declutter: moved controls stay reachable", () => {
     await click(byLabel("More for Notes"));
     await click(btn("Ask the agent"));
     expect(byLabel("Ask the agent")).toBeTruthy();
+    // The keyboard is in the box, and Escape puts an empty one away; one with words in it stays.
+    const box = byLabel<HTMLInputElement>("Ask the Agent");
+    const pressEscape = async () => { await act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await flush(); };
+    expect(document.activeElement).toBe(box);
+    await type(box, "Sort them");
+    await pressEscape();
+    expect(box.isConnected).toBe(true);
+    await type(box, "");
+    await pressEscape();
+    expect(box.isConnected).toBe(false);
+    expect(document.activeElement).toBe(byLabel("More for Notes"));
+  });
+
+  it("a widget that could not be read can be read again", async () => {
+    m.state.widgetFails = true;
+    await mountDesktop();
+    expect(must(".widget").textContent).toContain("The app is not running.");
+    m.state.widgetFails = false;
+    await click(btn("Try again"));
+    expect(must(".widget").textContent).toContain("7");
+    expect(acts("read_widget").at(-1)).toEqual({ op: "read_widget", appId: "dev.mini.notes", widgetId: "pinned", force: true });
   });
 
   it("folds App options until a value differs, and the stepper still saves", async () => {
@@ -1143,6 +1250,25 @@ describe("declutter: moved controls stay reachable", () => {
     expect(fold().open).toBe(false);
     await click(byLabel("Increase Font size"));
     expect(acts("update_app_settings")).toEqual([{ op: "update_app_settings", appId: "dev.mini.notes", patch: { fontSize: 15 } }]);
+    // The number can be typed too: kept on Enter, back with Escape, and what is no number changes nothing.
+    const box = byLabel<HTMLInputElement>("Font size");
+    const key = async (k: string) => { await act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await flush(); };
+    expect(box.value).toBe("15");
+    // A press takes the whole number, so what is typed replaces it.
+    const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    await act(async () => { box.dispatchEvent(down); });
+    expect(down.defaultPrevented).toBe(true);
+    expect([box.selectionStart, box.selectionEnd]).toEqual([0, 2]);
+    await type(box, "20");
+    await key("Escape");
+    expect(box.value).toBe("15");
+    await type(box, "large");
+    await key("Enter");
+    expect(box.value).toBe("15");
+    expect(acts("update_app_settings")).toHaveLength(1);
+    await type(box, "20");
+    await key("Enter");
+    expect(acts("update_app_settings").at(-1)).toEqual({ op: "update_app_settings", appId: "dev.mini.notes", patch: { fontSize: 20 } });
     await act(async () => { render(null, host); });
     m.state.snap = withNotes({ settingsValues: { spellcheck: true, sort: "edited", fontSize: 16 } });
     await mountDesktop();
@@ -1189,6 +1315,18 @@ describe("declutter: moved controls stay reachable", () => {
       return env;
     }
     const tabNames = () => [...host.querySelectorAll(".m-tabs button")].map((b) => b.textContent?.trim());
+
+    it("offers Keep on the bar on a line of its own over the bar", async () => {
+      await phone(snapshot());
+      await inMore("Search notes…");
+      const sheet = byLabel<HTMLFormElement>("Action: Search notes");
+      await type(sheet.querySelector<HTMLInputElement>("input")!, "milk");
+      await submit(sheet);
+      expect(must(".keep-row").textContent).toBe("Search notesKeep on the bar");
+      await click(must(".keep-offer"));
+      expect(host.querySelector(".keep-row")).toBeNull();
+      expect(byLabel("Notes actions").textContent).toContain("Search notes");
+    });
 
     it("has no Topbar tab; its strip More opens the top bar with Presenting", async () => {
       await phone(snapshot());

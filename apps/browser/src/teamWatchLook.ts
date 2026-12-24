@@ -29,11 +29,11 @@ const blocked = (ctx: RunCtx) => blockedFor(ctx, { kind: "person" });
 /** Why Mini may not ask for this address by itself, on this computer. Null when it may. */
 async function cannot(ctx: RunCtx, url: string): Promise<ProblemCode | null> {
   const at = watchUrl(url);
-  if (!at || onNeverList(at, readNeverList(await get(ctx, NEVER_KV_KEY).catch(() => undefined)))) return "not_public";
+  if (!at || onNeverList(at, readNeverList(await get(ctx, NEVER_KV_KEY).catch(() => undefined)))) return at ? "never_kept" : "not_public";
   return blocked(ctx)(at) ? "blocked" : null;
 }
 /** Trouble of this computer and not of the page: nothing to tell the team, and another computer may do better. */
-const OWN: ReadonlySet<ProblemCode> = new Set<ProblemCode>(["no_connection", "blocked", "not_allowed", "mini_error"]);
+const OWN: ReadonlySet<ProblemCode> = new Set<ProblemCode>(["no_connection", "blocked", "never_kept", "not_allowed", "mini_error"]);
 
 export const teamLooker = (ctx: RunCtx, byPerson = false): Looker => ({
   cannot: (r) => cannot(ctx, r.url),

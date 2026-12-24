@@ -25,8 +25,10 @@ const MORE_WIDTH = 200;
 const SEARCH_FROM = 8;
 /** The same for choosing by kind, place or person. */
 const CHOOSE_FROM = 5;
+/** As much of a search as stands on the button that adds it. */
+const UNKNOWN_MAX = 60;
 
-type Open = { kind: "add" | "import" | "export" | "deleted" } | { kind: "edit"; row: Row };
+type Open = { kind: "add"; /** What a search did not find, to begin with. */ text?: string } | { kind: "import" | "export" | "deleted" } | { kind: "edit"; row: Row };
 type Tab = "open" | "finished";
 
 const titleOf = (params: unknown): string | null => { const id = (params as { title?: unknown } | null | undefined)?.title; return typeof id === "string" && id ? id : null; };
@@ -134,6 +136,8 @@ export function App() {
     const { titles: [title], undo } = await watchread.call("watchread.add.v1", fields);
     close();
     await reload();
+    // Searched for before it was here: the whole list again, with the new title in it.
+    if (dialog?.kind === "add" && dialog.text) { clear(); setTab("open"); }
     if (title) say(`Added: ${title.name}`, undo, { label: "Open", run: () => openTitle(title.id, true) });
   }
   async function addMany(titles: Given[]) {
@@ -165,6 +169,8 @@ export function App() {
     options.length > 0 && <Select ariaLabel={label} value={value} onChange={set} options={[{ value: "" as T | "", label: none }, ...options]} />;
   const named = (names: string[]) => names.map((n) => ({ value: n, label: n }));
   const filters = [choose("How long it takes", "Length", length, lengths.map((l) => ({ value: l, label: LENGTH_WORD[l] })), setLength), choose("Where to find it", "Where", where, named(places), setWhere), choose("Who told you", "Told by", from, named(people), setFrom)].filter(Boolean);
+  /** What was typed and is nowhere here, also not behind what else was chosen. */
+  const unknown = !shown.length && !elsewhere && !search(rows, { query }).length ? query.trim().slice(0, UNKNOWN_MAX) : "";
   const clear = () => { setQuery(""); setKind(undefined); setLength(""); setWhere(""); setFrom(""); };
 
   return (
@@ -199,7 +205,7 @@ export function App() {
                 {pick && <Picked row={pick} of={picked.of} onStart={() => { setPicked(null); move(pick, "underway"); }} onAnother={() => void pickOne(picked.seen)} onOpen={() => openTitle(pick.id, true)} onClose={() => setPicked(null)} />}
               </TitleList>
             ) : narrowed ? <EmptyPanel size="compact" icon="search" announce title="Nothing here fits" body={elsewhere ? `${elsewhere === 1 ? "1 title fits" : `${elsewhere} titles fit`} under “${finished ? "Your list" : STATE_WORD.finished}”.` : undefined}
-              action={elsewhere ? { label: elsewhere === 1 ? "Show it" : "Show them", onClick: () => setTab(finished ? "open" : "finished") } : { label: "Show everything", onClick: clear }} {...(elsewhere ? { secondary: { label: "Show everything", onClick: clear } } : {})} />
+              action={elsewhere ? { label: elsewhere === 1 ? "Show it" : "Show them", onClick: () => setTab(finished ? "open" : "finished") } : unknown ? { label: `Add “${unknown}”`, onClick: () => setDialog({ kind: "add", text: unknown }), haspopup: "dialog" as const } : { label: "Show everything", onClick: clear }} {...(elsewhere || unknown ? { secondary: { label: "Show everything", onClick: clear } } : {})} />
               : <EmptyPanel size="compact" icon="book" title={finished ? "Nothing finished yet" : "Nothing left to watch or read"} body={finished ? "What you finish is kept here, with the day." : "Add the next thing somebody tells you about."} />}
           </>}
         </div>}
@@ -216,7 +222,7 @@ export function App() {
         {(list?.deleted ?? 0) > 0 && <MenuItem icon="trash" onClick={() => { setMore(null); setDialog({ kind: "deleted" }); }}>Deleted titles</MenuItem>}
       </Popover>}
       {dialog && (
-        dialog.kind === "add" ? <AddDialog {...adding} onClose={close} />
+        dialog.kind === "add" ? <AddDialog {...adding} start={dialog.text} onClose={close} />
         : dialog.kind === "edit" ? <EditDialog row={dialog.row} usual={usual} today={today} onSave={(f) => edit(dialog.row, f)} onClose={close} />
         // An import that was taken back takes the older line that offers its Undo along.
         : dialog.kind === "import" ? <ImportDialog rows={rows} today={today} onSay={(words, undo) => { if (!undo) setToasts([]); say(words, undo); }} reload={reload} onClose={close} />

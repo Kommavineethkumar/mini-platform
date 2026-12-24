@@ -6,8 +6,8 @@ import { appsLine, appsUsed, limitKey, useWords } from "../core/apps-used";
 import type { Run } from "../core/types";
 import { openView } from "./common";
 import type { Controller } from "./controller";
+import { readRuns } from "./MadeRow";
 import { shownMasked } from "./numbersShown";
-import { readRuns } from "./readRuns";
 
 const LIMIT_WORDS = { read: "agents may only read it", off: "agents may not use it" } as const;
 

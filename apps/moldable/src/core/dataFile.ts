@@ -54,12 +54,27 @@ function records([head = [], ...lines]: string[][]): Record<string, unknown>[] {
 /** How a line of a script starts, or ends before a remark: one lined up with tabs is still a script. */
 const CODE = /[;{}(,]\s*$|=>|^\s*\/\//;
 
+const JSON_RECORDS = /^\uFEFF?\s*\[\s*\{/;
+/** The end of a script that a value completes: an operator, an open bracket, "return". Not a finished "i++". */
+const WAITING = /(?:[=([{,:?&|<>!*/%~]|(?<!\+)\+|(?<!-)-|\b(?:return|of|in|yield|await|default))\s*$/;
+
+/** A JSON list that holds records and nothing else, or null: a list written as code (names without quotes) stays a script. */
+function jsonRecords(text: string): Record<string, unknown>[] | null {
+  try {
+    const rows = JSON.parse(text.replace(/^\uFEFF/, "")) as unknown[];
+    return rows.every((r) => !!r && typeof r === "object" && !Array.isArray(r)) && rows.some((r) => Object.keys(r as object).length) ? (rows as Record<string, unknown>[]) : null;
+  } catch { return null; }
+}
+
 /**
  * Cells copied from a spreadsheet, as records, or null when the text is anything else. A sheet puts a tab between cells and gives
  * every row the same number of them. A first row that is no heading (a number in it, or a gap) is data, under "Column 1", "Column 2".
+ * A JSON list of records is one too, unless it lands where the script (`before`) waits for a value, as after "const rows =".
  */
-export function pastedTable(text: string): Record<string, unknown>[] | null {
-  if (!text.includes("\t") || text.length > DATA_MAX_BYTES) return null;
+export function pastedTable(text: string, before = ""): Record<string, unknown>[] | null {
+  if (text.length > DATA_MAX_BYTES) return null;
+  if (JSON_RECORDS.test(text)) return WAITING.test(before) ? null : jsonRecords(text);
+  if (!text.includes("\t")) return null;
   const rows = csvFields(text, "\t"), width = rows[0]?.length ?? 0;
   if (rows.length < 2 || width < 2) return null;
   if (rows.some((r) => r.length !== width || CODE.test(r[0]!)) || rows.every((r) => !r[0]!.trim())) return null;
@@ -67,11 +82,17 @@ export function pastedTable(text: string): Record<string, unknown>[] | null {
   return records(named ? rows : [[], ...rows]);
 }
 
+const WORKBOOK = new Set(["xlsx", "xlsm", "xlsb", "xls", "ods", "numbers"]);
+/** A ZIP (which many kinds of document are), a PDF, and what holds the byte that no text has. */
+const isText = (body: string): boolean => !body.startsWith("PK\u0003\u0004") && !body.startsWith("%PDF-") && !body.includes("\u0000");
+
 /** What the file holds. Throws in plain words when it can't be read as what its name says it is. */
 export function readData(name: string, text: string): unknown {
   const kind = /\.([a-z]+)$/i.exec(name)?.[1]?.toLowerCase();
   const body = text.replace(/^\uFEFF/, "");
   if (!body.trim()) throw new Error("The file is empty.");
+  if (WORKBOOK.has(kind ?? "")) throw new Error("It is a spreadsheet, and Play reads text. Save it as CSV and open that, or copy its cells and paste them here.");
+  if (!isText(body)) throw new Error("It is not a text file. Play opens CSV, JSON and text files.");
   if (kind === "json") { try { return JSON.parse(body); } catch { throw new Error("The file is not valid JSON."); } }
   if (kind === "jsonl" || kind === "ndjson") {
     return body.split(/\r?\n/).flatMap((line, i) => {

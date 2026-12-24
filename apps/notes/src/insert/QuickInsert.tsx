@@ -1,5 +1,5 @@
-// "Type / to add" (labs, `labsQuickInsert`): a menu at the caret for the things Markdown needs marks for, note titles after
-// "[[", and pastes that become a table or a link. Drawn only while the switch is on and the note's text box is there; it
+// A menu at the caret: note titles after "[[" and, with "Type / to add" (labs, `labsQuickInsert`), the things Markdown needs
+// marks for, and pastes that become a table or a link. Drawn while the note's text box is there; it
 // listens to that box and lets go of it when it leaves. The keyboard never leaves the text box. The rules are in rules.ts;
 // every change goes in as typing does (textEdit.ts), so saving, History and Undo see nothing unusual.
 // "Give a to-do to a teammate" (labs, who/) uses the same menu for names after "@" in a to-do; either switch works alone.
@@ -19,6 +19,9 @@ const LABEL = { add: "Add to the note", note: "Notes to link to", who: "Who does
 const COUNTED = { add: ["choice", "choices"], note: ["note", "notes"], who: ["person", "people"] };
 const EDGE = 8;
 
+/** Titles after "[[" are for everybody; "/" needs its switch. */
+const askedHere = (text: string, caret: number, adds: boolean): Asked | null => { const now = asked(text, caret); return adds || now?.kind === "note" ? now : null; };
+
 type Row = { key: string; label: string; choice?: AddChoice; who?: Mate };
 type Place = { left: number; top: number; up: boolean; max: number };
 
@@ -33,7 +36,7 @@ export interface QuickInsertProps {
   blocked: boolean;
   /** Open "Your sources" at the caret (gather/). Absent: "Quote from a source" is not offered. */
   onSource?: () => void;
-  /** Whether "/", "[[" and pastes are listened for. */
+  /** Whether "/" and pastes are listened for (labs). Note titles after "[[" are always offered. */
   adds: boolean;
   /** The team, for names after "@" in a to-do. Absent: not offered. */
   mates?: readonly Mate[];
@@ -47,7 +50,7 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource, adds, mat
   const menu = useRef<HTMLDivElement>(null);
   const counted = useRef("");
   const pointer = useRef<{ x: number; y: number } | null>(null);
-  const look = (text: string, caret: number): Asked | null => (adds ? asked(text, caret) : null) ?? (mates?.length ? askedWho(text, caret) : null);
+  const look = (text: string, caret: number): Asked | null => askedHere(text, caret, adds) ?? (mates?.length ? askedWho(text, caret) : null);
   const kind = open?.kind;
 
   // Titles are read only once "[[" is typed, and again only when the library changes.
@@ -172,7 +175,7 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource, adds, mat
       document.removeEventListener("selectionchange", onSelection);
     };
   }, [taRef]);
-  useEffect(() => { setOpen(null); }, [noteId, blocked]);
+  useEffect(() => { setOpen(null); }, [noteId, blocked, adds]);
 
   // The text box says which list it works and which row it is on, while the menu is up.
   useLayoutEffect(() => {

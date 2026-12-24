@@ -65,7 +65,7 @@ describe("asking", () => {
     expect(must(named(box(), "Ask"), "Ask").disabled).toBe(true);
     await choose(BEN.id);
     expect(dialog()?.textContent).toContain("Ben is told in Creative");
-    expect(dialog()?.textContent).toContain("Everyone in the session sees who is asked and what you write here.");
+    expect(dialog()?.textContent).toContain("Everyone who can open the session can see who is asked and what you write here.");
     await type(box().querySelector("input"), " Is the price right? ");
     const go = must(named(box(), "Ask Ben"), "Ask Ben");
     await act(async () => { go.click(); go.click(); });
@@ -89,6 +89,17 @@ describe("asking", () => {
     shared.gate.fail = undefined;
     await press(named(box(), "Ask Ben"));
     expect(lines(on("a"))).toEqual(["Waiting for Ben: The price"]);
+  });
+  it("asks before the words for them are lost, and closes at once while there are none", async () => {
+    await open(sharedRoom([card("a")]), ASHA);
+    const leave = async () => { await act(async () => { must(document.activeElement, "the keyboard").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await settle(); };
+    await askAbout("a"); await choose(BEN.id); await leave();
+    expect(dialog()).toBeNull();
+    await askAbout("a"); await type(box().querySelector("input"), "The price");
+    await leave();
+    expect(document.body.textContent).toContain("Leave without saving?");
+    await press([...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Keep editing"));
+    expect(box().querySelector("input")?.value).toBe("The price");
   });
   it("does not ask twice, also when a teammate asked at the same moment", async () => {
     const shared = sharedRoom([card("a")]);

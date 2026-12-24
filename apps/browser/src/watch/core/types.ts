@@ -50,6 +50,7 @@ export type ProblemCode =
   | "looks_wrong"    // far less on it than usual: perhaps half loaded
   | "part_gone"      // the page is there, the part of it that is watched is not
   | "not_public"     // an address on the person's own network
+  | "never_kept"     // it leads to a site whose pages Mini never keeps, or its own site was put on that list
   | "blocked"        // the organization's policy does not let it open
   | "not_allowed"    // the person or a rule took from the Browser what a check needs
   | "mini_error"     // Mini itself could not finish the check

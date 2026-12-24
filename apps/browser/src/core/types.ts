@@ -1,6 +1,7 @@
 // Shared data model. Pure types, used by the UI and the worker.
 import type { SnoozeRepeat } from "@mini/types/snoozeRepeat";
 import type { GivenPlace, MorePlace, Spot } from "./place";
+import type { GroupFrom } from "./groupFrom";
 import type { SnoozeBack, SnoozeChange } from "./snoozeChange";
 
 export interface Tab {
@@ -98,9 +99,10 @@ export interface Tab {
  * A tab group. `autoNamed` is set only on a group the Browser named from its tabs (not renamed since): the name then follows the
  * tabs as they come and go. Absent on every other group, so groups saved before it keep the names they have. `team` is set on a
  * group that follows a tab group the team shares (core/teamGroups.ts): the ids of the team's pages it was handed, so that one the
- * person closed does not come back.
+ * person closed does not come back. `from` says what its links came from (Labs, Open links together; core/groupFrom.ts): set only by
+ * the Browser when an app hands it links, never by an agent.
  */
-export interface Group { id: string; name: string; color: string; collapsed: boolean; autoNamed?: true; team?: string[] }
+export interface Group { id: string; name: string; color: string; collapsed: boolean; autoNamed?: true; team?: string[]; from?: GroupFrom }
 
 /** A page of a set. `id` is the id of its tab, which it has again each time the set opens. */
 export interface SetPage { id: string; url: string; title: string; profile?: string }
@@ -187,8 +189,6 @@ export interface Settings {
   /** Labs, The web, rewritten for you (core/rewrite.ts, ui/Rewrite.tsx): in Reader, rewrite the article shorter, plainer or for a goal, every sentence tied to its source. Off by default. */
   labsRewrite: boolean;
 
-  /** Labs, The extension-shaped hole (core/extHole.ts): on a store listing, a dashed toolbar piece says what the extension does and what in Mini does the same job. Off by default. */
-  labsExtHole: boolean;
   /** Labs, Point it out to the Agent (core/designPick.ts): pick a part of a page, write what should change, and hand it to the Agent as a draft. Off by default. */
   labsDesignPick: boolean;
   /** Labs, Open the code for this part (partcode/): on a page served from this computer, press a part and the Editor opens the lines that draw it. Off by default. */
@@ -227,6 +227,8 @@ export interface Settings {
   labsDetails: boolean;
   /** Labs, What links to this page (pageLinks.ts, core/pageLinks.ts): the bar counts the person's own things in other apps that link to the page in front. Off by default; off = no app is asked. */
   labsPageLinks: boolean;
+  /** Labs, Add from a page (core/pageOffers.ts, pageOffers.ts): a page's event, recipe, contact, address or table, handed to the app that keeps it. Off by default. */
+  labsPageOffers: boolean;
   /** Labs, Keep what you type (typedGate.ts, typed.ts): longer texts typed on pages are kept on this device for a while and offered back. Off by default. */
   labsTyped: boolean;
   /** Labs, Find pages by what they said (pageWordsLab.ts, pageWords.ts): the words of pages read are kept on this device, for History's search. Off by default. */
@@ -267,7 +269,6 @@ export const DEFAULT_SETTINGS: Settings = {
   labsXray: false,
   labsRewrite: false,
 
-  labsExtHole: false,
   labsDesignPick: false,
   labsPartCode: false,
   labsEditWords: false,
@@ -287,6 +288,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsDarkPages: false,
   labsDetails: false,
   labsPageLinks: false,
+  labsPageOffers: false,
   labsTyped: false,
   labsPageWords: false,
   labsHideParts: false,

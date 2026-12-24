@@ -115,3 +115,43 @@ describe("a note or a control that goes away hands the keyboard on", () => {
     expect(rows()).toContain(at());
   });
 });
+
+it("goes from the search down to its rows, and up again from the first one", async () => {
+  await mount();
+  const search = host.querySelector<HTMLInputElement>(".list-head input");
+  search?.focus();
+  await press("ArrowDown");
+  expect(titleAt()).toBe("One");
+  await press("ArrowDown");
+  expect(titleAt()).toBe("Two");
+  await press("ArrowUp"); await press("ArrowUp");
+  expect(at()).toBe(search);
+  // With nothing under it, it stays where it is.
+  library = [];
+  act(() => render(null, host));
+  await mount();
+  const empty = host.querySelector<HTMLInputElement>(".list-head input");
+  empty?.focus();
+  await press("ArrowDown");
+  expect(at()).toBe(empty);
+});
+
+it("says in a narrow pane why a note in Trash was not restored or deleted, where the list is not on screen", async () => {
+  width = 320;
+  trashed = [{ ...note("n_9", "Gone", 5), trashedAt: 6 }];
+  await mount();
+  await push(button("Trash"));
+  await push(row("Gone"));
+  expect(host.querySelector(".list")).toBeNull();
+  apiMocks.restore.mockRejectedValueOnce(new Error("Storage is full."));
+  await push(button("Restore"));
+  expect(host.querySelector(".editor [role=alert]")?.textContent).toContain("Storage is full.");
+  await push(button("Dismiss"));
+  expect(host.querySelector(".editor [role=alert]")).toBeNull();
+  apiMocks.remove.mockRejectedValueOnce(new Error("Storage is full."));
+  await push(button("Delete permanently"));
+  await push([...document.querySelectorAll("[role=dialog] button, [role=alertdialog] button")].find((b) => b.textContent === "Delete permanently" || b.textContent?.startsWith("Delete")));
+  expect(host.querySelector(".editor")?.textContent).toContain("Storage is full.");
+  await push(button("Retry Trash"));
+  expect(host.querySelector(".editor")?.textContent).not.toContain("Storage is full.");
+});

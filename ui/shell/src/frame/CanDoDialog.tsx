@@ -18,7 +18,7 @@ export function CanDoDialog() {
       {groups.map((g) => (
         <section key={g.title} aria-label={g.title}>
           <h3 class="can-do-head">{g.title}</h3>
-          <ul class="team-list">{g.jobs.map((j) => <li key={j.id}><ListRow size="lg" icon={j.icon} title={j.title} sub={j.sub} onClick={go(j.open)} /></li>)}</ul>
+          <ul class="team-list">{g.jobs.map((j) => <li key={j.id}><ListRow size="lg" wrap icon={j.icon} title={j.title} sub={j.sub} onClick={go(j.open)} /></li>)}</ul>
         </section>
       ))}
     </Dialog>
