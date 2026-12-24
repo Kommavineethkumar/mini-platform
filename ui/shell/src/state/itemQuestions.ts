@@ -138,23 +138,25 @@ function whyNot(e: unknown): string {
 export const making = signal<ReadonlyMap<string, readonly number[]>>(new Map());
 const setMaking = (id: string, to: readonly number[] | null): void => { const next = new Map(making.peek()); if (to) next.set(id, to); else next.delete(id); making.value = next; };
 const sending = new Map<string, Promise<string | null>>();
+/** What still has to be sent, by question. Apart from `making`, which goes with the sheet: the last press counts after it was closed too. */
+const wanted = new Map<string, readonly number[]>();
 
 /** Pick these answers in place of what was picked before; none takes it back. Quick presses end as the last one. Null when done, else why not. */
 export function pick(t: Thread, m: Message, to: readonly number[]): Promise<string | null> {
   const scope = t.item.scope, me = scope.self?.id;
   if (!me) return Promise.resolve(NO_ANSWER);
-  setMaking(m.id, to);
+  setMaking(m.id, to); wanted.set(m.id, to);
   const under = sending.get(m.id);
   if (under) return under;
   const run = (async () => {
     try {
       for (;;) {
-        const want = making.peek().get(m.id);
+        const want = wanted.get(m.id);
         if (!want) return null;
         if (!(await write(scope, [{ op: "set", id: pickId(m.id, me), value: pickValue(m, want) }]))) return NO_ANSWER;
-        if (making.peek().get(m.id) === want) return null;
+        if (wanted.get(m.id) === want) return null;
       }
-    } catch (e) { return whyNot(e); } finally { sending.delete(m.id); setMaking(m.id, null); }
+    } catch (e) { return whyNot(e); } finally { sending.delete(m.id); wanted.delete(m.id); setMaking(m.id, null); }
   })();
   sending.set(m.id, run);
   return run;
@@ -200,4 +202,4 @@ export async function ask(t: Thread, d: AskDraft, q: Question): Promise<Said> {
 }
 
 /** For tests: what this window holds. */
-export function resetQuestionsForTests(): void { picks.value = null; making.value = new Map(); reads.clear(); sending.clear(); drafts.clear(); }
+export function resetQuestionsForTests(): void { picks.value = null; making.value = new Map(); reads.clear(); sending.clear(); wanted.clear(); drafts.clear(); }

@@ -55,6 +55,14 @@ describe("an index entry, written by a teammate", () => {
     expect(e.count).toBe(3); // never more than there are
   });
 
+  it("cannot stay on top of the list with a time to come, and allows for a clock that is ahead", () => {
+    const now = Date.now();
+    expect(kept({ lastAt: 8.6e15 }).lastAt).toBeLessThanOrEqual(Date.now());
+    expect(kept({ lastAt: now + 600_000 }).lastAt).toBe(now + 600_000);
+    const later = applyChange(kept({ lastAt: 8.6e15 }), base, { kind: "said", seq: 4, at: Date.now() + 1, by: sara });
+    expect(later.last.id).toBe("usr_s");
+  });
+
   it("cleans names, and has a word for a missing one", () => {
     expect(kept({ lastByName: "Pri\u202eya\n" }).last.name).toBe("Priya");
     expect(kept({ lastByName: undefined }).last.name).toBe("A teammate");
