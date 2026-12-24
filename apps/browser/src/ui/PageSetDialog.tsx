@@ -34,7 +34,8 @@ function Ask({ id }: { id?: string }) {
   });
   const { set, group, pages } = was;
   const [now] = useState(() => Date.now());
-  const [draft, setDraft] = useState<SnoozeDraft>(() => draftOf(now, set ? { until: opensAt(set), repeat: set.when } : { repeat: { at: "09:00", days: [...WEEKDAYS] } }));
+  const [first] = useState<SnoozeDraft>(() => draftOf(now, set ? { until: opensAt(set), repeat: set.when } : { repeat: { at: "09:00", days: [...WEEKDAYS] } }));
+  const [draft, setDraft] = useState(first);
   const [name, setNameTo] = useState("");
   const [picked, setPicked] = useState<ReadonlySet<string>>(was.picked);
   const [tried, setTried] = useState(false);
@@ -64,11 +65,13 @@ function Ask({ id }: { id?: string }) {
   };
   const tick = (page: string, on: boolean) => setPicked((old) => { const next = new Set(old); if (on) next.add(page); else next.delete(page); return next; });
   const full = chosen.length >= SET_PAGES_MAX;
+  // Until something about the time is changed, the next time above is what there is to say of it.
+  const same = !!set && draft === first;
   const title = set ? `When “${setName(set)}” opens` : group?.name ? `Open “${group.name}” at a set time` : "Open pages at a set time";
   return (
-    <Dialog title={title} sub="Mini loads the pages just before, and opens them together as a tab group." width={440} onClose={close}
+    <Dialog title={title} sub={set ? undefined : "They open together, as a tab group."} width={440} onClose={close} first={set ? ".snz-fields input" : undefined}
       footer={<>
-        {set && <Button kind="ghost" disabled={busy} onClick={() => void run(() => stopPageSet(set))}>Stop opening these</Button>}
+        {set && <Button kind="danger" disabled={busy} onClick={() => void run(() => stopPageSet(set))}>Stop opening these</Button>}
         <span style={{ flex: 1 }} />
         <Button disabled={busy} onClick={close}>Cancel</Button>
         <Button kind="primary" disabled={busy || !chosen.length || was.full} onClick={save}>{set ? "Save changes" : "Set time"}</Button>
@@ -82,7 +85,7 @@ function Ask({ id }: { id?: string }) {
           </div>
         )}
         {!set && !group && <Field label="Name" value={name} onInput={(v) => setNameTo(v.slice(0, MAX_GROUP_NAME))} disabled={busy} placeholder="Your pages" />}
-        <WhenFields draft={draft} onChange={(d) => { setDraft((old) => ({ ...old, ...d })); setTried(false); }} now={now} tried={tried} always />
+        <WhenFields draft={draft} onChange={(d) => { setDraft((old) => ({ ...old, ...d })); setTried(false); }} now={now} tried={tried} always still={same} />
         <fieldset class="ps-pick" aria-label="Pages to open">
           {pages.map((p) => (
             <Checkbox key={p.id} checked={picked.has(p.id)} disabled={busy || (full && !picked.has(p.id))} onChange={(on) => tick(p.id, on)}

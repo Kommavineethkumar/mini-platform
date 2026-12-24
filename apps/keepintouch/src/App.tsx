@@ -127,7 +127,11 @@ export function App() {
     });
     setToasts((all) => [...all, { id, text, duration: TOAST_MS, ...(sub ? { sub } : {}), ...(holds ? { holds } : {}), ...(back ? { actions: [...(more ? [{ label: more.label, run: () => { setToasts((l) => l.filter((t) => t.id !== id)); more.run(); } }] : []), { label: "Undo", run: back }] } : {}) }]);
   }
-  const failed = (e: unknown) => setToasts((all) => [...all, { id: ++toastId.current, text: explain(e), kind: "warn", duration: TOAST_MS }]);
+  /** What went wrong, and under it what became of it and what to do: in one text the end, which says what to do, was cut off. */
+  const failed = (e: unknown) => {
+    const [text = "", ...rest] = explain(e).split(/(?<=could not be read\.) /);
+    setToasts((all) => [...all, { id: ++toastId.current, text, ...(rest.length ? { detail: rest.join(" ") } : {}), kind: "warn", duration: TOAST_MS }]);
+  };
   /** Runs a change made outside a dialog, where a problem has no form to show in. */
   const attempt = async (work: () => Promise<void>) => { try { await work(); } catch (e) { failed(e); } };
   /** Runs a change, reads everything again and says it, with the way back. A problem goes to whoever asked. */
@@ -270,7 +274,7 @@ export function App() {
                 {!searching && passed.length > 0 && <PassedList passed={passed} openId={on.openId} onOpen={setOpenId} />}
                 {!searching && promises.length > 0 && <PromiseList promises={promises} openId={on.openId} onOpen={setOpenId} onDone={done} />}
                 {!searching && hello.length > 0 && <HelloList people={hello} {...on} />}
-                <EveryoneList people={found} found={quotes} title={searching ? "Found" : here || "Everyone"} resetKey={`${query}|${here}`} {...on} />
+                <EveryoneList people={found} found={quotes} above={!searching && hello.length > 0} title={searching ? "Found" : here || "Everyone"} resetKey={`${query}|${here}`} {...on} />
               </>}
             </div>
           </>}

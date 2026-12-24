@@ -14,7 +14,10 @@ import type { NewTask } from "./portal";
 
 export const FORMS_ROOM = "board.forms", REQUESTS_ROOM = "board.requests";
 export const MAX_FORMS = 30, MAX_ASKS = 10, MAX_CHOICES = 12;
-export const NAME_MAX = 60, ABOUT_MAX = 300, LABEL_MAX = 120, CHOICE_MAX = 80, TAG_MAX = 40;
+export const NAME_MAX = 60, ABOUT_MAX = 300, LABEL_MAX = 120, CHOICE_MAX = 80;
+/** The longest label a task takes (`clean_labels` in crates/mini-portal/src/tasks.rs), and the longest one a form that was saved before could hold. */
+export const TAG_MAX = 24;
+const SAVED_TAG_MAX = 40;
 /** A task's own limits (crates/mini-portal/src/tasks.rs). */
 export const TITLE_MAX = 200, NOTES_MAX = 10_000;
 export const LONG_MAX = 4_000;
@@ -78,7 +81,7 @@ export function formProblem(id: string, value: unknown): string | null {
   if (asks.filter((a: FormAsk) => a.kind === "due").length > 1) return "a form asks for one due date";
   if (f.column !== undefined && !named(f.column)) return "column is {id, name}";
   if (f.give !== undefined && !named(f.give)) return "give is {id, name}";
-  if (f.label !== undefined && !text(f.label, TAG_MAX)) return `label is 1 to ${TAG_MAX} characters`;
+  if (f.label !== undefined && !text(f.label, SAVED_TAG_MAX)) return `label is 1 to ${SAVED_TAG_MAX} characters`;
   if (f.shut !== undefined && f.shut !== true) return "shut is true or left out";
   if (!named(f.by)) return "by is who saved it: {id, name}";
   return isTime(f.at) ? null : "at is a time in milliseconds";
@@ -126,6 +129,8 @@ export const newAsk = (asks: readonly { id: string }[], kind: AskKind = "line"):
   while (asks.some((a) => a.id === `q${n}`)) n++;
   return { id: `q${n}`, kind, label: "", need: false, choices: "" };
 };
+/** A question added to a form. Its id is its own for good: somebody may be answering the question whose place it takes. */
+export const addedAsk = (random: () => string = () => crypto.randomUUID()): AskDraft => ({ ...newAsk([]), id: `q${random().toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12)}` });
 export const blankForm = (): FormDraft => ({ name: "", about: "", asks: [{ ...newAsk([]), label: "What do you need?", need: true }], column: "", give: "", label: "" });
 type Line = readonly [AskKind, string, ("need" | "")?, string?];
 const start = (name: string, about: string, ...asks: readonly Line[]): FormDraft => ({
@@ -145,10 +150,13 @@ export const STARTS: readonly { label: string; draft: FormDraft }[] = [
 /** Nothing of the person's own is in it yet, so another start may take its place. */
 export const untouched = (d: FormDraft): boolean => [blankForm(), ...STARTS.map((s) => s.draft)].some((x) => JSON.stringify(x) === JSON.stringify(d));
 export const draftOf = (f: FormEntry): FormDraft => ({
-  name: f.name, about: f.about ?? "", column: f.column?.id ?? "", give: f.give?.id ?? "", label: f.label ?? "",
+  name: f.name, about: f.about ?? "", column: f.column?.id ?? "", give: f.give?.id ?? "", label: line(f.label ?? "", TAG_MAX),
   asks: f.asks.map((a) => ({ id: a.id, kind: a.kind, label: a.label, need: !!a.need, choices: (a.choices ?? []).join("\n") })),
 });
 export const choicesOf = (lines: string): string[] => [...new Set(lines.split("\n").map((l) => line(l, CHOICE_MAX)).filter(Boolean))].slice(0, MAX_CHOICES);
+
+/** The two ask the same: at most, one of them takes no requests for now. */
+export const sameForm = (a: FormEntry, b: FormEntry): boolean => JSON.stringify(draftOf(a)) === JSON.stringify(draftOf(b));
 
 /** What still stops this form from being saved, by where it is: "name", or a question's id. */
 export function draftProblems(d: FormDraft, forms: readonly RequestForm[], but?: string): Record<string, string> {
@@ -212,7 +220,7 @@ export function requestTask(form: FormEntry, answers: Answers, b: { columns: rea
   return {
     task: {
       title: first ? answer(first, answers) : "", notes: answersText(form, answers), ...(column ? { column: column.id } : {}),
-      ...(to ? { assignee: to } : {}), ...(due ? { due } : {}), ...(form.label ? { labels: [form.label] } : {}),
+      ...(to ? { assignee: to } : {}), ...(due ? { due } : {}), ...(form.label ? { labels: [line(form.label, TAG_MAX)] } : {}),
     },
     column, give,
   };
@@ -233,6 +241,9 @@ export const seenBy = (place: string): string =>
 
 export const FORMS_FULL = `There are ${MAX_FORMS} forms here, as many as Board keeps. Remove one first.`;
 export const FORMS_OFFLINE = "You are offline. Forms can be changed when you are back online.";
+export const FORMS_LOOK_ONLY = "You can only view this board now, so its forms stay as they are.";
 export const FORM_GONE = "That form is not here any more.";
 export const FORM_CHANGED = "Somebody changed this form meanwhile, so yours was not saved over it. Open it again to see theirs.";
+export const FORM_NOT_SENT = "Your request was not sent.";
+export const FORM_MOVED_ON = "This form or its board was changed while it was open, so your request was not sent yet. Check your answers, then send it.";
 export const FORM_FAILED = "The form was not changed. Check your connection and try again.";

@@ -7,6 +7,8 @@ import { WORKSPACE } from "./paths";
 
 export const FILES_APP = "dev.mini.files";
 export const TERMINAL_APP = "dev.mini.terminal";
+export const NOTES_APP = "dev.mini.notes";
+export const CANVAS_APP = "dev.mini.canvas";
 const APPS_PATH = "/api/v1/apps?context=current";
 /** How long the list of installed apps is taken as read: a menu opened twice does not ask twice. */
 const FRESH_MS = 30_000;
@@ -49,9 +51,9 @@ export function canOpen(apps: unknown, id: string): boolean {
   return !!app && app.enabled !== false;
 }
 
-export interface Neighbours { files: boolean; terminal: boolean }
+export interface Neighbours { files: boolean; terminal: boolean; notes?: boolean; canvas?: boolean }
 
-/** Which of the two apps are there to go to, asked when a menu that offers them opens (`look`), not before. */
+/** Which of these apps are there to go to, asked when a menu that offers them opens (`look`), not before. */
 export function useNeighbours(): Neighbours & { look(): void } {
   const [apps, setApps] = useState<unknown>(null);
   const asked = useRef<{ at: number; workspace?: string }>();
@@ -64,5 +66,5 @@ export function useNeighbours(): Neighbours & { look(): void } {
     asked.current = mine;
     mini.request<unknown>("GET", APPS_PATH).catch(() => null).then((list) => { if (live.current && asked.current === mine) setApps(list); });
   }, []);
-  return { files: canOpen(apps, FILES_APP), terminal: canOpen(apps, TERMINAL_APP), look };
+  return { files: canOpen(apps, FILES_APP), terminal: canOpen(apps, TERMINAL_APP), notes: canOpen(apps, NOTES_APP), canvas: canOpen(apps, CANVAS_APP), look };
 }

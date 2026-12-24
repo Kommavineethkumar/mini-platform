@@ -196,3 +196,26 @@ it("puts the first steps away by hand, keeps them away, and brings them back fro
     root.remove(); overview.now = start; catalog.mockReset(); forgetFolds();
   }
 });
+
+it("names each cell and count of recent activity by the days they were counted on", async () => {
+  const root = document.body.appendChild(document.createElement("div")), start = overview.now, tz = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  // Eight in the evening on Thursday 24 December in New York: by the days the Portal counts by, Friday has begun.
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-25T01:00:00Z") });
+  overview.now = { ...start, activity: [...new Array<number>(12).fill(0), 40, 2] };
+  try {
+    await act(() => render(h(Overview, {}), root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Events per day"));
+    const cells = [...root.querySelectorAll<HTMLElement>("[title$='events']")];
+    expect(cells.slice(-2).map((c) => c.title)).toEqual(["Dec 24: 40 events", "Dec 25: 2 events"]);
+    // Thursday and Friday, in the weeks that begin on Monday.
+    expect(cells.slice(-2).map((c) => [...(c.parentElement?.children ?? [])].indexOf(c))).toEqual([3, 4]);
+    expect(stat("events")).toBe("42events in the last 7 days");
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    overview.now = start;
+    vi.useRealTimers();
+    if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz;
+  }
+});

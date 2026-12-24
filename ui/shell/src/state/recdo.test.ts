@@ -199,6 +199,11 @@ describe("saving", () => {
     expect(r.inputs).toEqual([]);
     expect(r.category).toBe("notes");
     expect(r.description).toBe("Recorded by doing on 2026-12-09: 1 step.");
+    const zone = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      expect(toRecipe({ ...fixed, startedAt: Date.parse("2026-12-25T02:00:00Z") }, "Daily note", T0).description).toBe("Recorded by doing on 2026-12-24: 1 step.");
+    } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
   });
 
   it("says why a draft can't be saved yet", () => {

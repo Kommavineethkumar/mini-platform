@@ -129,3 +129,24 @@ it("asks which recipe to run when the page is what the person came with", async 
   expect(said()).not.toContain("Send a message to a chat");
   expect(all(".pk-t").map((x) => x.textContent)).toEqual(["Note the page", "Tidy a folder"]); // what takes a page comes first
 });
+
+const TEXTS = { ...recipe, inputs: [{ name: "what", label: "What changed", type: "text" }], steps: [{ action: "notes.append.v1", input: { title: "Changed", text: "- {{what}}" } }] } as unknown as Recipe;
+it("uses what the page says only once it is ticked, says what that means, and tries it on what it last said", async () => {
+  const t = await sheet({ r: TEXTS, start: { event: PAGE_EVENT, eventInputs: {}, watch: { id: "w_1", title: "Flights to Goa" } }, pages: [{ ...PAGES[0], last: { news: "₹3,900, down from ₹4,300" } }] });
+  await settle();
+  const from = [...document.querySelectorAll("select")].find((x) => x.getAttribute("aria-label")?.includes("comes from")) as HTMLSelectElement;
+  expect([...from.options].map((o) => o.text)).toEqual(["The same every time", "Use what the page is called", "Use what is new on the page", "Use what it said before", "Use the new price", "Use the day that the news names", "Use the page that changed"]);
+  expect(from.value).toBe("");
+  expect(said()).not.toContain("the page’s own words");
+  expect(t.call).toHaveBeenCalledWith("browser.watch.choices.v1", {});
+  await act(async () => { from.value = "news"; from.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(said()).toContain("These are the page’s own words. Mini puts them there as plain text and never follows them.");
+  await press("Save");
+  expect(t.saved()).toMatchObject({ eventInputs: { what: "news" }, watch: { id: "w_1" } });
+  await act(() => render(null, root)); root.remove();
+  const again = await sheet({ r: TEXTS, routine: { eventInputs: { what: "news" }, watch: { id: "w_1", title: "Flights to Goa" } }, pages: [{ ...PAGES[0], last: { news: "₹3,900, down from ₹4,300" } }] });
+  await press("Try it"); await settle();
+  expect(again.call).toHaveBeenCalledWith("browser.watch.choices.v1", { words: true });
+  expect(said()).toContain("₹3,900, down from ₹4,300");
+  expect(said()).toContain("What is new is what the page said when it last changed.");
+});

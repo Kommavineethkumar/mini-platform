@@ -61,6 +61,26 @@ const wholeBook = (v: unknown): unknown => whole(v, "Your details", (b) => isCur
 const wholeClients = (v: unknown): unknown => whole(v, "Your clients", (c) => Array.isArray(c.list));
 const wholeYear = (y: Pair): unknown => whole(y.value, `Your list of invoices for ${y.key.slice(YEAR.length)}`, (r) => Array.isArray(r.rows));
 
+/** The rows of a stored list that cannot be read: they go along with it as they are. */
+const oddIn = (v: unknown, field: string, reads: (one: Record<string, unknown>) => readonly unknown[]): unknown[] => {
+  const list = isObj(v) ? v[field] : undefined;
+  return Array.isArray(list) ? list.filter((x) => !reads({ [field]: [x] }).length) : [];
+};
+/** What a change left alone stays as it stands in storage, whether or not it can be read. */
+function over(kept: unknown, was: object, now: object): Record<string, unknown> {
+  const before = was as Record<string, unknown>, out: Record<string, unknown> = { ...now };
+  for (const [k, v] of Object.entries(isObj(kept) ? kept : {})) if (v !== undefined && v !== null && JSON.stringify(before[k]) === JSON.stringify(out[k])) out[k] = v;
+  return out;
+}
+/** An invoice as it is written over `kept`. A payment in it that cannot be read goes along. */
+function invoiceOver(kept: unknown, now: Invoice): unknown {
+  const was = readInvoice(kept);
+  if (!was) return now;
+  const out = over(kept, was, now), odd = oddIn(kept, "payments", (one) => readInvoice({ ...was, ...one })?.payments ?? []);
+  return JSON.stringify(was.payments) === JSON.stringify(now.payments) ? out : { ...out, payments: [...now.payments, ...odd] };
+}
+const isWhole = (v: Record<string, unknown>): boolean => Array.isArray(v.lines) && (v.payments === undefined || v.payments === null || Array.isArray(v.payments));
+
 type Pair = { key: string; value: unknown };
 const under = async (ctx: WorkerCtx, prefix: string): Promise<Pair[]> => (await ctx.cap<{ entries?: Pair[] }>("storage.kv", "getPrefix", { prefix, limit: 500 })).entries ?? [];
 async function getMany(ctx: WorkerCtx, keys: string[]): Promise<Record<string, unknown>> {
@@ -88,17 +108,22 @@ export class Draft {
   private readonly years = new Map<string, Row[]>();
   private readonly touched = new Set<string>();
   private readonly was = new Map<string, Invoice | null>();
+  /** The invoices of this change as they are stored. */
+  private readonly kept = new Map<string, unknown>();
+  private readonly oddRows = new Map<string, unknown[]>();
   private readonly now = new Map<string, Invoice | null>();
   private readonly nextWas: string;
+  private readonly bookWas: Book;
   private undo: { token: string; value: unknown } | null = null;
   spent: string | null = null;
 
   constructor(private readonly ctx: WorkerCtx, private readonly before: Record<string, unknown>, years: readonly Pair[], today: string) {
     this.book = readBook(wholeBook(before[BOOK]), today);
+    this.bookWas = JSON.parse(JSON.stringify(this.book)) as Book;
     this.rev = this.book.rev + 1;
     this.nextWas = this.book.next;
     this.clients = readClients(wholeClients(before[CLIENTS]));
-    for (const y of years) this.years.set(y.key, readRows(wholeYear(y)));
+    for (const y of years) { this.years.set(y.key, readRows(wholeYear(y))); this.oddRows.set(y.key, oddIn(y.value, "rows", readRows)); }
   }
 
   rows(): Row[] { return [...this.years.values()].flat(); }
@@ -106,13 +131,17 @@ export class Draft {
   async get(id: string): Promise<Invoice | null> {
     const now = this.now.get(id);
     if (now !== undefined) return now;
-    const kept = this.was.get(id) ?? await invoice(this.ctx, id);
+    const known = this.was.get(id);
+    if (known) return known;
+    const stored = (await getMany(this.ctx, [INVOICE + id]))[INVOICE + id], kept = readInvoice(stored);
+    if (kept) whole(stored, `Invoice ${kept.number}`, isWhole);
+    this.kept.set(id, stored);
     this.was.set(id, kept);
     return kept;
   }
 
   /** Every number that may not be given: those on other invoices, and those that went out and were deleted. */
-  used(except?: string): Set<string> { return new Set([...this.rows().filter((r) => r.id !== except).map((r) => numberKey(r.number)), ...this.book.gone]); }
+  used(except?: string): Set<string> { return new Set([...this.rows().filter((r) => r.id !== except).map((r) => numberKey(r.number)), ...[...this.oddRows.values()].flat().flatMap((r) => (isObj(r) && typeof r.number === "string" ? [numberKey(r.number)] : [])), ...this.book.gone]); }
 
   private unlist(id: string): void {
     for (const [key, rows] of this.years) {
@@ -151,11 +180,11 @@ export class Draft {
   }
 
   async batch(): Promise<Record<string, unknown>> {
-    const entries: Record<string, unknown> = { [BOOK]: { ...this.book, rev: this.rev } }, deleteKeys: string[] = [];
-    const list = { v: 1, list: this.clients };
+    const entries: Record<string, unknown> = { [BOOK]: { ...over(this.before[BOOK], this.bookWas, this.book), rev: this.rev } }, deleteKeys: string[] = [];
+    const list = { v: 1, list: [...this.clients, ...oddIn(this.before[CLIENTS], "list", readClients)] };
     if (this.clients.length || this.before[CLIENTS]) entries[CLIENTS] = list;
-    for (const key of this.touched) { const rows = this.years.get(key) ?? []; if (rows.length) entries[key] = { v: 1, rows }; else deleteKeys.push(key); }
-    for (const [id, inv] of this.now) if (inv) entries[INVOICE + id] = inv; else deleteKeys.push(INVOICE + id);
+    for (const key of this.touched) { const rows = [...(this.years.get(key) ?? []), ...(this.oddRows.get(key) ?? [])]; if (rows.length) entries[key] = { v: 1, rows }; else deleteKeys.push(key); }
+    for (const [id, inv] of this.now) if (inv) entries[INVOICE + id] = invoiceOver(this.kept.get(id), inv); else deleteKeys.push(INVOICE + id);
     if (this.spent) deleteKeys.push(UNDO + this.spent);
     if (this.undo) {
       entries[UNDO + this.undo.token] = this.undo.value;

@@ -120,6 +120,7 @@ import { registerToolsEnv, setToolsOpen, toolsOpen, toolsPlace, toolsResizing } 
 import { isRuntimeWindow as toolsRuntimeWindow, phoneMode as toolsPhone, winW as toolsWinW } from "../state/store";
 import { wireNarrowSheet } from "./narrowSheet";
 import { frontPane, giveFocus, installFocusKeeper } from "./focusKeeper";
+import { installPageBack } from "./pageBack";
 import { focusFrontView, holdFocus } from "./focusReturn";
 import { FrameInbox } from "./Inbox";
 import { BandDock, bandDockHeight } from "./BandDock";
@@ -395,6 +396,7 @@ const FIRST_RUN_FOCUS_MS = 5000;
 export function Frame() {
   useGlobalKeys();
   useEffect(() => installFocusKeeper(), []);
+  useEffect(() => installPageBack(), []);
   // The first run opened the Agent: its frame takes keyboard focus once (the Agent then moves it into its message box), so a new
   // person can type straight away. A cold first load can take longer than a switch, so the wait is longer than the default.
   const focusAgent = firstRunFocusAgent.value;
