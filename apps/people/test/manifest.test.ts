@@ -16,7 +16,7 @@ describe("the manifest", () => {
 
   it("tells the truth about which actions change something", () => {
     const changes = manifest.actions.filter((a: { sideEffect: string }) => a.sideEffect !== "none").map((a: { id: string }) => a.id.split(".")[1]);
-    expect(changes).toEqual(["save", "remove", "import", "merge", "notsame", "undo", "talked"]);
+    expect(changes).toEqual(["save", "remove", "import", "merge", "notsame", "undo", "talked", "me"]);
   });
 
   it("has a widget with a valid, private preview that reads only the contacts", () => {

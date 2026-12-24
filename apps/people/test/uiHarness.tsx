@@ -2,7 +2,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { vi } from "vitest";
-import type { Change, Contact, Draft } from "../src/types";
+import type { Change, Contact, Draft, Mine } from "../src/types";
 
 export const TODAY = new Date(2026, 11, 24, 10);
 let seq = 0;
@@ -10,7 +10,7 @@ export const person = (name: string, more: Partial<Contact> = {}): Contact =>
   ({ id: `c_${String(++seq).padStart(16, "0")}`, name, emails: [], phones: [], links: [], addresses: [], tags: [], dates: [], createdAt: seq, updatedAt: seq, ...more });
 
 const state = {
-  people: [] as Contact[], apart: [] as string[], log: [] as (Change & { before: Contact[] })[], kv: new Map<string, unknown>(), listeners: new Map<string, Set<(v: unknown) => void>>(),
+  people: [] as Contact[], me: null as Mine | null, apart: [] as string[], log: [] as (Change & { before: Contact[] })[], kv: new Map<string, unknown>(), listeners: new Map<string, Set<(v: unknown) => void>>(),
   params: {} as Record<string, unknown>, slot: "full-page", fail: new Map<string, { code?: string; message: string }>(), clock: 1000,
 };
 export const store = state;
@@ -23,6 +23,8 @@ const mark = (label: string, count: number, before: Contact[]): Change => {
 const actions: Record<string, (input: never) => unknown> = {
   "people.list.v1": () => ({ people: state.people }),
   "people.notsame.list.v1": () => ({ pairs: state.apart }),
+  "people.me.v1": () => ({ me: state.people.some((c) => c.id === state.me?.id) ? state.me : null }),
+  "people.me.set.v1": ({ me }: { me: Mine | null }) => { state.me = me; return { me }; },
   "people.changes.v1": () => ({ changes: state.log.map(({ before: _b, ...c }) => c) }),
   "people.save.v1": ({ contact, was }: { contact: Draft & { id?: string }; was?: number }) => {
     const before = copy(state.people), old = state.people.find((c) => c.id === contact.id);
@@ -78,7 +80,7 @@ export async function mount(App: () => preact.JSX.Element, people: Contact[], o:
 export async function reset(): Promise<void> {
   await act(async () => { render(null, root); });
   root.remove();
-  Object.assign(state, { people: [], apart: [], log: [], kv: new Map(), listeners: new Map(), params: {}, slot: "full-page", fail: new Map(), clock: 1000 });
+  Object.assign(state, { people: [], me: null, apart: [], log: [], kv: new Map(), listeners: new Map(), params: {}, slot: "full-page", fail: new Map(), clock: 1000 });
   call.mockClear();
 }
 export const tell = async (name: string, v: unknown) => { await act(async () => { for (const cb of [...(state.listeners.get(name) ?? [])]) cb(v); }); await flush(); };

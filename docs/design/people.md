@@ -16,7 +16,10 @@ days that matter. It is not the member list of an organisation (Portal keeps tha
 4. **Every change can be taken back.** An import, a merge, a removal or an edit is one change with one Undo. The last ten are
    kept for 30 days under More, Recent changes; after that a removed card is gone for good.
 5. **A look before a write.** An import and a merge show what will be kept before anything is written.
-6. **Every "same person" says why.** Same email, same phone number, or same name. No scores.
+6. **Handing on a card is the person's own act, on the screen.** A code holds only what is ticked under it. Nothing is sent
+   and there is no link. What the person wrote under About, tags, nicknames, named days and days to talk again can never go
+   in, and are not offered; an address and a birthday are offered and start off.
+7. **Every "same person" says why.** Same email, same phone number, or same name. No scores.
 
 ## The screens
 
@@ -25,6 +28,15 @@ days that matter. It is not the member list of an organisation (Portal keeps tha
   or a whole email signature, and each piece is marked as what it was read as before it is saved.
 - **Same person?** Two cards lean against each other on a tray; pressing Merge settles them into one, with Undo.
   The idea of the tray and the leaning sheets is from "Document Merge Interaction" by Divyansh, seen on vibrant.design.
+- **Show as a code.** Under More on a person's page: a dialog with the card as a code that a phone's camera reads (a short
+  vCard, always dark on light), the details in it as tick boxes, "Copy as text" and "Save as a file" with the same details.
+  One code holds 271 bytes, the kit's largest and about as dense as a phone reads from a screen; past that a sentence says
+  what to leave out. It starts with what fits.
+- **This is me.** Under More on a page: marks one card as the person's own. The list's More then has "Show my card", as does
+  Mini's launcher; with no card marked, that asks the person to pick or add theirs. The mark and the last ticked details are
+  one key (`me`) in `storage.person`, not part of the card, so an edit or an export never touches them. A merge moves the mark
+  to the kept card, a removal takes it along, and Undo puts it back unless another card was marked since. A detail that is new
+  or has changed since is off until it is ticked. The own card is never someone to talk with again.
 - **Together.** On a person's page: the next meeting, past meetings, the notes that name them and the open tasks, read from
   Schedule, Notes and Board when the page is open. Each row says why it is there. Nothing of it is stored.
 
@@ -39,7 +51,8 @@ time come in as arguments).
 
 | File | Exports |
 | --- | --- |
-| `core/vcard.ts` | `readVcard(text, fileName): FileRead`; `writeVcard(people: Contact[]): string` (3.0, which Apple, Google and Outlook all read; folded, one file) |
+| `core/vcard.ts` | `readVcard(text, fileName): FileRead`; `writeVcard(people: Contact[], short?): string` (3.0, which Apple, Google and Outlook all read; folded, one file; `short` for a code) |
+| `core/card.ts` | `partsOf(contact)`: what can be ticked; `startWith`, `pickCard`, `codeText`, `cardText`, `tooMuch`: the first choice, the card with only what is ticked, that card for a code and as text, and the sentence when it is too much |
 | `core/csv.ts` | `readCsv(text, fileName): FileRead` (Google, Outlook and Apple exports, and any file with plain headings) |
 | `core/file.ts` | `readContactsFile(bytes: Uint8Array, fileName): FileRead` (finds the text encoding, then which kind it is) |
 | `core/clean.ts` | `cleanDraft(value: unknown): Draft` (checks every field, throws a plain sentence); `emptyDraft(name?): Draft`; `newId(random: () => number): string` |
