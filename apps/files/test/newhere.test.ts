@@ -248,6 +248,11 @@ describe("what Files keeps in mind", () => {
     expect([...keep.folders.keys()]).toEqual(["Out"]); expect(keep.log).toEqual([]);
   });
 
+  it("takes in the folder a file of the person's own came with", () => {
+    const { folders } = takeIn(kept({ "": { A: dir } }), [{ did: "wrote", path: "Back/In/x.pdf", fact: f(1, NOW) }]), top = folders.get("");
+    expect(top && [...itemsIn(top).keys()]).toEqual(["A", "Back"]);
+  });
+
   it("takes in a folder that was renamed twice", () => {
     const { folders } = takeIn(kept({ "": { A: dir }, A: { "x.pdf": f(1, at(3)) }, "A/In": { "y.pdf": f(1, at(3)) } }), [{ did: "moved", from: "A", to: "B", fact: dir }, { did: "moved", from: "B", to: "C", fact: dir }]);
     expect([...folders.keys()].sort()).toEqual(["", "C", "C/In"]); const top = folders.get(""); expect(top && [...itemsIn(top).keys()]).toEqual(["C"]);

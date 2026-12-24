@@ -11,6 +11,7 @@ import type { AppMessage, MenuSpec } from "../state/bridgeMsg";
 import { materialField } from "../state/glass";
 import { expectGlowOpen } from "../state/glowOpen";
 import { registerGlassFrame, scheduleGlass } from "../state/glassBridge";
+import { stampSender } from "../state/intents";
 import { applyIsland } from "../state/island";
 import { findItem, type ViewItem } from "../state/layout";
 import { otherPaneOf, paneIdOf } from "../state/otherWorkspaceModel";
@@ -48,7 +49,8 @@ import { viewForgot, viewSaid } from "../state/viewRows";
 import { NO_SHARED_INFO, SHARED_PARAM } from "@mini/types/sharedItem";
 import { takesPages } from "../state/pageTakers";
 import { phonePadForgot, phonePadSaid } from "../state/phonePadStore";
-import { askShared, sharedForgot, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
+import { askShared, sharedDid, sharedForgot, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
+import { onRenewTokens } from "../state/frameTokens";
 import { startFrameTimer, type FrameTimer } from "../state/frameTiming";
 import { frameIdentities, frameIdentity } from "../state/frameLru";
 import { sameContext } from "../state/contextSwitch";
@@ -82,6 +84,13 @@ export { appMenu } from "../state/appMenu";
 
 const SAFE_PATH = /^[A-Za-z0-9._\-/]+$/;
 const enc = encodeURIComponent;
+
+/**
+ * What an app's page may do by itself. Never Mini's origin, and never the window it is in. A new window is a website Mini did not ask
+ * about, so only an app that came with Mini may open one; any other sends `open.url`, which asks (`asksForSite`, state/intents.ts).
+ */
+export const frameSandbox = (app: { firstParty?: boolean }) =>
+  `allow-scripts allow-forms ${app.firstParty === false ? "" : "allow-popups "}allow-modals allow-downloads`;
 
 export function frameSrc(app: ShellApp, viewId: string, instance: string): string | null {
   const entry = app.manifest.entry?.ui;
@@ -245,6 +254,15 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
   const [retried, setAttempt] = useState(0);
   const attempt = retried + (appReloads.value[app.id] ?? 0);
   useEffect(() => { wireAppReloads(); }, []);
+  // An app that could not start because the host was away starts by itself once the host is back.
+  useEffect(() => {
+    if (phase !== "error") return;
+    let away = connection.peek() !== "online";
+    return effect(() => {
+      if (connection.value !== "online") away = true;
+      else if (away) setAttempt((n) => n + 1);
+    });
+  }, [phase]);
   // Molt (labs.molt): a version that changed under this pane without a molt (updated elsewhere) opens out of the veil.
   useEffect(() => { notePaneVersion(item.id, app.id, `${app.version}~${app.sha256 ?? ""}`); }, []);
   // The app's page threw after it loaded (`app.error`, sent by the SDK runtime). While it still shows something it gets a quiet
@@ -362,6 +380,15 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         } catch { if (!gone) scheduleRenew(Date.now() + 5 * 60_000 + 3600_000); }
       }, renewIn(expiresAt, Date.now()));
     };
+    const stopRenew = onRenewTokens(async () => {
+      if (!reg.ctx.ready) return; // one still starting asks with the window's new token when it tries again
+      const r = await issueToken(reg.ctx.context);
+      if (gone) return;
+      renewedToken = r.token;
+      post(reg.ctx, { type: "token", token: r.token });
+      clearTimeout(renewTimer);
+      scheduleRenew(r.expiresAt);
+    });
     const tokenR = issueToken(context).then((issued) => {
       if (!gone) {
         reg.ctx.context = issued.context ?? context;
@@ -687,6 +714,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         case "shared.show":
           sharedSaid(it.id, msg.item && { ...msg.item, appId: a.id, viewId: it.viewId, bound: reg.ctx.context });
           break;
+        case "shared.did": // also from a view just put aside: its save can end after that
+          sharedDid(it.id, msg.words);
+          break;
         case "phone.show": // a hidden view keeps its pad: it may present while the person shows something else
           phonePadSaid(it.id, a.id, msg.pad, (press) => post(reg.ctx, { type: "phone.press", press }));
           break;
@@ -717,7 +747,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           const routing = other ? { context: other.other.context, instance: it.id }
             : { ...(msg.context ? { context: msg.context } : {}), instance: msg.instance, newInstance: msg.newInstance, slot: msg.slot };
           // Kin: a hand-off names its sender's own entry (`kinFrom`); who the sender is comes from here, never from the app.
-          const params = stampKinSource(msg.params, a.id);
+          const params = stampSender(stampKinSource(msg.params, a.id), a.id);
           // `undoName` (AGT-11): the shell says what opened in a pane, with Undo (`openViewUndoable`).
           // `arrive`: a pane this adds arrives with the light (state/glowOpen.ts).
           const open = (asked: Parameters<typeof openView>[0]) => {
@@ -1066,7 +1096,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     const stop = layered ? () => {} : effect(() => { layout.value; sidebarWidth.value; sidebarMode.value; sidebarSheet.value; dragging.value; follow(); });
     return () => {
       unregisterInstant?.();
-      gone = true; clearTimeout(renewTimer);
+      gone = true; clearTimeout(renewTimer); stopRenew();
       timer.finish(false); // an open still unfinished here never got ready: leave it on the record (a no-op after ready)
       clearTimeout(loadTimer); iframe.removeEventListener("load", onLoad);
       if (tabDrag.value?.sourceInstance === item.id) setTabDrag(null);
@@ -1103,10 +1133,10 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         key={`${src}:${attempt}`} ref={ref} src={viaGrant ? initialGrantedSrc : bootSrc} data-item={item.id}
         data-native={app.manifest.capabilities?.some((c) => c.id === "host.webview") ? "1" : undefined}
         title={`${app.manifest.name}${view.title && view.title !== app.manifest.name ? ` · ${view.title}` : ""}`}
-        sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="clipboard-read; clipboard-write; microphone" referrerpolicy="no-referrer"
+        sandbox={frameSandbox(app)} allow="clipboard-read; clipboard-write; microphone" referrerpolicy="no-referrer"
       />
       {phase === "loading" && !hidden && (layered
-        ? !loaded && <BootNote app={app} />
+        ? !loaded && <BootNote key={attempt} app={app} onRetry={() => setAttempt((n) => n + 1)} />
         : <div class="frame-note" style={{ pointerEvents: "none", background: "transparent" }} aria-hidden="true" />)}
       {phase === "ready" && oldUnsaved && !fault?.blank && (
         <div class="mini-toast frame-fault" role="alert">
@@ -1172,20 +1202,33 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
   );
 }
 
+/** An app that is still not up after this long says so in words, with a way to start it again. */
+const SLOW_BOOT_MS = 6000;
+
 /** While a frame boots: the ground at once, then the app's icon and a spinner (frame/layer/layer.css). Both fade off the
  *  app's first picture (kit exit.ts), each from as much of it as had come in, so a quick start shows no icon at all. */
-function BootNote({ app }: { app: ShellApp }) {
+function BootNote({ app, onRetry }: { app: ShellApp; onRetry: () => void }) {
   const layers = useIconLayers(app);
   const ground = useRef<HTMLDivElement>(null);
   const mark = useRef<HTMLDivElement>(null);
   useExit(ground);
   useExit(mark);
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setSlow(true), SLOW_BOOT_MS); return () => clearTimeout(t); }, []);
+  const name = app.manifest.name;
+  const words = slow ? (connection.value === "online" ? `${name} is taking longer than usual to open.` : `Mini is not answering. ${name} opens once it does.`) : "";
   return (
     <>
-      <div ref={ground} class="fl-boot" role="status" aria-label={`Opening ${app.manifest.name}`} />
-      <div ref={mark} class="fl-boot-mark" aria-hidden="true">
+      <div ref={ground} class="fl-boot" role="status" aria-label={slow ? undefined : `Opening ${name}`}>{slow && <span class="sr-only">{words}</span>}</div>
+      <div ref={mark} class="fl-boot-mark" aria-hidden={slow ? undefined : "true"}>
         <AppIcon src={api.iconUrl(app.id)} size={28} fallback="box" layers={layers} play="open" />
         <Spinner size={14} color="var(--muted)" />
+        {slow && (
+          <div class="fl-boot-slow">
+            <span aria-hidden="true">{words}</span>
+            <Button size="sm" icon="refresh" onClick={onRetry}>Try again</Button>
+          </div>
+        )}
       </div>
     </>
   );

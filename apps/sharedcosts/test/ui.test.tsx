@@ -9,7 +9,7 @@ import worker from "../src/worker";
 
 const shell = vi.hoisted(() => ({
   call: null as null | ((action: string, input: unknown) => Promise<unknown>),
-  heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, title: [] as unknown[], ticks: new Set<() => void>(), apps: [] as { id: string; enabled?: boolean }[],
+  heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, title: [] as unknown[], opened: [] as unknown[], ticks: new Set<() => void>(), apps: [] as { id: string; enabled?: boolean }[],
 }));
 vi.mock("@mini/sdk", async (orig) => {
   const call = (action: string, input: unknown): Promise<unknown> => shell.call?.(action, input) ?? Promise.reject(new Error("No host"));
@@ -17,7 +17,7 @@ vi.mock("@mini/sdk", async (orig) => {
   return {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
-      call, typed: () => ({ call }), request: () => Promise.resolve(shell.apps), ui: { setTitle: (...t: unknown[]) => { shell.title = t; } }, app: { id: "dev.mini.sharedcosts" }, get view() { return { params: shell.params }; },
+      call, typed: () => ({ call }), request: () => Promise.resolve(shell.apps), ui: { setTitle: (...t: unknown[]) => { shell.title = t; }, openView: (v: unknown) => { shell.opened.push(v); } }, app: { id: "dev.mini.sharedcosts" }, get view() { return { id: "main", slot: "pane", params: shell.params }; },
       on, onResync: (f: () => void) => on("resync", f), onActive: (f: (v: unknown) => void) => on("active", f), activeInterval: (f: () => void) => { shell.ticks.add(f); return () => shell.ticks.delete(f); },
     },
   };
@@ -30,7 +30,7 @@ const settle = async (ms = 0): Promise<void> => { for (let i = 0; i < 8; i++) aw
 const run = (action: string, input: object): Promise<unknown> => host.run(worker, `sharedcosts.${action}.v1` as keyof typeof worker, input as never);
 async function open(params: Record<string, unknown> = {}): Promise<void> { shell.params = params; await act(async () => { render(<App />, root); }); await settle(); }
 const all = <T extends HTMLElement>(q: string): T[] => [...document.querySelectorAll<T>(q)];
-const nameOf = (e: HTMLElement): string => (e.getAttribute("aria-label") ?? (e as HTMLInputElement).labels?.[0]?.textContent ?? e.textContent ?? "").replace(/\s+/g, " ").trim();
+const nameOf = (e: HTMLElement): string => (e.getAttribute("aria-label") ?? (e as HTMLInputElement).labels?.[0]?.textContent ?? (e.querySelector(".t") ?? e).textContent ?? "").replace(/\s+/g, " ").trim();
 function control(name: string | RegExp, q = "button,input,textarea,select"): HTMLElement {
   const [first] = all(q).filter((e) => !e.hidden && (typeof name === "string" ? nameOf(e) === name : name.test(nameOf(e))));
   if (!first) throw new Error(`No control “${name}”. There are: ${all(q).map(nameOf).join(" | ")}`);
@@ -54,7 +54,7 @@ const lines = (q: string): string[] => all(q).map((r) => (r.textContent ?? "").r
 const told = (): string => document.querySelector(".mini-toast")?.textContent ?? "";
 
 beforeEach(() => {
-  spending = spendingBeside(); shell.apps = [];
+  spending = spendingBeside(); shell.apps = []; shell.opened = [];
   host = createTestHost({ manifest, now: new Date(2026, 11, 20, 10), actions: spending.actions });
   restore = host.clock.install();
   shell.call = async (action, input) => { const out = await host.run(worker, action as keyof typeof worker, input as never); host.clock.advance(10); return out; };
@@ -363,6 +363,57 @@ describe("groups and people", () => {
     expect(document.querySelector("#person-says")?.textContent).toContain("Dan is in the group already.");
     await press("Done");
     expect(lines(".balance-text")).toEqual(["You get back ₹10", "Anna owes ₹10", "Dan is even"]);
+  });
+});
+
+describe("asked for a trip's costs", () => {
+  const field = (name: string): string => (control(name, "input,select") as HTMLInputElement).value;
+  const lisbon = { id: "trip1", name: "Lisbon", people: ["Ben", "Dana, the pilot"] };
+
+  it("offers a group that is filled in, keeps nothing before it is saved, and goes on to the cost", async () => {
+    await open({ forTrip: { ...lisbon, cost: { what: "Hotel Alma", paidBy: "ben" } } });
+    expect(shell.opened).toEqual([{ view: "main", slot: "pane", params: {} }]);
+    expect(document.querySelector(".mini-dialog")?.textContent).toContain("Split what this trip costs");
+    expect([field("Name"), field("Who else is in it")]).toEqual(["Lisbon", "Ben, Dana the pilot"]);
+    expect(((await run("groups.list", {})) as { groups: unknown[] }).groups).toEqual([]);
+    await press("Make group");
+    expect([field("What for"), field("Day")]).toEqual(["Hotel Alma", "2026-12-20"]);
+    expect(all('[data-at="paid"] button[aria-pressed="true"]').map(nameOf)).toEqual(["Ben"]);
+    await type(/^Amount/, "300");
+    await press("Add cost");
+    expect(rows()).toEqual([expect.stringContaining("Hotel Alma")]);
+    expect(((await run("groups.list", {})) as { groups: { trip?: string }[] }).groups.map((g) => g.trip)).toEqual(["trip1"]);
+  });
+
+  it("opens the group there is, with the cost to add", async () => {
+    await goa();
+    await run("group.add", { name: "Lisbon", people: ["Ben"], currency: "EUR", trip: "trip1" });
+    await open();
+    await act(async () => { for (const f of shell.heard.get("params") ?? []) f({ forTrip: { ...lisbon, cost: { what: "Tram", date: "2026-12-18", paidBy: "Someone else" } } }); });
+    await settle();
+    expect([field("What for"), field("Day")]).toEqual(["Tram", "2026-12-18"]);
+    expect(all('[data-at="paid"] button[aria-pressed="true"]').map(nameOf)).toEqual(["Me"]);
+    await press("Cancel");
+    expect(page()).toContain("Lisbon");
+  });
+
+  it("can keep them in a group there is already, and take that back", async () => {
+    const id = await goa();
+    await open({ forTrip: lisbon });
+    await type("Keep them in", id);
+    expect(all("label").map((l) => l.textContent)).not.toContain("Name");
+    await press("Use this group");
+    expect(page()).toContain("Goa");
+    expect(told()).toContain("Goa keeps this trip’s costs now.");
+    expect(document.querySelector(".mini-dialog")).toBeNull();
+    await press("Undo");
+    expect(((await run("groups.list", {})) as { groups: { trip?: string }[] }).groups.map((g) => g.trip)).toEqual([undefined]);
+  });
+
+  it("takes nothing that does not look like a trip", async () => {
+    await open({ forTrip: { id: "../x", name: "Bad" } });
+    expect(document.querySelector(".mini-dialog")).toBeNull();
+    expect(shell.opened).toEqual([]);
   });
 });
 

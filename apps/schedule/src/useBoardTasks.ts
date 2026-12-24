@@ -20,7 +20,8 @@ export function actionIds(listing: unknown): ReadonlySet<string> | null {
   if (!Array.isArray(list)) return null;
   return new Set(list.flatMap((a: unknown) => { const id = (a as { id?: unknown } | null)?.id; return typeof id === "string" ? [id] : []; }));
 }
-const refused = (e: unknown): boolean => e instanceof MiniApiError && (e.code === "capability_not_granted" || e.code === "capability_not_declared" || e.code === "denied_by_rule");
+/** Mini, or a rule, does not let Schedule ask. */
+export const refused = (e: unknown): boolean => e instanceof MiniApiError && (e.code === "capability_not_granted" || e.code === "capability_not_declared" || e.code === "denied_by_rule");
 
 /** `place`: which schedule is open; another one is another board. Null reads nothing. */
 export function useBoardTasks(place: string | null): BoardRead & { retry: () => void } {

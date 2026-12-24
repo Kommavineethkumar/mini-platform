@@ -15,7 +15,10 @@ import { workspaceEdit } from "../state/workspaceEdit";
 import { assertiveText, politeText } from "../state/announce";
 import { discussionSheet, wireDiscussions } from "../state/itemDiscussions";
 import { helpSheet } from "../state/firstDayStore";
+import { stepsSheet } from "../state/firstStepsStore";
+import { askSheet, wireAsk } from "../state/whoToAskStore";
 import { shapeSheet, starterSheet, storySheet } from "../state/starters";
+import { activitySheet, wireActivity } from "../state/teamActivity";
 import { shelfSheet, wireShelf } from "../state/teamShelf";
 import { wireStatus } from "../state/teamStatus";
 import { wireTitles } from "../state/titleFollow";
@@ -45,9 +48,11 @@ import { PastedHandMount } from "./PastedHand"; // Copy as call: where a pasted 
 import { PastedPerformMount } from "./PastedPerform"; // Copy as call: the hand that performs a pasted line on its button (labs.copycall)
 import { ProjectPickMount } from "./sidebar/ProjectPanels"; // Projects (labs.projects)
 import { EnvironmentSheetMount } from "./sidebar/ProjectEnvironment";
+import { ProjectAsksMount } from "./sidebar/ProjectAsks";
 import { ProjectShareMount } from "./sidebar/ProjectShare";
 import { MakeStackMount } from "./sidebar/MakeStack"; // "Make a stack…" (flow TAB-05)
 import { RenameTabMount } from "./sidebar/RenameTab"; // "Rename tab…"
+import { setAsk } from "../state/mySetsStore"; // a set of sidebar widgets: its name and its times
 import { MoltMount } from "./Molt"; // An open app's new version changes in place (labs.molt)
 // Stain (labs): "What Stain kept" for a press on a mark in a Notes or Editor Preview (frame/stainNotes.ts checks the press).
 // Already in this chunk: the approval card opens the same sheet (frame/ApprovalCard.tsx).
@@ -55,6 +60,7 @@ import { widgetGlanceOpen } from "../state/widgetGlance";
 import { StainKeptAskSheet } from "../pages/settings/StainKept";
 
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
+const WidgetSetDialogs = lazyComponent(() => import("./sidebar/WidgetSetDialogs").then((m) => m.WidgetSetDialogs));
 const UpdateReview = lazyComponent(() => import("./UpdateReview").then((m) => m.UpdateReview));
 const RecipeLaunchDialog = lazyComponent(() => import("./RecipeLaunchDialog").then((m) => m.RecipeLaunchDialog));
 const RecipeSaveDialog = lazyComponent(() => import("./RecipeSaveDialog").then((m) => m.RecipeSaveDialog));
@@ -71,11 +77,14 @@ const SwitchSheet = lazyComponent(() => import("./voice/SwitchSheet").then((m) =
 const Palette = lazyComponent(() => import("./Palette").then((m) => m.Palette), PaletteEarly);
 const ItemDiscussion = lazyComponent(() => import("./ItemDiscussion").then((m) => m.ItemDiscussion));
 const FirstDayDialog = lazyComponent(() => import("./FirstDayDialog").then((m) => m.FirstDayDialog));
+const WhoToAskDialog = lazyComponent(() => import("./WhoToAskDialog").then((m) => m.WhoToAskDialog));
+const FirstStepsDialog = lazyComponent(() => import("./FirstStepsDialog").then((m) => m.FirstStepsDialog));
 const StoryDialog = lazyComponent(() => import("./StoryDialog").then((m) => m.StoryDialog));
 const KeepShapeDialog = lazyComponent(() => import("./KeepShapeDialog").then((m) => m.KeepShapeDialog));
 /** Start a place with a set of first items. */
 const StarterDialog = lazyComponent(() => import("./StarterDialog").then((m) => m.StarterDialog));
 const TeamShelf = lazyComponent(() => import("./TeamShelf").then((m) => m.TeamShelf));
+const TeamActivity = lazyComponent(() => import("./TeamActivity").then((m) => m.TeamActivity));
 // Widgets at a glance (labs.widgetglance)
 const WidgetGlance = lazyComponent(() => import("./WidgetGlance").then((m) => m.WidgetGlance));
 const Launcher = lazyComponent(() => import("./Launcher").then((m) => m.Launcher));
@@ -88,8 +97,14 @@ function DiscussionMount() {
 
 /** The team shelf, in any window. What is on it is read once the window is quiet, and so is what teammates say of themselves. */
 function ShelfMount() {
-  useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); wireStatus(); }), []);
+  useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); wireStatus(); wireAsk(); }), []);
   return shelfSheet.value ? <TeamShelf /> : null;
+}
+
+/** What changed in the team's items, in any window: read, and told, once the window is quiet. */
+function ActivityMount() {
+  useEffect(() => whenIdle(wireActivity), []);
+  return activitySheet.value ? <TeamActivity /> : null;
 }
 
 /** The two always-present live regions `announce()` writes to (state/announce.ts). */
@@ -116,9 +131,12 @@ export function Overlays() {
       {widgetGlanceOpen.value && <WidgetGlance />}
       <DiscussionMount />
       <ShelfMount />
+      <ActivityMount />
       {starterSheet.value && <StarterDialog />}
       {shapeSheet.value && <KeepShapeDialog />}
       {storySheet.value && <StoryDialog />}
+      {stepsSheet.value && <FirstStepsDialog />}
+      {askSheet.value && <WhoToAskDialog />}
       {helpSheet.value && <FirstDayDialog />}
       {shortcutsOpen.value && <ShortcutsSheet />}
       {stainKeptAsk.value && <StainKeptAskSheet />}
@@ -132,7 +150,9 @@ export function Overlays() {
       <ProjectPickMount />
       <EnvironmentSheetMount />
       <ProjectShareMount />
+      <ProjectAsksMount />
       <RenameTabMount />
+      {setAsk.value && <WidgetSetDialogs />}
       {recipeLaunchId.value && <RecipeLaunchDialog key={recipeLaunchId.value} id={recipeLaunchId.value} />}
       {recipeSaveOpen.value && <RecipeSaveDialog />}
       <KitMount />

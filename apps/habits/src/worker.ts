@@ -1,17 +1,17 @@
 // Habits' actions: the one place that reads and writes, for the view, the Agent, the launcher and the widget alike.
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
-import { tickScreen, todayWidget } from "./cards";
+import { findScreen, tickScreen, todayWidget } from "./cards";
 import { type Habit, type HabitView, type HistoryView, historyView, reminderText, tally, type Tally } from "./core";
 import { dateText, localDay, longDate } from "./days";
-import { checkNameFree, cleanDay, conflict, type Details, edited, findHabit, invalid, newHabit, paused, skipped, stopped, ticked, type TickInput, type Which } from "./edits";
+import { checkNameFree, cleanDay, conflict, type Details, edited, findHabit, invalid, newHabit, paused, pausedUntil, skipped, stopped, ticked, type TickInput, type Which } from "./edits";
 import { remind } from "./remind";
 import { addHabit, allMarks, changeHabit, changeMark, deletedHabits, readHabits, removeHabit, restoreHabit, viewsOf, writeOrder } from "./store";
 
 type OneHabit = { habit: HabitView };
 export interface Deleted { id: string; name: string; when: string }
 /** Which habit, for an action whose `name` is a new name. */
-type Update = Omit<Details, "name"> & { id?: string; habit?: string; name?: string; paused?: boolean; stopped?: boolean };
+type Update = Omit<Details, "name"> & { id?: string; habit?: string; name?: string; paused?: boolean; pausedUntil?: string; stopped?: boolean };
 export type Actions = {
   "habits.today.v1": { input: Record<string, never>; output: { date: string; done: number; total: number; skipped: number; text: string; habits: HabitView[]; notToday: HabitView[] } };
   "habits.list.v1": { input: Record<string, never>; output: { date: string; habits: HabitView[]; stopped: HabitView[]; deleted: number } };
@@ -27,6 +27,7 @@ export type Actions = {
   "habits.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "habits.widget.today.v1": { input: Record<string, never>; output: WidgetData };
   "habits.launcher.tick.v1": { input: Record<string, never>; output: LauncherAnswer };
+  "habits.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
 };
 
 const HISTORY_WEEKS = 13, HISTORY_WEEKS_MAX = 53 * 10;
@@ -73,13 +74,14 @@ export default defineWorker<Actions>({
     return one(ctx, h, today);
   },
   async "habits.update.v1"(input, ctx) {
-    const { id, habit, paused: pause, stopped: stop, ...details } = input ?? {};
+    const { id, habit, paused: pause, pausedUntil: until, stopped: stop, ...details } = input ?? {};
     const today = localDay(), habits = await readHabits(ctx), target = findHabit(habits, { id, name: habit });
     const h = await changeHabit(ctx, target.id, (was) => {
       let next = Object.keys(details).length ? edited(was, details, today) : was;
       if (next.name !== was.name) checkNameFree(habits, next);
       if (typeof stop === "boolean") next = stopped(next, stop, today);
       if (typeof pause === "boolean") next = paused(next, pause, today);
+      if (until !== undefined) next = pausedUntil(next, until, today);
       return next;
     });
     return one(ctx, h, today);
@@ -123,5 +125,10 @@ export default defineWorker<Actions>({
   async "habits.launcher.tick.v1"(_input, ctx) {
     const today = localDay();
     return tickScreen(await viewsOf(ctx, (await readHabits(ctx)).filter(tracked), today), dateText(today));
+  },
+  // Every habit: Mini picks the ones that have the words.
+  async "habits.launcher.find.v1"(_input, ctx) {
+    const today = localDay();
+    return findScreen(await viewsOf(ctx, (await readHabits(ctx)).filter(tracked), today), dateText(today));
   },
 });

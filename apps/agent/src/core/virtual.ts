@@ -2,6 +2,7 @@ import { BG_NAMES, BG_SPECS } from "./bg-tasks";
 import { MAX_GRAPH_NODES } from "./task-graph";
 import { THRESHOLDS } from "./run-health";
 import { REPORT_KINDS } from "./run-health-reports";
+import { projectAskSpec } from "./project-ask";
 import { projectsLookSpec } from "./project-names";
 import { surfaceToolSpec } from "./surface";
 // The loop's own tools: a checklist the model keeps (H19), questions to the person (H32), sub-agents (H19), the plan and
@@ -12,14 +13,14 @@ import { botMemCustomsNote, botMemoryFor, walledKey, walledKeyAnswer, type BotMe
 import type { RoomTag } from "./memory/rooms";
 import type { AskQuestion, AskQuestionPart, BotMemoryEntry, KvStore, PlanArtifact, PlanStep, ReviewFinding, ReviewReport, SubagentRoleId, Thinking, TodoItem, TodoStatus, ToolSpec, WaitFor } from "./types";
 
-import { TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, BOT_STATE_SET, BOT_STATE_GET, BOT_STATE_LIST, BOT_STATE_DELETE, BOT_SEEN, BOT_MEMORY_TOOLS, READ_ONLY_VIRTUAL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL, WAKE_TOOLS, SHOW_UI_TOOL, PROJECTS_LOOK, REPORT_ISSUE, BOARD_TOOLS } from "./virtual-names";
+import { TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, BOT_STATE_SET, BOT_STATE_GET, BOT_STATE_LIST, BOT_STATE_DELETE, BOT_SEEN, BOT_MEMORY_TOOLS, READ_ONLY_VIRTUAL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL, WAKE_TOOLS, SHOW_UI_TOOL, PROJECTS_LOOK, PROJECT_ASK, REPORT_ISSUE, BOARD_TOOLS } from "./virtual-names";
 export * from "./virtual-names";
 export const VIRTUAL_TOOLS = new Set([
   ...BG_NAMES,
   "agent_status", "agent_cancel", "agent_send", "agent_wait",
   TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, REPORT_ISSUE,
   ...BOT_MEMORY_TOOLS, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL,
-  ...WAKE_TOOLS, SHOW_UI_TOOL, PROJECTS_LOOK,
+  ...WAKE_TOOLS, SHOW_UI_TOOL, PROJECTS_LOOK, PROJECT_ASK,
   ...BOARD_TOOLS,
 ]);
 /**
@@ -198,6 +199,7 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
   }
   if (o.surface) specs.push(surfaceToolSpec());
   if (o.projects) specs.push(projectsLookSpec());
+  if (o.projects && o.ask && o.delegate) specs.push(projectAskSpec());
   for (const name of ["agent_status", "agent_cancel", "agent_send", "agent_wait"]) specs.push({ name, description: "Inspect, cancel, steer or wait for this run's async children.", inputSchema: { type: "object", properties: { id: { type: "string" }, text: { type: "string" }, ids: { type: "array", items: { type: "string" } }, timeoutMs: { type: "integer", minimum: 0, maximum: 60000 } }, ...(name === "agent_cancel" ? { required: ["id"] } : name === "agent_send" ? { required: ["id", "text"] } : {}) } });
   if (o.delegate) {
     specs.push({

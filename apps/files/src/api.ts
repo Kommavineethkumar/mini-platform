@@ -3,11 +3,13 @@ import { isSystemClutter } from "@mini/kit/src/nativePath";
 import { platformKind } from "@mini/kit/src/platform";
 import type { RestoreReview } from "./core";
 import { type Own, tellOwn } from "./newhere/own";
+import type { PutBackAsk } from "./keepfolder/putBack";
 import type { FilesActions } from "./worker";
 
 const files = mini.typed<FilesActions>();
 /** The answer as it is; once it is there, what the person changed is told to whoever keeps track (newhere/own.ts). */
-const did = <T>(answer: Promise<T>, what: (out: T) => Own): Promise<T> => { void answer.then((out) => { if (out) tellOwn(what(out)); }).catch(() => {}); return answer; };
+const did = <T>(answer: Promise<T>, what: (out: T) => Own | Own[]): Promise<T> => { void answer.then((out) => { if (out) for (const own of [what(out)].flat()) tellOwn(own); }).catch(() => {}); return answer; };
+const all = (as: "wrote" | "gone", paths: readonly string[]): Own[] => paths.map((path) => ({ did: as, path }));
 export const api = {
   list: (path = "", includeHidden = false, includeGit = false) => files.call("files.list.v1", { path, includeHidden, ...(includeGit ? { includeGit } : {}) }).then((r) =>
     includeHidden || platformKind() !== "windows" || !Array.isArray(r?.entries) ? r : { ...r, entries: r.entries.filter((e) => !isSystemClutter(e?.name ?? "", "windows")) }),
@@ -28,6 +30,12 @@ export const api = {
   checkpoints: (path?: string) => files.call("files.checkpoint.list.v1", path ? { path } : {}),
   diff: (id: string) => files.call("files.checkpoint.diff.v1", { id }),
   restore: (id: string, review: RestoreReview) => did(files.call("files.checkpoint.restore.v1", { id, review }), (out) => ({ did: "wrote", path: out.path })),
+  keepFolder: (path: string, name: string) => files.call("files.folder.checkpoint.create.v1", name ? { path, name } : { path }),
+  keptFolders: () => files.call("files.folder.checkpoint.list.v1", {}),
+  compareKept: (id: string) => files.call("files.folder.checkpoint.compare.v1", { id }),
+  putBackKept: (id: string, items: PutBackAsk[]) => did(files.call("files.folder.checkpoint.restore.v1", { id, items }), (out) => [...all("wrote", out.back), ...all("gone", out.trashed)]),
+  undoPutBack: (id: string) => did(files.call("files.folder.checkpoint.undo.v1", { id }), (out) => [...all("wrote", out.back), ...all("gone", out.gone)]),
+  deleteKept: (id: string) => files.call("files.folder.checkpoint.delete.v1", { id }),
   recent: () => files.call("files.widget.recent.v1", { limit: 20 }),
   bookmarks: () => files.call("files.bookmark.list.v1", undefined),
   addBookmark: (path: string) => files.call("files.bookmark.add.v1", { path }),

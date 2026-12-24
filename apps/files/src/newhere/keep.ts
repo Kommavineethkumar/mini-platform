@@ -78,8 +78,10 @@ export function takeIn(folders: Folders, dids: readonly Did[]): { folders: Map<s
   };
   const settle = () => { for (const [folder, items] of open) { const rec = out.get(folder); if (rec) { out.set(folder, recOf(items, rec.at, rec.first)); touched.add(folder); } } open.clear(); };
   const under = (path: string) => [...out.keys()].filter((k) => k === path || isUnder(k, path));
+  /** A folder that was made on the way to a file is as much their own as the file. */
+  const way = (path: string) => { for (let up = parentPath(path); up; up = parentPath(up)) { const over = out.get(parentPath(up)); if (over && !(open.get(parentPath(up)) ?? itemsIn(over)).has(leafOf(up))) edit(up, { size: 0, sec: 0, dir: true }); } };
   for (const d of dids) {
-    if (d.did === "wrote") edit(d.path, d.fact);
+    if (d.did === "wrote") { way(d.path); edit(d.path, d.fact); }
     else if (d.did === "gone") { settle(); edit(d.path); for (const k of under(d.path)) { out.delete(k); touched.add(k); } }
     else {
       settle();

@@ -11,7 +11,7 @@ import { createTeam } from "./teamRoom";
 
 const team = createTeam();
 const h = vi.hoisted(() => ({
-  host: null as unknown as TestHost, title: "" as string | undefined, collab: undefined as unknown, open: undefined as ((key: string) => void) | undefined, show: vi.fn(), refuse: null as string | null,
+  host: null as unknown as TestHost, title: "" as string | undefined, collab: undefined as unknown, open: undefined as ((key: string) => void) | undefined, params: undefined as ((p: unknown) => void) | undefined, show: vi.fn(), refuse: null as string | null,
   listeners: new Map<string, Set<(e: unknown) => void>>(),
 }));
 vi.mock("@mini/sdk", () => {
@@ -21,7 +21,7 @@ vi.mock("@mini/sdk", () => {
   };
   const on = (name: string, fn: (e: unknown) => void) => { const set = h.listeners.get(name) ?? new Set(); h.listeners.set(name, set.add(fn)); return () => set.delete(fn); };
   return { mini: {
-    call, typed: () => ({ call }), on, context: { workspace: "acc/ws" }, onViewParams: () => () => {}, ui: { setTitle: (_n: string, s?: string) => { h.title = s; } },
+    call, typed: () => ({ call }), on, cap: async () => ({}), context: { workspace: "acc/ws" }, onViewParams: (fn: (p: unknown) => void) => { h.params = fn; return () => {}; }, ui: { setTitle: (_n: string, s?: string) => { h.title = s; } },
     kv: { get: async (key: string) => h.host.kv.get(key) }, get collab() { return h.collab; },
     shared: { show: h.show, onOpen: (fn: (key: string) => void) => { h.open = fn; return () => {}; } },
   } };
@@ -118,6 +118,18 @@ describe("whose dishes", () => {
     expect(text()).toContain("No dishes yet");
     expect(h.show.mock.calls.every(([what]) => what === null)).toBe(true);
   });
+  it("opens what the launcher or a widget names, on the side it belongs to", async () => {
+    const mine = await run<{ dish: { id: string } }>("cookbook.dish.add.v1", { name: "Onion tart", steps: ["Bake it."] });
+    await dish("a1");
+    await open("Yours");
+    const on = (e: HTMLElement): boolean => e.matches("[aria-selected=true], [aria-checked=true], [aria-pressed=true]");
+    const go = async (params: object) => { await act(async () => { h.params?.(params); }); await settle(); };
+    await go({ shared: "dish:a1" }); expect(text()).toContain("Wash the lentils.");
+    await go({ dish: mine.dish.id }); expect(text()).toContain("Bake it."); await press("All dishes"); expect(rows()).toEqual(["Onion tart"]);
+    await go({ shared: "shopping" }); expect(on(find("Flat 4"))).toBe(true);
+    await go({ tab: "shopping" }); expect(on(find("Yours"))).toBe(true);
+    await go({ shared: "no such thing" }); expect(text()).not.toContain("Wash the lentils.");
+  });
   it("opens one from a teammate's link, and says when it is gone", async () => {
     await dish("a1");
     await open("Yours");
@@ -212,7 +224,7 @@ describe("when the dishes cannot be changed or reached", () => {
     expect(text()).toContain("You are offline. Share it when you are back online.");
     expect((find("Share 1 dish") as HTMLButtonElement).disabled).toBe(true);
     await act(async () => { team.setStatus("live"); }); await settle();
-    team.state.refuse = Object.assign(new Error("entry refused"), { code: "collab_forbidden" });
+    team.state.refuse = Object.assign(new Error("entry refused"), { code: "x", collabCode: "collab_forbidden" });
     await press("Share 1 dish");
     expect(text()).toContain("You can look at this cookbook but not change it.");
     expect(await own()).toEqual(["Dal"]);
