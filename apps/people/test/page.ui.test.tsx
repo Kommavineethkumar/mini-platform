@@ -13,14 +13,20 @@ const first = () => store.people[0];
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 24, 10) }); });
 afterEach(async () => { await reset(); vi.useRealTimers(); });
 
-it("copies a detail on a press and says so on its row; opens only web and mail links", async () => {
+it("copies a detail on a press and says so on its row; opens only web, mail, phone and message links", async () => {
   await open();
   const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
   await press("Copy phone, mobile: +91 98400 12345");
   expect(write).toHaveBeenCalledWith("+91 98400 12345");
   expect(root.querySelector(".pp-facts li")?.textContent).toContain("Copied");
-  expect([...root.querySelectorAll<HTMLAnchorElement>("main a")].map((a) => a.getAttribute("href"))).toEqual(["mailto:asha@example.com", "https://asha.example/writing"]);
+  expect([...root.querySelectorAll<HTMLAnchorElement>("main a")].map((a) => a.getAttribute("href"))).toEqual(["sms:+919840012345", "tel:+919840012345", "mailto:asha@example.com", "https://asha.example/writing"]);
   write.mockRestore();
+});
+
+it("offers no call or text for a fax, a code or a number that is not one", async () => {
+  await open({ phones: [{ value: "+44 20 7946 0958", label: "Work fax" }, { value: "*21*5551234#" }, { value: "1-800-FLOWERS" }], emails: [], links: [] });
+  expect(root.querySelectorAll(".pp-facts li")).toHaveLength(3);
+  expect(root.querySelectorAll("main a")).toHaveLength(0);
 });
 
 it("edits in place, asks before leaving changes out, and gives focus back to Edit", async () => {

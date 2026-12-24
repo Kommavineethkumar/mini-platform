@@ -25,9 +25,9 @@ const drop = (zone: Element) => act(() => { zone.dispatchEvent(new Event("ondrop
 describe("Panes tab drop interaction", () => {
   it("offers both split edges and grows the layout on a left drop", () => {
     show();
-    expect(root.textContent).toContain("Left Split"); expect(root.textContent).toContain("Right Split");
+    expect(root.textContent).toContain("Left split"); expect(root.textContent).toContain("Right split");
     expect(occlusionReasons.value).toContain("browser-tab-drag");
-    drop(root.querySelector('[data-tab-drop="Left Split"]')!);
+    drop(root.querySelector('[data-tab-drop="Left split"]')!);
     expect(layout.value.mode).toBe(2);
     expect(layout.value.items[0]!.params).toEqual({ tabId: "tab", adoptFrom: "a", moveTab: true });
     expect(layout.value.items[1]!.id).toBe("a");
@@ -39,9 +39,9 @@ describe("Panes tab drop interaction", () => {
     expect(layout.value.items).toHaveLength(2); expect(focusedId.value).toBe("b");
     expect(layout.value.items[1]!.params).toMatchObject({ tabId: "tab", adoptFrom: "a", moveTab: true });
   });
-  it("offers New Window at the three-column limit", () => {
+  it("offers New window at the three-column limit", () => {
     layout.value = { mode: 3, items: ["a", "b", "c"].map((id) => ({ id, appId, viewId: "main", slot: "pane" })) };
-    show(); expect(root.querySelector('[data-tab-drop="New Window"]')).not.toBeNull(); expect(root.textContent).not.toContain("Left Split");
+    show(); expect(root.querySelector('[data-tab-drop="New window"]')).not.toBeNull(); expect(root.textContent).not.toContain("Left split");
   });
   it.each(["blur", "dragend", "drop", "Escape"])("releases native-page occlusion on %s", async (event) => {
     show();
@@ -63,7 +63,7 @@ describe("Panes tab drop interaction", () => {
 
 it("keeps a right split visible below the automatic three-pane breakpoint", () => {
   winW.value = 1000;
-  show(); drop(root.querySelector('[data-tab-drop="Right Split"]')!);
+  show(); drop(root.querySelector('[data-tab-drop="Right split"]')!);
   expect(layout.value.mode).toBe(2);
   expect(root.querySelectorAll("[data-pane]")).toHaveLength(2);
 });

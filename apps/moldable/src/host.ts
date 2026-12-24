@@ -89,11 +89,11 @@ export async function makeServices(): Promise<Services> {
       } catch { return null; }
     },
     onWhere: (f) => mini.collab.onScope(f),
-    open: async () => (await import("./teamBook")).openTeamBook(mini.collab),
+    open: async () => (await import("./teamBook")).openTeamBook(mini.collab, { kv: mini.kv, workspace: mini.context?.workspace, did: (words, item) => mini.shared.did(words, item) }),
     openViews: async () => (await import("./teamViews")).openTeamViews(mini.collab),
     openPins: async () => (await import("./teamPins")).openTeamPins(mini.collab),
     session: () => new Session(hostGlobals(ws, listActions)),
-    items: { show: (item) => mini.shared.show(item), onOpen: (f) => mini.shared.onOpen(f), onInfo: (f) => mini.shared.onInfo(f), discuss: () => mini.shared.discuss(), onActive: (f) => mini.onActive(f) },
+    items: { show: (item) => mini.shared.show(item), onOpen: (f) => mini.shared.onOpen(f), onInfo: (f) => mini.shared.onInfo(f), discuss: () => mini.shared.discuss(), did: (words, item) => mini.shared.did(words, item), onActive: (f) => mini.onActive(f) },
   };
   // `kind` is an extra field of create.note's data: Notes' intent map passes it to notes.create.v1 (a handler that does not
   // know it leaves it out, and the note is a plain one).

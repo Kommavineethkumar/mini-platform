@@ -65,12 +65,13 @@ export async function installForMe(page) {
 
 export async function openLabs(page) {
   await openLabsTab(page);
-  await page.getByRole("switch", { name: "Warn before web text is sent", exact: true }).waitFor();
+  await page.getByRole("switch", { name: "Warn before web text is sent", exact: true }).last().waitFor();
   // The switches are drawn off and disabled until the saved settings arrive; reading one sooner reads nothing.
   await page.waitForFunction(() => { const s = document.querySelector('[role=switch][aria-label="Notices that wait while you read"]'); return !!s && !s.disabled; });
 }
 
-export const labSwitch = (page, name) => page.getByRole("switch", { name, exact: true });
+// A lab that is on is listed twice, under Turned on and in its group: the last one is the row in its group.
+export const labSwitch = (page, name) => page.getByRole("switch", { name, exact: true }).last();
 export const labIsOn = async (page, name) => (await labSwitch(page, name).getAttribute("aria-checked")) === "true";
 
 /** Turns a lab on or off through the real Labs page, and waits for the switch to say so. */

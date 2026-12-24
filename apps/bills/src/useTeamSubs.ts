@@ -6,9 +6,10 @@ import { mini, type CollabOp, type CollabRoom, type CollabScope } from "@mini/sd
 import { COLLAB_LIMITS } from "@mini/types";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem } from "./core";
-import { clean, ended, entryProblem, leftOver, type Me, newId, pastAfter, planned, pricesKey, ROOM, type Row, rowsOf, runsOn, sameValue, sameWords, type Sub, subKey, tell, type Past, type Told, useKey, type Value, type Wish } from "./teamSubs";
+import { clean, ended, entryProblem, leftOver, type Me, newId, pastAfter, planned, pricesKey, questionKey, ROOM, type Row, rowsOf, runsOn, sameValue, sameWords, type Sub, subKey, tell, type Past, type Told, useKey, type Value, type Wish } from "./teamSubs";
 import { explain } from "./useBills";
 import { ask, askedAgain, oldNos, refused, type WishRow, wishesOf } from "./wishes";
+import { useNews } from "./useNews";
 import { placeName, useTeam, useTeamRoom } from "./useTeamRoom";
 
 /** After this long without an answer the page says so. */
@@ -59,6 +60,8 @@ export interface TeamSubs {
   withdraw: (row: WishRow) => Promise<Back>;
   /** The team pays for it now, and I look after it. */
   start: (row: WishRow, told: Told) => Promise<Back>;
+  /** Asks everyone whether they use it, or no longer. */
+  question: (row: Row, on: boolean) => Promise<Back>;
   /** Undefined: I say nothing about it any more. */
   use: (row: Pick<Row, "key">, uses: boolean | undefined) => Promise<void>;
 }
@@ -83,7 +86,7 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
   const { room, rs, unopened } = useTeamRoom<Value>(ROOM, scope?.key, entryProblem);
   const here = !!room && rs.room === room;
   const self = scope?.self, name = clean(self?.name ?? "", 120) || "A teammate";
-  const me = useMemo<Me>(() => ({ id: self?.id ?? "", name, manages: !!scope && MANAGES.includes(scope.role) }), [self?.id, name, scope?.role]);
+  const me = useMemo<Me>(() => ({ id: self?.id ?? "", name, manages: !!scope && MANAGES.includes(scope.role), ...(scope && !scope.capabilities.canWrite ? { looks: true } : {}) }), [self?.id, name, scope?.role, scope?.capabilities.canWrite]);
   const entries = here ? rs.entries : [];
   const rows = useMemo(() => rowsOf(entries, today), [entries, today]), wishes = useMemo(() => wishesOf(entries), [entries]);
 
@@ -97,6 +100,7 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
   }, [waits, scope?.key]);
 
   const viewOnly = here && rs.status !== "access-removed" && rs.readOnly, live = here && rs.status === "live", can = live && !viewOnly;
+  useNews(here ? scope?.key : undefined, live, entries, me, today, scope ? placeName(scope) : "");
   // Once, as the room is opened: while it is open, a subscription that was taken away may still come back with Undo.
   useEffect(() => { if (room && can) for (const id of [...leftOver(room.entries(), me.id), ...oldNos(room.entries(), me.id, today)]) void room.remove(id).catch(() => { /* the next time it is opened */ }); }, [room, can]);
   /** Changes whose own answer is still awaited: they say themselves what went wrong. */
@@ -163,6 +167,7 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
     stop: (row) => run(async (r) => {
       await r.remove(row.key, { ifSeq: seqOf(r, seen(row)) });
       if (r.get(pricesKey(row.key))) await r.remove(pricesKey(row.key)).catch(() => { /* whoever wrote it clears it away */ });
+      if (r.get(questionKey(row.key))) await r.remove(questionKey(row.key)).catch(() => { /* whoever asked clears it away */ });
       did(row.key, row.sub, "took it off the list");
       return () => run(async (q) => { await both(q, row.key, row.sub, q.get(row.key)?.seq ?? 0, row.past); did(row.key, row.sub, UNDID); });
     }),
@@ -184,6 +189,12 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
       return () => run(async (q) => { await q.update(row.key, row.wish, { ifSeq: q.get(row.key)?.seq ?? 0 }); did(row.key, row.wish, UNDID); });
     }),
     start: (row, told) => put(asked(row), tell({ owner: { id: me.id, name: me.name } }, told, today), "said the team pays for it now"),
+    question: (row, on) => run(async (r) => {
+      const id = questionKey(row.key), was = r.get(id), { question: q } = row;
+      if (on) await r.update(id, { kind: "question", by: { id: me.id, name: me.name }, on: today }, { ifSeq: was?.seq ?? 0 }); else await r.remove(id);
+      if (on) did(row.key, row.sub, "asked who uses it");
+      return () => run(async (p) => { if (on) await p.remove(id); else if (q) await p.update(id, { kind: "question", by: q.by, on: q.on }); });
+    }),
     // Not told in "What changed": twelve people answering is no news, and whoever decides sees the count on the row.
     use: (row, uses) => run(async (r) => { const id = useKey(row.key, me.id); if (uses === undefined) await r.remove(id); else await r.update(id, { kind: "use", name: me.name, uses }); }),
   };

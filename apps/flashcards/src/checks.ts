@@ -6,6 +6,7 @@
 // once the card says something else, the question is answered and no old "checked" stands under a new answer.
 import type { Pair } from "./decks";
 import { cleanWho, isDay, saying, shortWho, TAG } from "./team";
+import { wantedProblem } from "./wanted";
 import { tidyWay, WAY_MAX, wayProblem } from "./ways";
 
 /** `ask`: what looks off, in a line. It may be "". `from` and `who` are the person who asks: a question that Undo puts back is
@@ -25,8 +26,8 @@ export function checkProblem(id: string, v: unknown): string | null {
   return one ? null : "not a question about a card";
 }
 
-/** Why a value of that room is neither a way to remember a card nor this. */
-export const leftProblem = (id: string, v: unknown): string | null => (id.startsWith("q:") ? checkProblem(id, v) : wayProblem(id, v));
+/** Why a value of that room is none of what people leave there: a way to remember a card, this, or a card without an answer. */
+export const leftProblem = (id: string, v: unknown): string | null => (id.startsWith("q:") ? checkProblem(id, v) : id.startsWith("n:") ? wantedProblem(id, v) : wayProblem(id, v));
 
 /** The question or the answer that stands on a card as it is now. */
 export function checkOf(entries: readonly { id: string; value: unknown }[], card: string, pair: Pair): Check | undefined {
