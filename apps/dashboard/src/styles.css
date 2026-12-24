@@ -61,6 +61,8 @@ body { overflow: hidden; background: var(--ground); }
 .w[data-size="l"], .w[data-size="xl"] { border-radius: 24px; }
 .w.bare > .wg { background-color: transparent; background-image: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; overflow: visible; }
 .w.bare > .wg::after { display: none; }
+/* With no card round it, what is in it may use the card's own margin above and below. */
+.w.bare .wg-body { margin-block: calc(-1 * var(--sp-3)); }
 /* A tile that was just added, put back or looked up in the catalog: ringed for a moment (gridctl.ts, reveal). */
 .w[data-shown]::after { content: ""; position: absolute; inset: 0; border-radius: inherit; outline: 2px solid var(--accent); pointer-events: none; animation: dash-shown var(--dur-loop) var(--ease) both; }
 :root[data-motion="reduced"] .w[data-shown]::after { animation: none; }
@@ -91,8 +93,8 @@ body { overflow: hidden; background: var(--ground); }
 .grid.is-dragging .w:not(.dragging) { pointer-events: none; }
 .wc { transition: opacity var(--dash-hover) ease; }
 .wc { position: absolute; top: 7px; right: 8px; z-index: 6; display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: min(var(--c-pop-r, var(--r-md)), 12px); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); cursor: default; } /* style-ok: popover radius clamp (12px) so a short panel never becomes a stadium */
-/* Edit and Remove can always be seen while editing; the sizes and the panel behind them wait for the pointer or the keyboard. */
-.grid.editing .w:not(:hover):not(:focus-within) .wc { background: none; box-shadow: none; color: var(--muted); }
+/* Edit and Remove can always be seen while editing; the sizes wait for the pointer or the keyboard. */
+.grid.editing .w:not(:hover):not(:focus-within) .wc { box-shadow: var(--pill-shadow); color: var(--muted); }
 .grid.editing .w:not(:hover):not(:focus-within) .sizes { display: none; }
 .wc .ib { width: 24px; height: 24px; border-radius: var(--r-sm); }
 .sizes { display: inline-flex; gap: 1px; padding: 1px; border-radius: var(--c-seg-r, var(--r-sm)); background: var(--c-seg-c, var(--fill2)); margin-right: var(--sp-05); }
@@ -165,6 +167,15 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 /* ---- built-in Greeting & Agent Composer (modeled on apps/agent .composer) */
 .greet { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; gap: var(--sp-25); padding: var(--sp-05) 0 0; }
 .g-top { display: flex; align-items: baseline; gap: var(--sp-25); flex-wrap: wrap; }
+/* What is next today: at the end of the greeting's line, or a line of its own where that is narrow (ui/NextLine.tsx). */
+.g-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-05) var(--sp-5); min-width: 0; }
+.g-next { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; margin-inline: calc(-1 * var(--sp-15)); }
+.g-next-b { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; min-height: var(--sp-6); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-body); text-align: start; cursor: pointer; }
+.g-next-b:hover { background: var(--hover); color: var(--ink); }
+.g-next-b svg { flex: none; }
+.g-next-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.g-next-w { color: var(--muted); }
+.g-next-at { flex: none; white-space: nowrap; }
 .g-hello { margin: 0; font-size: var(--fs-head); line-height: 26px; font-weight: var(--fw-semibold); letter-spacing: -0.02em; color: var(--ink); }
 .g-date { font-size: var(--fs-body); color: var(--muted); font-variant-numeric: tabular-nums; }
 
@@ -248,6 +259,7 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 /* The greeting across a narrow grid has the same one row, so it keeps to a line for each: hello and the date, the box, one idea. */
 @container (max-width: 640px) {
   .w[data-size="xl"] .greet { gap: var(--sp-15); }
+  .g-head { flex-direction: column; align-items: stretch; }
   .w[data-size="xl"] .g-top { flex-wrap: nowrap; white-space: nowrap; }
   .w[data-size="xl"] .g-hello { flex: none; font-size: calc(18px * var(--text-scale)); line-height: 22px; white-space: nowrap; }
   .w[data-size="xl"] .g-date { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -256,7 +268,7 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
   .w[data-size="xl"] .greet .cap-key { display: none; }
 }
 @container (max-width: 520px) { .w[data-size="xl"] .greet .chips > :nth-child(n+2), .w[data-size="xl"] .g-time { display: none; } }
-.grid.editing .g-top { padding-inline-end: calc(2 * var(--sp-8)); } /* Edit and Remove stand there */
+.grid.editing .g-head { padding-inline-end: calc(2 * var(--sp-8)); } /* Edit and Remove stand there */
 @media (max-width: 520px) { .g-hello { font-size: calc(18px * var(--text-scale)); } .greet .chips > :nth-child(n+3) { display: none; } }
 
 .links { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-wrap: wrap; gap: var(--sp-15); align-content: flex-start; padding-top: var(--sp-05); }
@@ -525,7 +537,7 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .ew-tint[data-t="warn"] { background: var(--warn); } .ew-tint[data-t="danger"] { background: var(--danger); }
 .ew-tint[aria-checked="true"] { box-shadow: 0 0 0 2px var(--pop), 0 0 0 4px var(--ink); }
 .ew-check { display: flex; align-items: center; gap: var(--sp-2); font-size: calc(12.5px * var(--text-scale)); }
-.ew-row { display: flex; align-items: center; gap: var(--sp-15); }
+.ew-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
 /* An unfolded "More…" fold in Edit widget or the builder's form keeps the same rhythm as the rows around it. */
 .ew .mini-disc-body:not([hidden]), .map .mini-disc-body:not([hidden]) { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-2) 0 0; }
 @media (max-width: 700px) {

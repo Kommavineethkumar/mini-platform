@@ -15,6 +15,7 @@ import { TeamLinksView } from "./TeamLinks";
 import { buildBriefing, type AppSource, type BriefingInput, type SectionState } from "../core/briefing";
 import { audience, redact } from "./Redacted";
 import { Capture, Composer } from "./Capture";
+import { NextLine } from "./NextLine";
 import { PinTile } from "./PinTiles";
 import { NEEDS_YOU_LABEL, dashboardMayAllow, needsYouOffers } from "../core/needsYouOffers";
 
@@ -93,9 +94,12 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
   const name = typeof inst.input?.name === "string" ? inst.input.name.trim() : "";
   return (
     <div class="greet">
-      <div class="g-top">
-        <h2 class="g-hello">Good {c.part}{name ? `, ${name}` : ""}</h2>
-        <span class="g-date num">{c.date}<span class="g-time"> · {c.time}</span></span>
+      <div class="g-head">
+        <div class="g-top">
+          <h2 class="g-hello">Good {c.part}{name ? `, ${name}` : ""}</h2>
+          <span class="g-date num">{c.date}<span class="g-time"> · {c.time}</span></span>
+        </div>
+        {!preview && <NextLine id={inst.id} />}
       </div>
       <Composer inst={inst} preview={preview} first="ask" label="Ask the Agent, or write something down" placeholder="Ask the Agent, or write something down…"
         idle={(ask, busy) => (

@@ -769,6 +769,17 @@ export class Store {
     try { this.pinnable.value = (await this.host.actions()).filter((a) => a.sideEffect !== "none" && a.appId !== "dev.mini.dashboard"); } catch { this.pinnable.value = []; }
   }
 
+  /** One of the briefing's sources: an app that is missing or failing is said so, never thrown. */
+  private async readSource(key: keyof typeof BRIEFING_SOURCES): Promise<AppSource> {
+    const s = BRIEFING_SOURCES[key];
+    const d = this.decls.value.find((w) => w.appId === s.app && w.id === s.widget);
+    if (!d) return { installed: false };
+    try { return { installed: true, privacy: d.privacy, data: (await this.readApp(d, s.input)) as WidgetData }; }
+    catch (e) { return { installed: true, privacy: d.privacy, ...(e instanceof NotYet ? {} : { error: asDashError(e).message }) }; }
+  }
+  /** What Schedule says is next, for the greeting. */
+  readNext(): Promise<AppSource> { return this.readSource("meetings"); }
+
   async loadBuiltin(id: string, look = false): Promise<unknown> {
     switch (id) {
       case "needs-you": {
@@ -787,13 +798,7 @@ export class Store {
       case "today": {
         const boardScope = this.boardScope();
         // Each source is read on its own: one app that is missing or failing never takes the briefing down with it.
-        const source = async (key: keyof typeof BRIEFING_SOURCES): Promise<AppSource> => {
-          const s = BRIEFING_SOURCES[key];
-          const d = this.decls.value.find((w) => w.appId === s.app && w.id === s.widget);
-          if (!d) return { installed: false };
-          try { return { installed: true, privacy: d.privacy, data: (await this.readApp(d, s.input)) as WidgetData }; }
-          catch (e) { return { installed: true, privacy: d.privacy, ...(e instanceof NotYet ? {} : { error: asDashError(e).message }) }; }
-        };
+        const source = (key: keyof typeof BRIEFING_SOURCES) => this.readSource(key);
         const agentInstalled = this.decls.value.some((w) => w.appId === AGENT_APP);
         const runs = async (): Promise<Pick<BriefingInput, "runs" | "runsError">> => {
           try {
