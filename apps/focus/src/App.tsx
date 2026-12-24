@@ -22,6 +22,7 @@ import { JOIN_MIN, peopleWords, type FocusRow } from "./inFocus";
 import type { Note } from "./focusNotes";
 import { NotesForMe } from "./FocusNotesView";
 import { InFocusView } from "./InFocusView";
+import { NowNotesView } from "./NowNotesView";
 import { NextStepCard, NextStepField, useNextStep } from "./NextStep";
 import { ParkedList, ParkField } from "./ParkThought";
 import { BLOCK_MAX, BLOCK_MIN, extendProblem, MORE_MIN, onceAsked } from "./moreTime";
@@ -43,6 +44,7 @@ import { underTimer, type UnderTimer } from "./underTimer";
 import { useFocusNotes } from "./useFocusNotes";
 import { useFocusTogether } from "./useFocusTogether";
 import { useInFocus } from "./useInFocus";
+import { useNowNotes } from "./useNowNotes";
 import { useLabs } from "./useLab";
 import { useParked } from "./useParked";
 import { usePromises } from "./usePromises";
@@ -603,6 +605,7 @@ export function App() {
   }, []);
   const heading = focusTitle(state);
   const paused = state?.status === "paused", active = state?.status === "active" || paused;
+  const nowNotes = useNowNotes(teamHere, inFocus, notes, active);
   // Starting or ending a block swaps the whole card, and a button is off while its request runs: both take focus away. It
   // goes to the card that came (the running timer, where Space pauses; else Start), or back to the button that was off.
   const card = useRef<HTMLElement>(null);
@@ -913,7 +916,7 @@ export function App() {
   // Notes from others wait until no block of the person's own runs, here or on another computer. Until the timer is read, that is unknown.
   const notesDue = !!state && !active && !!inFocus && !inFocus.elsewhere, notesShown = notesDue ? notes?.got.length ?? 0 : 0;
   const promisesShown = !!state && showsPromises(promises, active);
-  useListMotion(page, [...(promisesShown ? ["in-block"] : []), ...(notesShown ? ["notes"] : []), ...(inFocus?.mayShare || inFocus?.rows.length || (!active && (notes?.left.length || notes?.read.length || together?.coming.length)) ? ["in-focus"] : []), ...(hasStats ? ["stats"] : []), ...(goalView && goalAt === "below" ? ["week-goal"] : []), ...(hasRecent ? ["recent"] : [])], { selector: ":scope > .in-block, :scope > .notes-for-me, :scope > .in-focus, :scope > .stats, :scope > .week-goal, :scope > .recent:not(.parked)", layout: `${showing}/${planning}/${composing}/${plan.blocks.length}/${inFocus?.rows.length ?? 0}/${notesShown}/${notes?.left.length ?? 0}/${notes?.read.length ?? 0}/${together?.coming.length ?? 0}` });
+  useListMotion(page, [...(active && nowNotes.list.length ? ["now-notes"] : []), ...(promisesShown ? ["in-block"] : []), ...(notesShown ? ["notes"] : []), ...(inFocus?.mayShare || inFocus?.rows.length || (!active && (notes?.left.length || notes?.read.length || together?.coming.length)) ? ["in-focus"] : []), ...(hasStats ? ["stats"] : []), ...(goalView && goalAt === "below" ? ["week-goal"] : []), ...(hasRecent ? ["recent"] : [])], { selector: ":scope > .now-notes, :scope > .in-block, :scope > .notes-for-me, :scope > .in-focus, :scope > .stats, :scope > .week-goal, :scope > .recent:not(.parked)", layout: `${showing}/${planning}/${composing}/${plan.blocks.length}/${inFocus?.rows.length ?? 0}/${notesShown}/${active ? nowNotes.list.length : 0}/${notes?.left.length ?? 0}/${notes?.read.length ?? 0}/${together?.coming.length ?? 0}` });
   const blocks = useRef<HTMLUListElement>(null);
   useListMotion(blocks, recent.map(d => d.id));
 
@@ -1029,12 +1032,13 @@ export function App() {
       {/* Last in the card, at rest and after a block: what can be started, the break and the block's task all come before it. */}
       {state && <SitesRow key={`${draftWorkspace} sites`} lab={sites} state="setup" disabled={starting} />}
     </section>}
+    {inFocus && notes && <NowNotesView key={`now ${inFocus.at}`} now={active ? nowNotes : { ...nowNotes, list: [] }} whenOf={whenShort} onLost={() => (active ? card.current : card.current?.querySelector<HTMLElement>(".cta"))?.focus()} />}
     {state && promises && inFocus && <PromisesView key={`promises ${inFocus.at}`} promises={promises} active={active} title={titleToShare(state.session?.title ?? "", [...presets.map(p => p.title), ...(together?.rows.map(r => r.words) ?? [])])}
       onCarry={words => { intend({ title: words }); toIntention(); setAnnouncement(`${words} is the intention. ${planning ? "Press Add to plan to line it up." : "Press Start when you are ready."}`); }}
       onLost={() => (active ? card.current : card.current?.querySelector<HTMLElement>(".cta"))?.focus()} />}
     {inFocus && notes && <NotesForMe key={`notes ${inFocus.at}`} notes={notes} show={notesDue} place={inFocus.place} whenOf={whenShort} onNext={noteNext} onKeep={keepNote} onLost={() => card.current?.querySelector<HTMLElement>(".cta")?.focus()} />}
     {(parkLab || notes) && !active && state && draftWorkspace && <ParkedList key={draftWorkspace} parked={listed} {...(parkLab ? {} : { title: "Kept for later" })} workspace={draftWorkspace} project={mini.context?.project} shared={!!mini.context?.org} />}
-    {inFocus && <InFocusView key={inFocus.at} focus={inFocus} notes={notes} together={together} began={state?.session?.startedAt ? Date.parse(state.session.startedAt) : null} usual={minutes} lengths={presets.map(p => p.minutes)} active={active} canJoin={!!state && !active} onJoin={row => onceConfirmed(() => latest.current.joinIn(row))} onPlan={row => onceConfirmed(() => latest.current.startPlan(row))} onLost={() => card.current?.querySelector<HTMLElement>(".cta")?.focus()} />}
+    {inFocus && <InFocusView key={inFocus.at} me={teamHere?.self?.id} focus={inFocus} notes={notes} together={together} began={state?.session?.startedAt ? Date.parse(state.session.startedAt) : null} usual={minutes} lengths={presets.map(p => p.minutes)} active={active} canJoin={!!state && !active} onJoin={row => onceConfirmed(() => latest.current.joinIn(row))} onPlan={row => onceConfirmed(() => latest.current.startPlan(row))} onLost={() => card.current?.querySelector<HTMLElement>(".cta")?.focus()} />}
     {hasStats && <p class="stats" data-mini-region="stats" data-mini-region-label="Stats">
       {today > 0 && <span class="stat"><b><RollingNumber value={today} /></b> {today === 1 ? "block" : "blocks"} completed today</span>}
       {today > 0 && dayStats.minutesToday > 0 && <span class="stat"><b>{minutesShort(dayStats.minutesToday)}</b> focused</span>}

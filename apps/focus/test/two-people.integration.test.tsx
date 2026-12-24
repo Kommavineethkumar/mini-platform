@@ -80,6 +80,70 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("focus together in a team workspace", as
   } finally { vi.doUnmock("@mini/sdk"); await t.end(); }
 }, 60_000);
 
+it.skipIf(!process.env.MINI_E2E_BINARY)("a note that can't wait reaches someone who chose its writer", async () => {
+  const t = await team({ people: ["Asha", "Ben", "Cara", { name: "Vic", role: "viewer" }], apps: [APP] });
+  try {
+    const open = async (who: string) => { const mini = await t.of(who).mini(APP); return { mini, ...(await openFocus(mini)) }; };
+    const asha = await open("Asha"), ben = await open("Ben"), cara = await open("Cara"), vic = await open("Vic");
+    const text = (p: { root: Element }, sel: string) => p.root.querySelector(sel)?.textContent ?? "";
+    const box = (p: typeof ben, label: string) => [...p.root.querySelectorAll<HTMLLabelElement>("label.mini-check")].find((l) => l.textContent?.trim() === label)?.querySelector("input");
+    const write = async (p: typeof ben, words: string, now: boolean) => {
+      await p.press("Leave a note");
+      const input = await until("the box", () => p.root.querySelector<HTMLInputElement>(".note-field input"));
+      input.value = words; input.dispatchEvent(new Event("input", { bubbles: true }));
+      if (now) { (await until("the choice", () => box(p, "It can’t wait"))).click(); await until("the choice made", () => box(p, "It can’t wait")?.checked); }
+      await p.press("Leave note");
+      await until("the note in its writer's list", () => text(p, ".notes-left").includes(words));
+    };
+    // Ben is in focus for a moment, so Asha's Focus has met him and can offer him.
+    for (const p of [asha, ben]) { (await until("a switch", () => p.toggle())).click(); }
+    await ben.press("Start");
+    await asha.press("Choose who can");
+    (await until("Ben to choose", () => box(asha, "Ben"))).click();
+    await until("Ben chosen", () => box(asha, "Ben")?.checked);
+    await asha.press("Done");
+    await ben.press("Cancel");
+    await asha.press("Start");
+    await until("Asha on the others' lists", () => ben.lines()[0] && cara.lines()[0] && vic.lines()[0]);
+    const spots = await ben.mini.collab.room("in-focus", { presenceMs: 0 });
+    expect((spots.get(t.of("Asha").id)?.value as { reach?: string[] } | undefined)?.reach).toEqual([t.of("Ben").id]);
+
+    // Cara is not offered it, and even a mark that was written past her page changes nothing.
+    await write(cara, "Lunch?", false);
+    const caras = await cara.mini.collab.room("focus-notes", { presenceMs: 0 });
+    await caras.update(`${t.of("Cara").id}:past`, { to: t.of("Asha").id, toName: "Asha", name: "Cara", text: "Now, please", now: true });
+    await write(ben, "The demo is down", true);
+    await until("it on Asha's screen", () => text(asha, ".now-notes").includes("The demo is down"));
+    await until("Ben told that it came up", () => text(ben, ".notes-left").includes("It came up on Asha’s screen. No answer yet."));
+    expect(asha.root.textContent).not.toMatch(/Lunch\?|Now, please/);
+    for (const p of [cara, vic]) expect(p.root.textContent).not.toContain("The demo is down");
+    await asha.press("After this block");
+    await until("the answer with Ben", () => text(ben, ".notes-left").includes("Asha answers after this block."));
+    expect(asha.root.querySelector(".now-notes")).toBeNull();
+    expect(asha.button("Pause")).toBeDefined();
+    // For the rest of this block Ben is like everyone else.
+    await until("Ben off her entry", () => !(spots.get(t.of("Asha").id)?.value as { reach?: string[] } | undefined)?.reach);
+
+    // The next block, with Focus closed on her computer: Ben is not told that anything came up. It does when she opens it.
+    await asha.press("Cancel");
+    await until("all three after it", () => ["The demo is down", "Lunch?", "Now, please"].every((w) => text(asha, ".notes-for-me").includes(w)));
+    await asha.press("Done");
+    await until("Ben's list empty", () => text(ben, ".notes-left") === "");
+    await asha.press("Start");
+    await until("Ben back on her entry", () => (spots.get(t.of("Asha").id)?.value as { reach?: string[] } | undefined)?.reach?.length);
+    asha.close();
+    await write(ben, "It is down again", true);
+    await new Promise((r) => setTimeout(r, 400));
+    expect(text(ben, ".notes-left")).toContain("It has not come up on Asha’s screen yet. It waits until Focus is open there.");
+    const again = await openFocus(asha.mini);
+    await until("it as she opens Focus", () => text(again, ".now-notes").includes("It is down again"));
+    await again.press("I’m coming");
+    await until("Ben reads that she is coming", () => text(ben, ".notes-left").includes("Asha is coming."));
+    spots.close(); caras.close();
+    for (const p of [again, ben, cara, vic]) p.close();
+  } finally { vi.doUnmock("@mini/sdk"); await t.end(); }
+}, 90_000);
+
 it.skipIf(!process.env.MINI_E2E_BINARY)("leave a note for someone in focus", async () => {
   const t = await team({ people: ["Asha", "Ben", "Cara", { name: "Vic", role: "viewer" }], apps: [APP] });
   try {

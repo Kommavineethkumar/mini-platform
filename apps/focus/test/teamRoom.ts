@@ -46,7 +46,7 @@ export function createTeam() {
           // As the Portal does: one that is about another entry than the one there now is refused, and the others are done.
           let first: Error | undefined;
           for (const { ifSeq, ...op } of ops) {
-            if (ifSeq !== undefined && at(key).get(op.id)?.seq !== ifSeq) { first ??= new Error("conflict"); continue; }
+            if (ifSeq !== undefined && (at(key).get(op.id)?.seq ?? 0) !== ifSeq) { first ??= new Error("conflict"); continue; }
             state.writes.push(op); apply(key, op, scope.self?.id ?? "me", me);
           }
           if (first) throw first;
@@ -79,8 +79,10 @@ export function createTeam() {
     put: (by: string, value: unknown, id = by, key = "w:acc/org/ws") => apply(key, { op: "set", id, value }, by),
     /** `by` has read the note `id` that `to` left. */
     read: (by: string, to: string, id: string, name: string, o: { at?: number } = {}) => apply(roomKey("w:acc/org/ws", "focus-notes"), { op: "set", id: `read:${id}`, value: { read: to, name } }, by, undefined, o.at),
-    note: (by: string, to: string, text: string, o: { id?: string; name?: string; toName?: string; at?: number } = {}) =>
-      apply(roomKey("w:acc/org/ws", "focus-notes"), { op: "set", id: o.id ?? `${by}:${++seq}`, value: { to, toName: o.toName ?? "", name: o.name ?? "", text } }, by, undefined, o.at),
+    note: (by: string, to: string, text: string, o: { id?: string; name?: string; toName?: string; at?: number; now?: true } = {}) =>
+      apply(roomKey("w:acc/org/ws", "focus-notes"), { op: "set", id: o.id ?? `${by}:${++seq}`, value: { to, toName: o.toName ?? "", name: o.name ?? "", text, ...(o.now ? { now: true } : {}) } }, by, undefined, o.at),
+    /** What `by` answered to the note `id` that `to` left. */
+    answer: (by: string, to: string, id: string, answer: string, name = "") => apply(roomKey("w:acc/org/ws", "focus-notes"), { op: "set", id: `now:${id}`, value: { answer, to, name } }, by),
     /** `who` is in the plan `tag`. */
     plan: (who: string, tag: string, v: { start: number; minutes?: number; words?: string; name?: string }, o: { id?: string; at?: number } = {}) =>
       apply(roomKey("w:acc/org/ws", "focus-plans"), { op: "set", id: o.id ?? `${tag}:${who}`, value: { minutes: 45, words: "", name: "", ...v } }, who, undefined, o.at),

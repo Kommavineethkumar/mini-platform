@@ -1,6 +1,6 @@
 // "Leave a note" (focusNotes.ts): the box that opens under someone's line in "In focus now", the notes the person left and who has read
 // one, and the ones that waited for them, shown once no block of theirs runs.
-import { Button, LinkButton, useListMotion } from "@mini/kit";
+import { Button, Checkbox, LinkButton, useListMotion } from "@mini/kit";
 import type { RefObject } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { cleanNote, NOTE_MAX, NOTES_EACH, readId, type Note } from "./focusNotes";
@@ -13,6 +13,8 @@ export interface Draft {
   /** The one it is for; "" until one of several is chosen. */
   to: string;
   text: string;
+  /** It can't wait. Counts only while the one it is for lets the person reach them. */
+  now?: boolean;
   problem?: string;
 }
 
@@ -40,10 +42,11 @@ export function NoteField({ input, label, placeholder, describedBy, text, compos
   </div>;
 }
 
-/** One line, in place. `here`: who of `draft.who` is still in focus. The words stay when that changes. */
-export function NoteBox({ draft, here, place, full, onChange, onSend, onClose }: {
-  draft: Draft; here: ReadonlySet<string>; place: string; full: FocusNotes["full"];
-  onChange: (d: Draft) => void; onSend: (to: { id: string; name: string }) => void; onClose: () => void;
+/** One line, in place. `here`: who of `draft.who` is still in focus; `reach`: who of them lets the person reach them now; `asked`: who
+ *  has a note of theirs that can't wait and no answer to it yet. The words stay when any of that changes. */
+export function NoteBox({ draft, here, reach, asked, place, full, onChange, onSend, onClose }: {
+  draft: Draft; here: ReadonlySet<string>; reach: ReadonlySet<string>; asked: (id: string) => boolean; place: string; full: FocusNotes["full"];
+  onChange: (d: Draft) => void; onSend: (to: { id: string; name: string }, now: boolean) => void; onClose: () => void;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null), pick = useRef<HTMLSelectElement>(null), composing = useRef(false);
@@ -51,6 +54,7 @@ export function NoteBox({ draft, here, place, full, onChange, onSend, onClose }:
   const to = draft.who.find((w) => w.id === draft.to);
   useEffect(() => { (several && !draft.to ? pick.current : input.current)?.focus(); }, []);
 
+  const mayAsk = !!to && reach.has(to.id), waits = mayAsk && !!to && asked(to.id), now = mayAsk && !waits && !!draft.now;
   const over = to ? !here.has(to.id) : !choices.length;
   const stop = over ? <>{to ? <><bdi>{to.name}</bdi> is</> : "They are"} not in focus any more, so you can say it now.</>
     : full === "mine" ? `${NOTES_EACH} of your notes are waiting, the most you can leave here. Take one back to leave another.`
@@ -60,19 +64,20 @@ export function NoteBox({ draft, here, place, full, onChange, onSend, onClose }:
     if (stop || composing.current) return;
     if (!to) { onChange({ ...draft, text, problem: "Choose who it is for." }); pick.current?.focus(); return; }
     if (!cleanNote(text)) { input.current?.focus(); return; }
-    onSend(to);
+    onSend(to, now);
   };
   return <fieldset class="note-box" aria-label={to ? `Note for ${to.name}` : "Leave a note"}
     onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing && !composing.current) { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
     {several && choices.length > 0 && <label class="note-for">For
-      <select ref={pick} class="inp" value={draft.to} onChange={(e) => onChange({ who: draft.who, text: draft.text, to: e.currentTarget.value })}>
+      <select ref={pick} class="inp" value={draft.to} onChange={(e) => onChange({ who: draft.who, text: draft.text, now: draft.now ?? false, to: e.currentTarget.value })}>
         {!draft.to && <option value="">Choose who</option>}
         {choices.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
       </select>
     </label>}
     {(!stop || draft.text) && <NoteField input={input} label={to ? `Your note for ${to.name}` : "Your note"} placeholder={to && !several ? `Note for ${to.name}` : "Your note"} describedBy={`${id}-d`} text={draft.text} composing={composing}
-      onChange={(text) => onChange({ who: draft.who, to: draft.to, text })} onSend={send} />}
-    <p id={`${id}-d`} class="note-line">{stop ?? <>{to ? <bdi>{to.name}</bdi> : "The person you choose"} gets it when the block ends. It is not private: others in <bdi>{place}</bdi> could read it too, so keep it short and light.</>}</p>
+      onChange={(text) => onChange({ who: draft.who, to: draft.to, now: draft.now ?? false, text })} onSend={send} />}
+    {!stop && mayAsk && !waits && <Checkbox size="sm" checked={now} label="It can’t wait" onChange={(v) => onChange({ who: draft.who, to: draft.to, text: draft.text, now: v })} />}
+    <p id={`${id}-d`} class="note-line">{stop ?? <>{now && to ? <><bdi>{to.name}</bdi> chose you to get through. It comes up at once if Focus is open there, and waits if it is not.</> : <>{to ? <bdi>{to.name}</bdi> : "The person you choose"} gets it when the block ends{waits && ", because your last one that can’t wait has no answer yet"}.</>} It is not private: others in <bdi>{place}</bdi> could read it too, so keep it short and light.</>}</p>
     {draft.problem && <p role="alert" class="note-line note-problem">{draft.problem}</p>}
     <div class="note-acts">
       {!stop && <Button size="sm" onClick={send}>Leave note</Button>}
@@ -112,9 +117,20 @@ function ChangeNote({ edit, there, readBy, onChange, onSave, onClose }: {
   </fieldset>;
 }
 
+/** Where a note of the person's own stands: only what its reader's Focus has said, never a guess. */
+function Where({ n, offline, here, reach, place }: { n: Note; offline: boolean; here: boolean; reach: boolean; place: string }) {
+  const who = <bdi>{n.who}</bdi>;
+  if (n.answer === "coming") return <>{who} is coming.</>;
+  if (n.waiting && offline) return <>For {who}. It goes out when Mini can reach <bdi>{place}</bdi> again.</>;
+  if (!here) return <>{who} sees it once the block is over and Focus is open.</>;
+  if (n.answer === "after") return <>{who} answers after this block.</>;
+  if (n.answer === "seen") return <>It came up on {who}’s screen. No answer yet.</>;
+  return n.now && reach ? <>It has not come up on {who}’s screen yet. It waits until Focus is open there.</> : <>{who} gets it when the block ends.</>;
+}
+
 /** The person's own notes that nobody has cleared yet. One that is cleared leaves this list, and `NotesRead` says by whom. */
-export function NotesLeft({ notes, here, place, edit, onEdit, onSave, onTakeBack }: {
-  notes: FocusNotes; here: ReadonlySet<string>; place: string;
+export function NotesLeft({ notes, here, reach, place, edit, onEdit, onSave, onTakeBack }: {
+  notes: FocusNotes; here: ReadonlySet<string>; reach: ReadonlySet<string>; place: string;
   edit: Editing | undefined; onEdit: (e: Editing | undefined) => void; onSave: (text: string) => void; onTakeBack: (n: Note) => void;
 }) {
   const id = useId();
@@ -145,9 +161,7 @@ export function NotesLeft({ notes, here, place, edit, onEdit, onSave, onTakeBack
           ? <ChangeNote edit={edit} there={there} readBy={notes.read.some((r) => r.ids.includes(readId(n.id)))} onChange={onEdit} onSave={onSave} onClose={() => onEdit(undefined)} />
           : <>
             <p class="note-text">“<bdi>{n.text}</bdi>”</p>
-            <p class="note-line">{n.waiting && notes.offline ? <>For <bdi>{n.who}</bdi>. It goes out when Mini can reach <bdi>{place}</bdi> again.</>
-              : here.has(n.with) ? <><bdi>{n.who}</bdi> gets it when the block ends.</>
-              : <><bdi>{n.who}</bdi> sees it once the block is over and Focus is open.</>}</p>
+            <p class="note-line"><Where n={n} offline={notes.offline} here={here.has(n.with)} reach={reach.has(n.with)} place={place} /></p>
             {notes.mayWrite && <div class="note-line note-acts">
               <LinkButton tone="muted" label={`Change your note for ${n.who}`} onClick={() => onEdit({ n, text: n.text })}>Change</LinkButton>
               <LinkButton tone="muted" label={`Take back your note for ${n.who}`} onClick={() => { next.current = i; onTakeBack(n); }}>Take it back</LinkButton>

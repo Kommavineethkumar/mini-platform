@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.22.0",
+  "version": "0.23.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "A calm focus timer. Private, unless you let your team see when you are focusing, plan a time together, say what you want to finish in a shared block or leave someone a note.",
+  "description": "A calm focus timer. Private, unless you let your team see when you are focusing, plan a time together, say what you want to finish in a shared block, leave someone a note or choose who may reach you while you focus.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
@@ -36,7 +36,7 @@
     },
     {
       "id": "notify",
-      "reason": "Offer gentle focus notifications"
+      "reason": "Offer gentle focus notifications, and say when a teammate you chose leaves a note that can't wait"
     },
     {
       "id": "shell.views",
@@ -44,7 +44,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "See what is next on your Schedule and which times suit a plan to focus together, suggest what to focus on from today's plan in Capital and your Board tasks, and, when you press for it, move a task to done, tick a to-do in its note, add a line to the note a block came from or keep a time to focus together free in your Schedule"
+      "reason": "See what is next on your Schedule and which times suit a plan to focus together, list your team from Board when you choose who may reach you, suggest what to focus on from today's plan in Capital and your Board tasks, and, when you press for it, move a task to done, tick a to-do in its note, add a line to the note a block came from or keep a time to focus together free in your Schedule"
     },
     {
       "id": "schedule",
