@@ -5,8 +5,8 @@ import type { Block, Post, SavedPage } from "../core/types";
 import type { Reading } from "./params";
 
 /** Why the text on screen is not all of it. */
-export type Short = "partial" | "gone" | "cut";
-export interface Article { post?: Post; page?: SavedPage; blocks: Block[]; /** The saved page whose kept pictures the blocks point at. */ pageId?: string; short?: Short }
+export type Short = "partial" | "gone" | "cut" | "bare";
+export interface Article { post?: Post; page?: SavedPage; blocks: Block[]; /** Words of a text that was fetched whole. */ words?: number; /** The saved page whose kept pictures the blocks point at. */ pageId?: string; short?: Short }
 
 const same = (s: string) => s.replace(/\s+/g, " ").trim().toLocaleLowerCase();
 /** Many sites repeat the title as the first heading of the text; it is on the page already. */
@@ -26,6 +26,6 @@ export async function readArticle(reading: Reading): Promise<Article> {
   if (post.savedId) { try { return { ...(await fromSaved(post.savedId)), post }; } catch { /* the post itself is still here */ } }
   const blocks = body ? withoutTitle(blocksFromHtml(body.html, post.url), post.title) : [];
   const empty = !blocks.some((b) => b.t === "img") && !blocksText(blocks).trim();
-  const short: Short | undefined = post.partial ? "partial" : !body || empty ? "gone" : body.cut ? "cut" : undefined;
+  const short: Short | undefined = post.bare ? "bare" : post.partial ? "partial" : !body || empty ? "gone" : body.cut ? "cut" : undefined;
   return { post, blocks: empty && post.summary ? [{ t: "p", spans: [{ text: post.summary }] }] : blocks, ...(short ? { short } : {}) };
 }

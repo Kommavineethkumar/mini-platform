@@ -1,6 +1,7 @@
 // Sites: who the person follows. Pressing one shows all of its posts and what can be changed about it.
 import { Button, Dialog, Field, Icon, IconButton, MenuItem, MenuSep, Toggle } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
+import { PAGE_CHANGED } from "../core/net";
 import type { Post, Site } from "../core/types";
 import { openAddress } from "../api";
 import { Filter, has, LONG } from "./Filter";
@@ -12,12 +13,12 @@ import { Row } from "./Row";
 import { Rows } from "./Rows";
 import { RowSkeletons } from "./Skeletons";
 import type { State, Store } from "./store";
-import { hostOf, longAgo, rhythmWords } from "./words";
+import { FROM_PAGE, hostOf, longAgo, rhythmWords } from "./words";
 
 /** Why nothing comes from a site at the moment, in one line. */
 export function problemWords(site: Site): string | null {
   if (!site.problem) return null;
-  return `${site.problem.replace(/[.\s]+$/, "")}.${site.okAt ? ` It last answered ${longAgo(site.okAt)}.` : ""}`;
+  return `${site.problem.replace(/[.\s]+$/, "")}.${site.okAt ? ` It last ${site.problem === PAGE_CHANGED ? "found them" : "answered"} ${longAgo(site.okAt)}.` : ""}`;
 }
 const Problem = ({ site }: { site: Site }) => { const why = problemWords(site); return why ? <p class="problem"><Icon name="warn" size={13} /><span>{why}</span></p> : null; };
 
@@ -79,6 +80,7 @@ export function SitePage({ store, state, site, reading, onOpen, onBack }: { stor
           <h2 class="site-title" dir="auto">{site.title}</h2>
           <p class="row-facts"><span>{hostOf(site.home)}</span><span>{rhythmWords(site, posts)}</span></p>
           <Problem site={site} />
+          {site.via === "page" && !site.problem && <p class="muted">{FROM_PAGE}</p>}
           <div class="site-set">
             <div><div>Keep new posts ready offline</div><div class="muted">Their text and pictures stay on this device.</div></div>
             <Toggle on={!!site.offline} label="Keep new posts ready offline" onChange={(offline) => void store.updateSite(site.id, { offline })} />

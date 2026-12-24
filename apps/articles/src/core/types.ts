@@ -25,8 +25,10 @@ export interface Site {
   title: string;
   /** The site's own page. */
   home: string;
-  /** The feed's address. */
+  /** The feed's address; with `via` "page", the address of the page that lists the posts. */
   feed: string;
+  /** How its posts are found. "page": it offers no feed, so Articles looks at the page itself (core/pagePosts.ts). Absent: a feed. */
+  via?: "page";
   addedAt: number;
   checkedAt?: number;
   /** The last time it answered with a feed we could read. */
@@ -58,6 +60,8 @@ export interface Post {
   words: number;
   /** The feed sent only the start of the post. */
   partial?: true;
+  /** Found on the site's page: a headline and at most its first lines. The text is fetched when the post is opened. */
+  bare?: true;
   readAt?: number;
   /** It was already there when the site was followed: listed under its site, never as new. */
   old?: true;
@@ -99,6 +103,8 @@ export interface SavedBody { blocks: Block[] }
 /** What a person sees before following: is this the right site, and how much will it send? */
 export interface FeedPreview {
   feed: string;
+  /** "page": the site offers no feed, and these posts were found on the page itself. */
+  via?: "page";
   home: string;
   title: string;
   perWeek?: number;

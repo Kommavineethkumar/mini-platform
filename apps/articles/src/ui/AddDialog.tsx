@@ -6,7 +6,7 @@ import { cadenceWords } from "../core/cadence";
 import type { FeedPreview } from "../core/types";
 import { asAddress } from "./address";
 import type { State, Store } from "./store";
-import { fullDate, hostOf, iso, mine, shortAge } from "./words";
+import { fullDate, hostOf, iso, mine, PAGE_PROMISE, shortAge } from "./words";
 
 const REST = 550;
 const NOTHING = "This address has no posts to follow. You can still save the page.";
@@ -79,6 +79,7 @@ export function AddDialog({ store, state, start, page, onClose, onSite, onSaved 
                   {f.latest.slice(0, 3).map((p) => <li class="add-post" key={p.url}>{p.at ? <time dateTime={iso(p.at)} title={fullDate(p.at)}>{shortAge(p.at)}</time> : <span />}<span dir="auto">{p.title}</span></li>)}
                 </ul>
               )}
+              {f.via === "page" && !f.following && <p class="add-note">{PAGE_PROMISE}</p>}
               {f.following && <p class="add-note"><Icon name="check" size={13} /> You follow this site.</p>}
             </section>
           ))}

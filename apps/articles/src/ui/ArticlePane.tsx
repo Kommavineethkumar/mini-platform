@@ -4,8 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preac
 import { explain, noConnection, openAddress } from "../api";
 import { readingMinutes } from "../core/cadence";
 import type { Post } from "../core/types";
-import { wholePost } from "../view/savePage";
-import { readArticle, withoutTitle, type Article, type Short } from "./article";
+import { readArticle, type Article, type Short } from "./article";
 import { Blocks } from "./Blocks";
 import { Sun } from "./marks";
 import { MoreMenu } from "./Menu";
@@ -13,6 +12,7 @@ import { growTitle, type From } from "./motion";
 import type { Reading } from "./params";
 import { ArticleSkeleton } from "./Skeletons";
 import type { State, Store } from "./store";
+import { getWholePost } from "./whole";
 import { fullDate, iso, plural } from "./words";
 
 /** What the bar's buttons and the keyboard do to the open article. */
@@ -22,6 +22,7 @@ const WHY: Record<Short, string> = {
   partial: "This site sends only the start of each post.",
   gone: "The text of this post is not kept here.",
   cut: "This post is very long, and only its first part is kept.",
+  bare: "The text of this post is on its site.",
 };
 const DONE = 0.97;
 /** How far down the text the pane is, 0 to 1. A text that fits is read. */
@@ -61,7 +62,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
   const page = reading.kind === "page" ? state.saved.find((p) => p.id === reading.id) ?? got?.page : post?.savedId ? state.saved.find((p) => p.id === post.savedId) ?? got?.page : undefined;
   const site = post && state.sites.find((s) => s.id === post.siteId);
   const name = post?.title ?? page?.title ?? "", url = post?.url ?? page?.url ?? "";
-  const words = got?.page?.words ?? post?.words ?? page?.words ?? 0;
+  const words = got?.words ?? got?.page?.words ?? post?.words ?? page?.words ?? 0;
   const savedHere = got?.pageId, isSaved = !!page && !page.auto;
 
   const load = useCallback(() => {
@@ -122,13 +123,15 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
   const getWhole = async () => {
     setFetching(true); setNotWhole(null);
     try {
-      const w = await wholePost(url);
-      if (!w.blocks.length) throw new Error("The page has no text that can be shown here. Open the page to read it.");
-      setGot((a) => ({ ...(a?.post ? { post: a.post } : {}), blocks: withoutTitle(w.blocks, name) }));
+      const w = await getWholePost(url, name);
+      setGot((a) => ({ ...(a?.post ? { post: a.post } : {}), ...w }));
       store.say("The whole post is here");
     } catch (e) { setNotWhole(noConnection(e) ? "There is no connection right now. Try again later." : explain(e)); }
     finally { setFetching(false); }
   };
+  // A post found on its site's page is only a headline here, so its text is fetched without asking. Once: after that there is a button.
+  const bare = got?.short === "bare";
+  useLayoutEffect(() => { if (bare) void getWhole(); }, [bare]);
   const copy = async () => { try { await navigator.clipboard.writeText(url); store.toast({ text: "Link copied." }); } catch { store.toast({ text: "Could not copy the link.", kind: "danger", icon: "warn" }); } };
 
   return (

@@ -171,7 +171,7 @@ export interface OfflineOptions {
 
 /**
  * Keeps the new posts of sites that asked for it, one page at a time, only while Articles is on screen. A post its site sends in
- * part is read from its page; when that fails, what the site sent is kept. A post that cannot be kept is not tried again this visit.
+ * part is read from its page; when that fails, what the site sent is kept, unless that was only a headline and its first lines. A post that cannot be kept is not tried again this visit.
  */
 export function offlineKeeper(opts: OfflineOptions = {}): OfflineKeeper {
   const { perSite = 10, pause = 1500, watch = (cb) => mini.onActive(cb) } = opts;
@@ -195,8 +195,8 @@ export function offlineKeeper(opts: OfflineOptions = {}): OfflineKeeper {
     if (post.partial || body?.cut || !blocks.length) {
       try {
         const whole = await wholePost(post.url);
-        if (countWords(blocksText(whole.blocks)) > countWords(blocksText(blocks))) { blocks = whole.blocks; byline ||= whole.byline; }
-      } catch (e) { if (!blocks.length) throw e; }
+        if (post.bare || countWords(blocksText(whole.blocks)) > countWords(blocksText(blocks))) { blocks = whole.blocks; byline ||= whole.byline; }
+      } catch (e) { if (post.bare || !blocks.length) throw e; } // first lines from the site's page are no copy of a post
     }
     const page = await savePage({ url: post.url, title: post.title, site: site.title, ...(byline ? { byline } : {}), blocks, fromPost: { siteId: site.id, id: post.id }, auto: true }, undefined, { gate });
     opts.onSaved?.(page, post);

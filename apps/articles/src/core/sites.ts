@@ -1,6 +1,7 @@
 // Following and unfollowing: the site, its posts, and the hourly check that is there only while something is followed.
 import { postsPerWeek } from "./cadence";
 import { parseFeed } from "./feed";
+import { postsFromPage } from "./pagePosts";
 import { ACCEPT_FEED, datesOf } from "./find";
 import { hash } from "./hash";
 import { ask, CANNOT_READ_LETTERS, fail, refusal, SiteProblem, textOfAnswer, type Ctx } from "./net";
@@ -50,7 +51,8 @@ export async function follow(ctx: Ctx, input: { feed: string; home?: string; tit
     if (e instanceof SiteProblem) throw fail("upstream_error", `${e.words}, so nothing was followed.`);
     throw e;
   }
-  const feed = parseFeed(text, answer.url, now);
+  const offered = parseFeed(text, answer.url, now), page = offered ? null : postsFromPage(text, answer.url, { now });
+  const feed = offered ?? page;
   if (!feed) throw fail("invalid_input", "There are no posts to follow at this address.");
   const there = same(answer.url);
   if (there) return { site: there, made: false };
@@ -63,10 +65,10 @@ export async function follow(ctx: Ctx, input: { feed: string; home?: string; tit
   const perWeek = postsPerWeek(datesOf(feed), now);
   const site: StoredSite = {
     id, title: fold(input.title ?? "").slice(0, 120) || before?.title || feed.title, home: absolute(input.home) ?? feed.home, feed: feedUrl, addedAt: now, checkedAt: now, okAt: now, body: hash(text),
-    ...(perWeek !== undefined ? { perWeek } : {}), ...(before?.offline ? { offline: true } : {}),
+    ...(page ? { via: "page", place: page.place } : {}), ...(perWeek !== undefined ? { perWeek } : {}), ...(before?.offline ? { offline: true } : {}),
     ...(answer.headers.etag ? { etag: answer.headers.etag } : {}), ...(answer.headers["last-modified"] ? { lastModified: answer.headers["last-modified"] } : {}),
   };
-  await takePosts(ctx, id, feed, { first: true, now });
+  await takePosts(ctx, id, feed, { first: true, ...(page ? { page: true } : {}), now });
   let made = true;
   const stored = await change<StoredSite>(ctx, KEYS.site(id), (cur) => { made = !cur; return cur ? undefined : site; });
   await del(ctx, keptSiteKey(id));

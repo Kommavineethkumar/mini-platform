@@ -28,6 +28,31 @@ their pictures, without a connection.
 * The article is set in a serif face at a comfortable measure, drawn from typed blocks.
 * A post whose site sends only its first lines says so and offers **Get the whole post**.
 
+## Sites that offer nothing to follow
+
+Many sites have no feed. Add then looks at the page itself, finds the list of headlines on it, and shows the same preview, with one
+sentence that says what this means: "This site doesn't send its posts to other apps, so Mini will look at the page itself, once an
+hour at most, and may miss some." A real feed always wins: it is looked for first, in the page's head and in the usual places.
+
+* **What counts as a post** (`core/pagePosts.ts`). The same kind of link in the same kind of place, repeated, on the same site, with
+  words long enough for its script to be a headline. Menus, tags, authors, page numbers, "read more", prices and lists called
+  "Popular" or "Related" are left out. A page that is no list of posts (an article, a shop, a sign-in page, an app that draws itself)
+  gives nothing, and Add says so. We would rather miss a site than follow nonsense.
+* **What counts as new** (`core/pageCheck.ts`). An address that was not there before. A headline edited later, another order, or a post
+  that went and came back is not new. When most of the list is new at once, the site was probably rebuilt: a headline we know is the same
+  post at a new address, and of the rest at most three posts without a date come into New.
+* **Opening one** gets the whole post at once, because there is nothing else to show. Ready offline works too: a copy is made of the
+  post's own page, and none when that page cannot be read.
+* **When the page changes** and no list is found three checks in a row, Sites says "Mini no longer finds the posts on this page." What
+  was there stays, and the checks go on, less and less often.
+* **A polite visitor.** One page, never the pages behind it. At most once an hour, every three hours when nothing came for two days,
+  every six after two weeks; only what changed, where the site can say so; longer waits after each failure.
+* **`robots` in a page is not asked.** `noindex` and `nofollow` speak to search engines, which copy whole sites for everybody. This is one
+  person's reader opening one page that they chose, as a bookmark would, and nothing is passed on. A site that refuses us (403, 429) is
+  left alone longer each time.
+* **What it cannot do.** Posts that only a page's script draws, release notes that are all on one page, and dates without a year.
+* The Browser offers "Follow this site" only on a page that names a feed. For other sites, Add is the way.
+
 ## From the Browser
 
 * **Read page later** (the Browser's own list of addresses) also keeps the page itself here while Articles is on: one press, one
@@ -68,6 +93,8 @@ search keywords and under "Technical details".
 
 * What a site sends is a stranger's text. It becomes typed blocks (`core/types.ts`, `core/blocks.ts`) drawn with text nodes. No
   HTML from a site is ever put in the page, so no script, style, form or frame can arrive with it.
+* A page is read in the worker by our own bounded reader (`core/xml.ts`, `core/pageTree.ts`): no DOM, nothing of the page runs, and only
+  plain words and checked http(s) addresses come out. A headline that reads like an instruction is a headline.
 * Only http and https links are kept. A link opens in the Browser and shows where it goes.
 * The host makes every request, with no cookies, to public addresses only (`publicOnly`).
 * Pictures are fetched by the host when a person opens or saves something, checked by their first bytes, and kept as pictures (never

@@ -141,6 +141,19 @@ describe("keeping a site's new posts", () => {
     expect(JSON.stringify(named("articles.saved.put.v1")[0]?.blocks)).toContain("Body of b");
   });
 
+  it("reads the page of a post that was only a headline, and keeps nothing when that fails", async () => {
+    answers["articles.post.get.v1"] = (i) => ({ post: post(i.id as string), body: { html: "<p>Its first lines, as they stand on the site's page.</p>" } });
+    const k = offlineKeeper({ pause: 0 });
+    k.add({ ...site, via: "page" }, [post("a", { partial: true, bare: true })]);
+    await k.idle();
+    expect(JSON.stringify(named("articles.saved.put.v1")[0]?.blocks)).toContain("tide clock");
+    log = [];
+    answers["articles.page.fetch.v1"] = () => { throw new Error("gone"); };
+    k.add(site, [post("b", { partial: true, bare: true })]);
+    await k.idle();
+    expect(named("articles.saved.put.v1")).toEqual([]);
+  });
+
   it("stands still while nobody is looking, and gives up when the connection is gone", async () => {
     let see: (a: boolean) => void = () => {};
     const k = offlineKeeper({ pause: 0, watch: (cb) => { see = cb; cb(false); return () => {}; } });
