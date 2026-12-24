@@ -182,6 +182,8 @@ export interface Settings {
   labsNotices: boolean;
   /** Labs, Dark websites (darkPagesLab.ts, darkPages.ts): while Mini is dark, pages with no dark look of their own are shown dark. Off by default. */
   labsDarkPages: boolean;
+  /** Labs, Fill in your details (detailsGate.ts, details.ts): a form's name, address, phone and email fields filled in one press. Off by default. */
+  labsDetails: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -223,6 +225,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsComparePages: false,
   labsNotices: false,
   labsDarkPages: false,
+  labsDetails: false,
 };
 
 export const KV = {
@@ -305,6 +308,8 @@ export const KV = {
   cardOffers: "browser.cardOffers",
   /** Labs, Compare pages (comparePages.ts): the comparisons the person made, with the pages' addresses and the values read last. Never from private or agent tabs. */
   comparePages: "browser.comparePages",
+  /** Labs, Fill in your details (details.ts): the person's own name, address, phone and email, by set. Read only while they look at them; no agent action, widget or message reads it. */
+  details: "browser.details",
   /** Pages agents can only read (site and path, no query). Never from private tabs (agentReadPages.ts). */
   agentReadPages: "browser.agentReadPages",
   /**
