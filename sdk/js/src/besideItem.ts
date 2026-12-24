@@ -16,8 +16,8 @@ export function readBesideItem(raw: unknown): BesideItem | null {
   return { ...ids, ...(title ? { title } : {}) } as BesideItem;
 }
 
-/** The app such a thing is opened in: the only one that can say it has it open. */
-export const besideItemApp = (item: BesideItem): string => sourceView(item).app;
+/** The app that has such a thing open, and so the only one that can say it: where its source opens, but a file is the Editor's, since Files lists files. */
+export const besideItemApp = (item: BesideItem): string => (item.kind === "file" ? "dev.mini.editor" : sourceView(item).app);
 /** The same thing in two views is one thing: a PDF at any of its pages, a file at any line. */
 export const besideItemKey = (item: BesideItem): string => sourceKey(item);
 /** What it is called: its title, else its file's name or "A task". */
