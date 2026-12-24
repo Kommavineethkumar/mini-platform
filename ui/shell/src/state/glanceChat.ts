@@ -2,11 +2,13 @@
 // last made (a note, an app draft). The main shell owns both (state/glanceAsk.ts) and publishes them inside the glance model, so the
 // menu bar window keeps nothing: closed and opened again, or rebuilt, it shows the same conversation. No signals, no host calls.
 
+import type { GlanceFileMark } from "./glanceFiles";
+
 /** Where the box sends words: Mini's agent, the Builder (a draft from one sentence) or Notes. */
 export type GlanceAskTo = "agent" | "builder" | "notes";
 export const GLANCE_ASK_TO: readonly GlanceAskTo[] = ["agent", "builder", "notes"];
 
-/** The desktop drops a message over 8 KB (crates/mini-desktop/src/ipc.rs `MAX_BODY`), counted in bytes: room is left for the envelope. */
+/** The words of one message, in bytes: the desktop drops one over 8 KB (`MAX_BODY` in crates/mini-desktop/src/ipc.rs) unless files come with it. */
 export const GLANCE_ASK_BYTES = 6000;
 /** The Builder reads one sentence of at most this many characters (`builder.draft.create.v1`). */
 export const GLANCE_BUILD_MAX = 600;
@@ -20,6 +22,8 @@ export interface GlanceTurn {
   id: string;
   who: "you" | "mini";
   text: string;
+  /** What was sent with the words, by name only. */
+  files?: GlanceFileMark[];
   /** Mini's turns only. */
   state?: GlanceTurnState;
   /** While working: the step the run is on, in plain words. `text` is then what is written so far. */
