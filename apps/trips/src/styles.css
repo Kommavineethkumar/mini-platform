@@ -28,6 +28,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-faces { display: inline-flex; gap: var(--sp-1); }
 .tr-faces > span { display: inline-flex; }
 .tr-by { display: inline-flex; }
+.tr-wants { display: inline-flex; }
 .tr-menu { display: inline-flex; align-items: center; gap: var(--sp-1); }
 
 /* ---------------------------------------------------------------- the trips */
@@ -140,6 +141,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-card > li + li { border-top: 1px solid var(--hair-0); }
 
 @media (max-width: 460px) {
+  .tr-wants .tr-faces { display: none; }
   .tr-column { padding-inline: var(--sp-3); }
   .tr-next > div { grid-template-columns: minmax(0, 1fr); }
   .tr-code { font-size: var(--fs-head); }

@@ -13,6 +13,7 @@ import {
   type TurnRequest,
 } from "../src/core/app/engine";
 import { estimateTokens, maxTokens, POLISH_INSTRUCTION, type PromptMessage, REQUEST_OPTIONS, SMALL_MEMORY_NOTE } from "../src/core/app/prompt";
+import { undo } from "../src/core/app/history";
 import type { Draft } from "../src/core/types";
 
 const HEADER = '@@APP\n{"name":"Tally","description":"Count things.","icon":"check","permissions":[]}\n@@END';
@@ -226,14 +227,146 @@ describe("runTurn", () => {
     await expect(failed).rejects.toThrow("The provider is down.");
   });
 
-  it("retries a cut-off first reply once with the truncated repair", async () => {
-    const cut = fullReply().replace("</html>", "");
-    const { model, calls } = fakeModel([cut, fullReply()]);
-    const result = await runTurn(request(draftOf("focus"), "A tally counter", model).req);
+  describe("a reply that is cut off", () => {
+    const whole = fullReply();
+    /** The reply up to the end of `mark`, and the rest of it. */
+    const cutAfter = (mark: string, from = whole): [string, string] => {
+      const at = from.indexOf(mark) + mark.length;
+      return [from.slice(0, at), from.slice(at)];
+    };
+    const build = async (replies: Parameters<typeof fakeModel>[0], extra: Partial<TurnRequest> = {}) => {
+      const { model, calls } = fakeModel(replies);
+      const seen: string[] = [];
+      const { req, lines } = request(draftOf("focus"), "A tally counter", model, { onReply: (text) => seen.push(text), ...extra });
+      return { result: await runTurn(req), calls, seen, lines };
+    };
+    let html = "";
+    it("(what it makes in one go)", async () => {
+      const { result } = await build([whole]);
+      html = result.draft.app!.html;
+      expect(html).toContain("addEventListener");
+    });
 
-    expect(calls).toHaveLength(2);
-    expect(calls[1].messages.at(-1)?.content).toContain("Your reply was cut off");
-    expect(result.status).toBe("done");
+    it("goes on from the exact place, in the script and inside a line", async () => {
+      for (const mark of ['getElementById("count");\n', "out.textContent = Str", "</script>\n"]) {
+        const [first, rest] = cutAfter(mark);
+        const { result, calls, seen } = await build([first, rest]);
+        expect(calls).toHaveLength(2);
+        expect(calls[1].messages.at(-2)).toEqual({ role: "assistant", content: first });
+        expect(calls[1].messages.at(-1)?.content).toContain("Go on from the exact next character");
+        expect(calls[1].messages.at(-1)?.content.endsWith(first.slice(-100))).toBe(true);
+        expect(result).toMatchObject({ status: "done", committed: true });
+        expect(result.draft.app?.html).toBe(html);
+        expect(result.draft.app?.turns[0]).toMatchObject({ say: "Made a tally.", fixes: 0 });
+        // Watch it work sees one reply that grows, not a second one.
+        expect(seen.at(-1)).toBe(whole);
+      }
+    });
+
+    it("goes on twice, and takes lines said again once", async () => {
+      const [first, rest] = cutAfter("const out = doc");
+      const [second, third] = cutAfter("=> {\n", rest);
+      const { result, calls } = await build([first, `const out = doc${second}`, `document.getElementById("add").addEventListener("click", () => {\n${third}`]);
+      expect(calls).toHaveLength(3);
+      expect(result.status).toBe("done");
+      expect(result.draft.app?.html).toBe(html);
+    });
+
+    it("uses a complete file when the model starts over", async () => {
+      const [first] = cutAfter("const out = doc");
+      for (const again of [whole, page("Add")]) {
+        const { result, calls } = await build([first, again]);
+        expect(calls).toHaveLength(2);
+        expect(result.draft.app?.html).toBe(html);
+        expect(result.draft.app?.header.name).toBe("Tally");
+      }
+    });
+
+    it("asks for the whole file, shorter, when it never ends, and keeps nothing when that is cut off too", async () => {
+      const [first] = cutAfter("const out = doc");
+      const { result, calls } = await build([first, "ument;\nfoo();\n", "bar();\n", whole]);
+      expect(calls).toHaveLength(4);
+      expect(calls[3].messages.at(-1)?.content).toContain("Reply again with the whole file, shorter");
+      expect(calls[3].messages.at(-2)?.content).toBe(first);
+      expect(result.status).toBe("done");
+      const never = await build([first, "ument;\nfoo();\n", "bar();\n", first]);
+      expect(never.calls).toHaveLength(4);
+      expect(never.result).toMatchObject({ status: "failed", committed: false, ask: "A tally counter" });
+    });
+
+    it("does not go on where the rest cannot fit: a small memory, a full window, a file at its limit", async () => {
+      const [first] = cutAfter("const out = doc");
+      const big = `${whole.slice(0, whole.indexOf("</main>"))}${"<p>More</p>\n".repeat(8150)}`;
+      for (const [cut, extra] of [[first, { contextWindow: 8192 }], [big, { contextWindow: 40000 }], [big, {}]] as const) {
+        const { result, calls } = await build([cut, whole], extra);
+        expect(calls).toHaveLength(2);
+        expect(calls[1].messages.at(-1)?.content).toContain("Reply again with the whole file, shorter");
+        expect(result.status).toBe("done");
+      }
+    });
+
+    it("asks for no more than the file may still hold", async () => {
+      const big = `${whole.slice(0, whole.indexOf("</main>"))}${"<p>More</p>\n".repeat(7000)}`;
+      const { calls, result } = await build([big, "</main>\n<script>\ndocument.title = \"Tally\";\n</script>\n</body>\n</html>"]);
+      expect(calls).toHaveLength(2);
+      expect(calls[1].options.maxTokens).toBeLessThan(8000);
+      expect(calls[1].messages.reduce((n, m) => n + estimateTokens(m.content), 0)).toBeLessThanOrEqual(48000);
+      expect(calls[1].messages.at(-1)?.content).toMatch(/End the file within \d+ KB more\./);
+      expect(result.status).toBe("done");
+    });
+
+    it("believes the host that it was cut off, when the page has </html> in its own script", async () => {
+      const own = whole.replace("const out =", 'const report = "<html><body>" + document.title + "</body></html>";\nconst out =');
+      const [first, rest] = cutAfter("out.textContent = Str", own);
+      const cut: ModelChunk[] = [{ type: "text", text: first }, { type: "done", stopReason: "length" }];
+      const { result, calls } = await build([cut, rest]);
+      expect(calls).toHaveLength(2);
+      expect(result.status).toBe("done");
+      expect(result.draft.app?.html).toContain("Number(out.textContent) + 1");
+      // With no end after going on, the whole file is asked for, not edits to half of it.
+      const half: ModelChunk[] = [{ type: "text", text: "ing(1);\n" }, { type: "done", stopReason: "length" }];
+      const never = await build([cut, half, half, whole]);
+      expect(never.calls[3].messages.at(-1)?.content).toContain("Reply again with the whole file, shorter");
+      expect(never.result.status).toBe("done");
+      // One that ends where it should is whole, whatever the reason says.
+      expect((await build([[{ type: "text", text: whole }, { type: "done", stopReason: "length" }]])).calls).toHaveLength(1);
+    });
+
+    it("goes on with the edits of a change", async () => {
+      const draft = await created();
+      const edits = `${edit("<h1>Tally</h1>", "<h1>My tally</h1>")}\n${edit('<p id="count">0</p>', '<p id="count">0</p>\n<p>Press Add for each one.</p>')}`;
+      const at = edits.indexOf("<p>Press");
+      const last = edits.lastIndexOf("<<<<<<< SEARCH");
+      // The rest of the block, or that block started again.
+      for (const more of [edits.slice(at), edits.slice(last)]) {
+        const { model, calls } = fakeModel([edits.slice(0, at), more]);
+        const result = await runTurn(request(draft, "Say what to press", model).req);
+        expect(calls).toHaveLength(2);
+        expect(result.status).toBe("done");
+        expect(result.draft.app?.html).toContain("<h1>My tally</h1>");
+        expect(result.draft.app?.html).toContain("Press Add for each one.");
+      }
+    });
+  });
+
+  it("says it is writing when the writing request goes out, not at its first word", async () => {
+    const { req, lines } = request(draftOf("focus"), "A tally counter", async function* (): AsyncIterable<ModelChunk> {
+      expect(lines.at(-1)).toBe(PROGRESS.writing);
+      yield { type: "text", text: fullReply() };
+    });
+    expect((await runTurn(req)).status).toBe("done");
+    expect(lines.filter((line) => line === PROGRESS.writing)).toHaveLength(1);
+  });
+
+  it("changes what the app says it is for when the reply says so, and Undo takes it back", async () => {
+    const draft = await created();
+    const { model } = fakeModel([`@@ABOUT Count anything, one press at a time.\n${edit("<h1>Tally</h1>", "<h1>Counter</h1>")}`, "@@ABOUT Only this."]);
+    const first = await runTurn(request(draft, "Call it counting everywhere", model).req);
+    expect(first.draft.app?.header).toMatchObject({ description: "Count anything, one press at a time." });
+    expect(undo(first.draft.app!).header.description).toBe("Count things.");
+    const second = await runTurn(request(first.draft, "Say it shorter", model).req);
+    expect(second.draft.app?.header.description).toBe("Only this.");
+    expect(second.draft.app?.html).toBe(first.draft.app?.html);
   });
 
   it("derives capabilities from the code and asks before an edit adds one", async () => {
