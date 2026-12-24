@@ -109,3 +109,18 @@ describe("small parts", () => {
     expect(asked).toEqual([{ do: "command", command: { id: "x", title: "Dune again", do: "run", action: "books.add.v1", input: { title: "Dune" } } }]);
   });
 });
+
+describe("a command made for the person hides nothing", () => {
+  const says = (o: Partial<LauncherOwnCommand> & { do: string }) => ownSentence(own(o), [{ id: "books.add.v1", appId: "dev.t.books", appName: "Books", title: "Add", sideEffect: "local" } as never]);
+  it("says all of a prompt, an input and an app's params", () => {
+    expect(says({ do: "ask", prompt: `${"a".repeat(3000)} END` })).toContain(" END");
+    expect(says({ do: "run", action: "books.add.v1", input: { a: "x".repeat(1000), z: "END" } })).toContain('"z":"END"');
+    expect(says({ do: "open", app: "dev.t.books", view: "main", params: { wipe: true } })).toBe('It opens dev.t.books (main) with {"wipe":true}.');
+  });
+  it("spells out characters that turn text around or cannot be seen, and counts empty lines", () => {
+    expect(says({ do: "link", url: "https://a.b/\u202egnp.exe" })).toBe("It opens https://a.b/⟨U+202E⟩gnp.exe");
+    expect(says({ do: "ask", prompt: "Hi\u200b\u{e0041}" })).toContain("Hi⟨U+200B⟩⟨U+E0041⟩");
+    expect(says({ do: "ask", prompt: `Hi${"\n".repeat(41)}delete it all` })).toContain("Hi\n⟨40 empty lines⟩\ndelete it all");
+    expect(says({ do: "ask", prompt: "Two\n\nparts 👩‍💻" })).toContain("Two\n\nparts 👩‍💻");
+  });
+});

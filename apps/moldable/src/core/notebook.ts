@@ -8,6 +8,14 @@ const rid = (prefix: string): string => `${prefix}_${Math.random().toString(36).
 export const newSnippet = (kind: SnippetKind, source = ""): Snippet => ({ id: rid("s"), kind, source });
 export const newPage = (title: string, now = Date.now()): Page => ({ id: rid("p"), title, snippets: [newSnippet("text")], updated: now });
 
+/** The name of a new page: "Untitled", then "Untitled 2" and on, so that no two read alike and a [[link]] finds the right one. */
+export function untitled(pages: readonly Page[]): string {
+  const taken = (title: string) => pages.some((p) => same(p.title, title));
+  let n = 1;
+  while (taken(n === 1 ? "Untitled" : `Untitled ${n}`)) n++;
+  return n === 1 ? "Untitled" : `Untitled ${n}`;
+}
+
 // --- links -----------------------------------------------------------------------------------------------------------------
 const WIKI = /\[\[([^\[\]\n]+)\]\]/g;
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();

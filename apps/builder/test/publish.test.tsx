@@ -182,6 +182,9 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
     expect(more).toBeTruthy();
     await act(async () => { more?.click(); });
     expect(lines()).toBeGreaterThan(3);
+    // The same button stays, so the keyboard keeps its place.
+    expect(more?.isConnected).toBe(true);
+    expect(more?.textContent).toBe("Show less");
   });
 
   it("an app that only keeps its own data gets the plain note", async () => {
