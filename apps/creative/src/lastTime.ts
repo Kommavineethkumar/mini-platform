@@ -78,13 +78,15 @@ export async function readLastTime(collab: Rooms, scope: string, earlier: readon
 const actionCount = (n: number): string => (n === 1 ? "1 action" : `${n} actions`);
 /** The line when nothing of last time is left to bring in. */
 export const LAST_ALL_DONE = "Everything from last time is done on the Board";
-/** "Last time, on 17 December: 3 actions", or "3 actions still open, 2 done on the Board" when some are; with the session's name when it is another one's (never one it was given by itself). */
+/** The same day a team meets twice: a date would read as another day. */
+const isToday = (at: number, now: number): boolean => new Date(at).toDateString() === new Date(now).toDateString();
+/** "Last time, on 17 December: 3 actions", "Earlier today: 3 actions", or "3 actions still open, 2 done on the Board" when some are; with the session's name when it is another one's (never one it was given by itself). */
 export function lastTimeText(l: LastTime, title: string, now = Date.now()): string {
   if (l.cards.length === 0) return LAST_ALL_DONE;
-  return `Last time, on ${lastDay(l.at, now)}${givenTitle(l.title) || fold(copyBase(l.title)) === fold(copyBase(title)) ? "" : ` (${l.title})`}: ${actionCount(l.cards.length)}${l.done ? ` still open, ${l.done} done on the Board` : ""}`;
+  return `${isToday(l.at, now) ? "Earlier today" : `Last time, on ${lastDay(l.at, now)}`}${givenTitle(l.title) || fold(copyBase(l.title)) === fold(copyBase(title)) ? "" : ` (${l.title})`}: ${actionCount(l.cards.length)}${l.done ? ` still open, ${l.done} done on the Board` : ""}`;
 }
 /** What everyone in the session hears once the actions are there. */
-export const broughtText = (m: Pick<LastMark, "at" | "cards">): string => `${actionCount(m.cards)} from ${lastDay(m.at)} brought in.`;
+export const broughtText = (m: Pick<LastMark, "at" | "cards">, now = Date.now()): string => `${actionCount(m.cards)} from ${isToday(m.at, now) ? "earlier today" : lastDay(m.at, now)} brought in.`;
 export const addedText = (n: number): string => `${actionCount(n)} added`;
 
 /** Where the card came from goes along as far as this session's people may have it (cardSource.ts); last time is never a personal session. */

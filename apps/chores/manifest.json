@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.chores",
   "name": "Chores",
-  "version": "0.12.0",
+  "version": "0.14.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -281,6 +281,27 @@
                   "description": "Everyone who takes turns, whoever is next first",
                   "items": {
                     "type": "string"
+                  }
+                },
+                "next": {
+                  "type": "array",
+                  "description": "Whose turn it is the next times it is due, if it is done on each of these days",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "day",
+                      "who"
+                    ],
+                    "properties": {
+                      "day": {
+                        "type": "string",
+                        "description": "YYYY-MM-DD"
+                      },
+                      "who": {
+                        "type": "string",
+                        "description": "“You” for the person"
+                      }
+                    }
                   }
                 },
                 "away": {
