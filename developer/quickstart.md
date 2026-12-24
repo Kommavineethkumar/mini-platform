@@ -104,14 +104,16 @@ In the desktop app, your view is in the Library; open it in a pane. If you insta
 
 ### Hot reload
 
-Start the host with `--dev`, then let `mini app dev` link the folder and keep it linked:
+Start the host with `--dev`, then let `mini app dev` link the folder, run your build and keep it linked:
 
 ```sh
 target/debug/mini serve --dev &
-target/debug/mini app dev apps/hello
+target/debug/mini app dev apps/hello --build "pnpm build --watch"
 ```
 
-It checks the folder the way an install would, links it, and links it again after every settled save of its built files. The host then reloads the app's open views by itself, so a link shows your change without reopening anything. A broken manifest is reported in plain words and the last good link stays. Add `--json` to get one JSON object per line (`linked`, `changed`, `relinked`, `invalid`, `refused`) for an editor or a coding agent. The host serves the files straight from `dist/`, so `pnpm --filter @mini-app/hello build` shows your change in the open view. Linking grants every declared capability without a review (it is a development shortcut), so test the real install path before you publish. On macOS the profile is `~/Library/Application Support/Mini`; set `MINI_HOME` to use another.
+Save a file and look at the open view: it shows the change two or three seconds later. The build watches the screen, the worker, `manifest.json`, the icons and `static/`. While something does not build, the message says what and the last version that worked stays on the screen.
+
+It checks the folder the way an install would, links it, and links it again after every settled save of its built files. The host then reloads the app's open views by itself, so a link shows your change without reopening anything. A broken manifest is reported in plain words and the last good link stays. Add `--json` to get one JSON object per line (`linked`, `changed`, `relinked`, `invalid`, `refused`) for an editor or a coding agent. Without `--build` it waits for a build you run yourself. Linking grants every declared capability without a review (it is a development shortcut), so test the real install path before you publish. On macOS the profile is `~/Library/Application Support/Mini`; set `MINI_HOME` to use another.
 
 ## 5. Publish
 
