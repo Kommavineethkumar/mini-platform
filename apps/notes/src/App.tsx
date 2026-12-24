@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { mini } from "@mini/sdk";
+import { CollabConflictError, mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import { Banner, inProjectFirst, inProjectLabel, useCollabRoom, useListMotion, useProjectHere, inShell } from "@mini/kit";
 import { api, explain } from "./api";
@@ -7,7 +7,9 @@ import { NOTES_ROOM, arrangeNotes, deniedSentence, roomStore, type NotesArrangem
 import { useBesideNote } from "./besideNote";
 import { APP_ID, KEY_PREFIX, LISTED, type AgentAccess, type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, agentsOnlyRead, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine } from "./core";
 import type { ConflictView } from "./ConflictBanner";
-import { conflictSentence, detect, resolve, type Base, type Choice, type Remote } from "./conflict";
+import { conflictSentence, resolve, type Choice } from "./conflict";
+import { createNoteSync, type NoteSync } from "./noteSync";
+import { swapText } from "./placeView";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { useBarFill } from "./barFill";
 import { KIN_OPEN_WORDS, KIN_THERE_ACTION, KinThereRefusal, kinOpenRefusal, kinStoredNote, kinThereAnswer } from "./kinOpen";
@@ -31,6 +33,7 @@ import { useNoteHistory } from "./ui/NoteHistory";
 import { ROOM_OPTS } from "./ui/collabApi";
 import { useCopyActions, usePeersByNote, useRoomSync, type CollabRefs } from "./ui/useCollabSession";
 import { useTrashActions } from "./ui/useTrashActions";
+import { useSharedUndo } from "./ui/useSharedUndo";
 import { useSideRows, type SideRows } from "./ui/useSideRows";
 import { WS_CHANGED } from "./ui/types";
 import { CollabHeader } from "./ui/CollabHeader";
@@ -69,6 +72,8 @@ const readingContextKey = () => {
 };
 
 const UNDO = "Undo";
+/** How soon a note is saved once a teammate's edit was laid into it. */
+const MERGED_SAVE_MS = 400;
 /** No rows of ours are drawn (another app's shelf is), so there is nothing for list motion to follow. */
 const NO_ROWS: readonly string[] = [];
 
@@ -218,8 +223,6 @@ export function App() {
   const [conflict, setConflict] = useState<(ConflictView & { mine: string; theirsSeq?: number }) | null>(null);
   const [conflictErr, setConflictErr] = useState<string | null>(null);
   const conflictRef = useRef(conflict);
-  /** What the open note looked like when this person last saw it in sync (see conflict.ts). */
-  const baseRef = useRef<(Base & { id: string }) | null>(null);
   const lastBy = useRef<string | undefined>(undefined);
   const store = useRef<NotesStore>(api);
   const roomRef = useRef<NotesRoom | null>(null);
@@ -308,21 +311,9 @@ export function App() {
   };
   const sortBy = (): "recent" | "title" => { const s = roomRef.current?.view().arrangement.sort; return s === "title" || s === "recent" ? s : sortSetting(); };
   const order = <T extends Note>(list: T[]): T[] => arrangeNotes(list, roomRef.current?.view().arrangement.pinned, sortBy());
-  const remoteOf = (id: string): Remote | null => {
-    const e = roomRef.current?.get(id);
-    return e ? { seq: e.seq, text: e.value.text, ...(e.pending ? { pending: true } : {}), ...(e.by ? { by: lastBy.current } : {}) } : null;
-  };
-  const baseFor = (id: string): Base | undefined => (baseRef.current?.id === id ? baseRef.current : undefined);
-  /** The open note now matches the room: later teammate edits are measured from here. */
-  const rebase = (id: string, text: string, saved?: string) => {
-    const e = roomRef.current?.get(id);
-    const prev = baseFor(id);
-    // A write still queued offline keeps the version it was made on; only an accepted one moves it forward.
-    baseRef.current = { id, text: e?.pending && prev ? prev.text : text, ...(e && !e.pending ? { seq: e.seq } : prev?.seq !== undefined ? { seq: prev.seq } : {}), ...(saved !== undefined ? { saved } : {}) };
-  };
   /** The version an edit of `id` is made on: the room refuses it if a newer one has landed meanwhile. */
-  const ifSeqFor = (id: string): number | undefined => { const e = roomRef.current?.get(id); return !e ? undefined : e.pending ? baseFor(id)?.seq : e.seq; };
-  const use = (r: NotesRoom | null) => { roomRef.current = r; store.current = r ? roomStore(r, ifSeqFor) : api; setRoom(r); };
+  const ifSeqFor = (id: string): number | undefined => { const e = roomRef.current?.get(id); return !e ? undefined : e.pending ? sync.baseFor(id)?.seq : e.seq; };
+  const use = (r: NotesRoom | null) => { roomRef.current = r; sync.attach(r); store.current = r ? roomStore(r, ifSeqFor) : api; setRoom(r); };
   const unsynced = (id: string) => pending.current !== null || saving.current || !!roomRef.current?.get(id)?.pending;
   const showConflict = (c: ConflictView & { mine: string; theirsSeq?: number }) => {
     const current = conflictRef.current;
@@ -331,12 +322,29 @@ export function App() {
     window.clearTimeout(timer.current);
     announce(c.sentence);
   };
+  /** The open note and the room's version of it, kept together while others write in it too (noteSync.ts). */
+  const undo = useRef<ReturnType<typeof useSharedUndo>>();
+  const syncRef = useRef<NoteSync>();
+  syncRef.current ??= createNoteSync({
+    open: () => (selRef.current.kind === "note" ? selRef.current.id : null),
+    mine: () => pending.current ?? draftRef.current,
+    unsynced, composing: composingNote, conflict: () => conflictRef.current, showConflict, by: () => lastBy.current, notice: setError,
+    show: (text) => { undo.current?.joined(); swapText(taRef.current, text); draftRef.current = text; setDraft(text); },
+    queue: (text, soon) => {
+      window.clearTimeout(timer.current);
+      pending.current = text;
+      if (text === null) { setSave("saved"); setSaveErr(null); return; }
+      setSave(soon ? "idle" : "unsaved");
+      if (soon && !readOnlyRef.current) timer.current = window.setTimeout(() => void saveNow.current(), MERGED_SAVE_MS);
+    },
+  });
+  const sync = syncRef.current;
   const clearConflict = () => { conflictRef.current = null; setConflict(null); setConflictErr(null); };
   const resetView = () => {
     editorGeneration.current++; uncheckedSave.current = undefined;
     navigation.current++; listVersion.current++;
     window.clearTimeout(timer.current); pending.current = null;
-    setNotes(null); setListError(null); setError(null); setSave("idle"); setSaveErr(null); clearConflict(); baseRef.current = null;
+    setNotes(null); setListError(null); setError(null); setSave("idle"); setSaveErr(null); clearConflict(); sync.forget();
     setTrash(null); setTrashError(null); setViewScope("notes"); setTag(null); setKind(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
     selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(null);
   };
@@ -421,6 +429,7 @@ export function App() {
   }, [load, loadTrash]);
 
   // ---- saving: one serialized queue; the first keystroke of a new note creates it
+  const saveNow = useRef<() => Promise<boolean>>(async () => true);
   const runSave = useCallback(() => {
     if (store.current === api && uncheckedSave.current) return Promise.resolve(false);
     chain.current = chain.current.then(async () => {
@@ -429,7 +438,7 @@ export function App() {
       if (composingNote()) return false;
       // While two versions disagree nothing is sent: the person's text stays in the editor until they choose.
       if (conflictRef.current) { setSave("error"); setSaveErr("Choose which version to keep first (see the notice above the note)."); return false; }
-      const text = pending.current;
+      let text = pending.current;
       if (text === null) { setSave("saved"); setSaveErr(null); return true; }
       pending.current = null;
       saving.current = true;
@@ -442,13 +451,19 @@ export function App() {
         selRef.current.kind === "note" && selRef.current.id === s.id;
       try {
         if (s.kind === "note" && roomRef.current) {
-          // A teammate's newer version (or a delete) must not be overwritten by a save that never saw it.
-          const v = detect({ base: baseFor(s.id), remote: remoteOf(s.id), mine: text, unsynced: true });
-          if (v.kind === "conflict") {
+          // A teammate's newer version (or a delete) must not be overwritten by a save that never saw it: it is laid in first.
+          const now = sync.follow(s.id, { mine: text, by: lastBy.current, offline: roomRef.current.status !== "live" });
+          if (now === "conflict") {
             pending.current ??= text;
-            showConflict({ id: s.id, mine: v.mine, theirs: v.theirs, deleted: v.deleted, sentence: conflictSentence(v.by, v.deleted, roomRef.current.status !== "live"), theirsSeq: roomRef.current.get(s.id)?.seq });
             setSave("error"); setSaveErr("Choose which version to keep first (see the notice above the note)."); return false;
           }
+          if (now === "merge") {
+            if (pending.current === null) return true;
+            text = pending.current; pending.current = null;
+            window.clearTimeout(timer.current);
+            setSave("saving");
+          }
+          sync.sending(s.id, text);
         }
         if (s.kind === "note") {
           const saved = await store.current.update(s.id, { text }, workspace.current);
@@ -463,7 +478,7 @@ export function App() {
             }
           }
           upsert(saved);
-          if (roomRef.current) rebase(s.id, text, text);
+          if (roomRef.current) sync.sent(s.id, text);
           batonSaved(s.id, text);
         }
         else if (s.kind === "new") {
@@ -473,11 +488,15 @@ export function App() {
           batonSaved(r.id, text);
           const next: Sel = { kind: "note", id: r.id };
           selRef.current = next; setSel(next);
+          if (roomRef.current) { sync.sending(r.id, text); sync.sent(r.id, text); }
         }
         if (workspace.current !== mini.context?.workspace) { setSave("error"); setSaveErr(WS_CHANGED); return false; }
         setSave("saved"); setSaveErr(null); return true;
       } catch (e) {
         if (personalEdit && !samePersonalEditor()) return false;
+        // The room had a newer version, and it is laid into the note now: what is left to save goes again, nothing failed.
+        const answered = s.kind === "note" && !!roomRef.current && sync.failed(s.id, text);
+        if (answered && e instanceof CollabConflictError && !conflictRef.current) return true;
         pending.current ??= text;
         const err = conflictRef.current ? "Choose which version to keep first (see the notice above the note)." : explain(e);
         setSave("error"); setSaveErr(err);
@@ -490,6 +509,7 @@ export function App() {
     });
     return chain.current;
   }, [upsert]);
+  saveNow.current = runSave;
 
   const checkingSaveRead = useRef(false);
   const checkSavedNote = () => {
@@ -528,7 +548,8 @@ export function App() {
     const drawn = shownSel.current;
     if (drawn.kind === "note") sources.current.seen(drawn.id, text);
     navigation.current++;
-    setDraft(text); pending.current = text;
+    if (roomRef.current) undo.current?.typed(pending.current ?? draftRef.current, text);
+    draftRef.current = text; setDraft(text); pending.current = text;
     window.clearTimeout(timer.current);
     if (store.current === api && uncheckedSave.current) return;
     setSave("idle");
@@ -545,11 +566,11 @@ export function App() {
       setConflictErr("You no longer have edit access. Your unsaved text is still here to copy.");
       return;
     }
-    const remote = remoteOf(c.id);
+    const remote = sync.remoteOf(c.id);
     if (roomRef.current?.status === "live" && !remote?.pending &&
         (c.deleted !== !remote || (remote && (remote.seq !== c.theirsSeq || remote.text !== c.theirs)))) {
       showConflict({ ...c, mine, theirs: remote?.text ?? "", deleted: !remote, theirsSeq: remote?.seq,
-        sentence: conflictSentence(remote?.by ?? lastBy.current, !remote, false) });
+        sentence: conflictSentence(lastBy.current, !remote, false) });
       setConflictErr("The note changed again. Review the current version before choosing.");
       return;
     }
@@ -557,12 +578,12 @@ export function App() {
       // Their delete: "Keep mine" brings the text back as a new note; accepting the deletion closes this one.
       clearConflict();
       if (choice === "mine") {
-        setDraft(mine); pending.current = mine; baseRef.current = null;
+        setDraft(mine); pending.current = mine; sync.forget();
         const next: Sel = { kind: "new" }; selRef.current = next; setSel(next);
         if (await flush()) announce("Your version was kept as a new note.");
       } else {
         pending.current = null; window.clearTimeout(timer.current);
-        selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setSave("idle"); setSaveErr(null); baseRef.current = null;
+        selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setSave("idle"); setSaveErr(null); sync.forget();
         announce("The deletion was accepted.");
       }
       return;
@@ -571,7 +592,7 @@ export function App() {
     if (!r.ok) { setConflictErr(r.reason); return; }
     clearConflict();
     // From here the note is measured against their version, so the chosen text is saved on top of it.
-    baseRef.current = { id: open.id, text: c.theirs, ...(c.theirsSeq !== undefined ? { seq: c.theirsSeq } : {}) };
+    sync.settled(open.id, c.theirs, c.theirsSeq);
     setDraft(r.text);
     pending.current = r.text === c.theirs ? null : r.text;
     if (pending.current === null) { setSave("saved"); setSaveErr(null); } else if (!await flush()) return;
@@ -795,11 +816,17 @@ export function App() {
     pending.current = null; setSave("idle"); setSaveErr(null);
     setViewScope("notes");
     clearConflict();
-    if (roomRef.current) rebase(id, n.text);
+    const aside = roomRef.current ? sync.opened(id, n.text) : undefined;
     const opened = opening && readSharedNote(id);
     openingRead.current = opening && opened && opened.text === n.text && sameReadingVisit(opening, opened) ? opened : undefined;
     batonBase.current = { id, saved: n.text, agentLast: null }; batonClear();
     setDraft(n.text); const s: Sel = { kind: "note", id }; selRef.current = s; setSel(s);
+    // My own version, which could not be laid together with theirs while the note was closed: choose now.
+    if (aside !== undefined) {
+      draftRef.current = aside; setDraft(aside); pending.current = aside;
+      const e = roomRef.current?.get(id);
+      showConflict({ id, mine: aside, theirs: n.text, deleted: false, sentence: conflictSentence(undefined, false, true), ...(e ? { theirsSeq: e.seq } : {}) });
+    }
     void batonActs.current.load();
     return true;
   }, [flush, upsert]);
@@ -873,6 +900,7 @@ export function App() {
 
   const notesRef = useRef(notes); notesRef.current = notes;
   const refs: NotesRefs = { selRef, shownSel, draftRef, notesRef, taRef, previewRef, workspace, store, readOnlyRef, conflictRef, deletingRef, pending, saving, timer, navigation, listVersion };
+  undo.current = useSharedUndo(refs, { rootRef, composing: composingNote, onInput, announce });
   const current = sel.kind === "note" ? notes?.find((n) => n.id === sel.id) : undefined;
   const pinChanges = useRef(new Set<string>());
   const togglePin = async () => {
@@ -1126,7 +1154,7 @@ export function App() {
 
   // ---- collaboration: follow the scope, the room and the people in it
   const collabRefs: CollabRefs = { roomRef, teamRoom, scopeRef, copyRef, connectGen, lastBy };
-  useRoomSync(refs, collabRefs, { room, selId, focused, readOnly, connect, load, flush, resetView, announce, unsynced, showConflict, baseFor, rebase, order, setScope, setNoteHidden, setNotes, setSel, setDraft, setSave, setSaveErr });
+  useRoomSync(refs, collabRefs, { room, selId, focused, readOnly, connect, load, flush, resetView, announce, unsynced, showConflict, sync, order, setScope, setNoteHidden, setNotes, setSel, setDraft, setSave, setSaveErr });
 
   const { openCopy, backToTeam, toggleSort: toggleRoomSort } = useCopyActions(collabRefs, { flush, load, connect, resetView, use, sortBy, announce, setPersonalCopy, setError, workspace });
   const ownNotes = useOwnNotes(refs, collabRefs, { own, setOwn, flush, load, connect, resetView, use, backToTeam, announce });

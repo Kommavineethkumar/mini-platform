@@ -77,6 +77,8 @@ export function roomStore(room: NotesRoom, ifSeqOf?: (id: string) => number | un
       const edited: Note = { ...cur, text, pinned, updatedAt: text !== cur.text || rekind ? Date.now() : cur.updatedAt };
       const next = rekind ? withKind(edited, kind) : edited;
       const ifSeq = ifSeqOf?.(id);
+      // On top of an offline edit of mine whose version is not known here: the room names the one it was made on.
+      if (ifSeqOf && ifSeq === undefined && pinned === cur.pinned) { await room.update(id, next); return view(next); }
       await room.batch([{ op: "set", id, value: next, ...(ifSeq !== undefined ? { ifSeq } : {}) }, ...(pinned !== cur.pinned ? pinOp(id, pinned) : [])]);
       return view(next);
     },

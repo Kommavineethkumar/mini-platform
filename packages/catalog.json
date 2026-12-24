@@ -34727,14 +34727,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.18.0",
+    "version": "1.19.0",
     "sha256": "0e68b1922013861fdffef1ed6617ca82f64b5777aadfb474c291c12becf99d2e",
     "size": 458152,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.18.0",
+      "version": "1.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -35152,6 +35152,130 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "notes.todo.set.v1",
+          "title": "Tick a to-do in a note",
+          "description": "Ticks one checkbox line of a note, or opens it again with done false. The line is found by its words, nearest to the line number given; if the note no longer has it, nothing is changed.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The note's id"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The line the to-do was on, 0 for the first"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The words after the box, exactly as written"
+              },
+              "done": {
+                "type": "boolean",
+                "description": "true to tick it (the default), false to open it again"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "id",
+              "line",
+              "text"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "note": {
+                "type": "object"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "note"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Ticks “{text}” in note {id}"
+          }
+        },
+        {
+          "id": "notes.todo.add.v1",
+          "title": "Add a to-do to your To-dos note",
+          "description": "Adds one open checkbox line to the To-dos note, after the last one there. The note is made the first time. A day written in the words (12 Jan, 2027-01-12) is when it is due.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "description": "What there is to do, in one line"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "note": {
+                "type": "object"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "note"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Adds the to-do “{text}” to your To-dos note"
+          }
         },
         {
           "id": "notes.todos.ticked.v1",
@@ -35967,6 +36091,34 @@
           "handler": "worker"
         },
         {
+          "id": "notes.widget.todos.v1",
+          "title": "To-dos in notes widget",
+          "description": "The open checkboxes of the notes edited last, today's and overdue first, as a widget.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "notes.new.v1",
           "title": "Start a new note",
           "description": "Opens an empty note in the Notes view, ready to type. Needs the Notes view to be open.",
@@ -36245,6 +36397,8 @@
           "preview": {
             "kind": "list",
             "title": "Pinned notes",
+            "value": 2,
+            "subtitle": "pinned",
             "items": [
               {
                 "title": "Plan for the week",
@@ -36262,7 +36416,7 @@
         {
           "id": "recent",
           "title": "Recent notes",
-          "description": "The notes you edited last, pinned or not",
+          "description": "The notes you edited last, pinned or not, and a line to write a new one",
           "action": "notes.widget.recent.v1",
           "sizes": [
             "s",
@@ -36290,6 +36444,8 @@
           "preview": {
             "kind": "list",
             "title": "Recent notes",
+            "value": 24,
+            "subtitle": "notes",
             "items": [
               {
                 "title": "Meeting notes",
@@ -36306,7 +36462,234 @@
                 "subtitle": "Three things that matter",
                 "icon": "pin"
               }
-            ]
+            ],
+            "add": {
+              "id": "notes.create.v1",
+              "label": "Write a note",
+              "field": "text",
+              "placeholder": "Write a note",
+              "done": "Note saved"
+            }
+          }
+        },
+        {
+          "id": "todos",
+          "title": "To-dos in notes",
+          "description": "The open to-dos in your notes, today's and overdue first. Tick one and it is ticked in its note.",
+          "action": "notes.widget.todos.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 120,
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "title": "How many",
+                "minimum": 1,
+                "maximum": 20,
+                "default": 8
+              }
+            }
+          },
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "privacy": "private",
+          "preview": {
+            "kind": "list",
+            "title": "To-dos in notes",
+            "value": 6,
+            "subtitle": "to-dos, 2 due",
+            "glance": {
+              "text": "2 due, 6 open",
+              "icon": "check",
+              "tint": "warn"
+            },
+            "items": [
+              {
+                "id": "n_a:4",
+                "title": "Send the agenda",
+                "subtitle": "Today · Meeting notes",
+                "icon": "note",
+                "private": true,
+                "tint": "warn",
+                "action": {
+                  "id": "notes.todo.set.v1",
+                  "label": "Done",
+                  "icon": "check",
+                  "input": {
+                    "id": "n_a",
+                    "line": 4,
+                    "text": "Send the agenda",
+                    "done": true
+                  },
+                  "done": "Ticked in the note",
+                  "undo": {
+                    "id": "notes.todo.set.v1",
+                    "input": {
+                      "id": "n_a",
+                      "line": 4,
+                      "text": "Send the agenda",
+                      "done": false
+                    }
+                  }
+                }
+              },
+              {
+                "id": "n_b:2",
+                "title": "Reply to the landlord",
+                "subtitle": "Overdue since 18 Dec · Moving house",
+                "icon": "note",
+                "private": true,
+                "tint": "danger",
+                "action": {
+                  "id": "notes.todo.set.v1",
+                  "label": "Done",
+                  "icon": "check",
+                  "input": {
+                    "id": "n_b",
+                    "line": 2,
+                    "text": "Reply to the landlord",
+                    "done": true
+                  },
+                  "done": "Ticked in the note",
+                  "undo": {
+                    "id": "notes.todo.set.v1",
+                    "input": {
+                      "id": "n_b",
+                      "line": 2,
+                      "text": "Reply to the landlord",
+                      "done": false
+                    }
+                  }
+                }
+              },
+              {
+                "id": "n_c:3",
+                "title": "Book the train",
+                "subtitle": "29 Dec · Trip ideas",
+                "icon": "note",
+                "private": true,
+                "action": {
+                  "id": "notes.todo.set.v1",
+                  "label": "Done",
+                  "icon": "check",
+                  "input": {
+                    "id": "n_c",
+                    "line": 3,
+                    "text": "Book the train",
+                    "done": true
+                  },
+                  "done": "Ticked in the note",
+                  "undo": {
+                    "id": "notes.todo.set.v1",
+                    "input": {
+                      "id": "n_c",
+                      "line": 3,
+                      "text": "Book the train",
+                      "done": false
+                    }
+                  }
+                }
+              },
+              {
+                "id": "n_a:5",
+                "title": "Share the notes with the team",
+                "subtitle": "Meeting notes",
+                "icon": "note",
+                "private": true,
+                "action": {
+                  "id": "notes.todo.set.v1",
+                  "label": "Done",
+                  "icon": "check",
+                  "input": {
+                    "id": "n_a",
+                    "line": 5,
+                    "text": "Share the notes with the team",
+                    "done": true
+                  },
+                  "done": "Ticked in the note",
+                  "undo": {
+                    "id": "notes.todo.set.v1",
+                    "input": {
+                      "id": "n_a",
+                      "line": 5,
+                      "text": "Share the notes with the team",
+                      "done": false
+                    }
+                  }
+                }
+              },
+              {
+                "id": "n_d:1",
+                "title": "Return the library books",
+                "subtitle": "Errands",
+                "icon": "note",
+                "private": true,
+                "action": {
+                  "id": "notes.todo.set.v1",
+                  "label": "Done",
+                  "icon": "check",
+                  "input": {
+                    "id": "n_d",
+                    "line": 1,
+                    "text": "Return the library books",
+                    "done": true
+                  },
+                  "done": "Ticked in the note",
+                  "undo": {
+                    "id": "notes.todo.set.v1",
+                    "input": {
+                      "id": "n_d",
+                      "line": 1,
+                      "text": "Return the library books",
+                      "done": false
+                    }
+                  }
+                }
+              },
+              {
+                "id": "n_d:2",
+                "title": "Fix the bike light",
+                "subtitle": "Errands",
+                "icon": "note",
+                "private": true,
+                "action": {
+                  "id": "notes.todo.set.v1",
+                  "label": "Done",
+                  "icon": "check",
+                  "input": {
+                    "id": "n_d",
+                    "line": 2,
+                    "text": "Fix the bike light",
+                    "done": true
+                  },
+                  "done": "Ticked in the note",
+                  "undo": {
+                    "id": "notes.todo.set.v1",
+                    "input": {
+                      "id": "n_d",
+                      "line": 2,
+                      "text": "Fix the bike light",
+                      "done": false
+                    }
+                  }
+                }
+              }
+            ],
+            "add": {
+              "id": "notes.todo.add.v1",
+              "label": "Add a to-do",
+              "field": "text",
+              "placeholder": "Add a to-do",
+              "done": "Added to your To-dos note"
+            }
           }
         }
       ],
