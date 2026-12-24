@@ -32,6 +32,8 @@ import { downloadText, eventsSaid } from "./calendarFile";
 import { ICS_LIMITS, ICS_MIME, parseIcs, planImport, toIcs, type IcsRead, type ImportPlan } from "./ics";
 import { WeekGrid, type WeekGridProps } from "./WeekGrid";
 import { RepliesFailed, WhoIsComing, askedOf, useReplies, type Asked } from "./RepliesView";
+import { AskTimesDialog, WhichTimeDialog, WhichTimeLine, useWhichTime } from "./WhichTimeView";
+import { inTheWay, marksOf, type TimeMark } from "./whichTime";
 import { CANT, askWords, hasOthers, type Turnout } from "./replies";
 import { countedKeys, placeSig } from "./gridMotion";
 import { copyDraft } from "./copyEvent";
@@ -41,7 +43,7 @@ import { foundElsewhere, searchSaid } from "./elsewhere";
 import { UndoStack, backSaid, deletedSaid, movedSaid, oneChangedSaid, takeBack, type Undoable } from "./undo";
 import { useKeepFocus } from "./keepFocus";
 import { usePortfolioWeek, type PortfolioWeekScope } from "./portfolioWeek";
-import { draftOf, newDraft, type Draft, type Visibility } from "./form";
+import { draftOf, eventOf, newDraft, type Draft, type Visibility } from "./form";
 import { APPS_PATH, joinInMini } from "./live";
 import { occurrenceAt, readEventAt, type EventAt } from "./openAt";
 import { liveDraft, readLivePlan, type LivePlan } from "./planLive";
@@ -64,6 +66,7 @@ import { meetingFacts, meetingId } from "./meetingNotes";
 import { bindCreator, bindUndoer, createAsked, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
 import { aboutSaid, dayAsked, planAsked, planDraft, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
+import { localeHour12, localeWeekStart } from "./locale";
 
 type Room = CollabRoom<ScheduleEvent, never>;
 type View = "week" | "day" | "month" | "agenda" | "river";
@@ -72,8 +75,8 @@ type NewEvent = { mode: "new"; id: string; draft: Draft; /** "End a little early
 type TimingReview = { id: string; scope: string; occurrence?: Span };
 /** A calendar file that was read and is waiting for a yes: the room it would be written to is the one it was planned against. */
 type ImportReview = { fileName: string; read: IcsRead; plan: ImportPlan; target: Room; private: boolean };
-/** `line`: "Type an event" (Labs), before there is a form. */
-type Open = NewEvent | { mode: "line" } | { mode: "edit"; reviewed: Stored; day: string; at: Span; seq: number; timing?: TimingReview };
+/** `line`: "Type an event" (Labs), before there is a form. `ask`: asking which time suits, from the form it goes back to; `which`: such a question. */
+type Open = NewEvent | { mode: "line" } | { mode: "ask"; from: NewEvent; chosen: Span } | { mode: "which"; id: string } | { mode: "edit"; reviewed: Stored; day: string; at: Span; seq: number; timing?: TimingReview };
 /** A series was just moved by dragging one of its dates (or not moved at all: it is there every day anyway). Until something else
  *  happens it can still be that one date alone that goes to `to`. `value` is the series as it was, `seq` its version now. */
 type OnlyThis = { room: Room; private: boolean; id: string; value: ScheduleEvent; before: number; seq: number; from: number; to: ScheduleEvent; undo?: Undoable<Room> };
@@ -117,19 +120,6 @@ const keptIn = (target: Room, value: ScheduleEvent): ScheduleEvent => (target.sc
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
 const explain = (e: unknown): string =>
   e instanceof CollabConflictError ? "Someone else changed this event a moment ago. Look at it again, then make your change." : e instanceof Error ? e.message : String(e);
-
-/** Whether this person's clock reads 1–12 with AM and PM. */
-function localeHour12(): boolean {
-  try { return new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 ?? true; } catch { return true; }
-}
-
-/** Sunday where this person's week starts on Sunday, Monday everywhere else (and where the browser cannot say). */
-function localeWeekStart(): WeekStart {
-  try {
-    const locale = new Intl.Locale(navigator.language) as Intl.Locale & { weekInfo?: { firstDay?: number }; getWeekInfo?: () => { firstDay?: number } };
-    return (locale.getWeekInfo?.() ?? locale.weekInfo)?.firstDay === 7 ? 0 : 1;
-  } catch { return 1; }
-}
 
 function dayWord(ts: number, now: number): string {
   const days = Math.round((startOfDay(ts) - startOfDay(now)) / DAY_MS);
@@ -208,6 +198,19 @@ function JoinActions({ occ, joining, onJoin, onJoinLink }: {
         </a>
       )}
     </>
+  );
+}
+
+/** A time that is only asked about, in the Agenda: dashed like what is no event, with the words that say so. */
+function PossibleRow({ mark: m, flipKey, hour12, onOpen }: { mark: TimeMark; flipKey: string; hour12: boolean; onOpen: (question: string) => void }) {
+  return (
+    <li data-flip-key={flipKey} class="row ov possible">
+      <button type="button" class="row-open" data-event={m.question} onClick={() => onOpen(m.question)}>
+        <span class="row-time">{rangeLabel(m.start, m.end, hour12)}</span>
+        <span class="row-title"><Icon name="cal" size={13} /><span class="t">{m.title}?</span></span>
+        <span class="row-who" aria-hidden="true">{m.said}</span><span class="sr-only">, {m.spoken}</span>
+      </button>
+    </li>
   );
 }
 
@@ -686,15 +689,6 @@ export function App() {
     () => (view === "river" && shownSources.board ? riverTasks(gathered?.items ?? [], firstDay) : []),
     [view, shownSources.board, gathered, days],
   );
-  // Motion (docs/design/design-system/motion.md): another view settles in the place of the last one. The grids settle another week
-  // or month by themselves, under heads and hours that stay; the river does it here. In the Agenda an event goes where its new
-  // time puts it, and a day that got its first event, or lost its last, comes and goes with it.
-  const viewRoot = useRef<HTMLDivElement & HTMLElement>(null), agendaRoot = useRef<HTMLElement>(null);
-  const surface = view === "week" || view === "day" ? "grid" : view === "river" ? `river/${firstDay}/${riverLayout}` : view;
-  useSettle(viewRoot, surface, SETTLE_SM);
-  useSettle(agendaRoot, surface, SETTLE_SM);
-  useListMotion(agendaRoot, view === "agenda" ? [...shown, ...overlays].map((x) => x.id) : [],
-    { view: `${surface}/${firstDay}/${q}`, layout: placeSig(shown) });
   const known = useMemo(() => {
     const people = new Map<string, Person>();
     for (const p of rs.peers) people.set(p.id, { id: p.id, name: p.name });
@@ -702,8 +696,21 @@ export function App() {
     return [...people.values()];
   }, [rs.peers, stored]);
 
+  // Ask which time suits (whichTime.ts): what is offered and answered before there is an event, in a room beside the shared schedule.
+  const which = useWhichTime({ room, read: rs.status !== "loading", stored, known, now, owns: ownsOverlayRoom });
+  const marks = useMemo(() => marksOf(which.open, !which.readOnly).filter((m) => !q || m.title.toLowerCase().includes(q)), [which.open, which.readOnly, q]);
+  // Motion (docs/design/design-system/motion.md): another view settles in the place of the last one. The grids settle another week
+  // or month by themselves, under heads and hours that stay; the river does it here. In the Agenda an event goes where its new
+  // time puts it, and a day that got its first event, or lost its last, comes and goes with it.
+  const viewRoot = useRef<HTMLDivElement & HTMLElement>(null), agendaRoot = useRef<HTMLElement>(null);
+  const surface = view === "week" || view === "day" ? "grid" : view === "river" ? `river/${firstDay}/${riverLayout}` : view;
+  useSettle(viewRoot, surface, SETTLE_SM);
+  useSettle(agendaRoot, surface, SETTLE_SM);
+  useListMotion(agendaRoot, view === "agenda" ? [...shown, ...overlays, ...marks].map((x) => x.id) : [],
+    { view: `${surface}/${firstDay}/${q}`, layout: placeSig(shown) });
+
   // Who is coming (replies.ts): a room beside the shared schedule. An event missing from a schedule that was fully read is gone.
-  const replies = useReplies({ room, stored, known, gone: room && rs.status === "live" ? (id) => room.get(id) === undefined : null, owns: ownsOverlayRoom });
+  const replies = useReplies({ room, stored, known, gone: room && rs.status === "live" ? (id) => room.get(id) === undefined : null, owns: ownsOverlayRoom, carried: which.carried });
   const whoOf = (o: Occurrence) => replies.turnout(askedOf(o));
   // Share when I'm busy (busy.ts): the times of the Only me events beside this schedule, once this person turns it on here.
   const busy = useBusy({ room, onlyMe: privateRoom, changed: ps.entries, known, now, owns: ownsOverlayRoom });
@@ -1314,9 +1321,10 @@ export function App() {
         items: shown.filter((o) => o.value.start < addDays(d, 1) && o.value.end > d).sort((a, b) => a.value.start - b.value.start),
         allDay: on.allDay,
         timed: on.timed,
+        marks: marks.filter((m) => m.start < addDays(d, 1) && m.end > d),
       };
     })
-    .filter((g) => g.items.length > 0 || g.allDay.length > 0 || g.timed.length > 0);
+    .filter((g) => g.items.length > 0 || g.allDay.length > 0 || g.timed.length > 0 || g.marks.length > 0);
 
   const agendaEmptyTitle = scope.kind !== "personal" && room.status === "offline"
     ? "Shared events can’t be confirmed while offline."
@@ -1467,6 +1475,15 @@ export function App() {
     : askingWho && <WhoIsComing turnout={askingWho} day={editing && !oneOff(editing.value) ? occurrenceDay : undefined} readOnly={replies.readOnly}
       over={asking.end <= now} offline={replies.offline} onAnswer={(answer, note) => replies.answer(asking.on, answer, note)} />;
 
+  // Ask which time suits (WhichTimeView.tsx).
+  const openQuestion = (id: string) => { setNotice(null); offerOnly(null); setOpen({ mode: "which", id }); };
+  const busyThen = (people: Person[], span: Span) => inTheWay({ stored, people, me, span, shared: busy.shared });
+  const askTimes = (from: NewEvent) => (which.state !== "ready" || which.readOnly || rs.readOnly ? undefined : (draft: Draft) => {
+    const chosen = eventOf(draft, me, known);
+    // What the form held before all of this is what closing it later compares with.
+    if (chosen) setOpen({ mode: "ask", from: { ...from, draft, blank: from.blank ?? from.draft }, chosen });
+  });
+
   const togetherShown = view === "day" && together && labs.everyonesDay;
 
   // Up next is for what is on now or about to start (10 minutes); later events are in the grid, the Agenda and the widget.
@@ -1555,6 +1572,8 @@ export function App() {
         <ElsewhereLine found={elsewhereFound} query={q} none={shown.length === 0} now={now} onGo={goToFound} />
       )}
 
+      <WhichTimeLine which={which} onOpen={openQuestion} />
+
       {nextShown.length > 0 && (
         <section class="next" aria-label="Up next">
           {nextShown.map((o) => {
@@ -1620,7 +1639,8 @@ export function App() {
                     </button>
                   </li>
                 ))}
-                {[...g.items.map((o) => ({ at: o.value.start, o })), ...g.timed.map((it) => ({ at: it.start, it }))].sort((a, b) => a.at - b.at).map((x) => {
+                {[...g.items.map((o) => ({ at: o.value.start, o })), ...g.timed.map((it) => ({ at: it.start, it })), ...g.marks.map((m) => ({ at: m.start, m }))].sort((a, b) => a.at - b.at).map((x) => {
+                  if ("m" in x) return <PossibleRow key={x.m.id} mark={x.m} flipKey={agendaKey(x.m.id)} hour12={hour12} onOpen={openQuestion} />;
                   if ("it" in x) {
                     const it = x.it;
                     return (
@@ -1665,6 +1685,8 @@ export function App() {
             month={anchor}
             entries={shown}
             overlays={overlays}
+            marks={marks}
+            onOpenMark={openQuestion}
             now={now}
             hour12={hour12}
             turnout={whoOf}
@@ -1694,6 +1716,8 @@ export function App() {
             days={days}
             entries={shown}
             overlays={overlays}
+            marks={marks}
+            onOpenMark={openQuestion}
             sharedMilestones={portfolio.milestones}
             now={now}
             hour12={hour12}
@@ -1743,9 +1767,30 @@ export function App() {
           finder={finderFor(open.id)}
           early={labs.endEarly ? open.early : undefined}
           about={forTask(open.about)}
+          onAskTimes={askTimes(open)}
           elsewhere={elsewhere}
           onClose={() => setOpen(null)}
         />
+      )}
+      {open?.mode === "ask" && (
+        <AskTimesDialog draft={open.from.draft} chosen={open.chosen} me={me} known={known} audience={everyone} stored={stored} shared={busy.shared} now={now} hour12={hour12} busyThen={busyThen}
+          onAsk={async (value) => {
+            await which.ask(open.from.id, value);
+            setOpen(null);
+            setSpoken(`Asked which time suits for “${value.title}”.`);
+          }}
+          onBack={(typed) => setOpen({ ...open.from, draft: { ...open.from.draft, ...typed } })} />
+      )}
+      {open?.mode === "which" && (
+        <WhichTimeDialog key={open.id} which={which} tally={which.open.find((t) => t.id === open.id)} made={stored.find((s) => !s.private && s.id === open.id)?.value}
+          me={me} now={now} hour12={hour12} busyThen={busyThen} onClose={() => setOpen(null)}
+          onChosen={({ value, queued }) => {
+            setOpen(null);
+            portfolio.close();
+            setAnchor(startOfDay(value.start));
+            if (queued) setInfo(`“${value.title}” is queued for syncing. The others see it once you are back online.`);
+            setSpoken(`Added “${value.title}”, ${spokenSpan(value, hour12)}.`);
+          }} />
       )}
       {open?.mode === "edit" && editing && (
         <EventDialog

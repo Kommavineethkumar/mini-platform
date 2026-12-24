@@ -764,7 +764,7 @@ export const RECAP_TOP = 3;
 export interface RecapCard { id: string; text: string; lane: string; votes: number; label?: Label; origin?: string; answers?: string[] }
 /** What people answered on a card, a line each ("Ben: Yes, both sizes"): answers.ts `answerLines`. */
 export type AnswersFor = (card: string) => readonly string[];
-const NO_ANSWERS: AnswersFor = () => [];
+export const NO_ANSWERS: AnswersFor = () => [];
 /** How many cards each lane of the recap names before it says how many more there are. */
 export const RECAP_LANE_CARDS = 5;
 export interface Recap {
@@ -844,10 +844,14 @@ export function recapText(title: string, kind: Kind, board: Board, day: string, 
 function laneLines(lane: Lane, cards: readonly CardView[], answers = NO_ANSWERS): string[] {
   const head = [`## ${lane.title}`, ""];
   if (cards.length === 0) return [...head, "No cards."];
-  return [...head, ...[...cards].sort(byVotesThenWritten).flatMap((c) => {
-    const label = isLabel(c.card.label) ? `${LABEL_TEXT[c.card.label]}: ` : "";
-    return [`- ${label}${c.card.text.replace(/\s+/g, " ").trim()}${c.votes > 0 ? ` (${voteCount(c.votes)})` : ""}`, ...answers(c.id).map((a) => `  - ${a}`)];
-  })];
+  return [...head, ...mostVotesFirst(cards).flatMap((c) => [cardLine(c), ...answers(c.id).map((a) => `  - ${a}`)])];
+}
+
+export const mostVotesFirst = (cards: readonly CardView[]): CardView[] => [...cards].sort(byVotesThenWritten);
+/** One card of an outline: its label, its words on one line, and its votes when it has any. */
+export function cardLine(c: CardView): string {
+  const label = isLabel(c.card.label) ? `${LABEL_TEXT[c.card.label]}: ` : "";
+  return `- ${label}${c.card.text.replace(/\s+/g, " ").trim()}${c.votes > 0 ? ` (${voteCount(c.votes)})` : ""}`;
 }
 
 /** One lane alone, as it reads in the whole outline: a meeting's actions to paste into a message. Null when the lane is not

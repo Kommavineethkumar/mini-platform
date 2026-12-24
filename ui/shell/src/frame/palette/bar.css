@@ -68,7 +68,7 @@
 
 /* Nothing in Mini matches (SRC-18): one line above the ask and the web search, not the large empty state. */
 /* In line with the section headings under it (the list's own padding and the heading's), and a long unbroken word wraps. */
-.pal-empty.pal-nomatch { padding: var(--sp-25) var(--sp-4) 0; text-align: start; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.pal-empty.pal-nomatch, .pal-instead { padding: var(--sp-25) var(--sp-4) 0; text-align: start; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 
 /* A risky action's confirm step (SRC-06), in place of the Run row. */
 .pal-confirm {

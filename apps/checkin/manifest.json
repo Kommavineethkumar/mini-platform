@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.checkin",
   "name": "Check-ins",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Share project check-ins, reply to them, turn a blocker into a task, and sign off a release together.",
+  "description": "Share project check-ins, reply to them, turn a blocker into a task, go round them together, and sign off a release.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": {
@@ -310,8 +310,8 @@
   "widgets": [
     {
       "id": "latest",
-      "title": "Team check-ins",
-      "description": "Recent check-ins and release readiness",
+      "title": "Check-ins",
+      "description": "What waits for you, the newest check-ins and how far the next release is. Your own check-in takes one line",
       "action": "checkin.widget.latest.v1",
       "sizes": [
         "s",
@@ -326,17 +326,43 @@
       ],
       "preview": {
         "kind": "list",
-        "title": "Team check-ins",
+        "title": "Check-ins",
+        "value": 4,
+        "subtitle": "this week",
+        "glance": {
+          "text": "Checked in today",
+          "icon": "check"
+        },
         "items": [
           {
-            "title": "Project check-in",
-            "subtitle": "On track"
+            "id": "one",
+            "title": "Sent the invoice, and 2 more",
+            "subtitle": "On track",
+            "tint": "ok"
           },
           {
-            "title": "Release readiness",
-            "subtitle": "Review release gates"
+            "id": "two",
+            "title": "Waiting for the new logo",
+            "subtitle": "At risk",
+            "icon": "warn",
+            "tint": "warn"
+          },
+          {
+            "id": "release",
+            "title": "Autumn release",
+            "subtitle": "8 of 12 tasks complete",
+            "icon": "flag"
           }
-        ]
+        ],
+        "add": {
+          "id": "checkin.post.v1",
+          "label": "What got done today?",
+          "field": "done",
+          "input": {
+            "health": "on_track"
+          },
+          "done": "Checked in"
+        }
       }
     }
   ],

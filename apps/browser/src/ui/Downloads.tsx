@@ -1,6 +1,6 @@
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Badge, Button, EmptyPanel, Icon, IconButton, useAutoChunk } from "@mini/kit";
+import { Badge, Button, EmptyPanel, Icon, IconButton, useAutoChunk, useListMotion } from "@mini/kit";
 import { canOpenInReader, canRetry, inProgress, nameWarning, sourceLine, statusLine, type Download } from "../core/downloads";
 import { cancelDownload, cancellingDownloads, openDownloadInReader, openingDownloads, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload, restoreDownloads, retryDownload, retryingDownloads, retryPendingInView, reviewedDownload } from "../live";
 import { control, pages } from "../pages";
@@ -9,7 +9,6 @@ import { blockFor } from "../orgPolicy";
 import { tabs } from "../state";
 import { copyAndToast } from "../tabActions";
 import { Popup } from "./common";
-import { useRowMotion } from "./rowMotion";
 import { downloadsLandOn, openShelf } from "../landing";
 import { downloadOriginOf } from "../askWhere";
 import { downloadOriginLine } from "../core/askDownload";
@@ -99,7 +98,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
     (restore.neighbours.find(row => row.isConnected) ?? heading.current)?.focus();
   }, [list]);
   const [history, setHistory] = useState<"loading" | "ready" | "unavailable">("loading");
-  useRowMotion(rowsBox, [...shown.map((d) => d.id), "foot"], { ready: history !== "loading", view: `${kind}\u0001${filtering ? query : ""}` });
+  useListMotion(rowsBox, [...shown.map((d) => d.id), "foot"], { ready: history !== "loading", view: `${kind}\u0001${filtering ? query : ""}` });
   const historyError = useRef<HTMLDivElement>(null);
   const retryFocus = useRef<{ from: HTMLElement; atHeading?: boolean }>();
   const retryButton = () => historyError.current?.querySelector("button");
@@ -239,7 +238,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
   const days = groupByDay(visible, now);
   const dayOf = new Map(days.length > 1 ? days.map(g => [g.rows[0]?.id, g.day] as const) : []);
   return (
-    <Popup label="Downloads" x={x} y={y} width={340} onClose={close}>
+    <Popup label="Downloads" x={x} y={y} width={360} onClose={close}>
       <div class="dl-head">
         <h2 ref={heading} tabIndex={-1}
           onBlur={() => { if (retryFocus.current?.atHeading) retryFocus.current = undefined; }}>Downloads</h2>
@@ -301,7 +300,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           <span class="dl-file" aria-hidden="true"><Icon name={d.state === "failed" ? "warn" : KIND_ICON[downloadKind(d.name)]} size={16} /></span>
           <div class="dl-main">
             <div class="dl-name" dir="auto" title={d.name}>{d.name}</div>
-            <div class="dl-sub" style={{ color: d.state === "failed" ? "var(--danger-ink)" : undefined }}>{statusLine(d, now)}{size ? ` · ${size}` : ""}{d.private ? " · Private" : ""}</div>
+            <div class="dl-sub" style={{ color: d.state === "failed" ? "var(--danger-ink)" : undefined }}>{size ?? statusLine(d, now)}{d.private ? " · Private" : ""}</div>
             {from && <div class="dl-sub dl-from" data-download-from="" title={from}>{from}</div>}
             {warning && <div class="dl-sub dl-warn" data-download-warning="">{warning}</div>}
             {canOpenInReader(d) && <Button size="sm" kind="ghost" class="dl-do" disabled={opening.includes(d.id)} onClick={() => actOnList(() => void openDownloadInReader(d))}>{opening.includes(d.id) ? "Opening…" : "Open in Reader"}</Button>}

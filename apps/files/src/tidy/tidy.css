@@ -27,7 +27,12 @@
 .tidy-more:hover { color: var(--ink); text-decoration: underline; }
 .tidy-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
 .tidy-stay { border-top: 1px solid var(--hair); padding-top: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
-.tidy-stay > summary { cursor: pointer; }
+/* Mini's own fold (.set-disc), not the browser's triangle. */
+.tidy-stay > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); cursor: default; border-radius: var(--r-xs); }
+.tidy-stay > summary::-webkit-details-marker { display: none; }
+.tidy-stay > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
+.tidy-stay[open] > summary::before { transform: rotate(45deg); }
+.tidy-stay > summary:hover { color: var(--ink); }
 .tidy-stay ul { margin: var(--sp-1) 0 0; padding: 0 0 0 var(--sp-4); list-style: none; line-height: 1.6; }
 .tidy-stay li { overflow-wrap: anywhere; }
 /* The one quiet line under a folder that has enough loose files to be worth it. */

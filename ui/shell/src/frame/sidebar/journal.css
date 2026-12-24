@@ -10,6 +10,7 @@
 
 .jr-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-1); }
 .jr-tgl { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 22px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--sb-fill2); color: var(--sb-label2); font-size: var(--fs-meta); }
+.jr-tgl:hover { background: var(--sb-fill3); color: var(--sb-label); }
 .jr-tgl[aria-pressed="true"] { background: color-mix(in srgb, var(--sb-accent) 18%, var(--sb-fill2)); color: var(--sb-label); box-shadow: inset 0 0 0 1px var(--sb-accent); }
 .jr-ret { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--sb-label2); font-size: var(--fs-meta); }
 .jr-ret select { min-height: 22px; border: 0; border-radius: var(--r-sm); background: var(--sb-fill2); color: var(--sb-label); font: inherit; padding: 0 var(--sp-1); }
@@ -33,8 +34,8 @@
 .jr-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .jr-b { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 22px; padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label2); font-size: var(--fs-meta); }
 .jr-b:hover { background: var(--sb-fill2); color: var(--sb-label); }
-.jr-b.acc { background: var(--sb-accent); color: var(--sb-on-accent, var(--on-accent)); }
-.jr-b.acc:hover { background: color-mix(in srgb, var(--sb-accent) 85%, var(--sb-label)); color: var(--sb-on-accent, var(--on-accent)); }
+.jr-b.acc { background: var(--accent-fill); color: var(--on-accent); }
+.jr-b.acc:hover { background: var(--accent-fill); color: var(--on-accent); filter: brightness(1.07); }
 .jr-k { color: var(--sb-label3); font-size: var(--fs-micro); }
 /* As it was: the plain line before the reopen (what opens, what cannot be restored), on a quiet panel. */
 .jr-asit { display: grid; gap: var(--sp-1); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); background: var(--sb-fill2); }
