@@ -3,6 +3,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OrgNotification } from "@mini/types";
+import { handoverBody, readyBody, remindBody } from "@mini/briefs/handover";
 import { applyNeedFilter, isNeededTask, isWaiting, needCounts, needFilters, whatNeedsMe } from "./whatNeedsMe";
 import { ApprovalsRow, NeedsEmpty, TaskRow } from "./sections/WhatNeedsMe";
 import type { OrgTask } from "./types";
@@ -69,6 +70,36 @@ describe("whatNeedsMe", () => {
     const r = whatNeedsMe({ meId: ME, today, tasks: [], notifications: [], talks: [talk], conversations: [unread("dm", 3), unread("team", 2)] });
     expect(r.items.map((x) => (x.type === "unread" ? x.unread : x.type === "talk" ? x.talk.count : null))).toEqual(expect.arrayContaining([3, { count: 2, conversations: 1, conversation: "team" }]));
     expect(r.items).toHaveLength(2);
+  });
+
+  describe("a reminder", () => {
+    const list = (...notifications: OrgNotification[]) => whatNeedsMe({ meId: ME, today, tasks: [], notifications }).items;
+    const said = (id: string, body: string, createdAt: number, o: Partial<OrgNotification> = {}) => note(id, { kind: "task", taskId: "t", commentId: id, body, createdAt, ...o } as never);
+
+    it("is one row with the look it waits for, which says when it came and is read with it", () => {
+      const r = list(said("ask", readyBody(ME, "The prices"), 10), said("old", remindBody(ME, "look"), 20), said("new", remindBody(ME, "look"), 30), note("other", { kind: "message", conversationId: "c", messageId: "x", createdAt: 25 }));
+      expect(r.map((x) => x.key)).toEqual(["n:ask", "n:other"]);
+      expect(r[0]).toMatchObject({ notice: { commentId: "ask", createdAt: 10 }, remindedAt: 30, also: ["new", "old"] });
+    });
+    it("joins the hand-over or the approval it is about", () => {
+      const r = list(note("given", { kind: "task_assigned", taskId: "t", createdAt: 9 } as never), said("note", handoverBody(ME, {}), 10), said("r", remindBody(ME, "answer"), 20));
+      expect(r).toHaveLength(1);
+      expect(r[0]).toMatchObject({ key: "n:given", also: ["note", "r"], remindedAt: 20 });
+      expect(list(note("rv", { kind: "review_requested", taskId: "t", createdAt: 9 }), said("r", remindBody(ME, "decision"), 20))).toMatchObject([{ key: "n:rv", also: ["r"], remindedAt: 20 }]);
+    });
+    it("brings back an ask that was only read, and stays quiet once both were", () => {
+      const read = said("ask", readyBody(ME), 10, { readAt: 11 });
+      const back = list(read, said("r", remindBody(ME, "look"), 20));
+      expect(back).toMatchObject([{ key: "n:ask", notice: { id: "ask", readAt: null }, also: ["r"], remindedAt: 20 }]);
+      expect(back.map(isWaiting)).toEqual([true]);
+      expect(list(read, said("r", remindBody(ME, "look"), 20, { readAt: 21 })).map(isWaiting)).toEqual([false]);
+    });
+    it("is a row of its own when what it is about is not here, once however often it came, and never joins another ask", () => {
+      expect(list(said("r1", remindBody(ME, "look"), 20), said("r2", remindBody(ME, "look"), 30))).toMatchObject([{ key: "n:r2", also: ["r1"] }]);
+      expect(list(said("ask", readyBody(ME), 40), said("r", remindBody(ME, "look"), 20))).toHaveLength(2); // asked anew after it
+      expect(list(said("ask", readyBody(ME), 10, { taskId: "t2" } as never), said("r", remindBody(ME, "look"), 20))).toHaveLength(2);
+      expect(list(said("ask", readyBody(ME), 10), said("r", remindBody(ME, "answer"), 20))).toHaveLength(2);
+    });
   });
 
   it("lists a hand-over once: its note joins the assignment, and is marked read with it", () => {

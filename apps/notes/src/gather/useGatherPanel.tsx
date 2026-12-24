@@ -10,7 +10,7 @@ import type { NoteView } from "../core";
 import { reveal } from "../insert/QuickInsert";
 import { applyEdit } from "../insert/textEdit";
 import { lineStart, showSpot } from "../placeView";
-import { citesOf } from "../sources/parse";
+import { booksOf, citesOf } from "../sources/parse";
 import type { Mode, Ref, Sel } from "../ui/types";
 import { gathersEdit } from "./edit";
 import { GatherList } from "./GatherList";
@@ -103,7 +103,7 @@ export function useGatherPanel({ sel, notes, draft, text, mode, setMode, editor,
   /** Where the note holds it already. */
   const showIt = (now: string, g: Gathered) => {
     const cites = citesOf(now), words = flat(g.words).toLowerCase();
-    const q = words ? cites.flatMap((c) => c.quotes).find((x) => flat(x.text).toLowerCase().includes(words)) : undefined;
+    const q = words ? [...cites, ...booksOf(now)].flatMap((c) => c.quotes).find((x) => flat(x.text).toLowerCase().includes(words)) : undefined;
     const line = q?.from ?? cites.find((c) => c.place.kind === g.place?.kind && ("url" in c.place && g.place && "url" in g.place ? c.place.url === g.place.url : "path" in c.place && g.place && "path" in g.place && c.place.path === g.place.path))?.line;
     if (line === undefined) return;
     if (!column) setOpen(null);

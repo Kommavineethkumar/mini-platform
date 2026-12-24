@@ -1,5 +1,5 @@
 // “By month”: this month and the eleven after it, so the expensive one stands out. A month opens to show its bills.
-import { ErrorNote, ListRow, Skeleton, useUnfold } from "@mini/kit";
+import { EmptyPanel, ListRow, Skeleton, useUnfold } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Amount, sayAmount, useMoney } from "./amounts";
@@ -47,14 +47,14 @@ export function dearestText(months: readonly MonthOut[], today: string, m: Money
 export function MonthsView({ today, version, onOpen }: { today: string; version: number; onOpen: (id: string) => void }) {
   const m = useMoney();
   const [months, setMonths] = useState<MonthOut[] | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(""), [tries, setTries] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let live = true;
     bills.call("bills.year.v1", {}).then((r) => { if (live) { setMonths(r.months); setError(""); } }, (e) => { if (live) setError(explain(e)); });
     return () => { live = false; };
-  }, [version, today]);
-  if (error) return <ErrorNote error={error} />;
+  }, [version, today, tries]);
+  if (error) return <EmptyPanel size="compact" kind="error" title="The months could not be read" body={error} action={{ label: "Try again", onClick: () => setTries((n) => n + 1) }} />;
   if (!months) return <div aria-hidden="true"><Skeleton height={34} /></div>;
   return (
     <Rows box={list}>
