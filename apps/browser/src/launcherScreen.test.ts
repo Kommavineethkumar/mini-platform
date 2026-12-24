@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherItem, type LauncherSection } from "@mini/types/launcher";
 import manifest from "../manifest.json";
 import worker from "./worker";
-import { LAUNCHER_LATER, LAUNCHER_PAGES, LAUNCHER_TABS, pagesScreen, tabsScreen } from "./launcherScreen";
+import { LAUNCHER_LATER, LAUNCHER_PAGES, LAUNCHER_TABS, LAUNCHER_TEAM, pagesScreen, tabsScreen, teamScreen } from "./launcherScreen";
 import { KV, type Bookmark, type HistoryEntry, type Tab } from "./core/types";
 
 const checked = (answer: unknown): LauncherItem[] => {
@@ -22,7 +22,7 @@ const titles = (items: LauncherItem[]) => items.map((i) => i.title);
 describe("the Browser in the launcher", () => {
   it("declares tabs, pages and a bookmark, and guards the pages like history", () => {
     expect(launcherCommandsOf(manifest).map((c) => [c.id, c.mode, c.action])).toEqual([
-      ["tabs", "screen", "browser.launcher.tabs.v1"], ["pages", "screen", "browser.launcher.pages.v1"], ["bookmark", "run", "browser.bookmark.add.v1"]]);
+      ["tabs", "screen", "browser.launcher.tabs.v1"], ["pages", "screen", "browser.launcher.pages.v1"], ["team-pages", "screen", "browser.team.pages.v1"], ["bookmark", "run", "browser.bookmark.add.v1"]]);
     expect(manifest.actions.find((a) => a.id === "browser.launcher.pages.v1")).toMatchObject({ reads: "sealed", sideEffect: "none", handler: "worker" });
   });
 
@@ -66,5 +66,37 @@ describe("the Browser in the launcher", () => {
     const many = Array.from({ length: 150 }, (_, i) => i);
     expect(checked(tabsScreen({ activeId: null, groups: [], tabs: many.map((i) => tab(`t${i}`, long(i))) }))).toHaveLength(LAUNCHER_TABS);
     expect(checked(pagesScreen(many.map((i) => mark(`b${i}`, long(i))), many.map((i) => visit(`h${i}`, long(i + 1000))), "", many.map((i) => ({ id: `l${i}`, addedAt: 1, ...long(i + 5000) }))))).toHaveLength(2 * LAUNCHER_PAGES + LAUNCHER_LATER);
+  });
+
+  it("lists the team's pages, what is still to read first, with what a teammate said of each", () => {
+    const now = Date.parse("2026-12-24T12:00:00Z"), said = { sharedBy: "Ben", sharedAt: 5 };
+    const pages = [
+      { url: "https://old.example/", title: "Old rota", ...said, readingList: true as const, outOfDate: { by: "Ben", useInstead: { url: "https://new.example/", title: "New rota" } } },
+      { url: "https://boats.example/", title: "Boats", ...said, readingList: true as const, unread: true as const, why: "The green one" },
+      { url: "https://tides.example/", title: "Tide tables", ...said, sharedAt: 1, readingList: true as const, unread: true as const, neededBy: "2026-12-23", shortLinks: ["go/tides"] },
+      { url: "https://lunch.example/", title: "", sharedBy: "you", sharedAt: 1, groups: ["Whale trip"] },
+      { url: "javascript:alert(1)", title: "Odd", ...said },
+    ];
+    const screen = teamScreen({ summary: "Harbour shares pages.", place: "Harbour", pages, count: pages.length, siteNotes: [] }, now) as { sections: LauncherSection[] };
+    const items = checked(screen);
+    expect(screen.sections.map((s) => [s.title, titles(s.items)])).toEqual([["To read", ["Tide tables", "Boats"]], ["Harbour", ["Old rota", "lunch.example"]]]);
+    expect(items.map((i) => i.subtitle)).toEqual(["tides.example · Shared by Ben", "boats.example · Ben: The green one", "old.example · Shared by Ben", "lunch.example · Shared by you"]);
+    expect(items.map((i) => i.tags?.map((t) => [t.text, t.tone]))).toEqual([[["Was needed yesterday", "warn"]], [["New to you", "ok"]], [["Out of date", "warn"]], []]);
+    expect(items[0]?.keywords).toEqual(["go/tides"]);
+    expect(items[2]?.actions?.map((a) => a.title)).toEqual(["Open page", "Open the page to use instead", "Copy link", "Type the link where I was", "Open the team’s list"]);
+    const many = Array.from({ length: 300 }, (_, i) => ({ url: `https://p${i}.example/${"x".repeat(1400)}`, title: "t".repeat(400), why: "w".repeat(400), ...said, shortLinks: Array.from({ length: 30 }, (_, n) => `go/${n}${"y".repeat(60)}`) }));
+    expect(checked(teamScreen({ summary: "Harbour shares pages.", place: "Harbour", pages: many, count: 300, siteNotes: [] }, now))).toHaveLength(LAUNCHER_TEAM);
+  });
+
+  it("says why there are no team pages, and offers the list only where there is a team", () => {
+    const none = (place?: string) => { const s = teamScreen({ summary: "Nobody shared a page.", ...(place ? { place } : {}), pages: [], count: 0, siteNotes: [] }, 1); expect(checked(s)).toEqual([]); return (s as { empty: { text: string; action?: { title: string } } }).empty; };
+    expect(none("Harbour")).toMatchObject({ text: "Nobody shared a page.", action: { title: "Open the team’s list" } });
+    expect(none().action).toBeUndefined();
+  });
+
+  it("gives an agent the team's pages as an answer, never as a screen", async () => {
+    const ask = (actor: string) => worker["browser.team.pages.v1"]({ screen: true }, { ...ctx({}, actor), context: { workspace: "local" } } as never);
+    expect(checkLauncherScreen(await ask("user"))).toBeNull();
+    expect(await ask("agent")).toMatchObject({ pages: [], summary: expect.stringContaining("personal workspace") });
   });
 });

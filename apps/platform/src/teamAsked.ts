@@ -74,7 +74,7 @@ export async function askPoll(ctx: WorkerCtx, input: { text?: unknown; answers?:
   if (open.length >= POLLS_MAX) throw coded("conflict", `${POLLS_MAX} polls are the most at one time. One has to close first, in Mini.`);
   const key = pollKey(newId(), at.me.id), value = pollValue({ question: ready.question, byName: at.me.name, asked: now, ...(until ? { until } : {}), ...(via ? { via } : {}) });
   // What nobody reads any more goes first, for a full room. It is no reason not to ask.
-  const old = tidyPolls(entries, now).slice(0, 50);
+  const old = tidyPolls(entries, now, at.me.id).slice(0, 50);
   if (old.length) await write(ctx, at, old).catch(() => {});
   if (!(await write(ctx, at, [{ op: "set", id: key, value, ifSeq: 0 }])).size) throw coded("conflict", "The poll was not kept. Try again.");
   return { asked: true, poll: key };

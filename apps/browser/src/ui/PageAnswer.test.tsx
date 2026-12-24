@@ -158,7 +158,7 @@ describe("the Answers page", () => {
     await seed(row("a", { repeat: { watch: "w1", when: "every day at 08:00", speak: "different" } }));
     await page();
     expect(root.querySelectorAll(".btn.primary, .btn-primary, button[data-kind='primary']").length).toBeLessThanOrEqual(1);
-    expect(root.textContent).toContain("Every day at 08:00, when it is different");
+    expect(root.textContent).toContain("Every day at 8:00 AM, when it is different");
     await press("Get one thing from a page");
     expect(answerPanel.value).toEqual({});
   });

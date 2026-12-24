@@ -9,7 +9,7 @@ import { DEFAULT_SETTINGS, type Settings } from "../core/types";
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 const store = new Map<string, unknown>();
-const wv = { answerPermission: vi.fn(async (..._a: any[]) => ({})) };
+const wv = { answerPermission: vi.fn(async (..._a: unknown[]) => ({})) };
 const toast = vi.fn();
 
 vi.mock("../state", () => ({ settings }));
@@ -45,7 +45,7 @@ const buttons = () => [...root.querySelectorAll("button")].map((b) => b.textCont
 const click = async (label: string) => { await act(async () => { [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label)!.click(); await new Promise((r) => setTimeout(r, 0)); }); };
 const tab = (extra: Record<string, unknown> = {}) => ({ id: "t1", url: "https://maps.example.com/route", agent: false, ...extra });
 const ask = (extra: Record<string, unknown> = {}) => {
-  const p = { kind: "permission", requestId: "r1", wvId: "wv1", tabId: "t1", origin: "https://www.maps.example.com", permission: "geolocation", at: Date.now(), ...extra } as any;
+  const p = { kind: "permission", requestId: "r1", wvId: "wv1", tabId: "t1", origin: "https://www.maps.example.com", permission: "geolocation", at: Date.now(), ...extra } as never;
   Live.queuePrompt(p);
   return p;
 };
@@ -332,12 +332,12 @@ describe("the rules (core/prompts.ts)", () => {
 
   it("reads a frame's top origin and a request that covers several permissions, defensively", () => {
     const ctx = { wvId: "w", tabId: "t", now: 1 };
-    const p = parsePrompt({ event: "permission", requestId: "r", origin: "https://a.example", permission: "camera", includes: ["camera", "microphone", 3, ""], top: "https://b.example" }, ctx) as any;
+    const p = parsePrompt({ event: "permission", requestId: "r", origin: "https://a.example", permission: "camera", includes: ["camera", "microphone", 3, ""], top: "https://b.example" }, ctx) as never;
     expect(p).toMatchObject({ top: "https://b.example", includes: ["camera", "microphone"] });
     expect(permissionKey(p)).toBe("camera+microphone");
     expect(permissionsPhrase(p)).toBe("use your camera and microphone");
     expect(permissionsPhrase({ permission: "geolocation", includes: ["geolocation", "camera"] })).toBe("know your location and use your camera");
-    const one = parsePrompt({ event: "permission", requestId: "r", origin: "https://a.example", permission: "camera", includes: ["camera"] }, ctx) as any;
+    const one = parsePrompt({ event: "permission", requestId: "r", origin: "https://a.example", permission: "camera", includes: ["camera"] }, ctx) as never;
     expect(one).not.toHaveProperty("includes");
     expect(permissionKey(one)).toBe("camera");
   });

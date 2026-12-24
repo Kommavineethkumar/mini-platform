@@ -11,27 +11,26 @@ export const BUILTIN_SNIPPETS: readonly Snippet[] = [
   { id: "clipboard", title: "Clipboard contents", text: "{clipboard}" },
 ];
 
-const KEY = "mini.palette.snippets.v1";
+export const SNIPPETS_KEY = "mini.palette.snippets.v1";
 
 const isSnippet = (entry: unknown): entry is Snippet => {
   const s = entry as Partial<Snippet> | null;
   return s !== null && typeof s === "object" && typeof s.id === "string" && typeof s.title === "string" && typeof s.text === "string";
 };
 /** Snippets that do not read are copied aside before anything is saved over them. Throws when there is no room for the copy. */
-const keepUnread = () => keepDamaged(KEY, (v) => Array.isArray(v) && v.every(isSnippet), "your saved snippets");
+const keepUnread = () => keepDamaged(SNIPPETS_KEY, (v) => Array.isArray(v) && v.every(isSnippet), "your saved snippets");
+
+/** The snippets that can be read in a stored list. */
+export const snippetsIn = (stored: unknown): Snippet[] => (Array.isArray(stored) ? stored.filter(isSnippet) : []);
 
 export function readSnippets(): Snippet[] {
   try { keepUnread(); } catch { /* no room for the copy: `saveSnippets` does not write over it */ }
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(KEY) ?? "[]");
-    if (!Array.isArray(value)) return [];
-    return value.filter(isSnippet);
-  } catch { return []; }
+  try { return snippetsIn(JSON.parse(localStorage.getItem(SNIPPETS_KEY) ?? "[]")); } catch { return []; }
 }
 
 export function saveSnippets(snippets: Snippet[]): void {
   keepUnread();
-  localStorage.setItem(KEY, JSON.stringify(snippets));
+  localStorage.setItem(SNIPPETS_KEY, JSON.stringify(snippets));
 }
 
 /** Placeholders Mini fills from the device: the date and time now, and the newest entry of the clipboard history. */

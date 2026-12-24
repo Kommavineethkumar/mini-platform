@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const store = new Map<string, unknown>();
 const caps: { cap: string; op: string; args: any }[] = [];
 let capFail: Error | null = null;
-const handlers = new Map<string, (i: any) => Promise<any>>();
-const listeners = new Set<(m: any) => void>();
+const handlers = new Map<string, (i: unknown) => Promise<any>>();
+const listeners = new Set<(m: unknown) => void>();
 /** A press on a notice's button, as the shell sends it. */
 const press = (action: string) => { for (const f of [...listeners]) f({ name: "toast.action", args: { action } }); };
 const toast = vi.fn();
@@ -22,7 +22,7 @@ vi.mock("./mini", () => ({
     handle: (a: string, f: any) => handlers.set(a, f), on: (_name: string, f: any) => { listeners.add(f); return () => listeners.delete(f); },
     kv: { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { store.delete(k); }, list: async () => [] },
     ui: { toast, toastError, openView: vi.fn(), focus: vi.fn() },
-    cap: vi.fn(async (cap: string, op: string, args: any) => { if (capFail && cap === "shell.sidebar") throw capFail; caps.push({ cap, op, args }); return {}; }),
+    cap: vi.fn(async (cap: string, op: string, args: unknown) => { if (capFail && cap === "shell.sidebar") throw capFail; caps.push({ cap, op, args }); return {}; }),
   },
 }));
 
@@ -34,7 +34,7 @@ const I = await import("./icons");
 const CL = await import("./closedTabsLab");
 const TA = await import("./tabActions");
 
-const open = (id: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url: `https://${id}.example/`, title: `Title ${id}`, now: Date.now(), ...extra } as any);
+const open = (id: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url: `https://${id}.example/`, title: `Title ${id}`, now: Date.now(), ...extra } as never);
 const sidebarCalls = () => caps.filter((c) => c.cap === "shell.sidebar");
 const cmd = (name: string, args: unknown) => handlers.get(name)!(args);
 
@@ -379,6 +379,23 @@ describe("answering the sidebar", () => {
     expect(await S.wakeSnoozed(soon + 2)).toEqual([]);
   });
 
+  it("a tab that the worker or another view brought back first is not told of again here", async () => {
+    await open("a"); await open("b");
+    const soon = Date.now() + 40_000, asked = soon + 30;
+    await S.dispatch({ type: "snooze", id: "a", until: soon, now: Date.now() });
+    S.noteSnoozed();
+    const held = store.get("browser.tabs") as import("./core/types").TabsState;
+    store.set("browser.tabs", { ...(await import("./core/tabs")).tabsReducer(held, { type: "wakeDue", now: soon + 5 }) });
+    await S.refreshTabs();
+    const back = await S.wakeSnoozed(asked);
+    expect(back.map((t) => t.id)).toEqual(["a"]); // the new tab page still names it
+    expect(S.backByThisView(back, asked)).toEqual([]);
+    // One that this view brings back itself is told of here.
+    await S.dispatch({ type: "snooze", id: "b", until: soon + 60_000, now: Date.now() });
+    S.noteSnoozed();
+    expect(S.backByThisView(await S.wakeSnoozed(soon + 60_001), soon + 60_001).map((t) => t.id)).toEqual(["b"]);
+  });
+
   it("move puts a tab in a group (made on the fly), and null takes it out: the Stacks pile operations", async () => {
     await open("a"); await open("b");
     await cmd("sidebar.move", { id: "a", groupId: "pile1" });
@@ -547,7 +564,7 @@ describe("Labs, Ask from where it asked: a waiting permission card on the tab's 
     const L = await import("./live");
     await open("a"); await open("b");
     L.prompts.value = [];
-    L.queuePrompt({ kind: "permission", requestId: "q1", wvId: "w", tabId: "a", at: Date.now(), origin: "https://a.example", permission: "camera" } as any);
+    L.queuePrompt({ kind: "permission", requestId: "q1", wvId: "w", tabId: "a", at: Date.now(), origin: "https://a.example", permission: "camera" } as never);
     expect(B.currentEntries().find((e) => e.id === "a")?.state?.badge).toBeUndefined();
     S.settings.value = { ...S.settings.value, labsAskWhere: true };
     try {
