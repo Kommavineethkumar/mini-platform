@@ -33,6 +33,8 @@ export function loadsFirst(n: number): void {
     vi.stubGlobal("fetch", async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
     const failed: string[] = [];
     for (const f of partOf(n)) {
+      // A module may start loading another one by itself. Clearing the graph under a load that is still on its way can leave the next import waiting for ever.
+      await vi.dynamicImportSettled();
       vi.resetModules();
       try { await import(/* @vite-ignore */ `./${f.replace(/\.tsx?$/, "")}`); }
       catch (e) { failed.push(`${f}: ${(e as Error).message.split("\n")[0]}`); }
