@@ -1,14 +1,15 @@
 // The forms of a shared thing: what the team sees of it, the day it is back, and asking for it.
-import { BusyButton, Button, Checkbox, DateField, Dialog, ErrorNote, Field, IconButton, Radio, Select, TextArea } from "@mini/kit";
+import { BusyButton, Button, Checkbox, DateField, Dialog, ErrorNote, Field, IconButton, LinkButton, Radio, Select, TextArea } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { explain } from "./api";
 import { type Care, type CareTold, careProblem, comesText, isOften, OFTEN } from "./care";
-import { dateText } from "./days";
+import { addDays, dateText, isDay } from "./days";
 import { ABOUT_MAX, ASK_MAX, askWhom, booked, bookProblem, FAULT_MAX, firstFree, type Item, type Me, type Row, spanText, type Told } from "./equipment";
 import { readPictures } from "./image";
 import type { Keeper } from "./keeper";
 import { PictureAdder } from "./Pictures";
+import { RECALL_DAYS } from "./recall";
 import { NAME_MAX, PLACE_MAX } from "./thing";
 
 /** A small form that stays open, with what was typed, until its change is made. */
@@ -118,6 +119,23 @@ export function StepBackDialog({ team, all, me, onSave, onClose }: { team: strin
         {all.length > 1 && <Select label="Looked after by" value={of} onChange={(id) => { setOf(id); setLeft([]); }} options={all.map((k) => ({ value: k.id, label: k.id === me.id ? "You" : k.name }))} />}
         <fieldset class="bl-field"><legend class="lbl">Things</legend>
           <div class="bl-picks">{rows.map((r) => <Checkbox key={r.key} checked={!left.includes(r.key)} onChange={(on) => setLeft(on ? left.filter((k) => k !== r.key) : [...left, r.key])} label={r.item.name} />)}</div></fieldset>
+      </>}
+    </Form>
+  );
+}
+
+/** `rows`: the one it was opened from first, then what else the same person has. */
+export function RecallDialog({ rows, today, onSave, onClose }: { rows: readonly Row[]; today: string; onSave: (rows: Row[], by: string) => Promise<void>; onClose: () => void }) {
+  const [by, setBy] = useState(addDays(today, RECALL_DAYS)), [picks, setPicks] = useState<readonly string[]>(rows.slice(0, 1).map((r) => r.key));
+  const [one] = rows, name = one?.item.holder?.name ?? "", picked = rows.filter((r) => picks.includes(r.key));
+  return (
+    <Form title={rows.length > 1 ? "Ask for things back" : "Ask for it back"} sub={`${rows.length > 1 ? "" : `${one?.item.name}. `}${name} sees it on top of what the team shares, and is told in time.`} yes={picked.length > 1 ? `Ask for ${picked.length} things` : "Ask for it back"} typed={[by, [...picks].sort()]} onSave={() => onSave(picked, by)} onClose={onClose}
+      check={() => (!picked.length ? "Pick at least one thing." : !isDay(by) ? "Pick the last day." : by < today ? "Pick today or a later day." : "")}>
+      {() => <>
+        <DateField label="Back by" value={by} min={today} onInput={setBy} />
+        {rows.length > 1 && <fieldset class="bl-field"><legend class="lbl">{`What ${name} has`}</legend>
+          <div class="bl-picks">{rows.map((r) => <Checkbox key={r.key} checked={picks.includes(r.key)} onChange={(on) => setPicks(on ? [...picks, r.key] : picks.filter((k) => k !== r.key))} label={r.item.name} />)}</div>
+          {picked.length < rows.length && <LinkButton size="inline" onClick={() => setPicks(rows.map((r) => r.key))}>{`Pick all ${rows.length}`}</LinkButton>}</fieldset>}
       </>}
     </Form>
   );

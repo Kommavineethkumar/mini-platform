@@ -109,6 +109,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared chore, its turns and a thank y
     await until("the form to add it", () => { document.querySelector<HTMLElement>('[role="dialog"] .btn.primary')?.click(); return !document.querySelector('[role="dialog"] form'); });
     const part = (p: typeof ben, name: string) => until(`the part ${name}`, () => [...(p.root.ownerDocument.querySelectorAll<HTMLInputElement>(".ch-parts input"))].find((i) => p.root.contains(i) && i.closest("label")?.textContent?.startsWith(name)));
     await asha.press("Clean the kitchen"); await ben.press("Clean the kitchen");
+    // Ben says that he begins, and everyone sees it.
+    await ben.press("I’m on it");
+    for (const p of [asha, vic]) await p.says("Ben is on it");
+    expect(vic.button("I’m on it")).toBeUndefined();
     (await part(asha, "Counters")).click();
     await vic.says("1 of 2 parts done");
     await until("Asha's tick on Ben's page", async () => (await part(ben, "Counters")).checked);
@@ -127,7 +131,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared chore, its turns and a thank y
     const id = (who: string) => t.of(who).id;
     const kinds = room.entries().map((e) => [e.id.split(":")[0], e.by]).sort();
     expect(kinds).toEqual([["c", id("Asha")], ["d", id("Ben")], ["h", id("Asha")], ["t", id("Asha")], ["t", id("Ben")],
-      ["c", id("Asha")], ["p", id("Asha")], ["p", id("Ben")], ["d", id("Ben")], ["n", id("Ben")]].sort());
+      ["c", id("Asha")], ["p", id("Asha")], ["p", id("Ben")], ["d", id("Ben")], ["n", id("Ben")], ["o", id("Ben")]].sort());
     room.close();
     for (const p of [asha, ben, vic]) p.close();
   } finally { vi.doUnmock("@mini/sdk"); await t.end(); }

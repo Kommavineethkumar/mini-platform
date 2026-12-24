@@ -214,6 +214,32 @@ describe("what teammates changed", () => {
     expect(bar()?.querySelector("[role=alert]")?.textContent).toBe("There is no more room.");
     expect(bar()?.textContent).toContain("Asha removed Acme");
   });
+  it("says who added a record and who changed it since, and everyone who changed one", () => {
+    const text = (o: Partial<TeamChange>) => newsRow(change(o), words, Date.now()).text;
+    expect(text({ also: ["Lee"] })).toBe("Asha added Acme, Lee changed it");
+    expect(text({ added: false, also: ["Lee", "Sam"] })).toBe("Asha, Lee and Sam changed Acme");
+    expect(text({ added: false, back: true })).toBe("Asha put back Acme");
+  });
+  it("the keyboard stays where it was when a teammate comes or goes, and never lands on something that changes the records", async () => {
+    const gone = change({ added: false, gone: true });
+    const { team, to } = fakeTeam({ ...on, news: 1, canStop: true });
+    let rows = [gone];
+    Object.assign(team, { news: () => rows, putBack: vi.fn() });
+    off = mountTeamBar(team, document, undefined, { words }); await tick();
+    const at = () => document.activeElement?.textContent, go = (label: string) => [...(bar()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === label)?.focus();
+    await press("Manage"); await press("Stop sharing for everyone");
+    go("Cancel"); to({ here: ["Lee"] }); await tick();
+    expect(at()).toBe("Cancel");
+    await press("Cancel"); await press("1 new change");
+    go("Close"); to({ here: [] }); await tick();
+    expect(at()).toBe("Close");
+    // The one it was on is gone from the list: not onto the next Put it back.
+    go("Put it back"); rows = [change({ id: "x", added: false, gone: true })]; to({ here: ["Lee"] }); await tick();
+    expect(at()).toBe("Close");
+    // The button's words may change under it.
+    await press("Close"); go("1 new change"); rows = [...rows, gone]; to({ news: 2 }); await tick();
+    expect(at()).toBe("2 new changes");
+  });
   it("lists them, opens one in the app, and is gone once read", async () => {
     const many = Array.from({ length: 10 }, (_, i) => change({ id: `r${i}`, value: { name: i ? `Deal ${i}` : "<b>Acme</b>" } }));
     const { team, to } = fakeTeam({ ...on, news: 10 });
@@ -225,7 +251,9 @@ describe("what teammates changed", () => {
     expect(bar()?.hasAttribute("data-open")).toBe(true);
     expect(bar()?.querySelectorAll("li")).toHaveLength(9);
     expect(bar()?.querySelector("b")).toBeNull();
-    expect(bar()?.textContent).toContain("And 2 more.");
+    await press("Show 2 more");
+    expect(bar()?.querySelectorAll("li")).toHaveLength(10);
+    expect(bar()?.textContent).not.toContain("more");
     await press("Asha added Deal 2");
     expect(open).toHaveBeenCalledWith("deals", "r2");
     await press("Got it");

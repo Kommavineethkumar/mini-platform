@@ -256,19 +256,23 @@
         "properties": {
           "from": {
             "type": "string",
-            "description": "Optional. First day, YYYY-MM-DD, local. Default today."
+            "title": "From this day",
+            "description": "The first day, like 2026-12-24 (YYYY-MM-DD, local). Today when left out."
           },
           "to": {
             "type": "string",
-            "description": "Optional. Last day, YYYY-MM-DD, local, included. Default six days after from. At most 31 days from from."
+            "title": "Until this day",
+            "description": "The last day, like 2026-12-31 (YYYY-MM-DD, local). It counts too. Left out, six days after the first; at most 31 days after it."
           },
           "limit": {
             "type": "number",
-            "description": "Optional. Most events to return. Default 40, at most 100."
+            "title": "At most this many",
+            "description": "The most events to list. 40 when left out, 100 at most."
           },
           "person": {
             "type": "string",
-            "description": "Optional. A person's user id: only the events they host or are asked to, and your own Only me events."
+            "title": "Only with this person",
+            "description": "A person’s user id: only events they host or are asked to, and your own Only me events."
           },
           "unattended": {
             "type": "boolean",
@@ -543,27 +547,33 @@
         "properties": {
           "title": {
             "type": "string",
-            "description": "What the event is called, up to 120 characters."
+            "title": "What it is called",
+            "description": "The name of the event, up to 120 characters."
           },
           "date": {
             "type": "string",
-            "description": "The day, YYYY-MM-DD, local time."
+            "title": "Day",
+            "description": "The day, like 2026-12-24 (YYYY-MM-DD, local time)."
           },
           "time": {
             "type": "string",
-            "description": "The start time, HH:mm, 24-hour, local time."
+            "title": "Starts at",
+            "description": "The time it starts, like 14:30 (HH:mm, 24-hour, local time)."
           },
           "minutes": {
             "type": "number",
-            "description": "Optional. How long it lasts. Default 30, at least 5."
+            "title": "How many minutes",
+            "description": "How long it lasts, at least 5 minutes. 30 when left out."
           },
           "notes": {
             "type": "string",
-            "description": "Optional. Up to 2000 characters."
+            "title": "Notes",
+            "description": "Anything to keep with the event, up to 2000 characters."
           },
           "link": {
             "type": "string",
-            "description": "Optional. An https link to join somewhere outside Mini."
+            "title": "Link to join",
+            "description": "A web address to join it at, starting with https, for a call somewhere outside Mini."
           },
           "about": {
             "type": "object",
@@ -969,6 +979,42 @@
           "dates": {
             "type": "boolean",
             "description": "true while an app may offer to set time aside for its own dates."
+          }
+        },
+        "required": [
+          "events"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "schedule.from.list.v1",
+      "title": "When events made from an app's things are",
+      "description": "The coming events on this workspace's or project's shared schedule that were made from a thing in the asking app, and those over for less than a week: the way back to that thing, the event's id, its day, start and end. Answered only to that app.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "back": {"type": "object", "description": "the view params that open the thing in the asking app"},
+                "eventId": {"type": "string"},
+                "day": {"type": "string", "description": "YYYY-MM-DD; with eventId it opens the event"},
+                "start": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"},
+                "end": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"},
+                "past": {"type": "boolean", "description": "true when it is over"}
+              }
+            }
+          },
+          "incomplete": {
+            "type": "boolean"
           }
         },
         "required": [

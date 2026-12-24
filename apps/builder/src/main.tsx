@@ -8,6 +8,7 @@ import { HANDOFF_SEEN_KEY, projectParam, startParam } from "./core/handoff";
 import { FEEDBACK_DONE_KEY } from "./core/feedback";
 import { BOARDS_KEY, SESSIONS_KEY } from "./core/inStep";
 import { SKETCHES_KEY } from "./core/arrivedSketch";
+import { ORIGINS_KEY } from "./core/seed";
 import { ASKS_KEY } from "./core/ask";
 import { canvasShelf } from "./core/kitShelf";
 import { CHAT_WIDTH_KEY } from "./core/chatWidth";
@@ -180,6 +181,11 @@ async function boot() {
     // Lines another app sent to fan out (intent `builder.fanout`): as Builder was opened, and while it is open.
     fanOut: inside ? fanOutStart(mini.intents.initial()) : null,
     onFanOut: (f) => { if (inside) mini.on("intent", (i) => { const start = fanOutStart(i); if (start) f(start); }); },
+    // Make an app from this (core/seed.ts): what another app handed over, as Builder was opened and while it is open.
+    ...(inside ? {
+      onHanded: (f: (i: { intent: string; data: unknown; from?: string }) => void) => { const first = mini.intents.initial(); if (first) f(first); return mini.on("intent", f); },
+      origins: { get: () => mini.kv.get(ORIGINS_KEY), set: (v: unknown) => mini.kv.set(ORIGINS_KEY, v) },
+    } : {}),
     // What it can touch (core/accessTaken.ts): the shell's word that the person took the workspace folder back, or put it back.
     ...(inside ? {
       onAccess: (f: (c: AccessWord) => void) => mini.on("access", f),
@@ -224,6 +230,7 @@ async function boot() {
       install: (name: string, base64: string, how?: { appId?: string; naming?: true; row?: string }) => { parent.postMessage({ type: "mini.builder.install", name, base64, ...(how ?? {}) }, "*"); },
       keepInProject,
       installed: installedApps,
+      readApp: (action, input) => mini.call(action, input),
       side: { api: mini.sidebar, me: mini.view.instance, shown: () => mini.visible },
       another: (params: Record<string, unknown>) => { mini.ui.openView({ view: "main", params, newInstance: true }); },
       share: (pkg: SharePackage) => { parent.postMessage({ type: "mini.builder.share", ...pkg }, "*"); },

@@ -3,13 +3,14 @@
 // The room "dinners" holds small entries, so that people planning at the same time do not write over each other:
 //   d:<dinner>            what is planned for which day, and for how many; fields merge
 //   r:<dinner>            the dish as it was when it was planned: ingredients and steps, never the person's own notes
-//   c:<dinner>:<person>   "I'll cook": only that person's own word counts, so nobody can sign someone else up
+//   c:<dinner>:<person>   "I'll cook": only that person's own word counts, so nobody can sign someone else up. And when it is ready
 //   e:<dinner>:<person>   "I'm in", or not: that person's own word too, for the day they said it about
 //   b:<dinner>:<person>   what that person brings along, for the day they said it about
 //   s:<dinner>            what it needs was put on the shared shopping list, for how many
 import { addDays, dayInWords, daysFrom, isDay, WEEK } from "./days";
 import { type Dish, flat, LIMITS, readDish } from "./dish";
 import { DAY_MAX, lastDay, type Meal, MEAL_NAME_MAX, type MealOut, weekOut } from "./plan";
+import { clock, isClock } from "./remind";
 import { cleanName, type Person } from "./shared";
 import type { NeededMeal, NeedState, WeekOut } from "./worker";
 
@@ -23,7 +24,7 @@ export const BRING_MAX = 80;
 
 export interface DinnerValue { date: string; at: number; name: string; /** For how many: only with a dish. */ serves?: number; minutes?: number; /** Which of the team's dishes it is (teamDishes.ts). */ from?: string }
 export type SharedDish = Pick<Dish, "name" | "serves" | "ingredients" | "steps"> & Partial<Pick<Dish, "minutes" | "source">> & { /** The steps were too long to go along. */ short?: true };
-export interface CookValue { name: string }
+export interface CookValue { name: string; /** "19:30": about when they have it on the table. */ ready?: string }
 export interface ShoppedValue { serves: number }
 /** Whether someone eats along. A dinner that moves to another day asks again, so the word is only for `date`. */
 export interface EatValue { name: string; date: string; in: boolean }
@@ -57,7 +58,7 @@ export function dinnerProblem(id: string, v: unknown): string | null {
   if (!key) return "id";
   if (!isObj(v)) return "value";
   if (key.kind === "s") return whole(v.serves, LIMITS.serves) ? null : "serves";
-  if (key.kind === "c") return typeof v.name === "string" && v.name.length <= NAME_MAX ? null : "name";
+  if (key.kind === "c") return typeof v.name !== "string" || v.name.length > NAME_MAX ? "name" : v.ready === undefined || isClock(v.ready) ? null : "ready";
   if (key.kind === "e") return typeof v.name !== "string" || v.name.length > NAME_MAX ? "name" : !isDay(v.date) ? "date" : typeof v.in === "boolean" ? null : "in";
   if (key.kind === "b") return typeof v.name !== "string" || v.name.length > NAME_MAX ? "name" : !isDay(v.date) ? "date" : typeof v.what === "string" && v.what.trim() && v.what.length <= BRING_MAX ? null : "what";
   if (key.kind === "r") return dishProblem(v);
@@ -72,7 +73,7 @@ export function dishProblem(v: object): string | null {
 }
 
 export type Brings = Person & { what: string };
-export interface Dinner extends DinnerValue { id: string; dish?: SharedDish; cooks: Person[]; /** Who said they eat along, and who said they do not. */ eats: { yes: Person[]; no: Person[] }; brings: Brings[]; shopped?: number }
+export interface Dinner extends DinnerValue { id: string; dish?: SharedDish; cooks: Person[]; /** "19:30": about when it is ready, as a cook said last. */ ready?: string; /** Who said they eat along, and who said they do not. */ eats: { yes: Person[]; no: Person[] }; brings: Brings[]; shopped?: number }
 
 export function readDinners(entries: readonly DinnersEntry[]): Dinner[] {
   const all = new Map<string, Dinner>();
@@ -82,7 +83,7 @@ export function readDinners(entries: readonly DinnersEntry[]): Dinner[] {
     if (!k || !d) continue;
     // Checked again on the way out: its web page can be pressed.
     if (k.kind === "r") { const dish = readDish({ ...e.value, id: k.dinner }); if (dish) d.dish = { name: cleanName(dish.name), serves: dish.serves, ingredients: dish.ingredients, steps: dish.steps, ...(dish.minutes ? { minutes: dish.minutes } : {}), ...(dish.source ? { source: dish.source } : {}), ...((e.value as SharedDish).short === true ? { short: true } : {}) }; }
-    if (k.kind === "c" && k.person === e.by) d.cooks.push({ id: e.by, name: cleanName((e.value as CookValue).name) });
+    if (k.kind === "c" && k.person === e.by) { const { name, ready } = e.value as CookValue; d.cooks.push({ id: e.by, name: cleanName(name) }); if (isClock(ready)) d.ready = ready; }
     if (k.kind === "e" && k.person === e.by && (e.value as EatValue).date === d.date) d.eats[(e.value as EatValue).in ? "yes" : "no"].push({ id: e.by, name: cleanName((e.value as EatValue).name) });
     if (k.kind === "b" && k.person === e.by && (e.value as BringValue).date === d.date) d.brings.push({ id: e.by, name: cleanName((e.value as BringValue).name), what: cleanName((e.value as BringValue).what) });
     if (k.kind === "s") d.shopped = (e.value as ShoppedValue).serves;
@@ -102,6 +103,10 @@ function they(people: readonly Person[], me: string, you: string, one: string, m
 }
 /** "You cook", "Asha and Ben cook", "You, Asha and 2 others cook". */
 export const cooksText = (cooks: readonly Person[], me: string): string => they(cooks, me, "cook", "cooks", "cook");
+/** "ready about 7:30 PM", or nothing. */
+export const readyText = (ready: string | undefined): string => (ready ? `ready about ${clock(ready)}` : "");
+/** "Asha cooks, ready about 7:30 PM". */
+export const cookingText = ({ cooks, ready }: Pick<Dinner, "cooks" | "ready">, me: string): string => [cooksText(cooks, me), readyText(ready)].filter(Boolean).join(", ");
 /** "You and Asha are in, Kim is not". Whoever cooks eats too, so they are not named again. */
 export function eatsText({ cooks, eats }: Pick<Dinner, "cooks" | "eats">, me: string): string {
   const others = (l: readonly Person[]): Person[] => l.filter((p) => !cooks.some((c) => c.id === p.id)), yes = they(others(eats.yes), me, "are in", "is in", "are in"), no = others(eats.no);
@@ -120,7 +125,7 @@ export function bringsText({ brings }: Pick<Dinner, "brings">, me: string): stri
 export const eaters = ({ cooks, eats }: Pick<Dinner, "cooks" | "eats">): number => new Set([...cooks, ...eats.yes].map((p) => p.id)).size;
 
 /** A planned meal as the week draws it. On the shared week also who cooks and who eats along (`mine`: null until this person said). */
-export type Planned = MealOut & { cooks?: { text: string; people: Person[]; mine: boolean }; eats?: { text: string; count: number; mine: boolean | null }; brings?: { text: string; mine: string; others: Brings[] }; /** "Ben does not eat nuts", when it has some. */ notFor?: string };
+export type Planned = MealOut & { cooks?: { text: string; people: Person[]; mine: boolean; /** "19:30", or nothing. */ ready?: string }; eats?: { text: string; count: number; mine: boolean | null }; brings?: { text: string; mine: string; others: Brings[] }; /** "Ben does not eat nuts", when it has some. */ notFor?: string };
 export type PlannedWeek = Omit<WeekOut, "days"> & { days: (Omit<WeekOut["days"][number], "meals"> & { meals: Planned[] })[] };
 
 /** The dinners of seven days. `dish` is the dinner's own id when it has a dish that can be opened. */
@@ -130,7 +135,7 @@ export function dinnersOut(dinners: readonly Dinner[], from: string, me: string,
   return {
     from, to: lastDay(from), today, days: weekOut(from, meals, new Map(), {}, today).map((day) => ({ ...day, meals: day.meals.map((m): Planned => {
       const d = byId.get(m.id);
-      return { ...m, dish: d?.dish ? m.id : null, servings: d?.serves ?? null, minutes: d?.minutes ?? null, shoppedFor: d?.shopped ?? null, cooks: { text: cooksText(d?.cooks ?? [], me), people: d?.cooks ?? [], mine: !!d && mine(d, me) }, ...(d ? { eats: { text: eatsText(d, me), count: eaters(d), mine: said(d, me) }, brings: { text: bringsText(d, me), mine: d.brings.find((b) => b.id === me)?.what ?? "", others: d.brings.filter((b) => b.id !== me) }, ...(d.date >= today ? { notFor: notFor(d) } : {}) } : {}) };
+      return { ...m, dish: d?.dish ? m.id : null, servings: d?.serves ?? null, minutes: d?.minutes ?? null, shoppedFor: d?.shopped ?? null, cooks: { text: d ? cookingText(d, me) : "", people: d?.cooks ?? [], mine: !!d && mine(d, me), ...(d?.ready ? { ready: d.ready } : {}) }, ...(d ? { eats: { text: eatsText(d, me), count: eaters(d), mine: said(d, me) }, brings: { text: bringsText(d, me), mine: d.brings.find((b) => b.id === me)?.what ?? "", others: d.brings.filter((b) => b.id !== me) }, ...(d.date >= today ? { notFor: notFor(d) } : {}) } : {}) };
     }) })),
   };
 }
