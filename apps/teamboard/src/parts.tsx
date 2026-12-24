@@ -49,7 +49,7 @@ export function RiskPills({ task, personal = false }: { task: Pick<Task, "risk" 
 /** Where a bot's work on the task is (queued, working, waiting for its owner, done, failed). */
 export function WorkPill({ work }: { work: TaskWork }) {
   const label = workLabel(work);
-  return label ? <Pill kind={workTone(work)} icon="agent">{label}</Pill> : null;
+  return label ? <span class="t-work"><Pill kind={workTone(work)} icon="agent">{label}</Pill></span> : null;
 }
 
 /** The milestone a task belongs to, small and quiet. */

@@ -1163,7 +1163,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
             {task.work && (
               <>
                 <span class="k">Bot work</span>
-                <span class="v" role="status"><Pill kind={workTone(task.work)} icon="agent">{workLabel(task.work)}</Pill>{task.work.error ? <span class="muted"> {task.work.error}</span> : null}
+                <span class="v kv-work" role="status"><Pill kind={workTone(task.work)} icon="agent">{workLabel(task.work)}</Pill>{task.work.error ? <span class="muted"> {task.work.error}</span> : null}
                   {onStartWork && task.work.state === "waiting_owner" && task.work.wait === "start" ? <> <Button size="sm" onClick={() => onStartWork(task)} title="Read the task first: the bot runs on it as it is">Start</Button></> : null}
                   {onDeclineWork && task.work.state === "waiting_owner" && task.work.wait !== "result" ? <> <Button size="sm" onClick={() => onDeclineWork(task)}>Turn down</Button></> : null}
                 </span>

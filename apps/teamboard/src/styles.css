@@ -97,6 +97,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .t-chips > .t-labels, .t-chips > .t-cf { display: contents; }
 .t-meta { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-meta); color: var(--muted); min-width: 0; }
 .t-meta .who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 99999 auto; } /* far ahead of .t-when, which wraps as soon as it gives up a hair */
+/* Where a bot's work stands goes on to a second line before it covers the date or squeezes the bot's name away. */
+.t-meta:has(> .t-work) { flex-wrap: wrap; }
+.t-meta:has(> .t-work) > .who { flex: 1 1 0; min-width: 12ch; }
+.t-work { flex: none; max-width: 100%; min-width: 0; display: inline-flex; }
 /* Names give way a whole word at a time ("Priya", not "Priya Ra…"): what does not fit wraps under the one line shown. Where
    not even the first name fits, the face alone says who. */
 .t-meta .who.words { display: inline-flex; flex-wrap: wrap; column-gap: var(--sp-1); line-height: var(--lh); max-height: calc(var(--lh) * 1em); }
@@ -157,7 +161,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .kv { display: grid; grid-template-columns: max(96px, 4.8em) minmax(0, 1fr); gap: var(--sp-25) var(--sp-3); align-items: center; font-size: var(--fs-sm); }
 .kv > label, .kv > .k { color: var(--muted); }
 /* A name beside more than one line stands level with the field, not between the field and what is under it. */
-.kv > .k:has(+ :is(.stack, .due-row)) { align-self: start; min-height: var(--field-h); display: flex; align-items: center; }
+.kv > .k:has(+ :is(.stack, .due-row, .kv-work)) { align-self: start; min-height: var(--field-h); display: flex; align-items: center; }
 .kv .v { min-width: 0; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .kv .stack { display: flex; flex-direction: column; gap: var(--sp-15); }
 .kv .due-row { display: flex; flex-wrap: wrap; gap: var(--sp-15); align-items: center; }
