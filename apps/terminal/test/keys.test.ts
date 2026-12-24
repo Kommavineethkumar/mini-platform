@@ -119,3 +119,10 @@ describe("run the last command again", () => {
     }
   });
 });
+
+it("the shortcut of Say what you want done exists only while that lab is on", () => {
+  const mac = k("H", { metaKey: true, shiftKey: true }), other = k("H", { ctrlKey: true, shiftKey: true });
+  expect([shortcutFor(mac, "mac", false, true), shortcutFor(other, "linux", false, true)]).toEqual([null, null]);
+  expect([shortcutFor(mac, "mac", false, false, true), shortcutFor(other, "win", false, false, true)]).toEqual(["sayIt", "sayIt"]);
+  expect(shortcutFor(k("h", { ctrlKey: true }), "linux", false, false, true)).toBeNull();
+});
