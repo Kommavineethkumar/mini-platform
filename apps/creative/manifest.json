@@ -189,6 +189,13 @@
       "default": false
     },
     {
+      "key": "labsLinks",
+      "type": "boolean",
+      "title": "Labs: Idea maps",
+      "description": "Idea maps in a Creative session: draw links between cards to show how the ideas hang together. Hover a card and pull the small knob on its edge onto another card, or use Connect to… in the card's menu. Each line follows both cards wherever they go, across lanes, up a lane as votes reorder it, into a stack or out of sight as the lane scrolls. A pill halfway along names the link in one press (leads to, because, needs, goes with, blocks, instead of) or in your own words, turns it around or takes it off. A link someone else makes draws itself on in their colour. On a phone a link to another lane is a small tag that goes there. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTrail",
       "type": "boolean",
       "title": "Labs: Where work has been",

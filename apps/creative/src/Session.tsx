@@ -75,6 +75,9 @@ import { FindCards } from "./FindCards";
 import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
 import { seededNotice, type SeedCard } from "./talkOver";
 import { unseenSeeds } from "./talkAgain";
+import { CONNECT_TO, LinksLayer } from "./LinksLayer";
+import { IdeaMap, SHOW_MAP } from "./IdeaMap";
+import { linksLab, linksOf, linksText } from "./links";
 import { SessionPins } from "./PinBoard";
 import { DoorKnocks, DoorScreen, useDoor } from "./KnockDoor";
 import { playHop, takeHop } from "./hop";
@@ -198,6 +201,8 @@ interface CardActions {
   /** Card stacks: takes the card out of its stack; `spread` takes every card out of the stack this card is on top of. */
   unstack(c: CardView): void;
   spread(top: CardView): void;
+  /** Idea maps (Labs): opens "Connect to…" for the card; left out while the lab is off. */
+  connect?(c: CardView): void;
   /** Card stacks: names the stack this card is on top of; null or blank takes the name off. */
   nameStack(top: CardView, name: string | null): void;
   show(id: string | null): void;
@@ -802,6 +807,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           {tucked && <MenuItem icon="layers" onClick={pick(() => act.unstack(view))}>Take out of the stack</MenuItem>}
           {stackMore > 0 && <MenuItem icon="edit" onClick={pick(() => setNaming(stackName ?? ""))}>{stackName ? "Rename the stack" : "Name the stack"}</MenuItem>}
           {stackMore > 0 && <MenuItem icon="layers" onClick={pick(() => act.spread(view))}>Spread out the stack</MenuItem>}
+          {act.connect && !readonly && <MenuItem icon="link" onClick={pick(() => act.connect?.(view))}>{CONNECT_TO}</MenuItem>}
           <MenuItem icon="puzzle" onClick={pick(() => act.app(view))}>Make an app from this</MenuItem>
           <MenuSep />
           <MenuItem icon="trash" danger onClick={pick(() => act.remove(view))}>Delete</MenuItem>
@@ -2112,6 +2118,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const [stacksOn, setStacksOn] = useState(() => { try { return stacksLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   useEffect(() => { try { return mini.on("settings", (s) => setStacksOn(stacksLab(s))); } catch { return undefined; } }, []);
   const stacks = useMemo(() => (stacksOn ? stacksOf(entries, board) : undefined), [stacksOn, entries, board]);
+  // Idea maps (Labs; links.ts, LinksLayer.tsx): Creative's own `labsLinks` setting, followed live. Off, no link is drawn,
+  // and links made while it was on come back when it is turned on again.
+  const [linksOn, setLinksOn] = useState(() => { try { return linksLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => { try { return mini.on("settings", (s) => setLinksOn(linksLab(s))); } catch { return undefined; } }, []);
+  const linkPick = useRef<((id: string) => void) | null>(null);
+  // "Tidy as a map" (IdeaMap.tsx): the linked cards laid out left to right over the lanes until it is closed.
+  const [mapOpen, setMapOpen] = useState(false);
+  useEffect(() => { if (!linksOn) setMapOpen(false); }, [linksOn]);
   // Session marks (Labs, marks.ts): the header's mark lights a glyph for each card, and this device keeps the count so the
   // list shows the session as full as it was when this person last looked.
   const marksOn = useMarksLab();
@@ -2550,6 +2564,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       if (offered) setNotice((n) => (n?.tone === "ok" || (n?.what === DELETE_FAILED && n.of === c.id) ? null : n));
       track(r.batch(ops)).catch((e: unknown) => { if (offered?.()) dropUndo(); failed(DELETE_FAILED, c.id)(e); });
     },
+    ...(linksOn ? { connect(c: CardView) { linkPick.current?.(c.id); } } : {}),
     show(id) { host(ctxRef.current.live?.spotlight(id)); },
     look(id) {
       // The live session deduplicates focus and clears it on stop; an idle gesture does not publish.
@@ -2570,7 +2585,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       edits.current.delete(id);
       if (held.current.has(id)) { letGone.current.add(id); letGo((n) => n + 1); }
     },
-  }), [failed, retried, host, patchCard, track, offerUndo, dropUndo, keepUnsaved, unsaved, opening.session]);
+  }), [failed, retried, host, patchCard, track, offerUndo, dropUndo, keepUnsaved, unsaved, opening.session, linksOn]);
 
   // Dragging a card to another lane: the drop goes through act.move, as the menu's "Move to" does. Escape puts it back.
   const [dragging, setDragging] = useState<Dragging | null>(null);
@@ -2731,7 +2746,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     return recapText(opening.title, kind, veiled ? veil(read) : read, recapDay(opening.starts ?? Date.now())) + (awardsNow.current ? awardsText(awardsNow.current) : "")
       + themesText(themesNow.current, veiled)
       // Weigh up a choice (Labs) adds what was decided, and why, after that.
-      + (decideOn ? decisionsText(rs.entries, (id) => cards.get(id)?.card.text) : "");
+      + (decideOn ? decisionsText(rs.entries, (id) => cards.get(id)?.card.text) : "")
+      // Idea maps (Labs) add the links between cards, as "A → leads to → B" lines.
+      + (linksOn ? linksText(linksOf(entries, read), (id) => cards.get(id)?.card.text) : "");
   };
   const awardsNow = useRef<readonly Award[] | undefined>(undefined);
   const saveRecapNow = useRef<() => boolean>(() => false);
@@ -2899,6 +2916,19 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     setEnterFrom(to > at ? "next" : "prev");
     setLaneAt(to);
   }, [at, laneCount]);
+  // Leaving the map: a pressed card is shown on the board (its lane first, with one lane at a time) and gets the keyboard;
+  // otherwise the keyboard goes back to the session's More button, where the map was opened.
+  const closeMap = useCallback((card: string | null) => {
+    setMapOpen(false);
+    const lane = card ? board.lanes.findIndex((l) => l.cards.some((c) => c.id === card)) : -1;
+    if (narrow && lane >= 0) showLane(lane);
+    requestAnimationFrame(() => {
+      const el = card ? lanesRef.current?.querySelector<HTMLElement>(`li.card[data-card="${CSS.escape(card)}"]`) : null;
+      const to = el ?? screen.current?.querySelector<HTMLElement>('.bar button[aria-label="More"]');
+      to?.focus({ preventScroll: !!el });
+      el?.scrollIntoView?.({ block: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
+    });
+  }, [board, narrow, showLane]);
   // A card about a part (Trail, Labs; aboutPart.ts): a press on a part in the sketch starts a card about it in the lane where
   // such cards go (a review's "To change"), with a chip the person can take off before posting. Nothing is written until they
   // write and post the card as any other. Only where they can write, and not once the session has ended.
@@ -3300,6 +3330,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {/* The actions people reach for most come first, then the order of the cards as one checked pair. A row
               that does not apply here is left out, not greyed. */}
           {copyable && <MenuItem icon="copy" onClick={() => { setMenu(null); void copy(); }}>Copy summary</MenuItem>}
+          {linksOn && board.cards > 1 && <MenuItem icon="map" check={mapOpen} onClick={() => { setMenu(null); setMapOpen(!mapOpen); }}>{SHOW_MAP}</MenuItem>}
           {copyable && <MenuItem icon="note" onClick={() => { setMenu(null); void putOnBoard(); }}>Put on a board</MenuItem>}
           {copyable && <MenuItem icon="puzzle" onClick={() => { setMenu(null); void makeApp(null); }}>Make an app from this</MenuItem>}
           {canRun && veiled && <MenuItem icon="eye" onClick={() => { setMenu(null); showVotes(); }}>{SHOW_VOTES}</MenuItem>}
@@ -3446,6 +3477,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
                 about={aboutAsk && aboutOpen && l.lane.id === aboutTo ? aboutAsk : undefined} onAboutClear={clearAbout}
               />
             ))}
+            {linksOn && room && !loading && (
+              <LinksLayer room={room} entries={entries} board={board} stacks={stacks} openStacks={openStacks} cards={cards} me={me} hues={hues} readOnly={rs.readOnly}
+                narrow={narrow} touchOnly={touchOnly} lanesRef={lanesRef} showLane={showLane} pickRef={linkPick} track={track} failed={failed} said={setSaid} offerUndo={offerUndo}
+                live={live} signal={signalRoom} />
+            )}
+            {linksOn && mapOpen && room && !loading && (
+              <IdeaMap entries={entries} board={board} cards={cards} hues={hues} lanesRef={lanesRef} onClose={closeMap} />
+            )}
             {live && <ReactionFloatM live={live} floats={!playOn} />}
             {!loading && <SessionPins session={opening.session} lanesRef={lanesRef} me={me} peers={peers} readonly={rs.readOnly} />}
             {live && playOn && <PlayAir live={live} host={lanesRef} />}
