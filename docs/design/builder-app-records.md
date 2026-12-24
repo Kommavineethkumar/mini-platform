@@ -48,7 +48,8 @@ promises; writes are saved a moment later and tried again when Mini could not be
 - A value that does not fit is an `Error` whose message is a sentence for the person ("Give the company of the lead.").
 - `onChange` runs once per turn after any change, whoever made it, so an app draws from one place.
 - `examples` shows records until the person has one of their own. They live in the page only: never saved, never seen by
-  the Agent. An example a real record links to becomes real.
+  the Agent. The first record of the person's own ends them in every table, for good; an example that record links to is kept
+  as a real one.
 - A change made outside the page arrives over Mini's event stream (`storage.changed`, for this app's own keys). The
   installed page's `connect-src` therefore also names the WebSocket of the one Mini it already talks to, and only for an
   app with tables. The token stays in the connection's closure as before.

@@ -37,7 +37,9 @@ button: `Add to my Mini`, or `Update in my Mini` with `Open` beside it. In an or
 
 Each change in the chat ends with one quiet line: `Version 3`, whether it is `On screen` or `Undone`, when, `Show changes` and
 `Go back`. While the first version is made, the stage lists the steps and, once Builder has planned it, what the app will do. An
-ask that comes to nothing stays in the chat with why, `Try again` and `Change what I asked`.
+ask that comes to nothing stays in the chat with why, `Try again` and `Change what I asked`. Once an app has seven changes, all
+but the last four fold into `8 earlier changes`: one line each, and a press opens a change in full. The version on screen never
+folds.
 
 **Edit mode.** With the no-code view on (Labs), the bar over the app has `Try it` and `Edit`. In `Try it` the app works as it
 will in Mini, and `Compare` is there once a version before can be compared. In `Edit` a press on the app selects a part, and the

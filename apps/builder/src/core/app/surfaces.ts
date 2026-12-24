@@ -87,25 +87,29 @@ function scriptText(html: string): string {
 }
 
 const quoted = (key: string) => new RegExp(`["'\`]${key}["'\`]`);
+/** The kit's `save("reminders", …)` writes the same key (kit.ts `APP_HELPERS`), so it counts as a write that names it. */
+const saves = (name: string) => new RegExp(`(?<![\\w$.])save\\s*\\(\\s*["'\`](?:app:)?${name}["'\`]`);
 const WIDGET_USE = quoted(WIDGET_KEY);
+const WIDGET_SAVE = saves("widget");
 const REMINDERS_USE = quoted(REMINDERS_KEY);
+const REMINDERS_SAVE = saves("reminders");
 /** `mini.inbox` as a call or a test, never `somemini.inbox` or `x.mini.inbox`. */
 export const INBOX_USE = /(?<![\w$.])mini\s*\.\s*inbox(?![\w$])/;
 /** A script that names the reminders key (platform.ts adds this to what needs `notify`). */
-export const REMINDERS_KEY_USE = REMINDERS_USE;
+export const REMINDERS_KEY_USE = new RegExp(`${REMINDERS_USE.source}|${REMINDERS_SAVE.source}`);
 
 /**
  * The conventions `html` uses, from its script and nothing else. The widget and the reminders need the reserved key as a
- * string in the script together with a localStorage write; the inbox needs `mini.inbox`.
+ * string in the script together with a localStorage write, or the kit's `save()` with its name; the inbox needs `mini.inbox`.
  */
 export function surfacesOf(html: string): AppSurfaces {
   const script = scriptText(html);
   const tables = TABLE_USE.test(script) ? tablesOf(html) : [];
   const writes = /(?<![\w$])localStorage\s*\.\s*setItem\s*\(|(?<![\w$])localStorage\s*\[/.test(script);
   return {
-    widget: writes && WIDGET_USE.test(script),
+    widget: (writes && WIDGET_USE.test(script)) || WIDGET_SAVE.test(script),
     inbox: INBOX_USE.test(script),
-    reminders: writes && REMINDERS_USE.test(script),
+    reminders: (writes && REMINDERS_USE.test(script)) || REMINDERS_SAVE.test(script),
     ...(tables.length > 0 ? { tables } : {}),
   };
 }

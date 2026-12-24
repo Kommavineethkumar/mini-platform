@@ -339,6 +339,15 @@ describe("the actions the Agent and other apps call", () => {
   });
 });
 
+describe("the kit's save() names Mini's own keys", () => {
+  it("so a widget or reminders saved with it are found, and reminders reach the background", () => {
+    const html = page(null, 'save("reminders", [{ at: 1, text: "Claim" }]); save("app:widget", { value: 3 });');
+    expect(surfacesOf(html)).toEqual({ widget: true, inbox: false, reminders: true });
+    expect(deriveCaps(html, [], []).caps).toContain("notify");
+    expect(surfacesOf(page(null, 'x.save("reminders", []); save("reminder", []);')).reminders).toBe(false);
+  });
+});
+
 describe("trying the app", () => {
   it("is a UTF-8 page even when the model did not say so", () => {
     const html = unzipStored(installPackage(draft()))["ui/index.html"] ?? "";
