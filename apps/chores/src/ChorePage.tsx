@@ -2,10 +2,12 @@
 // room (App.tsx), else in a sheet over it.
 import { Button, ErrorNote, IconButton, ListRow, Skeleton, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { moveRows } from "./ChoreList";
 import type { ChoreRow } from "./core";
 import { capital, fullDate } from "./days";
 import { menuAt, type MenuAt } from "./ChoreMenu";
 import { useSettled } from "./motion";
+import { useRowStops } from "./rowStops";
 import type { Entry } from "./worker";
 import { chores, explain } from "./useChores";
 
@@ -26,6 +28,7 @@ export function ChorePage({ row, version, onDone, onDoneOn, onResume, onMenu, on
   const page = useRef<HTMLDivElement>(null);
   useKeepFocus(page);
   const times = useRef<HTMLElement>(null), shown = all ? history : history?.slice(0, SHOWN);
+  useRowStops(times);
   useListMotion(times, shown?.map((e) => e.date) ?? [], { ready: !!history });
   const state = useRef<HTMLParagraphElement>(null);
   useSettled(state, `${row.when} ${row.doneToday}`);
@@ -53,8 +56,9 @@ export function ChorePage({ row, version, onDone, onDoneOn, onResume, onMenu, on
         <h3 class="ch-group">History</h3>
         {error ? <ErrorNote error={error} /> : !history ? slow && <Skeleton height={34} />
           : history.length === 0 ? <p class="muted ch-none">No dates yet. Press Done once it is done, or give the day it was last done.</p>
-          : <ul class="ch-history">{shown?.map((e) => (
-              <li key={e.date} data-flip-key={e.date}><ListRow wrap title={fullDate(e.date)} sub={e.note} meta="Change" aria-label={`Change ${fullDate(e.date)}${e.note ? `, ${e.note}` : ""}`} onClick={() => onEntry(row, e)} /></li>
+          // biome-ignore lint/a11y/noNoninteractiveElementInteractions: the arrow keys only move between the buttons inside
+          : <ul class="ch-history" onKeyDown={moveRows}>{shown?.map((e) => (
+              <li key={e.date} data-flip-key={e.date}><ListRow wrap data-col="open" title={fullDate(e.date)} sub={e.note} meta="Change" aria-label={`Change ${fullDate(e.date)}${e.note ? `, ${e.note}` : ""}`} onClick={() => onEntry(row, e)} /></li>
             ))}</ul>}
         {history && history.length > SHOWN && !all && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show all ${history.length}`}</Button>}
       </section>

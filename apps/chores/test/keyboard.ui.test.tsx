@@ -128,3 +128,31 @@ it("goes to Close when the last deleted chore is brought back", async () => {
   await press("Bring back Wash the car");
   expect(nameOf(document.activeElement ?? root)).toBe("Close");
 });
+
+describe("the days on a chore's page", () => {
+  const days = () => [...document.querySelectorAll<HTMLElement>(".ch-history button")], at = () => days().indexOf(document.activeElement as HTMLElement);
+  it("are one stop for Tab after Show all, with the arrows, Home and End between them, and a removed one leaves the keyboard on its neighbour", async () => {
+    const { chore } = await run("chores.add.v1", { name: "Wash the car", rhythm: "1 week" });
+    for (let d = 1; d <= 15; d++) await run("chores.done.v1", { id: chore.id, date: `2026-12-${String(d).padStart(2, "0")}` });
+    await mount();
+    await press("Wash the car");
+    await press("Show all 15");
+    expect(days()).toHaveLength(15);
+    expect(days().filter((b) => b.tabIndex === 0)).toHaveLength(1);
+    days()[0]?.focus();
+    await key(days()[0] ?? root, "ArrowDown");
+    expect(at()).toBe(1);
+    expect(days().filter((b) => b.tabIndex === 0)).toEqual([document.activeElement]);
+    await key(document.activeElement ?? root, "End");
+    expect(at()).toBe(14);
+    await key(document.activeElement ?? root, "Home");
+    expect(at()).toBe(0);
+    await key(document.activeElement ?? root, "ArrowDown");
+    const next = nameOf(days()[2] ?? root);
+    await press(nameOf(document.activeElement ?? root));
+    await press("Remove");
+    await settle(30);
+    expect(days()).toHaveLength(14);
+    expect(nameOf(document.activeElement ?? root)).toBe(next);
+  });
+});
