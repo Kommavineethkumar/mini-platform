@@ -42,6 +42,15 @@ A line that names no place (`Source: Voice`, a chat, a page number without a fil
 * **Sources in this note**, in More from two sources on, lists each page and PDF once with its quotes. It can add a "Sources" list at
   the end of the note, and update it there: lines Notes did not write are kept. The list and "Copy sources" name a PDF by its
   file, never by its folders.
+* **Your sources** (`apps/notes/src/gather/`), "Add from your sources…" in More, "Quote from a source" in the `/` menu, or
+  Ctrl- or Cmd-Shift-9, lists beside the text what the person kept: the rows of every `kept.items` app, a page's highlights one
+  by one, and the quotes already in other notes. A press writes the quote and its source line at the caret, as a block of its
+  own; Shift+Enter opens the place instead. What goes with the note comes first: the pages and PDFs it cites, then rows that
+  share unusual words with it. Notes asks the apps only while the list is open and stores nothing of what they answer but the
+  row that was pressed. Words an app cut short are asked for in full with `<ns>.kept.item.v1`; without it the quote ends in "…".
+  In a note other people can open, a PDF is named by its title and page, never its path, and what an app keeps for the person
+  alone with no page or PDF behind it (Agent memory) is not offered. The same quote can start a note, or go into one the person
+  picks, from a row opened in the sources list.
 * **A quote added to a note** whose last quote is from the same place (the same citation to the letter) joins it above that one
   line, so the citation stays the last line, where Stream reads it (`apps/notes/src/capture/add.ts`).
 

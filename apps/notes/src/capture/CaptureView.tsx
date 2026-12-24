@@ -139,7 +139,7 @@ function Sheet({ capture, busy, handoff, setHeading }: {
     setLine(next);
   };
   const [place, setPlace] = useState<Place>("mine");
-  const [existing, setExisting] = useState(false);
+  const [existing, setExisting] = useState(capture.into === "existing");
   const [target, setTarget] = useState<Target | null>(null);
   // The heading of the chosen note to add under, by its place in the list; null: at the end. It goes with the note it was chosen in.
   const [under, setUnder] = useState<{ note: Target; index: number } | null>(null);

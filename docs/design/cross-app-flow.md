@@ -58,6 +58,8 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 **Notes to Browser and Reader** (a quote's source, on the person's press; `apps/notes/src/sources/open.ts`): the view `sourceView` builds ([sources.md](sources.md)), nothing else. To the Browser `params = { url, quote? }`, and `kinFrom` (the note's own row id) while Kin is on and the note has a row; to the Reader `params = { path, page?, quote? }`. `quote` is at most 600 characters of the quote above the source line, never other text of the note. The installed apps are asked first: without the Browser the page opens as a plain link, without the Reader the note says so. "Copy sources" puts titles, page addresses and PDF file names on the clipboard, never a PDF's folders. Tests: `apps/notes/test/sources.test.ts`, `sources.ui.test.tsx`.
 
+**Browser, Reader and Agent into a note** ("Your sources"; `apps/notes/src/gather/`): the `kept.items` answers below, asked only while the list is open and held in that view's memory. A press writes one row into the open note (its words, the page's or PDF's title, and its address or path), and nothing else is kept. The address goes through `parseSource`, so it loses a session. A private tab's highlights and bookmarks are never in those answers. In a note other people can open, a PDF's path is left out and Agent memory is not listed (`apps/notes/test/gather.test.ts`, `gather.ui.test.tsx`).
+
 **Browser research packet** (to a Portal project): `type`, `version`, `title`, `revision`, `entries[]` of `{ url, title, note?, excerpt? ... }`; private pages are left out and only named in a left-out list by site.
 
 ## Private state

@@ -6,7 +6,7 @@
 //     { intent: "share.url",  data: { url, title?, excerpt? }, from }
 //     { intent: "share.text", data: { text, title?, url?, sourceTitle?, app?, path?, page? }, from }
 //   Direct (`mini.ui.openView({ app: "dev.mini.notes", view: "capture", params })`, the Browser's "Save page to Notes"):
-//     { capture: { url?, title?, selection?, text?, textCut?, app?, prefer?, quoted?, kind?, path?, page?, picture? }, kinFrom?, kinPage? }
+//     { capture: { url?, title?, selection?, text?, textCut?, app?, prefer?, quoted?, kind?, into?, path?, page?, picture? }, kinFrom?, kinPage? }
 //   (`text` is the page's text; `textCut: true` says the sender read only the start of a longer page; `quoted: true` says
 //   the selection is already Markdown quotes (the Browser's highlights) and is kept as it is; `kind` asks for a kind of note
 //   Notes would not guess, one of `SENDER_KINDS`.)
@@ -67,6 +67,8 @@ export interface Capture {
   quoted?: true;
   /** The kind the sender asked for, one of `SENDER_KINDS`. */
   kind?: NoteKind;
+  /** `into: "existing"`: the sheet opens on the choice of a note to add it to. */
+  into?: "existing";
   /** The sender's own entry it came from (an Agent chat), as Mini stamped it: the new note cites it. Never the Browser's. */
   cites?: NoteSource;
 }
@@ -138,7 +140,7 @@ export function parseCapture(params: unknown): Capture | null {
   const kind = SENDER_KINDS.includes(asked as NoteKind) ? (asked as NoteKind) : undefined;
   const c: Capture = {
     title, selection, pageText, ...(pageText && pageCut ? { pageCut: true as const } : {}), ...(url ? { url } : {}), ...(app ? { app } : {}), ...(fromApp ? { fromApp } : {}), ...(kin ? { kin } : {}), ...(doc ? { doc } : {}),
-    ...(picture ? { picture } : {}), ...(cites ? { cites } : {}), ...(quoted && selection ? { quoted: true as const } : {}), ...(kind ? { kind } : {}),
+    ...(picture ? { picture } : {}), ...(cites ? { cites } : {}), ...(quoted && selection ? { quoted: true as const } : {}), ...(kind ? { kind } : {}), ...(flat?.into === "existing" ? { into: "existing" as const } : {}),
   };
   const modes = captureModes(c);
   return modes.includes(prefer as CaptureMode) ? { ...c, prefer: prefer as CaptureMode } : c;

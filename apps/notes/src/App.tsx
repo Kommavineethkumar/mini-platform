@@ -66,6 +66,7 @@ import { useListAgain } from "./todos/TickedMenu";
 import { ShelfPicker, ShelfRail } from "./shelf/ShelfRail";
 import { ShelfItems, ShelfListHead } from "./shelf/ShelfList";
 import { ShelfDetail } from "./shelf/ShelfDetail";
+import { captureParams, noteOf } from "./gather/edit";
 type NoteReading = {
   room: NotesRoom; id: string; scope: string; actor: string; epoch: number; navigation: number; seq: number; text: string;
 };
@@ -1447,7 +1448,7 @@ export function App() {
         </section>
       )}
 
-      {showEditor && keptEntry && <ShelfDetail shelf={shelf} entry={keptEntry} compact={compact} onOpen={openKept} />}
+      {showEditor && keptEntry && <ShelfDetail shelf={shelf} entry={keptEntry} compact={compact} onOpen={openKept} onNewNote={readOnly ? undefined : (g) => void startFrom(noteOf(g, !!room || (team && !personalCopy)))} onInsert={(g) => mini.ui.openView({ view: "capture", slot: "pane", params: captureParams(g) })} />}
       {todos.page}
       {showEditor && !keptEntry && !todos.shown && (
         <NoteEditor refs={refs} sel={sel} compact={compact} shell={shell} inTrash={inTrash} readOnly={readOnly} team={team} personalCopy={personalCopy}

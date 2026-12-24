@@ -158,8 +158,8 @@ export function citesOf(text: string): Cite[] {
 /** A page's site: "github.com". */
 export const siteOf = (url: string): string => url.replace(/^https?:\/\/(www\.)?/i, "").split(/[/?#]/)[0] ?? "";
 
-/** The place a source is, at the words of one of its quotes. */
-export const atQuote = (c: Cite, q: Quote): SourceRef => parseSource({ ...c.place, quote: q.text }) ?? c.place;
+/** The place a source is, at the words of one of its quotes. A quote cut with "…" is looked for by the words before it. */
+export const atQuote = (c: Cite, q: Quote): SourceRef => parseSource({ ...c.place, quote: q.text.replace(/\s*…$/, "") }) ?? c.place;
 
 /** What a press on the source line itself opens: at its quote when it has one, the page or PDF page when it has several. */
 export const openOf = (c: Cite): SourceRef => (c.quotes.length === 1 && c.quotes[0] ? atQuote(c, c.quotes[0]) : c.place);
