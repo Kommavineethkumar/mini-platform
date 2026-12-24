@@ -35,7 +35,7 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
 - **Comment** in the line (**4 comments** once there are some) opens the records, the ones people talked about first, with a box to find one by
   name. A press on one shows what was said about it, oldest first, and a box to answer. So the talk about a task stays with the task, in the
   app, whatever the app looks like. A change in the list above has **Comment** beside it too.
-- The app's own page can lead there: `mini.comments("deals", deal.id)` is `null` where nobody can comment, else `{ count, open() }`. `open()`
+- The app's own page can lead there: `mini.comments("deals", deal.id)` is `null` where nobody can comment, else `{ count, open(), hand() }`, `hand` only for someone who may hand it over. `open()`
   opens Mini's comments at that record, after a press only, and closing them goes back to what was pressed. The app learns how many there are and no word of
   them, and it can't write one. Ready-made apps have the button on a record's page, and so has the window Mini draws for a record.
 - A comment is new like a change is: **1 new comment, with your name** when it has `@Kim` or Kim's whole name in it. A press on it opens the talk.
@@ -53,6 +53,19 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
   goes to the last one, which only closes.
 
 The line is not shown in a personal workspace, or to someone who may neither share nor see anything shared.
+
+### A record is one of the team's items
+
+While records are shared, the one a person has open is a shared item of Mini's, as a board or a note is (CONTRACT § 5, "Shared items").
+
+- Teammates see who has it open, in "Here now" and as faces in the view's header, and can go there. It can be kept on the team shelf and
+  linked to: **Copy link** in the view's options, and it can be put in a message in any app.
+- **Hand to a teammate…** is under a record's comments, on its page in a ready-made app, in the window Mini draws for a record, and in the
+  view's options. Mini's own form opens: who gets it, and a note. They have it in their inbox, and a press there opens the app at that record.
+- Naming someone in a comment tells them in the app. When they do not have it open, the line says so and points to handing it over.
+- Whoever is sent a record and still keeps their own in this app reads "What you opened is in the records Asha shares with Design.", with
+  **Open the shared records** and **Not now**. Nothing is joined without the press. When the records are not shared any more, it says that.
+- The talk about a record stays in the app's comments. Mini's own discussion of the item holds only what goes with a hand-over or a look.
 
 ## How it works
 
@@ -113,6 +126,13 @@ ones Team board uses, always in the scope of the workspace, also when the app is
   An app published before this shows no comments until it is published again.
 - Who has the app open is the room's presence, sent for one table only. Someone whose app is hidden or closed is gone from it.
 
+**On show.** The app says which record's page is open (`mini.viewing(table, id)`); Mini's own window for a record and the comments say it
+themselves. `sdk/js/src/teamShown.ts` looks the record up in the shared ones and only then sends `shared.show`, with the key
+`record:<table>:<id>` and the record's name. So a private record is never named, whatever the app's code says. Comments come before the
+window, and the window before the page. "Hand to a teammate" shows the record, waits for Mini's `shared.info` about it and then asks for the
+form (`shared.ask`); without an answer in 4 s the line says so. The key that comes back in `sharedItem` is another person's word: the page's boot
+only takes it apart (`installedRuntime.ts`), and the line opens it once the shared records are in use here.
+
 ## The Agent, other apps and scheduled work
 
 These run in `worker.js` with no page, and a worker has no way to the Portal. While shared records are what this person uses
@@ -154,6 +174,7 @@ These run in `worker.js` with no page, and a worker has no way to the Portal. Wh
   app does by itself, what its actions do for the Agent and what is changed offline is not. An app published before this tells nothing
   until it is published again.
 - An app published before this does not say its version, so nobody is told that someone has that one. Guests and viewers write nothing, so theirs is not known either.
+- An app published before this names no record to Mini, and one opened from a hand-over just opens. It is up to date once it is published again.
 - A comment can be taken back by whoever wrote it, not by an admin; an admin can delete the shared records with all of them.
 - Every record, and what is said about it, is seen by everyone in the workspace. There is no "only my manager sees this": do not share salaries this way.
 

@@ -19,8 +19,11 @@ export interface SharedItem {
 
 /** What an app says its view shows: the item, whether Mini offers its own discussion of it, and who draws who is there. */
 export interface ShownItem extends SharedItem {
-  /** `false` when the app has its own place to talk about the whole item: Mini then offers no discussion and no hand-over, which is one. */
-  discussion?: false;
+  /**
+   * For an app that has its own place to talk about the whole item. `false`: Mini offers no discussion, and no hand-over, which is
+   * one. `"handOver"`: it can be handed to a teammate and asked a look for, and Mini offers "Discuss" only once that was done.
+   */
+  discussion?: false | "handOver";
   /**
    * The app draws who has this item open by itself, where the person sees it now. Mini then leaves its own faces out of the view's
    * header, so nobody is drawn twice. Say it only while those faces are in sight, and only when they are about this item.
@@ -79,14 +82,14 @@ export const parseDid = (raw: unknown): string | undefined =>
   parseSharedItem({ key: "n", title: raw })?.title.slice(0, DID_MAX).replace(/[\ud800-\udbff]$/, "").replace(/[\s.,;:!]+$/, "") || undefined;
 
 /**
- * What an app said its view shows (`shared.show`), or null when its key or title is not usable. Only an exact `false` turns the
- * discussion off, and only a boolean says who draws the faces. Any other field is dropped.
+ * What an app said its view shows (`shared.show`), or null when its key or title is not usable. Only an exact `false` or
+ * `"handOver"` says something of the discussion, and only a boolean says who draws the faces. Any other field is dropped.
  */
 export function parseShownItem(raw: unknown): ShownItem | null {
   const item = parseSharedItem(raw);
   if (!item) return null;
   const { discussion, ownPresence } = raw as { discussion?: unknown; ownPresence?: unknown };
-  return { ...item, ...(discussion === false ? { discussion } : {}), ...(typeof ownPresence === "boolean" ? { ownPresence } : {}) };
+  return { ...item, ...(discussion === false || discussion === "handOver" ? { discussion } : {}), ...(typeof ownPresence === "boolean" ? { ownPresence } : {}) };
 }
 
 /** The key in view params Mini opened the app with, or null when they are not exactly that. */
