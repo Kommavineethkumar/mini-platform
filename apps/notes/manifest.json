@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.39.0",
+  "version": "1.40.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2687,11 +2687,12 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to-dos to Board, and add tasks there only when you press Add. Ask Board which of its tasks the note you have open is on, to show them under the note. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note",
+      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Ask Reader for the authors and year of the PDFs a note quotes, when you open its reference list. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to-dos to Board, and add tasks there only when you press Add. Ask Board which of its tasks the note you have open is on, to show them under the note. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note",
       "actions": [
         "*.kept.list.v1",
         "*.kept.about.v1",
         "*.kept.item.v1",
+        "reader.cite.details.v1",
         "recipes.note.run.v1",
         "recipes.note.stop.v1",
         "recipes.note.runs.v1",
