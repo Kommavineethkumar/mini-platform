@@ -162,6 +162,8 @@ Added 2026-12-24. "Add a task or project" in Portal's Messages puts one or more 
 
 Unread rows are in two groups. **Waiting on you** holds what is given to the reader: a task, a hand-over, a review, a plan to change or look over, their bot waiting for them, a teammate asking to share an app (`waitsOnMe` in `state/inboxLogic.ts`). **New** holds the rest: mentions, and news such as a finished bot. A row with both is worded by what waits. "Mark all read" stands on New alone, so clearing the mentions never clears work. `waitsOnMe` is also what no mute keeps back.
 
+**What came of a hand-over** is worded as that, not as a mention: "Ben has", "Ben gave back" and "Ben finished", then the title, with what Ben wrote under it (`outcomeOf` in `state/inboxAnswerLogic.ts`, `outcomeNote` in `@mini/briefs/handover`). One that came back waits on the reader again. "Ben has" asks for nothing: it is in the list, and neither read out nor part of the catch-up (`quiet`).
+
 ### One catch-up on coming back
 
 While no Mini window is in front, what arrives is only counted on the bell. When the person comes back after 15 minutes or more, one notice says all of it: "While you were away: 2 things wait on you, and 3 more are new." Its button opens the inbox, or the item when there is only one. Going from one Mini window to another is not being away. Nothing is said when the inbox is open, when nothing came, or in a focus block, whose digest says it. Code: `state/inboxCatchUp.ts`, words in `state/inboxCatchUpLogic.ts`.

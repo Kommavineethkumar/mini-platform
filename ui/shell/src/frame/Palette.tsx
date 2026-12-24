@@ -94,6 +94,7 @@ import { BROWSE_ROW_ID, SKILLS_GROUP_KEY, browsePaneSkills, browseRow, isSkillRo
 import { forgetOpened, liftOpened, noteOpened, openedIn, openedList, reloadOpened } from "../state/openedLately";
 import { checkOpened } from "../state/openedCheck";
 import { pickUpItems, pickUpOf, placePickUp } from "./palette/pickUp";
+import { RECIPES_HERE_ID, namesRecipes, placeRecipesHere, useRecipesHere } from "./palette/recipesHere";
 import { PlaceChip, usePlaceFilter } from "./palette/PlaceFilter";
 import { PLACES_GROUP_KEY, PLACE_ROWS, WIDEN_ID, offerRows, offeredBy, offeredPlaces, placeSays, widenRow } from "./palette/typedPlace";
 import { entries as sidebarEntries } from "../state/sidebar";
@@ -854,7 +855,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const peersNow = labKin.value ? peerWindows.value : null;
   // First week: built again once the bar has worked out which step to suggest.
   const weekStep = theWeekStep.value;
-  const built = useMemo(() => buildItems(actions), [custom.commands, actions, apps.value, catalogVersion.value, pluginCommands.value, addOnReadFailed.value, phone, keptAtOpen, thereAtOpen, peersNow, weekStep]);
+  // Recipes' lab "Recipes for the app you're in" (palette/recipesHere.ts): one row for the app the launcher is open over; null with it off.
+  const front = standalone || focused.value?.appId === CORE ? null : focused.value;
+  const recipesHere = useRecipesHere({ on: !standalone, appId: front?.appId, name: paneApp, actions, before: () => { follow.current ??= searchSelection.current; } });
+  const built = useMemo(() => [...buildItems(actions), ...(recipesHere ? [recipesHere] : [])], [recipesHere, custom.commands, actions, apps.value, catalogVersion.value, pluginCommands.value, addOnReadFailed.value, phone, keptAtOpen, thereAtOpen, peersNow, weekStep]);
   // Settings that change right here, each with its present value (palette/settingRows.ts).
   const settingRows = useSettingRows({ query: q, standalone, locked, seq: session.seq });
   const every = useMemo(() => [...uncovered(built, settingRows.items, [...custom.pins, ...Object.keys(custom.aliases), ...palettePins.value, paletteRow.value]), ...settingRows.items], [built, settingRows.items, custom, palettePins.value, paletteRow.value]);
@@ -927,7 +931,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       return { items: crossItems(shownCross), own: undefined, found: shownCross.length, recall };
     }
 
-    let pool = all;
+    // The row for the front app's recipes is found by words for recipes, not by the app's name (palette/recipesHere.ts).
+    let pool = recipesHere && query && !pinIds.includes(RECIPES_HERE_ID) && !namesRecipes(query) ? all.filter((i) => i.id !== RECIPES_HERE_ID) : all;
     if (!query) {
       const recent = recentItems(all, usage, all.length);
       const seen = new Set(recent.map((i) => i.id));
@@ -1047,7 +1052,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const undoAct = barOn && !query && scope === "all" && !locked ? undoAction(undoNow, actions, ws, now) : null;
     const undo = undoNow && undoAct ? [undoItem(undoNow, undoAct, now)] : [];
     return { items: r, own, found: shownCross.length, pinned, suggested, sel: query ? [] : withOffers(selRows, tools.offers), noMatch, answers, undo, skills, words, again, instead };
-  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane, only, opened, offers, installedApps, quick, glance.items, byTime.items, here.items, tools.found, tools.offers, lead, people.items]);
+  }, [all, recipesHere, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane, only, opened, offers, installedApps, quick, glance.items, byTime.items, here.items, tools.found, tools.offers, lead, people.items]);
 
   // "/", "plans/", "docs/no": that folder's own list in place of the search (palette/pathWalk.ts).
   const walk = usePathWalk({ on: scope === "all" && !only && !locked && !scopedOn && !reelFocus && !calc && !pasted, q, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, setQ });
@@ -1128,13 +1133,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const sheetOn = scope === "all" && !locked && !scopedOn && !only && !reelFocus && !!q.trim();
   const examples = useMemo(() => (sheetOn ? examplesNow({ actions, now: Date.now(), agent: !!agent, standalone, open: !standalone && openNowItems(openViews.peek(), GO_TO_WORDS).length > 0 }) : []), [sheetOn, actions, agent, standalone]);
   const sheet = examples.length ? asksSheet(q) : null;
-  const groups = useMemo((): PaletteGroup[] => walk.place(people.place(placeSheet(nowNew(byTime.place(((): PaletteGroup[] => {
+  const placeHere = (gs: PaletteGroup[]) => (recipesHere && !q.trim() && scope === "all" && !scopedOn && !only && !reelFocus ? placeRecipesHere(gs, all.find((i) => i.id === RECIPES_HERE_ID), paneApp) : gs);
+  const groups = useMemo((): PaletteGroup[] => walk.place(people.place(placeSheet(placeHere(nowNew(byTime.place(((): PaletteGroup[] => {
     const set = { keep: alias ? 1 : 0, all: scope === "all" };
     if (alias) return placeGlance(placeSettings(placeQuickAdd(leadRow(listed, alias.item, ALIAS_GROUP_KEY, OWN_WORD_TITLE), quick, q, 1), q, set), glance.glance, glance.items, 1);
     if (tools.found.rows.length) return placeTextTools(placeQuickAdd(listed, quick, q), tools.found, q);
     const row = askedFor && !q.trim() ? every.find((i) => i.id === askedFor) : undefined;
     return row ? leadRow(listed, row, ASKED_GROUP_KEY, "Shown to you") : placeGlance(placeSettings(placeQuickAdd(lead.place(listed), quick, q), q, set), glance.glance, glance.items);
-  })(), alias ? 1 : 0)), q, examples), alias ? 1 : 0)), [listed, alias, askedFor, every, q, quick, glance, byTime, nowNew, scope, tools.found, lead, people.place, walk.place, examples]);
+  })(), alias ? 1 : 0))), q, examples), alias ? 1 : 0)), [listed, recipesHere, all, alias, askedFor, every, q, quick, glance, byTime, nowNew, scope, tools.found, lead, people.place, walk.place, examples]);
   useEffect(() => { if (askedFor) follow.current = askedFor; }, [askedFor]);
 
   // Where the bar opens (lab on): over the focused pane, read from its box on screen; window-centred (null) without a
