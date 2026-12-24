@@ -8,6 +8,12 @@ Decisions the owner made that shape the plan. Newest first. Each points to where
 | --- | --- | --- | --- |
 | D174 | Your rules | (Builder's call; the owner asked for plain rules that hold in every app and chat.) (1) A rule is written only by the person's own press; a message that sounds like one offers to keep it. No action, bot, setup, file, page or shared item can add, change or pause one. (2) Where every word of a rule can be read, Mini holds each step to it in code; otherwise the agent reads it, and the screen says which. (3) A rule only stops a step or asks first. It never allows one, and words that ask for fewer questions are refused. (4) What code cannot read in a step, a time in words or an id for a person, is asked about. (5) Automatic checks joined them as ready-made rules, in one place. | Rules go with the person across workspaces. Memory stays what the agent knows about someone, and a setup stays a set of choices for one chat. Rules that cannot be read make a run read-only instead of running without them. |
 
+## 2026-12-24: Changes across apps, all together or not at all (extends D164; see [agent-together.md](design/agent-together.md))
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D167 | One list, one yes, one Undo | (Builder's call; the owner asked for what the agent can do across apps.) (1) When one request needs several changes, the Agent lists all of them first and Mini asks once. The yes covers exactly those calls, once each, and never more than Full mode would allow; what always asks still asks. (2) What can be put back is made first, the rest last. (3) When one can't be made, Mini puts back the ones before it by itself, as part of what the person said yes to. This is the one use of the Undo path (D164) without a press: a fixed rule, never a choice of the model's, and only a kept copy or the way back the app itself named, never anything that sends data out of Mini. (4) Once something has gone out, nothing before it is taken away. (5) What stays, and what is not known, is said. | `crates/mini-host/src/together.rs`, `apps/agent/src/core/together.ts` and `together-run.ts`. An app that gives an action an undo adds it to `core/way-back.ts`, or the list says it can't be put back. |
+
 ## 2026-12-24: Whose skills the Agent follows (see [apps/agent.md](apps/agent.md))
 
 | # | Topic | Decision | Consequence |

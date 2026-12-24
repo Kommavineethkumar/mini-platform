@@ -30,7 +30,11 @@ const VERBS: readonly { kind: RuleKind; re: RegExp; /** Says nothing alone ("nev
 
 /** Words that say nothing a check would have to hold, once the parts it does hold are taken out. */
 const FILLER = new Set(("a an the my our me i us you your please mini agent ever any anything anyone anybody everything everyone nothing something it its this that these those of on in at to for with from by and or be is are do does "
-  + "should must can may will not no never dont always only again all new first before then put add create make have app apps site website web page pages out up through into onto").split(" "));
+  + "should must can may will only again new first before then put add create make have app apps site website web page pages out up through into onto").split(" "));
+/** What was taken out of the sentence, by sort, so that what joins two of them can still be seen. */
+const MARK = { app: "\u0001", site: "\u0002", person: "\u0003", time: "\u0004", day: "\u0005", cost: "\u0006" } as const;
+/** "Sam or Priya" is one part, not two. */
+const joined = (s: string) => Object.values(MARK).reduce((t, k) => t.replace(new RegExp(`${k}(?:(?:\\s|,|\\b(?:or|and|to|on|with|in)\\b)*${k})+`, "g"), k), s);
 /** The things a kind of step is usually about, which add nothing to it. */
 const THINGS: Record<RuleKind, readonly string[]> = {
   book: "book booking bookings meeting meetings appointment appointments event events call calls calendar schedule invite invites invitation invitations time slot slots start starts starting begin begins beginning".split(" "),
@@ -72,11 +76,13 @@ interface Taken { rest: string; when?: RuleWhen; bad?: true }
 function takeWhen(text: string): Taken {
   let rest = text, from: number | undefined, to: number | undefined, bad = false, found = 0;
   const only = /\bonly\b/.test(text);
-  const take = (re: RegExp, use: (g: (string | undefined)[]) => boolean) => {
+  // "Before Friday" is a date to come, not every Friday.
+  if (new RegExp(`\\b(?:before|after|by|since|past|(from))\\s+(?:the\\s+)?(?:weekends?|${DAY_WORD})\\b(?!\\s*(?:to|until|till|through|-|–)\\s*${DAY_WORD}\\b)`).test(text)) return { rest, bad: true };
+  const take = (re: RegExp, use: (g: (string | undefined)[]) => boolean, mark: string = MARK.time) => {
     rest = rest.replace(re, (_all: string, ...g: unknown[]) => {
       found++;
       if (!use(g.map((x) => (typeof x === "string" ? x : undefined)))) bad = true;
-      return " ";
+      return ` ${mark} `;
     });
   };
   // A number of things or minutes is not a time ("before 10 minutes"): its word stays behind and leaves the rule to the agent.
@@ -116,10 +122,11 @@ function takeWhen(text: string): Taken {
     const run: number[] = [];
     for (let d = a; ; d = (d + 1) % 7) { run.push(d); if (d === b) break; }
     return addDays(run);
-  });
-  take(/\b(?:on |at |over )?(?:the )?weekends?\b/g, () => addDays([0, 6]));
-  take(/\b(?:on )?(?:weekdays?|week days?|work(?:ing)? ?days?)\b/g, () => addDays([1, 2, 3, 4, 5]));
-  take(new RegExp(`\\b(?:on )?${DAY_WORD}(?:(?:\\s*,\\s*(?:and |or )?|\\s+(?:and|or)\\s+)(?:on )?${DAY_WORD})*\\b`, "g"), () => true);
+  }, MARK.day);
+  take(/\b(?:on |at |over )?(?:the )?weekends?\b/g, () => addDays([0, 6]), MARK.day);
+  take(/\b(?:on )?(?:weekdays?|week days?|work(?:ing)? ?days?)\b/g, () => addDays([1, 2, 3, 4, 5]), MARK.day);
+  take(new RegExp(`\\b(?:on )?${DAY_WORD}(?:(?:\\s*,\\s*(?:and |or )?|\\s+(?:and|or)\\s+)(?:on )?${DAY_WORD})*\\b`, "g"), () => true, MARK.day);
+  rest = joined(rest);
   if (rest !== text) for (const m of text.matchAll(new RegExp(`\\b(${DAY_WORD})\\b(?!\\s*(?:to|until|till|through|-|–)\\s*${DAY_WORD}\\b)`, "g"))) if (!days?.includes(dayOf(m[1]))) addDays([dayOf(m[1])]);
   if (!found) return { rest: text };
   // One edge alone runs to the start or the end of the day.
@@ -151,7 +158,7 @@ function takePeople(text: string): { rest: string; people: string[] } {
     // The first word of a sentence has a capital whatever it is.
     if (!m.includes("@") && (at === 0 || NOT_PEOPLE.has(m.toLowerCase()) || isDay(m) || NOT_BEFORE.test(text.slice(0, at)) || THING_NEXT.test(text.slice(at + m.length)))) return m;
     people.push(m);
-    return " ";
+    return ` ${MARK.person} `;
   });
   return { rest, people };
 }
@@ -179,6 +186,8 @@ export function readRule(typed: string, apps: readonly AppName[] = []): Reading 
   else if (NEVER.test(text)) { then = "stop"; text = text.replace(NEVER, " "); }
   else if (/\bonly\b/i.test(text)) then = "stop";
   if (!then) return { is: "words" };
+  // More than one sentence, or a second wish beside the first: one check cannot hold both.
+  if (/[;!?%]|(?:\p{L}{3,}|\d)\.\s+\S|:\s|\b(?:always|percent)\b/iu.test(text)) return { is: "words" };
   const only = /\bonly\b/i.test(text);
   text = squash(text);
   // Everybody but some: "to anyone but Priya".
@@ -194,19 +203,19 @@ export function readRule(typed: string, apps: readonly AppName[] = []): Reading 
   const used: AppName[] = [];
   for (const a of [...apps].sort((x, y) => y.name.length - x.name.length)) {
     const re = new RegExp(`(^|[^\\p{L}\\d])(?:(?:in|on|with|from|to|via|through|using)\\s+)?(?:(?:my|the)\\s+)?${escape(a.name)}(?:\\s+app)?(?=$|[^\\p{L}\\d])`, "u");
-    if (a.name.length > 1 && re.test(text)) { used.push({ id: a.id, name: a.name }); text = text.replace(re, "$1 "); }
+    if (a.name.length > 1 && re.test(text)) { used.push({ id: a.id, name: a.name }); text = text.replace(re, `$1 ${MARK.app} `); }
   }
   const sites: string[] = [];
   text = text.replace(/(^|[\s(])(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?:\/\S*)?(?=$|[\s),;])/gi, (m, lead: string, host: string) => {
     if (/\d$/.test(host) || /^[ap]\.m$/i.test(host)) return m;
     sites.push(host.toLowerCase().replace(/^www\./, ""));
-    return `${lead} `;
+    return `${lead} ${MARK.site} `;
   });
   const who = takePeople(text);
-  let low = squash(who.rest).toLowerCase();
+  let low = joined(squash(who.rest).toLowerCase());
 
   let over: number | undefined;
-  low = low.replace(/\b(?:over|above|more than|costs? more than|costing more than)\s+(?:[$€£₹]|usd|eur|gbp|inr|rs\.?)?\s*(\d[\d,]*(?:\.\d+)?)\s*(k)?\s*(?:dollars?|euros?|pounds?|rupees?|usd|eur|gbp|inr)?(?![\w])/g, (_m, n: string, k: string | undefined) => { over = Number(n.replace(/,/g, "")) * (k ? 1000 : 1); return " "; });
+  low = low.replace(/\b(?:over|above|more than|costs? more than|costing more than)\s+(?:[$€£₹]|usd|eur|gbp|inr|rs\.?)?\s*(\d[\d,]*(?:\.\d+)?)\s*(k)?\s*(?:dollars?|euros?|pounds?|rupees?|usd|eur|gbp|inr)?(?![\w])/g, (_m, n: string, k: string | undefined) => { over = Number(n.replace(/,/g, "")) * (k ? 1000 : 1); return ` ${MARK.cost} `; });
   const timed = takeWhen(low);
   if (timed.bad) return { is: "words" };
   low = squash(timed.rest);
@@ -217,8 +226,13 @@ export function readRule(typed: string, apps: readonly AppName[] = []): Reading 
   if (!verb) return { is: "words" };
   const kind = verb.kind;
   const things = new Set(THINGS[kind]);
-  const left = low.replace(verb.re, " ").replace(/[^\p{L}\p{N}\s@'-]/gu, " ").split(/\s+/).filter((w) => w && w !== "-" && !FILLER.has(w.replace(/'/g, "")) && !things.has(w));
+  const left = low.replace(verb.re, " ").replace(/[^\p{L}\p{N}\s@'-]/gu, " ").replace(/[\u0001-\u0006]/g, " ").split(/\s+/).filter((w) => w && w !== "-" && !FILLER.has(w.replace(/'/g, "")) && !things.has(w));
   if (left.length) return { is: "words" };
+  // "Never email me" and "never reply all" are about whom, which "me" and "all" do not say to code.
+  if (kind === "send" && /\b(?:me|us)\b/.test(low)) return { is: "words" };
+  // "Email Sam or post to Slack" is two rules: "or" may join two verbs or two of one sort, never a person and an app.
+  const said = low.replace(/,/g, " ").split(/\s+/).filter((w) => w && !(FILLER.has(w) && w !== "or" && w !== "and"));
+  if (new Set(low.match(/[\u0001-\u0006]/g)).size > 1 && said.some((w, i) => (w === "or" || w === "and") && !(things.has(said[i - 1] ?? "") && things.has(said[i + 1] ?? "")))) return { is: "words" };
   if (over !== undefined && kind !== "pay") return { is: "words" };
   if (who.people.length && kind !== "send" && kind !== "book") return { is: "words" };
   if (sites.length && kind !== "open" && kind !== "send" && kind !== "pay" && kind !== "change") return { is: "words" };

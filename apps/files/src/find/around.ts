@@ -1,7 +1,7 @@
 // The words around a text match, cut so the match itself is in sight on a search result's one short line. Pure.
 
 /** How much of the text before the match is worth its room. */
-const BEFORE = 18;
+const BEFORE = 6;
 const fold = (text: string) => text.toLowerCase();
 
 export interface Around { before: string; hit: string; after: string }

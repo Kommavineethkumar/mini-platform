@@ -19,21 +19,24 @@ const DAY = 1440;
 // ---------------------------------------------------------------- the time on the person's clock
 
 /** A moment as minutes of the person's own clock since 1970, so that a day and an hour can be read off it. */
+const atHome = (clock: RuleClock) => clock.tzOffsetMinutes === undefined || clock.tzOffsetMinutes === -new Date(clock.now).getTimezoneOffset();
 function localMinutes(ms: number, clock: RuleClock): number {
-  const here = -new Date(clock.now).getTimezoneOffset();
   // Where this runs on the person's own time zone, its rules for summer time hold for a date months away too.
-  const offset = clock.tzOffsetMinutes === undefined || clock.tzOffsetMinutes === here ? -new Date(ms).getTimezoneOffset() : clock.tzOffsetMinutes;
+  const offset = atHome(clock) || clock.tzOffsetMinutes === undefined ? -new Date(ms).getTimezoneOffset() : clock.tzOffsetMinutes;
   return Math.floor(ms / 60_000) + offset;
 }
 const dayOf = (m: number) => (((Math.floor(m / DAY) + 4) % 7) + 7) % 7; // 1 January 1970 was a Thursday
 const minuteOf = (m: number) => ((m % DAY) + DAY) % DAY;
 
 /** What a value says about a time: a whole moment, a day, an hour of the day, or something nobody but a person can read. */
-type Said = { at: number } | { date: number } | { time: number } | "unclear" | undefined;
+type Said = { at: number; loose?: true } | { date: number } | { time: number } | "unclear" | undefined;
+
+/** A moment on the person's clock. Where only today's distance from UTC is known, a date weeks away may be an hour off. */
+const moment = (ms: number, clock: RuleClock): { at: number; loose?: true } => ({ at: localMinutes(ms, clock), ...(atHome(clock) || Math.abs(ms - clock.now) < 7 * 864e5 ? {} : { loose: true as const }) });
 
 function readTime(v: unknown, clock: RuleClock): Said {
   if (v === undefined || v === null || v === "" || typeof v === "boolean") return undefined;
-  if (typeof v === "number") return !Number.isFinite(v) ? "unclear" : v > 1e11 ? { at: localMinutes(v, clock) } : v > 1e9 ? { at: localMinutes(v * 1000, clock) } : "unclear";
+  if (typeof v === "number") return !Number.isFinite(v) ? "unclear" : v > 1e11 ? moment(v, clock) : v > 1e9 ? moment(v * 1000, clock) : "unclear";
   if (isRecord(v)) {
     const zone = v.timeZone ?? v.timezone;
     const got = readTime(v.dateTime ?? v.datetime ?? v.date ?? v.at ?? v.value, clock);
@@ -49,7 +52,7 @@ function readTime(v: unknown, clock: RuleClock): Said {
     const wall = day + Number(m[4]) * 60 + Number(m[5]);
     if (!m[6]) return { at: wall };
     const off = /^z$/i.test(m[6]) ? 0 : (m[6][0] === "-" ? -1 : 1) * (Number(m[6].slice(1, 3)) * 60 + Number(m[6].slice(-2)));
-    return { at: localMinutes((wall - off) * 60_000, clock) };
+    return moment((wall - off) * 60_000, clock);
   }
   m = /^(\d{1,2})(?::(\d{2}))?(?::\d{2})?\s*([ap])?\.?(?:m\.?)?$/i.exec(s);
   if (m && (m[2] || m[3])) {
@@ -68,7 +71,7 @@ function zoned(got: Said, zone: string | undefined, raw: unknown, clock: RuleClo
     const guess = got.at * 60_000;
     const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(guess).map((p) => [p.type, p.value]));
     const shown = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute));
-    return Number.isFinite(shown) ? { at: localMinutes(guess - (shown - guess), clock) } : "unclear";
+    return Number.isFinite(shown) ? moment(guess - (shown - guess), clock) : "unclear";
   } catch {
     return "unclear"; // a zone this runtime does not know
   }
@@ -76,7 +79,7 @@ function zoned(got: Said, zone: string | undefined, raw: unknown, clock: RuleClo
 
 const START = ["start", "startsAt", "startAt", "starts_at", "start_at", "startDateTime", "start_datetime", "startTime", "start_time", "begin", "beginsAt", "dateTime", "datetime", "scheduledFor", "scheduled_for", "when", "at", "from"];
 const DATE = ["date", "day", "startDate", "start_date", "once"];
-const TIME = ["time", "fromTime", "from_time", "startTime", "start_time", "daily", "at"];
+const TIME = ["time", "fromTime", "from_time", "startTime", "start_time", "start", "startsAt", "startAt", "starts_at", "start_at", "begin", "beginsAt", "from", "when", "daily", "at"];
 const END = ["end", "endsAt", "endAt", "ends_at", "end_at", "endDateTime", "end_datetime", "endTime", "end_time", "toTime", "until"];
 const LONG = ["minutes", "durationMinutes", "duration_minutes", "duration"];
 const LATER = ["sendAt", "send_at", "scheduledFor", "scheduled_for", "scheduleAt", "schedule_at", "deliverAt", "publishAt", "publish_at"];
@@ -96,13 +99,31 @@ const zonedField = (o: Record<string, unknown>, k: string): unknown => {
 };
 
 /** A stretch of the person's clock. `allDay`: only days are known. `anyDay`: only the hour is. */
-interface Span { start: number; end: number; allDay?: true; anyDay?: true }
+interface Span { start: number; end: number; /** May be an hour off. */ loose?: true; allDay?: true; anyDay?: true }
 type SpanRead = Span | "unclear" | "none";
+
+/** Fields that carry a change or the thing itself, one level down. */
+const INNER = ["event", "meeting", "booking", "resource", "body", "requestBody", "patch", "changes", "updates", "fields", "values", "data", "params", "input"];
+/** A field that seems to say an hour, in a way nothing here reads ("startMinutes", "new_start", "hour"). */
+const HOURLY = (k: string, v: unknown, clock: RuleClock): boolean => {
+  if (v === undefined || v === null || v === "" || typeof v === "boolean" || DATE.includes(k) || LONG.includes(k) || END.includes(k)) return false;
+  if (!/start|begin|hour|time/i.test(k) || /zone|_?tz$|all_?day|date$|created|updated|modified/i.test(k)) return false;
+  const got = readTime(v, clock);
+  return !(got && typeof got === "object" && "date" in got);
+};
+const hourly = (v: unknown, clock: RuleClock, depth = 0): boolean => isRecord(v) && depth < 4 && Object.entries(v).some(([k, x]) => HOURLY(k, x, clock) || hourly(x, clock, depth + 1));
+
+/** When each thing is that a call books: the call itself, and a list of events in it. */
+function bookedAll(input: unknown, clock: RuleClock): SpanRead[] {
+  const lists = isRecord(input) ? Object.entries(input).flatMap(([k, v]) => (Array.isArray(v) && /^(?:events?|meetings?|bookings?|appointments?|items|entries|slots|times)$/i.test(k) ? v : [])) : [];
+  const own = bookedAt(input, clock);
+  return lists.length ? [...(own === "none" ? [] : [own]), ...lists.slice(0, 200).map((x) => bookedAt(x, clock))] : [own];
+}
 
 /** When what a call books is. */
 export function bookedAt(input: unknown, clock: RuleClock): SpanRead {
   if (!isRecord(input)) return "unclear";
-  for (const k of ["event", "meeting", "booking", "resource", "body", "requestBody"]) if (isRecord(input[k])) { const inner = bookedAt({ ...(input.timeZone ? { timeZone: input.timeZone } : {}), ...(input[k] as object) }, clock); if (inner !== "none") return inner; }
+  for (const k of INNER) if (isRecord(input[k])) { const inner = bookedAt({ ...(input.timeZone ? { timeZone: input.timeZone } : {}), ...(input[k] as object) }, clock); if (inner !== "none") return inner; }
   const whole = first(input, START, clock, (s) => typeof s === "object" && "at" in s);
   const date = first(input, [...DATE, ...START], clock, (s) => typeof s === "object" && "date" in s);
   const time = first(input, TIME, clock, (s) => typeof s === "object" && "time" in s);
@@ -114,6 +135,7 @@ export function bookedAt(input: unknown, clock: RuleClock): SpanRead {
     if (!time || !("time" in time)) {
       const to = first(input, ["to", ...END, "endDate", "end_date"], clock, (s) => typeof s === "object" && "date" in s);
       const last = to && to !== "unclear" && "date" in to && to.date > date.date ? to.date : date.date;
+      if (hourly(input, clock)) return "unclear";
       return { start: date.date, end: last + DAY, allDay: true };
     }
     start = date.date + time.time;
@@ -122,7 +144,7 @@ export function bookedAt(input: unknown, clock: RuleClock): SpanRead {
   const stop = first(input, END, clock, (s) => typeof s === "object" && ("at" in s || "time" in s));
   let end = start + long;
   if (stop && stop !== "unclear") end = "at" in stop ? stop.at : "time" in stop ? start - minuteOf(start) + stop.time + (stop.time < minuteOf(start) ? DAY : 0) : end;
-  return { start, end: Math.max(end, start + 1), ...(anyDay ? { anyDay: true as const } : {}) };
+  return { start, end: Math.max(end, start + 1), ...(whole && whole !== "unclear" && "at" in whole && whole.loose ? { loose: true as const } : {}), ...(anyDay ? { anyDay: true as const } : {}) };
 }
 
 const within = (w: RuleWhen, at: number): boolean => {
@@ -147,6 +169,11 @@ function timeHit(w: RuleWhen, span: SpanRead): boolean | "unclear" {
     if (w.only) return hits.some((h) => !h);
     return hits.some(Boolean) && (w.from !== undefined ? "unclear" : true);
   }
+  if (span.loose) {
+    const { loose: _, ...sure } = span;
+    const each = [-60, 0, 60].map((by) => timeHit(w, { ...sure, start: span.start + by, end: span.end + by }));
+    return each.every((x) => x === each[0]) ? each[0] : "unclear";
+  }
   const end = span.end - span.start > LONG_SPAN ? span.start + 1 : span.end;
   const at = [end - 1];
   for (let m = span.start; m < end; m += 5) at.push(m);
@@ -164,7 +191,9 @@ const BOOKS = /^(?:schedule\.event\.(?!delete|remove)|capital\.hour\.(?:plan|upd
 const BOOK_THING = new Set(["event", "events", "meeting", "meetings", "appointment", "appointments", "booking", "bookings", "reservation", "reservations", "calendar"]);
 const BOOK_DOES = new Set(["create", "add", "book", "plan", "schedule", "set", "update", "move", "reschedule", "invite", "reserve", "insert", "new", "edit", "patch", "quick", "accept", "respond", "make"]);
 const NOT_BOOKING = new Set(["delete", "remove", "cancel", "list", "get", "search", "find", "note", "notes", "point", "undo", "restore", "read", "comment", "decline"]);
-const PAYS = new Set(["buy", "pay", "purchase", "checkout", "subscribe", "transfer", "donate", "payout"]);
+const PAYS = new Set(["buy", "pay", "purchase", "checkout", "subscribe", "transfer", "donate", "payout", "spend", "charge"]);
+const PAY_THING = new Set(["payment", "payments", "charge", "money", "donation"]);
+const PAY_DOES = new Set(["create", "make", "send", "submit", "add", "place", "confirm", "initiate", "execute", "new"]);
 /** The loop's own tools and notes: the agent's bookkeeping, not a step a rule is about. */
 const OWN = /^(?:agent\.(?!mail\.send|bash_background)|platform\.(?:notify|guide|actions)\.)/;
 
@@ -188,7 +217,7 @@ export function kindsOf(c: RuledCall): Set<RuleKind> {
   if (risk === "destructive") out.add("delete");
   if (risk === "send_publish") out.add("send");
   if (verbs.some((w) => w === "install")) out.add("install");
-  if (verbs.some((w) => PAYS.has(w)) || (verbs.includes("order") && verbs.some((w) => w === "create" || w === "place" || w === "submit"))) out.add("pay");
+  if (verbs.some((w) => PAYS.has(w)) || (words.some((w) => PAY_THING.has(w)) && verbs.some((w) => PAY_DOES.has(w))) || (verbs.includes("order") && verbs.some((w) => w === "create" || w === "place" || w === "submit"))) out.add("pay");
   if (BOOKS.test(c.action) || (words.some((w) => BOOK_THING.has(w)) && verbs.some((w) => BOOK_DOES.has(w)) && !words.some((w) => NOT_BOOKING.has(w)))) {
     const answer = isRecord(c.input) ? c.input.answer ?? c.input.response ?? c.input.responseStatus : undefined;
     if (typeof answer !== "string" || !/^(?:cannot|can'?t|no\b|declin)/i.test(answer)) out.add("book");
@@ -200,7 +229,12 @@ const movesOnly = (c: RuledCall) => wordsIn(c).some((w) => w === "update" || w =
 
 // ---------------------------------------------------------------- where, for whom, how much
 
-const RECIPIENT = /^(?:to|cc|bcc|recipients?|attendees?|guests?|invitees?|people|persons?|participants?|members?|contacts?|with|who|emails?|address(?:es)?|names?|mention|assignee|phone|phone_?number|user|users|channel|chat|conversation|handle|username|displayname)$/i;
+const RECIPIENT = /^(?:to|cc|bcc|recipients?|attendees?|guests?|invitees?|people|persons?|participants?|members?|contacts?|with|who|emails?|address(?:es)?|names?|mention|assignee|phone|phone_?number|user|users|channel|chat|conversation|handle|username|displayname|.*(?:recipient|attendee|guest|invitee|participant).*|.*(?:e?mails?|phone))$/i;
+/** Whole messages in one field, with their "To:" inside. */
+const RAW = /^(?:raw|mime|rfc822|eml)$/i;
+/** A name alone may be the name of anything. */
+const BARE = /^(?:names?|displayname)$/i;
+const PHONE = /^\+?[\d\s().-]{7,}$/;
 const TITLE = /^(?:title|summary|subject|name)$/i;
 const ID_LIKE = /^(?:[a-z]{1,8}[_:-])?(?=[^\s@]*\d)[0-9a-z_-]{8,}$/i;
 
@@ -231,13 +265,23 @@ function peopleHit(check: RuleCheck, c: RuledCall): boolean | "unclear" {
   const people = check.people ?? [];
   // A command says whom it writes to among its words, if it does.
   const commands = commandsOf(c.action, c.input);
-  if (commands) { const hit = commands.some((x) => people.some((p) => namesPerson(x.words.join(" "), p))); return check.othersOnly ? !hit : hit; }
+  if (commands) {
+    const named = (s: string) => people.some((p) => namesPerson(s, p));
+    const hit = commands.some((x) => named(x.words.join(" ")));
+    // Taken from a file or another command: whom it goes to is not in the words.
+    const hidden = commands.some((x) => sends(x) && x.words.some((w) => /[$`]|^@/.test(w)));
+    if (!check.othersOnly) return hit || (hidden ? "unclear" : false);
+    return commands.some((x) => x.words.some((w) => /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(w) && !named(w))) || (hit ? (hidden ? "unclear" : false) : true);
+  }
   const said = textAt(c.input, RECIPIENT);
-  const readable = said.flatMap((s) => s.split(/[,;]\s*/)).filter((s) => s && !ID_LIKE.test(s) && !/^me$/i.test(s));
-  if (check.othersOnly) return readable.length ? readable.some((s) => !people.some((p) => namesPerson(s, p))) : check.kind === "book" ? false : "unclear";
+  const idLike = (s: string) => ID_LIKE.test(s) || PHONE.test(s);
+  const readable = said.flatMap((s) => s.split(/[,;<>&]\s*|\s+and\s+/i)).map((s) => s.trim()).filter((s) => s && !idLike(s) && !/^me$/i.test(s));
+  const hidden = said.some(idLike) || textAt(c.input, RAW).length > 0;
+  if (check.othersOnly) return readable.some((s) => !people.some((p) => namesPerson(s, p))) || (hidden ? "unclear" : readable.length || check.kind === "book" ? false : "unclear");
   if (readable.some((s) => people.some((p) => namesPerson(s, p)))) return true;
-  if (check.kind === "book") return textAt(c.input, TITLE).some((s) => people.some((p) => !p.includes("@") && namesPerson(s, p))) || (said.length > readable.length ? "unclear" : false);
-  return !readable.length || said.some((s) => ID_LIKE.test(s)) ? "unclear" : false;
+  if (check.kind === "book") return textAt(c.input, TITLE).some((s) => people.some((p) => !p.includes("@") && namesPerson(s, p))) || (hidden ? "unclear" : false);
+  const bare = new Set(textAt(c.input, BARE));
+  return hidden || !readable.some((s) => !bare.has(s)) ? "unclear" : false;
 }
 
 const appKey = (id: string) => fold(id.replace(/^dev\.mini\./, ""));
@@ -259,17 +303,30 @@ function siteHit(sites: readonly string[], c: RuledCall): boolean {
   return !said.length && /^browser\./.test(c.action) && onSite(c.host?.toLowerCase().replace(/^www\./, ""), sites);
 }
 
-function costOf(input: unknown): number | undefined {
+/** An amount as it is written here or there: "1,200.50", "1.200,50", "$ 40". */
+function amountOf(v: string): number | undefined {
+  const s = v.replace(/[^\d.,]/g, "").replace(/[.,]$/, "");
+  if (!/\d/.test(s)) return undefined;
+  const n = Number(/,\d{1,2}$/.test(s) || /\.\d{3},/.test(s) ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, ""));
+  return Number.isFinite(n) ? n : undefined;
+}
+/** Whether a call costs more than `over`. Several prices or a number of pieces with no total leave it unclear. */
+function costHit(input: unknown, over: number): boolean | "unclear" {
   const found: number[] = [];
-  const walk = (v: unknown, named: boolean, depth: number) => {
+  let total = false, many = false;
+  const walk = (v: unknown, key: string, depth: number) => {
+    const named = /(?:amount|total|price|cost|sum|value)$/i.test(key);
     if (depth > 5) return;
-    if (named && typeof v === "number" && Number.isFinite(v)) found.push(v);
-    else if (named && typeof v === "string") { const n = Number(v.replace(/[^\d.-]/g, "")); if (/\d/.test(v) && Number.isFinite(n)) found.push(n); }
-    else if (Array.isArray(v)) for (const x of v) walk(x, false, depth + 1);
-    else if (isRecord(v)) for (const [k, x] of Object.entries(v)) walk(x, /(?:amount|total|price|cost|sum|value)$/i.test(k) || (named && isRecord(v)), depth + 1);
+    const n = typeof v === "number" ? Math.abs(v) : typeof v === "string" && named ? amountOf(v) : undefined;
+    if (n !== undefined && Number.isFinite(n)) {
+      if (named) { found.push(n); if (/total$/i.test(key)) total = true; }
+      else if (/^(?:quantity|qty|count|units|pieces|nights|seats|tickets)$/i.test(key) && n > 1) many = true;
+    } else if (Array.isArray(v)) for (const x of v) walk(x, "", depth + 1);
+    else if (isRecord(v)) for (const [k, x] of Object.entries(v)) walk(x, named && !/quantity|qty/i.test(k) ? `${k}_value` : k, depth + 1);
   };
-  walk(input, false, 0);
-  return found.length ? Math.max(...found) : undefined;
+  walk(input, "", 0);
+  if (found.some((n) => n > over)) return true;
+  return !found.length || (!total && (many || found.length > 1)) ? "unclear" : false;
 }
 
 // ---------------------------------------------------------------- one rule, one call
@@ -282,18 +339,20 @@ export function checkHits(check: RuleCheck, c: RuledCall, clock: RuleClock): boo
   let unclear = false;
   const part = (hit: boolean | "unclear"): boolean => { if (hit === "unclear") unclear = true; return hit !== false; };
   if (check.people?.length && !part(peopleHit(check, c))) return false;
-  if (check.over !== undefined) { const cost = costOf(c.input); if (!part(cost === undefined ? "unclear" : cost > check.over)) return false; }
+  if (check.over !== undefined) { if (!part(costHit(c.input, check.over))) return false; }
   if (check.when) {
-    let span: SpanRead;
+    let spans: SpanRead[];
     if (check.kind === "book") {
-      span = bookedAt(c.input, clock);
-      if (span === "none" && movesOnly(c)) return false;
+      spans = bookedAll(c.input, clock);
+      // A change that names no time moves nothing, unless something in it looks like one.
+      if (spans.every((x) => x === "none") && movesOnly(c)) { if (!hourly(c.input, clock)) return false; }
     } else {
-      const later = isRecord(c.input) ? first(c.input, LATER, clock, (s) => typeof s === "object" && "at" in s) : undefined;
+      const later = isRecord(c.input) ? first(c.input, LATER, clock, (x) => typeof x === "object" && "at" in x) : undefined;
       const at = later && later !== "unclear" && "at" in later ? later.at : localMinutes(clock.now, clock);
-      span = later === "unclear" ? "unclear" : { start: at, end: at + 1 };
+      spans = [later === "unclear" ? "unclear" : { start: at, end: at + 1 }];
     }
-    if (!part(timeHit(check.when, span))) return false;
+    const hits = spans.map((x) => timeHit(check.when!, x));
+    if (!part(hits.includes(true) ? true : hits.includes("unclear") ? "unclear" : false)) return false;
   }
   return unclear ? "unclear" : true;
 }

@@ -295,3 +295,8 @@ export function asMarkdown(c: Comparison): string {
 export function asTabbed(c: Comparison): string {
   return [["", ...c.pages.map((p) => cell(p.name))], ["Page", ...c.pages.map((p) => p.url)], ...inOrder(sheetOf(c)).map((r) => [cell(r.label), ...r.cells.map((x) => cell(flat(x)))])].map((r) => r.join("\t")).join("\n");
 }
+/** The same rows as they are, for an app that takes a table: every cell is text there, and none is run. `addressOf`: how a page's address goes along. */
+export function asCells(c: Comparison, addressOf: (url: string) => string): { columns: string[]; rows: string[][] } {
+  const plain = (s: string): string => s.replace(/\s+/g, " ").trim();
+  return { columns: ["", ...c.pages.map((p) => plain(p.name))], rows: [["Page", ...c.pages.map((p) => addressOf(p.url))], ...inOrder(sheetOf(c)).map((r) => [plain(r.label), ...r.cells.map((x) => plain(flat(x)))])] };
+}

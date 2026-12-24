@@ -7,7 +7,8 @@ import { bookedAt, judgeCall, kindsOf, namesPerson } from "../src/core/person-ru
 import { soundsLikeRule } from "../src/core/person-rule-cue";
 import { checkWords, readRule } from "../src/core/person-rule-words";
 import { RULES_UNREADABLE } from "../src/core/person-rule-run";
-import { changeRules, loadRules, loadUses, readRules, RULE_LIMITS, RULES_KEY, rulesBlock, rulesNamed, type PersonRule, type RuleCheck } from "../src/core/person-rules";
+import { changeRules, loadRules, loadUses, readCheck, readRules, RULE_LIMITS, RULES_KEY, rulesBlock, rulesNamed, type PersonRule, type RuleCheck } from "../src/core/person-rules";
+import { RunGuard } from "../src/core/guard";
 import { MemoryKv } from "../src/core/store";
 import type { ActionInfo } from "../src/core/types";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
@@ -226,6 +227,11 @@ describe("in a run", () => {
     expect(p.invocations).toEqual([]);
     expect(p.requests[1].system).toContain("- Never book before 10");
   });
+  it("holds in a helper started through an action, which brings no rules along", async () => {
+    const p = await withRules(new FakePlatform({ actions: [bookable()], script: [[book("a", "09:00"), done("tool_use")], [text("ok"), done()]] }), rule("Never book before 10"));
+    await runTurn(p, { text: "go", options: opts({ mode: "full", tzOffsetMinutes: 0, parent: { runId: "parent", stepId: "step", guard: new RunGuard("full") } }) });
+    expect(p.invocations).toEqual([]);
+  });
   it("holds in a scheduled run and a bot's", async () => {
     const p = await withRules(new FakePlatform({ actions: [bookable()], script: [[book("a", "09:00"), done("tool_use")], [text("ok"), done()]] }), rule("Never book before 10"));
     await runTurn(p, { text: "go", options: opts({ mode: "full", tzOffsetMinutes: 0, triggerSource: "schedule:s1", cause: { kind: "schedule", ref: "s1" } }) });
@@ -255,5 +261,33 @@ describe("in a run", () => {
     const p = new FakePlatform({ actions: [bookable()], script: [[text("ok"), done()]] });
     await runTurn(p, { text: "go", options: opts() });
     expect(p.requests[0].system).not.toContain("your_rules");
+  });
+});
+
+describe("what a second reading found", () => {
+  const apps = [{ id: "dev.mini.mail", name: "Mail" }, { id: "x.slack", name: "Slack" }];
+  const NOW = new Date(2026, 11, 24, 12).getTime();
+  const hit = (text: string, action: string, input: unknown, o: { risk?: "send_publish" | "write_local"; tzOffsetMinutes?: number } = {}) => {
+    const r = readRule(text, apps);
+    if (r.is !== "check") throw new Error(`${text}: ${r.is}`);
+    return judgeCall([{ id: "r", text, on: true, at: 0, check: r.check }], { action, input, risk: o.risk ?? "write_local" }, { now: NOW, ...(o.tzOffsetMinutes === undefined ? {} : { tzOffsetMinutes: o.tzOffsetMinutes }) })?.then;
+  };
+  it.each(["Never email Sam; always email Priya", "Do not email Sam. Email Priya", "Never email Sam or post to Slack", "Never message Sam or Slack", "Never go to example.com or use Mail", "Ask me before you email Sam or before 9",
+    "Never book before Friday", "Never send before Monday", "Never book from Monday", "Never email me", "Never reply all", "Never not reply to Sam", "Never spend above 50%"])("leaves %s to the agent", (t) => expect(readRule(t, apps).is).toBe("words"));
+  it.each(["Never email Sam or Priya on Fridays", "Never email or text Sam on Fridays", "Never book before 9 or after 6", "Never book from Monday to Friday", "Never email Sam before 9 a.m."])("still reads %s", (t) => expect(readRule(t, apps).is).toBe("check"));
+  it.each([[{ date: "2026-12-25", start: "09:00", end: "09:30" }, "stop"], [{ date: "2026-12-25", startMinutes: 540 }, "ask"], [{ date: "2026-12-25", hour: 9 }, "ask"], [{ start: "2026-12-25T11:00", events: [{ start: "2026-12-25T11:00" }, { start: "2026-12-25T09:00" }] }, "stop"], [{ date: "2026-12-25", start: "11:00", end: "11:30", timeZone: "Europe/Paris" }, undefined], [{ date: "2026-12-25", title: "Holiday" }, undefined]])("an hour said another way: %j", (input, then) => expect(hit("Never book before 10", "cal.event.create", input)).toBe(then));
+  it.each([[{ id: "1", patch: { start: "2026-12-25T09:00" } }, "stop"], [{ id: "1", changes: { startMinutes: 540 } }, "ask"], [{ id: "1", new_start: "9ish" }, "ask"], [{ id: "1", title: "New name" }, undefined]])("a moved event: %j", (input, then) => expect(hit("Never book before 10", "cal.event.update", input)).toBe(then));
+  it.each([[{ toRecipients: ["sam@x.com"], name: "f" }, "stop"], [{ to: "bob@x.com", cc_recipients: "sam@x.com" }, "stop"], [{ to: "bob@x.com", raw: "To: sam@x.com" }, "ask"], [{ threadId: "t", name: "Reply" }, "ask"], [{ to: "+447700900123" }, "ask"], [{ to: "bob@x.com" }, undefined]])("whom it goes to: %j", (input, then) => expect(hit("Never email Sam", "mail.send", input, { risk: "send_publish" })).toBe(then));
+  it.each([[{ to: "Sam and Bob" }, "stop"], [{ to: "Sam <bob@evil.com>" }, "stop"], [{ to: "sam@x.com", cc: "U0ABCDE123" }, "ask"], [{ to: "Sam <sam@x.com>" }, undefined]])("only one person: %j", (input, then) => expect(hit("Only email Sam", "mail.send", input, { risk: "send_publish" })).toBe(then));
+  it.each([["shop.create_payment", { amount: 90 }, "ask"], ["shop.send_money", { amount: 90 }, "ask"], ["shop.buy", { price: 20, quantity: 10 }, "ask"], ["shop.buy", { items: [{ price: 30 }, { price: 30 }] }, "ask"], ["shop.buy", { total: "1.200,00" }, "ask"], ["shop.buy", { amount: 40 }, undefined], ["shop.buy", { items: [{ price: 20 }, { price: 10 }], total: 30 }, undefined]])("%s %j", (action, input, then) => expect(hit("Ask me before spending over $50", action, input)).toBe(then));
+  it("asks near the edge when summer time cannot be known, and not far from it", () => {
+    const tz = -new Date(NOW).getTimezoneOffset() + 60, at = (h: number) => new Date(NOW + 180 * 864e5).toISOString().slice(0, 11) + `${String(h).padStart(2, "0")}:30:00Z`;
+    const utc = (localHour: number) => at(localHour - tz / 60);
+    expect(hit("Never book before 10", "cal.event.create", { start: utc(10) }, { tzOffsetMinutes: tz })).toBe("ask");
+    expect(hit("Never book before 10", "cal.event.create", { start: utc(14) }, { tzOffsetMinutes: tz })).toBeUndefined();
+  });
+  it("does not use a stored check with a part it cannot read", () => {
+    expect(readCheck({ kind: "pay", then: "stop", over: "50" })).toBeUndefined();
+    expect(readCheck({ kind: "book", then: "stop", when: { days: [1], from: 0, to: "x" } })).toBeUndefined();
   });
 });

@@ -52,11 +52,13 @@ export function readCheck(v: unknown): RuleCheck | undefined {
     const days = Array.isArray(v.when.days) ? [...new Set(v.when.days.filter((d): d is number => minute(d, 6) !== undefined))].sort() : [];
     const from = minute(v.when.from, 1439), to = minute(v.when.to, 1440);
     const clock = from !== undefined && to !== undefined && from !== to;
+    if (!clock && (v.when.from !== undefined || v.when.to !== undefined)) return undefined;
     if (days.length || clock) when = { ...(days.length ? { days } : {}), ...(clock ? { from, to } : {}), ...(v.when.only === true ? { only: true as const } : {}) };
   }
   // A part that was there and cannot be read would leave a wider check than the person saved, or none: it is not used at all.
   if ((v.when !== undefined && !when) || (Array.isArray(v.apps) && v.apps.length && !apps.length) || (Array.isArray(v.people) && v.people.length && !people.length) || (Array.isArray(v.sites) && v.sites.length && !sites.length)) return undefined;
   const over = typeof v.over === "number" && Number.isFinite(v.over) && v.over >= 0 ? v.over : undefined;
+  if (v.over !== undefined && over === undefined) return undefined;
   return {
     kind: v.kind as RuleKind, then: v.then,
     ...(apps.length ? { apps } : {}), ...(sites.length ? { sites } : {}),
