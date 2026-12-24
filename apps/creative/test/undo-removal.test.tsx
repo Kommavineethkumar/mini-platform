@@ -8,7 +8,7 @@ import type { CollabRoomState } from "@mini/kit";
 import { Home } from "../src/Home";
 import { voteId, type SessionInfo } from "../src/model";
 import type { Room } from "../src/rooms";
-import { MOVE_PASSED, Session } from "../src/Session";
+import { listKept, MOVE_PASSED, Session } from "../src/Session";
 import { UNDO_MS } from "../src/undo";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown }));
@@ -352,6 +352,80 @@ describe("a moved card", () => {
     await pressOn("c1", "2");
     expect(undoNotice()).toBeNull();
     expect(root.textContent).toContain("The card was not moved: No network");
+  });
+});
+
+describe("a pasted list", () => {
+  const amy = { id: "amy", name: "Amy" };
+  const field = () => {
+    const el = root.querySelector<HTMLTextAreaElement>('section.lane[aria-label="Ideas"] .lane-add textarea');
+    if (!el) throw new Error("Missing add field");
+    return el;
+  };
+  const cardTexts = () => [...root.querySelectorAll(".card[data-card] .card-text")].map(c => c.textContent);
+  const typed = (v: string) => { field().value = v; field().dispatchEvent(new Event("input", { bubbles: true })); };
+  async function open(rows: Row[]) {
+    const room = fakeRoom(rows);
+    fx.room = room;
+    await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
+    await flush();
+    return room;
+  }
+  const addList = async (text: string, press: string) => {
+    await act(() => {
+      const e = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(e, "clipboardData", { value: { getData: () => text } });
+      field().dispatchEvent(e);
+      typed(text);
+    });
+    await click(named(press));
+    await flush();
+  };
+  const undo = async () => { await click(named("Undo")); await flush(); };
+
+  it("is taken back in one step, and is in the field again with its offer", async () => {
+    const room = await open([{ id: "c1", value: { t: "card", text: "Hack week", lane: "ideas", by: amy, at: 1 } }]);
+    await addList("- One\n- Two\n- Three", "Add 3 cards");
+    expect(cardTexts()).toHaveLength(4);
+    expect(undoNotice()?.textContent).toContain("3 cards added");
+    await undo();
+    expect(room.batch).toHaveBeenCalledTimes(1);
+    expect(cardTexts()).toEqual(["Hack week"]);
+    expect(field().value).toBe("- One\n- Two\n- Three");
+    expect(document.activeElement).toBe(field());
+    expect(named("Add 3 cards")).toBeTruthy();
+  });
+
+  it("does not write over what has been typed since", async () => {
+    await open([]);
+    await addList("One\nTwo", "Add 2 cards");
+    await act(() => { typed("Three"); });
+    await undo();
+    expect(cardTexts()).toEqual([]);
+    expect(field().value).toBe("Three");
+  });
+
+  it("leaves a card of it that someone voted on or changed, and says so", async () => {
+    const rows: Row[] = [];
+    const room = await open(rows);
+    await addList("One\nTwo\nThree", "Add 3 cards");
+    const [one, two] = rows;
+    if (!one || !two) throw new Error("Missing cards");
+    rows.push({ id: voteId(one.id, "amy"), value: { t: "vote", card: one.id, by: amy, at: 2 } });
+    rows[1] = { id: two.id, value: { ...(two.value as object), text: "Two, in May" } };
+    await act(() => room.changed());
+    await undo();
+    expect(cardTexts().sort()).toEqual(["One", "Two, in May"]);
+    expect(root.querySelector(".creative-notice")?.textContent).toContain(listKept(2));
+    expect(field().value).toBe("");
+  });
+
+  it("offers nothing to take back when no card got to the board", async () => {
+    const room = await open([]);
+    room.update.mockImplementation(async () => { throw new Error("No network"); });
+    await addList("One\nTwo", "Add 2 cards");
+    expect(undoNotice()).toBeNull();
+    expect(root.querySelector<HTMLInputElement>('input[aria-label="Card draft"]')?.value).toBe("One");
   });
 });
 
