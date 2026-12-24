@@ -49,7 +49,7 @@ export interface Services {
    * Moldable's page in the Library. Absent where Mini sends no word.
    */
   folder?: FolderAccess;
-  /** The notebook pages open in Mini's sidebar (openPages.ts). Absent where there is no sidebar. */
+  /** The pages, code files and script open in Mini's sidebar (openPages.ts). Absent where there is no sidebar. */
   openPages?: OpenPages;
   /**
    * Tells which storage key another view, the worker or this view changed; no key when any may have (words were missed). Returns

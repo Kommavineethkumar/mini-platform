@@ -118,6 +118,9 @@ const JEST_NAME = /^\s+● (?!Console\b)(.+)$/;
 const VITEST_AT = re(String.raw`^\s*❯ (?:[^\s:]+ )?${Q}:(\d+):(\d+)$`);
 const JS_FRAME = /^\s+at (?:.*\()?(?:file:\/\/)?([^\s():]+\.[A-Za-z]\w{0,9}):(\d+):(\d+)\)?$/;
 const JS_ANY_FRAME = /^\s+at \S/;
+/** Node names the place of a syntax error on a line of its own, above the source line, a caret and the error. */
+const NODE_AT = /^(?:file:\/\/)?(\/[^:]+\.[cm]?[jt]sx?):(\d+)$/;
+const CARET = /^(\s*)\^+\s*$/;
 
 const PNPM_IN = /^> \S+@\S* \S+ (\/.+)$/;
 const PNPM_ROW = /^([\w@.-]+(?:\/[\w@.-]+)*) [\w:.-]+: (.*)$/;
@@ -218,12 +221,24 @@ export function findProblems(lines: readonly string[], ctx: { command: string | 
   };
 
   // ---- JavaScript: an error, then the first line of its stack that is the person's own (node, jest, vitest)
-  let js: { message: string; age: number; named?: boolean } | null = null;
+  type Js = { message: string; age: number; named?: boolean; /** It ends in a colon: the values may be on the next line. */ colon?: boolean };
+  let js: Js | null = null;
+  let threw: { file: string; line: string; col: string; age: number } | null = null;
   const script = (l: string, at: string | null) => {
-    if (on(JS_SAYS, l, ([, name = "", says = ""]) => { js = { message: `${name}: ${says.replace(/\]$/, "")}`, age: 0 }; })) return;
+    if (on(NODE_AT, l, ([, f = "", n = ""]) => { threw = { file: f, line: n, col: "", age: 0 }; })) return;
+    const place = threw as { file: string; line: string; col: string; age: number } | null;
+    if (place) {
+      if (on(CARET, l, ([, gap = ""]) => { place.col = String(gap.length + 1); })) return;
+      // Its stack is Node's own, so the place above it is the only one. Any other error is found by its stack.
+      if (/^SyntaxError\b/.test(l) && on(JS_SAYS, l, ([, name = "", says = ""]) => { add(at, place.file, place.line, place.col, "error", `${name}: ${says}`); })) { threw = js = null; return; }
+      if (++place.age > 6) threw = null;
+    }
+    if (on(JS_SAYS, l, ([, name = "", says = ""]) => { const text = says.replace(/\]$/, ""); js = { message: `${name}: ${text.replace(/:$/, "")}`, age: 0, colon: text.endsWith(":") }; })) return;
     if (on(JEST_NAME, l, ([, test = ""]) => { js = { message: test, age: 0, named: true }; })) return;
-    const now = js as { message: string; age: number; named?: boolean } | null;
+    const now = js as Js | null;
     if (!now) return;
+    // Node's assert: "Expected values to be strictly equal:", an empty line, "3 !== 4".
+    if (now.colon && l) { now.colon = false; if (/^\s*\S.* !== \S/.test(l) && l.length < 200) { now.message += `: ${l.trim()}`; return; } }
     const frameAt = ([, f = "", n = "", c = ""]: string[]) => { if (!NOT_YOURS.test(f)) { add(at, f, n, c, "error", now.message); js = null; } };
     if (on(VITEST_AT, l, frameAt) || on(JS_FRAME, l, frameAt)) return;
     // Under a failed jest test, the first line says more than the test's name.

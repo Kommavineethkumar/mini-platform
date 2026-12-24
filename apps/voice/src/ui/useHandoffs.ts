@@ -1,0 +1,103 @@
+// The team's handoffs for the whole Voice view: the room is opened once, so the mode switch can show that one arrived, and the
+// debrief view reads and writes through it. In a person's own workspace nothing is loaded and nothing is opened.
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { frameHidden, onFrameHidden } from "@mini/kit";
+import { mini } from "@mini/sdk";
+import type { HandoffContent, TeamHandoff } from "../core/teamHandoff";
+import type { HandoffTeam, TeamStatus } from "../session/handoffTeam";
+
+export interface HandoffsView {
+  /** none: a person's own workspace, where none of this is shown. */
+  phase: "none" | "opening" | "failed" | "open";
+  team: HandoffTeam | null;
+  list: TeamHandoff[];
+  status: TeamStatus;
+  canWrite: boolean;
+  /** The time of the newest handoff at the last look; null until it is known. */
+  seen: number | null;
+  /** A teammate's handoff arrived since the last look. */
+  fresh: boolean;
+  /** The list is on screen: what is in it now counts as seen. */
+  look(): void;
+  retry(): void;
+  /** What is typed as an answer and not shared yet, by question (`questionPlace`). In memory only, and kept while Voice is open. */
+  answers: Map<string, { text: string; /** It was shared without a connection and then refused. */ refused?: true }>;
+  /** Handoffs that waited for a connection and could not be shared after all, until each is a draft again. */
+  returned: HandoffContent[];
+}
+
+/** The time of the newest handoff at the last look, for each workspace. Kept on this device only, so no one else is told what was opened. */
+const seenKey = (scope: string) => `voice.handoffs.seen:${encodeURIComponent(scope)}`;
+
+/** The team this frame is in, as one string that changes when the room has to be opened again; "" in a person's own workspace. */
+function teamOf(): string {
+  try {
+    const s = mini.collab.scope();
+    return s.kind === "personal" || !s.self ? "" : `${s.key} ${s.self.id}`;
+  } catch { return ""; }
+}
+
+export function useHandoffs(): HandoffsView {
+  const [where, setWhere] = useState(teamOf);
+  const [again, setAgain] = useState(0);
+  const [team, setTeam] = useState<HandoffTeam | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [seen, setSeen] = useState<number | null>(null);
+  /** Counts the room's changes: `list` is read again for each. */
+  const [turn, setTurn] = useState(0);
+  const [answers] = useState<HandoffsView["answers"]>(() => new Map());
+  const returned = useRef<HandoffContent[]>([]);
+
+  useEffect(() => {
+    let was = where;
+    // A room closes itself as soon as Voice leaves its workspace, so it is opened again even when the person is straight back.
+    const moved = () => { const next = teamOf(); if (next === was) return; was = next; setWhere(next); setAgain((n) => n + 1); };
+    moved();
+    try { return mini.collab.onScope(moved); } catch { return undefined; }
+  }, []);
+
+  useEffect(() => {
+    if (!where) return;
+    let live = true, open: HandoffTeam | null = null;
+    const offs: (() => void)[] = [];
+    returned.current = [];
+    setFailed(false);
+    void import("../session/handoffTeam").then((m) => m.openHandoffTeam(mini.collab)).then(async (t) => {
+      if (!live || !t) { t?.close(); if (live) setFailed(true); return; }
+      open = t;
+      offs.push(t.onChange(() => setTurn((n) => n + 1)));
+      const was = await mini.kv.get<unknown>(seenKey(t.key)).catch(() => undefined);
+      if (!live) return;
+      offs.push(t.onReturned((r) => {
+        if ("content" in r) returned.current.push(r.content);
+        // Not over what was typed there since.
+        else if (!answers.get(r.place)?.text.trim()) answers.set(r.place, { text: r.text, refused: true });
+        setTurn((n) => n + 1);
+      }));
+      setSeen(typeof was === "number" && Number.isFinite(was) ? was : 0);
+      setTeam(t);
+    }).catch(() => { if (live) setFailed(true); });
+    return () => { live = false; for (const off of offs) off(); open?.close(); setTeam(null); setSeen(null); };
+  }, [where, again]);
+
+  const list = useMemo(() => team?.list() ?? [], [team, turn]);
+  const newest = list.reduce((m, h) => (h.mine || h.waiting ? m : Math.max(m, h.at)), 0);
+  const fresh = seen !== null && newest > seen;
+  const now = useRef({ team, newest, fresh });
+  now.current = { team, newest, fresh };
+  const look = useCallback(() => {
+    const n = now.current;
+    if (!n.team || !n.fresh || frameHidden()) return;
+    setSeen(n.newest);
+    void mini.kv.set(seenKey(n.team.key), n.newest).catch(() => { /* the mark comes back next time */ });
+  }, []);
+  const retry = useCallback(() => setAgain((n) => n + 1), []);
+  return { phase: !where ? "none" : team ? "open" : failed ? "failed" : "opening", team, list, status: team?.status() ?? "loading", canWrite: !!team?.canWrite(), seen, fresh, look, retry, answers, returned: returned.current };
+}
+
+/** Marks what is in the list as seen while the list is on screen, and again when a hidden view is shown. */
+export function useLook(v: HandoffsView | undefined, on: boolean): void {
+  const look = v?.look;
+  useEffect(() => { if (on) look?.(); }, [on, look, v?.fresh]);
+  useEffect(() => (on && look ? onFrameHidden((hidden) => { if (!hidden) look(); }) : undefined), [on, look]);
+}

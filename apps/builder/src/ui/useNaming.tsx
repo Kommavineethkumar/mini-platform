@@ -1,8 +1,8 @@
 import { ToastStack } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { MAX_SENT } from "../core/edit";
-import { installedCopy, lookOf, named, type Naming } from "../core/naming";
+import { installedCopy, named, type Naming } from "../core/naming";
+import { sentEntry, withSent } from "../core/published";
 import type { Draft } from "../core/types";
 import { NameIcon } from "./NameIcon";
 import { forLocalInstall, type InstalledApp, randomHex } from "./PublishMenu";
@@ -15,14 +15,14 @@ export interface NamingHost {
   current: () => Draft | null;
   /** An app that is not open. Rejects when it is gone. */
   load: (projectId: string) => Promise<Draft>;
-  /** Every app Builder keeps. */
-  projects: () => Promise<{ id: string }[]>;
+  /** The project of the app Mini knows by this id, or null when Builder does not keep it. */
+  projectOf: (appId: string) => Promise<string | null>;
   /** Keep the app under its new name and icon, whether it is the open one or not. */
   keep: (d: Draft) => Promise<void>;
   /** Keep what was sent to Mini: its id, version and `sent`. */
   keepSent: (d: Draft) => Promise<void>;
   installed?: () => Promise<InstalledApp[]>;
-  install?: (name: string, base64: string, how?: { naming: true }) => void;
+  install?: (name: string, base64: string, how?: { appId?: string; naming?: true }) => void;
 }
 
 type Open = { draft: Draft; inMini: boolean };
@@ -86,8 +86,8 @@ export function useNaming(host: NamingHost, busy: boolean): NamingControl {
       const next = forLocalInstall(copy.draft, randomHex());
       const pkg = await import("../core/package");
       const base64 = pkg.base64(pkg.installPackage(next));
-      await host.keepSent({ ...next, sent: [{ version: next.version, turn: copy.turn, look: lookOf(next) }, ...(before.sent ?? [])].slice(0, MAX_SENT) });
-      host.install?.(next.name, base64, { naming: true });
+      await host.keepSent({ ...next, sent: withSent(before.sent, await sentEntry(next, copy.turn)) });
+      host.install?.(next.name, base64, { appId: next.id, naming: true });
     } catch (e) {
       setNote({ text: "The name and icon could not be changed.", sub: e instanceof Error ? e.message : String(e), warn: true });
     }
@@ -98,10 +98,9 @@ export function useNaming(host: NamingHost, busy: boolean): NamingControl {
     openInstalled: async (appId) => {
       const now = host.current();
       if (now?.id === appId && now.projectId) { await show(now); return true; }
-      for (const { id } of await host.projects().catch(() => [])) {
-        const d = await host.load(id).catch(() => null);
-        if (d?.id === appId) { await show(d); return true; }
-      }
+      const id = await host.projectOf(appId).catch(() => null);
+      const d = id ? await host.load(id).catch(() => null) : null;
+      if (d) { await show(d); return true; }
       return false;
     },
     view: (

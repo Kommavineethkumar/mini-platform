@@ -14,8 +14,11 @@ a release step and is not built.
 ## Sidebar layout
 
 One layout is the default: **Classic** (`DEFAULT_LAYOUT` in `state/sidebar.ts`). The other layouts
-(Rooms, Browser, Day, Groups, To do, Sites) are chosen in Settings › Appearance or from the sidebar menu. Journal and
+(Rooms, Browser, Day, Groups, To do) are chosen in Settings › Appearance or from the sidebar menu. Journal and
 Tape appear only while their lab is on.
+
+Sites, which grouped tabs by website, was taken out on 2026-12-24 (the owner's choice). A window or setting that still
+names it shows Classic.
 
 ## Labs that are on by default
 
@@ -35,6 +38,14 @@ lets the Agent do more without asking. Each can be turned off in Settings › La
 
 No-code view is the tenth. Builder opens on Start and an app is made and changed without the developer studio, which stays one
 press away under More › Code; the reasons are in [Builder's no-code view](builder-no-code.md).
+
+## Labs that became part of an app
+
+A lab that lives in one app, shows only where it applies and is no longer an experiment can leave Labs instead of taking one
+of the ten places: its entry goes from `state/labs.ts`, and its switch stays in the app's own settings under the same key, on
+by default, so a person who had turned it off stays off.
+
+* Practice run (`labsPractice`) is **Preview** in Recipes: a second button beside Run, only for a recipe that changes something.
 
 ## Adding to the list
 

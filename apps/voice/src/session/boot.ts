@@ -4,11 +4,12 @@ import type { Mini } from "@mini/sdk";
 import type { VoiceSessionState } from "@mini/sdk/voice-session";
 import { parseTalkMarks, TALK_MARKS_COMMAND } from "@mini/types/talkPoint";
 import type { AccessChange } from "@mini/types/accessChange";
-import { parseSayIt, SAYIT_COMMAND } from "@mini/types/sayIt";
+import { LISTEN_COMMAND, parseSayIt, RETRY_COMMAND, SAY_COMMAND, SAYIT_COMMAND, SEND_COMMAND } from "@mini/types/sayIt";
 import { MIC_CAP as MICROPHONE } from "../accessTaken";
 import { VoiceController } from "../controller";
 import { MESSAGES_KEY, readMessages } from "../core/messages";
 import { readSettings } from "../core/settings";
+import { READ_OUT_MAX, toSpeakable } from "../core/speechText";
 import type { VoiceSettings } from "../core/types";
 import type { Host } from "../platform/host";
 import { Messenger } from "./messenger";
@@ -77,7 +78,12 @@ export function bootSession(mini: Mini, host: Host, settings: { current: VoiceSe
   // Talk and point (Labs): the shell's marks for the sentence being spoken; sent with the words when they go to the Agent.
   mini.handle(TALK_MARKS_COMMAND, (a: unknown) => { ctl.setMarks(parseTalkMarks(a)); return { ok: true }; });
   // Say it, see it (Labs): the shell's command bar takes the words while it is open; anything malformed gives them back to the Agent.
-  mini.handle(SAYIT_COMMAND, (a: unknown) => { ctl.setSayIt(parseSayIt(a)?.on === true); return { ok: true }; });
+  mini.handle(SAYIT_COMMAND, (a: unknown) => { const m = parseSayIt(a); ctl.setSayIt(m?.on === true, m?.recorded); return { ok: true }; });
+  mini.handle(LISTEN_COMMAND, (a: unknown) => { void ctl.listen(source(a)); return { ok: true }; });
+  mini.handle(SEND_COMMAND, () => { void ctl.stop(); return { ok: true }; });
+  mini.handle(RETRY_COMMAND, () => { ctl.retry(); return { ok: true }; });
+  // The menu bar window has its answer read out, whole up to a length that is good to listen to: the rest is there to read.
+  mini.handle(SAY_COMMAND, (a: unknown) => ctl.say(toSpeakable(text((a as { text?: unknown } | null)?.text, 8000), READ_OUT_MAX)));
   mini.handle("voice.shortcutStatus", (a: unknown) => {
     const x = (a ?? {}) as { accelerator?: unknown; supported?: unknown; registered?: unknown; reason?: unknown };
     shortcut = { accelerator: text(x.accelerator, 64) || settings.current.shortcut, supported: x.supported !== false, registered: x.registered === true, ...(typeof x.reason === "string" && x.reason ? { reason: x.reason.slice(0, 200) } : {}) };

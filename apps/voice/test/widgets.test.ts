@@ -24,7 +24,7 @@ describe("voice widget", () => {
     expect(checkWidgetData(w.preview)).toBeNull();
     expect(JSON.stringify(w.preview).length).toBeLessThanOrEqual(8192);
     expect(manifest.entry.worker).toBe("worker.js");
-    expect(Object.keys(worker)).toEqual(["voice.widget.status.v1", "voice.widget.recent.v1", "voice.message.v1"]);
+    expect(Object.keys(worker)).toEqual(["voice.widget.status.v1", "voice.widget.recent.v1", "voice.message.v1", "voice.widget.messages.v1", "voice.message.send.v1", "voice.message.heard.v1"]);
   });
 
   it("reads the real settings and the chosen bot (only whether one is set, never its id)", async () => {

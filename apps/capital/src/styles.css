@@ -65,6 +65,7 @@ h2 { margin-top: 0; }
   transition: background var(--t-swap, 0ms), color var(--t-swap, 0ms);
 }
 .sections button:hover:not(:disabled) { background: var(--hover); color: var(--ink); box-shadow: none; }
+.sections button:focus-visible { outline-offset: -2px; } /* inside the tab: the strip scrolls, and cut a ring drawn outside it */
 .sections button[aria-current] {
   background: var(--c-thumb-c, var(--raised));
   color: var(--ink);
@@ -100,7 +101,7 @@ section {
   padding: 18px var(--sp-5);
   margin: var(--sp-3) 0;
 }
-section > h2 {
+section > h2, .card-head > h2 {
   font-size: calc(14.5px * var(--text-scale));
   font-weight: var(--fw-semibold);
   letter-spacing: -.01em;
@@ -400,8 +401,16 @@ article.dry-ghost:hover { background: color-mix(in srgb, var(--accent) 6%, trans
   article.dry-mark { outline-color: Highlight; }
 }
 
+/* The close-out: what was done and what came of it share a line, then the two marks and the way to more. */
+form.close-form { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.close-form > :is(label:nth-child(-n + 2), .set-disc:not([open])) { grid-column: span 2; }
+.close-form > .form-acts, .close-form .wide { grid-column: 1 / -1; }
+@media (max-width: 520px) { form.close-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } } /* style-ok: where two marks still fit side by side */
+
 /* A form's buttons side by side: the main one, then the way out. */
 .form-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.other-days-all { margin-top: var(--sp-2); }
 
 .timeline-count { margin-left: var(--sp-15); padding: .5px var(--sp-15); border-radius: var(--r-pill); font-size: var(--fs-micro); font-weight: 500; vertical-align: 1px; font-variant-numeric: tabular-nums; color: var(--muted); background: var(--fill2); }
+
+/* The kit's toast stack (the Undo) is a section too, and draws its own cards. */
+.capital > .mini-toasts { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }

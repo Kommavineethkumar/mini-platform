@@ -96,7 +96,7 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `mini.handle<I = any, O = any>(actionId: string, fn: (input: I, ctx: UiHandlerCtx) => O \| Promise<O>): () => void` | Answer a `handler: "ui"` action. Returns an unsubscribe function. |
 | `mini.updateSettings(patch: Record<string, unknown>): Promise<Record<string, unknown>>` | Save app settings (validated by the host against manifest `settings`). |
 | `mini.policy(): Promise<OrgPolicyInfo>` | The effective org policy for the current context (`GET /api/v1/policy`). |
-| `mini.git: Git` | `host.git`: status, diffs, branches, worktrees, staging and commits inside the granted folders. |
+| `mini.git: Git` | `host.git`: status, diffs, history, blame, branches, worktrees, staging, commits, conflicts and remotes inside the granted folders. |
 | `mini.glass: MiniGlass` | Liquid Glass under the app's `[data-glass]` elements: `mini.glass.track()`. CONTRACT § 5, "Liquid Glass". |
 | `mini.point: { parts: (map: Readonly<Record<string, PointPartDef>>) => () => void; }` | Name the app's parts for "Change it by pointing": `mini.point.parts({ "note-list": { label, section, row } })`. Optional. CONTRACT § 5, "Pointing at an app's parts". |
 | `mini.bar: { onPreview: (h: BarPreviewHandler) => () => void; onFill: (h: BarFillHandler) => () => void; }` | Draw a dry run of this app's own action in its pane while the command bar is open over it: `mini.bar.onPreview(({ action, input }) => end)`, and fill the bar's empty form fields from what the pane shows: `mini.bar.onFill(({ action, fields }) => values)`. Optional. CONTRACT § 5, "A dry run in the pane" and "Filled in from the pane". |
@@ -255,6 +255,7 @@ Needs the `condense` capability. Shortens text for display only (developer/capab
 | --- | --- |
 | `mini.condense.text(req: CondenseRequest): Promise<CondenseResult>` | Shorten `text` to `level`. Text already that short comes back as it is without a call (`unchanged: true`). |
 | `mini.condense.peek(text: string, level: CondenseLevel, kind?: CondenseKind, keep?: readonly string[]): CondenseResult \| undefined` | A kept answer for this text and level, if there is one: lets a view draw it at once without waiting. |
+| `mini.condense.translate(req: TranslateRequest): Promise<TranslateResult>` | Put passages into another language, for display. The answer has one entry per passage, `null` where the model lost it. Not kept in memory here: the caller knows how long a page's words may stay. |
 | `mini.condense.forget(): void` | Drop every kept answer (for example when the person changes their default model). |
 <!-- sdk:end -->
 
@@ -496,7 +497,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `mini.sidebar.upsert(entries: SidebarEntry[]): Promise<number>` | Add or replace entries by `id`. |
 | `mini.sidebar.remove(ids: string[]): Promise<number>` | Remove entries by id. |
 | `mini.sidebar.list(): Promise<SidebarEntry[]>` | This app's own entries. |
-| `mini.sidebar.on<K extends SidebarCommand>(command: K, fn: (args: SidebarCommandArgs[K]) => unknown): () => void` | Answer `sidebar.<command>`. Several listeners may listen to one command; the first that returns a value other than `undefined` supplies the `commandResult` output. A view that is at work on something else answers `activate` or `create` with `{another: params}`: Mini opens another view of the app on those params and this one goes on hidden. Returns an unsubscribe function. |
+| `mini.sidebar.on<K extends SidebarCommand>(command: K, fn: (args: SidebarCommandArgs[K]) => unknown): () => void` | Answer `sidebar.<command>`. Several listeners may listen to one command; the first that returns a value other than `undefined` supplies the `commandResult` output. A view that is at work on something else answers `activate` or `create` with `{another: params}`: Mini opens another view of the app on those params and this one goes on hidden. With a `context` too, `{another: params, context}`, it opens in that context, in a pane beside. Returns an unsubscribe function. |
 <!-- sdk:end -->
 
 <!-- sdk:begin type:SidebarEntry -->

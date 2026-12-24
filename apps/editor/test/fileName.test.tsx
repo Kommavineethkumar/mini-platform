@@ -33,5 +33,5 @@ describe("folderHints", () => {
 });
 
 it("kindLabel names a file the Editor has no colours for", () => {
-  expect([kindLabel("tool.py", null), kindLabel("app.ts", "typescript"), kindLabel("NOTES", null)]).toEqual(["Python", "TypeScript", "Plain text"]);
+  expect([kindLabel("run.log", null), kindLabel("app.ts", "typescript"), kindLabel("NOTES", null), kindLabel("tool.py", null)]).toEqual(["Log", "TypeScript", "Plain text", "Plain text"]);
 });
