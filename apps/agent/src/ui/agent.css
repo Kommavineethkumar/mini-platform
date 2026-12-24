@@ -1362,6 +1362,12 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .plan-title { flex: 1; min-width: 0; font-weight: 650; font-size: var(--fs-body); overflow-wrap: anywhere; }
 .plan-summary { line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .plan-note { margin: 0; font-size: var(--fs-meta); color: var(--muted); overflow-wrap: anywhere; }
+/* Changes made together (TogetherCard): a mark, what it is, and under it why it is not simply made. */
+.together-change { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; line-height: 1.45; }
+.together-mark { flex: none; width: 14px; height: calc(1em * 1.45); display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
+.together-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--faint); }
+.together-what { min-width: 0; overflow-wrap: anywhere; }
+.together-note { display: block; color: var(--muted); font-size: var(--fs-meta); }
 .plan-progress { display: flex; align-items: center; gap: var(--sp-25); }
 .plan-progress > :first-child { flex: 1; min-width: 0; }
 .plan-step { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; line-height: 1.45; }

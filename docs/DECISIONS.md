@@ -2,6 +2,12 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-24: Changes across apps, all together or not at all (extends D164; see [agent-together.md](design/agent-together.md))
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D167 | One list, one yes, one Undo | (Builder's call; the owner asked for what the agent can do across apps.) (1) When one request needs several changes, the Agent lists all of them first and Mini asks once. The yes covers exactly those calls, once each, and never more than Full mode would allow; what always asks still asks. (2) What can be put back is made first, the rest last. (3) When one can't be made, Mini puts back the ones before it by itself, as part of what the person said yes to. This is the one use of the Undo path (D164) without a press: a fixed rule, never a choice of the model's, and only a kept copy or the way back the app itself named, never anything that sends data out of Mini. (4) Once something has gone out, nothing before it is taken away. (5) What stays, and what is not known, is said. | `crates/mini-host/src/together.rs`, `apps/agent/src/core/together.ts` and `together-run.ts`. An app that gives an action an undo adds it to `core/way-back.ts`, or the list says it can't be put back. |
+
 ## 2026-12-24: Fewer and clearer permission questions (see [TRUST-SPEC.md](design/mini-vision/TRUST-SPEC.md) 5.4 to 5.7)
 
 | # | Topic | Decision | Consequence |

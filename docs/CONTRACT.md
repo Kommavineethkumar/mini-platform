@@ -1516,6 +1516,26 @@ An error it throws goes back to the caller and nobody is asked. No answer in 15 
 
 First user: `testing.run.v1` ([agent-runs-tests.md](design/agent-runs-tests.md)).
 
+### 4.3 One yes for several changes (`actions.invoke/together`; implemented in `mini-host/src/together.rs`)
+
+An agent run that is about to change several things can list them first. The person sees one card with every change in Mini's own words, and one yes covers exactly that list.
+
+`actions.invoke/together {task, mode?, context?, changes: [{action, input, stays?}]}` → `{request?, expiresAt?, changes: [{asks}]}`, 1 to 12 changes, for an agent run and its own task only. `asks` says what each change will do when it is made:
+
+* `no`: it runs without a question (Full mode, a standing yes).
+* `list`: the yes to `request` covers it.
+* `itself`: it has a question of its own when it is made, whatever the person says to the list.
+
+There is a `request` only when something is covered by it. Wait for it with `actions.invoke/wait`, then make each change with an ordinary `actions.invoke/invoke`.
+
+**What a yes covers.** The same action, app and whole input, in the same run and place, once each, for 30 minutes. Never more than Full mode would allow: only a change with `sideEffect: "local"` that asks because of the mode. One that sends, deletes for good, pays, shares, runs a command or installs, one declared `asks: "every-time"`, and one that a rule, a check, the organization or a stain asks about are always `itself`. Rules and the mode are read again when the change is made. A list is kept in memory only: after a restart, or once the run ends, each change asks as usual.
+
+**A value from an earlier change.** `"{{1.trip.id}}"`, alone as a value, stands for `trip.id` in what change 1 answered. The host puts it in from the answer it saw itself, so the yes still fits one exact input. The caller sends the finished input.
+
+**`stays: true`** marks a change that the caller knows no way to put back; the card lists those apart, as it does every change that goes out of Mini.
+
+Mini does not make the changes as one transaction. The caller makes them one by one and puts back what it can when one fails, with each app's own `undo` ("Undo from the bar", above). An error that is about one change has its number in `detail.change`.
+
 ## 5. Bridge (app UI ⇄ shell ⇄ host)
 
 1. Shell loads `GET /apps/{appId}/{version}/ui/index.html?view={viewId}&instance={iid}` in a sandboxed iframe.

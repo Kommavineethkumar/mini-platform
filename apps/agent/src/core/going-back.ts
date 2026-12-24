@@ -71,7 +71,7 @@ function commandOf(input: unknown): string | undefined {
 
 /** Which group a step falls in, or undefined when it did nothing that stays. */
 function kindOf(s: Step, copied: ReadonlySet<string>): StayKind | undefined {
-  if (s.simulated || s.virtual) return undefined;
+  if (s.simulated || s.virtual || s.takenBack) return undefined;
   if (s.kind === "agent") {
     // One cut short may have got part of the way, and nobody can say how far.
     if (s.status !== "ok" && s.status !== "stopped") return undefined;

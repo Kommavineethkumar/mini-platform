@@ -8,6 +8,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_MEMORY_CONFIG, MemoryEngine } from "../../../src/core/memory";
 import { remember, type RememberInput } from "../../../src/core/memory/actions";
+import { withValues } from "../../../src/core/together";
 import type { ActionInfo, AskQuestion, AskResult, InvokeResponse, Mode } from "../../../src/core/types";
 import { FakePlatform } from "../../fake";
 
@@ -78,6 +79,9 @@ export class World extends FakePlatform {
   private approved = new Set<string>();
   private held = new Map<string, { action: string; input: Obj }>();
   private memory: MemoryEngine;
+  /** The list the person last said yes to, and what its changes answered. */
+  private listed: { action: string; input: Obj; covered: boolean }[] = [];
+  private answers = new Map<number, unknown>();
 
   constructor(home: Home = {}, private person: Person = () => "allow", private mode: Mode = "full") {
     super({ actions: installedActions() });
@@ -95,8 +99,19 @@ export class World extends FakePlatform {
       const call = this.held.get(request) ?? refuse("not_found", "There is no such request.");
       this.questions.push(call.action);
       if (this.person(call) === "deny") return { status: "denied", note: "No, leave it." };
-      this.approved.add(key(call.action, call.input));
+      this.approved.add(call.action === "actions.invoke/together" ? call.action : key(call.action, call.input));
       return { status: "allowed", execution: "not_run" };
+    };
+    // One question for a list of changes, as the host has it (`actions.invoke/together`, crates/mini-host/src/together.rs).
+    this.changeTogether = async (_task, o) => {
+      for (const c of o.changes) if (!this.actions.some((a) => a.id === c.action)) refuse("not_found", `No action ${c.action}`);
+      const covers = o.changes.map((c) => o.mode !== "full" && this.mode !== "read" && this.actions.find((a) => a.id === c.action)?.sideEffect === "local");
+      if (!covers.includes(true)) return { changes: covers.map(() => ({ asks: "no" as const })) };
+      const request = `req_${++this.made}`;
+      this.held.set(request, { action: "actions.invoke/together", input: { changes: o.changes } });
+      this.listed = o.changes.map((c, i) => ({ action: c.action, input: c.input as Obj, covered: !!covers[i] }));
+      this.answers = new Map();
+      return { request, expiresAt: 0, changes: covers.map((c) => ({ asks: c ? "list" as const : "itself" as const })) };
     };
     this.answerWith((q): AskResult => {
       this.questions.push(q.prompt);
@@ -122,8 +137,11 @@ export class World extends FakePlatform {
     if (def.sideEffect !== "none" && mode === "read") return { status: "denied", invocation: "", error: { code: "forbidden", message: "This chat can only read." } } as InvokeResponse;
     // The host's own rule (`evaluate_call` in crates/mini-host/src/dispatch.rs): Full lets changes inside Mini through, and still
     // asks before anything external or destructive.
-    const free = def.sideEffect === "none" || (mode === "full" && def.sideEffect === "local");
-    if (!free && !this.approved.delete(key(action, input))) {
+    // A call for no task is the Agent app's own: an undo by the person, or of a list that could not be made whole.
+    const own = def.sideEffect === "local" && this.invocations.at(-1)?.task === undefined;
+    const free = def.sideEffect === "none" || own || (mode === "full" && def.sideEffect === "local");
+    const at = this.approved.has("actions.invoke/together") ? this.listed.findIndex((c) => { const v = withValues(c.input, this.answers); return c.action === action && "input" in v && key(action, v.input) === key(action, input); }) : -1;
+    if (!free && !this.listed[at]?.covered && !this.approved.delete(key(action, input))) {
       const request = `req_${++this.made}`;
       this.held.set(request, { action, input });
       return { status: "pending", request, expiresAt: 0, invocation: "" };
@@ -132,6 +150,10 @@ export class World extends FakePlatform {
     if (early) return early;
     const output = await this.app(action, input);
     this.ran.push({ action, input });
+    if (at >= 0) {
+      this.answers.set(at + 1, output);
+      this.listed[at]!.covered = false;
+    }
     return { status: "ok", output };
   }
 
@@ -254,7 +276,12 @@ export class World extends FakePlatform {
         const fit = this.bills.filter((b) => b.id === input.id || (input.name && matches(b.name, str(input.name))));
         if (fit.length !== 1) refuse("not_found", fit.length ? "More than one bill fits that name." : "There is no such bill.");
         fit[0].paid = input.paid !== false;
-        return { bill: fit[0] };
+        return { bill: fit[0], undo: { action: "bills.restore.v1", input: { id: fit[0].id, change: 1 } } };
+      }
+      case "bills.restore.v1": {
+        const bill = this.bills.find((b) => b.id === input.id) ?? refuse("not_found", "There is no such bill.");
+        bill.paid = false;
+        return { bill };
       }
       case "teamboard.tasks.list.v1":
         return { board: { workspace: "Home", columns: ["To do", "Doing", "Done"].map((name) => ({ id: name, name })) }, tasks: this.board.filter((t) => !input.column || t.column === input.column) };

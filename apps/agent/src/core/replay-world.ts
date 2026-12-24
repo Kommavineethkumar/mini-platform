@@ -152,8 +152,8 @@ export function appName(key: string): string {
 }
 
 /** What a step left behind (see `StepUndo`), from its status, its risk and the files it changed. */
-export function stepUndo(s: Pick<Step, "status" | "simulated" | "virtual" | "kind" | "risk">, files: number, outside: boolean): StepUndo {
-  if (s.status !== "ok" || s.simulated || s.virtual) return "none";
+export function stepUndo(s: Pick<Step, "status" | "simulated" | "virtual" | "kind" | "risk" | "takenBack">, files: number, outside: boolean): StepUndo {
+  if (s.status !== "ok" || s.simulated || s.virtual || s.takenBack) return "none";
   if (outside) return "outside";
   if (files) return "back";
   if (s.risk === "read") return "read";

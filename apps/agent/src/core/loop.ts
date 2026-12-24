@@ -58,6 +58,8 @@ import { movedWords, resultsStop, tagMessage, tagReply, tagResults, walledHistor
 import { UNKNOWN_ROOM, isNotesAction, notesCallStop, notesCustomsNote, readNotesRooms, recordNoteWrite, wallNotesOutput } from "./customs-notes";
 import { UNKNOWN_FILES_ROOM, filesCallStop, filesCustomsNote, isFilesAction, readFilesRooms, recordFileWrite, wallFilesOutput, type FilesHere } from "./customs-files";
 import { simulateDryRunTool } from "./permissions";
+import type { PlannedChange } from "./together";
+import { changeTogether } from "./together-run";
 import { activateActions, askedFor, findAll, foundWords } from "./find-tools";
 import { OUTPUT_REF, outputKey, readOutputForModel, readStepOutput, inheritedSpillNote, repeatedSpillNote, sameResultNote, spillHeader, spillOutput, type SpilledOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
@@ -118,6 +120,7 @@ import {
   ACTIVATE_TOOLS,
   FIND_TOOLS,
   ASK_TOOL,
+  CHANGE_TOGETHER,
   BOT_MEMORY_TOOLS,
   BOT_STATE_SET,
   BRING_UPDATE,
@@ -326,10 +329,12 @@ const WAIT_PRE_EXEC_REJECTIONS = new Set(["denied", "request_denied", "request_e
 const REQUEST_WITHDRAWN = new Set<string | undefined>(["cancelled", "denied", "expired"]);
 /** Approval requests one bot claim may name at once (`BotClaim.unresolvedRequests`): past this, a run does not wait on another. */
 const MAX_CLAIM_REQUESTS = 50;
+/** How long a change of a group may still take once the person pressed Stop. */
+const GROUP_STOP_MS = 4_000;
 /** The loop's own tools that change state or wait for the person: never part of a parallel wave. */
 const SEQUENTIAL_TOOLS = new Set([
   ...BG_NAMES,
-  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, CHECK_PLAN, START_PLAN, ASK_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, REPORT_ISSUE, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, PROJECT_ASK, MAIL_SEND_TOOL,
+  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, CHECK_PLAN, START_PLAN, ASK_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, REPORT_ISSUE, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, PROJECT_ASK, MAIL_SEND_TOOL, CHANGE_TOGETHER,
   ...[...BOT_MEMORY_TOOLS].filter((name) => !READ_ONLY_VIRTUAL.has(name)),
   WAKE_SET, WAKE_LIST, WAKE_CANCEL, BRING_UPDATE, KEEP_JOB,
 ]);
@@ -1709,7 +1714,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
   const reportScope = isSub || dryRun || ephemeral ? "off" : await readScope();
   const reportOffered = reportScope === "all" || (reportScope === "bots" && !!conv.bot);
-  const virtualBase = { surface: surfaceUi, projects: !!lookNames, teamChats: !!teamChats, report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: !opts.restrictedRecipient && !limitedHandoff && (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, planFirst, startPlan: !!waitingPlan, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
+  const virtualBase = { surface: surfaceUi, together: interaction === "act" && guard.mode !== "read" && !isSub && !opts.look && offered.filter((a) => a.sideEffect !== "none").length > 1, projects: !!lookNames, teamChats: !!teamChats, report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: !opts.restrictedRecipient && !limitedHandoff && (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, planFirst, startPlan: !!waitingPlan, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
   const permissionRules = opts.permissionRules ?? conv.permissionRules;
   let escalationAvailable = canEscalate;
   // Spilled outputs the model may read back: this run's, the ones earlier turns of the chat showed it, and
@@ -2389,6 +2394,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     return board.ownerAnswered(edit, choice === "follow" || choice === "decline" ? choice : undefined);
   };
   const execVirtual = async (tu: ToolUse): Promise<ContentBlock | undefined> => {
+    if (tu.name === CHANGE_TOGETHER) return execTogether(tu);
     if (tu.name === BOARD_GATE_TOOL) {
       const reply = (content: string, isError = false): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, ...(isError ? { isError } : {}) });
       const input = isPlain(tu.input) ? tu.input : {}, gate = shutGates(run).find((g) => gateId(g) === input.gate);
@@ -3478,6 +3484,87 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
    */
   // The retry key of each side-effecting call of the turn in hand, by tool-use id (core/invoke-key.ts).
   const invokeKeys = new Map<string, string>();
+  /** What the call to an app carries: the model's input, and what only the run knows. */
+  const callInput = (action: ActionInfo, input: unknown): unknown => {
+    let scoped = guard.scope(action, input ?? {}, runId, run.title, chatKinOfRun(run));
+    // A routine or a digest the agent makes is in the person's time zone, not UTC: the device's offset goes with every call
+    // whose schema takes one and that the model left blank.
+    if (opts.tzOffsetMinutes !== undefined && takes(action, "tzOffsetMinutes") && isPlain(scoped) && (scoped as Record<string, unknown>).tzOffsetMinutes === undefined) {
+      scoped = { ...(scoped as Record<string, unknown>), tzOffsetMinutes: opts.tzOffsetMinutes };
+    }
+    // An app may tell a run that nobody is in less than it tells a chat (Schedule: a yes to Chat about Only me events is not
+    // one to routines; People: a contact only when the person asks). Which it is, is never the model's to say (asked.ts).
+    if (takes(action, "unattended") && isPlain(scoped)) scoped = sayAttended(scoped, run, askedByPerson(run, conv!, opts, { sub: isSub, driven: goalDriven }));
+    return scoped;
+  };
+  /** Changes made as one group (core/together-run.ts): each goes through `execTool`, as if it had been called by itself. */
+  let group: { id: string; stop: AbortSignal } | undefined;
+  const execTogether = async (tu: ToolUse): Promise<ContentBlock> => {
+    // A change under way when the person presses Stop gets a moment to say how it ended, so that it can be put back.
+    const late = new AbortController();
+    const stopSoon = () => void sleep(GROUP_STOP_MS).then(() => late.abort());
+    signal?.addEventListener("abort", stopSoon, { once: true });
+    const keyOf = (c: PlannedChange) => changeKey(c.tool, c.action, c.input);
+    lastChange = undefined;
+    group = { id: tu.id, stop: late.signal };
+    try {
+      return await changeTogether(tu, {
+        p, run, action: virtualActionId(CHANGE_TOGETHER), mode: () => guard.mode, ctx: runContext, recorder, signal, now, newId, dryRun: !!dryRun, asksEach: guard.wary,
+        find: (name) => {
+          const action = resolveTool(tools, name);
+          if (action) return { tool: tools.nameOf.get(action.id) ?? name, action };
+          const hidden = allTools.byName.get(name);
+          if (!hidden) return { error: `there is no tool "${name}".` };
+          activateActions([hidden], allTools, tools, activeActionIds);
+          specs = makeSpecs();
+          overhead = estimateTokens([], systemNow(), specs);
+          return { error: `"${name}" was not loaded. It is loaded now: send the list again with input that fits its schema.` };
+        },
+        rules: async (info, input) => {
+          const r = await prepareToolCall({ action: info.id, info, input, mode: guard.mode, rules: permissionRules, host: guard.current, run, signal });
+          return { mode: r.call.mode, ...(r.kind === "denied" ? { denied: r.reason } : {}) };
+        },
+        scoped: callInput,
+        fits: (n) => toolSteps() + n <= maxSteps || (goFurther() && toolSteps() + n <= maxSteps),
+        held: (changes, unseen) => {
+          if (!planGate || (!unseen && !planGate.planning)) return undefined;
+          for (const c of changes) {
+            const held = planGate.holds(keyOf(c), run.todo);
+            if (held) return held === "waiting" ? PLAN_WAITS : holdForPlan();
+          }
+          return undefined;
+        },
+        make: async (use) => {
+          const action = resolveTool(tools, use.name);
+          const key = invokeKey(runId, 0, use.id);
+          if (key && action) invokeKeys.set(use.id, key);
+          const result = await execTool(use);
+          if (result.type === "tool_result" && !result.isError) planGate?.note(changeKey(use.name, action, use.input));
+          return result;
+        },
+        answer: (id) => stallResults.get(id),
+        add: (step) => {
+          run.steps.push(step);
+          run.segments.push({ type: "step", stepId: step.id });
+          textSeg = undefined;
+          thinkSeg = undefined;
+        },
+        save: saveRun,
+        waits: async (waiting) => {
+          run.status = waiting ? "waiting" : "running";
+          await saveRun();
+          if (waiting) {
+            island("needs", `${run.title} · has a list for you`);
+            await eventHook("Notification", { kind: "approval", action: virtualActionId(CHANGE_TOGETHER) });
+          } else island("working", `${run.title} · ${toolSteps()} of ${maxSteps}`);
+        },
+      });
+    } finally {
+      group = undefined;
+      signal?.removeEventListener("abort", stopSoon);
+      lastChange = undefined;
+    }
+  };
   const execTool = async (tu: ToolUse, stopReason?: string, reattach?: { request: string; expiresAt?: number }, retried = false): Promise<ContentBlock> => {
     if (awaitingHandoff && !recipientTool(tu.name)) {
       return { type: "tool_result", toolUseId: tu.id, content: "Ask the requested bot first or clarify the recipient with the person.", isError: true };
@@ -3519,7 +3606,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const { input, risk, mode: callMode } = gated.call;
     const stepCause = gated.call.cause ?? cause;
     const denial = gated.kind === "denied" ? gated.reason : undefined;
-    const changes = planGate && !denial && !reattach ? changeKey(tu.name, action, input) : undefined;
+    const changes = planGate && !denial && !reattach && !group ? changeKey(tu.name, action, input) : undefined;
     const waits = planGate?.holds(changes, run.todo);
     if (waits) {
       const content = waits === "waiting" ? PLAN_WAITS : holdForPlan();
@@ -3752,6 +3839,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const mustAsk = gated.call.mustAsk ?? (guard.wary && action.sideEffect !== "none" ? true : undefined);
     const extraWith = (key: string | undefined) => hostStain || key || mustAsk || attended ? { ...(hostStain ? { stain: hostStain } : {}), ...(key ? { idempotencyKey: key } : {}), ...(mustAsk ? { mustAsk } : {}), ...(attended ? { attended: true } : {}) } : undefined;
     let invokeExtra = extraWith(idempotencyKey);
+    const callStop = group?.stop ?? signal;
     const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "running", risk, startedAt: now(), ...(simulated ? { simulated: true } : {}), ...(stain ? { stain } : {}) };
     run.steps.push(step);
     run.segments.push({ type: "step", stepId: step.id });
@@ -3762,15 +3850,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
 
     // Keys that keep parallel runs apart (the run's own browser tab, its run id), then the call with the run's mode: the host
     // applies the mode as a downgrade only (CR A4), so a page that dropped this run to Ask holds for every later call.
-    let scoped = guard.scope(action, input ?? {}, runId, run.title, chatKinOfRun(run));
-    // A routine or a digest the agent makes is in the person's time zone, not UTC: the device's offset goes with every call
-    // whose schema takes one and that the model left blank.
-    if (opts.tzOffsetMinutes !== undefined && takes(action, "tzOffsetMinutes") && isPlain(scoped) && (scoped as Record<string, unknown>).tzOffsetMinutes === undefined) {
-      scoped = { ...(scoped as Record<string, unknown>), tzOffsetMinutes: opts.tzOffsetMinutes };
-    }
-    // An app may tell a run that nobody is in less than it tells a chat (Schedule: a yes to Chat about Only me events is not
-    // one to routines; People: a contact only when the person asks). Which it is, is never the model's to say (asked.ts).
-    if (takes(action, "unattended") && isPlain(scoped)) scoped = sayAttended(scoped, run, askedByPerson(run, conv!, opts, { sub: isSub, driven: goalDriven }));
+    let scoped = callInput(action, input);
     // Customs (labs), round forty-five: the Browser call again, now with the run's own tab filled in. A call whose run tab
     // the person moved into another Room is stopped; one that names no tab opens the run's own or is not sent, so the
     // agent's latest tab in another Room is never read or acted on. No Room: never.
@@ -3807,15 +3887,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     // Stain (labs): whether the call ran with the input the person swapped an address in on the card.
     let swappedByPerson = false;
     try {
-      await execution?.dispatched(tu.id);
+      await execution?.dispatched(group?.id ?? tu.id);
       res = simulated ? simulateDryRunTool(action.id, input, risk)
         : reattach ? { status: "pending", request: reattach.request, expiresAt: reattach.expiresAt ?? 0, invocation: "" }
-        : await untilStopped(p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra, signal), signal).catch(async (e) => {
+        : await untilStopped(p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra, callStop), callStop).catch(async (e) => {
           // A read that failed for a passing reason goes once more by itself: it changes nothing, and it saves the model a turn.
           if (action.sideEffect !== "none" || !TRANSIENT_ERRORS.has(errorCode(e) ?? "") || signal?.aborted) throw e;
           await sleep(READ_RETRY_MS, signal);
           if (signal?.aborted) throw e;
-          return untilStopped(p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra, signal), signal);
+          return untilStopped(p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra, callStop), callStop);
         });
       // The person chose Retry, and the host still holds the interrupted attempt's receipt without knowing how it ended,
       // so the stored key can only be refused again. Their decision is what runs the action: it goes once more under a
@@ -3827,7 +3907,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         else invokeKeys.delete(tu.id);
         await execution?.rekey(tu.id, fresh);
         invokeExtra = extraWith(fresh);
-        res = await untilStopped(p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra, signal), signal);
+        res = await untilStopped(p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra, callStop), callStop);
       }
       for (let round = 0; res.status === "pending" && round < MAX_WAIT_ROUNDS; round++) {
         step.status = "waiting";
@@ -3867,8 +3947,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
               step.input = storable(w.input, 4000);
               swappedByPerson = true;
             }
-            await execution?.dispatched(tu.id);
-            res = await untilStopped(p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra, signal), signal);
+            await execution?.dispatched(group?.id ?? tu.id);
+            res = await untilStopped(p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra, callStop), callStop);
           }
           // The host may already have run it: invoking again could repeat its side effect, so it is left for a person.
           else throw Object.assign(new Error(`It was approved, but the host neither returned its result nor said it had not run, so it may have run. Mini did not run it again; check it on the host before calling ${action.id} again`), { code: "approval_outcome_unknown" });
@@ -5283,7 +5363,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const execute = async (use: ToolUse): Promise<ContentBlock> => {
         if (planGate?.shown) return notRun(use, "Not run: the plan is shown, and the person has not started it.");
         if (turnHeld || spendOver) return notRun(use, turnHeld || "Not run: the person's spending limit is reached.");
-        const pending = recoveringTurn ? run.resume?.pendingTools?.find((entry) => entry.toolUseId === use.id) : undefined;
+        // A group that was cut short puts itself back (core/together-run.ts).
+        const pending = recoveringTurn && use.name !== CHANGE_TOGETHER ? run.resume?.pendingTools?.find((entry) => entry.toolUseId === use.id) : undefined;
         let retriedUnknown = false;
         const recovered = pending && await recoveryResult(pending, actions, async () => {
           if (!p.ask) throw new ResumeDecisionRequired("This host cannot ask what to do with the interrupted action.");

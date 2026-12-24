@@ -85,6 +85,14 @@ export class Moves {
     return (yield* this.all([{ action, input }]))[0];
   }
 
+  /** Changes in one list, made all together or not at all; the ones that are not offered yet are loaded first. */
+  *together(title: string, calls: Call[]): Step<Shown> {
+    let seen: Seen = yield { tools: [] };
+    for (const c of calls) if (!seen.offers(sanitizeToolName(c.action))) seen = yield* this.load(c.action, seen);
+    if (!seen.offers("change_together")) throw new Stuck("there is no way to make changes together");
+    return (yield* this.raw({ name: "change_together", input: { title, changes: calls.map((c) => ({ tool: sanitizeToolName(c.action), input: c.input })) } }))[0];
+  }
+
   /** A call as it is, even to a tool that was never offered: for the players that get things wrong. */
   *raw(...tools: ReplyTool[]): Step<Shown[]> {
     const seen = yield { tools };
