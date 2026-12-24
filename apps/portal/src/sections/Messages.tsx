@@ -44,6 +44,8 @@ import { useChanges } from "../useChanges";
 import { ChangeButton, MessageEditor, askTakeBack } from "./ChangeMessage";
 import type { Mark } from "../marks";
 import { useMarks } from "../useMarks";
+import { usePins } from "../usePins";
+import { PinnedMessages } from "./PinnedMessages";
 import { newestOf } from "../fromMessage";
 import type { FoundMessage } from "../foundMessages";
 import { useFoundMessages } from "../useFoundMessages";
@@ -933,6 +935,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
 
   // Brief lines (Labs) carry no marks of their own.
   const { of: marksOn, press: pressMark, canChange } = useMarks({ account: s.account, org: bare(s.org.id), conversation: id, me: bare(me.replace(/^user:/, "")), items, ready: status === "ready" && !brief });
+  const pins = usePins({ account: s.account, org: bare(s.org.id), conversation: id, ready: status === "ready" && !brief });
   const marks = useMemo(() => items.reduce((n, m) => n + (m.pending || !marksOn(m.id).length ? 0 : 1), 0), [items, marksOn]);
 
   // A brief (Labs) has its own days and its own line where new messages start.
@@ -1195,7 +1198,8 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
     placeReceipt.current.key === conversationFocusKey(conv) ? conversationPlace(conv, s) : undefined;
   const people = useMemo(() => mentionPeople(conv?.members ?? [], names, directory, me), [conv?.members, names, directory, me]);
   const addTools = useMemo((): AddTools | undefined => (conv ? { s, conv, me, names, boards: scopeOptions(s),
-    ...(member && conv.kind !== "mail" && !outsideHosts(conv.members).length ? { say: (body: string) => send(body) } : {}) } : undefined), [s, conv, me, names, member]);
+    ...(member && conv.kind !== "mail" && !outsideHosts(conv.members).length ? { say: (body: string) => send(body) } : {}),
+    ...(member && pins.set ? { pinned: { has: (m: string) => pins.list.some((p) => p.id === m), set: pins.set } } : {}) } : undefined), [s, conv, me, names, member, pins.list, !!pins.set]);
   const newest = useMemo(() => newestOf(items), [items]);
   const bots = conv ? conv.mine.filter((x) => x.address !== me).map((x) => whoText(x.address, names)) : [];
 
@@ -1219,6 +1223,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
       </header>
       {about?.closed && <p class="msg-note" role="note">{about.closed}</p>}
       {brief && conv && status === "ready" && <Facts b={b} turn={turn} conv={conv} names={names} me={me} />}
+      {!brief && status === "ready" && <PinnedMessages pins={pins} names={names} me={me} onFind={onFind} onNone={() => log.current?.focus({ preventScroll: true })} />}
       {status === "error" && <div class="msg-note"><ErrorNote error={error} /><Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Try again</Button></div>}
       {furtherBack && <ToFirstNew busy={older} onPress={() => void toFirstNew()} />}
       <div ref={log} class="msg-log" role="log" aria-label={`Messages${title ? ` in ${title}` : ""}`}

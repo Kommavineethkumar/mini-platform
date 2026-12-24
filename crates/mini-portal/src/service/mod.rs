@@ -23,6 +23,7 @@ pub mod joint_run;
 pub mod message_search;
 pub mod message_changes;
 pub mod message_marks;
+pub mod message_pins;
 pub mod messages;
 pub mod network;
 pub mod idp;
