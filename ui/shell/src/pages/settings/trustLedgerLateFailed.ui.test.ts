@@ -68,7 +68,7 @@ const summaryLine = () => root.querySelector(".tl-summary")?.textContent ?? "";
 const said = () => root.querySelector('[role="status"].tl-said')?.textContent ?? "";
 const rows = () => [...root.querySelectorAll<HTMLElement>("li.tl-row:not(.static)")];
 const rowOf = (id: string) => must(document.getElementById(ledgerRowId(id)));
-const exportButton = () => must([...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Export lines"));
+const exportButton = () => must([...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Export this list"));
 const pressRetry = async () => { const b = retry(); b.focus(); act(() => { b.click(); }); await flush(); await flush(); await flush(); };
 
 describe("the Trust ledger when a later read fails", () => {
@@ -85,7 +85,7 @@ describe("the Trust ledger when a later read fails", () => {
     expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
     expect(rows()).toHaveLength(2);
     expect(rowOf("rule:r1").querySelector(".tl-strike")).not.toBeNull();
-    expect(summaryLine()).toBe(`Until the ledger loads again, the 2 yeses are shown as Mini last read them at ${clock(before)}. A change since then may not show yet.`);
+    expect(summaryLine()).toBe(`Until the list loads again, the 2 permissions are shown as Mini last read them at ${clock(before)}. A change since then may not show yet.`);
     expect(exportButton().disabled).toBe(true);
     expect(revoke).not.toHaveBeenCalled();
     expect(restore).not.toHaveBeenCalled();
@@ -103,7 +103,7 @@ describe("the Trust ledger when a later read fails", () => {
     expect(document.activeElement).toBe(rows()[0]);
     // What changed while it could not be read is not said as made elsewhere: the status line says it loaded again.
     expect(said()).toBe(LOADED_AGAIN);
-    expect(summaryLine()).not.toContain("Until the ledger loads");
+    expect(summaryLine()).not.toContain("Until the list loads");
     expect(exportButton().disabled).toBe(false);
     expect(revoke).not.toHaveBeenCalled();
   });
@@ -127,11 +127,11 @@ describe("the Trust ledger when a later read fails", () => {
     await act(async () => { strike.click(); });
     await flush(); await flush();
     expect(revoke).toHaveBeenCalledTimes(1);
-    expect(said()).toContain("Struck:");
+    expect(said()).toContain("Removed:");
     expect(card()).not.toBeNull();
     expect(summaryLine()).toContain("A change since then may not show yet.");
     // A read that works by itself (the window focused again) ends the card; the keyboard is left where it was.
-    const box = must(root.querySelector<HTMLInputElement>('input[aria-label="Search the ledger"]'));
+    const box = must(root.querySelector<HTMLInputElement>('input[aria-label="Search permissions"]'));
     box.focus();
     answers.push(ok([struck(HOST_LINES[0]), HOST_LINES[1]]));
     await act(async () => { window.dispatchEvent(new Event("focus")); });
@@ -148,12 +148,12 @@ describe("the Trust ledger when a later read fails", () => {
   it("never says the ledger holds no lasting yes now when the last read found none", async () => {
     answers.push(ok([]));
     await mount();
-    expect(root.textContent).toContain("No lasting yeses");
+    expect(root.textContent).toContain("Nothing yet");
     await readAgain();
     expect(card()).not.toBeNull();
-    expect(root.textContent).not.toContain("No lasting yeses");
+    expect(root.textContent).not.toContain("Nothing yet");
     expect(root.querySelector(".tl-mode")).toBeNull();
-    expect(summaryLine()).toMatch(/^Until the ledger loads again, it is shown as Mini last read it at .+, when it held no lasting yes\. A change since then may not show yet\.$/);
+    expect(summaryLine()).toMatch(/^Until the list loads again, it is shown as Mini last read it at .+, when it held no permission\. A change since then may not show yet\.$/);
   });
 
   it("does not say a linked line is gone while a later read fails, and opens it once a read works", async () => {
@@ -177,7 +177,7 @@ describe("the Trust ledger when a later read fails", () => {
     expect(must(card()).textContent).toContain(LOAD_FAILED_TITLE);
     expect(rows()).toHaveLength(2);
     expect(rows()[0].id.startsWith("tl-app-")).toBe(true);
-    expect(summaryLine()).toContain("Until the ledger loads again, the 2 yeses are shown as Mini last read them");
+    expect(summaryLine()).toContain("Until the list loads again, the 2 permissions are shown as Mini last read them");
     answers.push(ok(HOST_LINES));
     await pressRetry();
     expect(card()).toBeNull();
@@ -197,7 +197,7 @@ describe("the Trust ledger when a later read fails", () => {
     await flush();
     expect(must(card()).textContent).toContain("The host could not read the rules.");
     expect(rows()).toHaveLength(1);
-    expect(summaryLine()).toContain("Until the ledger loads again, the 1 yes is shown as Mini last read it at ");
+    expect(summaryLine()).toContain("Until the list loads again, the 1 permission is shown as Mini last read it at ");
     await pressRetry();
     expect(retryRules).toHaveBeenCalledTimes(1);
     act(() => { render(h(TrustLedger, { ...props(), rules: [...rules] }), root); });
@@ -211,6 +211,6 @@ describe("the Trust ledger when a later read fails", () => {
     await mount();
     await readAgain();
     expect(card()).toBeNull();
-    expect(summaryLine()).not.toContain("Until the ledger loads");
+    expect(summaryLine()).not.toContain("Until the list loads");
   });
 });

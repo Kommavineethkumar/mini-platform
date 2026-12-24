@@ -5,7 +5,7 @@ import { App } from "./App";
 import { watchGravity } from "./gravitySoon";
 import { watchOthers } from "./useOtherPlaces";
 import { JOIN_ACTION, joinAndSay } from "./joinAction";
-import { CREATE_ACTION, UNDO_ACTION, aboutRefused, addTyped, runCreate, runUndo, takeBackTyped, type Say } from "./askedEvent";
+import { CREATE_ACTION, UNDO_ACTION, aboutRefused, addTyped, isPerson, runCreate, runUndo, takeBackTyped, withWayBack, type Say } from "./askedEvent";
 import { TypedLine, UNDO, addedWords } from "./typedAsk";
 import { TYPE_ACTION } from "./typedLine";
 import { localeHour12, localeWeekStart } from "./locale";
@@ -30,14 +30,16 @@ mini.handle(JOIN_ACTION, (input: unknown) => joinAndSay(input, (text) => mini.ui
 // Who asks is what the host says, never what the input says: an app may say which of its own tasks an event is for, and take that event back.
 mini.handle(CREATE_ACTION, (input: unknown, ctx) => {
   const message = aboutRefused(input, ctx.actor);
-  return message ? { created: false, message } : runCreate(input);
+  if (message) return { created: false, message };
+  return runCreate(input).then((made) => (isPerson(ctx.actor, ctx.task) ? withWayBack(made) : made));
 });
-mini.handle(UNDO_ACTION, (input: unknown, ctx) => runUndo(input, ctx.actor));
+mini.handle(UNDO_ACTION, (input: unknown, ctx) => runUndo(input, ctx.actor, undefined, undefined, ctx.task));
 // A line typed in the Up next widget (typedAsk.ts), and the Undo of the notice that says what was added.
 const say: Say = (text, undo) => mini.ui.toast(text, undo ? UNDO : undefined);
-mini.handle(TYPE_ACTION, (input: unknown) => {
+mini.handle(TYPE_ACTION, (input: unknown, ctx) => {
   const line = (input as { line?: unknown } | null)?.line;
-  return addTyped(new TypedLine(typeof line === "string" ? line : "", localeWeekStart()), (e) => addedWords(e, Date.now(), localeHour12()), say);
+  return addTyped(new TypedLine(typeof line === "string" ? line : "", localeWeekStart()), (e) => addedWords(e, Date.now(), localeHour12()), say)
+    .then((made) => (isPerson(ctx.actor, ctx.task) ? withWayBack(made, true) : made));
 });
 mini.on("command", (cmd: { name: string; args?: unknown }) => {
   if (cmd?.name === "toast.action" && (cmd.args as { action?: unknown } | undefined)?.action === UNDO) void takeBackTyped(say);

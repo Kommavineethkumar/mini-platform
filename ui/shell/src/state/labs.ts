@@ -391,10 +391,15 @@ export type LabId =
   | "nexttotasks"
   | "fittasks"
   | "plantoday"
+  | "taskseverywhere"
   | "plandayhours"
   | "fillhours"
   | "pdfreviewmarks"
   | "teammarks"
+  | "phonepresent"
+  | "passon"
+  | "readto"
+  | "papertag"
   | "scripts"
   | "runerrors"
   | "codeleftoff"
@@ -1319,6 +1324,34 @@ export const LABS: readonly Lab[] = [
     sentence: "Share the passages you highlight in a PDF, and your notes, with teammates who have the same file. You see each other's on the page and in the reading view, and can reply.",
     where: "Reader, with a PDF open in a team workspace: More, \"Share highlights with …\"",
     switch: { kind: "app", app: READER_APP, key: "labsTeamMarks" },
+  },
+  {
+    id: "phonepresent",
+    name: "Present from your phone",
+    sentence: "While you present a PDF, your paired phone turns the pages and shows your own notes for the one on screen. It can also turn the screen black.",
+    where: "Reader, More › More… › Present, with a phone paired in Remote",
+    switch: { kind: "app", app: READER_APP, key: "labsPhonePresent" },
+  },
+  {
+    id: "passon",
+    name: "Turn words into a task, event or card",
+    sentence: "Select words in a PDF and add them to Board, Schedule or Flashcards. The page keeps a pen mark round them, and a note in the margin says where the task or event stands now.",
+    where: "Reader, with a PDF of your workspace open: select some words",
+    switch: { kind: "app", app: READER_APP, key: "labsPassOn" },
+  },
+  {
+    id: "readto",
+    name: "Read to here",
+    sentence: "Pull a ribbon down to where you will stop in a long PDF, by chapters and minutes. Then start, or set a time aside for it on your Schedule. The ribbon shows what is left, and a line on the page marks your stop.",
+    where: "Reader, with a PDF of five pages or more open: the ribbon at the top right, or More › Read to here…",
+    switch: { kind: "app", app: READER_APP, key: "labsReadTo" },
+  },
+  {
+    id: "papertag",
+    name: "Put a PDF where it belongs",
+    sentence: "When you open a bill, a receipt, a booking or a recipe as a PDF, a small tag hangs at the top of its first page. Press it to look over what it read, then add it to Bills, Spending, Belongings, Trips or Cookbook.",
+    where: "Reader, open a bill, a receipt, a booking or a recipe: the tag at the top of page 1",
+    switch: { kind: "app", app: READER_APP, key: "labsPaperTag" },
   },
   {
     id: "fillsign",
@@ -2260,6 +2293,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: TEAMBOARD_APP, key: "labsPlanToday" },
   },
   {
+    id: "taskseverywhere",
+    name: "My tasks everywhere",
+    sentence: "My tasks shows your open tasks from every workspace you have in one list, by day: each organisation's on every account, and your personal boards'. Press one to open it on its own board.",
+    where: "Board: My tasks in the sidebar, Everywhere",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsEverywhere" },
+  },
+  {
     id: "inboxbrief",
     name: "Conversations as briefs",
     sentence: "Open a conversation to see what is still asked, the dates in it and what was agreed, and answer one question beside it. You can put one aside until a day, and undo what you just sent.",
@@ -3024,7 +3064,7 @@ export const LABS: readonly Lab[] = [
     id: "door",
     name: "See an organisation before you join",
     sentence: "It shows who invited you, your role, and what the organisation can manage, can see and never sees, from the invite and Portal's rules. It also says what Mini cannot know. Nothing changes until you press Accept.",
-    where: "Settings › Accounts › Connect a portal › I have an invite, and the Join step of setup",
+    where: "Settings › Accounts › Join an organisation › I have an invite, and the Join step of setup",
     switch: { kind: "core", key: "labs.door" },
     place: "start",
   },
@@ -3760,7 +3800,7 @@ export const LABS: readonly Lab[] = [
   // fields the host does not send yet, and nothing stops or rolls back an installed copy on a block.
   {
     id: "libblocked",
-    name: "Blocked or yanked, in words",
+    name: "Why a version was blocked",
     sentence: "The app's card says whether your copy keeps working, cannot be installed again or will be moved by an update. It shows what the Library reports; nothing is stopped, removed or sent.",
     where: "Library › Apps: the card and detail sheet of a blocked or yanked app",
     switch: { kind: "core", key: "labs.libblocked" },

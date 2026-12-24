@@ -66,6 +66,15 @@
       "handler": "worker"
     },
     {
+      "id": "tables.launcher.find.v1",
+      "title": "Find a table in the launcher",
+      "description": "The table files opened lately, by name, for Mini's launcher and for the person only.",
+      "input": { "type": "object", "properties": { "query": { "type": "string" } } },
+      "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "tables.forget.v1",
       "title": "Remove a table from the recent list",
       "description": "Takes a file off the list of tables opened lately. The file itself is never touched.",
@@ -121,6 +130,7 @@
     }
   ],
   "launcher": {
+    "search": { "action": "tables.launcher.find.v1" },
     "commands": [
       {
         "id": "open",

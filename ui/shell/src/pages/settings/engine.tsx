@@ -19,7 +19,7 @@ import {
 } from "./engineLogic";
 import { EMPTY_SITE_RULES, browserRulesIo, loadSiteRules, removeSiteRule, siteRuleRows, siteRuleText, type SiteRules, type SiteRulesIo } from "./engineSites";
 import { AppMissing } from "./AppMissing";
-import { RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { MoreOptions, RowMenu, SectionHead, Setting, SettingGroup, useWanted } from "./SettingsUi";
 import "./settingsPages.css";
 
 const platform = () => platformOf(typeof navigator !== "undefined" ? navigator.userAgent : "");
@@ -37,6 +37,7 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
   /** ENG-03: what the last switch on this page moved and skipped, from the host's counts. */
   const [result, setResult] = useState<string | undefined>();
   const act = useAction();
+  const askWanted = useWanted("engine-ask");
   const sw = useAction();
   const cancel = useAction();
 
@@ -63,6 +64,9 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
   }, [props.params, list.data]);
   const ordered = useMemo(() => [...engines].sort((a, b) => Number(b.builtIn) - Number(a.builtIn) || Number(b.available) - Number(a.available)), [engines]);
   const ask = browser.data?.[ASK_KEY] !== false;
+  // Once on the page the row stays, so turning its switch back on does not take it away.
+  const askShown = useRef(false);
+  askShown.current ||= askWanted || !ask || engines.some((e) => !e.builtIn && e.downloaded);
   const nowStale = now ? stalenessOf(now) : undefined;
   const rulesIo = useMemo(() => props.siteRulesIo ?? browserRulesIo(api), [props.siteRulesIo]);
 
@@ -206,12 +210,13 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
                   <AppMissing id="engine-sites-missing" appId={BROWSER_APP} name="The Browser" to="see and change them here" navigate={props.navigate} />
                 </SettingGroup>)}
 
-            <SettingGroup id="engine-ask-group">
+            {/* With only Built-in on this computer there is no other engine to ask about. */}
+            {askShown.current && <SettingGroup id="engine-ask-group">
               <Setting id="engine-ask" title="Ask before opening a tab in another engine"
-                sub={!installed ? "Works once the Browser is installed." : browser.error ?? "Asks first when a site you set to another engine is visited."}
+                sub={!installed ? "Works once the Browser is installed." : browser.error ?? "For sites you set to always open in another engine."}
                 help="When a site you set to always open in another engine is visited, the Browser asks first: open it there once, always open that site there without asking again, or stay here."
                 control={<Toggle on={ask} label="Ask before opening a tab in another engine" disabled={!installed || !browser.data || act.busy} onChange={(v) => void saveAsk(v)} />} />
-            </SettingGroup>
+            </SettingGroup>}
           </>
         )}
       <ErrorNote error={act.error ?? cancel.error} />
@@ -265,17 +270,19 @@ export function EngineRow(p: {
         <RowActions {...p} />
       </div>
 
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1) 18px", fontSize: "var(--fs-sm)" }}>
-        {featureRows(e).map((f) => (
-          <span key={f.label} style={{ display: "inline-flex", gap: 5, alignItems: "center", color: f.on ? "var(--ink)" : "var(--muted)" }}>
-            <Icon name={f.on ? "check" : "minus"} size={12} />{f.label}: {f.value}
-          </span>
-        ))}
-      </div>
       {runningTabsText(e) && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{runningTabsText(e)}</div>}
       {previewNote(e) && <div style={{ fontSize: "var(--fs-sm)" }}>{previewNote(e)}</div>}
       {googleNotice(e) && <div class="muted" data-testid="engine-google-notice" style={{ fontSize: "var(--fs-sm)" }}>{googleNotice(e)}</div>}
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{ramNote(e)}</div>
+      <MoreOptions name={`engine-facts-${e.id}`} summary="What it supports">
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1) 18px", fontSize: "var(--fs-sm)" }}>
+          {featureRows(e).map((f) => (
+            <span key={f.label} style={{ display: "inline-flex", gap: 5, alignItems: "center", color: f.on ? "var(--ink)" : "var(--muted)" }}>
+              <Icon name={f.on ? "check" : "minus"} size={12} />{f.label}: {f.value}
+            </span>
+          ))}
+        </div>
+      </MoreOptions>
 
       {stale && (
         <Banner tone="warn" role={stale.level === "refused" ? "alert" : "note"} attrs={{ "data-testid": "engine-stale", "data-stale": stale.level }}>

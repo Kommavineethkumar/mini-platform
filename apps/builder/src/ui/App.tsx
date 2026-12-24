@@ -90,10 +90,11 @@ import type { StageData, StageWidth } from "./PreviewPane";
 import { FOLDER_CAP, cameBack, libraryTarget, nextTaken, type AccessWord } from "../core/accessTaken";
 import { partsOf } from "../core/app/changes";
 import { askedArrival } from "../core/draftCreate";
+import type { TaskLink } from "@mini/sdk/taskLink";
 import { askTitle, neverBuilt, neverMade, wantedArrival } from "../core/neverMade";
 import { buildingIn } from "../core/sideRows";
 import {
-  APP_ID as HANDOFF_APP, APP_NAME, addSeen, changeAppParam, handoffId, nameAppParam, nameProjectParam, projectParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, type Back, type PromptArrival,
+  APP_ID as HANDOFF_APP, APP_NAME, addSeen, changeAppParam, handoffId, nameAppParam, nameProjectParam, projectParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, toTask, type Back, type PromptArrival,
 } from "../core/handoff";
 import { promptTrail, readBook, trailOn } from "../core/trail";
 import type { SketchRecord } from "../core/arrivedSketch";
@@ -288,6 +289,8 @@ export interface Host extends TeamHost {
   onShown?: (f: () => void) => () => void;
   /** Open a view in Mini: Builder's page in the Library ("Open in Library", "Open permissions") or the ways to a model ("Connect a model"). */
   openView?: (target: { app: string; view: string; params?: Record<string, unknown> }) => void;
+  /** Hand a link to one of the person's apps to Board ("Add to a task…"). Rejects when it could not be sent. */
+  addToTask?: (link: TaskLink) => Promise<unknown>;
   /** Labs, Live cards for websites (`labs.sitecards`): whether the shell says it is on, now and later. */
   onLiveCards?: (f: (on: boolean) => void) => () => void;
   /** The person's model (`mini.model`), for the html app engine. Absent outside Mini. */
@@ -1958,6 +1961,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     if (!sent.ok) leaving?.cancel();
     if (sent.ok) boardInStep.sent(d.projectId, outlineNow(summary), to, trailLab ? screenOf(summary) : null);
   };
+  /** Mini itself says when no app takes it: only a send that broke is said here. */
+  const appOnTask = async () => {
+    const d = currentDraft.current ?? draft;
+    if (!d.projectId) return;
+    setSendNote(null);
+    try { await host.addToTask?.(toTask(d.name.trim() || (d.app?.header.name ?? ""), d.projectId)); } catch { setSendNote("This app could not be handed over. Try again."); }
+  };
   // Name and icon (ui/useNaming.tsx): one dialog for the open app, an app on Start and an app the person pointed at in Mini.
   const naming = useNaming({
     current: () => currentDraft.current,
@@ -2313,7 +2323,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           canUndo={turnUndoable} canRedo={turnRedoable}
           onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")}
           scope={{ ...(madeFrom && openOrigin(madeFrom) ? { from: KIND_WORD[madeFrom.kind] } : {}), visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop && Boolean(host.inProject), send: Boolean(draft.app && view), app: Boolean(draft.app) && !draft.visual, ...(team && draft.app && draft.projectId ? { team: teamUi.card ? "shown" as const : "show" as const, ...(origin ? { suggestTo: origin.by } : {}) } : {}), empty: !draft.app && !draft.visual }}
-          onOpen={openMore} onSend={(to) => { void sendApp(to); }}
+          onOpen={openMore} onSend={(to) => { void sendApp(to); }} {...(host.addToTask && draft.projectId ? { onToTask: () => { void appOnTask(); } } : {})}
           {...(host.share ? { share: <ShareButton draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }} share={host.share} onFix={send} onAsk={askInBox} /> } : {})}
           publish={<PublishMenu draft={draft} {...(teamWord ? { team: teamWord } : {})} {...(noCode && draft.app ? { pictures: pictures0, at: views.at, onShow: setPublishOpen } : {})} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }}
             install={host.install} installed={host.installed} onFix={send} onAsk={askInBox} onPutBack={putBackVersion}

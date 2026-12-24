@@ -203,7 +203,8 @@ describe("Appearance: sidebar options follow the theme frame (D-08)", () => {
     vi.spyOn(api, "coreSettings").mockResolvedValue({});
     themePackPref.value = null;
     await mount(Appearance);
-    for (const l of ["Sidebar layout", "Sidebar", "Sidebar hover reveal"]) expect(root.querySelector(`[role="radiogroup"][aria-label="${l}"]`), l).not.toBeNull();
+    for (const l of ["Sidebar", "Sidebar hover reveal"]) expect(root.querySelector(`[role="radiogroup"][aria-label="${l}"]`), l).not.toBeNull();
+    expect(root.querySelector('select[aria-label="Sidebar layout"]')).not.toBeNull();
     expect(root.querySelector('select[aria-label="Sidebar colour"]')).not.toBeNull();
     expect(text()).not.toContain("apply to the Classic look");
   });
@@ -211,7 +212,8 @@ describe("Appearance: sidebar options follow the theme frame (D-08)", () => {
     vi.spyOn(api, "coreSettings").mockResolvedValue({});
     themePackPref.value = "pearl";
     await mount(Appearance);
-    for (const l of ["Sidebar layout", "Sidebar", "Sidebar hover reveal"]) expect(root.querySelector(`[role="radiogroup"][aria-label="${l}"]`), l).toBeNull();
+    for (const l of ["Sidebar", "Sidebar hover reveal"]) expect(root.querySelector(`[role="radiogroup"][aria-label="${l}"]`), l).toBeNull();
+    expect(root.querySelector('select[aria-label="Sidebar layout"]')).toBeNull();
     expect(root.querySelector('select[aria-label="Sidebar colour"]')).not.toBeNull();
     expect(text()).toContain("only Sidebar colour applies, the other sidebar options apply to the Classic look");
   });
@@ -219,7 +221,8 @@ describe("Appearance: sidebar options follow the theme frame (D-08)", () => {
     vi.spyOn(api, "coreSettings").mockResolvedValue({});
     themePackPref.value = "tint";
     await mount(Appearance);
-    for (const l of ["Sidebar layout", "Sidebar", "Sidebar hover reveal"]) expect(root.querySelector(`[role="radiogroup"][aria-label="${l}"]`), l).toBeNull();
+    for (const l of ["Sidebar", "Sidebar hover reveal"]) expect(root.querySelector(`[role="radiogroup"][aria-label="${l}"]`), l).toBeNull();
+    expect(root.querySelector('select[aria-label="Sidebar layout"]')).toBeNull();
     expect(root.querySelector('[aria-label="Sidebar transparency"]')).toBeNull();
     expect(root.querySelector('select[aria-label="Sidebar colour"]')).not.toBeNull();
     expect(text()).toContain("only Sidebar colour applies");

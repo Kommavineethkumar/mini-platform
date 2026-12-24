@@ -15,10 +15,10 @@ import { coded } from "./core";
 import { askedItem, channelOf, joinChannel, notOpened, orgPath, personNamed, placeOf, portal, readRoom, refusedFor, roomPath, words, type Asked, type Place } from "./team";
 
 export type ItemInput = { app?: unknown; key?: unknown; title?: unknown; view?: unknown };
-interface Item extends Asked { id: string; title: string; view?: string }
+export interface Item extends Asked { id: string; title: string; view?: string }
 
 const enc = encodeURIComponent;
-const newId = (): string => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+export const newId = (): string => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 const TRIES = 4;
 /** Half of what a message may hold: a comment the person has to read before they say yes to it stays short. */
 export const COMMENT_MAX = 2000;
@@ -33,14 +33,14 @@ export function agentName(actor: WorkerCtx["actor"]): string | undefined {
 // ---------------------------------------------------------------- the item
 
 interface Seen { entry: DiscussionEntry | null; shelf: ShelfEntry[] }
-async function seenBy(ctx: WorkerCtx, at: Place, id: string): Promise<Seen> {
+export async function seenBy(ctx: WorkerCtx, at: Place, id: string): Promise<Seen> {
   const [talks, shelf] = await Promise.all([readRoom(ctx, at, "items"), readRoom(ctx, at, "shelf")]);
   const raw = talks.entries.find((e) => e.id === id);
   return { entry: raw ? parseEntry(raw) : null, shelf: shelf.entries.map(parseShelfEntry).filter((e): e is ShelfEntry => e !== null) };
 }
 
 /** The item as the person was asked about it. One the team knows already goes by the title the team knows. */
-function itemOf(input: ItemInput, seen: Seen): Item {
+export function itemOf(input: ItemInput, seen: Seen): Item {
   const asked = askedItem(input), id = discussionEntryId(asked.app, asked.key), title = parseSharedItem({ key: asked.key, title: input.title })?.title;
   if (!title) throw coded("invalid_input", "title must be the item's title: it is what the person and the team see.");
   const kept = seen.shelf.find((e) => e.id === id), known = [seen.entry?.title, kept?.title].filter((t): t is string => !!t);
@@ -50,12 +50,12 @@ function itemOf(input: ItemInput, seen: Seen): Item {
 }
 
 const busy = (what: string) => coded("conflict", `Someone else was changing ${what} at the same time. Try again.`);
-interface OpsAnswer { applied?: { i: number; seq: number }[]; rejected?: { i: number; code: string }[] }
+export interface OpsAnswer { applied?: { i: number; seq: number }[]; rejected?: { i: number; code: string }[] }
 const write = (ctx: WorkerCtx, at: Place, room: "items" | "shelf", op: CoreOp): Promise<OpsAnswer> =>
   portal(ctx, "POST", `${roomPath(at, room)}/ops`, { session: `platform-${newId()}`, ops: [op] });
 
 /** Put changes on top of whatever the newest entry says, only as the one that was read (`ifSeq`). `still` stops them when that entry is no longer what they were meant for. */
-async function changeEntry(ctx: WorkerCtx, at: Place, item: Item, conversation: string, changes: DiscussionChange | DiscussionChange[], still?: (e: DiscussionEntry | null) => void): Promise<void> {
+export async function changeEntry(ctx: WorkerCtx, at: Place, item: Item, conversation: string, changes: DiscussionChange | DiscussionChange[], still?: (e: DiscussionEntry | null) => void): Promise<void> {
   for (let i = 0; i < TRIES; i++) {
     const raw = (await readRoom(ctx, at, "items")).entries.find((e) => e.id === item.id);
     const now = raw ? parseEntry(raw) : null, base = { app: item.app, ...(item.view ? { view: item.view } : {}), key: item.key, title: item.title, conversation };
@@ -71,7 +71,7 @@ async function changeEntry(ctx: WorkerCtx, at: Place, item: Item, conversation: 
 // ---------------------------------------------------------------- words
 
 /** Words an agent gives, for teammates to read. A mention it types by address would not show on the card as a name. */
-function saidBy(v: unknown, what: string, max: number, need: boolean): string {
+export function saidBy(v: unknown, what: string, max: number, need: boolean): string {
   const t = typeof v === "string" ? v.trim() : "";
   if (!t && need) throw coded("invalid_input", `${what} is empty.`);
   if (t.length > max) throw coded("invalid_input", `${what} is too long: at most ${max} characters.`);
@@ -81,7 +81,7 @@ function saidBy(v: unknown, what: string, max: number, need: boolean): string {
 
 // ---------------------------------------------------------------- the discussion
 
-async function send(ctx: WorkerCtx, at: Place, item: Item, body: string, subject?: string): Promise<{ channel: MailItem; message: Message }> {
+export async function send(ctx: WorkerCtx, at: Place, item: Item, body: string, subject?: string): Promise<{ channel: MailItem; message: Message }> {
   try {
     // Joining makes the channel when this is the first word about the item, as writing in Mini does.
     const channel = await joinChannel(ctx, at, item);
@@ -93,7 +93,7 @@ async function send(ctx: WorkerCtx, at: Place, item: Item, body: string, subject
     throw refusedFor(e, "read_only") ? coded("forbidden", `${at.me.name} may look here but not write.`) : e;
   }
 }
-const why = (e: unknown): string => (e instanceof Error ? e.message : "Try again.");
+export const why = (e: unknown): string => (e instanceof Error ? e.message : "Try again.");
 
 export async function reply(ctx: WorkerCtx, input: ItemInput & { text?: unknown; mention?: unknown }): Promise<{ sent: true; seq: number; notReached?: string[]; note?: string }> {
   const text = saidBy(input.text, "The comment", COMMENT_MAX, true);
@@ -137,17 +137,17 @@ export async function handOver(ctx: WorkerCtx, input: ItemInput & { to?: unknown
   return { to: to.name, told, ...(words.length ? { note: words.join(" ") } : {}) };
 }
 
-const mayNot = (at: Place, e: unknown): unknown => ((e as { status?: number } | null)?.status === 403 ? coded("forbidden", `${at.me.name} may look here but not change it.`) : e);
+export const mayNot = (at: Place, e: unknown): unknown => ((e as { status?: number } | null)?.status === 403 ? coded("forbidden", `${at.me.name} may look here but not change it.`) : e);
 
 // ---------------------------------------------------------------- decided
 
-const flat = (s: string): string => s.replace(/\s+/g, " ").trim();
+export const flat = (s: string): string => s.replace(/\s+/g, " ").trim();
 /** Whether what the person was asked about is what stands there: all of it, or the start of a long one, as long as the line that is kept. */
 function sameWords(given: string, real: string): boolean {
   const g = flat(given).replace(/…$/, "").trimEnd(), r = flat(real);
   return !!g && (flat(given) === r || (r.startsWith(g) && [...g].length >= SHARED_TITLE_MAX - 10));
 }
-const seqOf = (v: unknown): number => {
+export const seqOf = (v: unknown): number => {
   if (!Number.isSafeInteger(v) || (v as number) < 1) throw coded("invalid_input", "seq must be the comment's number, as platform.team.discussion.read.v1 gives it.");
   return v as number;
 };
