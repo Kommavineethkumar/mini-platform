@@ -368,6 +368,13 @@
       "title": "Labs: Weekly round-up",
       "description": "Round-up, beside Recent check-ins, gathers this week's or last week's check-ins into one page: what is completed, what is up next and what is in the way, by person or by section, with each person's health in words and counts. A line written in several check-ins shows once, where that person's latest one put it. Updates in another form show in full under Other updates, and the page lists the check-ins it used. Copy it as text or as Markdown. It only rearranges what people wrote and sends nothing. Weeks start on Monday, and only the check-ins the app loads are counted. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsWhosIn",
+      "type": "boolean",
+      "title": "Labs: Who has checked in",
+      "description": "In a shared project, a quiet line under Recent check-ins says how many people have checked in this week and who has not yet. Press it to see both lists and to choose today or this week, which is remembered on this device. The people are those who can add to the project's board, matched by who they are and never by name. Posts Mini makes by itself are not counted, and no one is told or reminded. If the people cannot be read, only those who have checked in show. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "capabilities": [
