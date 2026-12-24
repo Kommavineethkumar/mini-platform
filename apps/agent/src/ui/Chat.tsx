@@ -69,7 +69,7 @@ import { copyChatLink, exportChatFromList } from "./export";
 import { SEND_TO } from "@mini/sdk/sendTo";
 import { sendChat } from "./sendTo";
 import { NOTES_FROM_CHAT_LABEL, openNotesFromChat } from "./notesFromChat";
-import { TeamDoor, useShares, useTeamDoor } from "./team/door";
+import { TeamDoor, useChatShown, useShares, useTeamDoor } from "./team/door";
 import { guideCovers } from "../core/team/guide";
 import { kindRefusal } from "../core/team/shared";
 
@@ -89,6 +89,7 @@ const LazyInspector = lazyModule(() => import("./Inspector").then((m) => m.Inspe
 const LazyMemorySheet = lazyModule(() => import("./MemorySheet").then((m) => m.MemorySheet));
 const LazySkillsSheet = lazyModule(() => import("./SkillsSheet").then((m) => m.SkillsSheet));
 const LazySetupsSheet = lazyModule(() => import("./Setups").then((m) => m.SetupsSheet));
+const LazyHooksSheet = lazyModule(() => import("./Hooks").then((m) => m.HooksSheet));
 const LazyModelCheck = lazyModule(() => import("./ModelCheck").then((m) => m.ModelCheckSheet));
 const LazyDiagnose = lazyModule(() => import("./Diagnose").then((m) => m.DiagnoseSheet));
 const LazyPlaybooksPage = lazyModule(() => import("./Playbooks").then((m) => m.PlaybooksPage));
@@ -1098,7 +1099,7 @@ export function Chat({ c }: { c: Controller }) {
   const closeCompare = useCallback(() => setCompare(null), []);
   const convId = s.conv?.id;
   const shares = useShares(c, team, convId);
-  useEffect(() => setPage("chat"), [convId]);
+  useChatShown(c, team, convId, () => setPage("chat"));
   // The two panels off the top bar share one corner: another chat starts with neither open. A side question typed and not
   // asked is there again when its own chat is.
   useEffect(() => { setLookOpen(false); setAsideOpen(false); }, [convId]);
@@ -1262,6 +1263,7 @@ export function Chat({ c }: { c: Controller }) {
     ...(inProject ? [playbooks] : []),
     { icon: "agent", label: "Bots", on: page === "bots", onPick: () => togglePage("bots") },
     { icon: "note", label: "Memory", on: s.memory.open, onPick: () => void c.openMemory() },
+    ...(c.hooks ? [{ icon: "shield", label: "Automatic checks", on: !!s.hooksOpen, onPick: () => c.hooks.open() }] : []),
     ...(page === "chat" && conv ? [{ icon: "beside", label: "Side question", on: asideOpen, onPick: () => { setLookOpen(false); setAsideOpen((v) => !v); } }] : []),
     ...(replay !== undefined && page === "chat" && conv ? [{ icon: "history", label: "Replay", on: !!scrubbing, disabled: replay, onPick: () => setScrub(scrubbing ? null : { convId: conv.id }) }] : []),
     ...(inProject ? [] : [{ ...playbooks, extra: true }]),
@@ -1433,6 +1435,7 @@ export function Chat({ c }: { c: Controller }) {
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}
         {s.skillsSheet.open && <LazySkillsSheet c={c} s={s} />}
         {s.setupsSheet?.open && <LazySetupsSheet c={c} s={s} />}
+        {s.hooksOpen && <LazyHooksSheet c={c} s={s} />}
         {s.modelCheck && <LazyModelCheck c={c} s={s} />}
         {s.diagnose && <LazyDiagnose c={c} s={s} composer />}
         {(replay !== undefined || checkpoints) && page === "chat" && <ReplayUndoToast c={c} s={s} lab={replay !== undefined} />}

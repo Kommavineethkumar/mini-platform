@@ -11,6 +11,9 @@
 //!   connections on it. Starting an id that is already running returns it (`alreadyRunning: true`).
 //!   With `workspace: true` the helper works in the caller's workspace folder instead of `${dataDir}`; the app
 //!   must also hold `host.fs` for that folder. `unusedStopMs` ends a stdio helper nobody is connected to.
+//!   With `confined: true` in the manifest, `${appDir}` is the installed package (so an app brings its server with it), the
+//!   system holds the helper to the app's own files, and each workspace has its own helper and folder (service_data.rs).
+//! * `request {id, path, method?, body?}`: a worker's way to a running helper.
 //! * `stop {id}` → `{stopped}`: SIGTERM to the helper's process group, SIGKILL after 3 s.
 //! * `status {id?}` → `{service}` or `{services}`, with live memory/CPU of the whole process group (Linux).
 //! * `probe {}` → `{commands: [{command, path}]}`: which declared commands exist on this machine.
@@ -51,7 +54,7 @@ use tokio::sync::{oneshot, watch};
 use tokio::time::Instant;
 
 pub const CAPABILITY: &str = "host.service";
-pub const OPS: &[&str] = &["start", "stop", "status", "probe"];
+pub const OPS: &[&str] = &["start", "stop", "status", "probe", "request"];
 pub const MAX_PER_APP: usize = 4;
 pub const MAX_TOTAL: usize = 16;
 const LOG_TAIL: usize = 16 * 1024;
@@ -81,12 +84,17 @@ const PASS_ENV: &[&str] = &[
 struct Svc {
     app_id: String,
     id: String,
+    /// Its key among the app's helpers and its place in the proxy path: `id`, or one per workspace for a confined helper
+    /// (service_data.rs).
+    key: String,
     command: String,
     path: PathBuf,
     args: Vec<String>,
     /// `Some` when it was started with `workspace: true`: the workspace folder it works in.
     workspace: Option<PathBuf>,
     port: Option<u16>,
+    /// The package folder it runs from (`${appDir}`, or a confined helper): an update has another.
+    own_dir: Option<PathBuf>,
     pid: Option<u32>,
     started_at: i64,
     log: Mutex<VecDeque<u8>>,
@@ -165,6 +173,9 @@ impl Svc {
         stdio.unused_since.send_if_modified(|since| since.replace(Instant::now()).is_some());
         true
     }
+    fn proxy(&self) -> String {
+        format!("/api/v1/service/{}/{}", self.app_id, self.key)
+    }
     /// `stats`: a sample from `Services::stats_for` (empty for a helper known to have exited).
     fn view(&self, stats: &HashMap<u32, GroupStats>) -> Value {
         let exit = self.exit.lock().unwrap().clone();
@@ -191,7 +202,7 @@ impl Svc {
             "running": running,
             "startedAt": self.started_at,
             "exit": exit,
-            "proxy": format!("/api/v1/service/{}/{}", self.app_id, self.id),
+            "proxy": self.proxy(),
             "stats": if running { self.pid.and_then(|p| stats.get(&p)).map(GroupStats::json) } else { None },
             "logTail": tail_chars(&tail, 2048),
         })
@@ -211,11 +222,30 @@ pub struct Services {
     profile: PathBuf,
     map: Mutex<HashMap<(String, String), Arc<Svc>>>,
     state: OnceLock<Weak<HostState>>,
+    /// Apps whose data is being copied or put back: nothing of theirs starts meanwhile ([`Services::hold`]).
+    held: Mutex<std::collections::HashSet<String>>,
+    /// One start of the same helper at a time: a second would replace the first in `map`, and nothing could stop that one.
+    starting: Mutex<HashMap<(String, String), Turn>>,
     /// The last process-table sample (see `stats_for`). A tokio mutex: held across the blocking sample so callers that arrive
     /// meanwhile wait for it instead of starting their own.
     stats: tokio::sync::Mutex<Option<StatsSample>>,
     #[cfg(test)]
     samples: std::sync::atomic::AtomicUsize,
+}
+
+/// The turn to start one helper.
+type Turn = Weak<tokio::sync::Mutex<()>>;
+
+/// While it lives, no helper of the app runs or starts ([`Services::hold`]).
+pub struct Held {
+    of: Arc<Services>,
+    app_id: String,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.of.held.lock().unwrap().remove(&self.app_id);
+    }
 }
 
 /// How long one process-table sample answers status calls.
@@ -234,6 +264,8 @@ impl Services {
             profile: profile.into(),
             map: Mutex::new(HashMap::new()),
             state: OnceLock::new(),
+            held: Default::default(),
+            starting: Default::default(),
             stats: tokio::sync::Mutex::new(None),
             #[cfg(test)]
             samples: Default::default(),
@@ -268,6 +300,36 @@ impl Services {
         let _ = self.state.set(Arc::downgrade(state));
     }
 
+    pub fn profile(&self) -> &Path {
+        &self.profile
+    }
+
+    /// Stop every helper of an app and keep any from starting until the guard goes. It waits for them: call it off the async
+    /// runtime.
+    pub fn hold(self: &Arc<Self>, app_id: &str) -> Held {
+        self.held.lock().unwrap().insert(app_id.to_string());
+        let list = self.of_app(app_id);
+        for s in &list {
+            s.stopping.store(true, std::sync::atomic::Ordering::Relaxed);
+            if let Some(tx) = s.kill.lock().unwrap().take() {
+                let _ = tx.send(false);
+            }
+        }
+        let until = std::time::Instant::now() + STOP_GRACE + Duration::from_secs(2);
+        while list.iter().any(|s| s.running()) && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let mut map = self.map.lock().unwrap();
+        for s in list {
+            if s.running() {
+                kill_group(s.pid, true);
+            }
+            map.remove(&(s.app_id.clone(), s.key.clone()));
+        }
+        drop(map);
+        Held { of: self.clone(), app_id: app_id.to_string() }
+    }
+
     /// `<profile>/services/<appId>`.
     pub fn data_dir(&self, app_id: &str) -> PathBuf {
         self.profile.join("services").join(app_id)
@@ -279,7 +341,7 @@ impl Services {
 
     /// Drop a helper from the list, unless its id already belongs to a newer one.
     fn forget(&self, svc: &Arc<Svc>) {
-        let key = (svc.app_id.clone(), svc.id.clone());
+        let key = (svc.app_id.clone(), svc.key.clone());
         let mut map = self.map.lock().unwrap();
         if map.get(&key).is_some_and(|s| Arc::ptr_eq(s, svc)) {
             map.remove(&key);
@@ -435,6 +497,7 @@ impl Services {
                 if let (Some("app.uninstalled"), Some(true), Some(app)) = (kind, purge, app) {
                     if state.store.apps_by_id(app).map(|v| v.is_empty()).unwrap_or(false) {
                         self.stop_app(app).await;
+                        crate::service_data::forget(&self.profile, app);
                         let dir = self.data_dir(app);
                         if dir.starts_with(self.profile.join("services")) && dir.exists() {
                             // Thousands of files, perhaps: delete them off the async workers.
@@ -573,15 +636,24 @@ impl Capability for ServiceCap {
     fn call(&self, call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>> {
         let svcs = self.0.clone();
         Box::pin(async move {
+            // The app whose code makes the call (set by the host from the worker or view, never from the arguments), whoever
+            // it acts for: a worker answering the person, an agent or another app reaches its own helper and no other's
+            // (the rule `schedule` has, schedule.rs `owner`).
             let app_id = match (&call.actor, call.app_id.as_deref()) {
-                (Actor::App { app_id }, Some(a)) if a == app_id => app_id.clone(),
-                (Actor::Agent { app_id, .. }, Some(a)) if a == app_id => app_id.clone(),
+                (_, Some(app)) if !app.is_empty() => app.to_string(),
+                (Actor::App { app_id }, None) if !app_id.is_empty() => app_id.clone(),
                 _ => return Err(MiniError::forbidden("Only the app itself can manage its services.")),
             };
+            let confined = is_confined(&call.constraints);
+            let key_of = |id: &str| crate::service_data::slot(&svcs, &app_id, id, &call.context, confined).key;
             let out = match call.op.as_str() {
-                "start" => start(&svcs, &app_id, &call.constraints, &call.args, || mini_caps::workspace_root(call.env.as_ref(), &call.context)).await?,
+                "start" => {
+                    let folder = || mini_caps::workspace_root(call.env.as_ref(), &call.context);
+                    start(&svcs, &app_id, &call.context, &call.constraints, &call.args, folder).await?
+                }
+                "request" => request(&svcs, &app_id, &key_of(&service_id(&call.args)?), &call.args).await?,
                 "stop" => {
-                    let id = service_id(&call.args)?;
+                    let id = key_of(&service_id(&call.args)?);
                     match svcs.get(&app_id, &id) {
                         Some(s) => {
                             let was = s.running();
@@ -594,7 +666,7 @@ impl Capability for ServiceCap {
                 }
                 "status" => match call.args.get("id").filter(|v| !v.is_null()) {
                     Some(_) => {
-                        let id = service_id(&call.args)?;
+                        let id = key_of(&service_id(&call.args)?);
                         let full_log = call.args.get("log").and_then(Value::as_bool).unwrap_or(false);
                         let svc = svcs.get(&app_id, &id);
                         let stats = svcs.stats_for(svc.as_slice()).await;
@@ -605,7 +677,8 @@ impl Capability for ServiceCap {
                         }) })
                     }
                     None => {
-                        let list = svcs.of_app(&app_id);
+                        let mut list = svcs.of_app(&app_id);
+                        list.retain(|s| s.key == key_of(&s.id));
                         let stats = svcs.stats_for(&list).await;
                         json!({ "services": list.iter().map(|s| s.view(&stats)).collect::<Vec<_>>() })
                     }
@@ -639,6 +712,28 @@ fn service_id(args: &Value) -> MiniResult<String> {
         return Err(MiniError::invalid("`id` must be 1–64 characters of A-Z a-z 0-9 . _ -"));
     }
     Ok(id.to_string())
+}
+
+fn updating() -> MiniError {
+    MiniError::new(ErrorCode::Conflict, "The app is being updated. Try again in a moment.").with_detail(json!({ "reason": "updating" }))
+}
+
+/// Wait a little for a language that is on its way (the person agreed to it in the install review); a slow line says how far it is,
+/// and whoever asked tries again.
+async fn bring(r: &'static mini_caps::runtimes::Runtime, wait_ms: u64) -> MiniResult<()> {
+    let task = tokio::spawn(mini_caps::runtimes::ensure(r));
+    match tokio::time::timeout(Duration::from_millis(wait_ms), task).await {
+        Ok(done) => done.map_err(|e| MiniError::internal(e.to_string()))?,
+        // The download goes on without this caller.
+        Err(_) => {
+            let percent = mini_caps::runtimes::progress(r).unwrap_or(0);
+            Err(MiniError::new(ErrorCode::Conflict, format!("Mini is getting {} ready for this app: {percent}% so far.", r.label)).with_detail(json!({ "reason": "getting_ready", "runtime": r.id, "percent": percent })))
+        }
+    }
+}
+
+fn is_confined(constraints: &Value) -> bool {
+    constraints.get("confined").and_then(Value::as_bool) == Some(true)
 }
 
 fn allowlist(constraints: &Value) -> Vec<String> {
@@ -769,15 +864,61 @@ fn rustup_toolchain(rustup_home: &Path, folder: Option<&Path>) -> Option<String>
     default
 }
 
+/// `request {id, path, method?, body?}` → `{status, contentType, body}`: a worker has no HTTP of its own, so its actions (and
+/// through them the agent, a schedule or another app) reach the app's own running helper here. `body` goes out as JSON.
+async fn request(svcs: &Arc<Services>, app_id: &str, key: &str, args: &Value) -> MiniResult<Value> {
+    let svc = svcs.get(app_id, key).filter(|v| v.running()).ok_or_else(|| MiniError::not_found("That service is not running."))?;
+    let port = svc.port.ok_or_else(|| MiniError::invalid("That service has no port."))?;
+    let path = args.get("path").and_then(Value::as_str).unwrap_or("/");
+    if !path.starts_with('/') || path.len() > 8192 || path.split('?').next().is_some_and(|p| p.contains("..")) || path.bytes().any(|b| b <= b' ' || b == 0x7f) {
+        return Err(MiniError::invalid("`path` must start with / and be a plain, encoded path."));
+    }
+    let method = args.get("method").and_then(Value::as_str).unwrap_or("GET");
+    if !matches!(method, "GET" | "POST" | "PUT" | "DELETE") {
+        return Err(MiniError::invalid("`method` must be GET, POST, PUT or DELETE."));
+    }
+    let body = match args.get("body") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(v) => serde_json::to_vec(v).map_err(|e| MiniError::invalid(e.to_string()))?,
+    };
+    if body.len() > MAX_PROXY_BODY {
+        return Err(MiniError::invalid("The request is larger than 2 MB."));
+    }
+    let (status, ctype, bytes) = tokio::time::timeout(PROXY_TIMEOUT, http_forward(port, method, path, (!body.is_empty()).then_some("application/json"), &body))
+        .await
+        .map_err(|_| MiniError::new(ErrorCode::Timeout, "The service did not answer in time."))?
+        .map_err(|e| MiniError::new(ErrorCode::UpstreamError, format!("The service did not answer: {e}")))?;
+    let is_json = ctype.as_deref().is_some_and(|c| c.contains("json"));
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    let body = if is_json { serde_json::from_str(&text).unwrap_or(Value::String(text)) } else { Value::String(text) };
+    Ok(json!({ "status": status, "contentType": ctype, "body": body }))
+}
+
+/// In a trial of an app this whole Mini is held to the project's folder and to a few ports: its apps' servers get those.
 fn free_port() -> MiniResult<u16> {
+    if let Ok(list) = std::env::var(mini_caps::confine::TRIAL_PORTS) {
+        let free = list.split(',').filter_map(|p| p.trim().parse::<u16>().ok()).find(|p| std::net::TcpListener::bind(("127.0.0.1", *p)).is_ok());
+        return free.ok_or_else(|| MiniError::new(ErrorCode::Conflict, "This trial has no port left for another server."));
+    }
     let l = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|e| MiniError::internal(format!("no free port: {e}")))?;
     Ok(l.local_addr().map_err(|e| MiniError::internal(e.to_string()))?.port())
+}
+
+/// The installed package's own folder: `${appDir}` in a helper's arguments, so an app can bring its server with it.
+fn app_dir(svcs: &Services, app_id: &str, ctx: &mini_contract::Context) -> MiniResult<PathBuf> {
+    let state = svcs.state.get().and_then(Weak::upgrade).ok_or_else(|| MiniError::internal("the host is stopping"))?;
+    let app = match crate::apps::visible_app_arc(&state, ctx, app_id)? {
+        Some(a) => a,
+        None => crate::apps::find_app_arc(&state, app_id)?.ok_or_else(|| MiniError::forbidden("This app is not installed."))?,
+    };
+    std::fs::canonicalize(&app.dir).map_err(|e| MiniError::internal(format!("the app's folder: {e}")))
 }
 
 /// `folder` finds the caller's workspace folder; asked only for `workspace: true`.
 async fn start(
     svcs: &Arc<Services>,
     app_id: &str,
+    ctx: &mini_contract::Context,
     constraints: &Value,
     args: &Value,
     folder: impl FnOnce() -> MiniResult<PathBuf>,
@@ -791,6 +932,10 @@ async fn start(
     if !allowed.iter().any(|c| c == command) {
         return Err(MiniError::forbidden(format!("`{command}` is not one of the services this app may run")));
     }
+    if svcs.held.lock().unwrap().contains(app_id) {
+        return Err(updating());
+    }
+    let confined = is_confined(constraints);
     let stdio = match args.get("transport") {
         None | Some(Value::Null) => false,
         Some(v) if v == "tcp" => false,
@@ -807,10 +952,30 @@ async fn start(
     // The broker checked the app's `host.fs` (`check_workspace_grant`); which folder it is comes from the call's context alone.
     let workspace = match args.get("workspace") {
         None | Some(Value::Null | Value::Bool(false)) => None,
+        Some(Value::Bool(true)) if confined => {
+            return Err(MiniError::invalid("`workspace` is not for a confined helper: the system holds it to the app's own files"))
+        }
         Some(Value::Bool(true)) => Some(folder()?),
         Some(_) => return Err(MiniError::invalid("`workspace` is true or false: an app cannot name a folder")),
     };
-    if let Some(s) = svcs.get(app_id, &id) {
+    let slot = crate::service_data::slot(svcs, app_id, &id, ctx, confined);
+    let key = slot.key;
+    let one = {
+        let mut all = svcs.starting.lock().unwrap();
+        all.retain(|_, w| w.strong_count() > 0);
+        let known = all.get(&(app_id.to_string(), key.clone())).and_then(Weak::upgrade);
+        known.unwrap_or_else(|| {
+            let new = Arc::new(tokio::sync::Mutex::new(()));
+            all.insert((app_id.to_string(), key.clone()), Arc::downgrade(&new));
+            new
+        })
+    };
+    let _one = one.lock().await;
+    if let Some(s) = svcs.get(app_id, &key) {
+        // The app was updated while its helper ran: the new version's screen must not talk to the old version's server.
+        if s.running() && s.own_dir.is_some() && s.own_dir != Some(app_dir(svcs, app_id, ctx)?) {
+            stop_svc(&s, false).await;
+        }
         if s.running() && s.workspace != workspace {
             return Err(MiniError::new(ErrorCode::Conflict, "This helper is already running in another folder. Stop it first.")
                 .with_detail(json!({ "reason": "other_workspace" })));
@@ -850,24 +1015,52 @@ async fn start(
             ));
         }
     }
-    let data_dir = svcs.data_dir(app_id);
+    let data_dir = slot.dir;
+    if confined {
+        crate::service_data::settle(svcs, app_id);
+    }
     std::fs::create_dir_all(&data_dir).map_err(|e| MiniError::internal(format!("could not create the service folder: {e}")))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(svcs.profile.join("services"), std::fs::Permissions::from_mode(0o700));
-        let _ = std::fs::set_permissions(&data_dir, std::fs::Permissions::from_mode(0o700));
+        let _ = std::fs::set_permissions(svcs.data_dir(app_id), std::fs::Permissions::from_mode(0o700));
     }
-    let path = resolve_command(command, &data_dir)
+    // An app held to its own files runs on Node.js or Python as Mini brings them, when the computer has none to rely on.
+    let language = mini_caps::runtimes::for_command(command).filter(|_| confined);
+    if let Some(r) = language.and_then(|_| mini_caps::runtimes::missing(command)) {
+        bring(r, ready_ms).await?;
+    }
+    let path = match language {
+        Some(_) => mini_caps::runtimes::find(command),
+        None => resolve_command(command, &data_dir),
+    }
         .ok_or_else(|| MiniError::not_found(format!("`{command}` is not installed on this machine")).with_detail(json!({ "reason": "command_missing", "command": command })))?;
     let wants_port = raw_args.iter().any(|a| a.contains("${port}"));
     if stdio && wants_port {
         return Err(MiniError::invalid("A stdio helper has no port: drop `${port}` or the stdio transport."));
     }
     let port = if wants_port { Some(free_port()?) } else { None };
-    let argv: Vec<String> = raw_args.iter().map(|a| expand(a, &data_dir, port)).collect();
+    // `confined: true` in the manifest: the system holds the helper to the app's own files, its own data folder and its own
+    // port, with no way out to the network (mini-caps confine.rs). Where that cannot be done, it does not start.
+    let own_dir = if confined || raw_args.iter().any(|a| a.contains("${appDir}")) { Some(app_dir(svcs, app_id, ctx)?) } else { None };
+    let argv: Vec<String> = raw_args
+        .iter()
+        .map(|a| match &own_dir {
+            Some(d) => expand(&a.replace("${appDir}", &d.to_string_lossy()), &data_dir, port),
+            None => expand(a, &data_dir, port),
+        })
+        .collect();
 
-    let mut cmd = tokio::process::Command::new(&path);
+    // macOS does not start a held program inside another one, and in a trial everything is held already.
+    let held_already = cfg!(target_os = "macos") && std::env::var_os(mini_caps::confine::TRIAL_PORTS).is_some();
+    let mut cmd = if confined && !held_already {
+        let data = std::fs::canonicalize(&data_dir).map_err(|e| MiniError::internal(e.to_string()))?;
+        let limits = mini_caps::confine::Confine { read: own_dir.clone().into_iter().chain(mini_caps::runtimes::root()).collect(), write: vec![data], ports: port.into_iter().collect(), network: false, alone: true };
+        mini_caps::confine::command(&path, &limits)?
+    } else {
+        tokio::process::Command::new(&path)
+    };
     let stdin = if stdio { Stdio::piped() } else { Stdio::null() };
     cmd.args(&argv).current_dir(workspace.as_ref().unwrap_or(&data_dir)).env_clear().stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped());
     for k in PASS_ENV {
@@ -875,9 +1068,13 @@ async fn start(
             cmd.env(k, v);
         }
     }
+    if confined {
+        cmd.env("HOME", &data_dir).env("TMPDIR", &data_dir);
+    }
     cmd.kill_on_drop(true);
+    // A held one already leads a session, and so a group, of its own.
     #[cfg(unix)]
-    {
+    if !confined || held_already {
         cmd.process_group(0);
     }
     #[cfg(target_os = "linux")]
@@ -889,94 +1086,105 @@ async fn start(
             Ok(())
         });
     }
-    let mut child = cmd.spawn().map_err(|e| MiniError::internal(format!("could not start `{command}`: {e}")))?;
-    let pid = child.id();
-    let (kill_tx, kill_rx) = oneshot::channel::<bool>();
-    let (done_tx, done_rx) = watch::channel(false);
-    let mut stdout_frames = None;
-    let pipes = if stdio {
-        let (tx, out) = tokio::sync::mpsc::channel(STDIO_QUEUE);
-        stdout_frames = Some(tx);
-        Some(StdioPipes {
-            free: Mutex::new(child.stdin.take().map(|stdin| Pipes { stdin, out })),
-            unused_since: watch::Sender::new(Some(Instant::now())),
-        })
-    } else {
-        None
-    };
-    let svc = Arc::new(Svc {
-        app_id: app_id.to_string(),
-        id: id.clone(),
-        command: command.to_string(),
-        path: path.clone(),
-        args: argv,
-        workspace,
-        port,
-        pid,
-        started_at: now_ms(),
-        log: Mutex::new(VecDeque::new()),
-        exit: Mutex::new(None),
-        kill: Mutex::new(Some(kill_tx)),
-        done: done_rx,
-        stopping: std::sync::atomic::AtomicBool::new(false),
-        stdio: pipes,
-    });
-    if let Some(out) = child.stdout.take() {
-        match stdout_frames {
-            Some(tx) => {
-                tokio::spawn(read_frames(out, tx, svc.clone()));
-            }
-            None => {
-                tokio::spawn(drain(out, svc.clone()));
+    // From here until it is in `map`, no update can begin, so the update either finds it there and stops it, or kept it from starting.
+    let svc = {
+        let gate = svcs.held.lock().unwrap();
+        if gate.contains(app_id) {
+            return Err(updating());
+        }
+        let mut child = cmd.spawn().map_err(|e| MiniError::internal(format!("could not start `{command}`: {e}")))?;
+        let pid = child.id();
+        let (kill_tx, kill_rx) = oneshot::channel::<bool>();
+        let (done_tx, done_rx) = watch::channel(false);
+        let mut stdout_frames = None;
+        let pipes = if stdio {
+            let (tx, out) = tokio::sync::mpsc::channel(STDIO_QUEUE);
+            stdout_frames = Some(tx);
+            Some(StdioPipes {
+                free: Mutex::new(child.stdin.take().map(|stdin| Pipes { stdin, out })),
+                unused_since: watch::Sender::new(Some(Instant::now())),
+            })
+        } else {
+            None
+        };
+        let svc = Arc::new(Svc {
+            app_id: app_id.to_string(),
+            id: id.clone(),
+            key: key.clone(),
+            command: command.to_string(),
+            path: path.clone(),
+            args: argv,
+            workspace,
+            port,
+            own_dir: own_dir.clone(),
+            pid,
+            started_at: now_ms(),
+            log: Mutex::new(VecDeque::new()),
+            exit: Mutex::new(None),
+            kill: Mutex::new(Some(kill_tx)),
+            done: done_rx,
+            stopping: std::sync::atomic::AtomicBool::new(false),
+            stdio: pipes,
+        });
+        if let Some(out) = child.stdout.take() {
+            match stdout_frames {
+                Some(tx) => {
+                    tokio::spawn(read_frames(out, tx, svc.clone()));
+                }
+                None => {
+                    tokio::spawn(drain(out, svc.clone()));
+                }
             }
         }
-    }
-    if let Some(err) = child.stderr.take() {
-        tokio::spawn(drain(err, svc.clone()));
-    }
-    // Supervisor: owns the child; records how it ended; tells the app if it was not asked to stop.
-    {
-        let svc = svc.clone();
-        let state = svcs.state.get().cloned();
-        // Armed until the helper's group is killed below. Made outside the task so it also fires if the task is
-        // dropped before it first runs: when the runtime shuts down without `kill_all_now`, `kill_on_drop` alone
-        // would kill only the leader and orphan what it started.
-        let group = GroupGuard(svc.pid);
-        tokio::spawn(async move {
-            let status = tokio::select! {
-                st = child.wait() => st.ok(),
-                now = kill_rx => {
-                    let hard = now.unwrap_or(true);
-                    kill_group(svc.pid, hard);
-                    match tokio::time::timeout(STOP_GRACE, child.wait()).await {
-                        Ok(st) => st.ok(),
-                        Err(_) => {
-                            kill_group(svc.pid, true);
-                            let _ = child.kill().await;
-                            child.wait().await.ok()
+        if let Some(err) = child.stderr.take() {
+            tokio::spawn(drain(err, svc.clone()));
+        }
+        // Supervisor: owns the child; records how it ended; tells the app if it was not asked to stop.
+        {
+            let svc = svc.clone();
+            let state = svcs.state.get().cloned();
+            // Armed until the helper's group is killed below. Made outside the task so it also fires if the task is
+            // dropped before it first runs: when the runtime shuts down without `kill_all_now`, `kill_on_drop` alone
+            // would kill only the leader and orphan what it started.
+            let group = GroupGuard(svc.pid);
+            tokio::spawn(async move {
+                let status = tokio::select! {
+                    st = child.wait() => st.ok(),
+                    now = kill_rx => {
+                        let hard = now.unwrap_or(true);
+                        kill_group(svc.pid, hard);
+                        match tokio::time::timeout(STOP_GRACE, child.wait()).await {
+                            Ok(st) => st.ok(),
+                            Err(_) => {
+                                kill_group(svc.pid, true);
+                                let _ = child.kill().await;
+                                child.wait().await.ok()
+                            }
                         }
                     }
+                };
+                // Whatever the helper left behind in its group goes too.
+                group.kill();
+                let (code, signal) = exit_parts(status);
+                let expected = svc.is_stopping();
+                *svc.exit.lock().unwrap() = Some(json!({ "code": code, "signal": signal, "at": now_ms(), "expected": expected }));
+                let _ = done_tx.send(true);
+                if let Some(st) = state.and_then(|w| w.upgrade()) {
+                    st.emit(
+                        Event::new(
+                            "service.exited",
+                            json!({ "appId": svc.app_id, "id": svc.id, "proxy": svc.proxy(), "code": code, "signal": signal, "expected": expected }),
+                        )
+                        .for_app(&svc.app_id),
+                    );
+                    crate::background::announce_changed(&st, "service");
                 }
-            };
-            // Whatever the helper left behind in its group goes too.
-            group.kill();
-            let (code, signal) = exit_parts(status);
-            let expected = svc.is_stopping();
-            *svc.exit.lock().unwrap() = Some(json!({ "code": code, "signal": signal, "at": now_ms(), "expected": expected }));
-            let _ = done_tx.send(true);
-            if let Some(st) = state.and_then(|w| w.upgrade()) {
-                st.emit(
-                    Event::new(
-                        "service.exited",
-                        json!({ "appId": svc.app_id, "id": svc.id, "code": code, "signal": signal, "expected": expected }),
-                    )
-                    .for_app(&svc.app_id),
-                );
-                crate::background::announce_changed(&st, "service");
-            }
-        });
-    }
-    svcs.map.lock().unwrap().insert((app_id.to_string(), id.clone()), svc.clone());
+            });
+        }
+        svcs.map.lock().unwrap().insert((app_id.to_string(), key.clone()), svc.clone());
+        drop(gate);
+        svc
+    };
     if let Some(after) = unused_stop {
         tokio::spawn(stop_when_unused(svc.clone(), after));
     }
@@ -989,7 +1197,7 @@ async fn start(
         loop {
             if !svc.running() {
                 let v = svc.view(&HashMap::new());
-                svcs.map.lock().unwrap().remove(&(app_id.to_string(), id.clone()));
+                svcs.map.lock().unwrap().remove(&(app_id.to_string(), key.clone()));
                 return Err(MiniError::new(ErrorCode::UpstreamError, format!("`{command}` exited before it was ready"))
                     .with_detail(json!({ "reason": "exited", "exit": v["exit"], "logTail": v["logTail"] })));
             }
@@ -999,7 +1207,7 @@ async fn start(
             if tokio::time::Instant::now() >= deadline {
                 let v = svc.view(&HashMap::new()); // only `logTail` is used: no sample
                 stop_svc(&svc, true).await;
-                svcs.map.lock().unwrap().remove(&(app_id.to_string(), id.clone()));
+                svcs.map.lock().unwrap().remove(&(app_id.to_string(), key.clone()));
                 return Err(MiniError::new(ErrorCode::Timeout, format!("`{command}` did not open its port within {ready_ms} ms"))
                     .with_detail(json!({ "reason": "not_ready", "logTail": v["logTail"] })));
             }
@@ -1300,6 +1508,12 @@ async fn proxy(s: S, svcs: Arc<Services>, app: String, id: String, path: String,
         return Err(forbidden("Only the app that started this service can reach it."));
     }
     let svc = svcs.get(&app, &id).filter(|v| v.running()).ok_or_else(|| err(ErrorCode::NotFound, "That service is not running."))?;
+    // A view belongs to one workspace: it does not reach the server that holds another one's data.
+    if let Some(view) = caller.view_authority.as_ref().filter(|_| svc.key != svc.id) {
+        if crate::service_data::slot(&svcs, &app, &svc.id, &view.context, true).key != svc.key {
+            return Err(err(ErrorCode::NotFound, "That service is not running."));
+        }
+    }
     if svc.stdio.is_some() {
         if !path.is_empty() {
             return Err(err(ErrorCode::InvalidInput, "A stdio service is reached at its own address, with no path."));
@@ -1584,7 +1798,7 @@ mod tests {
         let pid_file = dir.path().join("grandchild.pid");
         let script = format!("sleep 30 & echo $! > '{}'; wait", pid_file.display());
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-        let started = runtime.block_on(start(&svcs, "dev.test", &json!({"commands": ["sh"]}), &json!({"id": "g", "command": "sh", "args": ["-c", script]}), || unreachable!()));
+        let started = runtime.block_on(start(&svcs, "dev.test", &Default::default(), &json!({"commands": ["sh"]}), &json!({"id": "g", "command": "sh", "args": ["-c", script]}), || unreachable!()));
         assert!(started.is_ok(), "{started:?}");
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         let grandchild = loop {
@@ -1634,7 +1848,7 @@ mod tests {
         let allow = json!({ "commands": ["sh"] });
         runtime.block_on(async {
             for id in ["a", "b"] {
-                let r = start(&svcs, "dev.test", &allow, &json!({ "id": id, "command": "sh", "args": ["-c", "sleep 30"] }), || unreachable!()).await;
+                let r = start(&svcs, "dev.test", &Default::default(), &allow, &json!({ "id": id, "command": "sh", "args": ["-c", "sleep 30"] }), || unreachable!()).await;
                 assert!(r.as_ref().is_ok_and(|v| v["service"]["stats"]["processes"].as_u64() >= Some(1)), "{r:?}");
             }
             assert_eq!(svcs.samples.load(Ordering::Relaxed), 2, "each new helper is sampled once at start");
@@ -1687,7 +1901,7 @@ mod tests {
             })
             .unwrap();
         let args = json!({"id": "g", "command": "sh", "args": ["-c", "sleep 30"]});
-        start(&host.services, &app.id, &json!({"commands": ["sh"]}), &args, || unreachable!()).await.unwrap();
+        start(&host.services, &app.id, &Default::default(), &json!({"commands": ["sh"]}), &args, || unreachable!()).await.unwrap();
 
         host.services.reconcile(&state).await;
         assert_eq!(host.services.running_count(), 1, "an enabled, allowed app keeps its helper");
@@ -1697,7 +1911,7 @@ mod tests {
             state.store.grant_delete(&g.id).unwrap();
         }
         let args = json!({"id": "w", "command": "sh", "args": ["-c", "sleep 30"], "workspace": true});
-        start(&host.services, &app.id, &json!({"commands": ["sh"]}), &args, || Ok(dir.path().to_path_buf())).await.unwrap();
+        start(&host.services, &app.id, &Default::default(), &json!({"commands": ["sh"]}), &args, || Ok(dir.path().to_path_buf())).await.unwrap();
         host.services.reconcile(&state).await;
         assert_eq!(host.services.running_pids().iter().map(|p| p.1.as_str()).collect::<Vec<_>>(), ["g"]);
 
@@ -1714,6 +1928,17 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         let _ = stop_tx.send(true);
+    }
+
+    #[tokio::test]
+    async fn a_confined_helper_has_no_workspace_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let svcs = Services::new(dir.path());
+        let args = json!({ "id": "w", "command": "sh", "workspace": true });
+        let held = json!({ "commands": ["sh"], "confined": true });
+        let e = start(&svcs, "dev.test", &Default::default(), &held, &args, || unreachable!()).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidInput);
+        assert_eq!(svcs.running_count(), 0);
     }
 
     #[test]

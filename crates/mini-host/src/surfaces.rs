@@ -405,6 +405,9 @@ impl HostEnv for NarrowedEnv {
     fn personal_workspace_unbound(&self, context: &Context) -> bool {
         self.inner.personal_workspace_unbound(context)
     }
+    fn downloads_dir(&self) -> Option<std::path::PathBuf> {
+        self.inner.downloads_dir()
+    }
     fn emit(&self, event: Event) {
         self.inner.emit(event)
     }

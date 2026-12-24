@@ -8,6 +8,7 @@ import { ToSchedule } from "./dialogs";
 import { bookingEvent, TYPE_NAMES, type TripEvent } from "./plan";
 import { names, type Someone } from "./people";
 import { useSchedule } from "./schedule";
+import { Ways } from "./Ways";
 import { attempt, trips, under, type Desk } from "./shared";
 import type { BookingOut, TripOut } from "./worker";
 
@@ -35,13 +36,14 @@ function BookingCard({ b, people = [], desk, onBooked, onMenu }: { b: BookingOut
   );
 }
 
-export function BookingsTab({ data, desk, costs, show, onShown }: { data: TripOut; desk: Desk; /** Where its costs are kept, while Shared costs is here. */ costs?: TripCosts | null; /** The booking to bring into sight. */ show: string | null; onShown: () => void }) {
+export function BookingsTab({ data, desk, costs, show: asked, onShown }: { data: TripOut; desk: Desk; /** Where its costs are kept, while Shared costs is here. */ costs?: TripCosts | null; /** The booking to bring into sight. */ show: string | null; onShown: () => void }) {
   const { trip, people = [] } = data, { fixed } = desk;
   const me = people.find((p) => p.you)?.id ?? "", isMine = (b: BookingOut) => !b.for || b.for.includes(me);
   // On a shared trip some are for others alone, and the person can leave those out.
   const some = data.bookings.some((b) => !isMine(b)), [only, setOnly] = useState(false), bookings = some && only ? data.bookings.filter(isMine) : data.bookings;
-  const [open, setOpen] = useState<{ kind: "add" | "paste" } | { kind: "edit"; booking: BookingOut; claim?: boolean } | null>(null);
+  const [open, setOpen] = useState<{ kind: "paste" } | { kind: "add"; mine?: boolean } | { kind: "edit"; booking: BookingOut; claim?: boolean } | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
+  const [picked, setPicked] = useState<string | null>(null), show = asked ?? picked;
   const plans = useSchedule(), [event, setEvent] = useState<TripEvent | null>(null);
   const box = useRef<HTMLDivElement>(null);
   useKeepFocus(box);
@@ -57,6 +59,7 @@ export function BookingsTab({ data, desk, costs, show, onShown }: { data: TripOu
       const card = box.current?.querySelector<HTMLElement>(`li[data-id="${CSS.escape(show)}"]`);
       card?.scrollIntoView?.({ block: "center" });
       card?.focus({ preventScroll: true });
+      setPicked(null);
       onShown();
     });
     return () => cancelAnimationFrame(id);
@@ -97,6 +100,7 @@ export function BookingsTab({ data, desk, costs, show, onShown }: { data: TripOu
           {!fixed && <><Button haspopup="dialog" onClick={() => setOpen({ kind: "paste" })}>Paste a booking</Button>
           <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setOpen({ kind: "add" })}>Add booking</Button></>}
         </div>
+        {data.coming && <Ways coming={data.coming} people={people} onPick={setPicked} onAdd={fixed ? undefined : () => setOpen({ kind: "add", mine: true })} />}
         {over.length > 0 && <Disclosure title={`Already past (${over.length})`} open={past} onToggle={setPast}>{cards(over)}</Disclosure>}
         {bookings.length > 0 ? cards(rest) : <p class="tr-tip">None of the bookings is for you.</p>}
       </>}
@@ -109,7 +113,7 @@ export function BookingsTab({ data, desk, costs, show, onShown }: { data: TripOu
       <MenuItem icon="trash" danger onClick={() => { setMenu(null); void remove(at); }}>Delete</MenuItem>
     </Popover>}
     {event && <ToSchedule event={event} onClose={() => setEvent(null)} onAdded={() => { setEvent(null); desk.tell(`Added to Schedule: ${event.title}`); }} />}
-    {open?.kind === "add" && <BookingForm trip={trip} people={data.people} onSave={save()} onClose={() => setOpen(null)} />}
+    {open?.kind === "add" && <BookingForm trip={trip} people={data.people} mine={open.mine} onSave={save()} onClose={() => setOpen(null)} />}
     {open?.kind === "paste" && <PasteBooking trip={trip} people={data.people} onSave={save()} onClose={() => setOpen(null)} />}
     {open?.kind === "edit" && <BookingForm trip={trip} people={data.people} booking={open.booking} claim={open.claim} onSave={save(open.booking)} onClose={() => setOpen(null)} />}
   </>;

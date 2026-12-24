@@ -234,6 +234,19 @@ describe("createStdioHelper", () => {
     expect(f.calls[0].args).toEqual({ id: "ts", command: "tsc", transport: "stdio" });
   });
 
+  it("waits while Mini gets the program's language, saying how far it is", async () => {
+    const wait = new MiniApiError("conflict", "Mini is getting Node.js ready for this app: 40% so far.", 409, { reason: "getting_ready" });
+    let asked = 0;
+    const f = stdioHost(() => { if (asked++ === 0) throw wait; return { service: VIEW }; });
+    const h = createStdioHelper(f.host, LS);
+    const started = h.start();
+    await tick();
+    expect(h.state()).toEqual({ phase: "starting", note: wait.message });
+    await vi.advanceTimersByTimeAsync(1000);
+    await started;
+    expect(h.state().phase).toBe("ready");
+  });
+
   it("says plainly why it did not start, with the host's reason", async () => {
     const cases: [string, ConstructorParameters<typeof MiniApiError>[0], RegExp][] = [
       ["command_missing", "not_found", /typescript-language-server is not installed on this computer/],

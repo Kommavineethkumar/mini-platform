@@ -667,3 +667,171 @@ async fn revoking_the_grant_stops_helpers_and_the_review_names_the_commands() {
     assert_eq!(r.status, 403, "no new helper without the grant: {}", r.body);
     t.host.stop().await.unwrap();
 }
+
+/// An app that brings its own server (docs/design/advanced-apps.md): `${appDir}`, `confined`, `request`,
+/// and an update that replaces the running server.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_brings_its_own_server_held_to_its_own_files() {
+    const APP: &str = "dev.test.own-server";
+    let server = |version: &str| {
+        format!(
+            r#"
+import http.server, os, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/version": out = "{version}"
+        else:
+            try: out = open(sys.argv[2]).read()
+            except PermissionError: out = "refused"
+        out = out.encode(); self.send_response(200); self.send_header("Content-Length", str(len(out))); self.end_headers(); self.wfile.write(out)
+http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+"#
+        )
+    };
+    let t = start().await;
+    let secret = t.dir.join("secret.txt");
+    std::fs::write(&secret, "secret").unwrap();
+    let package = |version: &str| {
+        let manifest = json!({
+            "schema": "mini.app/v1", "id": APP, "name": "Own server", "version": version,
+            "publisher": {"id": "test", "name": "Test"}, "icon": "icon.svg", "entry": {"ui": "ui/index.html"},
+            "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+            "capabilities": [{"id": "host.service", "commands": ["python3"], "confined": true, "reason": "Run its server"}]
+        });
+        let out = t.dir.join(format!("own-{version}.minipkg"));
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&out).unwrap());
+        for (p, c) in [("manifest.json", manifest.to_string()), ("ui/index.html", "<!doctype html>".into()), ("icon.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>".into()), ("server/app.py", server(version))] {
+            zip.start_file(p, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(c.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        out
+    };
+    for version in ["1.0.0", "1.1.0"] {
+        let r = t.post("/api/v1/apps/install", &t.shell, json!({ "source": { "kind": "file", "path": package(version) }, "scope": { "kind": "user" } })).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        if r.body["status"] == "review" {
+            let said = r.body["review"]["capabilities"][0]["label"].as_str().unwrap_or_default().to_string();
+            assert!(said.contains("cannot reach the internet"), "{said}");
+            let r = t.post("/api/v1/apps/install/confirm", &t.shell, json!({ "reviewId": r.body["review"]["id"], "grants": ["host.service"] })).await;
+            assert_eq!(r.status, 200, "{}", r.body);
+        }
+        // The first version's server still runs when the second is installed: `start` must replace it.
+        let tok = t.app_token(APP).await;
+        let r = t.svc(&tok, "start", json!({ "id": "s", "command": "python3", "args": ["${appDir}/server/app.py", "${port}", secret] })).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        let r = t.svc(&tok, "request", json!({ "id": "s", "path": "/version" })).await;
+        assert_eq!(r.body["body"], *version, "the new version answers, not the one that was running: {}", r.body);
+        let r = t.svc(&tok, "request", json!({ "id": "s", "path": "/secret" })).await;
+        assert_eq!(r.body["body"], "refused", "{}", r.body);
+    }
+}
+
+/// An app that saves with its own server: each workspace has its own data and server, an update keeps a copy first, and going
+/// back brings the earlier data only when the update changed its shape. What the newer version saved is never thrown away.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_apps_own_data_is_per_workspace_and_survives_updates_and_going_back() {
+    const APP: &str = "dev.test.notes-server";
+    // POST /add?word adds a line, GET / reads them all, both in the data folder.
+    const SERVER: &str = r#"
+import http.server, os, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        with open("notes.txt", "a") as f: f.write(self.path.split("?")[1] + " ")
+        self.do_GET()
+    def do_GET(self):
+        out = open("notes.txt").read().strip().encode() if os.path.exists("notes.txt") else b""
+        self.send_response(200); self.send_header("Content-Length", str(len(out))); self.end_headers(); self.wfile.write(out)
+    def log_message(self, *a): pass
+http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+"#;
+    let t = start().await;
+    let install = async |version: &str, data_version: u32| {
+        let manifest = json!({
+            "schema": "mini.app/v1", "id": APP, "name": "Notes server", "version": version, "dataVersion": data_version,
+            "publisher": {"id": "test", "name": "Test"}, "icon": "icon.svg", "entry": {"ui": "ui/index.html"},
+            "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+            "capabilities": [{"id": "host.service", "commands": ["python3"], "confined": true, "reason": "Run its server"}]
+        });
+        let out = t.dir.join(format!("notes-{version}.minipkg"));
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&out).unwrap());
+        for (p, c) in [("manifest.json", manifest.to_string()), ("ui/index.html", "<!doctype html>".into()), ("icon.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>".into()), ("server/app.py", SERVER.to_string())] {
+            zip.start_file(p, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(c.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        let r = t.post("/api/v1/apps/install", &t.shell, json!({ "source": { "kind": "file", "path": out }, "scope": { "kind": "user" } })).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        if r.body["status"] == "review" {
+            let r = t.post("/api/v1/apps/install/confirm", &t.shell, json!({ "reviewId": r.body["review"]["id"], "grants": ["host.service"] })).await;
+            assert_eq!(r.status, 200, "{}", r.body);
+        }
+    };
+    let made = t.post("/api/v1/local/workspaces", &t.shell, json!({ "name": "Work" })).await;
+    assert!(made.status < 300, "{}", made.body);
+    let contexts = [Value::Null, json!({ "workspace": made.body["id"].as_str().or(made.body["workspace"]["id"].as_str()).unwrap() })];
+    // Opens the app in a workspace, starts its server, and sends one request through the proxy the screen uses.
+    let ask = async |ctx: &Value, method: &str, path: &str| -> (String, String, String) {
+        let r = t.post(&format!("/api/v1/apps/{APP}/token"), &t.shell, json!({ "instance": "i1", "context": ctx })).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        let tok = r.body["token"].as_str().unwrap().to_string();
+        let r = t.svc(&tok, "start", json!({ "id": "s", "command": "python3", "args": ["${appDir}/server/app.py", "${port}"] })).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        let proxy = r.body["service"]["proxy"].as_str().unwrap().to_string();
+        let r = call(method, format!("{}{proxy}{}", t.host.url(), path.trim_start_matches('/')), Some(tok.clone()), None).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        (r.body.as_str().map(String::from).unwrap_or_else(|| r.body.to_string()), proxy, tok)
+    };
+    let roll_back = async || {
+        let r = t.get("/api/v1/apps", Some(&t.shell)).await;
+        let list = r.body.as_array().cloned().or_else(|| r.body["apps"].as_array().cloned()).unwrap();
+        let a = list.into_iter().find(|a| a["id"] == APP).unwrap();
+        let r = t.post(&format!("/api/v1/apps/{APP}/rollback"), &t.shell, json!({ "scope": a["scope"], "sha256": a["sha256"], "installedAt": a["installedAt"] })).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+    };
+    let copies = || mini_host::service_data::copies(&t.profile, APP);
+
+    install("1.0.0", 0).await;
+    let [here, work] = &contexts;
+    assert_eq!(ask(here, "POST", "/?home").await.0, "home");
+    let (said, work_proxy, _) = ask(work, "POST", "/?work").await;
+    assert_eq!(said, "work", "the other workspace starts empty");
+    let (said, here_proxy, tok) = ask(here, "GET", "/").await;
+    assert_eq!(said, "home");
+    assert_ne!(work_proxy, here_proxy, "each has its own server, both running");
+    assert_eq!(t.get(&work_proxy, Some(&tok)).await.status, 404, "a view does not reach another workspace's server");
+
+    // The same shape of data: going back keeps what was entered since.
+    install("1.1.0", 0).await;
+    assert_eq!(copies().len(), 1);
+    assert_eq!(ask(here, "POST", "/?later").await.0, "home later");
+    roll_back().await;
+    assert_eq!(ask(here, "GET", "/").await.0, "home later");
+
+    // A new shape: going back brings the data from before the update, in every workspace, and keeps the newer data as a copy.
+    install("2.0.0", 1).await;
+    assert_eq!(ask(here, "POST", "/?new").await.0, "home later new");
+    roll_back().await;
+    assert_eq!(ask(here, "GET", "/").await.0, "home later");
+    assert_eq!(ask(work, "GET", "/").await.0, "work");
+    let newest = copies().remove(0);
+    assert_eq!(newest.1, "2.0.0");
+    let kept: Vec<String> = std::fs::read_dir(&newest.2).unwrap().map(|w| std::fs::read_to_string(w.unwrap().path().join("notes.txt")).unwrap()).collect();
+    assert!(kept.iter().any(|k| k.trim() == "home later new"), "{kept:?}");
+    for v in ["1.2.0", "1.3.0", "1.4.0", "1.5.0"] {
+        install(v, 0).await;
+    }
+    assert_eq!(copies().len(), mini_host::service_data::KEPT);
+
+    // Deleting the app with its data deletes the copies too.
+    let r = call("DELETE", format!("{}/api/v1/apps/{APP}?purge=1", t.host.url()), Some(t.shell.clone()), None).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    for _ in 0..100 {
+        if copies().is_empty() && !t.profile.join("services").join(APP).exists() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the app's data is still there");
+}
