@@ -54,7 +54,7 @@ function DndSetting() {
       <Setting id="dnd" title="Do Not Disturb"
         sub={on ? `On ${endText}: only urgent alerts come through.` : "Off: alerts show as they happen."}
         help="For an hour, until this evening (6:00 pm), until tomorrow (8:00 am) or until you turn it off. The Controls menu in the top bar offers the same, and a chip there turns it off."
-        control={<Select<DndPick> ariaLabel="Do Not Disturb" value={on ? "now" : "off"} options={options} onChange={pick} width={200} />} />
+        control={<Select<DndPick> ariaLabel="Do Not Disturb" value={on ? "now" : "off"} options={options} onChange={pick} width={220} />} />
     </>
   );
 }

@@ -24,13 +24,13 @@ const of = <T extends { id: string; label: string }>(list: readonly T[], id: str
 
 interface Row { field: LookField; /** The row's id on the page. */ id: string; title: string; text: (v: LookNow) => string; put: (v: LookNow) => void }
 const ROWS: readonly Row[] = [
-  { field: "look", id: "look", title: "Look", text: (v) => (v.look === "liquid" ? "Liquid Glass" : "Classic"), put: (v) => setLook(v.look) },
   { field: "theme", id: "theme", title: "Theme", text: (v) => ({ light: "Light", dark: "Dark", system: "System" })[v.theme], put: (v) => switchTheme(v.theme) },
+  { field: "accent", id: "accent", title: "Accent colour", text: (v) => of(ACCENTS, v.accent), put: (v) => setAccent(v.accent) },
+  { field: "look", id: "look", title: "Look", text: (v) => (v.look === "liquid" ? "Liquid Glass" : "Classic"), put: (v) => setLook(v.look) },
   { field: "pack", id: "theme-pack", title: "Theme pack", text: (v) => packById(v.pack)?.name ?? "Mini",
     put: (v) => { setThemePack(packById(v.pack) ? v.pack : null); sidebarHidden.value = v.hidden; sidebarCollapsed.value = v.collapsed; } },
-  { field: "accent", id: "accent", title: "Accent colour", text: (v) => of(ACCENTS, v.accent), put: (v) => setAccent(v.accent) },
-  { field: "font", id: "font", title: "Font", text: (v) => fontOptions(v.font).find((o) => o.value === v.font)?.label.replace(" (Default)", "") ?? v.font, put: (v) => setTextFont(v.font) },
   { field: "textSize", id: "text-size", title: "Text size", text: (v) => of(TEXT_SIZES, v.textSize), put: (v) => setTextSize(v.textSize) },
+  { field: "font", id: "font", title: "Font", text: (v) => fontOptions(v.font).find((o) => o.value === v.font)?.label.replace(" (Default)", "") ?? v.font, put: (v) => setTextFont(v.font) },
   { field: "density", id: "density", title: "Density", text: (v) => of(DENSITIES, v.density), put: (v) => setDensity(v.density) },
 ];
 

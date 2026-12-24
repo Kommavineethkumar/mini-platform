@@ -372,7 +372,7 @@ export function Shortcuts(props: PageProps) {
                 <p>Mini never changes another app's keys, and {notesOs === "mac" ? "holding ⌥ alone is never used: it belongs to Copy as call" : notesOs === "linux" ? "holding Alt alone is never used: desktops move windows with it" : "Alt alone is never used: apps open their menus with it"}.</p>
               </div>
             </div>
-            <Setting id="hyper-hold" title="Show the shortcut map" sub="While you hold the Hyper key or this button, every Hyper shortcut lights up on the part of this window it acts on."
+            <Setting id="hyper-hold" title="Show the shortcut map" sub="Every Hyper shortcut lights up on the part of this window it acts on, while you hold this or the Hyper key."
               control={<button type="button" class="btn sm" aria-pressed={mapButtonHeld.value}
                 onPointerDown={(e) => { (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); mapButtonHeld.value = true; }}
                 onPointerUp={() => { mapButtonHeld.value = false; }} onPointerCancel={() => { mapButtonHeld.value = false; }}
@@ -383,7 +383,7 @@ export function Shortcuts(props: PageProps) {
               control={<Toggle label="Keep the map lit" on={mapKeepLit.value} onChange={(v) => { mapKeepLit.value = v; say(v ? "The Hyper map is lit." : "The Hyper map is off."); }} />} />
           </>
         ) : (
-          <Setting id="hyper-lab" title="A spare key for shortcuts" sub="The Hyper key: Caps Lock as one extra key, a shortcut on it for every action, and a map of the window. It is an experiment in Labs."
+          <Setting id="hyper-lab" title="A spare key for shortcuts" sub="Caps Lock as one extra key, with a shortcut on it for every action. An experiment, in Labs."
             control={<Button onClick={() => props.navigate("settings", { section: "labs", row: "lab-hyper" })}>Open Labs</Button>} />
         )}
       </SettingGroup>

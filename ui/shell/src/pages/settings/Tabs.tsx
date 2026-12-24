@@ -106,7 +106,7 @@ export function TabsSettings(props: PageProps) {
       <SectionHead title="Tabs" sub="How tabs open, sleep and tidy up." />
       <SettingGroup>
         <Setting id="tab-layout" title="Tab layout" sub={STRIP_HINTS[v.tabStrip]}
-          control={<Select<TabStrip> ariaLabel="Tab layout" value={v.tabStrip} options={[...STRIP_CHOICES]} onChange={(x) => save("tabStrip", x)} />} />
+          control={<Select<TabStrip> width={220} ariaLabel="Tab layout" value={v.tabStrip} options={[...STRIP_CHOICES]} onChange={(x) => save("tabStrip", x)} />} />
         <Setting id="tab-new-top" title="Open new tabs at the top" sub={v.newTabsOnTop ? "A new tab goes above your other tabs." : "A new tab goes below your other tabs."}
           control={<Toggle on={v.newTabsOnTop} label="Open new tabs at the top" onChange={(x) => save("newTabsOnTop", x)} />} />
         <Setting id="tab-new-group" title="Open new tabs in the current group" sub={v.newTabsInGroup ? "A new tab joins the group you are in." : "A new tab starts outside any group."}
@@ -122,7 +122,7 @@ export function TabsSettings(props: PageProps) {
           <Setting id="tab-memory" title="Tabs kept awake" sub="Idle tabs beyond this many sleep. 0 means no limit."
             control={count("maxLiveTabs", "Tabs kept awake", "tabs")} />
           <Setting id="tab-tidy-offer" title="Offer to tidy untouched tabs" sub="A quiet line above your loose tabs. It only offers; nothing moves until you press Group all."
-            control={<Select<string> ariaLabel="Offer to tidy untouched tabs" value={String(tidyOfferMin.value)} options={[...OFFER_CHOICES]} onChange={(x) => setTidyOfferMin(Number(x))} />} />
+            control={<Select<string> width={220} ariaLabel="Offer to tidy untouched tabs" value={String(tidyOfferMin.value)} options={[...OFFER_CHOICES]} onChange={(x) => setTidyOfferMin(Number(x))} />} />
         </MoreOptions>
       </SettingGroup>
       {failure && <ErrorNote error={`${failure} Your change was not saved.`} />}
