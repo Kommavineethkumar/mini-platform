@@ -587,6 +587,10 @@ impl Native {
         #[cfg(target_os = "linux")]
         let _ = &window;
         let view = view.map_err(|e| MiniError::internal(format!("Could not open the page: {e}")))?;
+        #[cfg(target_os = "linux")]
+        if store == Store::Agent {
+            crate::gtk_window::full_screen_key(&view);
+        }
         let perf_after_build = perf_t0.map(|_| Instant::now());
         #[cfg(windows)]
         if let Err(error) = observe_frame_messages(&view, frame_hook) {

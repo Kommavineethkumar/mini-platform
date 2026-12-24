@@ -72,6 +72,10 @@ pub(crate) trait Backend: Sized {
     fn places_windows() -> bool {
         true
     }
+    /// The icon a window is built with.
+    fn builder_icon() -> Option<tao::window::Icon> {
+        crate::icon::window_icon()
+    }
     /// Finish a window of Mini's own (main or pop-out) right after it is built.
     fn dress(_window: &Window) {}
     /// The shell in one of Mini's windows painted a new ground.
@@ -103,7 +107,7 @@ pub(crate) fn configure_window(wb: WindowBuilder, desktop_services: bool) -> Win
     if desktop_services {
         Current::install_services();
     }
-    wb.with_window_icon(crate::icon::window_icon())
+    wb.with_window_icon(Current::builder_icon())
 }
 
 /// Transparency precedes creation. Pop-outs reuse only the effect the OS actually applied.

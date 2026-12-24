@@ -17,6 +17,10 @@ impl Backend for Linux {
     fn configure_loop(_events: &mut EventLoop<UserEvent>, _services: bool) {
         crate::icon::set_default_window_icons();
     }
+    /// None: every window has the list `set_default_window_icons` gave, and one large icon here would replace it.
+    fn builder_icon() -> Option<tao::window::Icon> {
+        None
+    }
     /// A maximized or tiled GTK window with its own title bar counts that bar in tao's `inner_size`.
     fn content_size(window: &Window) -> tao::dpi::LogicalSize<f64> {
         crate::gtk_window::content_size(window).into()

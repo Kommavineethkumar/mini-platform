@@ -10,10 +10,6 @@ const WINDOW_SIDE: u32 = 128;
 
 /// The window icon (taskbar, Alt-Tab). macOS ignores it: the Dock uses the app bundle's icon.
 pub fn window_icon() -> Option<tao::window::Icon> {
-    // Linux: every window has the list below, in the sizes that are drawn; one large icon here would replace it.
-    if cfg!(target_os = "linux") {
-        return None;
-    }
     tao::window::Icon::from_rgba(WINDOW_RGBA.to_vec(), WINDOW_SIDE, WINDOW_SIDE).ok()
 }
 

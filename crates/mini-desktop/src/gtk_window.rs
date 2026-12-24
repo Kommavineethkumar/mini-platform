@@ -272,6 +272,29 @@ pub fn name_page_menu(view: &wry::WebView) {
     });
 }
 
+/// F11 in a page the agent drives: such a page gets none of Mini's own key hooks, so without this full screen could not be
+/// left with the page focused. Only a key the person pressed counts, never one the agent sent.
+pub fn full_screen_key(view: &wry::WebView) {
+    use wry::WebViewExtUnix as _;
+    view.webview().connect_key_press_event(|page, event| {
+        let mods = gtk::accelerator_get_default_mod_mask();
+        let sent = event.as_ref().send_event != 0;
+        if sent || event.keyval() != gtk::gdk::keys::constants::F11 || !(event.state() & mods).is_empty() {
+            return glib::Propagation::Proceed;
+        }
+        let Some(window) = page.toplevel().and_then(|t| t.downcast::<gtk::Window>().ok()) else {
+            return glib::Propagation::Proceed;
+        };
+        // The shell learns it from the resize that follows (`push_full_screen`), as for the window manager's own key.
+        if window.window().is_some_and(|w| w.state().contains(gtk::gdk::WindowState::FULLSCREEN)) {
+            window.unfullscreen();
+        } else {
+            window.fullscreen();
+        }
+        glib::Propagation::Stop
+    });
+}
+
 // ---------------------------------------------------------------- spell checking
 
 /// The dictionaries to try for the person's languages (`glib::language_names`: `en_IN.UTF-8`, `en_IN`, `en`, `C`), then
@@ -354,6 +377,18 @@ mod tests {
         assert_eq!(page_menu_label(A::OpenLinkInNewWindow), Some("Open Link in New Tab"));
         assert_eq!(page_menu_label(A::Reload), None);
         assert_eq!(page_menu_label(A::CopyLinkToClipboard), None);
+    }
+
+    #[test]
+    fn the_icon_comes_in_every_size_that_is_drawn() {
+        let red: Vec<u8> = [200, 10, 10, 255].repeat(128 * 128);
+        let list = icon_list(&red, 128);
+        assert_eq!(list.iter().map(|p| p.width()).collect::<Vec<_>>(), ICON_SIDES);
+        for p in &list {
+            assert!(p.has_alpha() && p.height() == p.width());
+            assert_eq!(p.read_pixel_bytes()[..4], [200, 10, 10, 255], "{}", p.width());
+        }
+        assert!(icon_list(&red[4..], 128).is_empty(), "a picture of another size");
     }
 
     #[test]

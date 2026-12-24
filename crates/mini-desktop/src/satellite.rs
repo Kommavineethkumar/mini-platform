@@ -617,7 +617,7 @@ mod imp {
         if let Some(icon) = own_icon.clone().and_then(|rgba| tao::window::Icon::from_rgba(rgba, ICON_SIDE, ICON_SIDE).ok()) {
             wb = wb.with_window_icon(Some(icon));
         } else {
-            wb = wb.with_window_icon(crate::icon::window_icon());
+            wb = wb.with_window_icon(Current::builder_icon());
         }
         // Mini's own title bar (titlebar.rs), as its pop-out windows have it: on macOS transparent over glass with the
         // traffic lights in the shell's slim bar, on Windows no native frame (the shell draws the caption buttons), on

@@ -32,6 +32,8 @@ thread_local! {
     static WANT: Cell<Option<Option<bool>>> = const { Cell::new(None) };
     /// Set while Mini itself writes the setting.
     static WRITING: Cell<bool> = const { Cell::new(false) };
+    /// What the setting read after Mini's last write.
+    static WROTE: Cell<Option<bool>> = const { Cell::new(None) };
     /// Whether the window follows the desktop (System); the portal's signal is ignored otherwise.
     static FOLLOW: Cell<bool> = const { Cell::new(false) };
     /// The portal proxy, once made: kept so its `SettingChanged` subscription lives as long as the app.
@@ -90,7 +92,9 @@ pub fn set_appearance(appearance: Appearance) {
 fn want(settings: &gtk::Settings, dark: Option<bool>) {
     if WANT.with(|w| w.replace(Some(dark))).is_none() {
         settings.connect_gtk_application_prefer_dark_theme_notify(|settings| {
-            if WRITING.with(Cell::get) {
+            // GTK can tell of a write late, and of one that changed nothing: only another value is somebody else's. Writing
+            // for anything less would be told again, without end.
+            if !someone_elses(WRITING.with(Cell::get), WROTE.with(Cell::get), settings.is_gtk_application_prefer_dark_theme()) {
                 return;
             }
             if let Some(dark) = WANT.with(Cell::get) {
@@ -203,13 +207,21 @@ fn gnome_accent(name: &str) -> Option<[u8; 3]> {
     })
 }
 
+/// Whether a change of the setting to `now` came from outside: not while Mini writes, and not Mini's own value told again.
+fn someone_elses(writing: bool, wrote: Option<bool>, now: bool) -> bool {
+    !writing && wrote != Some(now)
+}
+
 fn write(settings: &gtk::Settings, dark: Option<bool>) {
     WRITING.with(|w| w.set(true));
     match dark {
+        // Every write makes GTK read its theme again, so an unchanged one is left out.
+        Some(dark) if settings.is_gtk_application_prefer_dark_theme() == dark => {}
         Some(dark) => settings.set_gtk_application_prefer_dark_theme(dark),
         // No preference: what the theme and settings.ini say, undoing an earlier Light or Dark.
         None => settings.reset_property(PREFER_DARK),
     }
+    WROTE.with(|w| w.set(Some(settings.is_gtk_application_prefer_dark_theme())));
     WRITING.with(|w| w.set(false));
 }
 
@@ -275,6 +287,13 @@ mod tests {
         assert_eq!(prefers_dark(1), Some(true));
         assert_eq!(prefers_dark(2), Some(false));
         assert_eq!(prefers_dark(7), None);
+    }
+
+    #[test]
+    fn only_a_different_value_is_answered() {
+        assert!(someone_elses(false, Some(false), true));
+        assert!(!someone_elses(false, Some(true), true), "Mini's own value, told late");
+        assert!(!someone_elses(true, Some(false), true), "while Mini writes");
     }
 
     #[test]
