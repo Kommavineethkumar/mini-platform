@@ -105,7 +105,7 @@ describe("filling in a step", () => {
   it("shows a built-in recipe in words, and an edit of the words keeps the templates", async () => {
     const standup = BUILTIN.find((r) => r.id === "daily-standup") as Recipe;
     await open(standup);
-    expect(field<HTMLSelectElement>(1, "Day").selectedOptions[0]?.textContent).toBe("Use “Activity from”");
+    expect(field<HTMLSelectElement>(1, "Which day").selectedOptions[0]?.textContent).toBe("Use “Activity from”");
     const note = field(2, "Text (required)");
     expect(note.value).toBe("Standup [Today’s date]\n\nDone ([Activity from]):\n[Result of step 1: Collect activity]\n\nToday:\n[Today I'll focus on]");
     note.focus();

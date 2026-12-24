@@ -43,12 +43,16 @@ export function WhenRow({ w, recipe }: { w: EditorWhen; recipe: Recipe }) {
   const alert = useRef<HTMLDivElement>(null);
   useEffect(() => { if (f.error) setOpen(true); }, [f.error]);
   useLayoutEffect(() => { if (f.error && open) alert.current?.focus(); }, [f.error, open]);
+  // What a choice opens is under it, often below the edge.
+  const box = useRef<HTMLDetailsElement>(null);
+  const shown = useRef(w.by);
+  useEffect(() => { if (shown.current !== w.by) box.current?.scrollIntoView?.({ block: "nearest" }); shown.current = w.by; }, [w.by]);
   if (w.rows.length) return <div class="rc-sub">When: {w.rows.map((r) => `${runsWords(r)}${r.enabled ? "" : " (paused)"}`).join("; ")}. Change it under Routines.</div>;
   if (w.byHandOnly) return <div class="rc-sub">When: by hand. Checking a page by itself is still being tried out: turn on “Check a web page by itself” in Settings › Labs.</div>;
   const now = w.on ? w.routine(recipe) : null;
   const says = !w.on ? "by hand" : typeof now === "string" || !now ? (w.by === "event" ? "something happens" : "at a time") : runsWords(now).replace(/^when /, "");
   return (
-    <details class="rc-more rc-when" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details ref={box} class="rc-more rc-when" open={open} onToggle={(e) => { const opened = e.currentTarget.open && !open; setOpen(e.currentTarget.open); if (opened) e.currentTarget.scrollIntoView?.({ block: "nearest" }); }}>
       <summary>When: {says}</summary>
       <div class="rc-more-body">
         <WhenSwitch hand value={w.by} onChange={w.pick} />

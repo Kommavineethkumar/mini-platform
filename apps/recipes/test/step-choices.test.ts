@@ -77,9 +77,9 @@ describe("what comes next", () => {
 describe("fields nobody could fill in", () => {
   it("a moment is chosen in words and a list by the step that finds it; a template in either can be saved", () => {
     const since = fieldsOf(of("notes.todos.ticked.v1").input)?.[0];
-    expect(since).toMatchObject({ kind: "moment", hint: "The moment to look from" });
+    expect(since).toMatchObject({ kind: "moment", hint: "The to-dos ticked from this moment until now" });
     expect(fieldProblem(since ? [since] : [], { since: "{{weekAgoMs}}" })).toBeNull();
-    expect(fieldProblem(since ? [since] : [], {})?.text).toBe("choose something for “Since”.");
+    expect(fieldProblem(since ? [since] : [], {})?.text).toBe("choose something for “Finished since”.");
     const items = fieldsOf(of(TEXT_LIST).input)?.find((f) => f.key === "items");
     expect(items).toMatchObject({ kind: "found", label: "What to list" });
     expect(items?.hint).toBeUndefined();

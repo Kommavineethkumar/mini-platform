@@ -311,7 +311,7 @@ export function Detail({ recipe, note, presetInputs, picked, onOther, names, rou
     setInputComposing(composing.current.size > 0);
   };
   return (<>
-    <Sheet title={recipe.title} sub={recipe.description} width={460} onClose={() => { if (!list.keepOpen()) close(); }} label={`Recipe ${recipe.title}`}
+    <Sheet title={recipe.title} sub={recipe.description} width={460} start={!recipe.inputs.length && routines.length ? "footer" : undefined} onClose={() => { if (!list.keepOpen()) close(); }} label={`Recipe ${recipe.title}`}
       footer={list.on ? <RunListFooter list={list} disabled={inputComposing || missing.length > 0} /> : footer}>
       {note && !result && <div class="rc-step-refs" role="alert">{note}</div>}
       {!list.on && sharing.line}
