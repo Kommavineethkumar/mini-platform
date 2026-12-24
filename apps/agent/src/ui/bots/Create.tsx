@@ -272,8 +272,8 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
               </fieldset>
               <Advanced>
                 <div class="bot-create-step">
-                  <Select label="Fallback model" value={models.some((o) => o.value === d.fallbackModel) ? d.fallbackModel : ""} options={botModelOptions(s, "The Agent's fallback (Settings)")} onChange={(fallbackModel) => edit({ fallbackModel })}
-                    hint="Used when the bot's own model keeps failing." />
+                  <Select label="Backup model" value={models.some((o) => o.value === d.fallbackModel) ? d.fallbackModel : ""} options={botModelOptions(s, "The one in Settings")} onChange={(fallbackModel) => edit({ fallbackModel })}
+                    hint="Goes on when the bot's own model is busy or down." />
                   <Select label="Check-in model" value={models.some((o) => o.value === d.triageModel) ? d.triageModel : ""} options={botModelOptions(s, "Same as the bot's model")} onChange={(triageModel) => edit({ triageModel })}
                     hint={TRIAGE_HINT} />
                   <ScopePicker actions={s.actions} scopes={d.scopes} onChange={(scopes) => edit({ scopes })} />
