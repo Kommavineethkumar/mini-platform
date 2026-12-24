@@ -6,7 +6,7 @@
 // the votes are hidden, no count and no order made from them. The way back is the session's id alone.
 import type { IntentDataMap } from "@mini/types";
 import { byVotes, byWritten, cut } from "./handoff";
-import { isLabel, KIND_LABEL, LABEL_TEXT, LIMITS, laneText, oneLine, tallyOf, veil, type Board, type CardView, type Kind } from "./model";
+import { isLabel, KIND_LABEL, LABEL_TEXT, LIMITS, laneText, NO_ANSWERS, oneLine, tallyOf, veil, type AnswersFor, type Board, type CardView, type Kind } from "./model";
 
 /** The host takes at most 500 bytes of title, and a letter can be three. */
 export const NEXT_LIMITS = { tasks: 40, task: 300, title: 160, notes: 4000, points: 40 } as const;
@@ -28,9 +28,9 @@ const ordered = (cards: readonly CardView[], veiled: boolean) => [...cards].sort
 const shown = (board: Board, veiled: boolean) => (veiled ? veil(board) : board);
 
 /** Send to…: the recap as Markdown, without its title (the send names it) and without the lanes nothing was put in. `extra` is what the labs add. */
-export function recapShare(s: SessionRef, board: Board, veiled: boolean, day: string, extra = ""): Share {
+export function recapShare(s: SessionRef, board: Board, veiled: boolean, day: string, extra = "", answers: AnswersFor = NO_ANSWERS): Share {
   const b = shown(board, veiled);
-  const lanes = b.lanes.flatMap(({ lane }) => laneText(b, lane.id) ?? []);
+  const lanes = b.lanes.flatMap(({ lane }) => laneText(b, lane.id, answers) ?? []);
   const head = [KIND_LABEL[s.kind], day.trim(), tallyOf(b)].filter(Boolean).join(" · ");
   return { intent: "share.text", data: { text: `${[head, ...lanes].join("\n\n").replace(/\n{3,}/g, "\n\n").trim()}\n${extra}`, title: name(s), back: back(s) } };
 }

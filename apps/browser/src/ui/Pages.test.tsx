@@ -39,6 +39,7 @@ vi.mock("../mini", () => ({
 const S = await import("../state");
 const P = await import("./Pages");
 const { mini } = await import("../mini");
+const { startSites, START_SITES_KEY } = await import("../startSites");
 const { resetStartWidgets } = await import("../startWidgets");
 const { parseBookmarkHtml, mergeBookmarkImport, safeBookmarkUrl, IMPORT_MAX } = await import("../core/bookmarkImport");
 const { addBookmark, emptyBookmarks, findBookmark } = await import("../core/bookmarks");
@@ -220,7 +221,7 @@ beforeEach(() => {
   delete context.workspace;
   store.clear(); onOpen.mockClear();
   S.history.value = []; S.bookmarks.value = emptyBookmarks(); S.settings.value = { ...S.settings.value, searchEngine: "duckduckgo" };
-  P.startersHidden.value = null; P.bookmarkOrder.value = null;
+  P.startersHidden.value = null; P.bookmarkOrder.value = null; startSites.value = { kept: [], off: [] };
   startCall.mockReset(); resetStartWidgets();
   root = document.createElement("div"); document.body.appendChild(root);
 });
@@ -518,8 +519,15 @@ describe("StartPage", () => {
     expect(chip.getAttribute("aria-expanded")).toBe("true");
     expect(document.activeElement).toBe(radio("Web"));
 
+    // Tab goes on to the list's own button first, and out of the list from there.
+    let from: Element = must(radio("Web"), "active scope");
+    if (key === "Tab" && !shiftKey) {
+      await act(() => { from.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+      expect(document.getElementById(id)).toBe(group);
+      from = must(root.querySelector(".start-scope-more"), "Edit sites…");
+    }
     const event = new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true });
-    await act(() => { must(radio("Web"), "active scope").dispatchEvent(event); });
+    await act(() => { from.dispatchEvent(event); });
     expect(event.defaultPrevented).toBe(prevented);
     if (key === "Escape") expect(document.activeElement).toBe(chip);
     expect(chip.getAttribute("aria-expanded")).toBe("false");
@@ -566,6 +574,15 @@ describe("StartPage", () => {
     await act(() => { group.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); });
     expect(radio("Wikipedia")?.getAttribute("aria-checked")).toBe("true");
     expect(radio("Wikipedia")?.tabIndex).toBe(0);
+  });
+
+  it("offers no way to change the list of sites from a private tab", async () => {
+    await mount(true);
+    await openScopes();
+    expect(radio("Wikipedia")).toBeTruthy();
+    expect(root.querySelector(".start-scope-more")).toBeNull();
+    await act(() => { must(radio("Web"), "Web scope").dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true })); });
+    expect(q('[role="radiogroup"]')).toBeNull();
   });
 
   it("does nothing for an empty field", async () => {
@@ -3210,6 +3227,8 @@ it.each([
     await click("Clear history");
     await click(pick);
     expect(root.textContent).toContain(`Delete 1 page ${phrase}?`);
+    // Mini's own history had nothing in the range, so Undo may follow and the question does not say otherwise.
+    expect(root.textContent).not.toContain("can’t be undone");
     await click("Delete");
     const status = () => [...root.querySelectorAll('[role="status"]')].map(node => node.textContent ?? "").join(" ");
     await vi.waitFor(() => expect(status()).toMatch(/(?:Deleted|Cleared) .+\./));
@@ -3223,6 +3242,25 @@ it.each([
     expect(confirmation).toContain(`Cleared history ${phrase}.`);
     expect(confirmation).not.toMatch(/\b\d+\b/);
   } finally { time.mockRestore(); forget.mockRestore(); request.mockRestore(); S.history.value = []; S.hostHistory.value = []; }
+});
+
+it.each([
+  { pick: "Today", kept: true }, { pick: "Today", kept: false }, { pick: "Everything", kept: false },
+])("the question before clearing $pick says when it can’t be undone (kept by Mini: $kept)", async ({ pick, kept }) => {
+  const row = { url: "https://history-final.fixture.invalid/", title: "A fixture visit", visitedAt: Date.now(), by: "you" as const };
+  store.set("browser.history", [row]);
+  S.history.value = [row];
+  const request = vi.spyOn(mini, "request").mockImplementation(async <T,>() => ({
+    entries: kept ? [{ id: "hist_final", url: row.url, title: row.title, visitedAt: row.visitedAt, actor: { kind: "person" } }] : [],
+  }) as T);
+  const click = (label: string) => act(async () => { must(btn(label), label).click(); });
+  try {
+    await act(() => render(<P.HistoryPage onOpen={onOpen} />, root));
+    await vi.waitFor(() => expect(S.hostHistoryStatus.value).toBeUndefined());
+    await click("Clear history");
+    await click(pick);
+    expect(root.textContent?.includes("This can’t be undone.")).toBe(kept || pick === "Everything");
+  } finally { request.mockRestore(); S.history.value = []; S.hostHistory.value = []; }
 });
 
 it("cannot restore a deleted History visit from an Undo just dismissed by Clear history", async () => {
@@ -3684,5 +3722,269 @@ describe("Import bookmarks or tabs…: open tabs", () => {
     expect(preview()).toBeNull();
     expect(urls()).toEqual([]);
     expect(q(".imp-status")?.textContent).toBe("The bookmarks workspace changed. Choose the bookmark file again.");
+  });
+});
+
+describe("History: one site, one day", () => {
+  const noon = (daysAgo: number) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - daysAgo); return d.getTime(); };
+  const visits = [
+    { url: "https://maps.fixture.invalid/", title: "Maps", visitedAt: noon(9), by: "you" as const },
+    { url: "https://www.shop.fixture.invalid/lamps", title: "Lamps", visitedAt: noon(3), by: "you" as const },
+    { url: "https://news.fixture.invalid/", title: "News", visitedAt: noon(3) + 1, by: "you" as const },
+    { url: "https://shop.fixture.invalid/chairs", title: "Chairs", visitedAt: noon(1), by: "agent" as const },
+  ];
+  const show = async () => {
+    S.history.value = visits; S.hostHistory.value = [];
+    await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+    await act(() => { S.hostHistoryStatus.value = undefined; });
+  };
+  const titles = () => [...root.querySelectorAll(".hist-row .ti")].map((x) => x.textContent);
+  const day = () => q<HTMLSelectElement>('select[aria-label="Day"]');
+  const pickDay = (value: string) => act(() => { const el = must(day(), "Day"); el.value = value; el.dispatchEvent(new Event("change", { bubbles: true })); });
+  const moreFromSite = async (row: string) => {
+    await act(() => must(byLabel(`More for ${row}`), "More").click());
+    await act(() => must([...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent?.includes("More from this site")), "row").click());
+  };
+  afterEach(() => { S.history.value = []; });
+
+  it("shows only one site from a row's menu, with the keyboard on the chip that leads back", async () => {
+    await show();
+    await moreFromSite("Lamps");
+    expect(titles()).toEqual(["Chairs", "Lamps"]); // www. is the same site
+    expect(q(".hist-found")?.textContent).toBe("2 found");
+    const chip = must(byLabel("Only shop.fixture.invalid. Show every site"), "chip");
+    expect(document.activeElement).toBe(chip);
+    await act(() => must(byLabel("More for Lamps"), "More").click());
+    expect(document.body.querySelector('[role="menu"]')?.textContent).not.toContain("More from this site");
+    await act(() => must(byLabel("More for Lamps"), "More").click()); // closes its menu again
+    await act(() => chip.click());
+    expect(titles()).toHaveLength(4);
+    expect(document.activeElement).toBe(q('input[placeholder="Search history"]'));
+  });
+
+  it("lists only the days that hold pages, and shows the one chosen", async () => {
+    await show();
+    const options = [...must(day(), "Day").options];
+    expect(options.map((o) => o.textContent).slice(0, 2)).toEqual(["Any day", "Yesterday"]);
+    expect(options).toHaveLength(4);
+    await pickDay(must(options[2]).value);
+    expect(titles()).toEqual(["News", "Lamps"]);
+    await moreFromSite("News"); // a site is shown over every day
+    expect(titles()).toEqual(["News"]);
+    expect(day()?.value).toBe("");
+  });
+
+  it("offers all of history again when nothing fits the site and the day", async () => {
+    await show();
+    await moreFromSite("News");
+    await pickDay(must(must(day()).options[1]).value);
+    expect(root.textContent).toContain("No matching pages");
+    expect(root.textContent).toContain("Nothing here fits everything you chose.");
+    await act(() => must(btn("Show all history")).click());
+    expect(titles()).toHaveLength(4);
+  });
+
+  it("goes back to every day when the chosen day's last page is removed, and offers no Day for a single day", async () => {
+    await show();
+    await pickDay(must(must(day()).options[3]).value);
+    expect(titles()).toEqual(["Maps"]);
+    await act(() => { S.history.value = visits.slice(1); });
+    expect(titles()).toHaveLength(3);
+    await act(() => { S.history.value = visits.slice(3); });
+    expect(day()).toBeNull();
+  });
+});
+
+describe("Export bookmarks", () => {
+  it("saves every bookmark in one file, says so, and is not there with nothing to export", async () => {
+    const files: { name: string; data: Blob }[] = [];
+    const blobs: Blob[] = [];
+    const made = vi.spyOn(URL, "createObjectURL").mockImplementation((data) => { if (data instanceof Blob) blobs.push(data); return "blob:fixture"; });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { files.push({ name: this.download, data: must(blobs.at(-1)) }); });
+    const { toasts } = await import("../live");
+    toasts.value = [];
+    try {
+      await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+      expect(btn("Export bookmarks")).toBeUndefined();
+      await act(() => { S.bookmarks.value = { folders: [{ id: "f1", name: "Reading" }], items: [{ id: "a", url: "https://one.test/", title: "One", folder: "f1", addedAt: 1 }] }; });
+      await act(() => must(btn("Export bookmarks")).click());
+      expect(files).toHaveLength(1);
+      expect(files[0]?.name).toMatch(/^bookmarks-\d{4}-\d\d-\d\d\.html$/);
+      const text = await must(files[0]).data.text();
+      expect(text).toContain("<H3>Reading</H3>");
+      expect(text).toContain('HREF="https://one.test/"');
+      expect(toasts.value.at(-1)?.text).toMatch(/^Saving 1 bookmark as bookmarks-.*\.html to your downloads\.$/);
+    } finally { made.mockRestore(); click.mockRestore(); toasts.value = []; }
+  });
+});
+
+describe("Bookmarks: several at once", () => {
+  const five = () => ({
+    folders: [{ id: "f1", name: "Reading" }, { id: "f2", name: "Work" }],
+    items: ["Zero", "One", "Two", "Three", "Four"].map((title, i) => ({ id: `b${i}`, url: `https://${title.toLowerCase()}.test/`, title, folder: i % 2 ? "f1" : null, addedAt: i + 1 })),
+  });
+  const openTab = vi.fn(async (_url: string, _after?: string) => "tab");
+  const show = async () => {
+    const saved = five();
+    S.bookmarks.value = saved; await mini.kv.set("browser.bookmarks", saved); openTab.mockClear();
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} onOpenBackground={openTab} />, root); });
+    await act(() => must(btn("Select"), "Select").click());
+    return saved;
+  };
+  const row = (id: string) => must(q<HTMLButtonElement>(`button[data-bookmark-id="${id}"]`), id);
+  const press = (id: string, init: MouseEventInit = {}) => act(() => { row(id).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...init })); });
+  const bar = () => q("fieldset.bm-picked");
+  const said = () => [...root.querySelectorAll(".said")].map((x) => x.textContent).join(" ");
+
+  it("ticks rows instead of opening them, and offers actions only once one is ticked", async () => {
+    await show();
+    expect(bar()?.textContent).toBe("Choose bookmarksSelect allDone");
+    await press("b1");
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(row("b1").getAttribute("aria-pressed")).toBe("true");
+    expect(bar()?.textContent).toContain("1 selected");
+    expect(btn("Remove")).toBeDefined();
+    await press("b3", { shiftKey: true });
+    expect(bar()?.textContent).toContain("3 selected");
+    await press("b2");
+    expect(bar()?.textContent).toContain("2 selected");
+    await act(() => { row("b2").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(bar()).toBeNull();
+    expect(document.activeElement).toBe(btn("Select"));
+    await press("b1");
+    expect(onOpen).toHaveBeenCalledWith("https://one.test/");
+  });
+
+  it("removes them together, and one Undo puts each back in its place and folder", async () => {
+    const saved = await show();
+    await press("b0"); await press("b3");
+    await act(() => must(btn("Remove")).click());
+    await vi.waitFor(() => expect(S.bookmarks.value.items.map((x) => x.id)).toEqual(["b1", "b2", "b4"]));
+    await vi.waitFor(() => expect(said()).toContain("Removed 2 bookmarks."));
+    expect(bar()).toBeNull();
+    await act(() => must(btn("Undo")).click());
+    await vi.waitFor(() => expect(S.bookmarks.value).toEqual(saved));
+    expect(said()).toBe("");
+    expect(await mini.kv.get("browser.bookmarks")).toEqual(saved);
+  });
+
+  it("moves them together, and Undo files each back where it was", async () => {
+    const saved = await show();
+    await press("b0"); await press("b1");
+    const move = must(q<HTMLSelectElement>('select[aria-label="Move the selected bookmarks to a folder"]'));
+    await act(() => { move.value = "f2"; move.dispatchEvent(new Event("change", { bubbles: true })); });
+    await vi.waitFor(() => expect(said()).toContain("Moved 2 bookmarks to “Work”."));
+    expect(S.bookmarks.value.items.map((x) => x.folder)).toEqual(["f2", "f2", null, "f1", null]);
+    await act(() => must(btn("Undo")).click());
+    await vi.waitFor(() => expect(S.bookmarks.value).toEqual(saved));
+  });
+
+  it("opens them in the background in list order", async () => {
+    await show();
+    await press("b4"); await press("b1");
+    await act(async () => { must(btn("Open")).click(); });
+    await vi.waitFor(() => expect(said()).toContain("Opened 2 bookmarks in the background."));
+    expect(openTab.mock.calls.map(([url]) => url)).toEqual(["https://one.test/", "https://four.test/"]);
+  });
+
+  it("never acts on a ticked bookmark the search hides", async () => {
+    await show();
+    await act(() => must(btn("Select all")).click());
+    expect(btn("Select all")).toBeUndefined();
+    const search = must(q<HTMLInputElement>('input[placeholder="Search bookmarks"]'));
+    await act(() => { search.value = "two"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(bar()?.textContent).toContain("1 selected");
+    await act(() => must(btn("Remove")).click());
+    await vi.waitFor(() => expect(S.bookmarks.value.items.map((x) => x.id)).toEqual(["b0", "b1", "b3", "b4"]));
+  });
+
+  it("keeps the ticks and says so when the change is refused", async () => {
+    await show();
+    await press("b0");
+    const write = vi.spyOn(mini.kv, "set").mockRejectedValueOnce(new Error("Fixture refused the write"));
+    try {
+      await act(() => must(btn("Remove")).click());
+      await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Couldn’t change those bookmarks."));
+      expect(bar()?.textContent).toContain("1 selected");
+    } finally { write.mockRestore(); }
+  });
+});
+
+describe("New Tab: keep a site, or take it off Recent", () => {
+  const visit = (host: string, at: number) => ({ url: `https://${host}.test/`, title: host, visitedAt: at, by: "you" as const });
+  const names = () => [...root.querySelectorAll(".start-tile .n")].map((x) => x.textContent);
+  const tile = (name: string) => must([...root.querySelectorAll<HTMLElement>(".start-tile")].find((x) => x.querySelector(".n")?.textContent === name), name);
+  const items = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  const choose = async (name: string, text: string) => {
+    tile(name).focus();
+    await act(() => { tile(name).dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true })); });
+    await act(async () => { must(items().find((x) => x.textContent?.startsWith(text)), text).click(); });
+    await flush();
+  };
+  const toasts = async () => (await import("../live")).toasts;
+  const show = async () => {
+    P.startPick.value = "recent";
+    S.history.value = ["Old", "Four", "Three", "Two", "One"].map((h, i) => visit(h, i + 1));
+    await mount();
+  };
+  afterEach(async () => { S.history.value = []; P.startPick.value = null; (await toasts()).value = []; });
+
+  it("keeps a site first however long ago it was visited, says so, and lets it go again", async () => {
+    await show();
+    expect(names()).toEqual(["One", "Two", "Three", "Four"]);
+    await choose("Four", "Keep on New Tab");
+    expect(names()).toEqual(["Four", "One", "Two", "Three"]);
+    expect(tile("Four").textContent).toContain("Kept on New Tab");
+    expect((await toasts()).value.at(-1)?.text).toBe("Kept “Four” on New Tab");
+    await act(() => { S.history.value = [...S.history.value, visit("Five", 9)]; });
+    expect(names()).toEqual(["Four", "Five", "One", "Two"]);
+    await choose("Four", "Stop keeping on New Tab");
+    expect(names()).toEqual(["Five", "One", "Two", "Three"]);
+    expect(store.get(START_SITES_KEY)).toEqual({ kept: [], off: [] });
+  });
+
+  it("takes a site off for good, moves the keyboard on, and Undo puts it back", async () => {
+    await show();
+    await choose("Two", "Don’t show this site here");
+    expect(names()).toEqual(["One", "Three", "Four", "Old"]);
+    expect(document.activeElement).toBe(tile("Three"));
+    await act(() => { S.history.value = [...S.history.value, visit("Two", 9)]; }); // visited again: still off
+    expect(names()).toEqual(["One", "Three", "Four", "Old"]);
+    const last = must((await toasts()).value.at(-1));
+    expect(last.text).toBe("two.test won’t show in Recent");
+    await act(async () => { last.action?.run(); });
+    await flush();
+    expect(names()).toEqual(["Two", "One", "Three", "Four"]);
+  });
+
+  it("can bring hidden sites back later, also when none is left to show", async () => {
+    store.set(START_SITES_KEY, { kept: [], off: ["one.test", "two.test", "three.test", "four.test", "old.test"] });
+    await show();
+    expect(names()).toEqual([]);
+    expect(btn("Hide suggestions")).toBeUndefined(); // not a fresh install
+    await act(async () => { must(btn("Show hidden sites again")).click(); });
+    await flush();
+    expect(names()).toEqual(["One", "Two", "Three", "Four"]);
+  });
+
+  it("changes nothing and says so when the choice cannot be saved", async () => {
+    await show();
+    const write = vi.spyOn(mini.kv, "set").mockRejectedValueOnce(new Error("Fixture refused the write"));
+    const toastError = vi.fn();
+    const ui = mini.ui;
+    mini.ui = { ...ui, toastError };
+    try {
+      await choose("One", "Don’t show this site here");
+      expect(names()).toEqual(["One", "Two", "Three", "Four"]);
+      expect(toastError).toHaveBeenCalledWith("Mini couldn’t save that. Try again.");
+    } finally { write.mockRestore(); mini.ui = ui; }
+  });
+
+  it("offers neither on bookmarks", async () => {
+    S.bookmarks.value = { folders: [], items: [{ id: "a", url: "https://a.test/", title: "A", folder: null, addedAt: 1 }] };
+    P.startPick.value = "bookmarks";
+    await mount();
+    await act(() => { tile("A").dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true })); });
+    expect(items().map((x) => x.textContent).join()).not.toMatch(/New Tab|Don’t show/);
   });
 });

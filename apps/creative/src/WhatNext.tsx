@@ -4,6 +4,8 @@
 // "Make tasks…" first shows which cards, each ticked, on a sheet like the one a new session is offered on (StartOffer.tsx).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { ADD_TO_TASK, TASK_ICON } from "./addToTask";
+import { MAKE_A_NOTE } from "./recapNote";
 import { Picks } from "./StartOffer";
 import type { NextCard } from "./nextJobs";
 
@@ -13,7 +15,11 @@ export interface NextJobs {
   /** Make tasks…: opens the sheet; absent when no card could be one. */
   tasks?: () => void;
   followUp?: () => void;
+  /** Make a note: Notes' own sheet with the recap in it (recapNote.ts). */
+  note?: () => void;
   board?: () => void;
+  /** Add to a task…: a link to this session, kept on a task (addToTask.ts). */
+  link?: () => void;
   app?: () => void;
   save?: () => void;
 }
@@ -36,9 +42,11 @@ export function WhatNext({ jobs, foot = false }: { jobs: NextJobs; foot?: boolea
           {row("check", "Make tasks…", jobs.tasks)}
           {row("cal", "Plan a follow-up", jobs.followUp)}
           {(jobs.tasks || jobs.followUp) && <MenuSep />}
+          {row("doc", MAKE_A_NOTE, jobs.note)}
           {row("note", "Put on a board", jobs.board)}
           {row("puzzle", "Make an app from this", jobs.app)}
-          {(jobs.board || jobs.app) && <MenuSep />}
+          {row(TASK_ICON, ADD_TO_TASK, jobs.link)}
+          {(jobs.note || jobs.board || jobs.app || jobs.link) && <MenuSep />}
           {row("send", "Send to…", jobs.send)}
           {row("download", "Save as file", jobs.save)}
         </Popover>

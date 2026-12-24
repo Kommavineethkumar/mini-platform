@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useKeepFocus } from "./keepFocus";
 import { Button, Chip, ChipGroup, Icon, IconButton, Pill, TextArea, ago, useListMotion, shortcutTitle } from "@mini/kit";
 import { pinLabel, splitPointed, tweaksFor, type Pointed } from "../core/point";
@@ -75,6 +75,8 @@ export interface ThreadProps {
   onStop: () => void;
   onUndo?: () => void;
   onShowChanges?: (turn: Turn) => void;
+  /** The id of the turn people have, when the app is published (core/published.ts `liveVersion`). */
+  published?: string;
   /** Whether turn `i`'s version can be gone back to (`canGoTo` in core/app/history.ts). */
   canGoTo?: (i: number) => boolean;
   /** Go back to turn `i`'s version; the later turns stay, undone. */
@@ -276,8 +278,8 @@ function LineView({ line, running }: { line: ThreadLineUp; running: boolean }) {
   );
 }
 
-function TurnView({ turn, version, last, current, undone, problem, running, onUndo, onShowChanges, onGoTo, onFix, onAnother, onReuse, where }: {
-  turn: Turn; version: number; last: boolean; current: boolean; undone: boolean; problem?: string; running: boolean; onReuse?: () => void;
+function TurnView({ turn, version, last, current, undone, published, problem, running, onUndo, onShowChanges, onGoTo, onFix, onAnother, onReuse, where }: {
+  turn: Turn; version: number; last: boolean; current: boolean; undone: boolean; published?: boolean; problem?: string; running: boolean; onReuse?: () => void;
   onUndo?: () => void; onShowChanges?: (turn: Turn) => void; onGoTo?: () => void; onFix?: () => void; onAnother?: () => void;
   where?: ThreadWhere;
 }) {
@@ -316,6 +318,7 @@ function TurnView({ turn, version, last, current, undone, problem, running, onUn
       <div class="bd-turn-meta">
         <span class="bd-turn-version num">Version {version}</span>
         {(current || undone) && <span ref={state} class="bd-turn-state">{current ? "On screen" : "Undone"}</span>}
+        {published && <span class="bd-turn-state" title="The version people have">Published</span>}
         {turn.at > 0 && (
           <time class="bd-turn-when" dateTime={new Date(turn.at).toISOString()} title={new Date(turn.at).toLocaleString()}>{ago(turn.at)}</time>
         )}
@@ -434,7 +437,7 @@ export function handIn(text: string, ask: string): string {
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, onFilled, words, top, ask, lineUp, question: planQuestion, where, unsent, docked = false }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, onFilled, words, top, ask, lineUp, question: planQuestion, where, unsent, docked = false }: ThreadProps) {
   const [text, setText] = useState(() => words?.get() ?? "");
   const wordsRef = useRef(words);
   wordsRef.current = words;
@@ -513,6 +516,8 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     [lineUp?.lifted ? undefined : running?.ask, running?.approval, running?.uses, lineUp?.waiting[lineUp.waiting.length - 1]?.id, planQuestion?.question],
     [turns.length, running?.progress, problem, lineUp?.hold, unsent?.message, ask?.answering?.soFar, ask?.asked.length],
   );
+  // The box under the app and the column beside it show different lengths of the same chat: each opens at its end.
+  useLayoutEffect(toNewest, [docked, toNewest]);
   // The changes in line come, go and change places as the person asks. The chat ends with them, so what stands above them in it
   // is followed too: taking one out brings the whole chat down, not only the rows.
   useListMotion(logRef, (lineUp?.waiting ?? []).map((l) => l.id));
@@ -564,7 +569,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     const turn = turns[i];
     if (!turn) return null;
     return [
-      <TurnView key={turn.id} turn={turn} version={i + 1} last={i === lastIndex} current={i === head} undone={i > head} problem={problem}
+      <TurnView key={turn.id} turn={turn} version={i + 1} last={i === lastIndex} current={i === head} undone={i > head} published={turn.id === published} problem={problem}
         running={running !== undefined} onUndo={onUndo} onShowChanges={onShowChanges} onFix={onFix}
         onGoTo={onGoTo && canGoTo?.(i) ? () => onGoTo(i) : undefined}
         onReuse={() => fill({ id: "follow-up", ask: splitPointed(turn.ask).said, why: "" })}

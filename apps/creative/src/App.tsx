@@ -24,10 +24,12 @@ import { ME, SessionScope, useRoom } from "./rooms";
 import { LiveTickets, StartingNow, useLiveAhead, useLiveAheadLab } from "./LiveTickets";
 import type { Ahead } from "./liveAhead";
 import { Session } from "./Session";
+import { onDevice } from "./kept";
 import { ownerOf, UnfinishedCards, unfinishedIn, type UnfinishedKv } from "./unfinished";
 import { useSideSessions } from "./sideSessions";
 import { slideOut } from "./slide";
 import { INVITE_GONE, readInvite } from "./invite";
+import { SHARED_GONE, useSharedSession } from "./sharedSession";
 
 /** `from`: "home" when the person opened it from the list, so the screen slides in; a handover just appears. */
 /** `via`: "form" when it was started from the list's title field, so coming back returns the keyboard there. */
@@ -35,6 +37,14 @@ type ScopedOpening = { opening: Opening; scope: string; from?: "home"; via?: "fo
 
 /** How long a session waits for the words kept on this device before it opens without them. */
 const UNFINISHED_WAIT_MS = 1500;
+/** Turns the small choices kept on this device (kept.ts) to whoever is here now. Null when there is nothing to wait for. */
+export function openKept(): Promise<void> | null {
+  let scope: ReturnType<typeof mini.collab.scope> | undefined;
+  try { scope = mini.collab.scope(); } catch { /* no host yet, or an old one */ }
+  // A workspace that does not say who is signed in still has one set of choices on this device.
+  return onDevice.open({ person: scope?.self?.id || "me", ...(scope?.workspaceId ? { workspace: scope.workspaceId } : {}) }, unfinishedKv());
+}
+
 /** This app's storage, or nothing where it cannot keep and list words (no host yet, an old one). */
 function unfinishedKv(): UnfinishedKv | undefined {
   try {
@@ -48,9 +58,9 @@ export function App() {
   /** A session another app sent the person to, until the list knows it. */
   const [sent, setSent] = useState<ScopedOpening | null>(null);
   const [refused, setRefused] = useState(false);
-  /** A session an invite link opened (invite.ts), until the list says what it is. A link names only the session: its title and
+  /** A session an invite link (invite.ts) or a teammate's shared item (sharedSession.ts, `shared`) opened, until the list says what it is. A link names only the session: its title and
    *  kind come from this workspace's list, and an opening by link never writes to that list. */
-  const [linked, setLinked] = useState<{ session: string; scope: string } | null>(null);
+  const [linked, setLinked] = useState<{ session: string; scope: string; shared?: true } | null>(null);
   /** The session the person last came back from, so the list brings its row into view. */
   const [back, setBack] = useState<{ session: string; to?: "title"; listVisit?: object }>();
   const [now, setNow] = useState(() => Date.now());
@@ -101,7 +111,8 @@ export function App() {
     let waiting: ReturnType<typeof setTimeout> | undefined;
     let readings = 0;
     const openCards = (of: typeof scope) => {
-      const owner = ownerOf(of), reading = cards.open(owner);
+      const owner = ownerOf(of), words = cards.open(owner), choices = openKept();
+      const reading = words || choices ? Promise.all([words, choices]) : null;
       clearTimeout(waiting);
       setMine((m) => ({ person: owner?.person ?? "", ready: !reading, read: m.read + 1 }));
       if (!reading) return;
@@ -226,11 +237,19 @@ export function App() {
     if (home) try { mini.ui.setTitle("Creative"); } catch { /* a host without titles */ }
   }, [home]);
 
+  // A way back carries only the session, its title then and its kind (a task on Board keeps one for weeks). One the list already
+  // has opens as it is listed, so an old link never puts back an old title or takes the times off. Schedule sends the times,
+  // and those are the newest word on them.
   useEffect(() => {
     const room = index.room;
     if (!sent || !room || list.status === "loading" || room.scope.key !== sent.scope || mini.collab.scope().key !== sent.scope) return;
     setSent(null);
     const have = room.get(sent.opening.session)?.value;
+    if (have && sent.opening.starts === undefined) {
+      const { session } = sent.opening, { title, kind, starts, ends } = have;
+      setOpen((o) => (o?.scope === sent.scope && o.opening.session === session ? { ...o, opening: { session, title, kind, ...(starts !== undefined && ends !== undefined ? { starts, ends } : {}) } } : o));
+      return;
+    }
     if (list.readOnly || sameSession(have, sent.opening)) return;
     const { session, ...rest } = sent.opening;
     // Listing the session is a convenience: when it cannot be written the session itself still opens, so say nothing.
@@ -252,7 +271,7 @@ export function App() {
     if (!linked || !room || list.status === "loading" || room.scope.key !== linked.scope || mini.collab.scope().key !== linked.scope) return;
     setLinked(null);
     const info = room.get(linked.session)?.value;
-    if (!info) { setOpen(null); setHandoffProblem(INVITE_GONE); return; }
+    if (!info) { setOpen(null); setHandoffProblem(linked.shared ? SHARED_GONE : INVITE_GONE); return; }
     setHandoffProblem(undefined);
     setOpen({ opening: { session: linked.session, title: info.title, kind: info.kind, ...(info.starts !== undefined ? { starts: info.starts } : {}), ...(info.ends !== undefined ? { ends: info.ends } : {}) }, scope: room.scope.key });
   }, [linked, index.room, list.status]);
@@ -389,7 +408,8 @@ export function App() {
   };
   const listedNow = useMemo(() => aheadOn ? new Set(listSessions(list.entries, now).now.map((r) => r.session)) : new Set<string>(), [aheadOn, list.entries, now]);
   const aheadSessions = useMemo(() => new Set(ahead.aheads.map((a) => a.opening.session)), [ahead.aheads]);
-  const startingNow = <StartingNow st={ahead} inSession={open && !offer ? open.opening.session : undefined} onGo={goLive} />;
+  // Once what was already said on this device is known, so a note someone put away does not come back for a moment.
+  const startingNow = mine.ready && <StartingNow st={ahead} inSession={open && !offer ? open.opening.session : undefined} onGo={goLive} />;
 
   // The sessions as rows in Mini's sidebar (sideSessions.ts): a press opens one, the plus goes to the list with its title field ready.
   const listReady = !!index.room && list.status !== "loading" && list.status !== "closed";
@@ -403,6 +423,13 @@ export function App() {
   // The title the list holds now, so a rename shows on the session screen as soon as it is written.
   const listed = open ? list.entries.find((e) => e.id === open.opening.session)?.value : undefined;
   const title = listed?.title ?? open?.opening.title;
+  // Mini's own discussion, faces and hand-over for the session on this screen; a teammate's opens as an invite link does.
+  const listScope = index.room?.scope;
+  useSharedSession(!home && listScope?.key === open?.scope ? list.entries.find((e) => e.id === open?.opening.session) : undefined,
+    !!listScope && listScope.kind !== "personal" && mini.collab.scope().key === listScope.key, (session) => {
+      if (session === null) { setOpen(null); setHandoffProblem(SHARED_GONE); return; }
+      setSent(null); setRefused(false); setLinked({ session, scope: mini.collab.scope().key, shared: true });
+    });
   const opening = useMemo(() => open && title !== undefined ? { ...open.opening, title } : null, [open, title]);
   const canRename = !!open && !!index.room && !list.readOnly && list.status !== "loading" && index.room.scope.key === open.scope;
   const rename = useCallback(async (next: string, base: string) => {
@@ -417,14 +444,14 @@ export function App() {
 
   const origin = open ? started.get(open.opening.session) : undefined;
   const kept = trailOn && open ? trailFor(book, open.opening.session) : [];
-  if (open && opening && !offer && !mine.ready) return startingNow;
+  if (open && opening && !offer && !mine.ready) return null;
   if (open && opening && !offer) return <>{startingNow}<SessionScope.Provider value={open.scope}>
     <Session key={JSON.stringify([mine.person, open.opening.session])} opening={opening} enter={open.from === "home"} rename={canRename ? rename : undefined}
       origin={origin && {
         from: origin.from, text: `From ${origin.from}: ${origin.title}`, cards: origin.cards, ...(origin.seeds?.length ? { seeds: origin.seeds } : {}),
         ...(origin.back ? { back: origin.back } : {}), ...(origin.sent ? { sent: origin.sent } : {}),
       }}
-      trail={kept.length ? kept : undefined} unsent={cards.unsent} unsaved={cards.unsaved}
+      trail={kept.length ? kept : undefined} sessions={list.entries} unsent={cards.unsent} unsaved={cards.unsaved}
       onSeeded={() => setStarted((m) => { const was = m.get(open.opening.session); return was?.cards.length || was?.seeds?.length ? new Map(m).set(open.opening.session, { ...was, cards: [], seeds: [] }) : m; })}
       onBack={() => {
         slideOut(document.querySelector("main.creative-app.session"));

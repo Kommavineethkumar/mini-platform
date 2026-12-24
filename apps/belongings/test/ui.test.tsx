@@ -1,0 +1,401 @@
+// @vitest-environment happy-dom
+// The real view over the real worker, on the test host: what a person sees and presses.
+import { createTestHost } from "@mini/sdk/testing";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import manifest from "../manifest.json";
+import worker from "../src/worker";
+
+type Listener = (v: unknown) => void;
+const shell = vi.hoisted(() => ({
+  call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), cap: (_op: string, _args: { keys: string[] }): Promise<unknown> => Promise.resolve(), reads: [] as string[],
+  listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
+  settings: {} as Record<string, unknown>, schedule: [] as { op: string; args: Record<string, unknown> }[], entries: [] as Record<string, unknown>[], refuse: "",
+}));
+vi.mock("@mini/sdk", () => {
+  const call = (action: string, input: unknown) => shell.call(action, input);
+  return { mini: {
+    app: { id: "dev.mini.belongings" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle },
+    typed: () => ({ call }), call, cap: async (capability: string, op: string, args: { keys: string[] }) => {
+      if (capability !== "schedule") { shell.reads.push(...args.keys); return shell.cap(op, args); }
+      if (shell.refuse) throw new Error(shell.refuse);
+      const entry = args as unknown as Record<string, unknown>;
+      if (op === "list") return { schedules: shell.entries };
+      shell.schedule.push({ op, args: entry });
+      shell.entries = op === "set" ? [{ id: entry.id, enabled: true, tzOffsetMinutes: entry.tzOffsetMinutes, spec: { kind: "daily", at: entry.daily } }] : [];
+      return {};
+    },
+    get settings() { return shell.settings; }, updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
+    on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
+    activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
+  } };
+});
+import { App } from "../src/App";
+
+let host: ReturnType<typeof createTestHost>, restore: () => void, root: HTMLElement, wide = false;
+const settle = async (ms = 0) => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, i ? 0 : ms)); }); };
+const send = (name: string, v: unknown) => { for (const fn of shell.listeners.get(name) ?? []) fn(v); };
+const run = <T = { thing: { id: string } }>(action: string, input: unknown) => host.run<T>(worker, action, input);
+const nameOf = (e: Element) => e.getAttribute("aria-label") ?? (e as HTMLElement).textContent?.replace(/\u00a0/g, " ").trim() ?? "";
+const top = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].pop() ?? null;
+const buttons = (at: ParentNode = document) => [...at.querySelectorAll<HTMLElement>("button,[role=menuitem]")];
+function button(name: string, at: ParentNode = document): HTMLElement {
+  const all = buttons(at), hit = all.find((b) => nameOf(b) === name) ?? all.find((b) => nameOf(b).includes(name));
+  if (!hit) throw new Error(`No “${name}” among ${all.map(nameOf).join(" | ")}`);
+  return hit;
+}
+const press = async (name: string, at?: ParentNode) => { const b = button(name, at); await act(async () => { b.focus(); b.click(); }); await settle(); };
+function field(label: string): HTMLInputElement {
+  const el = [...document.querySelectorAll<HTMLInputElement>("input,textarea,select")].filter((i) => [...(i.labels ?? [])].some((l) => l.textContent === label) || i.getAttribute("aria-label") === label).pop();
+  if (!el) throw new Error(`No field “${label}”`);
+  return el;
+}
+async function type(label: string, value: string) {
+  const el = field(label);
+  await act(async () => { el.focus(); el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); });
+  return el;
+}
+const key = async (el: Element | null, k: string) => { await act(async () => { el?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await settle(); };
+const text = () => (document.body.textContent ?? "").replace(/\u00a0/g, " ");
+const rows = (heading = "All things") => [...([...root.querySelectorAll("section")].find((s) => s.querySelector("h2")?.textContent === heading)?.querySelectorAll("li") ?? [])].map((li) => (li.querySelector("button")?.textContent ?? "").replace(/\u00a0/g, " "));
+async function mount(params = {}) { shell.view.params = params; await act(async () => { render(<App />, root); }); await settle(); }
+
+/** The browser parts happy-dom has not: a picture is "read" when its file says it is one, and drawn as a JPEG of a set size. */
+function drawing() {
+  vi.stubGlobal("createImageBitmap", async (f: File) => { if (!f.name.startsWith("good")) throw new Error("no"); return { width: 3000, height: 2000, close() {} }; });
+  const drawn: [number, number, number][] = [];
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ fillRect() {}, drawImage() {} } as unknown as null);
+  vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockImplementation(function (this: HTMLCanvasElement, _type?: string, q?: number) {
+    drawn.push([this.width, this.height, q ?? 1]);
+    // Heavy until it is made lighter once.
+    return `data:image/jpeg;base64,/9j/${"A".repeat(this.width > 200 ? (q ?? 1) * 640_000 : 4000)}`;
+  });
+  vi.stubGlobal("Image", class { naturalWidth = 0; naturalHeight = 0; onload = () => {}; onerror = () => {}; set src(_v: string) { setTimeout(() => this.onerror(), 0); } });
+  return drawn;
+}
+const paste = async (...files: File[]) => { const e = new Event("paste", { bubbles: true, cancelable: true }); Object.defineProperty(e, "clipboardData", { value: { files } }); await act(async () => { document.body.dispatchEvent(e); }); await settle(5); return e; };
+const png = (name: string, type = "image/png") => new File(["x"], name, { type });
+
+beforeEach(() => {
+  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10), kv: { money: { v: 1, currency: "EUR" } } });
+  restore = host.clock.install();
+  shell.call = (action, input) => host.run(worker, action, input);
+  shell.cap = (op, args) => host.ctx.cap("storage.kv", op, args);
+  shell.listeners.clear(); shell.ticks.length = 0; shell.reads.length = 0; shell.setTitle.mockClear(); Object.assign(shell, { settings: {}, schedule: [], entries: [], refuse: "" });
+  wide = false;
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("860") && wide, addEventListener() {}, removeEventListener() {} }));
+  root = document.createElement("div"); document.body.append(root);
+});
+afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); restore(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+describe("first run", () => {
+  it("offers one thing to do, and a name and Enter are enough", async () => {
+    await mount();
+    expect(root.querySelectorAll(".btn.primary")).toHaveLength(1);
+    expect(root.querySelector('[type="search"]')).toBeNull();
+    await press("Add thing");
+    await key(await type("What is it", "Kettle"), "Enter");
+    expect(top()).toBeNull();
+    expect(rows()).toEqual(["KKettle"]);
+    expect(text()).toContain("Added: Kettle");
+    expect(shell.setTitle).toHaveBeenLastCalledWith("Belongings", "1 thing");
+    await press("Undo");
+    expect(text()).toContain("What do you own, and where is it?");
+  });
+  it("keeps the currency of the person's country once, before any price is written", async () => {
+    host.kv.delete("money");
+    vi.spyOn(navigator, "languages", "get").mockReturnValue(["pl-PL"]);
+    await mount();
+    expect(host.kv.get("money")).toEqual({ v: 1, currency: "PLN" });
+  });
+});
+
+describe("writing a thing down", () => {
+  it("says at once when a return and a warranty end, and keeps all of it", async () => {
+    await mount();
+    await press("Laptop");
+    expect(field("What is it").value).toBe("Laptop");
+    await type("Bought on", "2026-12-20");
+    await type("Can be returned", "days");
+    await type("Warranty", "years");
+    expect(top()?.textContent).toContain("Until 19 January 2027");
+    expect(top()?.textContent).toContain("Until 20 December 2028");
+    await type("Price (€)", "1.349,00"); await type("Serial number", "PF-4K");
+    await press("Add thing", top() ?? document);
+    expect(rows()[0]).toBe("LLaptopReturn by 19 Jan");
+    await press("Laptop");
+    for (const words of ["Until 20 December 2028", "PF-4K", "€1,349", "20 December 2026"]) expect(top()?.textContent).toContain(words);
+  });
+  it("says what is wrong beside what was typed, and loses none of it", async () => {
+    await mount();
+    await press("Add thing");
+    await press("Add thing", top() ?? document);
+    expect(top()?.textContent).toContain("Give it a name");
+    await type("What is it", "Sofa"); await type("Price (€)", "a lot");
+    await press("Add thing", top() ?? document);
+    expect(top()?.textContent).toContain("Type the price as a number, like 249.50.");
+    await type("Price (€)", ""); await type("Warranty", "months");
+    expect(top()?.textContent).toContain("Counted from the day it was bought. Fill that in too.");
+    await press("Add thing", top() ?? document);
+    expect(top()?.textContent).toContain("Say when it was bought");
+    expect(field("What is it").value).toBe("Sofa");
+  });
+  it("edits, and the undo puts everything back", async () => {
+    const { thing } = await run("belongings.add.v1", { name: "Sofa", place: "Hall", bought: "2026-01-10", warrantyMonths: 24 });
+    const before = host.kv.get(`thing:${thing.id}`);
+    await mount({ thing: thing.id });
+    await press("Edit");
+    expect(field("Warranty").value).toBe("years");
+    await type("Where it is kept", "Loft"); await type("Warranty", "none");
+    await press("Save changes");
+    expect(host.kv.get(`thing:${thing.id}`)).toMatchObject({ place: "Loft" });
+    expect(host.kv.get(`thing:${thing.id}`)).not.toHaveProperty("warranty");
+    await press("Undo");
+    expect(host.kv.get(`thing:${thing.id}`)).toEqual(before);
+  });
+});
+
+describe("the list", () => {
+  beforeEach(async () => {
+    for (const f of [{ name: "Washing machine", place: "Kitchen", serial: "FD 9907", bought: "2026-03-10", warrantyMonths: 24 }, { name: "Boots", place: "Hall", returnUntil: "2026-12-30" }, { name: "Drill", place: "Garage" }, { name: "Kettle", place: "Kitchen" }, { name: "TV" }, { name: "A" }, { name: "B" }, { name: "C" }]) await run("belongings.add.v1", f);
+    await run("belongings.lend.v1", { name: "Drill", to: "Ana", since: "2026-11-03" });
+    await run("belongings.gone.v1", { name: "TV" });
+  });
+  it("shows what is coming up, all things, and folds away what is gone", async () => {
+    await mount();
+    expect(rows("Coming up")).toEqual(["BBootsReturn by 30 Dec · Hall"]);
+    expect(rows()).toEqual(["AA", "BB", "BBootsReturn by 30 Dec · Hall", "CC", "DDrillLent to Ana since 3 Nov · Garage", "KKettleKitchen", "WWashing machineWarranty until Mar 2028 · Kitchen"]);
+    expect(button("Sold or gone (1)").getAttribute("aria-expanded")).toBe("false");
+    expect(shell.setTitle).toHaveBeenLastCalledWith("Belongings", "1 coming up");
+  });
+  it("searches every field, filters, and offers the way back when nothing fits", async () => {
+    await mount();
+    await type("Search your things", "9907");
+    expect(rows()).toEqual(["WWashing machineWarranty until Mar 2028 · Kitchen"]);
+    expect(rows("Coming up")).toEqual([]);
+    await type("Search your things", "tv");
+    expect(rows("Sold or gone")).toHaveLength(1);
+    await type("Search your things", "piano");
+    await press("Show all things");
+    expect(rows()).toHaveLength(7);
+    await press("Lent out");
+    expect(rows()).toEqual(["DDrillLent to Ana since 3 Nov · Garage"]);
+    await press("Drill is back");
+    // The filter that is on stays, though nothing is left under it.
+    expect(text()).toContain("Nothing fits");
+    expect(button("Lent out").getAttribute("aria-pressed")).toBe("true");
+    await press("Undo");
+    expect(rows()).toHaveLength(1);
+    await press("Lent out");
+    expect(rows()).toHaveLength(7);
+  });
+  it("moves through the rows with the arrow keys", async () => {
+    await mount();
+    const first = root.querySelector<HTMLElement>(".bl-card button");
+    first?.focus();
+    await key(first, "ArrowDown");
+    expect(nameOf(document.activeElement ?? root)).toBe("AA");
+    await key(document.activeElement, "ArrowUp");
+    expect(document.activeElement).toBe(first);
+  });
+  it("takes the keyboard to a thing opened with it in a wide pane, and Escape brings it back", async () => {
+    wide = true;
+    await mount();
+    await press("Kettle");
+    expect(document.activeElement?.tagName).toBe("ASIDE");
+    await key(document.activeElement, "Escape");
+    await settle(30);
+    expect(document.activeElement?.closest("li")?.textContent).toContain("Kettle");
+  });
+  it("keeps the focus in the list after a delete, and brings the thing back", async () => {
+    await mount();
+    await press("Kettle");
+    await press("More for Kettle"); await press("Delete");
+    await settle(30);
+    expect(rows()).toHaveLength(6);
+    expect(document.activeElement?.closest("li")?.textContent).toContain("Washing machine");
+    await press("More"); await press("Deleted things");
+    await press("Bring back Kettle");
+    await settle(30);
+    expect(nameOf(document.activeElement ?? root)).toBe("Close");
+    expect(rows()).toHaveLength(7);
+  });
+  it("reads again when something else changed it, and when the day turns", async () => {
+    await mount();
+    await run("belongings.add.v1", { name: "Added by the Agent" });
+    send("storage.changed", { appId: "dev.mini.other", workspace: "local:ws_1", key: "thing:1" });
+    await settle(90);
+    expect(text()).not.toContain("Added by the Agent");
+    send("storage.changed", { appId: "dev.mini.belongings", workspace: "local:ws_1", key: "thing:1" });
+    await settle(90);
+    expect(text()).toContain("Added by the Agent");
+    host.clock.set(new Date(2026, 11, 31, 0, 1));
+    await act(async () => { for (const t of shell.ticks) t(); }); await settle();
+    expect(rows("Coming up")).toEqual([]);
+  });
+});
+
+describe("one thing", () => {
+  it("is lent and comes back, and its past loans stay on its page", async () => {
+    const { thing } = await run("belongings.add.v1", { name: "Drill" });
+    await mount({ thing: thing.id });
+    await press("Lend it");
+    await press("Lend it", top() ?? document);
+    expect(top()?.textContent).toContain("Say who has it");
+    await type("Who has it", "Ana"); await type("Since", "2026-12-01");
+    await press("Lend it", top() ?? document);
+    expect(top()?.textContent).toContain("Lent to Ana since 1 Dec");
+    await press("It's back", top() ?? document);
+    expect(top()?.textContent).toContain("Lent before");
+    expect(top()?.textContent).toContain("1 Dec to 24 December 2026");
+  });
+  it("copies the serial number with one press", async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { ...navigator, languages: ["en"], language: "en", clipboard: { writeText } });
+    const { thing } = await run("belongings.add.v1", { name: "Drill", serial: "0482213" });
+    await mount({ thing: thing.id });
+    await press("Copy serial number");
+    expect(writeText).toHaveBeenCalledWith("0482213");
+    expect(text()).toContain("Serial number copied");
+  });
+  it("is marked sold or gone, and taken back", async () => {
+    const { thing } = await run("belongings.add.v1", { name: "Drill" });
+    await mount({ thing: thing.id });
+    await press("More for Drill"); await press("Sold or gone");
+    expect(top()?.textContent).toContain("Sold or gone since 24 December 2026");
+    await press("I still have it");
+    expect(rows()).toEqual(["DDrill"]);
+  });
+});
+
+describe("photos", () => {
+  it("are made small, kept, shown large, and removed with a way back", async () => {
+    const drawn = drawing();
+    const { thing } = await run("belongings.add.v1", { name: "Fridge" });
+    await mount({ thing: thing.id });
+    expect((await paste(png("good.png"))).defaultPrevented).toBe(true);
+    expect(drawn).toEqual([[1400, 933, 0.82], [1400, 933, 0.68], [112, 112, 0.72]]);
+    expect(text()).toContain("Photo added: Fridge");
+    expect(root.querySelector(".bl-thumb img")).not.toBeNull();
+    await press("Open photo 1 of Fridge");
+    expect(top()?.querySelector("img")?.getAttribute("src")).toMatch(/^data:image\/jpeg/);
+    await press("Remove photo");
+    expect(document.querySelector(".bl-photo")).toBeNull();
+    await press("Undo");
+    expect(document.querySelectorAll(".bl-photo")).toHaveLength(1);
+  });
+  it("explains a file that cannot be read, and keeps the ones that can", async () => {
+    drawing();
+    const { thing } = await run("belongings.add.v1", { name: "Fridge" });
+    await mount({ thing: thing.id });
+    await paste(png("bad.tiff", "image/tiff"), png("good.png"));
+    await settle(20);
+    expect(text()).toContain("“bad.tiff” cannot be read as a picture. Try a JPEG or PNG");
+    expect(document.querySelectorAll(".bl-photo")).toHaveLength(1);
+  });
+  it("can come with a new thing, and are not read again to show the list", async () => {
+    drawing();
+    await mount();
+    await press("Add thing"); await type("What is it", "Fridge");
+    await paste(png("good.png"), png("good2.png"));
+    await settle(20);
+    await press("Leave out photo 2");
+    await press("Add thing", top() ?? document);
+    expect(rows()).toEqual(["Fridge"]); // its photo stands where the letter was
+    expect(shell.reads.filter((k) => k.startsWith("photo:"))).toEqual([]);
+    expect([...host.kv.keys()].filter((k) => k.startsWith("photo:"))).toHaveLength(1);
+  });
+  it("leaves a pasted text to the field", async () => {
+    await mount({ thing: (await run("belongings.add.v1", { name: "Fridge" })).thing.id });
+    expect((await paste()).defaultPrevented).toBe(false);
+  });
+});
+
+describe("under More", () => {
+  it("adds up for the insurance and copies the list", async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { ...navigator, languages: ["en"], language: "en", clipboard: { writeText } });
+    await run("belongings.add.v1", { name: "Sofa", place: "Hall", price: 799 });
+    await run("belongings.add.v1", { name: "Ring" });
+    await mount();
+    await press("More"); await press("For insurance");
+    expect(top()?.textContent).toContain("€799 for 1 thing. 1 more has no price.");
+    await press("Copy list");
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining("- Sofa; €799"));
+  });
+  it("changes the currency without touching the numbers", async () => {
+    await run("belongings.add.v1", { name: "Sofa", price: 799 });
+    await mount();
+    await press("More"); await press("Currency");
+    await type("Prices are in", "INR"); await press("Save");
+    expect(text()).toContain("Prices are now in Indian rupees");
+    await press("Sofa");
+    expect(top()?.textContent).toContain("₹799");
+  });
+  it("asks before it deletes for good", async () => {
+    await run("belongings.add.v1", { name: "Sofa" }); await run("belongings.add.v1", { name: "Ring" });
+    await run("belongings.delete.v1", { name: "Ring" });
+    await mount();
+    await press("More"); await press("Deleted things"); await press("Delete all for good");
+    expect(top()?.textContent).toContain("This cannot be undone.");
+    await press("Delete for good");
+    expect(top()?.textContent).toContain("Nothing left to bring back.");
+    expect([...host.kv.keys()].filter((k) => k.startsWith("bin:"))).toEqual([]);
+  });
+});
+
+describe("the morning reminder", () => {
+  const sets = () => shell.schedule.filter((s) => s.op === "set").map((s) => s.args);
+  const offset = -new Date(2026, 11, 24, 10).getTimezoneOffset();
+  const menu = async () => { await press("More"); await press("Remind me in the morning"); };
+  it("is off until it is turned on, then runs once each day at the time given, and can be turned off", async () => {
+    await run("belongings.add.v1", { name: "Boots" });
+    await mount();
+    expect(shell.schedule).toEqual([]);
+    await menu();
+    const box = top()?.querySelector<HTMLInputElement>("input[type=checkbox]");
+    expect(box?.checked).toBe(false); expect(top()?.textContent).toContain("Only while Mini is open.");
+    await act(async () => { box?.click(); });
+    await type("At", "08:15"); await press("Save");
+    expect(shell.settings).toEqual({ remind: true, remindAt: "08:15" });
+    expect(sets()).toEqual([{ id: "morning", action: "belongings.remind.v1", daily: "08:15", enabled: true, label: "Morning reminder", tzOffsetMinutes: offset }]);
+    expect(text()).toMatch(/Reminder on, at 0?8:15/);
+    await menu();
+    await act(async () => { top()?.querySelector<HTMLInputElement>("input[type=checkbox]")?.click(); }); await press("Save");
+    expect(shell.schedule.at(-1)).toEqual({ op: "remove", args: { id: "morning" } }); expect(shell.settings).toMatchObject({ remind: false });
+  });
+  it("is set again after a clock change, and left alone otherwise", async () => {
+    shell.settings = { remind: true, remindAt: "09:00" };
+    shell.entries = [{ id: "morning", enabled: true, tzOffsetMinutes: offset, spec: { kind: "daily", at: "09:00" } }];
+    await mount();
+    expect(shell.schedule).toEqual([]);
+    shell.entries = [{ id: "morning", enabled: true, tzOffsetMinutes: offset - 60, spec: { kind: "daily", at: "09:00" } }];
+    await act(async () => { send("visibility", true); }); await settle();
+    expect(sets()).toMatchObject([{ daily: "09:00", tzOffsetMinutes: offset }]);
+  });
+  it("stays as it was, and says why, when Mini refuses", async () => {
+    await run("belongings.add.v1", { name: "Boots" });
+    await mount(); await menu();
+    await act(async () => { top()?.querySelector<HTMLInputElement>("input[type=checkbox]")?.click(); });
+    shell.refuse = "Mini did not allow it."; await press("Save");
+    expect(top()?.textContent).toContain("Mini did not allow it."); expect(shell.settings).toEqual({});
+  });
+});
+
+describe("what moves", () => {
+  it("names a thing apart in each list it stands in, and settles the first one in place of the empty page", async () => {
+    await mount();
+    const played: Element[] = [];
+    vi.spyOn(HTMLElement.prototype, "animate").mockImplementation(function (this: HTMLElement) { played.push(this); return { cancel() {} } as unknown as Animation; });
+    await press("Add thing");
+    await key(await type("What is it", "Drill"), "Enter");
+    expect(played).toContain(root.querySelector(".bl-main"));
+    vi.restoreAllMocks();
+    await run("belongings.lend.v1", { name: "Drill", to: "Ana", back: "2026-12-24" });
+    await act(async () => { send("storage.changed", { appId: "dev.mini.belongings", workspace: "local:ws_1", key: "thing:x" }); }); await settle(80);
+    const names = [...root.querySelectorAll<HTMLElement>("li[data-flip-key]")].map((e) => e.dataset.flipKey);
+    expect(names).toHaveLength(2);
+    expect(new Set(names).size).toBe(2);
+  });
+});

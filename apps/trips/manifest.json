@@ -1,0 +1,2735 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.trips",
+  "name": "Trips",
+  "version": "0.2.0",
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
+  "description": "The plan, the bookings and the packing list of each trip, together in one place.",
+  "audience": "person",
+  "icon": "icon.svg",
+  "category": "productivity",
+  "kind": "app",
+  "entry": {
+    "ui": "ui/index.html",
+    "worker": "worker.js"
+  },
+  "views": [
+    {
+      "id": "main",
+      "title": "Trips",
+      "slots": [
+        "pane",
+        "full-page",
+        "sidebar-panel"
+      ],
+      "default": "pane"
+    }
+  ],
+  "launcher": {
+    "commands": [
+      {
+        "id": "open",
+        "title": "Open a trip",
+        "subtitle": "Days to go, what is next, booking codes",
+        "icon": "map",
+        "keywords": [
+          "trips",
+          "travel",
+          "holiday",
+          "vacation",
+          "booking code",
+          "itinerary"
+        ],
+        "mode": "screen",
+        "action": "trips.launcher.open.v1"
+      },
+      {
+        "id": "pack",
+        "title": "Add to packing list",
+        "icon": "check",
+        "keywords": [
+          "trips",
+          "pack",
+          "packing",
+          "suitcase",
+          "travel",
+          "do not forget"
+        ],
+        "mode": "run",
+        "action": "trips.packing.add.v1",
+        "arguments": [
+          {
+            "name": "item",
+            "title": "What to pack",
+            "required": true
+          },
+          {
+            "name": "trip",
+            "title": "Trip, if not the next one"
+          }
+        ]
+      }
+    ]
+  },
+  "widgets": [
+    {
+      "id": "next",
+      "title": "Next trip",
+      "description": "Days to go, what is next on the plan and how far the packing is",
+      "action": "trips.widget.next.v1",
+      "sizes": [
+        "s",
+        "m"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 600,
+      "placements": [
+        "sidebar",
+        "dashboard",
+        "menubar"
+      ],
+      "detail": {
+        "view": "main"
+      },
+      "privacy": "private",
+      "preview": {
+        "kind": "list",
+        "title": "Tuscany",
+        "subtitle": "In 9 days · 14 to 21 May",
+        "glance": {
+          "text": "In 9 days",
+          "icon": "map"
+        },
+        "items": [
+          {
+            "title": "Flight to Pisa",
+            "subtitle": "Fri 14 May, 10:15 · Leaves, arrives 12:40",
+            "icon": "bookmark"
+          },
+          {
+            "title": "Packing",
+            "subtitle": "12 of 30 packed",
+            "icon": "check"
+          },
+          {
+            "title": "Dinner by the river",
+            "subtitle": "Fri 14 May, 20:00",
+            "icon": "clock"
+          }
+        ]
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "trips.list.v1",
+      "title": "List trips",
+      "description": "Lists the person's trips with their dates: the one that is on or comes next first, with what is next on its plan and how far the packing is. Use this when they ask when a trip is, what trips they have, or before you add to one.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "type": "string",
+            "description": "“ahead” for trips that are on or still to come, “past” for past ones, “all” (the default) for both",
+            "enum": [
+              "ahead",
+              "past",
+              "all"
+            ]
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "today": {
+            "type": "string"
+          },
+          "trips": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "“now”, “ahead”, “open” (no dates yet) or “past”",
+                  "enum": [
+                    "now",
+                    "ahead",
+                    "open",
+                    "past"
+                  ]
+                },
+                "when": {
+                  "type": "string",
+                  "description": "In words, like “In 9 days”, “Day 3 of 8” or “Some time in May”"
+                },
+                "dates": {
+                  "type": "string",
+                  "description": "Like “14 to 21 May”"
+                },
+                "from": {
+                  "type": "string",
+                  "description": "First day, YYYY-MM-DD"
+                },
+                "to": {
+                  "type": "string",
+                  "description": "Last day, YYYY-MM-DD"
+                },
+                "days": {
+                  "type": "integer",
+                  "description": "How many days it has"
+                },
+                "places": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "status",
+                "when"
+              ]
+            }
+          },
+          "next": {
+            "type": "object",
+            "description": "The trip that is on or comes next",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "plan": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "description": "“item” is a plan item; “booking” is a booking on that day, changed with trips.booking.update.v1",
+                      "enum": [
+                        "item",
+                        "booking"
+                      ]
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "day": {
+                      "type": "string"
+                    },
+                    "time": {
+                      "type": "string",
+                      "description": "HH:MM, local to the place"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "flight",
+                        "train",
+                        "bus",
+                        "car",
+                        "stay",
+                        "ticket",
+                        "other"
+                      ]
+                    },
+                    "what": {
+                      "type": "string",
+                      "description": "What happens with a booking then, like “Check in” or “Leaves, arrives 12:40”"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id",
+                    "text"
+                  ]
+                }
+              },
+              "packing": {
+                "type": "object",
+                "properties": {
+                  "packed": {
+                    "type": "integer"
+                  },
+                  "total": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "packed",
+                  "total"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "plan",
+              "packing"
+            ]
+          },
+          "deleted": {
+            "type": "array",
+            "description": "Deleted trips that can still be brought back",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "when": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "when"
+              ]
+            }
+          }
+        },
+        "required": [
+          "today",
+          "trips",
+          "deleted"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "trips.get.v1",
+      "title": "Open a trip",
+      "description": "Gives one trip: its plan day by day, ideas without a day, its bookings and its packing list. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "string",
+            "description": "The trip's id or name, or enough words of the name to fit only one. Left out: the trip that is on, else the next one"
+          },
+          "bookings": {
+            "type": "boolean",
+            "description": "True to include booking codes, phone numbers, addresses and booking notes"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "today": {
+            "type": "string"
+          },
+          "trip": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "“now”, “ahead”, “open” (no dates yet) or “past”",
+                "enum": [
+                  "now",
+                  "ahead",
+                  "open",
+                  "past"
+                ]
+              },
+              "when": {
+                "type": "string",
+                "description": "In words, like “In 9 days”, “Day 3 of 8” or “Some time in May”"
+              },
+              "dates": {
+                "type": "string",
+                "description": "Like “14 to 21 May”"
+              },
+              "from": {
+                "type": "string",
+                "description": "First day, YYYY-MM-DD"
+              },
+              "to": {
+                "type": "string",
+                "description": "Last day, YYYY-MM-DD"
+              },
+              "days": {
+                "type": "integer",
+                "description": "How many days it has"
+              },
+              "places": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "status",
+              "when"
+            ]
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "day": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Like “Fri 14 May”"
+                },
+                "number": {
+                  "type": "integer",
+                  "description": "1 for the first day"
+                },
+                "today": {
+                  "type": "boolean"
+                },
+                "past": {
+                  "type": "boolean"
+                },
+                "entries": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "description": "“item” is a plan item; “booking” is a booking on that day, changed with trips.booking.update.v1",
+                        "enum": [
+                          "item",
+                          "booking"
+                        ]
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "day": {
+                        "type": "string"
+                      },
+                      "time": {
+                        "type": "string",
+                        "description": "HH:MM, local to the place"
+                      },
+                      "note": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "flight",
+                          "train",
+                          "bus",
+                          "car",
+                          "stay",
+                          "ticket",
+                          "other"
+                        ]
+                      },
+                      "what": {
+                        "type": "string",
+                        "description": "What happens with a booking then, like “Check in” or “Leaves, arrives 12:40”"
+                      },
+                      "code": {
+                        "type": "string"
+                      },
+                      "place": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "id",
+                      "text"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "day",
+                "title",
+                "number",
+                "today",
+                "past",
+                "entries"
+              ]
+            }
+          },
+          "outside": {
+            "type": "array",
+            "description": "On the plan with a day that is not one of the trip's",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "description": "“item” is a plan item; “booking” is a booking on that day, changed with trips.booking.update.v1",
+                  "enum": [
+                    "item",
+                    "booking"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "day": {
+                  "type": "string"
+                },
+                "time": {
+                  "type": "string",
+                  "description": "HH:MM, local to the place"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "flight",
+                    "train",
+                    "bus",
+                    "car",
+                    "stay",
+                    "ticket",
+                    "other"
+                  ]
+                },
+                "what": {
+                  "type": "string",
+                  "description": "What happens with a booking then, like “Check in” or “Leaves, arrives 12:40”"
+                },
+                "code": {
+                  "type": "string"
+                },
+                "place": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "id",
+                "text"
+              ]
+            }
+          },
+          "ideas": {
+            "type": "array",
+            "description": "On the plan without a day",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "description": "“item” is a plan item; “booking” is a booking on that day, changed with trips.booking.update.v1",
+                  "enum": [
+                    "item",
+                    "booking"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "day": {
+                  "type": "string"
+                },
+                "time": {
+                  "type": "string",
+                  "description": "HH:MM, local to the place"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "flight",
+                    "train",
+                    "bus",
+                    "car",
+                    "stay",
+                    "ticket",
+                    "other"
+                  ]
+                },
+                "what": {
+                  "type": "string",
+                  "description": "What happens with a booking then, like “Check in” or “Leaves, arrives 12:40”"
+                },
+                "code": {
+                  "type": "string"
+                },
+                "place": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "id",
+                "text"
+              ]
+            }
+          },
+          "bookings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "flight",
+                    "train",
+                    "bus",
+                    "car",
+                    "stay",
+                    "ticket",
+                    "other"
+                  ]
+                },
+                "title": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string"
+                },
+                "fromTime": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                },
+                "toTime": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string",
+                  "description": "Only with “bookings”: true"
+                },
+                "place": {
+                  "type": "string",
+                  "description": "Only with “bookings”: true"
+                },
+                "phone": {
+                  "type": "string",
+                  "description": "Only with “bookings”: true"
+                },
+                "note": {
+                  "type": "string",
+                  "description": "Only with “bookings”: true"
+                },
+                "when": {
+                  "type": "string",
+                  "description": "In words, like “Fri 14 May, 10:15 to 12:40”"
+                },
+                "over": {
+                  "type": "boolean",
+                  "description": "Whether it is already past"
+                },
+                "hasCode": {
+                  "type": "boolean",
+                  "description": "Whether a booking code is kept"
+                }
+              },
+              "required": [
+                "id",
+                "type",
+                "title",
+                "when",
+                "over",
+                "hasCode"
+              ]
+            }
+          },
+          "packing": {
+            "type": "object",
+            "properties": {
+              "packed": {
+                "type": "integer"
+              },
+              "total": {
+                "type": "integer"
+              },
+              "groups": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "group": {
+                            "type": "string"
+                          },
+                          "amount": {
+                            "type": "integer"
+                          },
+                          "packed": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "group",
+                          "amount",
+                          "packed"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "items"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "packed",
+              "total",
+              "groups"
+            ]
+          }
+        },
+        "required": [
+          "today",
+          "trip",
+          "days",
+          "outside",
+          "ideas",
+          "bookings",
+          "packing"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "trips.add.v1",
+      "title": "Add a trip",
+      "description": "Adds a trip with a name and, when known, its first and last day. It books nothing. Use this when the person is going somewhere and wants to plan it.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "What to call it, like “Tuscany”",
+            "maxLength": 80
+          },
+          "from": {
+            "type": "string",
+            "description": "The first day, YYYY-MM-DD. Left out when it is not known yet"
+          },
+          "to": {
+            "type": "string",
+            "description": "The last day, YYYY-MM-DD. Left out: a trip of one day"
+          },
+          "when": {
+            "type": "string",
+            "description": "For a trip without dates, roughly when, like “Some time in May”",
+            "maxLength": 80
+          },
+          "places": {
+            "type": "string",
+            "description": "The places it goes to, like “Florence, Pisa, Lucca”",
+            "maxLength": 200
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "“now”, “ahead”, “open” (no dates yet) or “past”",
+                "enum": [
+                  "now",
+                  "ahead",
+                  "open",
+                  "past"
+                ]
+              },
+              "when": {
+                "type": "string",
+                "description": "In words, like “In 9 days”, “Day 3 of 8” or “Some time in May”"
+              },
+              "dates": {
+                "type": "string",
+                "description": "Like “14 to 21 May”"
+              },
+              "from": {
+                "type": "string",
+                "description": "First day, YYYY-MM-DD"
+              },
+              "to": {
+                "type": "string",
+                "description": "Last day, YYYY-MM-DD"
+              },
+              "days": {
+                "type": "integer",
+                "description": "How many days it has"
+              },
+              "places": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "status",
+              "when"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: run this action with this input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "trip",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds the trip “{name}”"
+      }
+    },
+    {
+      "id": "trips.update.v1",
+      "title": "Change a trip",
+      "description": "Changes a trip's name, dates, places or note. What you leave out stays as it is; an empty text takes it away. New dates move nothing on the plan: what no longer fits is kept under “outside”.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "string",
+            "description": "The trip's id or name, or enough words of the name to fit only one"
+          },
+          "name": {
+            "type": "string",
+            "description": "What to call it, like “Tuscany”",
+            "maxLength": 80
+          },
+          "from": {
+            "type": "string",
+            "description": "The first day, YYYY-MM-DD. Left out when it is not known yet"
+          },
+          "to": {
+            "type": "string",
+            "description": "The last day, YYYY-MM-DD. Left out: a trip of one day"
+          },
+          "when": {
+            "type": "string",
+            "description": "For a trip without dates, roughly when, like “Some time in May”",
+            "maxLength": 80
+          },
+          "places": {
+            "type": "string",
+            "description": "The places it goes to, like “Florence, Pisa, Lucca”",
+            "maxLength": 200
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "trip"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "“now”, “ahead”, “open” (no dates yet) or “past”",
+                "enum": [
+                  "now",
+                  "ahead",
+                  "open",
+                  "past"
+                ]
+              },
+              "when": {
+                "type": "string",
+                "description": "In words, like “In 9 days”, “Day 3 of 8” or “Some time in May”"
+              },
+              "dates": {
+                "type": "string",
+                "description": "Like “14 to 21 May”"
+              },
+              "from": {
+                "type": "string",
+                "description": "First day, YYYY-MM-DD"
+              },
+              "to": {
+                "type": "string",
+                "description": "Last day, YYYY-MM-DD"
+              },
+              "days": {
+                "type": "integer",
+                "description": "How many days it has"
+              },
+              "places": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "status",
+              "when"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: run this action with this input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "trip",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes this trip; what you leave out stays as it is"
+      }
+    },
+    {
+      "id": "trips.duplicate.v1",
+      "title": "Duplicate a trip",
+      "description": "Makes another trip with the same plan and packing list, nothing ticked and without the bookings. Use this for a trip the person makes again.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "string",
+            "description": "The trip's id or name, or enough words of the name to fit only one"
+          },
+          "name": {
+            "type": "string",
+            "description": "A name for the new one. Left out: the same name",
+            "maxLength": 80
+          },
+          "from": {
+            "type": "string",
+            "description": "Its first day, YYYY-MM-DD; the plan moves along. Left out: the new trip has no dates and its plan becomes ideas"
+          }
+        },
+        "required": [
+          "trip"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "“now”, “ahead”, “open” (no dates yet) or “past”",
+                "enum": [
+                  "now",
+                  "ahead",
+                  "open",
+                  "past"
+                ]
+              },
+              "when": {
+                "type": "string",
+                "description": "In words, like “In 9 days”, “Day 3 of 8” or “Some time in May”"
+              },
+              "dates": {
+                "type": "string",
+                "description": "Like “14 to 21 May”"
+              },
+              "from": {
+                "type": "string",
+                "description": "First day, YYYY-MM-DD"
+              },
+              "to": {
+                "type": "string",
+                "description": "Last day, YYYY-MM-DD"
+              },
+              "days": {
+                "type": "integer",
+                "description": "How many days it has"
+              },
+              "places": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "status",
+              "when"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: run this action with this input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "trip",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Makes another trip like “{trip}”, without its bookings"
+      }
+    },
+    {
+      "id": "trips.delete.v1",
+      "title": "Delete a trip",
+      "description": "Deletes a trip with its plan, bookings and packing list. It can be brought back for 30 days.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "string",
+            "description": "The trip's id or name, or enough words of the name to fit only one"
+          }
+        },
+        "required": [
+          "trip"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: run this action with this input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "deleted",
+          "undo"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Deletes “{trip}” with its plan, bookings and packing list; it can be brought back for 30 days"
+      }
+    },
+    {
+      "id": "trips.restore.v1",
+      "title": "Bring back a deleted trip",
+      "description": "Brings back a trip that was deleted in the last 30 days. Its id is under “deleted” in trips.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The deleted trip's id"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "“now”, “ahead”, “open” (no dates yet) or “past”",
+                "enum": [
+                  "now",
+                  "ahead",
+                  "open",
+                  "past"
+                ]
+              },
+              "when": {
+                "type": "string",
+                "description": "In words, like “In 9 days”, “Day 3 of 8” or “Some time in May”"
+              },
+              "dates": {
+                "type": "string",
+                "description": "Like “14 to 21 May”"
+              },
+              "from": {
+                "type": "string",
+                "description": "First day, YYYY-MM-DD"
+              },
+              "to": {
+                "type": "string",
+                "description": "Last day, YYYY-MM-DD"
+              },
+              "days": {
+                "type": "integer",
+                "description": "How many days it has"
+              },
+              "places": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "status",
+              "when"
+            ]
+          }
+        },
+        "required": [
+          "trip"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Brings back a deleted trip with everything in it"
+      }
+    },
+    {
+      "id": "trips.plan.add.v1",
+      "title": "Add to a trip's plan",
+      "description": "Puts one thing on a trip's plan, on a day or, without one, under Ideas. A time at the start of the text is read as its time: “09:30 train to Pisa”. It books nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "string",
+            "description": "The trip's id or name, or enough words of the name to fit only one. Left out: the trip that is on, else the next one"
+          },
+          "text": {
+            "type": "string",
+            "description": "What it is, like “09:30 train to Pisa”",
+            "maxLength": 200
+          },
+          "day": {
+            "type": "string",
+            "description": "The day, YYYY-MM-DD. Left out: it goes under Ideas"
+          },
+          "time": {
+            "type": "string",
+            "description": "HH:MM, local to the place, when it is not in the text"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "day": {
+                "type": "string"
+              },
+              "time": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "text"
+            ]
+          },
+          "where": {
+            "type": "string",
+            "description": "Where it went, like “Fri 14 May” or “Ideas”"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: run this action with this input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "item",
+          "where",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds “{text}” to the plan"
+      }
+    },
+    {
+      "id": "trips.plan.update.v1",
+      "title": "Change something on a plan",
+      "description": "Changes or moves one plan item: its words, day, time or note. An empty day moves it to Ideas. What you leave out stays as it is. Bookings are changed with trips.booking.update.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "string",
+            "description": "The trip's id or name, or enough words of the name to fit only one. Left out: the trip that is on, else the next one"
+          },
+          "item": {
+            "type": "string",
+            "description": "The plan item's id, or its words"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "day": {
+            "type": "string",
+            "description": "YYYY-MM-DD, or empty for Ideas"
+          },
+          "time": {
+            "type": "string",
+            "description": "HH:MM, or empty for none"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "item"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "day": {
+                "type": "string"
+              },
+              "time": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "text"
+            ]
+          },
+          "where": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: run this action with this input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "item",
+          "where",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes “{item}” on the plan"
+      }
+    },
+    {
+      "id": "trips.booking.add.v1",
+      "title": "Add a booking to a trip",
+      "description": "Keeps the details of a booking the person already has: flight, train, bus, car, stay or ticket, with times, code and address. It does not book anything. Give only what they gave you; leave out what you do not know.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "string",
+            "description": "The trip's id or name, or enough words of the name to fit only one. Left out: the trip that is on, else the next one"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "flight",
+              "train",
+              "bus",
+              "car",
+              "stay",
+              "ticket",
+              "other"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "description": "Like “Hotel Giotto” or “Flight to Pisa”",
+            "maxLength": 200
+          },
+          "from": {
+            "type": "string",
+            "description": "The day it starts, YYYY-MM-DD"
+          },
+          "fromTime": {
+            "type": "string",
+            "description": "HH:MM as printed, local to that place. Never convert it"
+          },
+          "to": {
+            "type": "string",
+            "description": "The day it ends, YYYY-MM-DD. Left out when it is the same day"
+          },
+          "toTime": {
+            "type": "string",
+            "description": "HH:MM as printed, local to that place. Never convert it"
+          },
+          "code": {
+            "type": "string",
+            "description": "The booking code",
+            "maxLength": 80
+          },
+          "place": {
+            "type": "string",
+            "description": "The address or place",
+            "maxLength": 200
+          },
+          "phone": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "booking": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "flight",
+                  "train",
+                  "bus",
+                  "car",
+                  "stay",
+                  "ticket",
+                  "other"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string"
+              },
+              "fromTime": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "toTime": {
+                "type": "string"
+              },
+              "when": {
+                "type": "string",
+                "description": "In words, like “Fri 14 May, 10:15 to 12:40”"
+              },
+              "over": {
+                "type": "boolean",
+                "description": "Whether it is already past"
+              },
+              "hasCode": {
+                "type": "boolean",
+                "description": "Whether a booking code is kept"
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "title",
+              "when",
+              "over",
+              "hasCode"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: run this action with this input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "booking",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Keeps the booking “{title}” with the trip; nothing is booked"
+      }
+    },
+    {
+      "id": "trips.booking.update.v1",
+      "title": "Change a booking",
+      "description": "Changes the details kept of a booking. What you leave out stays as it is; an empty text takes it away. Nothing changes at the airline, hotel or shop.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "string",
+            "description": "The trip's id or name, or enough words of the name to fit only one. Left out: the trip that is on, else the next one"
+          },
+          "item": {
+            "type": "string",
+            "description": "The booking's id, or its title"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "flight",
+              "train",
+              "bus",
+              "car",
+              "stay",
+              "ticket",
+              "other"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "description": "Like “Hotel Giotto” or “Flight to Pisa”",
+            "maxLength": 200
+          },
+          "from": {
+            "type": "string",
+            "description": "The day it starts, YYYY-MM-DD"
+          },
+          "fromTime": {
+            "type": "string",
+            "description": "HH:MM as printed, local to that place. Never convert it"
+          },
+          "to": {
+            "type": "string",
+            "description": "The day it ends, YYYY-MM-DD. Left out when it is the same day"
+          },
+          "toTime": {
+            "type": "string",
+            "description": "HH:MM as printed, local to that place. Never convert it"
+          },
+          "code": {
+            "type": "string",
+            "description": "The booking code",
+            "maxLength": 80
+          },
+          "place": {
+            "type": "string",
+            "description": "The address or place",
+            "maxLength": 200
+          },
+          "phone": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "item"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "booking": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "flight",
+                  "train",
+                  "bus",
+                  "car",
+                  "stay",
+                  "ticket",
+                  "other"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string"
+              },
+              "fromTime": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "toTime": {
+                "type": "string"
+              },
+              "when": {
+                "type": "string",
+                "description": "In words, like “Fri 14 May, 10:15 to 12:40”"
+              },
+              "over": {
+                "type": "boolean",
+                "description": "Whether it is already past"
+              },
+              "hasCode": {
+                "type": "boolean",
+                "description": "Whether a booking code is kept"
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "title",
+              "when",
+              "over",
+              "hasCode"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: run this action with this input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "booking",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes what is kept of the booking “{item}”"
+      }
+    },
+    {
+      "id": "trips.packing.add.v1",
+      "title": "Add to a packing list",
+      "description": "Adds things to a trip's packing list, each with how many: “3 socks”. What is on the list already is not added twice. Use this when the person says they must not forget something for a trip.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "string",
+            "description": "The trip's id or name, or enough words of the name to fit only one. Left out: the trip that is on, else the next one"
+          },
+          "item": {
+            "type": "string",
+            "description": "One thing, like “3 socks”",
+            "maxLength": 80
+          },
+          "items": {
+            "type": "array",
+            "description": "Several things at once",
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "maxItems": 99
+          },
+          "group": {
+            "type": "string",
+            "description": "Like Clothes, Bathroom, Papers and money, Electronics, Medicines or a group of their own. Left out: where the thing usually goes",
+            "maxLength": 40
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "added": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "integer"
+                },
+                "group": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "amount",
+                "group"
+              ]
+            }
+          },
+          "there": {
+            "type": "array",
+            "description": "What was on the list already",
+            "items": {
+              "type": "string"
+            }
+          },
+          "progress": {
+            "type": "object",
+            "properties": {
+              "packed": {
+                "type": "integer"
+              },
+              "total": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "packed",
+              "total"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: run this action with this input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "added",
+          "there",
+          "progress"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds “{item}” to the packing list"
+      }
+    },
+    {
+      "id": "trips.packing.update.v1",
+      "title": "Change a thing on a packing list",
+      "description": "Changes the name, the number or the group of one thing on a packing list.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "string",
+            "description": "The trip's id or name, or enough words of the name to fit only one. Left out: the trip that is on, else the next one"
+          },
+          "item": {
+            "type": "string",
+            "description": "The thing's id or name"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99
+          },
+          "group": {
+            "type": "string",
+            "maxLength": 40
+          }
+        },
+        "required": [
+          "item"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "group": {
+                "type": "string"
+              },
+              "amount": {
+                "type": "integer"
+              },
+              "packed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "group",
+              "amount",
+              "packed"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: run this action with this input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "item",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes “{item}” on the packing list"
+      }
+    },
+    {
+      "id": "trips.packing.tick.v1",
+      "title": "Tick things on a packing list",
+      "description": "Marks things on a packing list as packed, or with “packed” false as not packed. With “all” true and “packed” false everything is open again, for packing to go home.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "string",
+            "description": "The trip's id or name, or enough words of the name to fit only one. Left out: the trip that is on, else the next one"
+          },
+          "item": {
+            "type": "string",
+            "description": "One thing's id or name"
+          },
+          "items": {
+            "type": "array",
+            "description": "Several, by id",
+            "items": {
+              "type": "string"
+            }
+          },
+          "all": {
+            "type": "boolean",
+            "description": "Everything on the list"
+          },
+          "packed": {
+            "type": "boolean",
+            "description": "True (the default) for packed, false to take the tick away"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "changed": {
+            "type": "array",
+            "description": "The things that changed",
+            "items": {
+              "type": "string"
+            }
+          },
+          "progress": {
+            "type": "object",
+            "properties": {
+              "packed": {
+                "type": "integer"
+              },
+              "total": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "packed",
+              "total"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: run this action with this input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "progress"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Marks “{item}” as packed"
+      }
+    },
+    {
+      "id": "trips.packing.start.v1",
+      "title": "Start a packing list",
+      "description": "Puts a ready list on a trip's packing list: from a few answers (nights, weather, plane, extras), from another trip, or from a list the person saved. What is there already is not added twice.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "string",
+            "description": "The trip's id or name, or enough words of the name to fit only one. Left out: the trip that is on, else the next one"
+          },
+          "from": {
+            "type": "string",
+            "description": "Where the list comes from",
+            "enum": [
+              "questions",
+              "trip",
+              "list"
+            ]
+          },
+          "nights": {
+            "type": "integer",
+            "description": "How many nights. Left out: as many as the trip has",
+            "minimum": 0,
+            "maximum": 365
+          },
+          "weather": {
+            "type": "string",
+            "enum": [
+              "warm",
+              "mixed",
+              "cold"
+            ]
+          },
+          "plane": {
+            "type": "boolean",
+            "description": "Whether they fly. Left out: yes when a flight is among the bookings"
+          },
+          "extras": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "beach",
+                "hiking",
+                "work",
+                "baby"
+              ]
+            }
+          },
+          "source": {
+            "type": "string",
+            "description": "The other trip or the saved list, by id or name"
+          }
+        },
+        "required": [
+          "from"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "added": {
+            "type": "integer"
+          },
+          "there": {
+            "type": "integer",
+            "description": "How many were on the list already"
+          },
+          "progress": {
+            "type": "object",
+            "properties": {
+              "packed": {
+                "type": "integer"
+              },
+              "total": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "packed",
+              "total"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: run this action with this input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "added",
+          "there",
+          "progress"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds a ready packing list to the trip"
+      }
+    },
+    {
+      "id": "trips.packing.lists.v1",
+      "title": "List saved packing lists",
+      "description": "Lists the packing lists the person saved as their own, and earlier trips whose packing list can be used again.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "lists": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer",
+                  "description": "How many things are on it"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "count"
+              ]
+            }
+          },
+          "trips": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "dates": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "count"
+              ]
+            }
+          }
+        },
+        "required": [
+          "lists",
+          "trips"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "trips.packing.save.v1",
+      "title": "Save a packing list",
+      "description": "Keeps a trip's packing list under a name, to start other trips from. A list with the same name is replaced.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "string",
+            "description": "The trip's id or name, or enough words of the name to fit only one. Left out: the trip that is on, else the next one"
+          },
+          "name": {
+            "type": "string",
+            "description": "Like “Weekend away”",
+            "maxLength": 80
+          },
+          "items": {
+            "type": "array",
+            "description": "The things to keep, instead of those of a trip",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "group": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 99
+                }
+              },
+              "required": [
+                "name"
+              ]
+            }
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "list": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer",
+                "description": "How many things are on it"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "count"
+            ]
+          },
+          "replaced": {
+            "type": "boolean",
+            "description": "Whether a list of that name was there before"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: run this action with this input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "list",
+          "replaced",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Saves the packing list as “{name}”"
+      }
+    },
+    {
+      "id": "trips.packing.forget.v1",
+      "title": "Delete a saved packing list",
+      "description": "Deletes a packing list the person saved. The packing lists of trips stay as they are.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "list": {
+            "type": "string",
+            "description": "The list's id or name"
+          }
+        },
+        "required": [
+          "list"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "forgotten": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: run this action with this input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "forgotten",
+          "undo"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Deletes the saved packing list “{list}”"
+      }
+    },
+    {
+      "id": "trips.remove.v1",
+      "title": "Take things out of a trip",
+      "description": "Takes plan items, bookings or things to pack out of a trip, by their ids from trips.get.v1. The answer says how to bring them back. Taking out a booking cancels nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "string",
+            "description": "The trip's id or name, or enough words of the name to fit only one. Left out: the trip that is on, else the next one"
+          },
+          "items": {
+            "type": "array",
+            "description": "The ids",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "array",
+            "description": "What was taken out",
+            "items": {
+              "type": "string"
+            }
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: run this action with this input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "removed",
+          "undo"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Takes the things you name out of the trip"
+      }
+    },
+    {
+      "id": "trips.putback.v1",
+      "title": "Take back a change in a trip",
+      "description": "Brings back what was changed or taken out of a trip a moment ago. Use it with the input another action gave as its undo.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "string",
+            "description": "The trip's id or name, or enough words of the name to fit only one"
+          },
+          "key": {
+            "type": "string",
+            "description": "From the undo of the change"
+          }
+        },
+        "required": [
+          "trip",
+          "key"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "trip"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Takes back the last change in the trip"
+      }
+    },
+    {
+      "id": "trips.kept.list.v1",
+      "title": "List trips for Notes",
+      "description": "Lists the trips by name and dates, as rows for Notes (kept.items v1). Never a booking, its code or the plan. To answer a question about trips, use trips.list.v1 instead.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 16
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sources": {
+            "type": "array"
+          },
+          "items": {
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sources",
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "trips.remind.v1",
+      "title": "Send the morning reminder",
+      "description": "Scheduled once a day while the person has the morning reminder on: the day before a trip it says how much is not packed yet, and on the days of a trip how much is planned. Only Trips itself can run it.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sent"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Tells you that a trip is near and what is left to do"
+      }
+    },
+    {
+      "id": "trips.widget.next.v1",
+      "title": "Next trip widget",
+      "description": "What the Next trip widget shows.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "trips.launcher.open.v1",
+      "title": "Show the trips in the launcher",
+      "description": "The screen behind “Open a trip” in the launcher.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "storage.kv",
+      "reason": "Keep your trips, bookings and packing lists on this device"
+    },
+    {
+      "id": "schedule",
+      "reason": "Tell you in the morning when a trip starts tomorrow, and what is planned on its days"
+    },
+    {
+      "id": "notify",
+      "reason": "Show the morning reminder"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Add something from a trip to your Schedule when you ask for it",
+      "actions": [
+        "schedule.event.create.v1"
+      ]
+    }
+  ],
+  "provides": [
+    {
+      "id": "kept.items",
+      "version": "1.0.0",
+      "features": [
+        "list"
+      ]
+    }
+  ],
+  "intents": [
+    {
+      "intent": "share.text",
+      "title": "Add to a trip",
+      "view": "main"
+    }
+  ],
+  "settings": [
+    {
+      "key": "remind",
+      "type": "boolean",
+      "title": "Remind me in the morning",
+      "description": "Says when a trip starts tomorrow and how much is left to pack, and on its days how much is planned. Only while Mini is open.",
+      "default": false
+    },
+    {
+      "key": "remindAt",
+      "type": "string",
+      "title": "Time of the reminder",
+      "description": "On a 24-hour clock, like 09:00.",
+      "default": "09:00"
+    }
+  ],
+  "roles": [
+    "desktop",
+    "server"
+  ],
+  "minHost": "0.1.0"
+}

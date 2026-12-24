@@ -28,7 +28,7 @@ it("keeps search above each layout and opens the palette from the sheet", () => 
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   try {
     act(() => render(h(Sidebar, { sheet: true }), root));
-    for (const layout of ["rooms", "browser", "day", "stacks", "zero", "sites"] as const) {
+    for (const layout of ["rooms", "browser", "day", "stacks", "zero"] as const) {
       act(() => { sidebarLayout.value = layout; paletteOpen.value = false; sidebarSheet.value = true; });
       const search = root.querySelector<HTMLButtonElement>(".sb-top .search-pill")!;
       expect(search).not.toBeNull();
@@ -47,7 +47,7 @@ it("keeps a pinned tab in sight in every layout that leaves it out of its list, 
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   sidebarEntries.value = [entry("Kept", { pinned: true, order: 0 }), entry("Other", { order: 1 })];
   act(() => render(h(Sidebar, { sheet: true }), root));
-  for (const variant of ["thread", "browser", "day", "stacks", "sites"] as const) {
+  for (const variant of ["thread", "browser", "day", "stacks"] as const) {
     act(() => { sidebarLayout.value = variant; });
     expect([...root.querySelectorAll('.sb-pin[aria-label="Kept"], .sb-r[aria-label="Kept"]')], variant).toHaveLength(1);
   }
@@ -62,7 +62,7 @@ it("only marks the focused view's row current across every layout, Rooms include
   sidebarEntries.value = [entry("Google", { state: { active: true } }), entry("Shell", { appId: "terminal", state: { active: true } })];
   layout.value = { mode: 2, items: [{ id: "browser-view", appId: "browser", viewId: "main", slot: "pane" }, { id: "terminal-view", appId: "terminal", viewId: "main", slot: "pane" }] };
   act(() => render(h(Sidebar, { sheet: true }), root));
-  for (const variant of ["rooms", "browser", "day", "stacks", "zero", "sites"] as const) {
+  for (const variant of ["rooms", "browser", "day", "stacks", "zero"] as const) {
     act(() => { sidebarLayout.value = variant; focusedId.value = "terminal-view"; });
     expect([...root.querySelectorAll('[aria-current="true"]')].map((e) => e.getAttribute("aria-label"))).toEqual(["Shell"]);
     act(() => { focusedId.value = "browser-view"; });

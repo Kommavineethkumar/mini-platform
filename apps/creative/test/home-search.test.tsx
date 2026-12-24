@@ -278,3 +278,48 @@ it.each(["all", "escape"])("keeps an active kind clearable as teammates shorten 
   expect(room.update).not.toHaveBeenCalled();
   expect(room.remove).not.toHaveBeenCalled();
 });
+
+describe("the Unfinished chip", () => {
+  const chip = () => [...root.querySelectorAll<HTMLButtonElement>(".filter-chip")].find((b) => b.textContent?.startsWith("Unfinished"));
+  const showLeft = (rows: Entry<SessionInfo>[], unfinished: string[], readOnly = false) => act(() => render(<Home room={room} onOpen={() => {}} now={NOW} error={null} unfinished={new Set(unfinished)}
+    state={{ entries: rows, peers: [], status: "ready", readOnly } as unknown as CollabRoomState<SessionInfo, unknown>} />, root));
+
+  it("shows only the sessions with a card not finished, with the search and the kind", async () => {
+    await showLeft(many(), ["s03", "soon", "gone"]);
+    expect(chip()?.textContent).toBe("Unfinished2");
+    expect(chip()?.getAttribute("aria-pressed")).toBe("false");
+    await act(() => { chip()?.click(); });
+    expect([titles("Coming up"), titles("Earlier")]).toEqual([["Design review"], ["Session 3"]]);
+    expect(root.querySelector("search [aria-live]")?.textContent).toBe("2 of 22 sessions match");
+    await type("session");
+    expect(titles("Earlier")).toEqual(["Session 3"]);
+    expect(root.querySelector('section[aria-label="Coming up"]')).toBeNull();
+    // Escape clears the words first, then the chip.
+    await key("Escape", search() ?? undefined);
+    expect(chip()?.getAttribute("aria-pressed")).toBe("true");
+    await key("Escape", search() ?? undefined);
+    expect(chip()?.getAttribute("aria-pressed")).toBe("false");
+    expect(titles("On now")).toEqual(["Design standup"]);
+  });
+
+  it("stays while it is chosen and says plainly when the last one is finished", async () => {
+    await showLeft(many(), ["s03"]);
+    await act(() => { chip()?.click(); });
+    await showLeft(many(), []);
+    expect(root.querySelector(".no-match")?.textContent).toContain("No session here has a card you had not finished.");
+    await act(() => { button("Show all sessions")?.click(); });
+    expect(chip()).toBeUndefined();
+    expect(titles("Earlier")).toHaveLength(8);
+  });
+
+  it("is not there with nothing unfinished, on a short list, or for someone who can only look; one kind alone needs no chip of its own", async () => {
+    await showLeft(many(), []);
+    expect(chip()).toBeUndefined();
+    await showLeft(many(3), ["s01"]);
+    expect(chip()).toBeUndefined();
+    await showLeft(many(), ["s01"], true);
+    expect(chip()).toBeUndefined();
+    await showLeft(many().filter((r) => r.value.kind === "meeting"), ["s01"]);
+    expect([...root.querySelectorAll(".filter-chip")].map((b) => b.textContent)).toEqual(["All21", "Unfinished1"]);
+  });
+});

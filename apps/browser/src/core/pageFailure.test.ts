@@ -145,4 +145,13 @@ describe("a page that crashed (STA-03)", () => {
     expect(closed.kind).toBe("closed");
     expect(closed.safe).toBeUndefined();
   });
+
+  it("a tab only the desktop app can open says so, and offers no Try again that could not help", () => {
+    const f = pageFailure({ failed: "Private tabs open pages only in the Mini desktop app. Here a page could not be kept private.", url: URL_ });
+    expect(f.kind).toBe("app");
+    expect(f.title).toBe("This tab needs the Mini desktop app");
+    expect(f.happened).toContain("Private tabs");
+    expect(f.action).toBeUndefined();
+    expect(f.details).toBeUndefined();
+  });
 });

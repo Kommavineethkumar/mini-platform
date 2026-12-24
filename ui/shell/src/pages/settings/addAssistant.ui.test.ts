@@ -29,30 +29,30 @@ afterEach(() => { act(() => render(null, root)); root.remove(); document.body.in
 
 it("shows how it starts with no preset, and puts it away once one is picked", async () => {
   expect(more()).toBeNull();
-  expect(field("Executable").value).toBe("");
+  expect(field("Command").value).toBe("");
   await pick("ChatGPT (Codex)");
   expect(must(more(), "More details").open).toBe(false);
-  expect(more()?.contains(field("Executable"))).toBe(true);
+  expect(more()?.contains(field("Command"))).toBe(true);
   expect(more()?.contains(field("Argument 1"))).toBe(true);
-  expect(more()?.contains(field("Account name"))).toBe(false);
-  expect(field("Account name").value).toBe("ChatGPT (Codex)");
+  expect(more()?.contains(field("Name"))).toBe(false);
+  expect(field("Name").value).toBe("ChatGPT (Codex)");
   await pick("Pi");
-  expect(field("Account name").value).toBe("Pi");
-  await type("Account name", "Pi at work");
+  expect(field("Name").value).toBe("Pi");
+  await type("Name", "Pi at work");
   await pick("Hermes");
-  expect(field("Account name").value).toBe("Pi at work");
+  expect(field("Name").value).toBe("Pi at work");
 });
 
 it("keeps the field being typed in where it is, and opens by itself when the dialog comes back with it", async () => {
   await pick("Claude");
   must(more(), "More details").open = true;
-  const exe = field("Executable");
-  await type("Executable", "/opt/claude");
-  expect(field("Executable")).toBe(exe);
+  const exe = field("Command");
+  await type("Command", "/opt/claude");
+  expect(field("Command")).toBe(exe);
   await press(dialog(), "Cancel");
   await press(root, "Add an assistant");
   expect(must(more(), "More details").open).toBe(true);
-  expect(field("Executable").value).toBe("/opt/claude");
+  expect(field("Command").value).toBe("/opt/claude");
   await pick("Pi");
   expect(must(more(), "More details").open).toBe(false);
 });
@@ -65,7 +65,7 @@ it("opens when what is wrong is in it, and not for the name", async () => {
   add.mockRejectedValueOnce(new Error("Enter an executable name or absolute path."));
   await press(dialog(), "Add");
   expect(must(more(), "More details").open).toBe(true);
-  expect(dialog().textContent).toContain("Enter an executable name or absolute path.");
+  expect(dialog().textContent).toContain("Enter a command, or the full path of a program.");
 });
 
 it("knows its own fields", () => {
