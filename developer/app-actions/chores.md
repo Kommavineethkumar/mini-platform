@@ -100,7 +100,8 @@ It takes nothing.
 | `chores` | list of objects |  |
 | `chores[].key` | string |  |
 | `chores[].name` | string |  |
-| `chores[].status` | "due", "soon", "later" |  |
+| `chores[].status` | "due", "soon", "later", "paused" |  |
+| `chores[].pausedBy` | string | Who paused it, “You” for the person. It is due for nobody until someone turns it on again. |
 | `chores[].when` | string | In words, like “due 3 days ago”. |
 | `chores[].howOften` | string | Like “every week”. |
 | `chores[].due` | string | The day it is next due, YYYY-MM-DD. |

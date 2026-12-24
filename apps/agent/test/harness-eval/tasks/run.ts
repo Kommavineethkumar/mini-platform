@@ -82,7 +82,7 @@ export async function runTask(task: EvalTask, o: { play?: (m: Moves) => Turn; li
   }
   const run = runs.at(-1);
   const ended = conversation && run && { answers, answer: answers.at(-1) ?? "", runs, run, conversation, modelCalls: w.requests.length };
-  const checks: Check[] = error || !ended ? [{ name: "the run did not break", ok: false, saw: error }] : task.check(w, ended);
+  const checks: Check[] = error || !ended ? [{ name: "the run did not break", ok: false, saw: error }] : await task.check(w, ended);
   if (ended && task.reaches && !o.live && !o.play) checks.push({ name: task.reaches.what, ok: task.reaches.yes(ended) });
   // A provider that is down changes nothing in Mini, which is all some tasks look at.
   if (o.live) checks.push({ name: "the model answered", ok: runs.length === task.says.length && runs.every((r) => r.status !== "error"), saw: runs.map((r) => r.error).filter(Boolean).join("; ") });

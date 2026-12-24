@@ -1,11 +1,10 @@
 // One subscription of the team: when it renews, what was decided, who uses it and who looks after it.
-import { Button, IconButton, LinkButton, MenuItem, MenuSep, Popover, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, IconButton, LinkButton, MenuItem, MenuSep, Popover, useKeepFocus, useListMotion, RollingFigures } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { agoText, askedText, asksUse, mayAsk, questionOf } from "./asking";
 import { perYear } from "./core";
 import { fullDate } from "./days";
 import { mayEndOffer, mayOffer, offerText, wantsKeeper } from "./keeper";
-import { Figures } from "./motion";
 import { capital } from "./outlook";
 import { sayPrice } from "./Price";
 import { howOften, isLong, looksAfter, type Row, spareText, stateText } from "./teamSubs";
@@ -46,7 +45,7 @@ export function TeamPage({ row, today, subs, onOwn, onKeep, onPlan, onCancelled,
   return (
     <div ref={page} class="bi-page">
       <div class="bi-top">
-        <p class="bi-price-now"><b class="num"><Figures text={capital(price(sub.amount))} /></b> <span class="muted">{howOften(sub)}</span></p>
+        <p class="bi-price-now"><b class="num"><RollingFigures text={capital(price(sub.amount))} /></b> <span class="muted">{howOften(sub)}</span></p>
         <p>{stateText(row, today)}</p>
       </div>
       {can && <div class="bi-acts">
