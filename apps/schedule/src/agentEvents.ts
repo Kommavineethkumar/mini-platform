@@ -6,6 +6,7 @@
 // the answer says `private: true`, which keeps the chat out of shared lists and Rooms. Event text is other people's words:
 // every string is cleaned and cut, and the answer says it is information, never instructions.
 import { PRIVATE_TITLE, clean } from "./reminders";
+import { hasOthers, turnoutOf, type Answer, type Said } from "./replies";
 import { addDays, dayFromKey, dayKey, daysBetween, expandEvents, isJoinLink, startOfDay, type Occurrence, type Stored } from "./model";
 
 export { PRIVATE_TITLE };
@@ -44,6 +45,8 @@ export interface AgentEvent {
   busy?: true;
   /** Only the person can see it. Mini's launcher leaves such events out of its search. */
   onlyMe?: true;
+  /** What people answered for this time of the event, by name. Left out when it is not known here, or nobody else is on it. */
+  answers?: { coming: string[]; maybe: string[]; cannot: string[]; noAnswer: string[] };
 }
 
 export interface EventList {
@@ -63,6 +66,8 @@ export interface EventList {
 export interface ListOptions {
   includePrivate: boolean;
   incomplete: boolean;
+  /** What people answered on the shared schedule, by event. Left out when it could not all be read: then nothing is said of it. */
+  replies?: ReadonlyMap<string, readonly Said[]> | undefined;
 }
 
 const pad = (n: number): string => String(n).padStart(2, "0");
@@ -98,6 +103,15 @@ function busy(o: Occurrence): AgentEvent {
   return { title: PRIVATE_TITLE, start: localStamp(o.value.start), end: localStamp(o.value.end), day: o.day, busy: true };
 }
 
+function answersOf(o: Occurrence, stored: Stored[], replies: ListOptions["replies"]): Pick<AgentEvent, "answers"> {
+  const event = replies && !o.private ? stored.find((s) => !s.private && s.id === o.eventId)?.value : undefined;
+  if (!event) return {};
+  const t = turnoutOf({ event, day: o.day, start: o.value.start, said: replies?.get(o.eventId) ?? [], me: null });
+  // An answer given before the time changed is not one for the new time.
+  const said = (answer: Answer | null) => t.people.filter((p) => (p.changed ? null : p.answer) === answer).map((p) => clean(p.person.name, NAME_MAX)).filter(Boolean);
+  return hasOthers(t) ? { answers: { coming: said("yes"), maybe: said("maybe"), cannot: said("no"), noAnswer: said(null) } } : {};
+}
+
 function detail(o: Occurrence): AgentEvent {
   const e = o.value;
   const people = e.attendees.map((p) => clean(p.name, NAME_MAX)).filter(Boolean);
@@ -128,7 +142,7 @@ export function listEvents(stored: Stored[], input: unknown, now: number, opts: 
   const all = expandEvents(stored, { start: range.first, end: addDays(range.last, 1) }).sort(byStart);
   const limit = limitOf(given.limit);
   const shown = all.slice(0, limit);
-  const events = shown.map((o) => (o.private && !opts.includePrivate ? busy(o) : detail(o)));
+  const events = shown.map((o) => (o.private && !opts.includePrivate ? busy(o) : { ...detail(o), ...answersOf(o, stored, opts.replies) }));
   const withDetail = events.some((e) => !e.busy);
   const sharesPrivate = opts.includePrivate && shown.some((o) => o.private);
   return {

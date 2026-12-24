@@ -109,7 +109,7 @@
     }
   },
   "dev.mini.checkin": {
-    "version": "0.5.0",
+    "version": "0.6.0",
     "permissions": {
       "actions.invoke": {},
       "portal.api": {},
@@ -134,7 +134,7 @@
     }
   },
   "dev.mini.dashboard": {
-    "version": "1.8.0",
+    "version": "1.10.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -175,7 +175,7 @@
     }
   },
   "dev.mini.focus": {
-    "version": "0.6.0",
+    "version": "0.7.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -334,7 +334,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.8.0",
+    "version": "0.10.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},

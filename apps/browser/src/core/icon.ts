@@ -27,7 +27,7 @@ export function siteLetter(host: string): string {
  * The part of a host a person reads as the site's name: "wikipedia" for en.wikipedia.org, "ycombinator" for
  * news.ycombinator.com, "bbc" for www.bbc.co.uk. An address, a one-word host or a port is kept as it is.
  */
-function siteName(host: string): string {
+export function siteName(host: string): string {
   const h = host.replace(/:\d+$/, "").toLowerCase();
   if (!h.includes(".") || /^[\d.]+$/.test(h) || h.startsWith("[")) return h;
   const [tld = "", second = "", third = ""] = h.split(".").filter(Boolean).reverse();

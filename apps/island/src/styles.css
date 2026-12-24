@@ -213,6 +213,7 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .ih .note { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); font-size: calc(12.5px * var(--text-scale)); color: var(--muted); }
 .ih .note > span { flex: 1; min-width: 0; }
 .ih .note strong { color: var(--ink); font-weight: 600; }
+.ih .off { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-15); max-width: 280px; }
 .ih .keys { margin: 0; font-size: var(--fs-sm); line-height: 1.6; color: var(--muted); }
 .ih kbd { display: inline-block; min-width: 18px; padding: 1px var(--sp-15); border-radius: var(--r-xs); font: 500 var(--fs-meta)/1.45 var(--font, system-ui, sans-serif); text-align: center; color: var(--ink); background: var(--raised); box-shadow: 0 0 0 1px var(--hair), 0 1px 0 var(--hair); }
 .ih .note.warn { background: var(--warn-wash); box-shadow: none; color: var(--warn-ink); }
