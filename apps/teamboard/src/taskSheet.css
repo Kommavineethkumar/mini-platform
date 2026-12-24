@@ -18,6 +18,7 @@
 .parts { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .kv-more > .blockers { margin-top: var(--sp-25); }
 .plan-line { min-height: var(--hit-sm); display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-15); font-variant-numeric: tabular-nums; }
+.plan-line[hidden] { display: none; }
 /* Quiet lines, one under the other, each as tall as the next whether it holds a button or not. */
 .about { display: flex; flex-direction: column; color: var(--muted); font-size: var(--fs-sm); }
 .about > * { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-15); min-height: var(--hit-sm); margin: 0; font-variant-numeric: tabular-nums; }

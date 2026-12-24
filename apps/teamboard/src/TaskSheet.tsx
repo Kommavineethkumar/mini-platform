@@ -47,6 +47,7 @@ import { addLabel, labelChoices } from "./labelPick";
 import { projectRowId } from "./inProject";
 import { shownTask } from "./openTasks";
 import { useHandOver } from "./HandOver";
+import { useAway } from "./useAway";
 import { useLookOver } from "./LookOver";
 import { useHowGoing } from "./AskProgress";
 import { ApprovalSaid, useApprovalWords } from "./ApprovalWords";
@@ -509,6 +510,8 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
   const displayedNotes = !data.board.personal && !canEdit ? task : draftDecision;
   const displayedDue = !data.board.personal && !canEdit ? task.due ?? "" : due;
   const isDone = task.column === boardDoneColumn(data.board);
+  const away = useAway(data.people, meId, today, !data.board.personal && !isDone);
+  const awayNow = away.line((!data.board.personal && !canEdit ? assignedUserId(task) : assignee.match(/^user:(.+)$/)?.[1]) ?? "", displayedDue || null);
   const planning = usePlanTime({ task: planTask(task, mini.context), due: displayedDue, today, done: isDone });
   const focusing = useFocusTask({ task, done: isDone, shared: !data.board.personal });
   // Notes that are nothing but steps would say every line twice, so their box folds away. It stays as it is once the person is in it.
@@ -870,6 +873,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
     const value = userAddress(p.id);
     return value ? [{ value, label: pickName(p, meId), email: typeof p.email === "string" ? p.email.trim() : "" }] : [];
   });
+  const awaySub = (value: string) => { const sub = canEdit ? away.beside(value.replace(/^user:/, ""), displayedDue || null) : ""; return sub ? { sub } : {}; };
   const labelKey = (label: string) => label.trim().toLowerCase();
   const contactsByLabel = new Map<string, string[]>();
   if (canEdit && !data.board.personal) for (const { label, email } of humanAssignees) {
@@ -883,7 +887,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
     .map(([key]) => key));
   const assigneeOptions = [
     { value: "", label: "Unassigned" },
-    ...humanAssignees.map(({ value, label, email }) => ({ value, label: distinctLabels.has(labelKey(label)) ? `${label} · ${email}` : label })),
+    ...humanAssignees.map(({ value, label, email }) => ({ value, label: distinctLabels.has(labelKey(label)) ? `${label} · ${email}` : label, ...awaySub(value) })),
     // a person who left the board (or is not on it any more) stays selectable so saving does not drop them silently
     ...(kind === "user" && !knownIds.has(assignedUserId(task) ?? "") ? [{ value: current, label: `${assigneeName(task)} (no longer on this board)` }] : []),
     ...bots.flatMap((b) => { const v = myBotAddress(meId, b); return v ? [{ value: v, label: botLabel(b, bots), lead: <BotAvatar {...botLookOf(b.look, b.id)} src={pictures[b.id]} size="sm" /> }] : []; }),
@@ -1151,6 +1155,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
             <span class="k">Assignee</span>
             <div class="stack">
               <Listbox ariaLabel="Assignee" value={!personal && !canEdit ? current : assignee} options={assigneeOptions} disabled={!canEdit || saving} onChange={(value) => editDraft(() => setAssignee(value))} />
+              <div class="plan-line" role="status" hidden={!awayNow}>{awayNow && <span>{awayNow}.</span>}</div>
               {!data.board.personal && canEdit && directory?.error && <div>
                 <p role="status">Could not load team bots: {directory.error}</p>
                 <Button size="sm" disabled={saving} onClick={() => editDraft(() => setBotReadAttempt(botReadAttempt + 1))}>Retry team bots</Button>
