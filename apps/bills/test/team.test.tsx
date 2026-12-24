@@ -139,6 +139,15 @@ describe("before it renews", () => {
     expect(text()).toContain("Cancelled (1)");
     expect(text()).toContain("Studio no longer pays ₹18,000 a year");
   });
+  it("keeps it after all, without asking about the same renewal again", async () => {
+    team.put("me", "s:1", { ...hosting, plan: { say: "cancel", for: "2027-01-10", name: "Asha" } });
+    await mount();
+    await press("Studio");
+    await press("Cancel Hosting by");
+    await press("Keep it after all");
+    expect(values()["s:1"]?.plan).toEqual({ say: "keep", for: "2027-01-10", name: "Ben" });
+    expect(group("Running")).toContain("Hosting");
+  });
   it("leaves the decision with the person who looks after it, who may be asked to hand it over", async () => {
     team.put("u1", "s:1", { ...hosting, owner: asha });
     await mount();

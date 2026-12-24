@@ -110,7 +110,7 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
     }),
     // Someone may have decided about it while its words were being typed: that is no reason to type them again.
     change: (row, told) => { const now = room?.get(row.key), on = now?.value.kind === "sub" && sameWords(now.value, row.sub) ? { key: row.key, seq: now.seq, sub: now.value } : row; return put(on, tell(on.sub, told, today)); },
-    keep: (row) => put(row, row.where === "decide" ? planned(row, "keep", me) : runsOn(row.sub)),
+    keep: (row) => put(row, planned(row, "keep", me)),
     planCancel: (row) => put(row, planned(row, "cancel", me)),
     cancelled: (row) => put(row, ended(row.sub, today)),
     resume: (row) => put(row, runsOn(row.sub)),
