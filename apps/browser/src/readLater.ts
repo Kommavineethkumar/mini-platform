@@ -300,6 +300,8 @@ export async function saveTabForLater(id: string | null | undefined): Promise<bo
     if (!mayClose(still())) { say(savedText(done, copy)); return true; }
     const closed = await closeTabOutcome(t.id);
     const words = wasWaiting(done) ? "Moved to the top of Read later and closed the tab." : "Saved to Read later and closed the tab.";
+    // A page that comes back again and again is only put away (tabActions.ts `closeTabOutcome`).
+    if (closed === "put-away") { say(wasWaiting(done) ? "Moved to the top of Read later. The tab still comes back at its next time." : "Saved to Read later. The tab still comes back at its next time."); return true; }
     if (closed !== "remembered") { say(words); return true; }
     say(words, { words: BUTTONS.reopen, page, run: () => { void undoSaveAndClose(t.id, done); } });
     return true;
