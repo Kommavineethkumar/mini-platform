@@ -112,6 +112,28 @@ describe("a notebook in a team", () => {
     expect((await listPages(t.store)).map((p) => p.title)).toEqual(["Diary"]);
   });
 
+  it("shares no page that holds what looks like a secret", async () => {
+    await open({ mine: [own("Diary", `password: hunter22`)] });
+    await more();
+    await click(menuItem("Share a copy"));
+    expect(dialog()).toContain("Line 1 of snippet 1 looks like a secret");
+    expect(button("Share the copy")?.hasAttribute("disabled")).toBe(true);
+    expect(net.entries.size).toBe(0);
+  });
+
+  it("runs no more of a page once the person has left it", async () => {
+    const first: string[] = [], id = await kim.share({ title: "Plan", snippets: [newSnippet("script", "await wait()"), newSnippet("script", `ran("second")`), newSnippet("example", `example("e", () => ran("example"))`)] });
+    let go = () => {};
+    const t = await open({ over: { session: () => new Session({ wait: () => new Promise<void>((r) => { go = r; }), ran: (x: string) => { first.push(x); } }) } });
+    await click(t.ui.byText('[role="option"]', "Plan"));
+    await click(button("Run page"));
+    await settle();
+    await click(t.ui.byText('[role="option"]', "Diary"));
+    go();
+    await settle();
+    expect([kim.page(id)?.title, first]).toEqual(["Plan", []]);
+  });
+
   it("keeps a pin to the person's own list", async () => {
     await open();
     await more();

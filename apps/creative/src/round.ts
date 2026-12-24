@@ -57,20 +57,25 @@ export const finished = (r: Round, by: Person, now: number): Round => ({ t: "rou
 
 /** A card someone else wrote while the round is on: it stays face down for this person until the round is over. A card an
  *  app wrote is not anyone's writing, and a card written before the round (even if edited during it) was already read. */
-export function isFaceDown(card: Card, r: Round, me: string): boolean {
-  return card.by !== undefined && card.by.id !== me && card.at >= r.starts && card.at < r.ends;
+export function isFaceDown(card: Card, r: Round, me: string, mine = false): boolean {
+  // Names off (Labs): a card with no name is someone's writing too; `mine` says it is this person's own.
+  const others = card.by !== undefined ? card.by.id !== me : card.anon === true && !mine;
+  return others && card.at >= r.starts && card.at < r.ends;
 }
 
 /** One face-down card, as much as the pile may tell: its lane, who wrote it and when. Never its words. */
 export interface Down { id: string; lane: string; by: string; at: number }
 
-/** The face-down cards of a round that is on, in the order they were written. Empty when the round is not on. */
-export function downOf(entries: Iterable<Entry<Item>>, r: Round | null, me: string, now: number): Down[] {
+/**
+ * The face-down cards of a round that is on, in the order they were written. Empty when the round is not on. `mine`: the
+ * anonymous cards this person wrote (Names off, Labs). A card with no name goes face down naming nobody.
+ */
+export function downOf(entries: Iterable<Entry<Item>>, r: Round | null, me: string, now: number, mine?: ReadonlySet<string>): Down[] {
   if (!roundOn(r, now)) return [];
   const out: Down[] = [];
   for (const e of entries) {
     const v = e.value;
-    if (v.t === "card" && isFaceDown(v, r, me)) out.push({ id: e.id, lane: v.lane, by: v.by?.name ?? "", at: v.at });
+    if (v.t === "card" && isFaceDown(v, r, me, mine?.has(e.id))) out.push({ id: e.id, lane: v.lane, by: v.by?.name ?? "", at: v.at });
   }
   return out.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
@@ -97,23 +102,27 @@ export function pilesOf(down: readonly Down[]): Map<string, Pile> {
 }
 
 /** The cards written in the round so far, by anyone, this person's own included: how many and by how many people. */
-export function roundCount(entries: Iterable<Entry<Item>>, r: Round | null): { cards: number; people: number } {
+export function roundCount(entries: Iterable<Entry<Item>>, r: Round | null): { cards: number; people: number; unnamed?: number } {
   if (r === null) return { cards: 0, people: 0 };
-  let cards = 0;
+  let cards = 0, unnamed = 0;
   const people = new Set<string>();
   for (const e of entries) {
     const v = e.value;
-    if (v.t !== "card" || v.by === undefined || v.at < r.starts || v.at >= r.ends) continue;
+    if (v.t !== "card" || v.at < r.starts || v.at >= r.ends) continue;
+    // Names off (Labs): a card with no name counts, but says nothing of how many people wrote.
+    if (v.by === undefined) { if (v.anon === true) { cards++; unnamed++; } continue; }
     cards++;
     people.add(v.by.id);
   }
-  return { cards, people: people.size };
+  return unnamed > 0 ? { cards, people: people.size, unnamed } : { cards, people: people.size };
 }
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 /** "7 cards from 3 people", "1 card from 1 person", "No cards yet". */
-export function countText(c: { cards: number; people: number }): string {
+export function countText(c: { cards: number; people: number; unnamed?: number }): string {
   if (c.cards === 0) return "No cards yet";
+  // With any card written without a name, how many people wrote would help place them: only the cards are counted.
+  if (c.unnamed) return plural(c.cards, "card", "cards");
   return `${plural(c.cards, "card", "cards")} from ${plural(c.people, "person", "people")}`;
 }
 
@@ -141,6 +150,6 @@ export function pileText(p: Pile): string {
 export const minutesText = (n: number): string => plural(n, "minute", "minutes");
 
 /** What the session hears when the round ends. */
-export function overText(c: { cards: number; people: number }): string {
+export function overText(c: { cards: number; people: number; unnamed?: number }): string {
   return c.cards === 0 ? "The round is over. Nobody wrote a card." : `The round is over. ${countText(c)} turned over.`;
 }

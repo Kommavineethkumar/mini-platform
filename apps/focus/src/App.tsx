@@ -11,7 +11,8 @@ import { Durations } from "./Durations";
 import { WeekBars, weekBars, type FocusDay } from "./WeekBars";
 import { FocusTasks, here, useTaskLink } from "./FocusTasksView";
 import { handedTask } from "./focusTasks";
-import { FromLine } from "./FromLine";
+import { FromLine, RecentFrom } from "./FromLine";
+import { LineToNote, noteOf } from "./LineToNote";
 import { BEST_HOURS_LAB, BLOCK_PLAN_LAB, FOCUS_TASKS_LAB, GOAL_LAB, NEXT_STEP_LAB, PARK_LAB, PLANNED_LAB, QUIET_DIAL_LAB } from "./labs";
 import { AHEAD_MS, breaksThatFit, nextOf, runsInto } from "./nextEvent";
 import { NextEventLine, RunningEventLine, UNREAD, useDayEvents } from "./NextEventView";
@@ -49,7 +50,7 @@ const WORKSPACE_CHANGED = "Workspace changed; reopen Focus.";
 /** What the person reads for a failed call: the message alone, never the error's class name (`String(e)` gives "MiniApiError: ..."). */
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 type Preset = { title: string; minutes: number };
-type Digest = { id: string; title: string; category?: string; completedAt: string; focusedMin: number; summary: string };
+type Digest = { id: string; title: string; category?: string; completedAt: string; focusedMin: number; summary: string; /** Where the block came from (sentIn.ts). */ from?: unknown };
 type Status = { status: string; remainingSeconds: number; progress: number; todayCount: number; session?: { title: string; linkedHourId?: string; linkedTaskId?: string; linkedPlace?: unknown; status: string; durationMin?: number; startedAt?: string; endsAt?: string; remainingMs?: number; completedAt?: string }; lastDigest?: Digest; /** Where the block on the timer came from (sentIn.ts). */ from?: unknown };
 
 /** What the shell's title band shows for the current timer state. While a block runs, pass the seconds left and the
@@ -165,7 +166,7 @@ function TimerDial(props: {
       {...(quiet ? { last: !props.paused && drawn <= 60, face: <QuietFaceView face={quiet} seconds={drawn} paused={props.paused} exact={peek.peeking ? clock(seconds) : undefined} peek={peek.on} /> } : {})} />
     <progress class="sr-only" aria-label="Focus progress" aria-valuetext={leftInWords(seconds)} value={progress} max={1} />
     <span id="focus-left" hidden>{props.paused ? `Paused, ${leftInWords(seconds).toLowerCase()}` : leftInWords(seconds)}</span>
-    <div class="ends-row">
+    <div class={quiet === "ring" ? "ends-row ends-below" : "ends-row"}>
       {!props.paused && props.deadline !== undefined && <p class={quiet === "ring" && coarse ? "ends ends-off" : "ends"}>Ends at {timeOfDay(props.deadline)}</p>}
       {props.more}
     </div>
@@ -741,6 +742,8 @@ export function App() {
     const match = presets.find(p => p.minutes === d.focusedMin);
     if (match) presetChoiceRevision.current++;
     intend({ title: d.title, ...(match ? { chosen: match } : {}) });
+    const origin = readOrigin(d.from);
+    if (origin) updateDraft({ from: origin });
     setAnnouncement(`Ready to start ${d.title}.`);
   };
   const savingPreset = savingPresetAt === generation.current;
@@ -794,7 +797,7 @@ export function App() {
   const composing = !planning || !plan.begun || addingBlock || title.trim() !== "";
   const dialMinutes = composing ? minutes : plan.rest[0]?.minutes ?? minutes;
   // The thing the block on the timer is about; under the intention, the thing it was filled in from.
-  const blockFrom = state && (active || completed) ? readOrigin(state.from) : null;
+  const blockFrom = state && (active || completed) ? readOrigin(state.from) : null, noteId = noteOf(blockFrom);
   const toIntention = () => { setTimeout(() => intentionInput.current?.focus(), 0); };
   // A break never runs into the next event: one that would is not offered, and the line about that event says why.
   const breaks = breaksThatFit([BREAK_MIN, LONG_BREAK_MIN], events, Date.now());
@@ -831,7 +834,9 @@ export function App() {
         {breaks.includes(BREAK_MIN) && <button type="button" class="sec-btn" onClick={() => startBreak(BREAK_MIN)} disabled={starting}><Icon name="clock" size={13} />Take a {BREAK_MIN} min break</button>}
         {breaks.includes(LONG_BREAK_MIN) && <button type="button" class="sec-btn quiet" aria-label={`Take a ${LONG_BREAK_MIN} min break`} title="A longer break, for after a few blocks" onClick={() => startBreak(LONG_BREAK_MIN)} disabled={starting}>{LONG_BREAK_MIN} min</button>}
       </div>}
-    {completed && blockFrom && !from && <FromLine origin={blockFrom} beside="" onProblem={setError} />}
+    {/* A Capital hour has its own way back above this list. */}
+    {completed && blockFrom && !from && !(linkedHourId && blockFrom.app === "dev.mini.capital") && <FromLine origin={blockFrom} beside="" onProblem={setError} />}
+    {completed && noteId && draftWorkspace && <LineToNote key={`${draftWorkspace} ${state.session?.startedAt}`} noteId={noteId} workspace={draftWorkspace} />}
     {nextLab && completed && <NextStepField key={`${draftWorkspace} ${state?.session?.startedAt}`} lab={nextStep} />}
     {linkedHourId && <button type="button" class="sec-btn" onClick={closeOutHour} disabled={timerUnavailable || starting}><Icon name="chart" size={13} />Close out hour in Capital</button>}
     {taskLink.finished && <TaskAfterBlock key={`${taskLink.finished.startedAt} ${taskLink.finished.place.project ?? ""}`} link={taskLink.finished} disabled={starting} onMoved={() => { planned.answered(); setTasksMoved(n => n + 1); }} {...(keepGoing ? { onKeep: keepGoing } : {})} />}
@@ -993,7 +998,7 @@ export function App() {
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
       {recent.length > 0 && <ul ref={blocks} role="list" aria-labelledby="recent-h">
         {recent.map(d => <li key={d.id} data-flip-key={d.id}>
-          <span class="recent-b"><strong>{d.title || "Focus block"}</strong><span class="recent-m">{d.focusedMin ? minutesShort(d.focusedMin) : "Under a minute"}{d.category ? ` · ${d.category}` : ""} · <time dateTime={d.completedAt} title={new Date(d.completedAt).toLocaleString()}>{whenShort(d.completedAt)}</time></span></span>
+          <span class="recent-b"><strong>{d.title || "Focus block"}</strong><span class="recent-m">{d.focusedMin ? minutesShort(d.focusedMin) : "Under a minute"}{d.category ? ` · ${d.category}` : ""} · <time dateTime={d.completedAt} title={new Date(d.completedAt).toLocaleString()}>{whenShort(d.completedAt)}</time></span>{/* Said over the list while it is the block that just ended. */}{!(completed && d.id === state.session?.startedAt) && <RecentFrom from={d.from} onProblem={setError} />}</span>
           {!active && d.title && <Chip size="sm" icon="play" class="again" disabled={starting} label={`Set up ${d.title} again`} onClick={() => setUpAgain(d)}>Again</Chip>}</li>)}
       </ul>}
       {recent.length > 0 && <TimeByTask workspace={draftWorkspace} changed={recent.map(d => d.id).join()} say={minutesShort} />}

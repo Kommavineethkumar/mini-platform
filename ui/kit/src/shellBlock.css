@@ -1,0 +1,13 @@
+/* A shell code block with its buttons (shellBlock.tsx). The page's own rules for `pre` give way inside it, so the block is one box. */
+.mk-shell { display: flex; flex-wrap: wrap; align-items: flex-start; margin: 0 0 var(--sp-3); border-radius: var(--r-md); background: var(--fill2); }
+.mk-shell.mk-shell.mk-shell > pre { flex: 1; min-width: 0; margin: 0; background: none; }
+.mk-shell-tools { flex: none; display: flex; padding: var(--sp-1) var(--sp-1) 0 0; }
+.mk-shell-tools .mk-swap-ib { min-width: 28px; height: 28px; color: var(--muted); }
+.mk-shell-tools .mk-swap-ib:is(:hover, :focus-visible, [data-state="active"]) { color: var(--ink); }
+.mk-shell-next { flex: 1 0 100%; box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-15); min-width: 0; min-height: 32px; padding: var(--sp-1) var(--sp-3); border: 0; border-top: 1px solid var(--hair); border-radius: 0 0 var(--r-md) var(--r-md); background: none; color: var(--ink2); font: inherit; font-size: var(--fs-sm); text-align: left; white-space: nowrap; cursor: pointer; }
+.mk-shell-next:hover { background: var(--fill2); color: var(--ink); }
+.mk-shell-next:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.mk-shell-next > * { flex: none; }
+.mk-shell-next > .cmd { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); color: var(--ink); }
+.mk-shell-next > .of { margin-left: auto; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+@media (pointer: coarse) { .mk-shell-tools .mk-swap-ib { min-width: 40px; height: 40px; } .mk-shell-next { min-height: 40px; } }

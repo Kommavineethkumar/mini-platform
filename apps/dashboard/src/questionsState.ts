@@ -1,6 +1,7 @@
 // Ask the team: the shared room behind the questions at the top of the Dashboard (teamRoom.ts opens and keeps it; topRoom.ts knows
 // what this person hid, and what arrived while they were at the page), and this person's answers on their way into it.
 // ui/Questions.tsx draws it, ui/QuestionDialog.tsx writes one.
+import type { CollabUnsentWrite } from "@mini/sdk";
 import { signal } from "@preact/signals";
 import { uid } from "./core/doc";
 import { endWords, nameOf } from "./core/notices";
@@ -174,14 +175,13 @@ export class Questions extends TopRoom<QuestionsValue, Question> {
 
   // ---------------------------------------------------------------- upkeep
   protected override conflict(): void { /* every entry has one writer: nothing to decide between people */ }
-  protected unsent(r: Room<QuestionsValue>): void {
-    const mine = r.unsent().filter((w) => w.op === "set" && questionsProblem(w.id, w.value) === null), lost = mine.filter((w) => w.id.startsWith("ask.")).at(-1);
+  protected unsent(r: Room<QuestionsValue>, all: readonly CollabUnsentWrite[]): void {
+    const mine = all.filter((w) => w.op === "set" && questionsProblem(w.id, w.value) === null), lost = mine.filter((w) => w.id.startsWith("ask.")).at(-1);
     if (lost) {
       const v = lost.value as AskValue;
       if (!r.get(lost.id) && !this.draft.peek()) this.draft.value = { ask: v.ask, answers: v.answers, many: v.many };
       this.store.say("Your question did not reach your team. Its words are kept for when you ask again.", "warn");
     } else if (mine.length) this.store.say("An answer of yours did not reach your team. Look at the question again.", "warn");
-    void r.discardUnsent().catch(() => {});
   }
 
   /** At a minute tick: a question may have closed, entries nothing needs are cleared, and a room that would not open is tried again. */

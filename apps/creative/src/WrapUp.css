@@ -1,0 +1,118 @@
+/* Wrap-up (Labs, WrapUpDialog.tsx): the moment a live session ends. Kit tokens only, so it reads in light, dark and any theme
+   pack. The order on screen is the order of the moment: the numbers count up, the top three rise third, second, then
+   first (the winner last, with a soft glow), the credits come in one after another like the end of a film, then what
+   happens next, then the board filling up again. Transform and opacity only; with reduced motion all of it is simply
+   there. */
+.wrapup .wu { --wu-beat: var(--dur-slow); display: flex; flex-direction: column; gap: var(--sp-5); }
+.wrapup .wu-sec { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.wrapup .wu-h { margin: 0; color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.wrapup .wu-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin: 0; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+
+/* The numbers. */
+.wrapup .wu-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.wrapup .wu-stat { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-3); border-radius: var(--r-lg); background: var(--wash); animation: wu-up var(--dur-enter) var(--ease) backwards; animation-delay: calc(var(--dur-fast) * var(--wu-i, 0)); }
+.wrapup .wu-stat-v { color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); font-variant-numeric: tabular-nums; }
+.wrapup .wu-stat-k { color: var(--muted); font-size: var(--fs-sm); }
+.wrapup .wu-hidden { display: inline-flex; align-items: center; color: var(--muted); }
+
+@property --wu-n { syntax: "<integer>"; inherits: false; initial-value: 0; }
+.wrapup .wu-n { display: inline-grid; }
+.wrapup .wu-n > span, .wrapup .wu-n::after { grid-area: 1 / 1; text-align: start; }
+.wrapup .wu-n > span { animation: wu-under calc(var(--wu-beat) * 3) var(--ease-linear) both; }
+.wrapup .wu-n::after { counter-reset: wu-n var(--wu-n); content: counter(wu-n) / ""; opacity: 0; animation: wu-count calc(var(--wu-beat) * 3) var(--ease) both; }
+@keyframes wu-count { from { --wu-n: 0; opacity: 1; } 99% { opacity: 1; } to { --wu-n: var(--wu-to); opacity: 0; } }
+@keyframes wu-under { from { opacity: 0; } 99% { opacity: 0; } to { opacity: 1; } }
+
+/* The reveal: three places on plinths, the winner in the middle and tallest. */
+.wrapup .wu-podium { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.wrapup .wu-podium[data-count="1"] { grid-template-columns: minmax(0, 1fr); max-width: 22rem; margin-inline: auto; width: 100%; }
+.wrapup .wu-podium[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.wrapup .wu-place { --wu-delay: calc(var(--wu-beat) * 2 + var(--wu-beat) * 1.6 * var(--wu-step, 0)); position: relative; display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; animation: wu-rise var(--dur-slow) var(--ease-pop) backwards; animation-delay: var(--wu-delay); }
+.wrapup .wu-rank { align-self: center; display: inline-grid; place-items: center; width: 2rem; height: 2rem; border-radius: var(--r-round); background: var(--fill2); color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; }
+.wrapup .wu-place[data-place="1"] .wu-rank { background: var(--accent-fill); color: var(--on-accent); }
+.wrapup .wu-card { position: relative; display: flex; flex-direction: column; gap: var(--sp-1); min-height: 5.5rem; padding: var(--sp-3); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); }
+.wrapup .wu-card-text { color: var(--ink); font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; }
+.wrapup .wu-place[data-place="1"] .wu-card-text { font-size: var(--fs-body); font-weight: var(--fw-medium); }
+/* The winner's glow: a ring of the accent that breathes in once, after the card has landed. */
+.wrapup .wu-place[data-place="1"] .wu-card::before { content: ""; position: absolute; inset: calc(var(--sp-05) * -1); border-radius: var(--r-xl); outline: var(--bw-strong) solid var(--accent); outline-offset: 0; opacity: 0; pointer-events: none; animation: wu-glow calc(var(--wu-beat) * 4) var(--ease) forwards; animation-delay: calc(var(--wu-delay) + var(--wu-beat)); }
+.wrapup .wu-place-act { position: absolute; inset-block-start: var(--sp-8); inset-inline-end: var(--sp-1); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.wrapup .wu-place:hover .wu-place-act, .wrapup .wu-place:focus-within .wu-place-act { opacity: 1; }
+.wrapup .wu-plinth { display: block; height: 1.25rem; border-radius: var(--r-sm); background: var(--fill2); transform-origin: bottom; animation: wu-grow var(--dur-slow) var(--ease) backwards; animation-delay: var(--wu-delay); }
+.wrapup .wu-place[data-place="1"] .wu-plinth { height: 2.75rem; background: var(--accent-fill, var(--fill2)); }
+.wrapup .wu-place[data-place="2"] .wu-plinth { height: 2rem; }
+@keyframes wu-rise { from { opacity: 0; transform: translateY(var(--sp-6)) scale(.94); } to { opacity: 1; transform: none; } }
+@keyframes wu-grow { from { transform: scaleY(0); } to { transform: none; } }
+@keyframes wu-glow { 0% { opacity: 0; transform: scale(.98); } 30% { opacity: 1; transform: scale(1.01); } 100% { opacity: .55; transform: none; } }
+@keyframes wu-up { from { opacity: 0; transform: translateY(var(--sp-2)); } to { opacity: 1; transform: none; } }
+
+.wrapup .wu-veil { flex-direction: row; align-items: center; gap: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-lg); background: var(--wash); }
+.wrapup .wu-veil-mark { display: inline-grid; place-items: center; flex: none; width: 2rem; height: 2rem; border-radius: var(--r-round); background: var(--fill2); color: var(--muted); }
+.wrapup .wu-veil-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.wrapup .wu-veil-head { margin: 0; color: var(--ink); font-weight: var(--fw-semibold); }
+
+/* The credits: a face for each person, in their colour from the header, coming in one after another. */
+.wrapup .wu-credits { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.wrapup .wu-credit { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; padding: var(--sp-2); border-radius: var(--r-md); animation: wu-up var(--dur-enter) var(--ease) backwards; animation-delay: calc(var(--wu-beat) * 7 + var(--dur-base) * var(--wu-i, 0)); }
+.wrapup .wu-face { box-sizing: border-box; display: inline-grid; place-items: center; flex: none; width: 2rem; height: 2rem; border-radius: var(--r-round); background: var(--peer, var(--fill2)); color: var(--on-peer, var(--ink)); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh-flat); }
+.wrapup .wu-face-app { background: var(--fill2); color: var(--muted); }
+.wrapup .wu-credit-words { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.wrapup .wu-credit-name { color: var(--ink); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wrapup .wu-roles { display: flex; flex-wrap: wrap; gap: var(--sp-05); }
+.wrapup .wu-role { padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--wash); color: var(--ink2); font-size: var(--fs-micro); line-height: var(--lh); }
+
+/* What happens next: a checklist that can go on to Builder, Canvas or the clipboard. */
+.wrapup .wu-next { display: flex; flex-direction: column; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; }
+.wrapup .wu-step { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); animation: wu-up var(--dur-enter) var(--ease) backwards; animation-delay: calc(var(--wu-beat) * 9 + var(--dur-fast) * var(--wu-i, 0)); }
+.wrapup .wu-step:hover { background: var(--hover); }
+.wrapup .wu-box { flex: none; width: 1rem; height: 1rem; margin-top: var(--sp-05); border: var(--bw-md, 1.5px) solid var(--line-2, var(--line)); border-radius: var(--r-xs); }
+.wrapup .wu-step-words { display: flex; flex: 1; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.wrapup .wu-step-text { color: var(--ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.wrapup .wu-step-act { flex: none; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.wrapup .wu-step:hover .wu-step-act, .wrapup .wu-step:focus-within .wu-step-act { opacity: 1; }
+.wrapup .wu-more { padding-inline-start: var(--sp-8); }
+.wrapup .wu-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.wrapup .wu-said { color: var(--muted); font-size: var(--fs-meta); }
+.wrapup .wu-said.bad { color: var(--danger-ink); }
+
+/* How it filled up: a small copy of the board whose cards come back in the order they were written. */
+.wrapup .wu-fill { display: grid; grid-template-columns: repeat(var(--wu-lanes, 3), minmax(0, 1fr)); gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--r-lg); background: var(--wash); }
+.wrapup .wu-lane { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.wrapup .wu-lane-name { color: var(--muted); font-size: var(--fs-micro); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wrapup .wu-tiles { display: grid; grid-template-rows: repeat(var(--wu-rows, 4), 0.75rem); gap: var(--sp-05); }
+.wrapup .wu-tile { position: relative; display: block; border-radius: var(--r-2xs); background: var(--peer, var(--ink2)); opacity: 0; transform: scale(.6); transition: opacity var(--dur-base) var(--ease), transform var(--dur-base) var(--ease-pop); }
+.wrapup .wu-tile.on { opacity: .75; transform: none; }
+.wrapup .wu-tile.on.voted { opacity: 1; }
+.wrapup .wu-tile::after { content: ""; position: absolute; inset: calc(var(--sp-05) * -1); border-radius: var(--r-xs); outline: var(--bw-strong) solid var(--accent); outline-offset: 0; opacity: 0; transition: opacity var(--dur-base) var(--ease); }
+.wrapup .wu-tile.on.voted::after { opacity: var(--wu-heat, 0); }
+
+.wrapup .wu-rhythm { position: relative; display: flex; align-items: flex-end; gap: 1px; height: 1.5rem; }
+.wrapup .wu-beat { flex: 1; height: 100%; border-radius: var(--r-2xs); background: var(--line); transform: scaleY(var(--wu-h, .1)); transform-origin: bottom; transition: background-color var(--dur-fast) var(--ease); }
+.wrapup .wu-beat.past { background: var(--accent); }
+.wrapup .wu-head { position: absolute; inset-block: 0; inset-inline-start: calc(var(--wu-at, 1) * 100%); width: 1px; background: var(--ink); pointer-events: none; }
+.wrapup .wu-scrub { display: flex; align-items: center; gap: var(--sp-2); }
+.wrapup .wu-range { flex: 1; min-width: 0; accent-color: var(--accent); }
+.wrapup .wu-line { min-height: calc(var(--fs-meta) * 1.6); }
+.wrapup .wu-moments { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.wrapup .wu-moment { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm, var(--hit)); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--fill2); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+.wrapup .wu-moment:hover { background: var(--hover); }
+.wrapup .wu-moment.here { background: var(--accent-fill); color: var(--on-accent); }
+.wrapup .wu-moment:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 2px; }
+.wrapup .wu-moment-at { color: inherit; opacity: var(--op-soft, .7); font-variant-numeric: tabular-nums; }
+
+@media (max-width: 560px) {
+  .wrapup .wu-podium { grid-template-columns: minmax(0, 1fr); }
+  .wrapup .wu-place[data-place="1"] { order: -1; }
+  .wrapup .wu-plinth { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wrapup .wu-stat, .wrapup .wu-place, .wrapup .wu-plinth, .wrapup .wu-credit, .wrapup .wu-step, .wrapup .wu-n > span { animation: none; }
+  .wrapup .wu-n::after { display: none; animation: none; }
+  .wrapup .wu-place[data-place="1"] .wu-card::before { animation: none; opacity: .55; }
+  .wrapup .wu-tile, .wrapup .wu-tile::after, .wrapup .wu-beat, .wrapup .wu-place-act, .wrapup .wu-step-act { transition: none; }
+}
+:root[data-motion="reduced"] .wrapup .wu-stat, :root[data-motion="reduced"] .wrapup .wu-place, :root[data-motion="reduced"] .wrapup .wu-plinth,
+:root[data-motion="reduced"] .wrapup .wu-credit, :root[data-motion="reduced"] .wrapup .wu-step, :root[data-motion="reduced"] .wrapup .wu-n > span { animation: none; }
+:root[data-motion="reduced"] .wrapup .wu-n::after { display: none; animation: none; }
+:root[data-motion="reduced"] .wrapup .wu-place[data-place="1"] .wu-card::before { animation: none; opacity: .55; }
+:root[data-motion="reduced"] .wrapup .wu-tile, :root[data-motion="reduced"] .wrapup .wu-tile::after, :root[data-motion="reduced"] .wrapup .wu-beat { transition: none; }

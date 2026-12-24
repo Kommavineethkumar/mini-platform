@@ -217,17 +217,17 @@ describe("the Widget Gallery", () => {
     const medium = () => card("dev.mini.schedule/next").querySelector<HTMLButtonElement>('[aria-label="Medium"]')?.click();
     await act(async () => { medium(); });
     expect(card("dev.mini.schedule/next").textContent).toContain("Review");
-    expect(card("dev.mini.schedule/next").textContent).not.toContain("free before the next island");
+    expect(card("dev.mini.schedule/next").textContent).not.toContain("free before the next event");
     expect(settings).toHaveBeenCalledWith("dev.mini.schedule");
 
     await act(async () => { render(null, root); });
     lab = { labsRiver: true };
     await act(async () => { render(h(WidgetsPage, props()), root); });
     await settle();
-    expect(chip()).toBe("Next two islands");
+    expect(chip()).toBe("Next two events");
     // At the medium size the rows show their words.
     await act(async () => { medium(); });
-    expect(card("dev.mini.schedule/next").textContent).toContain("45 minutes free before the next island");
+    expect(card("dev.mini.schedule/next").textContent).toContain("45 minutes free before the next event");
     // The card keeps the widget's own name; only its preview follows the lab. Nothing is run to draw it.
     expect(card("dev.mini.schedule/next").querySelector(".wg-head .tt")?.textContent).toBe("Up next");
     expect(card("dev.test.notes/recent").querySelector(".wg-chip-t")?.textContent).toBe("Recent notes");
@@ -277,7 +277,7 @@ describe("the Widget Gallery", () => {
   it("asks to install an app that is not installed before it places its widget", async () => {
     await act(async () => { render(h(WidgetsPage, props()), root); });
     await settle();
-    expect(card("dev.test.weather/now").textContent).toContain("Install Weather to use");
+    expect(card("dev.test.weather/now").textContent).toContain("Adding this also installs Weather.");
     await act(async () => { must(button(card("dev.test.weather/now"), "Add to sidebar")).click(); });
     await settle();
     expect(document.body.textContent).toContain("Weather");
@@ -319,6 +319,18 @@ describe("the sidebar widget block", () => {
     moveInSidebar("a", 1);
     await settle();
     expect(sidebarWidgets.value.map((w) => w.id)).toEqual(["c", "b", "a"]);
+  });
+
+  it("shows the rows it holds back at a press, and puts them away when the card is folded", async () => {
+    await mountBlock(st({ data: { kind: "list", items: Array.from({ length: 5 }, (_, i) => ({ title: `Note ${i + 1}` })) } as never }));
+    const title = () => root.querySelector<HTMLButtonElement>(".sw-title")!, rows = () => root.querySelectorAll(".sw-body .wv-title").length;
+    await act(async () => { title().click(); });
+    expect(rows()).toBe(2);
+    await act(async () => { must(button(root, "Show 3 more")).click(); });
+    expect(rows()).toBe(5);
+    await act(async () => { title().click(); });
+    await act(async () => { title().click(); });
+    expect(rows()).toBe(2);
   });
 
   it("opens the app while loading and after the initial read fails", async () => {

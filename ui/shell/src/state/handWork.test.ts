@@ -1,6 +1,6 @@
 // Handing work over, as rules: what is with somebody, who left with work still theirs, what is told, and what a teammate can read of it.
 import { describe, expect, it } from "vitest";
-import { TASKS_MAX, WORDS_MAX, cleanNote, countOf, countWords, goneWith, overId, overTitle, overTo, overValue, parseOver, rowsOf, stayedWords, workOf } from "./handWork";
+import { TASKS_MAX, WORDS_MAX, cleanNote, countOf, countWords, goneWith, leftTitle, overId, overTitle, overTo, overValue, parseOver, rowsOf, stayedWords, workOf } from "./handWork";
 import type { DiscussionEntry } from "./itemDiscussionsLogic";
 
 const task = (id: string, assignee: string | null, due: string | null = null, column = "todo") => ({ id, title: id.toUpperCase(), column, due, assignee });
@@ -59,6 +59,10 @@ describe("what was handed", () => {
   });
 });
 
+it("says who left, and how much is still theirs", () => {
+  expect(leftTitle([{ name: "Cal", n: 1 }], "Atlas")).toBe("Cal left, and 1 thing in Atlas is still theirs");
+  expect(leftTitle([{ name: "Cal", n: 1 }, { name: "", n: 2 }], "Atlas")).toBe("2 people left, and 3 things in Atlas are still theirs");
+});
 it("says what stayed, once for each reason", () => {
   const s = (title: string, why: "moved" | "gone" | "refused" | "lost") => ({ title, why });
   expect(stayedWords([s("A", "moved"), s("B", "gone"), s("C", "moved")])).toBe("“A” and “C” were changed by somebody else a moment ago. “B” is gone.");

@@ -32,13 +32,13 @@ export const orgPath = (scope: CollabScope, path: string): string => `orgs/${enc
 // ---------------------------------------------------------------- the sheet
 
 export type DiscussionSheet =
-  /** One item's discussion. `hand`: with "Hand to a teammate" open. `back`: it was opened from the list. */
-  | { mode: "item"; item: DiscussedItem; hand?: boolean; back?: boolean }
+  /** One item's discussion. `hand`: with "Hand to a teammate" open. `back`: it was opened from the list. `mention`: this person is put into the comment being written. */
+  | { mode: "item"; item: DiscussedItem; hand?: boolean; back?: boolean; mention?: { id: string; name: string } }
   | { mode: "list"; scope: CollabScope };
 export const discussionSheet = signal<DiscussionSheet | null>(null);
 export const closeDiscussions = (): void => { discussionSheet.value = null; };
 
-export function openDiscussion(v: Pick<SharedView, "appId" | "key" | "title" | "scope"> & { viewId?: string }, o: { hand?: boolean; back?: boolean } = {}): void {
+export function openDiscussion(v: Pick<SharedView, "appId" | "key" | "title" | "scope"> & { viewId?: string }, o: { hand?: boolean; back?: boolean; mention?: { id: string; name: string } } = {}): void {
   discussionSheet.value = { mode: "item", item: { appId: v.appId, ...(v.viewId ? { viewId: v.viewId } : {}), key: v.key, title: v.title, scope: v.scope }, ...o };
 }
 
@@ -181,6 +181,8 @@ export async function changeEntry(item: DiscussedItem, conversation: string, cha
 const infos = computed<ReadonlyMap<string, SharedInfo>>(() => {
   const out = new Map<string, SharedInfo>();
   for (const v of sharedViews.value.values()) {
+    // The app has its own place to talk about this item. Nothing on offer here: no button, count, menu row or hand-over.
+    if (v.discussion === false) continue;
     const e = entryOf(v);
     out.set(sharedRef(v.scope.key, v.appId, v.key), infoFor(e, v.scope.capabilities.canWrite, e ? readSeq(v.scope, e.conversation) : 0, v.scope.self?.id));
   }

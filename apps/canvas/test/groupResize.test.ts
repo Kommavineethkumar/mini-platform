@@ -1,6 +1,6 @@
-// Resizing several selected shapes together by a corner of the box round them: the shapes, their lines and what holds.
+// Resizing several selected shapes together by a corner or side of the box round them: the shapes, their lines and what holds.
 import { describe, expect, it } from "vitest";
-import { dragGroup, groupCornerAt, groupOps, groupPatches, groupStart, keepGroup, GROUP_LEAST, type GroupStart } from "../src/groupResize";
+import { dragGroup, groupHandleAt, groupOps, groupPatches, groupStart, keepGroup, GROUP_LEAST, type GroupStart } from "../src/groupResize";
 import { applyOp, type Doc, type DocOp, type Shape, type ShapeId } from "../src/model";
 import { createSnapper } from "../src/snap";
 import { Layout } from "../src/spatial";
@@ -27,11 +27,13 @@ describe("the box round several shapes", () => {
     expect(groupStart(odd, [A, B])).toBeNull();
   });
 
-  it("a corner is found a little outside the shapes, and only a corner", () => {
+  it("a corner or side is found a little outside the shapes, and a side only where there is room for it", () => {
     const b = { x: 0, y: 0, w: 300, h: 100 };
-    expect(groupCornerAt(b, { x: 304, y: 104 }, 6, 1)).toBe("se");
-    expect(groupCornerAt(b, { x: 150, y: -4 }, 6, 1)).toBeNull();
-    expect(groupCornerAt(b, { x: 304, y: 50 }, 6, 1)).toBeNull();
+    expect(groupHandleAt(b, { x: 304, y: 104 }, 6, 1)).toBe("se");
+    expect(groupHandleAt(b, { x: 150, y: -4 }, 6, 1)).toBe("n");
+    expect(groupHandleAt(b, { x: 304, y: 50 }, 6, 1)).toBe("e");
+    expect(groupHandleAt(b, { x: 100, y: 50 }, 6, 1)).toBeNull();
+    expect(groupHandleAt({ ...b, h: 10 }, { x: 304, y: 5 }, 2, 1)).toBeNull();
   });
 });
 
@@ -50,6 +52,17 @@ describe("resizing them together", () => {
     expect(dragGroup(g, "se", 30, 10, true)).toEqual({ x: -30, y: -10, w: 360, h: 120 });
     expect(keepGroup(g, "se", dragGroup(g, "se", 300, 0))).toEqual({ x: 0, y: 0, w: 600, h: 200 });
     expect(keepGroup(g, "nw", dragGroup(g, "nw", -300, 0))).toEqual({ x: -300, y: -100, w: 600, h: 200 });
+  });
+
+  it("a side pulls one way only, about the middle with Alt, and takes the other way along with Shift", () => {
+    const l = two(), g = started(l, [A, B]);
+    expect(dragGroup(g, "e", 300, 70)).toEqual({ x: 0, y: 0, w: 600, h: 100 });
+    expect(dragGroup(g, "n", 70, -100)).toEqual({ x: 0, y: -100, w: 300, h: 200 });
+    expect(dragGroup(g, "w", -30, 0, true)).toEqual({ x: -30, y: 0, w: 360, h: 100 });
+    expect(keepGroup(g, "e", dragGroup(g, "e", 300, 0))).toEqual({ x: 0, y: -50, w: 600, h: 200 });
+    expect(keepGroup(g, "s", dragGroup(g, "s", 0, -50))).toEqual({ x: 75, y: 0, w: 150, h: 50 });
+    const doc = apply(l.doc, groupOps(l, g, dragGroup(g, "e", 300, 70)));
+    expect([box(doc, A), box(doc, B)]).toEqual([[0, 0, 200, 100], [400, 0, 200, 50]]);
   });
 
   it("never turns inside out: the smallest shape keeps a size that can be seen", () => {
@@ -112,9 +125,9 @@ describe("the gesture", () => {
     expect(step(wrote.mode, { type: "cancel" }, ctx(l)).effects).toMatchObject([{ type: "resize", rect: { w: 300, h: 100 }, final: true }]);
   });
 
-  it("a side, or a board that can only be read, starts none", () => {
-    const l = two();
-    expect(step({ kind: "idle" }, { ...down, handle: "e" } as Input, ctx(l)).mode.kind).not.toBe("resizing");
+  it("a side starts one too, and a board that can only be read starts none", () => {
+    const l = two(), side = step({ kind: "idle" }, { ...down, handle: "e" } as Input, ctx(l)).mode;
+    expect(step(side, move(604, 204), ctx(l)).mode).toMatchObject({ kind: "resizing", handle: "e", rect: { x: 0, y: 0, w: 600, h: 100 } });
     expect(step({ kind: "idle" }, down, ctx(l, { readOnly: true })).mode.kind).not.toBe("resizing");
   });
 

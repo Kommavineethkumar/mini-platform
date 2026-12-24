@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The Library's catalogue grid with no mouse (NU7): Tab reaches it once, the arrows move through the cards in two
-// dimensions as they are laid out, Enter or Space opens a card's details, and a card's own Get or Update button is the next
+// dimensions as they are laid out, Enter or Space opens a card's details, and a card's own Install or Update button is the next
 // Tab stop of that card only.
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -78,15 +78,15 @@ describe("the Library's catalogue grid", () => {
     expect(card("Term").querySelector(".lib-top .btn")).toBeNull();
     expect(pills("Notes")).toEqual(["Blocked"]);
     expect(card("Notes").querySelector('[aria-label="Update Notes"]')).not.toBeNull();
-    // not installed here: nothing of yours is blocked, so the card offers Get as usual
+    // not installed here: nothing of yours is blocked, so the card offers Install as usual
     expect(pills("Reader")).toEqual([]);
-    expect(card("Reader").querySelector('[aria-label="Get Reader"]')).not.toBeNull();
+    expect(card("Reader").querySelector('[aria-label="Install Reader"]')).not.toBeNull();
     expect(root.textContent).not.toMatch(/blocked by/i);
   });
 
-  it("takes one Tab stop: the first card and its own Get button", () => {
+  it("takes one Tab stop: the first card and its own Install button", () => {
     mount();
-    expect(tabStops()).toEqual(["Agent", "Get Agent"]);
+    expect(tabStops()).toEqual(["Agent", "Install Agent"]);
   });
 
   it("moves in two dimensions with the arrows, Home and End, and the Tab stop follows", () => {
@@ -106,7 +106,7 @@ describe("the Library's catalogue grid", () => {
     expect(focused()).toBe("Agent");
     key("End", { metaKey: true });
     expect(focused()).toBe("Grid");
-    expect(tabStops()).toEqual(["Grid", "Get Grid"]);
+    expect(tabStops()).toEqual(["Grid", "Install Grid"]);
   });
 
   it("opens the focused card with its own button, which Enter and Space press", () => {
@@ -117,13 +117,13 @@ describe("the Library's catalogue grid", () => {
     expect(calls).toEqual(["open Calendar"]);
   });
 
-  it("gets an app without opening its card, and arrows on from the Get button", () => {
+  it("gets an app without opening its card, and arrows on from the Install button", () => {
     mount();
-    const get = must(root.querySelector<HTMLButtonElement>('[aria-label="Get Docs"]'));
+    const get = must(root.querySelector<HTMLButtonElement>('[aria-label="Install Docs"]'));
     act(() => get.click());
     expect(calls).toEqual(["get Docs"]);
     act(() => get.focus());
-    expect(tabStops()).toEqual(["Docs", "Get Docs"]);
+    expect(tabStops()).toEqual(["Docs", "Install Docs"]);
     key("ArrowRight");
     expect(focused()).toBe("Editor");
   });
@@ -139,7 +139,7 @@ describe("the Library's catalogue grid", () => {
     mount();
     act(() => open("Files").focus());
     mount(ENTRIES.slice(0, 2));
-    expect(tabStops()).toEqual(["Browser"]); // Browser is installed: it shows its status, not a Get button
+    expect(tabStops()).toEqual(["Browser"]); // Browser is installed: it shows its status, not an Install button
   });
 });
 
@@ -276,10 +276,12 @@ describe("Library update accuracy", () => {
       detail: { reason: "update_offer_changed" } } as never));
     vi.spyOn(api, "updates").mockResolvedValue({ updates: [] });
     vi.spyOn(api, "catalogWithStatus").mockResolvedValueOnce({ ...verified, entries: [offer] }).mockResolvedValue({ ...verified, entries: [newer] });
+    apps.value = [{ id: "dev.test.calendar", version: "1.0.0", enabled: true, source: "local", scope: { kind: "user" }, manifest: { id: "dev.test.calendar", name: "Calendar", version: "1.0.0", views: [], actions: [], capabilities: [] } }] as never;
     await show();
-    const button = must(root.querySelector<HTMLButtonElement>('button[data-app="dev.test.calendar"]'));
-    await act(async () => button.click());
-    expect(update.mock.calls).toEqual([[offer.packageId, { version: "1.1.0", expectedSource: "portal:exact", expectedSha256: "a".repeat(64) }]]);
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); // the page has settled
+    const button = must(root.querySelector<HTMLButtonElement>('[data-update-row] button[aria-label="Update Calendar"]'));
+    await act(async () => { button.click(); await new Promise((r) => setTimeout(r, 0)); });
+    expect(update.mock.calls).toEqual([[offer.packageId, { scope: { kind: "user" }, version: "1.1.0", expectedSource: "portal:exact", expectedSha256: "a".repeat(64) }]]);
   });
 
   const builtInBrowser = {
@@ -302,6 +304,7 @@ describe("Library update accuracy", () => {
       source: browserMirror.source, sha256: browserMirror.sha256, added: [], policy: "click", locked: false,
     } };
     try {
+      apps.value = [{ id: "dev.mini.browser", version: "1.0.0", enabled: true, source: "local", scope: { kind: "user" }, manifest: { id: "dev.mini.browser", name: "Browser", version: "1.0.0", views: [], actions: [], capabilities: [] } }] as never;
       await show("apps");
       await vi.waitFor(() => expect(root.textContent).toContain("Catalogue mirror only"));
       const card = must(root.querySelector('[data-grid-cell]'));
@@ -309,6 +312,7 @@ describe("Library update accuracy", () => {
       expect(card.querySelector('button[data-app="dev.mini.browser"]')).toBeNull();
       expect(send).not.toHaveBeenCalled();
 
+      await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
       await click("Review updates");
       const row = must(root.querySelector('[data-update-row="dev.mini.browser"]'));
       expect(row.textContent).toContain("1.0.0 → 1.1.0");
@@ -316,11 +320,15 @@ describe("Library update accuracy", () => {
       expect(row.textContent).toContain("+ host.process");
       expect(row.textContent).not.toContain("Mirror notes");
       expect(root.textContent).not.toContain("2.0.0");
-      const icon = must(row.querySelector<HTMLButtonElement>('button[data-app="dev.mini.browser"]'));
-      await act(async () => { icon.click(); });
+      // One control on the row: the review, which carries the exact offer the row shows.
+      expect(row.querySelector(".upd-btn")).toBeNull();
+      const review = must(row.querySelector<HTMLButtonElement>('button[aria-label="Review Browser"]'));
+      await act(async () => { review.click(); await new Promise((r) => setTimeout(r, 0)); });
       expect(send.mock.calls).toEqual([["dev.mini.browser", {
-        version: "1.1.0", expectedSource: "local", expectedSha256: "a".repeat(64),
+        scope: { kind: "user" }, version: "1.1.0", expectedSource: "local", expectedSha256: "a".repeat(64),
       }]]);
+      await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+      await act(async () => { must([...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === "Cancel")).click(); });
       await click("Browser");
       expect(root.textContent).toContain("Update to 1.1.0");
       expect(root.textContent).not.toContain("Mirror notes");
@@ -341,7 +349,8 @@ describe("Library update accuracy", () => {
 
   it("uses the same exact Browser offer in Update all", async () => {
     const builtInSafe = { ...builtInBrowser, permissionsAdded: [] };
-    vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ ...verified, entries: [builtInSafe, browserMirror] });
+    const waits: RichEntry = { ...entry("Calendar", { version: "1.1.0", installed: true, updateAvailable: true }), permissionsAdded: [{ id: "net.fetch", change: "new" }] };
+    vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ ...verified, entries: [builtInSafe, browserMirror, waits] });
     vi.spyOn(api, "updates").mockResolvedValue({ updates: [] });
     const send = vi.spyOn(api, "updateApp").mockRejectedValue(new Error("Fixture stopped before install"));
     const previousFailures = updateFailures.peek();
@@ -368,9 +377,8 @@ describe("Library update accuracy", () => {
     const send = vi.spyOn(api, "updateApp").mockRejectedValue(new Error("Fixture stopped before install"));
     try {
       await show();
-      const icon = must(root.querySelector<HTMLButtonElement>('button[data-app="dev.mini.browser"]'));
-      expect(icon).not.toBeNull();
-      await act(async () => { activate("local:fixture-b"); icon.click(); });
+      const review = must(root.querySelector<HTMLButtonElement>('button[aria-label="Review Browser"]'));
+      await act(async () => { activate("local:fixture-b"); review.click(); });
       await vi.waitFor(() => expect(reply).toBeTypeOf("function"));
       expect(root.querySelector('[data-update-row="dev.mini.browser"]')).toBeNull();
       await act(async () => { reply({ ...verified, entries: [browserMirror] }); });

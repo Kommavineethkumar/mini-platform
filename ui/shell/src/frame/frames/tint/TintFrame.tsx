@@ -20,7 +20,7 @@ import { InboxButton } from "../../Inbox";
 import { frameApps, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
 import { useNarrow } from "../narrow";
-import { appStatusLabel, entryHint, LAYERS, layerOpen, paneKind, SplitButton, TabCloseButton, useFrameLists } from "../shared";
+import { appStatusLabel, entryHint, entrySub, LAYERS, layerOpen, paneKind, SplitButton, TabCloseButton, useFrameLists } from "../shared";
 import { HOVER_DELAY, LEAVE_DELAY, peekStep, reduceSide, type PeekEvent, type SideEvent } from "./side";
 
 const CARD_ID = "tint-side";
@@ -89,7 +89,7 @@ function ListRow({ e, current, onPick }: { e: SbEntry; current: boolean; onPick:
       <button type="button" class="tint-hit" aria-label={hint} title={hint} aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
         <span class="tint-ic"><AppIcon src={e.iconUrl ?? api.iconUrl(e.appId)} size={16} /></span>
         <span class="tint-lb">{e.title}</span>
-        {e.kind === "chat" && e.subtitle && <em class="tint-hint">{e.subtitle}</em>}
+        {e.kind === "chat" && entrySub(e) && <em class="tint-hint">{entrySub(e)}</em>}
       </button>
       <TabCloseButton entry={e} class="tint-x" size={12} stroke={2} />
     </li>

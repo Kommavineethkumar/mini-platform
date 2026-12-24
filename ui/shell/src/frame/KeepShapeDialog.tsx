@@ -1,7 +1,7 @@
 // Save the shape of a workspace or project as a set for the next one (docs/design/project-starters.md). Every item is listed with
 // exactly what is kept of it, and can be left out; where the project's name stands, the next one's will. Nothing here is changed.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, Skeleton } from "@mini/kit";
+import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, Icon, Skeleton } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { AppIcon } from "../pages/common/ui";
 import { newSetId, readShape, removeSet, saveSet, savedSets } from "../state/savedSets";
@@ -17,8 +17,10 @@ export function KeepShapeDialog() {
   return scope ? <Keep key={scope.key} scope={scope} /> : null;
 }
 
-const APP: Record<ShapeKind, { id: string; name: string }> = { task: STARTER_APPS.task, note: STARTER_APPS.note, event: STARTER_APPS.event, column: STARTER_APPS.board };
-const MORE: Record<ShapeKind, [string, string]> = { task: ["task", "tasks"], note: ["note", "notes"], event: ["event", "events"], column: ["frame", "frames"] };
+/** The two lists are Mini's own, not an app's. */
+const LISTS = { step: { icon: "check", name: "First steps for everyone new" }, topic: { icon: "users", name: "Who to ask" } } as const;
+const APP: Record<Exclude<ShapeKind, keyof typeof LISTS>, { id: string; name: string }> = { task: STARTER_APPS.task, note: STARTER_APPS.note, event: STARTER_APPS.event, column: STARTER_APPS.board };
+const MORE: Record<ShapeKind, [string, string]> = { task: ["task", "tasks"], note: ["note", "notes"], event: ["event", "events"], column: ["frame", "frames"], step: ["step", "steps"], topic: ["topic", "topics"] };
 
 async function takeBack(scope: CollabScope, id: string): Promise<void> {
   try { const s = (await savedSets(scope)).find((x) => x.set.id === id); if (s) await removeSet(scope, s); }
@@ -66,9 +68,9 @@ function Keep({ scope }: { scope: CollabScope }) {
       ) : !shape ? (
         <div class="starter-sets" role="status" aria-label={`Reading what is in ${place}`}><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></div>
       ) : !items.length ? (
-        <Empty icon="bookmark" title={`Nothing is in ${place} yet`} sub="A set is made from tasks, notes, events and named frames on the canvas." />
+        <Empty icon="bookmark" title={`Nothing is in ${place} yet`} sub="A set is made from tasks, notes, events, named frames on the canvas, first steps and who to ask." />
       ) : <>
-        <p class="starter-was">Names, days, headings and checklist lines are kept, as listed here. Descriptions, comments, who did what and the rest of what was written are not.</p>
+        <p class="starter-was">Names, days, headings, checklist lines, first steps and topics are kept, as listed here. Descriptions, comments, who did what and the rest of what was written are not.</p>
         <div class="starter-asks three">
           <Field label="Name of the set" value={setName} onInput={(v) => setSetName([...v].slice(0, SET_NAME_MAX).join(""))} error={nameError} disabled={busy} />
           <Field label="Name to replace next time" value={name} onInput={(v) => setName_([...v].slice(0, NAME_MAX).join(""))} disabled={busy} />
@@ -76,14 +78,15 @@ function Keep({ scope }: { scope: CollabScope }) {
         </div>
         <div class="starter-plan">
           {SHAPE_KINDS.map((kind) => {
-            const mine = items.filter((i) => i.kind === kind), app = APP[kind], more = shape.more[kind], all = mine.every((i) => !off.has(i.id));
+            const mine = items.filter((i) => i.kind === kind), list = kind === "step" || kind === "topic" ? LISTS[kind] : null, app = kind === "step" || kind === "topic" ? null : APP[kind], more = shape.more[kind], all = mine.every((i) => !off.has(i.id));
             if (!mine.length) return null;
             return (
               <fieldset key={kind} disabled={busy}>
-                <legend><AppIcon icon={appById.value.get(app.id)?.manifest.icon} name={app.name} size={18} /><span>{app.name}</span></legend>
+                <legend>{app ? <AppIcon icon={appById.value.get(app.id)?.manifest.icon} name={app.name} size={18} /> : <Icon name={list?.icon ?? "check"} size={18} />}<span>{(app ?? list)?.name}</span></legend>
+                {kind === "topic" && <p class="starter-more">Names of people are not kept. Whoever starts from the set chooses who looks after each.</p>}
                 {mine.length > 3 && <div><Button size="sm" kind="ghost" onClick={() => flip(mine.map((i) => i.id), !all)}>{all ? `Leave out all ${MORE[kind][1]}` : `Keep all ${MORE[kind][1]}`}</Button></div>}
                 {mine.map((i) => (
-                  <Checkbox key={i.id} checked={!off.has(i.id)} disabled={busy} sub={shapeLine(i, date)} onChange={(on) => flip([i.id], on)}
+                  <Checkbox key={i.id} checked={!off.has(i.id)} disabled={busy} sub={shapeLine(i, date) || undefined} onChange={(on) => flip([i.id], on)}
                     label={(titles.get(i.id) ?? [i.title]).flatMap((part, n) => (n ? [<em class="starter-name" key={n}>name</em>, part] : [part]))} />
                 ))}
                 {more > 0 && <p class="starter-more">{more} more {MORE[kind][more === 1 ? 0 : 1]} {more === 1 ? "does" : "do"} not fit in a set.</p>}
