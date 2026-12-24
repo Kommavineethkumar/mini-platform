@@ -21,7 +21,7 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 **Browser to Agent** (`ask.agent`): `prompt` (string); `attachments[]`, each `{ kind: "page", title, url, text }`. `text` is the page's visible text up to 4000 characters, or the person's selection. Nothing else: no profile, engine, cookie, history, tab id or webview id.
 
-**What the Agent keeps** (`Launch`): `prefill`, `attachments[]` (`kind`, `label`, `text`, `url`, `excerpt`), `send`, `source`; `mode` and `recipe` only when valid. Any other field of the hand-off is dropped.
+**What the Agent keeps** (`Launch`): `prefill`, `attachments[]` (`kind`, `label`, `text`, `url`, `excerpt`, and `from`, where the words came from, read with `parseSource`), `send`, `source`; `mode` and `recipe` only when valid. Any other field of the hand-off is dropped.
 
 **Agent to Editor** (open): `{ app: "dev.mini.editor", view: "main", params: { path, line?, column? } }`.
 
@@ -36,6 +36,8 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 **Browser to Editor** (selected text): `params.draft = { text, title, sourceUrl }`.
 
 **Browser to Notes** ("Kept about this page"): `params = { url, title }`, nothing else. Notes reads them as untrusted text (`apps/notes/src/about/match.ts` `aboutSubject`): only the known fields, cut to size, and `url` must be http(s).
+
+**Notes to Browser and Reader** (a quote's source, on the person's press; `apps/notes/src/sources/open.ts`): the view `sourceView` builds ([sources.md](sources.md)), nothing else. To the Browser `params = { url, quote? }`, and `kinFrom` (the note's own row id) while Kin is on and the note has a row; to the Reader `params = { path, page?, quote? }`. `quote` is at most 600 characters of the quote above the source line, never other text of the note. The installed apps are asked first: without the Browser the page opens as a plain link, without the Reader the note says so. "Copy sources" puts titles, page addresses and PDF file names on the clipboard, never a PDF's folders. Tests: `apps/notes/test/sources.test.ts`, `sources.ui.test.tsx`.
 
 **Browser research packet** (to a Portal project): `type`, `version`, `title`, `revision`, `entries[]` of `{ url, title, note?, excerpt? ... }`; private pages are left out and only named in a left-out list by site.
 
@@ -62,9 +64,77 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 | `core/history.ts:15` `recordVisit` and `worker.ts:122` `browser.history.search.v1` | visited addresses | the host's history, other apps by the action | `opts.private` is never recorded | `core/history.test.ts` |
 | `walkthroughRoom.ts:91` `share` and `ui/Walkthrough.tsx:198` | step URL, title, highlight | the teammates in the room | the highlight is skipped for a private tab; the room opens steps in a non-private identity (`:56`) | `walkthroughRoom.test.ts`, `ui/Walkthrough.test.tsx` |
 | `keptAbout.ts` `openKeptAbout` ("Kept about this page" in the page menu and the "…" menu, `ui/PageActions.tsx`) | URL (no fragment; no query when it looks like it carries a secret) and title, as view params | `dev.mini.notes`, view `about` in the sidebar panel | refuses before the address or title is read, same toast; `keptAboutParams` returns null for a private tab | `keptAbout.private.test.ts` |
-| `worker.ts` `browser.kept.list.v1` and `browser.kept.about.v1` (`kept.items` v1, rows built in `core/kept.ts`) | stored bookmarks: title (else the host), the host as the Bookmarks page shows it, folder name, date added, and the address in `open.params.url`; with Labs' Gathered highlights on, highlighted pages: title, the first highlight's text (list) or each highlight's text (about), how many. Never history, open tabs, a reader's note beside a highlight or where a page came from | any app or agent that calls the action (Notes' shelf and "Kept about this"); highlight rows only to the person and Notes (`dev.mini.notes`), never to an agent run, a guest agent or another app | the worker never reads private tabs (`KV.private`); a bookmark saved from a private tab is marked `private` (`ui/Main.tsx` `saveBookmark`, `core/bookmarks.ts`) and left out; a private tab never keeps a highlight (`highlights.ts`); only plain http(s) addresses without user info leave, re-checked for `open` | `worker.kept.test.ts`, `core/kept.test.ts` |
+| `worker.ts` `browser.kept.list.v1` and `browser.kept.about.v1` (`kept.items` v1, rows built in `core/kept.ts`) | stored bookmarks: title (else the host), the host as the Bookmarks page shows it, folder name, date added, and the address in `open.params.url`; with Labs' Gathered highlights on, highlighted pages: title, the first highlight's text (list) or each highlight's text (about), how many, and the same words cut to 300 characters in `open.params.quote`, so the row opens at the passage. Never history, open tabs, a reader's note beside a highlight or where a page came from | any app or agent that calls the action (Notes' shelf and "Kept about this"); highlight rows only to the person and Notes (`dev.mini.notes`), never to an agent run, a guest agent or another app | the worker never reads private tabs (`KV.private`); a bookmark saved from a private tab is marked `private` (`ui/Main.tsx` `saveBookmark`, `core/bookmarks.ts`) and left out; a private tab never keeps a highlight (`highlights.ts`); only plain http(s) addresses without user info leave, re-checked for `open` | `worker.kept.test.ts`, `core/kept.test.ts` |
+| Reader mode's selection: the SDK's own report of text selected in the Browser's document (`readerSelection.ts` `selectionOrigin`, through `mini.ui.selectionFrom`) | the selected text and, for words in Reader's article, the tab's URL and title, the same fields the live page's report carries (`lasso.ts` `buildReport`) | the shell's selection card, and what the person sends from it (Ask, Save to Notes, a cable) | while a private tab is in front the report is `{ text: "", private: true }` for anything selected here: Reader, the address, the find field (before this, Reader's words on a private tab were reported) | `readerSelection.test.ts`, `sdk/js/test/selection-from.test.ts` |
+| "Save table to Notes" under a table in Reader mode (`ui/ReaderTableActions.tsx`, through `highlightsToNotes`) | `{ capture: { url, title, selection, quoted: true, kind: "clip", app, prefer }, kinFrom?, kinPage? }`, `selection` the table as Markdown (whole rows, up to 20,000 characters), `url` without session or campaign fields; saved only when the person presses Save in Notes' sheet | `dev.mini.notes`, view `capture` | the button is not shown, and `highlightsToNotes` refuses | `ui/ReaderSource.ui.test.tsx` |
+| The right-click menu on words selected in Reader mode (`ui/ReaderSelectionMenu.tsx`) | "Ask the agent about the selection" and "Save selection to Notes" are `sharePageAction` as above, with Reader's words | the Agent, Notes | neither row is shown, and `sharePageAction` refuses | `ui/ReaderSource.ui.test.tsx`, `integrations.private.test.ts` |
+| Opening a finished PDF in Reader (`core/downloads.ts` `downloadOpenData`, intent `open.file`) | `{ path, mime, kinFrom?, source? }`, `source` exactly `{ kind: "page", url }`: the file's own address, else the page it was found on, through `sourceUrl` (no user name, session or campaign field, fragment) | the app the person opens PDFs with | neither `kinFrom` nor `source` for a private download | `core/downloads.test.ts` |
+
+"Copy with source", "Copy link to this passage", "Copy table" and the Highlights rail's copies put the page's title and cleaned address on the
+clipboard. That is the person's own copy, not a hand-off, so a private tab offers it too.
+
+### Coming in: a page at a passage
+
+Another app opens the Browser's main view with `{ url, quote? }` (`sourceView` in `sdk/js/src/source.ts`). `viewHandoff.ts` shows the tab
+already on that page (matched by `sourceKey`, never a private, agent or snoozed tab) or opens one, and `passageOpen.ts` finds the words once the
+page has loaded, selects them and lights their paragraph. When the words are gone the page stays and one line says so. A quote beside anything but
+an http(s) page is ignored. Nothing goes back to the app that asked (`passageOpen.test.ts`, `viewHandoff.passage.test.ts`).
 
 Any exit not in this table was not found by grep for `intents.send`, `openView(`, `setData(`, `writeText`, `ctx.cap(` and `kv.set`. Whoever adds an exit adds a row and a test.
+
+### What the Reader sends out
+
+A PDF picked from the computer, or a review revision, has no path in the workspace: it is named by its title and page in the
+text, has no source to open, and keeps no excerpts.
+
+| Exit (file) | What is sent | To whom | What stays | Test |
+|---|---|---|---|---|
+| `apps/reader/src/App.tsx` `sendToAgent` ("Ask the Agent about this page" / "selection") | a first question, and one attachment: the title and page (both, for a selection over two pages), up to 12,000 characters of the selection or the page, and for a workspace PDF `from { kind: "document", path, page, title, quote? }` (`notesHandoff.ts` `passageSource`, through `parseSource`) | the app the person picks for `ask.agent` | the file, other pages, the review | `passages.ui.test.tsx`, `selectionPages.test.ts` |
+| `notesHandoff.ts` `shareText`, `documentCapture`, `keptAboutView` | the selection or page text, title, path and page (the first page of a selection over two) | Notes' "Save to Notes" sheet, or its "Kept about this" panel | as above | `notesHandoff.test.ts` |
+| `study/share.ts` `notesCapture` ("Send to Notes" in Study) | the chosen excerpts: their words, the person's own words, chapter and PDF titles, and a source line (path and page) under each | Notes' "Save to Notes" sheet; saved only on Save there | colours, positions, review history, excerpts not chosen | `study-share.test.ts`, `passages.ui.test.tsx` |
+| `study/share.ts` `agentAsk` ("Ask the Agent about these") | the same words, at most 6 attachments of 38,000 characters, one for each PDF with its `from`; past 6 PDFs the last holds the rest | `ask.agent`; a draft the person sends | as above | `study-share.test.ts` |
+| `study/share.ts` `excerptsMarkdown`, `excerptMarkdown` (Copy) | the words with the PDF's title and page | the clipboard | the file's path | `study-share.test.ts` |
+| `worker.ts` `reader.kept.list.v1`, `reader.kept.about.v1` (`kept.ts`, `keptExcerpts.ts`) | recent PDFs; with `labsStudy` on, excerpts: the passage, the person's own words, PDF title, page, and `{ path, page, quote }` to open it | the Notes app acting for the person; never an agent run, another app or a guest | pins, spots, everything else the PDF says; with the switch off excerpts are not read | `kept.test.ts`, `study-library.test.ts` |
+
+## What the Agent sends out with a source
+
+| Exit (file) | What is sent | To whom | How a private tab is excluded | Test |
+|---|---|---|---|---|
+| `apps/agent/src/ui/notesFromChat.ts` `saveToNotesView` (Save to Notes on an answer or a report) | `{ capture: { title, text, textCut?, selection?, quoted?, app, prefer }, kinFrom }`: the answer, or the part selected, then `## Sources` with the title and address (no session fields) of each page read, the path and page of each PDF and the title of each note; at most 20 | Notes' `capture` view, saved only when the person presses Save there | `keptSources` sends no source from a run that used a private tab or ran Incognito; an attached tab has no address unless the Browser's tab list, which never names a private tab, names it | `apps/agent/test/sources.test.ts`, `answer-sources.test.tsx`, `note-mentions.test.tsx` |
+| `apps/agent/src/ui/AnswerSources.tsx` `openSource`, `Chat.tsx` `SentChip` | `sourceView(ref)`: the page's address, a PDF's path, page and quote, or a note's or chat's id | the Browser, the Reader, Notes or the Agent, on the person's press | the same `from`; nothing is built for a private tab | `apps/agent/test/answer-sources.test.tsx` |
+
+## Put on a board from research apps
+
+The Browser, the Reader, Notes and the Agent put notes on a board with the same hand-off Creative and Builder use
+(`mini.ui.openView({ app: "dev.mini.canvas", view: "main", params: { handoff } })`), and each note may say where it came from
+([sources](sources.md)). `apps/canvas/src/handoff.ts` `readBoardArrival` reads exactly these keys and drops every other:
+
+```ts
+handoff: {
+  v: 1,
+  id: string,        // 8 to 40 of a-z and 0-9, new for each press; Canvas puts an id down once
+  at: number,        // Date.now(); older than 10 minutes is refused, in words
+  from: "browser" | "reader" | "notes" | "agent",
+  title: string,     // one line, 120 characters; required
+  about?: string,    // under the title, 600 characters
+  groups: {          // 1 to 8; a group with no items draws nothing
+    title: string,   // 80 characters
+    items: (string | { text: string, from?: SourceRef })[]   // at most 40 a group and 150 in all, 600 characters each
+  }[]
+}
+```
+
+`from` is read with `parseSource`: one that does not read is no source, never a refusal. An item that is neither a string nor
+`{ text }` refuses the whole hand-off, as before. It lands as Creative's does: a heading, a frame per group and a sticky per item, one
+step of Undo, selected and in view, with the notice "From Browser: <title>". A view-only board says so and takes nothing. On a board
+other people can open, a `document`, `note` or `chat` stays on this device and only a `page` goes on the sticky. The sender leaves
+private tabs out before it builds anything.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/canvas/src/useShapeSources.tsx`, `App.tsx` (`sourceView`) | the button under a selected shape; command menu, "Open where this came from" | the SDK's `sourceView`: `{ url, quote? }`, `{ path, page?, quote? }`, `{ noteId }` or `{ conversationId }` | the Browser, Reader, Notes or Agent | a shared board's non-page source is never offered (`sourceOf`) | `apps/canvas/test/shapeSource.test.ts`, `shapeSource.ui.test.tsx` |
+| `apps/canvas/src/boardWords.ts` `notesParams`, `App.tsx` `sendWords` | Export, "Save to Notes" (selection, frame or whole board); command menu | `{ capture: { title, text, app: "Canvas", prefer: "page" } }`, `text` Markdown of at most 90,000 characters with a source line under what has one | Notes' `capture` view, saved only when the person presses Save there | who wrote what, comments, votes a session hides, shapes' and the board's ids, a note's or chat's id | `apps/canvas/test/boardWords.test.ts`, `shapeSource.ui.test.tsx` |
+| `apps/canvas/src/boardWords.ts` `agentParams`, `App.tsx` `sendWords` | More, "Ask the Agent about this" (with a selection only); command menu | `{ source: "canvas", attachments[] }`: first `{ kind: "text", title, text }`, the same Markdown of at most 30,000 characters; then at most five `{ kind: "page" \| "file" \| "text", title, text, url?, from }`, `from` a `SourceRef` | the Agent's `panel` view; nothing is sent to a model until the person sends | as above; no question is filled in | as above |
 
 ### Run a recipe on this
 
@@ -290,3 +360,12 @@ text before Post. An app that is not installed is not listed; one that does not 
 ## What the script drives, and what stood in
 
 Real: the Mini shell in Chrome, the Browser, the intent chooser, the Agent, Requests, the host's permission check, the file on disk, the Editor. Stood in: the model. A local OpenAI-compatible server (the same one `change-set.e2e.mjs` uses) answers with a `editor.write.v1` call and then a text; nothing else is faked.
+
+## Shared items (every app)
+
+An app that calls `mini.shared.show` (CONTRACT § 5, "Shared items") names the item its view shows. That name leaves the app:
+
+| Exit (file) | Entry points | What is sent | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `sdk/js/src/shared.ts` `show`, read in `ui/shell/src/state/sharedItems.ts` `sharedViews` | the item on show, each time it changes | the item's key and title (120 characters each), the app and the view: no content, no view params | the people of the workspace or project the view works in | a view in a personal workspace or a personal copy is not listed; the app says `null` for a private item | `sharedItems.ui.test.ts`, `shared.test.ts` |
+| the way back: `sharedItems.ts` `openShared` | a teammate's item, opened from Mini's own lists | `{ sharedItem: key }` and nothing beside it | an app of this workspace | never a teammate's view params, address or app outside the workspace | `sharedItems.ui.test.ts` |

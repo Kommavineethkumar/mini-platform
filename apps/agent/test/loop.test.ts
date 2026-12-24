@@ -354,7 +354,7 @@ describe("runTurn", () => {
       invoke: () => ({ status: "ok", output: { url: "https://example.com/a", title: "Example A", text: "..." }, invocation: "i" }),
     });
     const r = await runTurn(p, { text: "Summarize this page", options: opts() });
-    expect(r.run.sources).toEqual([{ url: "https://example.com/a", title: "Example A" }]);
+    expect(r.run.sources).toEqual([{ url: "https://example.com/a", title: "Example A", how: "read" }]);
   });
 
   it("continues a conversation with prior history", async () => {
