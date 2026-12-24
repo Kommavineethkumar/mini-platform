@@ -296,9 +296,9 @@ export function fitting(text: string): string[] {
   if (!/\s/.test(t) && /^https?:\/\//i.test(t)) return /%[0-9a-f]{2}/i.test(t) ? ["qr", "urldec"] : ["qr"];
   if (looksLikeBase64(t)) return ["b64dec"];
   if (!/\s/.test(t) && /(?:%[0-9a-f]{2}){1,}/i.test(t)) return ["urldec"];
-  if (/^\s{0,3}#{1,6} \S|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\(https?:|^```/m.test(t)) out.push("plain");
+  if (/^\s{0,3}#{1,6} \S|\*\*[^*\n]+\*\*|\[[^\][\n]+\]\(https?:|^```/m.test(t)) out.push("plain");
   if (new Set(filled).size < filled.length) out.push("unique");
-  if (/\p{L}{2,}\P{L}+\p{L}{2,}/u.test(t) && /\p{Lu}/u.test(t) && !/\p{Ll}/u.test(t)) out.push("sentence");
+  if (/\p{Lu}/u.test(t) && !/\p{Ll}/u.test(t) && (t.match(/\p{L}{2,}/gu)?.length ?? 0) > 1) out.push("sentence");
   // Lines of much the same length that stop in the middle of a sentence were broken to fit a page.
   const middle = lines.slice(0, -1).filter((l) => l.trim());
   const broken = middle.filter((l) => l.trim().length > 40 && !/[.!?:;]["'”’)]*\s*$/.test(l) && !/^\s*(?:[-*+•>#|]|\d+[.)])\s/.test(l));
