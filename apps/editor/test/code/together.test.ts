@@ -56,7 +56,7 @@ it("a mistake that the run and Code help both name is shown once, with Code help
   openRunError(view, 1);
   expect(cards().map(([k]) => k)).toEqual(["run"]);
   expect(press("Enter", { altKey: true })).toBe(true);
-  expect(document.activeElement?.textContent).toBe("Ask the agent to fix");
+  expect(document.activeElement?.textContent).toBe("Ask the Agent to fix");
   showProblems(view, null, calls);
   expect(stopsNow(view).map((s) => s.from)).toEqual([13, 34]);
 });

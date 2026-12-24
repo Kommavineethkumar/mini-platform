@@ -61,7 +61,6 @@ export const LAB_MORE_WORDS: Readonly<Record<string, string>> = {
   "Makefile": "lab-scripts",
   "Watch mode": "lab-repeatrun",
   "Type errors": "lab-runerrors",
-  "TypeScript errors": "lab-runerrors",
   "Compile errors": "lab-runerrors",
   "Ask about a failure": "lab-afterfail",
   "Failing tests": "lab-afterfail",
