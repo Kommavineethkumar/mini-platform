@@ -243,7 +243,8 @@ describe("beside the other tools", () => {
     await vi.waitFor(() => expect(host.querySelector(".fill-bar")).not.toBeNull(), { timeout: 8000 });
     await select(SEND);
     expect([notes().length, host.querySelector(".sit"), host.querySelector(".pass-pill")]).toEqual([0, null, null]);
-    await tell("settings", (fx.settings = { labsPassOn: true, labsReadTo: true }));
+    fx.settings = { labsPassOn: true, labsReadTo: true };
+    await tell("settings", fx.settings);
     await vi.waitFor(() => expect([notes().length, !!host.querySelector(".sit-ribbon")]).toEqual([1, true]));
   });
 });

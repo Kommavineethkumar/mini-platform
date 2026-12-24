@@ -337,6 +337,10 @@ export type LabId =
   | "fillhours"
   | "pdfreviewmarks"
   | "teammarks"
+  | "phonepresent"
+  | "passon"
+  | "readto"
+  | "papertag"
   | "scripts"
   | "runerrors"
   | "codeleftoff"
@@ -377,10 +381,6 @@ export type LabId =
   | "notecomments"
   | "notereads"
   | "foldercheckpoint" | "getready"
-  | "phonepresent"
-  | "passon"
-  | "readto"
-  | "papertag";
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
@@ -1281,6 +1281,8 @@ export const LABS: readonly Lab[] = [
     sentence: "When you open a bill, a receipt, a booking or a recipe as a PDF, a small tag hangs at the top of its first page. Press it to look over what it read, then add it to Bills, Spending, Belongings, Trips or Cookbook.",
     where: "Reader, open a bill, a receipt, a booking or a recipe: the tag at the top of page 1",
     switch: { kind: "app", app: READER_APP, key: "labsPaperTag" },
+  },
+  {
     id: "fillsign",
     name: "Fill in and sign",
     sentence: "Fill in a form or a contract on its own pages: type in its boxes or on its lines, tick, put today's date and your signature, then save a filled copy beside the original.",
