@@ -941,7 +941,7 @@ button.bot-working-open:hover { background: var(--wash); }
 button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: underline; }
 /* The branches themselves: chips like the chat list's filters. They had no rule at all and were the browser's grey buttons. */
 .ag-branch-bar > button[aria-pressed] { min-width: 0; max-width: 100%; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--c-chip-r, var(--r-pill)); background: transparent; color: var(--muted); font-size: var(--fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ag-branch-bar > button[aria-pressed]:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.ag-branch-bar > button[aria-pressed="false"]:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .ag-branch-bar > button[aria-pressed="true"] { background: var(--sel); color: var(--ink); }
 .ag-branch-bar > button[aria-pressed]:disabled { opacity: var(--op-disabled); }
 .ag-turn-actions { display: inline-flex; align-items: center; gap: var(--sp-05); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
@@ -952,6 +952,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 /* AGT-23: the ⋯ menu on a message or answer, the Fork confirm card, and Compare branches */
 .ag-msg-menu.wide { width: min(300px, calc(100vw - 8px)); }
 .ag-msg-menu .mrow:disabled { opacity: .5; }
+.ag-msg-menu .mrow:disabled:hover { background: transparent; }
 .ag-fork-card { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-1); font-size: var(--fs-sm); }
 .ag-fork-line { margin: 0; }
 .ag-fork-card-acts { display: flex; justify-content: flex-end; gap: var(--sp-15); padding-top: var(--sp-1); }
@@ -1887,6 +1888,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-mail-note { grid-column: 1 / -1; overflow-wrap: anywhere; }
 /* A report to read before it is posted has the whole card, its box under its label and its buttons under both. */
 .ag-work-report { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.ag-work-report > .btn { align-self: flex-start; }
 .ag-mail-acts { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 /* AGT-49: Inbox / Answers / Held with their counts, and the Undo line after a delete. */
 .ag-mail-count { margin-left: var(--sp-15); color: var(--muted); font-variant-numeric: tabular-nums; }
