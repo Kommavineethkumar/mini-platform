@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.people",
   "name": "People",
-  "version": "0.6.0",
+  "version": "0.7.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -801,6 +801,63 @@
             "type": "string"
           }
         }
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "people.launcher.names.v1",
+      "title": "Names for the launcher",
+      "description": "Contacts by their name, for the people Mini's launcher lists: the name, and whether a phone number or an email is kept. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "emails": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Addresses the launcher has already; the answer says which of them is on whose card."
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "people.launcher.reach.v1",
+      "title": "One detail for the launcher",
+      "description": "The first phone number or email of one contact, when you press Copy or Email in Mini's launcher. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string",
+            "enum": [
+              "phone",
+              "email"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "what"
+        ]
       },
       "output": {
         "type": "object"
