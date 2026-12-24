@@ -25,7 +25,7 @@ describe("Labs: Compare pages setting", () => {
     expect(tabActions(only, s).some((a) => a.id === COMPARE_ACTION)).toBe(false);
   });
   it("adds one row to the page menu, only when there is something to compare", () => {
-    const menu = (comparePages?: boolean) => toolbarMenu({ url: "https://a.example/", web: true, zoom: 1, snoozed: [], closedCount: 0, ...(comparePages === undefined ? {} : { comparePages }) } as unknown as ToolbarInput).filter((m) => m.id === "menu:compare");
+    const menu = (comparePages?: boolean) => toolbarMenu({ url: "https://a.example/", web: true, zoom: 1, engineName: "Built-in", snoozed: [], closedCount: 0, ...(comparePages === undefined ? {} : { comparePages }) } as unknown as ToolbarInput).filter((m) => m.id === "menu:compare");
     expect(menu()).toEqual([]); expect(menu(false)).toEqual([]);
     expect(menu(true)).toEqual([{ id: "menu:compare", label: "Compare pages…", icon: "columns" }]);
   });

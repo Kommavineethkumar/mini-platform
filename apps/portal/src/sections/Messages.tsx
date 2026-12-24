@@ -47,6 +47,7 @@ import { useMarks } from "../useMarks";
 import { usePins } from "../usePins";
 import { NOTHING, unsentBook, unsentWords, useUnsent, type UnsentBook, type Written } from "../unsent";
 import { PinnedMessages } from "./PinnedMessages";
+import { useLinkedMessage } from "./LinkedMessage";
 import { EveryoneHere, groupOf } from "./EveryoneHere";
 import { RenameChannel, mayRename } from "./RenameChannel";
 import { newestOf } from "../fromMessage";
@@ -181,7 +182,7 @@ export function Messages() {
 
   const [openId, setOpenId] = useState<string | null>(s.nav.params.conversation || null);
   const itemNames = useItemDiscussions(s, stored, openId), { describe } = itemNames;
-  const drawLink = useCallback((link: ItemLink) => <LinkedItem link={link} names={itemNames} />, [itemNames]);
+  const drawLink = useCallback((link: ItemLink) => <LinkedItem link={link} names={itemNames} people={names} me={me} />, [itemNames, names, me]);
   const { convs, abouts } = useMemo(() => {
     const abouts = new Map<string, About>();
     const convs = stored.map((c) => {
@@ -1380,10 +1381,10 @@ function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, sent
   );
 }
 
-/** A link to a shared item in a message, as the item: its name where this workspace's list has it, and a press opens it. */
-function LinkedItem({ link, names }: { link: ItemLink; names: ItemNames }) {
-  const s = useSession();
-  const { words, label } = names.words(link);
+/** A link to a shared item in a message, as the item: its name where this workspace's list has it, or a message's own words where the reader may read it. A press opens it. */
+function LinkedItem({ link, names, people, me }: { link: ItemLink; names: ItemNames; people: Names; me: Address }) {
+  const s = useSession(), said = useLinkedMessage(link, people, me);
+  const { words, label } = said ? { words: <><b>{said.who}</b> {said.words}</>, label: `Open the message from ${said.who}: ${said.words}` } : names.words(link);
   useEffect(() => { names.want(link); }, [names.want, link.app, link.key, link.workspace, link.project]);
   return <button type="button" class="msg-item-link" aria-label={label} onClick={() => { const why = openLinked(s, link); if (why) toast(why, "error"); }}><Icon name="link" size={14} /><span class="ell">{words}</span></button>;
 }
