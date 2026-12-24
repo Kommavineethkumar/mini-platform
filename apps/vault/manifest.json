@@ -31,6 +31,10 @@
     {
       "id": "vault",
       "reason": "Manage vault items, generate live 2FA codes, and browse saved metadata."
+    },
+    {
+      "id": "storage.kv",
+      "reason": "Remember which items your last import added, so you can take them back. Never what is in them."
     }
   ],
   "actions": [
