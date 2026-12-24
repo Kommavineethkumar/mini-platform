@@ -1,7 +1,7 @@
 // Typed helpers over `host.git` (crates/mini-caps/src/git.rs). Reading ops work with `mode: "r"`; the rest need "rw".
 import type {
   GitHunkOptions, GitBranch, GitCommit, GitDiff, GitDiffOptions, GitStatus, GitWorktree, GitWorktreeAddOptions, GitWorktreeAdded, GitWorktreeRemoveOptions, GitMergeOptions, GitMerged,
-  GitBlame, GitBlameOptions, GitCommitInfo, GitConflict, GitFetched, GitFetchOptions, GitFileCommit, GitLogOptions, GitMergeContinued, GitMergeState, GitPulled, GitPushed,
+  GitBlame, GitBlameOptions, GitCommitInfo, GitConflict, GitFetched, GitFetchOptions, GitFileCommit, GitLogOptions, GitMergeContinued, GitMergeSkipped, GitMergeState, GitBranchDeleted, GitPulled, GitPushed,
   GitPushOptions, GitShown, GitShowOptions, GitStash, GitStashRestored, GitStashSaved, GitSwitched, GitSwitchOptions,
 } from "@mini/types";
 import type { CapCaller } from "./caps";
@@ -15,7 +15,8 @@ export interface Git {
   push(opts: Repo): Promise<{url: string; branch: string}>;
   status(opts?: Repo): Promise<GitStatus>;
   diff(opts?: GitDiffOptions): Promise<GitDiff>;
-  branches(opts?: Repo & { remote?: boolean }): Promise<{ branches: GitBranch[]; current: string | null }>;
+  /** Local branches, newest first. `remote` adds the ones remotes have; `details` says of each what is to send and to get, and whether it is merged. */
+  branches(opts?: Repo & { remote?: boolean; details?: boolean }): Promise<{ branches: GitBranch[]; current: string | null }>;
   worktrees(opts?: Repo): Promise<{ worktrees: GitWorktree[]; repo: string }>;
   /** Commits, newest first. With `follow` each also says what the file was called in it. */
   log(opts?: GitLogOptions): Promise<GitFileCommit[]>;
@@ -26,7 +27,7 @@ export interface Git {
   commit(opts: Repo & { message: string; all?: boolean; paths?: string[]; allowEmpty?: boolean }): Promise<GitCommit>;
   worktreeAdd(opts: GitWorktreeAddOptions): Promise<GitWorktreeAdded>;
   worktreeRemove(opts: GitWorktreeRemoveOptions): Promise<{ removed: boolean; path: string; branch?: string; branchDeleted: boolean }>;
-  /** Merge a local branch into the one checked out in `repo`. A merge that clashes is undone and throws a conflict naming the files. */
+  /** Merge a local branch into the one checked out in `repo`. A merge that clashes is undone and throws a conflict naming the files; with `keepConflicts` it stays, to be settled. */
   merge(opts: GitMergeOptions): Promise<GitMerged>;
   /** A file as it was at a revision, or as it is staged. No such file, a binary one or one too large is an answer (`kind`), not an error. */
   show(opts: GitShowOptions): Promise<GitShown>;
@@ -36,6 +37,8 @@ export interface Git {
   blame(opts: GitBlameOptions): Promise<GitBlame>;
   /** Open another branch, or start one with `create`. Changes that do not clash come along; ones that would be overwritten stop it (`would_overwrite`, with `files`). */
   switchBranch(opts: GitSwitchOptions): Promise<GitSwitched>;
+  /** Delete a branch whose commits all are in another one: `not_merged` otherwise. */
+  branchDelete(opts: Repo & { branch: string }): Promise<GitBranchDeleted>;
   /** Learn what is new on a remote. No file changes. */
   fetch(opts?: GitFetchOptions): Promise<GitFetched>;
   /** Fetch, then move the branch forward to what it follows. Never merges: `diverged` (with `ahead` and `behind`) when both sides have commits. */
@@ -60,6 +63,8 @@ export interface Git {
   mergeAbort(opts?: Repo): Promise<GitStatus & { aborted: string }>;
   /** Finish the merge, or go on to the next conflict of a rebase. `message` is only for a merge. */
   mergeContinue(opts?: Repo & { message?: string }): Promise<GitMergeContinued>;
+  /** Leave out the commit a rebase, cherry-pick or revert stopped at, and go on. */
+  mergeSkip(opts?: Repo): Promise<GitMergeSkipped>;
 }
 
 export const makeGit = (c: CapCaller): Git => ({
@@ -82,6 +87,7 @@ export const makeGit = (c: CapCaller): Git => ({
   commitInfo: (o) => c.cap("host.git", "commitInfo", o),
   blame: (o) => c.cap("host.git", "blame", o),
   switchBranch: (o) => c.cap("host.git", "switchBranch", o),
+  branchDelete: (o) => c.cap("host.git", "branchDelete", o),
   fetch: (o = {}) => c.cap("host.git", "fetch", o),
   pull: (o = {}) => c.cap("host.git", "pull", o),
   pushBranch: (o = {}) => c.cap("host.git", "pushBranch", o),
@@ -94,4 +100,5 @@ export const makeGit = (c: CapCaller): Git => ({
   mergeState: (o = {}) => c.cap("host.git", "mergeState", o),
   mergeAbort: (o = {}) => c.cap("host.git", "mergeAbort", o),
   mergeContinue: (o = {}) => c.cap("host.git", "mergeContinue", o),
+  mergeSkip: (o = {}) => c.cap("host.git", "mergeSkip", o),
 });

@@ -110,11 +110,13 @@ describe("makeGit", () => {
     await git.mergeState();
     await git.mergeAbort();
     await git.mergeContinue({ message: "m" });
+    await git.mergeSkip();
+    await git.branchDelete({ branch: "old" });
     expect(calls).toEqual([
       ["show", { path: "a", rev: "HEAD" }], ["show", { path: "a", index: true }], ["commitInfo", { rev: "HEAD" }], ["blame", { path: "a", text: "typed" }],
       ["switchBranch", { branch: "x", create: true, from: "origin/x" }], ["fetch", {}], ["pull", {}], ["pushBranch", { remote: "fork" }],
       ["stash", { action: "save", message: "m" }], ["stash", { action: "list" }], ["stash", { action: "restore" }], ["stash", { action: "drop", ref: "s1" }],
-      ["conflicts", { path: "a" }], ["resolve", { path: "a", force: true }], ["mergeState", {}], ["mergeAbort", {}], ["mergeContinue", { message: "m" }],
+      ["conflicts", { path: "a" }], ["resolve", { path: "a", force: true }], ["mergeState", {}], ["mergeAbort", {}], ["mergeContinue", { message: "m" }], ["mergeSkip", {}], ["branchDelete", { branch: "old" }],
     ]);
   });
 });

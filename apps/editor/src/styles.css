@@ -748,6 +748,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .ed-branch:hover { color: var(--ink); }
 .ed .ed-branch:hover > span { text-decoration: underline; }
 .ed .ed-branch:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
+/* With "Switch branches" on (Labs, branches/): the branch opens its menu, and the changed files beside it are a button of their own. */
+.ed .status .ed-branch-both { display: inline-flex; align-items: center; gap: var(--sp-2); flex: 0 1 auto; min-width: 0; }
+.ed .ed-branch[aria-expanded="true"] { color: var(--ink); }
+.ed .ed-branch.ed-branch-changed { flex: none; }
 .ed .trow .gmark { flex: none; font-size: var(--fs-meta); font-weight: var(--fw-regular); color: var(--muted); font-variant-numeric: tabular-nums; }
 .ed .trow .gmark.new { color: var(--ok-ink); }
 .ed .trow .gmark.changed { color: var(--warn-ink); }

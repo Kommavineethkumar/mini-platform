@@ -1805,7 +1805,7 @@ mod tests {
         let verdict = |op: &str, mode: &str| dispatch::evaluate_with_mode(st, &agent, &format!("cap:host.git.{op}"), side_effect_of(st, "host.git", op), None, &here(), Some(mode)).unwrap();
         let looks = ["status", "diff", "branches", "worktrees", "log", "show", "commitInfo", "blame", "conflicts", "mergeState"];
         let remote = ["push", "pushBranch", "fetch", "pull"];
-        let loses = ["discard", "worktreeRemove", "mergeAbort", "stash"];
+        let loses = ["discard", "worktreeRemove", "mergeAbort", "mergeSkip", "branchDelete", "stash"];
         let here_only = ["stage", "unstage", "stageHunk", "unstageHunk", "commit", "merge", "worktreeAdd", "switchBranch", "resolve", "mergeContinue"];
         for (ops, side) in [(&looks[..], SideEffect::None), (&remote[..], SideEffect::External), (&loses[..], SideEffect::Destructive), (&here_only[..], SideEffect::Local)] {
             for op in ops {

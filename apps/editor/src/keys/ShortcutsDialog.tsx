@@ -3,6 +3,7 @@ import { Fragment } from "preact";
 import { useState } from "preact/hooks";
 import { Dialog, Kbd } from "@mini/kit/src/components";
 import { formatShortcut, isApplePlatform } from "@mini/kit/src/platform";
+import { labSwitchOn } from "../labSwitch";
 import { EDIT_KEYS } from "./list";
 import "./keys.css";
 
@@ -13,7 +14,7 @@ export function ShortcutsDialog({ tabLeaves, onTab, onClose }: { /** Tab moves o
     <Dialog title="Keyboard shortcuts" width={480} onClose={onClose}>
       <div class="ed-keys">
         <label class="ed-keys-tab"><input type="checkbox" checked={leaves} onChange={() => { onTab(); setLeaves(!leaves); }} />Tab leaves the code instead of indenting</label>
-        {EDIT_KEYS.map(([group, rows]) => <Fragment key={group}>
+        {EDIT_KEYS.map(([group, all]) => [group, all.filter((r) => !r.lab || labSwitchOn(r.lab))] as const).filter(([, rows]) => rows.length).map(([group, rows]) => <Fragment key={group}>
           <h3>{group}</h3>
           <dl>{rows.map((r) => <Fragment key={r.does}><dt>{r.does}</dt><dd>{((apple && r.mac) || r.keys).split(" ").map((k) => <Kbd key={k}>{formatShortcut(k)}</Kbd>)}</dd></Fragment>)}</dl>
         </Fragment>)}

@@ -75,6 +75,13 @@ export interface GitBranch {
   /** Committer time of the tip, in ms. */
   at: number;
   subject: string;
+  /** With `details: true`, on local branches: commits its upstream does not have, and commits only the upstream has. */
+  ahead?: number;
+  behind?: number;
+  /** Its upstream is not on the remote any more. */
+  gone?: boolean;
+  /** All of its commits are in the branch that is open, or in the remote's main one. Never true of the open one. */
+  merged?: boolean;
 }
 
 export interface GitWorktree {
@@ -289,6 +296,7 @@ export interface GitMergeState {
 }
 /** `done: false`: it went on and stopped at the next conflict, described by `state`. */
 export interface GitMergeContinued { done: boolean; sha: string | null; state: GitMergeState }
+export interface GitMergeSkipped extends GitMergeContinued { skipped: GitMergeCommit | null }
 
 /** The versions of a conflicted file. A side of kind `missing` deleted it or never had it. */
 export interface GitConflict {
@@ -310,6 +318,7 @@ export type GitErrorReason =
   // conflict
   | "would_overwrite" | "in_progress" | "unresolved" | "branch_exists" | "in_other_worktree" | "commits_not_on_branch" | "no_commits"
   | "detached" | "no_upstream" | "upstream_gone" | "diverged" | "no_remote" | "which_remote" | "behind" | "refused_by_remote"
+  | "branch_open" | "not_merged" | "unrelated"
   | "not_conflicted" | "markers_left" | "nothing_in_progress" | "nothing_to_commit" | "unsupported"
   // upstream_error
   | "sign_in_needed" | "unknown_host_key" | "offline" | "repository_not_found" | "remote_failed"
@@ -362,9 +371,28 @@ export interface GitWorktreeAdded {
   seeded?: GitWorktreeSeeded[];
 }
 
-export interface GitMergeOptions { repo?: string; branch: string; message?: string }
+export interface GitMergeOptions {
+  repo?: string;
+  branch: string;
+  message?: string;
+  /** Leave files that clash as they are, with both versions in them, to be settled. Without it a merge that clashes is undone. */
+  keepConflicts?: boolean;
+  /** With `keepConflicts`: `branch` is one a remote has, such as `origin/main`. */
+  remote?: boolean;
+}
 /** The branch merged, the branch it went into (the one checked out in `repo`) and the commit that branch is now at. */
-export interface GitMerged { merged: string; into: string; sha: string }
+export interface GitMerged {
+  merged: string;
+  into: string;
+  sha: string;
+  /** With `keepConflicts`: the files to settle (`mergeState` and `conflicts` say more), and whether there was anything to take in. */
+  conflicts?: string[];
+  upToDate?: boolean;
+  /** What is in progress, when there are conflicts. */
+  state?: GitMergeState | null;
+}
+/** `in`: another branch that has all of its commits. */
+export interface GitBranchDeleted { deleted: string; sha: string; in: string }
 
 export interface GitWorktreeRemoveOptions { repo?: string; path: string; force?: boolean; deleteBranch?: boolean }
 

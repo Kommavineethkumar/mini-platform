@@ -218,7 +218,7 @@ export async function setup({ packageDir, chrome = [] } = {}) {
     const owner = fresh ? await launch() : browser;
     if (fresh) extra.push(owner);
     const page = await owner.newPage({ viewport: { width: w + 40, height: h + 160 }, deviceScaleFactor: dsf });
-    page.setDefaultTimeout(8000);
+    page.setDefaultTimeout(8000 * SLOW);
     onPage?.(page); // before the first request, so a check can watch everything the view asks the host for
     page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") errors.push(`[${app}] ${m.type()}: ${m.text()}`); });
     page.on("pageerror", (e) => errors.push(`[${app}] pageerror: ${e.message}`));
@@ -230,13 +230,15 @@ export async function setup({ packageDir, chrome = [] } = {}) {
     await page.goto(`${host.url}/shell?${q}`);
     const handle = await page.waitForSelector("#frame");
     const frame = await (await handle.elementHandle?.() ?? handle).contentFrame();
-    await frame.waitForSelector("#app > *", { timeout: 8000 });
+    await frame.waitForSelector("#app > *", { timeout: 8000 * SLOW });
     return { page, frame };
   }
   return { host, browser, open, errors, close: async () => { for (const b of [browser, ...extra]) await b.close().catch(() => undefined); await host.close(); } };
 }
 
 // Let overlay animations finish before shooting: a screenshot taken mid-animation of a backdrop-filter overlay makes headless Chrome drop later mouse input.
+/** How many times longer to wait on a busy machine (`MINI_SLOW=4`). */
+export const SLOW = Math.max(1, Number(process.env.MINI_SLOW) || 1);
 export const snap = async (page, name) => { if (process.env.MINI_NOSNAP) return; await page.waitForTimeout(400); await page.screenshot({ path: join(shots, `${name}.png`) }); await page.waitForTimeout(100); };
 
 let failed = 0;

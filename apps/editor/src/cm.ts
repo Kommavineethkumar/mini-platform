@@ -3,11 +3,12 @@ import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } 
 import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory } from "@codemirror/commands";
 import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, syntaxHighlighting } from "@codemirror/language";
 import { gotoLine, highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
-import { Compartment, EditorState, type Extension, Prec, type Text } from "@codemirror/state";
+import { Compartment, EditorState, type Extension, Prec, type Text, type TransactionSpec } from "@codemirror/state";
 import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection, ViewPlugin } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { changesSlot } from "./changes/changesField";
 import { conflictsSlot } from "./conflicts/slot";
+import { diffLines, type LineRow } from "./diff";
 import { guidesSlot } from "./guides/slot";
 import { type IndentCallbacks, indentCompartment, indentExtension, indentListener } from "./indent/indentField";
 import { editKeys } from "./keys/editKeys";
@@ -144,6 +145,28 @@ export function replaceDocOnce(view: EditorView, text: string): void {
   view.dispatch({ changes: { from: head, to: old.length - tail, insert: text.slice(head, text.length - tail) }, annotations: isolateHistory.of("full"), userEvent: "format" });
 }
 
+/**
+ * The file as it is on the disk now, in place of the text: only the lines that differ are replaced, so the caret, the scroll
+ * position and every mark on the other lines stay where they were. A caret in a line that was replaced stays at that line.
+ */
+export function newText(state: EditorState, text: string): Pick<TransactionSpec, "changes" | "selection"> {
+  const rows = diffLines(state.doc.toString(), text), changes: { from: number; to: number; insert: string }[] = [], { head } = state.selection.main;
+  let line = 1, caret: { row: number; col: number } | undefined, shift = 0;
+  for (let i = 0; i < rows.length;) {
+    if (rows[i]?.kind === "ctx") { line++; i++; continue; }
+    const first = line, put: string[] = [];
+    for (; i < rows.length && rows[i]?.kind !== "ctx"; i++) { const r = rows[i] as LineRow; if (r.kind === "del") line++; else put.push(r.text); }
+    const last = line > state.doc.lines, from = last && first > 1 ? state.doc.line(first - 1).to : first > state.doc.lines ? state.doc.length : state.doc.line(first).from, to = last ? state.doc.length : state.doc.line(line).from;
+    changes.push({ from, to, insert: last ? (first > 1 && put.length ? "\n" : "") + put.join("\n") : put.map((l) => `${l}\n`).join("") });
+    if (head >= from && head < to && put.length) { const at = state.doc.lineAt(head); caret = { row: first + shift + Math.min(Math.max(0, at.number - first), put.length - 1), col: head - at.from }; }
+    shift += put.length - (line - first);
+  }
+  const set = state.changes(changes);
+  if (!caret) return { changes: set };
+  const at = set.apply(state.doc).line(caret.row);
+  return { changes: set, selection: { anchor: Math.min(at.to, at.from + caret.col) } };
+}
+
 /** CodeMirror's find and go-to-line panels speak in lower case; these give their labels the sentence case the rest of Mini uses. */
 const searchPhrases = EditorState.phrases.of({
   Find: "Find", Replace: "Replace", next: "Next", previous: "Previous", all: "All", "match case": "Match case",
@@ -210,9 +233,9 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; inde
     problemsSlot.of([]),
     runErrorsSlot.of([]),
     guidesSlot.of([]),
-    conflictsSlot.of([]),
     runSlot.of([]),
     namesSlot.of([]),
+    conflictsSlot.of([]),
     langCompartment.of([]),
     wrapCompartment.of(wrapExtension(!!opts.wrap)),
     Prec.highest(keymap.of([

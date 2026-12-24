@@ -303,3 +303,19 @@ async fn talking_to_a_remote_needs_write_access_and_is_external() {
         assert_eq!(GitCap.op_side_effect(op), SideEffect::External, "{op}");
     }
 }
+
+/// What `pull` will not do, taking in both sides, with the branch the remote has.
+#[tokio::test]
+async fn a_diverged_branch_takes_the_remotes_one_in() {
+    let t = two();
+    t.they_push("a.txt", "theirs\n");
+    t.commit(&t.mine, "a.txt", "mine\n");
+    assert_eq!(t.refused("pull", json!({})).await.1, "diverged");
+    assert_eq!(t.refused("merge", json!({"branch": "origin/main", "keepConflicts": true})).await.1, "no_such_branch");
+    let v = t.call("merge", json!({"branch": "origin/main", "remote": true, "keepConflicts": true})).await.unwrap();
+    assert_eq!((&v["conflicts"], v["state"]["theirs"].as_str()), (&json!(["a.txt"]), Some("origin/main")));
+    assert!(std::fs::read_to_string(t.mine.join("a.txt")).unwrap().contains(">>>>>>> origin/main"));
+    // Without `keepConflicts` a merge takes only branches that are here, as before.
+    t.call("mergeAbort", json!({})).await.unwrap();
+    assert!(t.call("merge", json!({"branch": "origin/main", "remote": true})).await.unwrap_err().message.contains("does not exist"));
+}

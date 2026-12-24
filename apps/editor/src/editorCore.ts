@@ -4,7 +4,7 @@ export { isolateHistory, redo, undo } from "@codemirror/commands";
 export { gotoLine, openSearchPanel } from "@codemirror/search";
 export { EditorSelection, EditorState, Text, Transaction } from "@codemirror/state";
 export { EditorView } from "@codemirror/view";
-export { baseExtensions, langCompartment, readExtensions, replaceDocOnce, tabLeaves, toggleTabOut, wrapCompartment, wrapExtension } from "./cm";
+export { baseExtensions, langCompartment, newText, readExtensions, replaceDocOnce, tabLeaves, toggleTabOut, wrapCompartment, wrapExtension } from "./cm";
 export { changesNow, linesBefore, markChangesFrom, putChangeBack } from "./changes/changesField";
 export { colored, nameSpan, namesCardUp, namesIn, showNamesCard, treeOf } from "./names/namesField";
 export { goToProblem, openProblem, problemsNow, showProblems } from "./problems/problemsField";

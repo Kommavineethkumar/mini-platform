@@ -109,11 +109,16 @@ import { BranchMenu } from "./branchfiles/BranchMenu";
 import { useBranchFiles } from "./branchfiles/useBranchFiles";
 import type { Indent } from "./indent/detect";
 import { ConflictStatus } from "./conflicts/ConflictStatus";
-import { useClash, useConflicts } from "./conflicts/useConflicts";
+import { useClash } from "./conflicts/useClash";
 import { useGuides } from "./guides/useGuides";
 import { useIndent } from "./indent/useIndent";
 import { BranchCount } from "./commit/BranchCount";
 import { type CommitView, useCommit } from "./commit/useCommit";
+import { BranchItem } from "./branches/BranchItem";
+import { branchNotice } from "./branches/BranchNotice";
+import { useBranches } from "./branches/useBranches";
+import { useRepoLook } from "./branches/useRepoLook";
+import { useConflicts } from "./conflicts/useConflicts";
 import { RunStatus } from "./run/RunStatus";
 import { type Run, useRun } from "./run/useRun";
 import { NameActions, NamesBack, NamesPanel } from "./names/NamesViews";
@@ -149,6 +154,9 @@ const LazyLogPane = lazyModule(() => import("./logs/LogPane").then((m) => m.LogP
 const LazyShortcuts = lazyModule(() => import("./keys/ShortcutsDialog").then((m) => m.ShortcutsDialog));
 /** Review and commit (Labs, ./commit): loads the first time Changes opens. */
 const LazyChangesView = lazyModule(() => import("./commit/ChangesView").then((m) => m.ChangesView));
+/** Switch branches (Labs, ./branches) and settle conflicts (Labs, ./conflicts): the line over the file, when there is something to say. */
+const LazyBranchNotice = lazyModule(() => import("./branches/BranchNotice").then((m) => m.BranchNotice));
+const LazyConflictBar = lazyModule(() => import("./conflicts/ConflictBar").then((m) => m.ConflictBar));
 /** Run and fix (Labs, ./run): the list to pick from and the results load with the first press. */
 const LazyRunPicker = lazyModule(() => import("./run/RunPicker").then((m) => m.RunPicker));
 const LazyRunResults = lazyModule(() => import("./run/RunViews").then((m) => m.RunResults));
@@ -1231,7 +1239,7 @@ export function App() {
         if (isActive) mini.ui.toast("Kept your newer edits. Review your draft before discarding it again.");
         return;
       }
-      const tr = base.update({ changes: { from: 0, to: base.doc.length, insert: text }, annotations: core.Transaction.addToHistory.of(false) });
+      const tr = base.update({ ...core.newText(base, text), annotations: core.Transaction.addToHistory.of(false) });
       saved.current.set(path, tr.state.doc);
       if (isActive) view.current!.dispatch(tr); else states.current.set(path, tr.state);
       changes.begin(path, tr.state.doc); // what came from the disk is the new starting point
@@ -1244,7 +1252,7 @@ export function App() {
   }, [patchTab, saver]);
 
   /** Pick up edits made outside the editor (agent, terminal): reload clean tabs, flag dirty ones. Asking while a pass is running shares it: one return to the app can raise several events. */
-  const checkExternal = useCallback((): Promise<void> => {
+  const checkExternal = useCallback((fresh = false): Promise<void> => {
     if (takenRef.current.includes(FOLDER_CAP)) return Promise.resolve(); // nothing is read from a folder taken back on the map
     const seq = contextSeq.current;
     two.check();
@@ -1260,7 +1268,7 @@ export function App() {
           if (now.dirty || isEdited(now.path)) patchTab(now.path, { external: true, mtime: st.mtime }); else await reload(now.path, true);
         } catch { /* deleted or unreadable: leave the tab as is */ }
       }));
-    });
+    }, fresh ? { fresh, stale: () => seq !== contextSeq.current } : undefined);
   }, [flights, patchTab, reload]);
 
   useEffect(() => {
@@ -1679,6 +1687,19 @@ export function App() {
   /** From the review on to the commit, where the Changes view is on. */
   const goCommit = commits.on ? git.toCommit : undefined;
 
+  /** Switch branches (Labs, ./branches) and settle conflicts (./conflicts, with more of it in Labs): one look at git for both, shared with Review and commit. */
+  const branchesLab = useLabSwitch("labsBranches"), conflictsLab = useLabSwitch("labsConflicts");
+  const looking = useRepoLook({ on: branchesLab || conflictsLab, commits, taken: folderGone, folderTaken, rev });
+  const openText = () => tabsRef.current.filter((t) => t.kind === "text" && !t.draft && !t.unavailable).map((t) => t.path);
+  const gitSide = {
+    workspace: () => wsRef.current, folderTaken, taken: folderGone, looking, commits, files: openText, unsaved: () => openText().filter(isEdited), save: (p: string) => save(false, p, true),
+    after: () => { reloadTree(true); return checkExternal(true); }, back: useRef(() => { view.current?.focus(); gridLink.focus(); }),
+  };
+  const clash = useClash(git, commits, looking.look);
+  const conflicts = useConflicts({ ...gitSide, clash, docOf: (p) => stateOf(p)?.doc, view, active: activeRef, front: active, isText: !!tabs.find((t) => t.path === active && t.kind === "text"), open: (p) => { void openFile(p).catch(() => {}); }, toEdit: () => { if (modeRef.current !== "edit") pickMode("edit"); }, reread: async (paths) => { await Promise.all(paths.map((p) => reload(p))); } });
+  conflictsRef.current = conflicts;
+  const branches = useBranches({ ...gitSide, settle: conflicts.start, canFinish: () => conflicts.on || commits.on });
+
   /** Go to where a name is defined (Labs, ./names): its keys and presses, the places jumped from, and the list that is open. */
   const names = useNames({
     view, active: activeRef, front: active, tabs: tabsRef, docOf: (p) => stateOf(p)?.doc, openFile, openLink: (url) => openLink(url), seq: contextSeq, turns: folderTurns, folderTaken,
@@ -1688,11 +1709,6 @@ export function App() {
     back: () => { void trail.go(-1); }, before: () => { const s = trail.next(-1); return s && { ...s, name: tabsRef.current.find((t) => t.path === s.path)?.name ?? basename(s.path) }; },
   });
   const namesRef = useRef(names); namesRef.current = names;
-
-  /** Settle merge conflicts (./conflicts): what git says of the folder is used where one of the switches that read git is on. */
-  const clash = useClash(git, commits);
-  const conflicts = useConflicts({ view, active: activeRef, front: tabs.find((t) => t.path === active && t.kind === "text")?.path ?? null, inGit: clash.files, branch: clash.branch, docOf: (p) => stateOf(p)?.doc });
-  conflictsRef.current = conflicts;
 
   const pickResult = (t: ResultTarget) => { void openFile(t.path, { line: t.line, column: t.column }).catch(() => {}); };
 
@@ -2440,6 +2456,7 @@ export function App() {
     if (listingMoved) reloadTree(false);
     void checkExternal();
     if (commits.on) commits.look(); else void git.refresh(); // one of them asks git for both
+    looking.moved();
     branchFiles.look();
   };
   useEffect(() => {
@@ -2767,6 +2784,7 @@ export function App() {
       {tab.name} changed on disk while you have unsaved edits.
     </Banner>
   </Fragment>);
+  if (!folderGone && branchNotice(branches, tab?.path)) notices.push(<LazyBranchNotice key="branch" branches={branches} path={tab?.path} edited={!!tab && isEdited(tab.path)} onClose={(p) => doClose(p)} onCopy={(path) => setSaveAs({ token: Symbol(), path, name: "", closeAfter: false, copy: true })} />);
   // The access banner already says what can't be kept, so the per-file recovery warnings stay out while it shows.
   if (!taken.length) for (const [path, problem] of draftProblems) notices.push(
     <Banner key={`draft:${path}`} class="ed-ext" layout="bleed" role="alert" tone="warn">{basename(path)} · {problem}</Banner>,
@@ -2849,6 +2867,7 @@ export function App() {
           </ul>
         )}
 
+        {conflicts.shown && !folderGone && !commits.open && <LazyConflictBar conflicts={conflicts} edited={!!tab && isEdited(tab.path)} />}
         {together.desk && (together.desk.snap.bar || together.desk.snap.offer) && <LazyTogetherBar desk={together.desk} />}
         {/* One notice at a time above the file (SIMPLE_FIRST), most urgent first; the rest wait behind a quiet "N more notices". */}
         {noticesOpen ? notices : notices.slice(0, 1)}
@@ -2980,9 +2999,10 @@ export function App() {
         {run.on && run.desk && <LazyRunResults run={run} desk={run.desk} />}
         {/* Not a live region: the line and column change with every key, and a save says its own words. */}
         <div class="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
-          {commits.on && !folderGone && <BranchCount view={commits} />}
-          <BranchMenu work={branchFiles} beside={commits.on} />
-          {showEditor ? <><CursorPos tracker={cursor} />{KindItems && <KindItems key={tab.path} tab={tab} now={indents.now()?.now(tab.path) ?? null} view={() => view.current} crlf={crlf.current.has(tab.path)} onIndent={(to) => indents.now()?.choose(tab.path, to)} onLang={(lang) => { speak(tab.path, lang); }} />}<ConflictStatus conflicts={conflicts} onFile={(p) => void openFile(p).then(() => conflicts.arrive(p), () => {})} onMark={commits.on && clash.files.includes(tab.path) ? () => { commits.memory.at = tab.path; commits.show(); } : undefined} /><ProblemCount problems={problems} onGo={() => problems.step(1)} /><ChangeCount changes={changes} /><NamesBack names={names} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : shown === "log" ? <span class="sb">Log · read-only</span> : isText ? <span class="sb">{shown === "diff" ? "Diff · read-only" : shown === "outline" ? "Outline · read-only" : "Preview"}</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
+          {branches.on ? <BranchItem branches={branches} back={() => { if (!view.current?.dom.contains(document.activeElement)) { view.current?.focus(); gridLink.focus(); } }} /> : commits.on && !folderGone && <BranchCount view={commits} />}
+          {!branches.on && <BranchMenu work={branchFiles} beside={commits.on} />}
+          {!folderGone && !showEditor && conflicts.on && <ConflictStatus conflicts={conflicts} />}
+          {showEditor ? <><CursorPos tracker={cursor} />{KindItems && <KindItems key={tab.path} tab={tab} now={indents.now()?.now(tab.path) ?? null} view={() => view.current} crlf={crlf.current.has(tab.path)} onIndent={(to) => indents.now()?.choose(tab.path, to)} onLang={(lang) => { speak(tab.path, lang); }} />}<ConflictStatus conflicts={conflicts} onMark={commits.on && clash.files.includes(tab.path) ? () => { commits.memory.at = tab.path; commits.show(); } : undefined} /><ProblemCount problems={problems} onGo={() => problems.step(1)} /><ChangeCount changes={changes} /><NamesBack names={names} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : shown === "log" ? <span class="sb">Log · read-only</span> : isText ? <span class="sb">{shown === "diff" ? "Diff · read-only" : shown === "outline" ? "Outline · read-only" : "Preview"}</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
           <LastRunStatus runs={runErrors} onPick={run.on ? run.openPicker : undefined} />
           <PlacesStatus places={places} />
           {comments && <LazyCommentCount desk={comments} />}

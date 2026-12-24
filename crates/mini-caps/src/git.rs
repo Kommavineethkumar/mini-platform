@@ -9,8 +9,9 @@
 //! Ops: `status`, `diff` (unstaged / `staged` / against a `base` / between two revisions / one `commit`), `branches`,
 //! `worktrees`, `worktreeAdd`, `worktreeRemove`, `stage`, `unstage`, `discard`, `commit`, `log`; a file's past in
 //! [`history`] (`show`, `commitInfo`, `blame`); moving between branches and putting changes aside in [`branches`]
-//! (`switchBranch`, `stash`); other computers in [`remote`] (`fetch`, `pull`, `pushBranch`); and a merge that stopped in
-//! [`merging`] (`conflicts`, `resolve`, `mergeState`, `mergeAbort`, `mergeContinue`). Writes need `mode: "rw"` in the grant.
+//! (`switchBranch`, `branchDelete`, `stash`); other computers in [`remote`] (`fetch`, `pull`, `pushBranch`); and a merge
+//! that stopped in [`merging`] (`merge` with `keepConflicts`, `conflicts`, `resolve`, `mergeState`, `mergeAbort`,
+//! `mergeContinue`, `mergeSkip`). Writes need `mode: "rw"` in the grant.
 //!
 //! `worktreeAdd` can also seed the new worktree from the main checkout: `share` links git-ignored folders into it and
 //! `copy` copies git-ignored files. Only literal relative paths are taken, only paths git ignores, and nothing the branch
@@ -379,7 +380,26 @@ fn git_env(cmd: &mut Command, session: impl Fn(&str) -> Option<std::ffi::OsStrin
 }
 
 fn run_git_timeout(dir: &Path, args: &[String], input: Option<Vec<u8>>, timeout: Duration) -> MiniResult<GitOut> {
-    run_git_raw(dir, args, input, timeout, &[]).map(text_out)
+    let until = Instant::now() + LOCK_WAIT;
+    loop {
+        let out = run_git_raw(dir, args, input.clone(), timeout, &[]).map(text_out)?;
+        if !(out.code != Some(0) && locks_first(args) && out.stderr.contains("index.lock': File exists") && Instant::now() < until) { return Ok(out); }
+        std::thread::sleep(Duration::from_millis(40));
+    }
+}
+
+/// How long a command waits for another git command to let go of the index.
+const LOCK_WAIT: Duration = Duration::from_secs(1);
+
+/// Commands that take the index's lock before they change anything, so one that found it taken can simply run again. The
+/// others (`rebase`, `stash`, ...) are many steps, and may have done some.
+fn locks_first(args: &[String]) -> bool {
+    let mut rest = args.iter();
+    while let Some(a) = rest.next() {
+        if a == "-c" { rest.next(); continue; }
+        return matches!(a.as_str(), "add" | "rm" | "commit" | "reset" | "restore" | "checkout" | "switch" | "merge");
+    }
+    false
 }
 
 fn text_out(raw: RawOut) -> GitOut {
@@ -785,7 +805,9 @@ fn op_branches(repo: &Repo, args: &Value) -> MiniResult<Value> {
     if opt_bool(args, "remote").unwrap_or(false) { a.push(s("refs/remotes")); }
     let out = git_ok(&repo.top, &a)?;
     let cur = run_git(&repo.top, &[s("symbolic-ref"), s("--quiet"), s("--short"), s("HEAD")])?;
-    Ok(json!({ "branches": parse_branches(&out.stdout), "current": (cur.code == Some(0)).then(|| cur.stdout.trim().to_string()) }))
+    let mut list = parse_branches(&out.stdout);
+    if opt_bool(args, "details").unwrap_or(false) { branches::add_details(repo, &mut list)?; }
+    Ok(json!({ "branches": list, "current": (cur.code == Some(0)).then(|| cur.stdout.trim().to_string()) }))
 }
 
 fn list_worktrees(repo: &Repo) -> MiniResult<Vec<Value>> {
@@ -1200,16 +1222,16 @@ impl Capability for GitCap {
     }
     fn ops(&self) -> &'static [&'static str] {
         &["status", "diff", "branches", "worktrees", "worktreeAdd", "worktreeRemove", "merge", "stage", "unstage", "discard", "commit", "log", "stageHunk", "unstageHunk", "push",
-            "show", "commitInfo", "blame", "switchBranch", "stash", "fetch", "pull", "pushBranch", "conflicts", "resolve", "mergeState", "mergeAbort", "mergeContinue"]
+            "show", "commitInfo", "blame", "switchBranch", "stash", "fetch", "pull", "pushBranch", "conflicts", "resolve", "mergeState", "mergeAbort", "mergeContinue", "mergeSkip", "branchDelete"]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
             "status" | "diff" | "branches" | "worktrees" | "log" | "show" | "commitInfo" | "blame" | "conflicts" | "mergeState" => SideEffect::None,
             // They talk to another computer with the person's sign-in; `pull` also moves the branch.
             "push" | "pushBranch" | "fetch" | "pull" => SideEffect::External,
-            // `mergeAbort` throws away conflict work, and `stash` is one op for four actions, one of which is `drop`:
+            // `mergeAbort` throws away conflict work, `mergeSkip` a whole commit of a rebase, and `stash` is one op for four actions, one of which is `drop`:
             // the class is per op, so it is the class of its worst action.
-            "discard" | "worktreeRemove" | "mergeAbort" | "stash" => SideEffect::Destructive,
+            "discard" | "worktreeRemove" | "mergeAbort" | "mergeSkip" | "branchDelete" | "stash" => SideEffect::Destructive,
             _ => SideEffect::Local,
         }
     }
@@ -1227,6 +1249,7 @@ impl Capability for GitCap {
                     "worktrees" => Ok(json!({ "worktrees": list_worktrees(&repo)?, "repo": repo.top.to_string_lossy() })),
                     "worktreeAdd" => op_worktree_add(&repo, &call),
                     "worktreeRemove" => op_worktree_remove(&repo, &call),
+                    "merge" if opt_bool(&call.args, "keepConflicts").unwrap_or(false) => merging::op_merge_keeping(&repo, &call.args),
                     "merge" => op_merge(&repo, &call.args),
                     "stageHunk" => op_stage_hunk(&repo, &call.args, false),
                     "unstageHunk" => op_stage_hunk(&repo, &call.args, true),
@@ -1240,6 +1263,7 @@ impl Capability for GitCap {
                     "commitInfo" => history::op_commit_info(&repo, &call.args),
                     "blame" => history::op_blame(&repo, &call.args),
                     "switchBranch" => branches::op_switch(&repo, &call.args),
+                    "branchDelete" => branches::op_delete(&repo, &call.args),
                     "stash" => branches::op_stash(&repo, &call.args),
                     "fetch" => remote::op_fetch(&repo, &call.args),
                     "pull" => remote::op_pull(&repo),
@@ -1249,6 +1273,7 @@ impl Capability for GitCap {
                     "mergeState" => Ok(merging::merge_state(&repo)?.to_json()),
                     "mergeAbort" => merging::op_abort(&repo),
                     "mergeContinue" => merging::op_continue(&repo, &call.args),
+                    "mergeSkip" => merging::op_skip(&repo),
                     other => Err(unknown_op("host.git", other)),
                 }
             })

@@ -777,7 +777,7 @@
         "${workspace}"
       ],
       "mode": "rw",
-      "reason": "Show what changed in your workspace's git repository since the last commit, and commit it, put it back or send it when you press the button"
+      "reason": "Show what changed in your workspace's git repository since the last commit, and commit it, put it back, switch branches, or send and get commits when you press the button"
     },
     {
       "id": "actions.invoke",
@@ -946,6 +946,20 @@
       "type": "boolean",
       "title": "Labs: Go to where a name is defined",
       "description": "Press F12, or hold ⌘ or Ctrl and press a name in the code, to go to where it is defined, in this file or another. Shift+F12 lists everywhere it is used, F2 gives it a new name in this file, and @ in Quick open finds any function, type or heading of the folder. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsBranches",
+      "type": "boolean",
+      "title": "Labs: Switch branches from the Editor",
+      "description": "In a folder that is a git repository, press the branch in the status bar, or Shift+Alt+B, to find and open another one, start a new one in plain words, bring one into yours, and put your changes aside and back. Nothing you wrote is lost: files that would be written over are named first. The server is only asked when you press Get, Look or Send. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsConflicts",
+      "type": "boolean",
+      "title": "Labs: Finish a merge in the Editor",
+      "description": "When a merge stops because two versions of a file clash, the Editor says which side is yours and which is theirs, by branch, and what each one changed. A line over the file goes from one to the next (F8), marks each file as settled, then finishes the merge or puts everything back as it was. git is only written to when you press. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

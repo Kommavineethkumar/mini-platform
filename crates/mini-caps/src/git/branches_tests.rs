@@ -277,3 +277,55 @@ async fn stash_refuses_with_a_reason() {
     // A branch without a commit can be left for a new one.
     assert_eq!(git(&env, "switchBranch", json!({"repo": fresh, "branch": "trunk", "create": true})).await.unwrap()["branch"], "trunk");
 }
+
+#[tokio::test]
+async fn only_a_merged_branch_is_deleted() {
+    let (env, dir, _t) = two_branches();
+    let e = git(&env, "branchDelete", json!({"branch": "side"})).await.unwrap_err();
+    assert_eq!((e.code, reason(&e), e.detail.as_ref().unwrap()["count"].as_u64()), (ErrorCode::Conflict, "not_merged", Some(1)));
+    // The remote has a copy: the commits are safe, and still in no other branch.
+    sh(&dir, &["update-ref", "refs/remotes/origin/side", "side"]);
+    sh(&dir, &["remote", "add", "origin", "https://example.com/x.git"]);
+    assert_eq!(reason(&git(&env, "branchDelete", json!({"branch": "side"})).await.unwrap_err()), "not_merged");
+    assert_eq!(reason(&git(&env, "branchDelete", json!({"branch": "main"})).await.unwrap_err()), "branch_open");
+    assert_eq!(reason(&git(&env, "branchDelete", json!({"branch": "nope"})).await.unwrap_err()), "no_such_branch");
+    for bad in ["--all", "", "a..b"] { assert_eq!(git(&env, "branchDelete", json!({"branch": bad})).await.unwrap_err().code, ErrorCode::InvalidInput, "{bad:?}"); }
+
+    // Merged into a branch that is not the open one: nothing is lost either.
+    sh(&dir, &["checkout", "-q", "-b", "other"]);
+    sh(&dir, &["checkout", "-q", "-b", "whole"]);
+    sh(&dir, &["merge", "-q", "side"]);
+    sh(&dir, &["checkout", "-q", "main"]);
+    let v = git(&env, "branchDelete", json!({"branch": "side"})).await.unwrap();
+    assert_eq!((v["deleted"].as_str(), v["in"].as_str(), v["sha"].as_str().map(str::len)), (Some("side"), Some("whole"), Some(40)));
+    assert_eq!(reason(&git(&env, "branchDelete", json!({"branch": "side"})).await.unwrap_err()), "no_such_branch");
+
+    git(&env, "worktreeAdd", json!({"branch": "tree", "base": "main"})).await.unwrap();
+    assert_eq!(reason(&git(&env, "branchDelete", json!({"branch": "tree"})).await.unwrap_err()), "in_other_worktree");
+    let e = call_cap(&env, &GitCap, Some("dev.x"), "w", "branchDelete", json!({"branch": "other"}), json!({"roots": ["${workspace}"]})).await.unwrap_err();
+    assert_eq!((e.code, GitCap.op_side_effect("branchDelete")), (ErrorCode::Forbidden, SideEffect::Destructive));
+}
+
+#[tokio::test]
+async fn branches_say_more_when_asked() {
+    let (env, dir, _t) = two_branches();
+    sh(&dir, &["branch", "old"]);
+    let plain = git(&env, "branches", json!({})).await.unwrap();
+    assert!(plain["branches"][0].get("merged").is_none(), "{plain}");
+    sh(&dir, &["remote", "add", "origin", "https://example.com/x.git"]);
+    sh(&dir, &["update-ref", "refs/remotes/origin/side", "main"]);
+    sh(&dir, &["branch", "-q", "--set-upstream-to=origin/side", "side"]);
+    sh(&dir, &["update-ref", "refs/remotes/origin/old", "side"]);
+    sh(&dir, &["branch", "-q", "--set-upstream-to=origin/old", "old"]);
+    sh(&dir, &["branch", "lost"]);
+    sh(&dir, &["config", "branch.lost.remote", "origin"]);
+    sh(&dir, &["config", "branch.lost.merge", "refs/heads/lost"]);
+    let v = git(&env, "branches", json!({"details": true, "remote": true})).await.unwrap();
+    let of = |name: &str| v["branches"].as_array().unwrap().iter().find(|b| b["name"] == name).unwrap().clone();
+    let said = |name: &str| { let b = of(name); (b["ahead"].as_u64(), b["behind"].as_u64(), b["gone"].as_bool(), b["merged"].as_bool()) };
+    assert_eq!(said("side"), (Some(1), Some(0), Some(false), Some(false)));
+    assert_eq!(said("old"), (Some(0), Some(1), Some(false), Some(true)));
+    assert_eq!(said("lost"), (Some(0), Some(0), Some(true), Some(true)));
+    assert_eq!(said("main").3, Some(false), "the open one is not offered for deletion");
+    assert!(of("origin/old").get("merged").is_none());
+}

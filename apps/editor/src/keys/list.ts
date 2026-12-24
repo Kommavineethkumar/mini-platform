@@ -1,8 +1,8 @@
 // The editing keys people's hands know from other editors, in the words the Editor's own list uses. The keys themselves are
 // CodeMirror's or editKeys.ts's; test/keys.test.ts presses every one of them. No imports.
 
-/** `mac`: where a Mac has another key for it. */
-export interface KeyRow { does: string; keys: string; mac?: string }
+/** `mac`: where a Mac has another key for it. `lab`: the switch it belongs to; while that is off the row is not listed. */
+export interface KeyRow { does: string; keys: string; mac?: string; lab?: string }
 export const EDIT_KEYS: readonly (readonly [group: string, rows: readonly KeyRow[]])[] = [
   ["Lines", [
     { does: "Move the line up or down", keys: "Alt+Up Alt+Down" },
@@ -26,6 +26,7 @@ export const EDIT_KEYS: readonly (readonly [group: string, rows: readonly KeyRow
     { does: "Next merge conflict, or the one before", keys: "F8 Shift+F8" },
     { does: "Next place from a pasted error, or the one before", keys: "Alt+F8 Shift+Alt+F8" },
     { does: "Back to where you were, or forward again", keys: "Alt+Left Alt+Right", mac: "Ctrl+- Ctrl+Shift+-" },
+    { does: "See your branches", keys: "Shift+Alt+B", lab: "labsBranches" },
     { does: "Go to the matching bracket", keys: "Mod+Shift+\\" },
     { does: "Fold or show the lines inside", keys: "Ctrl+Shift+[ Ctrl+Shift+]", mac: "Mod+Alt+[ Mod+Alt+]" },
     { does: "Tab leaves the code, or indents again", keys: "Ctrl+M", mac: "Shift+Alt+M" },

@@ -1,5 +1,6 @@
-//! A merge, rebase, cherry-pick or revert that stopped: what is in progress (`mergeState`), the three versions of a
-//! clashing file (`conflicts`), saying it is settled (`resolve`), and going on or back (`mergeContinue`, `mergeAbort`).
+//! A merge that may stop (`merge` with `keepConflicts`), and a merge, rebase, cherry-pick or revert that did: what is in
+//! progress (`mergeState`), the three versions of a clashing file (`conflicts`), saying it is settled (`resolve`), and going
+//! on, past a commit, or back (`mergeContinue`, `mergeSkip`, `mergeAbort`).
 use super::*;
 use std::io::{BufRead, BufReader};
 
@@ -48,10 +49,13 @@ impl State {
     }
 }
 
-/// Files with an unsettled clash.
+/// Files with an unsettled clash. Not `git diff`: that takes the index's lock to refresh it whatever `GIT_OPTIONAL_LOCKS`
+/// says, and this is asked after every change, just when a press may want the lock.
 pub(super) fn conflicted_files(repo: &Repo) -> MiniResult<Vec<String>> {
-    let out = git_ok(&repo.top, &[s("diff"), s("--name-only"), s("--diff-filter=U"), s("-z")])?;
-    Ok(split_z(&out.stdout).into_iter().map(String::from).collect())
+    let out = git_ok(&repo.top, &[s("ls-files"), s("--unmerged"), s("-z")])?;
+    let mut files: Vec<String> = split_z(&out.stdout).into_iter().filter_map(|l| l.split_once('\t')).map(|(_, p)| p.to_string()).collect();
+    files.dedup(); // one line for each version, side by side
+    Ok(files)
 }
 
 /// `{ sha, short, name, subject }` of a commit; `name` is a branch or tag that is exactly there.
@@ -181,6 +185,78 @@ pub(super) fn op_resolve(repo: &Repo, args: &Value) -> MiniResult<Value> {
     op_status(repo)
 }
 
+/// Files that are only on disk and that taking in `target` would write over. Git refuses that by itself for new files, but
+/// writes over files it ignores without a word.
+fn only_on_disk(repo: &Repo, target: &str) -> MiniResult<Vec<String>> {
+    let out = run_git(&repo.top, &[s("diff"), s("--name-only"), s("--no-renames"), s("--diff-filter=d"), s("-z"), format!("HEAD...{target}"), s("--")])?;
+    // Histories with nothing in common have no base to compare with; git says so itself when asked to merge them.
+    if out.code != Some(0) { return Ok(Vec::new()); }
+    let here: Vec<String> = split_z(&out.stdout).into_iter().filter(|p| std::fs::symlink_metadata(repo.top.join(p)).is_ok()).map(String::from).collect();
+    super::branches::not_tracked(repo, &here)
+}
+
+/// `merge` with `keepConflicts: true`: files that clash stay in the folder with both versions, to be settled, where the plain
+/// `merge` undoes itself. With `remote: true`, `branch` is one a remote has (`origin/main`).
+pub(super) fn op_merge_keeping(repo: &Repo, args: &Value) -> MiniResult<Value> {
+    repo.roots.require_write()?;
+    let branch = branch_arg(args, "branch")?;
+    let full = format!("refs/{}/{branch}", if opt_bool(args, "remote").unwrap_or(false) { "remotes" } else { "heads" });
+    need_settled(repo, "bringing another branch in")?;
+    let Some(into) = current_branch(repo)? else {
+        return Err(refuse("detached", "No branch is open here, so there is nothing to bring it into.", json!({})));
+    };
+    let Some(before) = commit_id(repo, "HEAD")? else {
+        return Err(refuse("no_commits", format!("{into} has no commit yet. Make a first commit before bringing another branch in."), json!({})));
+    };
+    if full == format!("refs/heads/{into}") { return Err(MiniError::invalid("a branch cannot be merged into itself")); }
+    let Some(target) = commit_id(repo, &full)? else {
+        return Err(MiniError::not_found(format!("there is no branch named {branch}")).with_detail(json!({ "reason": "no_such_branch" })));
+    };
+    let message = opt_str(args, "message").map(str::trim).filter(|m| !m.is_empty()).map_or_else(|| format!("Merge {branch} into {into}"), String::from);
+    if message.len() > MAX_MESSAGE || message.contains('\0') {
+        return Err(MiniError::invalid("`message` must be a text under 64 KB"));
+    }
+    let clash = only_on_disk(repo, &target)?;
+    if !clash.is_empty() { return Err(overwrite_refusal(&clash, &format!("Bringing {branch} in"))); }
+    // The plain name, which git also writes at the conflict markers, unless a tag of that name would be taken for it.
+    let by_name = if commit_id(repo, &branch)?.as_deref() == Some(target.as_str()) { branch.clone() } else { full };
+    let out = run_git_timeout(&repo.top, &[s("-c"), s("merge.autoStash=false"), s("merge"), s("--no-edit"), s("--no-squash"), s("--commit"), s("--ff"), s("--no-overwrite-ignore"), s("-m"), message, s("--"), by_name], None, CONTINUE_TIMEOUT)?;
+    let mut state = Value::Null;
+    let mut conflicts = Vec::new();
+    if out.code != Some(0) {
+        let st = merge_state(repo)?;
+        if st.conflicts.is_empty() {
+            // Nothing to settle, so nothing is left half done: a hook said no, or git never began.
+            if st.kind == Some("merge") { run_git(&repo.top, &[s("merge"), s("--abort")]).ok(); }
+            if out.stderr.contains("unrelated histories") {
+                return Err(refuse("unrelated", format!("{branch} and {into} have no commit in common, so they are not merged here."), json!({ "branch": branch })));
+            }
+            let said = GitOut { stderr: if out.stderr.trim().is_empty() { s(&out.stdout) } else { s(&out.stderr) }, stdout: String::new(), code: out.code, truncated: out.truncated };
+            return Err(would_overwrite(&out, &format!("Bringing {branch} in")).unwrap_or_else(|| git_failed(&said)));
+        }
+        state = st.to_json();
+        conflicts = st.conflicts;
+    }
+    let head = commit_id(repo, "HEAD")?;
+    Ok(json!({ "merged": branch, "into": into, "sha": head, "upToDate": conflicts.is_empty() && head.as_deref() == Some(before.as_str()), "conflicts": conflicts, "state": state }))
+}
+
+/// Leave out the commit a rebase, cherry-pick or revert stopped at, and go on with the next. Its change is not taken over.
+pub(super) fn op_skip(repo: &Repo) -> MiniResult<Value> {
+    repo.roots.require_write()?;
+    let st = merge_state(repo)?;
+    let cmd = command(&st)?;
+    if cmd == "merge" {
+        return Err(refuse("unsupported", "A merge is one step, so there is nothing to skip. Finish it or cancel it.", json!({ "state": st.kind })));
+    }
+    let out = run_git_timeout(&repo.top, &[s("-c"), s("core.editor=:"), s(cmd), s("--skip")], None, CONTINUE_TIMEOUT)?;
+    let after = merge_state(repo)?;
+    if out.code != Some(0) && after.conflicts.is_empty() {
+        return Err(would_overwrite(&out, "Skipping this commit").unwrap_or_else(|| git_failed(&out)));
+    }
+    Ok(json!({ "done": after.kind.is_none(), "sha": commit_id(repo, "HEAD")?, "skipped": st.incoming, "state": after.to_json() }))
+}
+
 /// The git command that goes on with, or cancels, what is in progress.
 fn command(st: &State) -> MiniResult<&'static str> {
     match st.kind {
@@ -228,7 +304,7 @@ pub(super) fn op_continue(repo: &Repo, args: &Value) -> MiniResult<Value> {
     if out.code != Some(0) && after.conflicts.is_empty() {
         let said = format!("{}{}", out.stdout, out.stderr);
         if ["nothing to commit", "is now empty", "No changes - did you forget"].iter().any(|m| said.contains(m)) {
-            return Err(refuse("nothing_to_commit", "Nothing is left of this commit after settling its conflicts, so git cannot go on. Cancel instead, or skip it in a terminal.", json!({ "state": after.kind })));
+            return Err(refuse("nothing_to_commit", "Nothing is left of this commit after settling its conflicts, so git cannot go on. Skip this commit, or cancel.", json!({ "state": after.kind })));
         }
         return Err(git_failed(&GitOut { stderr: if out.stderr.trim().is_empty() { out.stdout } else { out.stderr }, stdout: String::new(), ..out }));
     }

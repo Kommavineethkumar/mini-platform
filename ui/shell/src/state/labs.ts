@@ -399,6 +399,8 @@ export type LabId =
   | "runerrors"
   | "codeleftoff"
   | "branchwork"
+  | "editorbranches"
+  | "settleconflicts"
   | "noteconnections"
   | "asknotes"
   | "notetemplates"
@@ -2859,6 +2861,20 @@ export const LABS: readonly Lab[] = [
     sentence: "When you change branch, the Editor offers the files you had open on it. Files with unsaved changes stay open. The branch in the status bar lists the others: choose one and the command waits in Terminal for you to start.",
     where: "Editor, when the branch of your folder changes, and the branch in the status bar",
     switch: { kind: "app", app: EDITOR_APP, key: "labsBranchWork" },
+  },
+  {
+    id: "editorbranches",
+    name: "Switch branches from the Editor",
+    sentence: "Press the branch in the status bar to find and open another one, start a new one in plain words, bring one into yours, or put your changes aside and take them back. Files that would be written over are named first, so nothing you wrote is lost. The server is asked only when you press Get, Look or Send.",
+    get where() { return `Editor status bar: the branch's name (${formatShortcut("Shift+Alt+B")}), in a folder that is a git repository`; },
+    switch: { kind: "app", app: EDITOR_APP, key: "labsBranches" },
+  },
+  {
+    id: "settleconflicts",
+    name: "Finish a merge in the Editor",
+    sentence: "When a merge stops because two versions of a file clash, the Editor says which side is yours and which is theirs, by branch, and what each one changed. A line over the file takes you from one clash to the next, then finishes the merge or puts everything back as it was.",
+    get where() { return `Editor: a file with conflicts, and "2 conflicts to settle" in the status bar (${formatShortcut("F8")})`; },
+    switch: { kind: "app", app: EDITOR_APP, key: "labsConflicts" },
   },
   {
     id: "runerrors",

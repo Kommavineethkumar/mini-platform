@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-// Settle merge conflicts through the app, over a real git merge that failed (gitHost.ts).
+// Settle merge conflicts through the app with no lab on, over a real git merge that failed (gitHost.ts). What the lab adds:
+// branches.ui.test.tsx.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -35,7 +36,7 @@ const row = (name: string) => root.querySelector<HTMLElement>(`.trow[title="${na
 const open = async (name: string) => { await soon(() => expect(row(name)).not.toBeNull()); await act(async () => { row(name)?.click(); }); await inFront(name); };
 const editor = () => { const el = root.querySelector<HTMLElement>(".cm-editor"), v = el && EditorView.findFromDOM(el); if (!v) throw new Error("no editor"); return v; };
 const text = () => editor().state.doc.toString();
-const bars = () => [...root.querySelectorAll(".cm-conflict-name")].map((e) => e.textContent);
+const bars = () => [...root.querySelectorAll(".cm-cf-who")].map((e) => e.textContent);
 const status = () => [...root.querySelectorAll(".ed-conflicts")].map((e) => e.textContent).join(" | ");
 const button = (words: string) => [...root.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === words);
 const press = async (words: string) => { const b = button(words); if (!b) throw new Error(`no ${words}`); await act(async () => { b.click(); }); };
@@ -58,7 +59,7 @@ afterEach(() => { act(() => render(null, root)); root.remove(); mocks.host.end()
 it("names both sides, keeps what is chosen as one Undo step each, and saves and stages nothing", async () => {
   await mount(); await open("a.txt");
   await soon(() => expect(status()).toBe("2 conflicts to settle"));
-  expect(bars()).toEqual(["On this side", "Coming in (feature-x)", "End of conflict 1 of 2", "On this side", "Coming in (feature-x)", "End of conflict 2 of 2"]);
+  expect(bars()).toEqual(["On this side", "Coming in (feature-x)", "On this side", "Coming in (feature-x)"]);
   expect(root.querySelector(".cm-content")?.textContent).not.toContain("<<<<<<<");
   const before = text();
   await press("Keep both");
@@ -75,16 +76,25 @@ it("names both sides, keeps what is chosen as one Undo step each, and saves and 
   expect([mocks.wrote, mocks.staged]).toEqual([[], []]);
 });
 
-it("steps from one to the next, and shows git's own line again where the caret is on it", async () => {
+it("steps from one to the next, and shows git's own lines where they are asked for", async () => {
   await mount(); await open("a.txt");
   await soon(() => expect(status()).toBe("2 conflicts to settle"));
   await press("2 conflicts to settle"); expect(caret()).toBe(4);
-  const key = async (shiftKey: boolean) => { await act(async () => { editor().contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "F8", keyCode: 119, shiftKey, bubbles: true, cancelable: true })); }); };
+  const key = async (shiftKey: boolean) => { await act(async () => { editor().contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "F8", shiftKey, bubbles: true, cancelable: true })); }); };
   await key(false); expect(caret()).toBe(20);
   await key(false); expect(caret()).toBe(4);
   await key(true); expect(caret()).toBe(20);
-  await act(async () => { const v = editor(); v.contentDOM.blur(); v.dispatch({ selection: { anchor: v.state.doc.line(3).from } }); });
-  expect(root.querySelector(".cm-conflict-raw")?.textContent).toBe("<<<<<<< HEAD");
+  await press("Show the marks");
+  expect(root.querySelector(".cm-content")?.textContent).toContain("<<<<<<< HEAD"); expect(bars()).toEqual([]);
+  await press("Show the two sides"); expect(bars()).toHaveLength(4);
+});
+
+it("two lines of equals signs: nobody can tell the sides apart, so it is settled by hand", async () => {
+  await mount(); await open("guide.md");
+  await act(async () => { const v = editor(); v.contentDOM.blur(); v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: "<<<<<<< HEAD\nTitle\n=======\n=======\nb\n>>>>>>> x\n" } }); });
+  await soon(() => expect(status()).toBe("1 conflict to settle"));
+  expect(root.querySelector(".cm-cf-top")?.textContent).toContain("settle this one by hand");
+  expect([...root.querySelectorAll<HTMLElement>(".cm-cf-top button")].filter((b) => !b.hidden).map((b) => b.textContent)).toEqual(["Show the marks"]);
 });
 
 it("leaves a file with a heading underline and a lone marker alone, until a whole conflict comes in", async () => {

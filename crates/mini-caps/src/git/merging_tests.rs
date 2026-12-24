@@ -210,11 +210,145 @@ async fn markers_of_another_size_and_bad_input() {
         std::os::unix::fs::symlink("/etc", dir.join("out")).unwrap();
         for op in ["conflicts", "resolve"] { assert_eq!(git(&env, op, json!({"path": "out/hosts"})).await.unwrap_err().code, ErrorCode::Forbidden, "{op}"); }
     }
-    for op in ["resolve", "mergeAbort", "mergeContinue"] {
+    for op in ["resolve", "mergeAbort", "mergeContinue", "mergeSkip"] {
         let e = call_cap(&env, &GitCap, Some("dev.x"), "w", op, json!({"path": "a.txt"}), json!({"roots": ["${workspace}"]})).await.unwrap_err();
         assert_eq!(e.code, ErrorCode::Forbidden, "{op}");
     }
     assert_eq!(GitCap.op_side_effect("mergeAbort"), SideEffect::Destructive);
+    assert_eq!(GitCap.op_side_effect("mergeSkip"), SideEffect::Destructive);
     assert_eq!(GitCap.op_side_effect("mergeContinue"), SideEffect::Local);
     assert_eq!(GitCap.op_side_effect("resolve"), SideEffect::Local);
+}
+
+/// `keepConflicts` leaves a clash to be settled. Without it a merge undoes itself, as it always did.
+#[tokio::test]
+async fn a_merge_keeps_its_conflicts_only_when_asked() {
+    let (env, dir, _t) = clash();
+    let before = commit_id_of(&dir);
+    let e = git(&env, "merge", json!({"branch": "side"})).await.unwrap_err();
+    assert_eq!((e.code, &e.detail.as_ref().unwrap()["conflicts"], read(&dir, "a.txt").as_str()), (ErrorCode::Conflict, &json!(["a.txt"]), "main\ntwo\n"));
+    assert!(git(&env, "mergeState", json!({})).await.unwrap()["state"].is_null());
+
+    // Changes that have nothing to do with it stay, and come through a cancel too.
+    std::fs::write(dir.join("mine.txt"), "mine\n").unwrap();
+    let v = git(&env, "merge", json!({"branch": "side", "keepConflicts": true})).await.unwrap();
+    assert_eq!((&v["conflicts"], v["into"].as_str(), v["merged"].as_str(), v["sha"].as_str(), v["upToDate"].as_bool()), (&json!(["a.txt"]), Some("main"), Some("side"), Some(before.as_str()), Some(false)));
+    assert_eq!((v["state"]["state"].as_str(), v["state"]["ours"].as_str(), v["state"]["theirs"].as_str()), (Some("merge"), Some("main"), Some("side")));
+    assert_eq!(read(&dir, "a.txt"), "<<<<<<< HEAD\nmain\n=======\nside\n>>>>>>> side\ntwo\n");
+    assert_eq!(reason(&git(&env, "merge", json!({"branch": "side", "keepConflicts": true})).await.unwrap_err()), "in_progress");
+    git(&env, "mergeAbort", json!({})).await.unwrap();
+    assert_eq!((read(&dir, "a.txt").as_str(), read(&dir, "mine.txt").as_str()), ("main\ntwo\n", "mine\n"));
+
+    git(&env, "merge", json!({"branch": "side", "keepConflicts": true, "message": "Take side in"})).await.unwrap();
+    std::fs::write(dir.join("a.txt"), "both\ntwo\n").unwrap();
+    git(&env, "resolve", json!({"path": "a.txt"})).await.unwrap();
+    assert_eq!(git(&env, "mergeContinue", json!({})).await.unwrap()["done"], true);
+    let log = git(&env, "log", json!({"limit": 1})).await.unwrap();
+    assert_eq!((log["commits"][0]["subject"].as_str(), log["commits"][0]["parents"].as_array().unwrap().len()), (Some("Take side in"), 2));
+    let v = git(&env, "merge", json!({"branch": "side", "keepConflicts": true})).await.unwrap();
+    assert_eq!((&v["conflicts"], v["upToDate"].as_bool(), v["state"].is_null()), (&json!([]), Some(true), true));
+}
+
+#[tokio::test]
+async fn a_merge_that_keeps_conflicts_refuses_what_would_lose_work() {
+    let (env, dir, _t) = clash();
+    let keep = |branch: &str| json!({"branch": branch, "keepConflicts": true});
+    // An edit of the same file, a new file, and one git ignores, which git itself would write over.
+    std::fs::write(dir.join("a.txt"), "not committed\n").unwrap();
+    let e = git(&env, "merge", keep("side")).await.unwrap_err();
+    assert_eq!((reason(&e), &e.detail.as_ref().unwrap()["files"]), ("would_overwrite", &json!(["a.txt"])));
+    assert_eq!(read(&dir, "a.txt"), "not committed\n");
+    sh(&dir, &["checkout", "-q", "--", "a.txt"]);
+    sh(&dir, &["checkout", "-q", "-b", "adds", "HEAD~1"]);
+    std::fs::write(dir.join("new.txt"), "theirs\n").unwrap();
+    sh(&dir, &["add", "-A"]);
+    sh(&dir, &["commit", "-qm", "adds"]);
+    sh(&dir, &["checkout", "-q", "main"]);
+    for ignored in [false, true] {
+        std::fs::write(dir.join(".git/info/exclude"), if ignored { "new.txt\n" } else { "" }).unwrap();
+        std::fs::write(dir.join("new.txt"), "mine\n").unwrap();
+        let e = git(&env, "merge", keep("adds")).await.unwrap_err();
+        assert_eq!((reason(&e), &e.detail.as_ref().unwrap()["files"]), ("would_overwrite", &json!(["new.txt"])), "ignored: {ignored}");
+        assert_eq!(read(&dir, "new.txt"), "mine\n");
+    }
+    std::fs::remove_file(dir.join("new.txt")).unwrap();
+    // A hook that says no leaves nothing half done.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let hook = dir.join(".git/hooks/pre-merge-commit");
+        std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        std::fs::write(&hook, "#!/bin/sh\necho not today >&2\nexit 1\n").unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let e = git(&env, "merge", keep("adds")).await.unwrap_err();
+        assert!(e.message.contains("not today"), "{}", e.message);
+        let st = git(&env, "status", json!({})).await.unwrap();
+        assert_eq!((st["clean"].as_bool(), git(&env, "mergeState", json!({})).await.unwrap()["state"].is_null()), (Some(true), true));
+        std::fs::remove_file(&hook).unwrap();
+    }
+    sh(&dir, &["checkout", "-q", "--orphan", "alone"]);
+    sh(&dir, &["commit", "-qm", "alone"]);
+    assert_eq!(reason(&git(&env, "merge", keep("main")).await.unwrap_err()), "unrelated");
+    sh(&dir, &["checkout", "-q", "main"]);
+    assert_eq!(reason(&git(&env, "merge", keep("nope")).await.unwrap_err()), "no_such_branch");
+    for bad in ["main", "--abort", "HEAD~1", ""] { assert_eq!(git(&env, "merge", keep(bad)).await.unwrap_err().code, ErrorCode::InvalidInput, "{bad:?}"); }
+    sh(&dir, &["checkout", "-q", "--detach"]);
+    assert_eq!(reason(&git(&env, "merge", keep("side")).await.unwrap_err()), "detached");
+    let e = call_cap(&env, &GitCap, Some("dev.x"), "w", "merge", keep("side"), json!({"roots": ["${workspace}"]})).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
+}
+
+#[tokio::test]
+async fn a_commit_of_a_rebase_can_be_skipped() {
+    let (env, dir, _t) = clash();
+    sh(&dir, &["checkout", "-q", "side"]);
+    std::fs::write(dir.join("b.txt"), "b\n").unwrap();
+    sh(&dir, &["add", "-A"]);
+    sh(&dir, &["commit", "-qm", "adds b"]);
+    try_sh(&dir, &["rebase", "main"]);
+    let v = git(&env, "mergeSkip", json!({})).await.unwrap();
+    assert_eq!((v["done"].as_bool(), v["skipped"]["subject"].as_str(), v["state"]["state"].is_null()), (Some(true), Some("side edit"), true));
+    assert_eq!((read(&dir, "a.txt").as_str(), read(&dir, "b.txt").as_str()), ("main\ntwo\n", "b\n"));
+    sh(&dir, &["checkout", "-q", "main"]);
+    assert_eq!(reason(&git(&env, "mergeSkip", json!({})).await.unwrap_err()), "nothing_in_progress");
+    sh(&dir, &["checkout", "-q", "-b", "other", "HEAD~1"]);
+    std::fs::write(dir.join("a.txt"), "other\ntwo\n").unwrap();
+    sh(&dir, &["commit", "-qam", "other edit"]);
+    try_sh(&dir, &["cherry-pick", "main"]);
+    assert_eq!(git(&env, "mergeSkip", json!({})).await.unwrap()["done"], true);
+    git(&env, "merge", json!({"branch": "main", "keepConflicts": true})).await.unwrap();
+    assert_eq!(reason(&git(&env, "mergeSkip", json!({})).await.unwrap_err()), "unsupported");
+}
+
+/// What is read after every change must not hold the lock that the next press needs. `git diff` does: it writes the index
+/// again when a file was only touched.
+#[tokio::test]
+async fn looking_at_a_stopped_merge_leaves_the_index_alone() {
+    let (env, dir, _t) = clash();
+    std::fs::write(dir.join("b.txt"), "b\n").unwrap();
+    sh(&dir, &["add", "b.txt"]);
+    sh(&dir, &["commit", "-qm", "b"]);
+    try_sh(&dir, &["merge", "side"]);
+    let long_ago = std::time::SystemTime::now() - Duration::from_secs(600);
+    std::fs::File::options().write(true).open(dir.join("b.txt")).unwrap().set_modified(long_ago).unwrap();
+    std::fs::File::options().write(true).open(dir.join(".git/index")).unwrap().set_modified(long_ago).unwrap();
+    assert_eq!(git(&env, "mergeState", json!({})).await.unwrap()["conflicts"], json!(["a.txt"]));
+    assert_eq!(std::fs::metadata(dir.join(".git/index")).unwrap().modified().unwrap(), long_ago);
+}
+
+/// Another git command that is just finishing is waited for. One that never lets go is said, and nothing was changed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_press_waits_a_moment_for_another_git_command() {
+    let (env, dir, _t) = clash();
+    try_sh(&dir, &["merge", "side"]);
+    std::fs::write(dir.join("a.txt"), "both\ntwo\n").unwrap();
+    let lock = dir.join(".git/index.lock");
+    std::fs::write(&lock, "").unwrap();
+    let e = git(&env, "resolve", json!({"path": "a.txt"})).await.unwrap_err();
+    assert!(e.message.contains("index.lock"), "{e:?}");
+    assert_eq!(git(&env, "mergeState", json!({})).await.unwrap()["conflicts"], json!(["a.txt"]));
+    let held = lock.clone();
+    let other = std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(250)); std::fs::remove_file(held).unwrap(); });
+    assert_eq!(git(&env, "resolve", json!({"path": "a.txt"})).await.unwrap()["files"][0]["conflicted"], false);
+    other.join().unwrap();
 }

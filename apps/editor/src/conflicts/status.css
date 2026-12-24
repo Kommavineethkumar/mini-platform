@@ -1,0 +1,11 @@
+/* Conflicts left to settle, in the status bar (ConflictStatus.tsx). In a narrow one, what the conflicts are about comes before what else there is to say of a
+   file that is not whole yet. */
+.ed .status .ed-conflicts { min-width: 0; }
+.ed .status .ed-conflicts button { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; border: 0; padding: 0; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
+.ed .status .ed-conflicts.left { color: var(--warn-ink); }
+.ed .status .ed-conflicts .go { color: var(--link); }
+.ed .status .ed-conflicts .go > span { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
+.ed .status .ed-conflicts button:hover { text-decoration: underline; }
+.ed .status .ed-conflicts button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
+.ed.compact .status:has(.sb.ed-conflicts) .sb.ed-conflicts { display: inline-flex; }
+.ed.compact .status:has(.sb.ed-conflicts) .sb:is(.lang, .lines, .pick, .ed-problems-count, .ed-lastrun, .ed-changes-count) { display: none; }

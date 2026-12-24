@@ -1,6 +1,6 @@
-//! Moving between branches (`switchBranch`) and putting changes aside (`stash`). Neither ever loses work: git is asked in
-//! the form that refuses to write over anything that is only on disk (ignored files included), and what it refuses comes
-//! back as a conflict that names the files.
+//! Moving between branches (`switchBranch`), deleting one that is merged (`branchDelete`) and putting changes aside
+//! (`stash`). None ever loses work: git is asked in the form that refuses to write over anything that is only on disk
+//! (ignored files included), and what it refuses comes back as a conflict that names the files.
 use super::merging::{conflicted_files, need_settled};
 use super::*;
 
@@ -76,6 +76,67 @@ pub(super) fn op_switch(repo: &Repo, args: &Value) -> MiniResult<Value> {
     let mut v = op_status(repo)?;
     v["switched"] = json!({ "from": was, "to": branch, "created": create, "upstream": upstream });
     Ok(v)
+}
+
+// ------------------------------------------------------------------ branches: details, delete
+
+/// `[ahead 2, behind 1]`, `[gone]` or nothing, as `%(upstream:track)` prints it: commits to send, to get, and whether the
+/// upstream is gone from the remote.
+fn parse_track(track: &str) -> (u64, u64, bool) {
+    let inner = track.trim().trim_start_matches('[').trim_end_matches(']');
+    let n = |word: &str| inner.split(',').find_map(|p| p.trim().strip_prefix(word)?.trim().parse().ok()).unwrap_or(0);
+    (n("ahead "), n("behind "), inner == "gone")
+}
+
+/// What `branches` says of each local branch with `details`: `ahead` and `behind` its upstream, `gone` when that is not on
+/// the remote any more, and `merged` when all of its commits are in the branch checked out or the remote's main one.
+pub(super) fn add_details(repo: &Repo, list: &mut [Value]) -> MiniResult<()> {
+    let out = git_ok(&repo.top, &[s("for-each-ref"), s("--format=%(refname:lstrip=2)%00%(upstream:track)"), s("refs/heads")])?;
+    let track: std::collections::HashMap<&str, (u64, u64, bool)> = out.stdout.lines().filter_map(|l| l.split_once('\0')).map(|(n, t)| (n, parse_track(t))).collect();
+    let mut merged = std::collections::HashSet::new();
+    for into in ["HEAD", "refs/remotes/origin/HEAD"] {
+        if commit_id(repo, into)?.is_none() { continue; }
+        let out = git_ok(&repo.top, &[s("for-each-ref"), format!("--merged={into}"), s("--format=%(refname:lstrip=2)"), s("refs/heads")])?;
+        merged.extend(out.stdout.lines().map(String::from));
+    }
+    for b in list.iter_mut().filter(|b| b["remote"] == false) {
+        let name = b["name"].as_str().unwrap_or_default().to_string();
+        let (ahead, behind, gone) = track.get(name.as_str()).copied().unwrap_or_default();
+        b["ahead"] = json!(ahead);
+        b["behind"] = json!(behind);
+        b["gone"] = json!(gone);
+        b["merged"] = json!(b["current"] == false && merged.contains(&name));
+    }
+    Ok(())
+}
+
+/// Delete a branch whose commits all are in another one. A remote's copy of the same branch does not count: the commits are
+/// safe there, but nobody took them in.
+pub(super) fn op_delete(repo: &Repo, args: &Value) -> MiniResult<Value> {
+    repo.roots.require_write()?;
+    let branch = branch_arg(args, "branch")?;
+    let full = format!("refs/heads/{branch}");
+    let Some(sha) = commit_id(repo, &full)? else {
+        return Err(MiniError::not_found(format!("there is no branch named {branch}")).with_detail(json!({ "reason": "no_such_branch" })));
+    };
+    if current_branch(repo)?.as_deref() == Some(branch.as_str()) {
+        return Err(refuse("branch_open", format!("{branch} is the branch that is open. Switch to another one first."), json!({ "branch": branch })));
+    }
+    if let Some(w) = list_worktrees(repo)?.iter().find(|w| w["branch"] == branch.as_str()) {
+        return Err(refuse("in_other_worktree", format!("{branch} is open in another folder."), json!({ "path": w["path"] })));
+    }
+    let copies: Vec<String> = remote::remotes(repo)?.iter().map(|r| format!("refs/remotes/{r}/{branch}")).collect();
+    let out = git_ok(&repo.top, &[s("for-each-ref"), format!("--contains={sha}"), s("--format=%(refname)"), s("refs/heads"), s("refs/remotes")])?;
+    let holder = out.stdout.lines().find(|r| *r != full && !copies.iter().any(|c| c == r) && !r.ends_with("/HEAD"));
+    let Some(holder) = holder else {
+        let own = run_git(&repo.top, &[s("rev-list"), s("--count"), sha, s("--not"), s("HEAD"), s("--")])?;
+        let count: u64 = own.stdout.trim().parse().unwrap_or(0);
+        return Err(refuse("not_merged", format!("{branch} has commits that are in no other branch, so it was not deleted."), json!({ "branch": branch, "count": count })));
+    };
+    // `-D`, because git's own `-d` knows only the branch that is open; what must hold was looked at above.
+    let out = run_git(&repo.top, &[s("branch"), s("--quiet"), s("-D"), s("--"), branch.clone()])?;
+    if out.code != Some(0) { return Err(git_failed(&out)); }
+    Ok(json!({ "deleted": branch, "sha": sha, "in": holder.strip_prefix("refs/heads/").or(holder.strip_prefix("refs/remotes/")) }))
 }
 
 // ------------------------------------------------------------------ stash
@@ -176,6 +237,19 @@ fn stash_save(repo: &Repo, args: &Value) -> MiniResult<Value> {
     Ok(st)
 }
 
+/// Those of `paths` that git has no copy of in its index.
+pub(super) fn not_tracked(repo: &Repo, paths: &[String]) -> MiniResult<Vec<String>> {
+    let mut out = Vec::new();
+    for part in paths.chunks(500) {
+        let mut a = vec![s("ls-files"), s("-z"), s("--")];
+        a.extend_from_slice(part);
+        let listed = git_ok(&repo.top, &a)?;
+        let tracked: std::collections::HashSet<&str> = split_z(&listed.stdout).into_iter().collect();
+        out.extend(part.iter().filter(|p| !tracked.contains(p.as_str())).cloned());
+    }
+    Ok(out)
+}
+
 /// Files on disk that bringing entry `sha` back would write over. Git looks for some of these itself, but brings the
 /// untracked files back before it looks at the tracked ones (so a clash stops it half way), and writes over files the
 /// repository ignores without a word.
@@ -190,13 +264,7 @@ fn in_the_way(repo: &Repo, sha: &str) -> MiniResult<Vec<String>> {
         if dirty.contains(c[1]) { clash.push(s(c[1])); } else if c[0] == "A" && on_disk(c[1]) { added.push(s(c[1])); }
     }
     // A file the entry adds that is here already: fine when it is tracked by now, otherwise nothing else has a copy.
-    for part in added.chunks(500) {
-        let mut a = vec![s("ls-files"), s("-z"), s("--")];
-        a.extend_from_slice(part);
-        let out = git_ok(&repo.top, &a)?;
-        let tracked = split_z(&out.stdout);
-        clash.extend(part.iter().filter(|p| !tracked.contains(&p.as_str())).cloned());
-    }
+    clash.extend(not_tracked(repo, &added)?);
     if let Some(extra) = commit_id(repo, &format!("{sha}^3"))? {
         let out = git_ok(&repo.top, &[s("ls-tree"), s("-r"), s("-z"), s("--name-only"), extra])?;
         clash.extend(split_z(&out.stdout).into_iter().filter(|p| on_disk(p)).map(String::from));
@@ -258,6 +326,15 @@ pub(super) fn op_stash(repo: &Repo, args: &Value) -> MiniResult<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upstream_track() {
+        assert_eq!(parse_track("[ahead 2, behind 1]"), (2, 1, false));
+        assert_eq!(parse_track("[ahead 12]"), (12, 0, false));
+        assert_eq!(parse_track("[behind 3]"), (0, 3, false));
+        assert_eq!(parse_track("[gone]"), (0, 0, true));
+        assert_eq!(parse_track(""), (0, 0, false));
+    }
 
     #[test]
     fn stash_entries() {

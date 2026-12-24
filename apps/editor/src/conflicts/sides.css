@@ -1,0 +1,21 @@
+/* Settle conflicts (conflictsField.ts, and loaded with it): the two sides in the text, each with a bar at its edge and its name
+   over it; what is new in a side is a shade stronger. The person's own is blue and the other violet, so neither looks right or wrong. */
+.ed .cm-cf { --cf: var(--progress); font-family: var(--sans); font-size: var(--fs-sm); line-height: 1.4; color: var(--ink); white-space: normal; user-select: none; }
+.ed .cm-cf.other { --cf: var(--private); }
+.ed .cm-cf-top, .ed .cm-cf-mid { box-shadow: inset 3px 0 0 var(--cf); /* style-ok: the side's edge, as the marks in the margin */ background: color-mix(in srgb, var(--cf) 16%, transparent); }
+.ed .cm-cf-row { position: sticky; left: var(--cf-left, 0); width: var(--cf-wide, 100%); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); min-height: calc(28px * var(--text-scale)); box-sizing: border-box; padding: var(--sp-05) var(--sp-2) var(--sp-05) var(--sp-25); }
+.ed .cm-cf-t { flex: 1 1 160px; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); }
+.ed .cm-cf-who { min-width: 0; overflow-wrap: anywhere; }
+.ed .cm-cf-who b { font-weight: var(--fw-semibold); }
+.ed .cm-cf-did { color: var(--ink2); }
+.ed .cm-cf-acts { display: inline-flex; flex-wrap: wrap; gap: var(--sp-1); }
+.ed .cm-cf-none { position: sticky; left: var(--cf-left, 0); width: max-content; padding: 0 var(--sp-2) var(--sp-1) var(--sp-25); color: var(--muted); }
+.ed .cm-cf-was { margin: 0; padding: var(--sp-15) var(--sp-25); max-height: 220px; overflow: auto; background: linear-gradient(var(--fill2), var(--fill2)), var(--ground-solid); color: var(--ink2); font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.7; white-space: pre; user-select: text; }
+.ed .cm-cf-end { height: 6px; border-top: 3px solid var(--cf); /* style-ok: closes the second side */ }
+.ed .cm-cf-line.mine { background: var(--progress-wash); box-shadow: inset 3px 0 0 var(--progress); /* style-ok: the side's edge */ }
+.ed .cm-cf-line.other { background: var(--private-wash); box-shadow: inset 3px 0 0 var(--private); /* style-ok: the side's edge */ }
+.ed .cm-cf-line.mine.new, .ed .cm-cf-line.mine .cm-cf-words { background: color-mix(in srgb, var(--progress) 24%, transparent); }
+.ed .cm-cf-line.other.new, .ed .cm-cf-line.other .cm-cf-words { background: color-mix(in srgb, var(--private) 24%, transparent); }
+.ed .cm-cf-words { border-radius: var(--r-2xs); }
+@media (forced-colors: active) { .ed .cm-cf-top, .ed .cm-cf-mid { border: 1px solid CanvasText; } }
+.ed .cm-cf-acts [hidden] { display: none; }

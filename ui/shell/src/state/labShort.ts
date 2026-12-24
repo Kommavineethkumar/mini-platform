@@ -311,6 +311,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   gitchanges: "See which files changed since your last commit, and have the Agent review them.",
   codeleftoff: "After a break, a card in the Editor says where you stopped and takes you back there.",
   branchwork: "Change branch, and the Editor offers the files you had open on it.",
+  editorbranches: "Open, start and bring in branches from the status bar, without losing changes.",
+  settleconflicts: "Which side of a clash is yours, what each changed, and the merge finished there.",
   runerrors: "Marks the lines your last command in Terminal complained about, and steps through them.",
   // Dashboard
   wrapup: "A late afternoon card that lists what got done and moves what did not to tomorrow.",

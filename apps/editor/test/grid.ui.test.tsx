@@ -20,11 +20,12 @@ vi.mock("@mini/sdk", () => ({ mini: {
 } }));
 
 const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("expected element is missing"); return x; };
+vi.setConfig({ testTimeout: 20_000 });
 let root: HTMLDivElement, disk: string, mtime: number;
 const open = async (name: string) => {
-  await vi.waitFor(() => expect(root.querySelector(`.trow[title="${name}"]`)).not.toBeNull());
+  await vi.waitFor(() => expect(root.querySelector(`.trow[title="${name}"]`)).not.toBeNull(), { timeout: 8_000 }); // the first one loads the whole Editor
   await act(async () => { must(root.querySelector<HTMLElement>(`.trow[title="${name}"]`)).click(); });
-  await vi.waitFor(() => expect(root.querySelector(`.tabs .tab[data-on="true"][title="${name}"]`)).not.toBeNull());
+  await vi.waitFor(() => expect(root.querySelector(`.tabs .tab[data-on="true"][title="${name}"]`)).not.toBeNull(), { timeout: 8_000 });
 };
 const flip = async (on: boolean) => { mocks.settings = { labsGrid: on }; await act(async () => { for (const fn of [...mocks.listeners]) fn(mocks.settings); }); };
 const modeTab = (label: string) => [...root.querySelectorAll<HTMLElement>('[aria-label="View"] [role="tab"]')].find((b) => b.textContent === label);
@@ -167,7 +168,7 @@ it("adds and deletes rows and columns from the menu, and sums a selection", asyn
   await open("items.csv"); await ready();
   await key("End", { ctrlKey: true });
   await key("ArrowUp", { shiftKey: true }); await key("ArrowUp", { shiftKey: true });
-  expect(status()).toContain("Sum 230.5 · Average 76.83 · Count 3");
+  await vi.waitFor(() => expect(status()).toContain("Sum 230.5 · Average 76.83 · Count 3"));
   const choose = async (label: string) => {
     await key("F10", { shiftKey: true });
     await vi.waitFor(() => expect([...document.querySelectorAll('[role="menuitem"]')].some((b) => b.textContent === label)).toBe(true));
