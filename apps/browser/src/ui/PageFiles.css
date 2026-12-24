@@ -3,7 +3,7 @@
 .pf-group { min-width: 0; }
 .pf-head { padding-bottom: var(--sp-15); border-bottom: var(--bw) solid var(--hair); }
 .pf-count { color: var(--muted); font-variant-numeric: tabular-nums; }
-.pf-head input:indeterminate + .box::after { content: ""; width: 8px; height: 2px; border-radius: 1px; background: currentColor; }
+.pf-head input:indeterminate + .box::after { content: ""; width: 8px; height: 2px; background: currentColor; }
 .pf-files { margin: 0; padding: var(--sp-1) 0 0; list-style: none; }
 .pf-files li { padding: var(--sp-15) 0; }
 .pf-files .mini-check > span:last-child { min-width: 0; }
@@ -14,7 +14,8 @@
 .pf-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .pf-list + .pf-note { margin-top: var(--sp-4); }
 .pf-foot { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); min-width: 0; }
-.pf-status { flex: 1 1 200px; min-width: 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.pf-buttons { display: flex; gap: var(--sp-2); }
+.pf-status { flex: 1 1 160px; min-width: 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 
 /* The bar lies on the line's upper edge, so the page above does not change its height when the saving ends. */
 .pf-strip { position: relative; flex: none; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-15) var(--sp-3); border-top: var(--bw) solid var(--hair); background: var(--wash); min-width: 0; }

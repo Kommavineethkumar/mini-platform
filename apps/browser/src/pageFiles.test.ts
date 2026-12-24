@@ -30,17 +30,18 @@ const send = (id: string, url: string, asks = "") => {
 const text = (s: string, re: RegExp): string => { const m = re.exec(s); return m?.[1] ? JSON.parse(m[1]) as string : ""; };
 const wv = {
   onEvent: (f: (e: WebviewEvent) => void) => { listeners.add(f); return () => listeners.delete(f); },
-  create: vi.fn(async (_a: Record<string, unknown>) => { const id = `side${++n}`; docs[id] = { href: "about:blank", type: "text/html", marks: new Set() }; return { id }; }),
+  create: vi.fn(async (_a: Record<string, unknown>) => { const id = `side${++n}`; docs[id] = { href: "about:blank", type: "text/html", marks: new Set() }; setTimeout(() => emit(id, "loaded", { url: "about:blank" }), 1); return { id }; }),
   close: vi.fn(async (_id: string) => ({})), stop: vi.fn(async () => ({})), cancelDownload: vi.fn(async () => ({ ok: true })), answerAuth: vi.fn(async () => ({})), list: vi.fn(async () => ({ webviews: [] })),
   navigate: vi.fn(async (id: string, url: string) => {
     const what = site[url] ?? "sends";
     if (what === "sends" || what === "breaks") send(id, url);
-    else if (what === "drops") { emit(id, "loading", { url }); emit(id, "loaded", { url }); }
+    else if (what === "drops") emit(id, "loaded", { url: "about:blank" });
     else if (what !== "silent") docs[id] = { href: url, type: what === "page" ? "text/html" : "application/pdf", marks: new Set() };
     return {};
   }),
   eval: vi.fn(async (id: string, s: string): Promise<unknown> => {
-    const d = docs[id] ??= { href: "https://uni.example/course", type: "text/html", marks: new Set() };
+    docs[id] ??= { href: "https://uni.example/course", type: "text/html", marks: new Set() };
+    const d = docs[id];
     if (s.includes("'download',")) {
       const url = text(s, /a\.href=("(?:[^"\\]|\\.)*")/), name = text(s, /'download',("(?:[^"\\]|\\.)*")/);
       presses.push({ id, url, name });

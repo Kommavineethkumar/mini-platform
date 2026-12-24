@@ -39,7 +39,7 @@ const flip = (name: string) => act(async () => { box(name).click(); });
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 5)); });
 const ready = (l: PageFiles) => live.read.mockImplementation(async (id: string) => ({ state: "ready", source: capturePageActionSource(id), list: l }));
 const open = async () => { await act(async () => { filesTab.value = "a"; render(h(PageFilesDialog, {}), root); }); await settle(); };
-const saved = () => (live.save.mock.calls.at(-1)?.[1] as PageFile[]).map((f) => f.name);
+const saved = () => ((live.save.mock.calls.at(-1)?.[1] ?? []) as PageFile[]).map((f) => f.name);
 
 beforeEach(() => {
   vi.clearAllMocks();

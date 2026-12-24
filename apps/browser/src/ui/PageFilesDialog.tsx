@@ -108,8 +108,10 @@ function Files({ source, first, onRead }: { source: PageActionSource; first: Pag
     <Dialog title={TITLE} width={600} onClose={close} class="pf-dialog" sub={`Mini found ${filesAnd(list)}. What you tick is saved to Downloads.`}
       footer={<div ref={save} class="pf-foot">
         <span class="pf-status" role="status">{status}</span>
-        {asking ? <Button onClick={() => setAsking(false)}>Go back</Button> : <Button onClick={close}>Cancel</Button>}
-        <Button kind="primary" onClick={go} disabled={!n || busy}>{asking ? "Save anyway" : n ? label : "Save files"}</Button>
+        <div class="pf-buttons">
+          {asking ? <Button onClick={() => setAsking(false)}>Go back</Button> : <Button onClick={close}>Cancel</Button>}
+          <Button kind="primary" onClick={go} disabled={!n || busy}>{asking ? "Save anyway" : n ? label : "Save files"}</Button>
+        </div>
       </div>}>
       <div ref={box} class="pf-list">
         {FILE_KINDS.map((k) => {

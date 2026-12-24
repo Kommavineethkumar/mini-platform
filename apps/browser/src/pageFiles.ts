@@ -117,7 +117,7 @@ export function saveFiles(source: PageActionSource, files: readonly PageFile[]):
 /** The files that failed once more, or the ones a Stop left out. */
 export function saveAgain(which: "failed" | "stopped"): void {
   const s = saving.peek();
-  if (!s || s.phase !== "done" || !from) return;
+  if (s?.phase !== "done" || !from) return;
   // As with one file's Try again, a failed row in the Downloads list makes room for the new one.
   for (const i of s.items) if (i.state === which && i.row && downloads.peek().some((d) => d.id === i.row && d.state !== "started" && d.state !== "completed")) removeDownload(i.row);
   start(againItems(s.items, which));
@@ -125,7 +125,7 @@ export function saveAgain(which: "failed" | "stopped"): void {
 
 export function stopSaving(): void {
   const s = saving.peek();
-  if (!s || s.phase !== "saving") return;
+  if (s?.phase !== "saving") return;
   saving.value = { ...s, phase: "stopping" };
   stopRun?.abort();
   // An engine that can take back a download under way is asked to. The built-in one cannot, so what has started finishes.
@@ -216,12 +216,10 @@ function beside(at: Where, signal: AbortSignal): Way {
   // Chromium lets a page start one download on its own and holds the next ones back until somebody answers it, which nobody can in a
   // page that is not seen. Opening an address anew sets that count back, so there each file is opened.
   const openEach = engineById(at.page.engine ?? "system")?.family === "chromium";
-  let page: Promise<string> | undefined, id = "", here = "", refused = 0, began = false, loaded = 0;
+  let page: Promise<string> | undefined, id = "", here = "", refused = 0, loaded = 0;
   const onEvent = (e: WebviewEvent) => {
     if (!id || e.id !== id) return;
-    // The end of a load counts after its beginning: the page's own first, empty document can end late.
-    if (e.event === "loading" && e.loading !== false && e.url && /^https?:/.test(e.url)) { began = true; loaded = 0; }
-    else if ((e.event === "loaded" || e.event === "loadError") && began) loaded = Date.now();
+    if (e.event === "loaded" || e.event === "loadError") loaded = Date.now();
     // Nobody sees this page, so nobody could answer it.
     if (e.event === "authRequest" && e.requestId) { refused++; void wv.answerAuth(id, e.requestId, { cancel: true }).catch(() => {}); }
     else if (e.event === "dialog" && e.requestId) void wv.answerDialog(id, e.requestId, e.kind === "beforeunload").catch(() => {});
@@ -239,6 +237,8 @@ function beside(at: Where, signal: AbortSignal): Way {
     });
     addSidePage(made.id, at.tab);
     id = made.id;
+    // Its own empty document ends loading first, so that this is not taken for the end of the first file's load.
+    for (let i = 0; i < 20 && !loaded; i++) await wait(50);
     return id;
   })().catch((e) => { page = undefined; throw e; });
 
@@ -252,7 +252,7 @@ function beside(at: Where, signal: AbortSignal): Way {
     const mark = newKey();
     // The document that is there now is marked, so the next one can be told from it: a file that comes as a download leaves it in place.
     await within(wv.eval(wvId, `(window[${lit(mark)}]=1,true)`), 3000);
-    began = false; loaded = 0;
+    loaded = 0;
     await wv.navigate(wvId, url);
     for (const until = Date.now() + ms; Date.now() < until;) {
       await wait(250);
