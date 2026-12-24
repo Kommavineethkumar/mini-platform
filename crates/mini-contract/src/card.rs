@@ -556,6 +556,25 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn a_private_note_names_one_to_three_short_facts_and_who_would_see_them() {
+        let fact = json!({ "text": "Dentist, Dr Rao", "from": "your Schedule" });
+        let ok = PrivateNote::parse(&json!({ "facts": [fact], "more": 2, "seenBy": "Everyone in Launch" })).unwrap();
+        assert_eq!((ok.facts[0].text.as_str(), ok.more, ok.seen_by.as_str()), ("Dentist, Dr Rao", Some(2), "Everyone in Launch"));
+        for bad in [
+            json!({ "facts": [], "seenBy": "x" }),
+            json!({ "facts": [fact, fact, fact, fact], "seenBy": "x" }),
+            json!({ "facts": [fact] }),
+            json!({ "facts": [fact], "seenBy": " " }),
+            json!({ "facts": [{ "text": "two\nlines", "from": "Notes" }], "seenBy": "x" }),
+            json!({ "facts": [{ "text": "a".repeat(81), "from": "Notes" }], "seenBy": "x" }),
+            json!({ "facts": [fact], "seenBy": "x", "extra": 1 }),
+            json!("Dentist"),
+        ] {
+            assert!(PrivateNote::parse(&bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn a_stain_takes_one_to_eight_lower_case_hosts_and_nothing_else() {
         let s = Stain::parse(&json!({ "from": ["mail.example", "docs.example", "mail.example"], "to": "evil.example" })).unwrap();
         assert_eq!(

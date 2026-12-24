@@ -10,6 +10,7 @@ import { COMING_UP, comingUp } from "../../../src/core/coming-up";
 import { DEFAULT_MEMORY_CONFIG, MemoryEngine } from "../../../src/core/memory";
 import { remember, type RememberInput } from "../../../src/core/memory/actions";
 import { receiptReview } from "../../../src/core/receipt-apps";
+import type { PrivateNote } from "../../../src/core/private-facts";
 import type { ActionInfo, AskQuestion, AskResult, InvokeResponse, Mode } from "../../../src/core/types";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import cookbook from "../../../../cookbook/src/worker";
@@ -92,6 +93,8 @@ export class World extends FakePlatform {
   protected clock = NOW;
   protected made = 0;
   private page: Page | undefined;
+  /** Calls that would have shown others something private, once for each question (core/private-facts.ts). */
+  privateAsks: { key: string; action: string; told: PrivateNote }[] = [];
   private approved = new Set<string>();
   private held = new Map<string, { action: string; input: Obj }>();
   private memory: MemoryEngine;
@@ -111,7 +114,11 @@ export class World extends FakePlatform {
     this.shelf = home.cookbook;
     this.now = () => (this.clock += 10);
     this.memory = new MemoryEngine({ kv: this.store, config: DEFAULT_MEMORY_CONFIG, now: () => this.clock, newId: () => `mem_${++this.made}` });
-    this.invokeImpl = (action, input) => this.host(action, (input ?? {}) as Obj);
+    this.invokeImpl = (action, input) => {
+      const told = this.extras.at(-1)?.private;
+      if (told && this.privateAsks.at(-1)?.key !== key(action, (input ?? {}) as Obj)) this.privateAsks.push({ key: key(action, (input ?? {}) as Obj), action, told });
+      return this.host(action, (input ?? {}) as Obj, !!told);
+    };
     this.waitImpl = (request) => {
       const call = this.held.get(request) ?? refuse("not_found", "There is no such request.");
       this.questions.push(call.action);
@@ -126,12 +133,12 @@ export class World extends FakePlatform {
   }
 
   /** The host's part (host-rules.ts): refuse a wrong input, hold what the mode does not allow, then let the app run it. */
-  private async host(action: string, sent: Obj): Promise<InvokeResponse | { status: "ok"; output: unknown }> {
+  private async host(action: string, sent: Obj, told = false): Promise<InvokeResponse | { status: "ok"; output: unknown }> {
     // It goes there as JSON: a field that is undefined is not there.
     const input = JSON.parse(JSON.stringify(sent)) as Obj;
     const def = this.actions.find((a) => a.id === action) ?? refuse("not_found", `No installed app provides ${action} here.`);
     checkInput(def, input);
-    const may = verdict(def, this.mode, this.modes.at(-1));
+    const free = verdict(def, this.mode, this.modes.at(-1)), may = told && free === "allow" ? "ask" : free;
     if (may === "deny") return { status: "denied", invocation: "", error: { code: "denied_by_rule", message: `Agents are in read-only mode, so ${action} was not run.` } } as InvokeResponse;
     if (may === "ask" && !this.approved.delete(key(action, input))) {
       const request = `req_${++this.made}`;

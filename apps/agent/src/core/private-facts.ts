@@ -268,7 +268,10 @@ export class PrivateFacts {
       if (f.origin === to.origin || !holds(said, f) || holds(known, f) || named(asked, f) || this.passedOn(f, to.words)) continue;
       // The same words once, and a title that holds a private matter is one fact, not two.
       if (found.some((x) => x.text === f.text || (x.from === f.from && (x.needle.includes(f.needle) || f.needle.includes(x.needle))) || (f.topic && x.topic === f.topic))) continue;
-      found.push(f);
+      // "Car loan" and "Car loan: 412.50" are one thing: the fuller one is shown.
+      const same = found.findIndex((x) => x.from === f.from && (x.text.includes(f.text) || f.text.includes(x.text)));
+      if (same < 0) found.push(f);
+      else if (f.text.length > found[same]!.text.length) found[same] = f;
     }
     const open = found.filter((f) => this.said.get(key(f, to.seenBy)) !== "yes");
     if (!open.length) return undefined;
@@ -300,7 +303,7 @@ export class PrivateFacts {
       if (FACT_WORDS[f.kind]?.test(what)) return true;
       if ((f.kind !== "matter" || of?.own) && /\b(?:my|the|our|all|these|those|this)\b/.test(what) && of?.words.test(what)) return true;
       const item = f.item?.trim();
-      if (item && item.length > 3 && asWords(what).includes(` ${item} `)) return true;
+      if (of?.own && item && item.length > 3 && asWords(what).includes(` ${item} `)) return true;
     }
     return false;
   }

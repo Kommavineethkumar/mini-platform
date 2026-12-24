@@ -2001,6 +2001,27 @@ mod tests {
     }
 
     #[test]
+    fn a_call_that_shows_others_something_private_says_what_and_who_and_takes_only_once() {
+        let edit = def("files.write.v1", SideEffect::Local, json!({ "path": { "type": "string" }, "text": { "type": "string" } }), json!(null));
+        let files = app("Files", vec![edit.clone()]);
+        let actor = Actor::Agent { app_id: "dev.mini.agent".into(), run_id: "run_1".into() };
+        let r = dispatch::new_request(RequestKind::Action, &actor, Some(&files.id), Some(&edit.id), None, "x".into(), json!({ "input": { "path": "/w/a.md", "text": "hi" } }), Risk::Low, Some("run_1"));
+        let card = |n: Option<&PrivateNote>| build(&r, &CardInputs { app: Some(&files), def: Some(&edit), private: n, own: Some(&Own::default()), ..Default::default() }).unwrap();
+        let fact = |text: &str, from: &str| mini_contract::PrivateFact { text: text.into(), from: from.into() };
+        let one = PrivateNote { facts: vec![fact("Dentist, Dr Rao", "your Schedule")], more: None, seen_by: "Everyone in Launch".into() };
+        let c = card(Some(&one));
+        assert!(c.flags.contains(&CardFlag::Private), "{:?}", c.flags);
+        assert_eq!(c.private.as_deref(), Some("Has “Dentist, Dr Rao” from your Schedule. Everyone in Launch would see it."));
+        assert_eq!((ids(&c), c.note.clone()), (OD.to_vec(), None));
+        let many = PrivateNote { facts: vec![fact("Dentist, Dr Rao", "your Schedule"), fact("€61,000", "Spending")], more: Some(2), seen_by: "Everyone in Launch".into() };
+        assert_eq!(card(Some(&many)).private.as_deref(), Some("Has “Dentist, Dr Rao” from your Schedule, “€61,000” from Spending and 2 more. Everyone in Launch would see it."));
+        // the same call with nothing private in it: the low-risk edit's full set
+        let c = card(None);
+        assert!(!c.flags.contains(&CardFlag::Private) && c.private.is_none());
+        assert_eq!(ids(&c), [OfferId::Deny, OfferId::Once, OfferId::Task, OfferId::Always]);
+    }
+
+    #[test]
     fn cells_never_show_a_secret_and_the_card_round_trips() {
         let send = def("chat.post.v1", SideEffect::External, json!({ "to": { "type": "string" }, "text": { "type": "string" } }), json!(null));
         let chat = app("Chat", vec![send.clone()]);
