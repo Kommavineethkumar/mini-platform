@@ -1,6 +1,7 @@
 // The article: site and date, title, byline, the text at a comfortable measure, and a way on to the next post.
 import { BusyButton, Button, ErrorNote, formatShortcut, Icon, MenuItem, MenuSep, useDelayed, useMakeApp } from "@mini/kit";
-import { MAKE_APP_LABEL, MAKE_CARDS_LABEL, makeAppRequest, mini } from "@mini/sdk";
+import { MAKE_APP_LABEL, makeAppRequest, mini } from "@mini/sdk";
+import { MAKE_CARDS_LABEL } from "@mini/sdk/makeCards";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { explain, noConnection, openAddress, readSpeed } from "../api";
 import { readingMinutes } from "../core/cadence";

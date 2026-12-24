@@ -3,7 +3,8 @@
 // Markdown, as a web page or as slides, all notes as a ZIP, import notes (NoteFiles.tsx), run a recipe on it (runs/recipeThis.ts), work through its commands in Terminal (runs/stepsThis.ts), its words as stickies in Canvas (sources/board.ts), make an app from it (makeAppThis.ts), and what agents may do with it. `StartFromMenu`: the empty editor's
 // "Start from a template…", holding the starters that used to be a row of buttons. Both are kit menus (Popover + MenuItem).
 import { deckWorthy } from "@mini/deck/markdown";
-import { MAKE_APP_LABEL, MAKE_CARDS_LABEL, mini } from "@mini/sdk";
+import { MAKE_APP_LABEL, mini } from "@mini/sdk";
+import { MAKE_CARDS_LABEL } from "@mini/sdk/makeCards";
 import { ON_BOARD_ICON } from "@mini/sdk/onBoards";
 import { Button, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";

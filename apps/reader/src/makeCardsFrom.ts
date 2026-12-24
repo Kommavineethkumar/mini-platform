@@ -1,7 +1,7 @@
 // "Make flashcards" in More: what the Agent is handed of the open PDF. The words the person selected, or, with none selected, what the
 // PDF says from its start, page by page, so that each card can lead back to its page. Pure: App.tsx sends it. A PDF picked from the
 // computer has no path, so no card could open it again, and a scan has no words: neither is offered this.
-import { type CardsRequest, makeCardsRequest } from "@mini/sdk";
+import { type CardsRequest, makeCardsRequest } from "@mini/sdk/makeCards";
 import type { OpenPdf } from "./makeAppFrom";
 import { passageSource } from "./notesHandoff";
 

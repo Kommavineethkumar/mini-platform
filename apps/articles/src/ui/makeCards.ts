@@ -1,7 +1,8 @@
 // "Make flashcards" in an open article's More menu: the Agent opens with the article's title, address and words, and the question filled
 // in (makeCardsRequest in the SDK). The person's highlights and their notes stay here. An agent may not read what is saved here by
 // itself (worker.ts), so this press is how an article reaches it.
-import { askForCards as ask, type CardsRequest, makeCardsRequest, mini } from "@mini/sdk";
+import { mini } from "@mini/sdk";
+import { askForCards as ask, type CardsRequest, makeCardsRequest } from "@mini/sdk/makeCards";
 import { blocksText } from "../core/blocks";
 import type { Block } from "../core/types";
 import type { Store } from "./store";

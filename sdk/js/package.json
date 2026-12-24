@@ -108,6 +108,10 @@
       "types": "./src/kept.ts",
       "default": "./src/kept.ts"
     },
+    "./makeCards": {
+      "types": "./src/makeCards.ts",
+      "default": "./src/makeCards.ts"
+    },
     "./quoteCheck": {
       "types": "./src/quoteCheck.ts",
       "default": "./src/quoteCheck.ts"

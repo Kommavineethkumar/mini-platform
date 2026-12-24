@@ -1,6 +1,7 @@
 import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { askForCards, MAKE_APP_LABEL, MAKE_CARDS_LABEL, makeAppRequest, mini, sourceView } from "@mini/sdk";
+import { MAKE_APP_LABEL, makeAppRequest, mini, sourceView } from "@mini/sdk";
+import { askForCards, MAKE_CARDS_LABEL } from "@mini/sdk/makeCards";
 import { onBroughtFile } from "@mini/sdk/broughtFile";
 import { kinSourceOf } from "@mini/types";
 import { progressLine, readFraction, timeLeft, wordsLeftByPage } from "./readingProgress";

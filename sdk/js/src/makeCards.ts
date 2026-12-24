@@ -1,6 +1,6 @@
 // "Make flashcards" in the More menu of a note, a PDF or an article. The Agent opens with what the person has in front of them and
 // the question filled in; the person sends it or not. The cards wait in Flashcards until they are checked there, each with the way back
-// to `from` (docs/design/sources.md), so what has no place to open again is not offered.
+// to `from` (docs/design/sources.md), so what has no place to open again is not offered. Imported as `@mini/sdk/makeCards`.
 //
 //   const ask = makeCardsRequest({ thing: "note", title, text, from: { kind: "note", id } });
 //   if (ask) { const problem = await askForCards(mini, ask); if (problem) say(problem); }

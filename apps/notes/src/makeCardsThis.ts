@@ -1,6 +1,7 @@
 // "Make flashcards" in a note's More menu: the Agent opens with the open note's words and the question filled in. Each card leads back
 // to the note, so a note that `{ noteId }` would not open again is not offered it. Nor is one not saved yet.
-import { askForCards, makeCardsRequest, mini } from "@mini/sdk";
+import { mini } from "@mini/sdk";
+import { askForCards, makeCardsRequest } from "@mini/sdk/makeCards";
 import { type NoteView, titleOf } from "./core";
 import { type MakeAppPlace, opensAgain } from "./makeAppThis";
 

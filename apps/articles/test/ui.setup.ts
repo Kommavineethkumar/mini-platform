@@ -5,12 +5,11 @@ import { beforeAll } from "vitest";
 import { sample, type Sample } from "../lab/data";
 import { makeFake, type Fake } from "../lab/fake";
 import { MAKE_APP_LABEL, makeAppRequest } from "../../../sdk/js/src/makeApp";
-import { askForCards, MAKE_CARDS_LABEL, makeCardsRequest } from "../../../sdk/js/src/makeCards";
 import { sourceUrl } from "../../../sdk/js/src/source";
 
 export const host: { now: Fake } = { now: makeFake(sample()) };
 export const sdk = {
-  sourceUrl, MAKE_APP_LABEL, makeAppRequest, MAKE_CARDS_LABEL, makeCardsRequest, askForCards,
+  sourceUrl, MAKE_APP_LABEL, makeAppRequest,
   mini: new Proxy({}, { get: (_t, key) => (host.now.mini as Record<PropertyKey, unknown>)[key] }),
   isMiniError: (e: unknown) => e instanceof Error && "code" in e,
 };
