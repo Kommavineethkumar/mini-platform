@@ -154,6 +154,7 @@ describe("the row index matches the section files", () => {
 });
 // Rows a person reaches through their section's other rows (a toggle's pair, a repeated row), not by a keyword of their own.
 const ROW_ALIASES: Record<string, string[]> = {
+  privacy: ["backup-undo"], // shown under Restore only while a restore can be undone; "undo a restore" finds Restore
   voice: ["voice-install", "voice-wake", "voice-after"],
   // The Liquid Glass rows exist only once Liquid Glass is picked, so their words lead to the Look row that picks it.
   appearance: ["glass-wallpaper", "glass-style", "glass-clarity", "glass-fog", "glass-contrast", "glass-tint", "glass-tint-strength", "glass-motion", "glass-reflection", "glass-rim", "glass-sheen", "glass-bloom", "glass-angle", "glass-follow"],

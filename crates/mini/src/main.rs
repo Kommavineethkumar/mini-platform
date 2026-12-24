@@ -10,7 +10,7 @@
 //! mini requests [--json] | requests wait <id> [--timeout SECS] [--json] [--as-agent NAME]  [--profile DIR]
 //! mini approve <id> | deny <id>  [--note TEXT] [--json] [--profile DIR]      (the person's; refused with --as-agent)
 //! mini skills [list] [--builtin] | get <name|id> | stub <name> | stub --dir DIR [--force]  [--json] [--profile DIR]
-//! mini backup --out FILE.minibackup [--no-vault] [secret flags] | mini restore FILE.minibackup [secret flags]
+//! mini backup --out FILE.minibackup [--no-vault] [secret flags] | mini restore FILE.minibackup [--look] [--app ID]... [--newer] [secret flags] | mini restore --undo
 //! mini app install <file.minipkg> [--scope user|workspace|project] [--yes] [--profile DIR]
 //! mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST] [--surfaces widget,status] [--script] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]
 //! mini app check [<folder>|<file.minipkg>] [--json]
@@ -100,8 +100,12 @@ const USAGE: &str = "Usage:
   mini export --out FILE [--profile DIR]            save your own data, decrypted by the running host after you approve it in Mini
   mini backup --out FILE.minibackup [--no-vault] [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--force] [--profile DIR]
                                                      save an encrypted backup of your data (approve it in Mini; asks for a passphrase)
-  mini restore FILE.minibackup [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--profile DIR]
-                                                     add a backup's data to this computer (approve it in Mini)
+  mini restore FILE.minibackup [--look] [--app ID]... [--newer] [--without-undo] [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--profile DIR]
+                                                     add a backup's data to this computer (approve it in Mini). What is here
+                                                     stays; with --newer, the newer copy wins where the two differ. --look
+                                                     only shows what is inside, --app takes one app's data (more than one is
+                                                     fine), --without-undo goes on when the restore is too large to take back
+  mini restore --undo [--profile DIR]                take back the last restore (within 30 days; later changes stay)
   mini app install <file.minipkg> [--scope user|workspace|project] [--yes] [--sha256 HASH]
   mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST-APP-ID] [--point ID] [--surfaces widget,status] [--script]
                       [--pack-type language|theme|skills] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR] [--sdk DIR]

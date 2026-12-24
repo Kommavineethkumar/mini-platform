@@ -532,9 +532,10 @@ pub(crate) async fn release_gate(
     use axum::response::IntoResponse;
     let via = match c.kind {
         TokenKind::Shell => None,
-        TokenKind::Cli => Some("cli"),
-        TokenKind::External if allow_mcp => Some("mcp"),
-        TokenKind::External => return Err(forbidden("External agents cannot do this. Use the Mini window or the command line.")),
+        TokenKind::Cli if c.is_user() => Some("cli"),
+        // `mini call --as-agent` speaks for an external agent, so it gets what one would get.
+        TokenKind::Cli | TokenKind::External if allow_mcp => Some("mcp"),
+        TokenKind::Cli | TokenKind::External => return Err(forbidden("External agents cannot do this. Use the Mini window or the command line.")),
         _ => return Err(forbidden("Apps cannot do this with the person's data.")),
     };
     if let Some(v) = via {
@@ -577,7 +578,7 @@ async fn export(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResul
 }
 
 fn build_export(s: &S) -> Result<Value, MiniError> {
-    let kv: Vec<Value> = s.store.kv_dump()?.into_iter().map(|(ns, k, v, at)| json!({ "namespace": ns, "key": k, "value": v, "updatedAt": at })).collect();
+    let kv: Vec<Value> = s.store.kv_dump()?.into_iter().filter(|(ns, ..)| ns != mini_store::UNDO_NS).map(|(ns, k, v, at)| json!({ "namespace": ns, "key": k, "value": v, "updatedAt": at })).collect();
     let activity = s.store.activity_query(&mini_store::ActivityQuery { limit: 1000, ..Default::default() })?;
     let requests = s.store.request_list(None, 1000)?;
     let history = s.store.history_query(&HistoryQuery { limit: 1000, ..Default::default() })?;
