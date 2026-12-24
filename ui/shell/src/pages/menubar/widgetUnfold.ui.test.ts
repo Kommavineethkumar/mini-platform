@@ -10,7 +10,7 @@ import * as presenter from "../../state/glancePresenter";
 import * as bridge from "../../state/desktopBridge";
 import { CLICK_GUARD_MS } from "../../state/trustModel";
 import { MenuBarPopover } from "./MenuBarPopover";
-import { restLine } from "./WidgetUnfold";
+import { forgetTyped, restLine, TYPED_KEPT_MS } from "./WidgetUnfold";
 
 const W = { appId: "dev.mini.teamboard", widget: "my-open" }, VAULT = { appId: "dev.mini.vault", widget: "status" };
 const tick = { id: "t.done.v1", label: "Done", icon: "check" };
@@ -43,7 +43,7 @@ beforeEach(async () => {
   await show(model());
   await act(() => { render(h(MenuBarPopover, {}), root); });
 });
-afterEach(() => { act(() => render(null, root)); root.remove(); presenter.glance.value = null; vi.restoreAllMocks(); });
+afterEach(() => { act(() => render(null, root)); forgetTyped(); root.remove(); presenter.glance.value = null; vi.restoreAllMocks(); });
 
 it("asks for what is under a row on a press, folds on the next, and still opens the app of a row with nothing under it", async () => {
   expect(row("My open tasks").getAttribute("aria-expanded")).toBe("false");
@@ -119,6 +119,61 @@ it("folds on Escape before the window closes, from the box too, and the keyboard
   await show(model());
   await key(must(root.querySelector("textarea")), "Escape");
   expect(close).toHaveBeenCalledTimes(1);
+});
+
+it("opens the thing a row names from its title, by the row's name alone", async () => {
+  await show(model({ unfolded: { ...UNDER, rows: [{ ...must(UNDER.rows[0]), opens: true }, must(UNDER.rows[1])] } }));
+  const title = (t: string) => must([...root.querySelectorAll(".mb-unf .wv-title")].find((x) => x.textContent === t)).closest<HTMLElement>("button.wv-row");
+  await tap(must(title("Send the invoice")));
+  expect(send).toHaveBeenCalledExactlyOnceWith({ kind: "open", target: { ...W, row: "a" } });
+  expect(title("Book the room")).toBeNull();
+});
+
+it("walks into the box and out of it with Up and Down, and not out of one with words in it", async () => {
+  await show(model({ unfolded: UNDER }));
+  const box = must(root.querySelector<HTMLInputElement>(".mb-unf input")), down = () => key(must(document.activeElement), "ArrowDown");
+  must(button("Sort")).focus();
+  await down();
+  expect(document.activeElement).toBe(box);
+  await down();
+  expect(document.activeElement).toBe(button("Open Team board"));
+  await key(must(document.activeElement), "ArrowUp");
+  expect(document.activeElement).toBe(box);
+  await key(box, "ArrowUp");
+  expect(document.activeElement).toBe(button("Sort"));
+  box.focus();
+  await act(() => { box.value = "Call Ana"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+  await down();
+  expect(document.activeElement).toBe(box);
+});
+
+it("keeps what was typed in the box while the window is closed, for ten minutes, and not past a lock", async () => {
+  const box = () => must(root.querySelector<HTMLInputElement>(".mb-unf input"));
+  const write = (t: string) => act(() => { box().value = t; box().dispatchEvent(new Event("input", { bubbles: true })); });
+  const reopen = async () => { await show(model()); expect(under()).toBeNull(); await show(model({ unfolded: UNDER })); };
+  await show(model({ unfolded: UNDER }));
+  await write("Call Ana");
+  await reopen();
+  expect(box().value).toBe("Call Ana");
+  // Only for the widget it was typed in.
+  await show(model({ widgets: [{ ...VAULT, title: "Vault", text: "Locked" }], unfolds: [`${VAULT.appId}/${VAULT.widget}`], unfolded: { ...UNDER, ...VAULT } }));
+  expect(box().value).toBe("");
+  await show(model({ audience: "locked", widgets: [], unfolds: undefined }));
+  await reopen();
+  expect(box().value).toBe("");
+  // Cleared by hand is gone too.
+  await write("Call Bo"); await write("");
+  await reopen();
+  expect(box().value).toBe("");
+  vi.useFakeTimers();
+  try {
+    await write("Call Cy");
+    await show(model());
+    vi.advanceTimersByTime(TYPED_KEPT_MS + 1);
+    await show(model({ unfolded: UNDER }));
+    expect(box().value).toBe("");
+  } finally { vi.useRealTimers(); }
+  expect(JSON.stringify(send.mock.calls)).not.toMatch(/Call/);
 });
 
 it("says how many are not in the rows, and how many of them it does not name", () => {

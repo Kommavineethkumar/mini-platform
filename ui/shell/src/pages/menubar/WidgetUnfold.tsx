@@ -1,8 +1,8 @@
 // What is under a widget's row in the menu bar window when the person opens it there: a few rows with their tick boxes and buttons,
 // the widget's own buttons, its one-line box, and the way into its app. Drawn with the kit's widget parts from what the main shell
 // published (state/glanceUnfold.ts); a press names the button and the main shell finds it again before it runs.
-import { useRef, useState } from "preact/hooks";
-import { Button, Icon, WidgetActs, type WgAction, type WgData, WidgetRows } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Button, Icon, WidgetActs, type WgAction, type WgData, type WgOpen, WidgetRows } from "@mini/kit";
 import { type GlanceAct, type GlanceWidgetButton, widgetKey } from "../../state/glanceModel";
 import type { GlanceUnfoldButton, GlanceUnfolded } from "../../state/glanceUnfold";
 import { glance, GLANCE_ADD_TIMEOUT_MS, sendGlanceAct } from "../../state/glancePresenter";
@@ -13,6 +13,21 @@ type Named = { appId: string; widget: string };
 export const unfoldedId = (w: Named) => `mb-unf-${widgetKey(w).replace(/[^A-Za-z0-9-]/g, "-")}`;
 
 export const UnfoldMark = ({ open }: { open: boolean }) => <span class="mb-unf-mark" data-open={open ? "" : undefined} aria-hidden="true"><Icon name="down" size={12} /></span>;
+
+/** How long words typed in a widget's box wait for the person when the window closes on them, or the row is folded. */
+export const TYPED_KEPT_MS = 10 * 60_000;
+// In this window's memory and nowhere else: never published, never handed to the main shell.
+const typed = new Map<string, { text: string; timer: ReturnType<typeof setTimeout> }>();
+function keepTyped(key: string, text: string): void {
+  clearTimeout(typed.get(key)?.timer);
+  typed.delete(key);
+  if (text.trim()) typed.set(key, { text, timer: setTimeout(() => typed.delete(key), TYPED_KEPT_MS) });
+}
+/** Mini was locked: what was typed goes. */
+export function forgetTyped(): void {
+  for (const t of typed.values()) clearTimeout(t.timer);
+  typed.clear();
+}
 
 /** Fold what is open, if anything is. The keyboard goes back to its row when it was inside. */
 export function foldWidget(): boolean {
@@ -60,21 +75,34 @@ export function Unfolded({ u, title, onRow }: { u: GlanceUnfolded; title: string
     const { text } = (a.input ?? {}) as { text?: string };
     return !!u.add && !!text && send({ kind: "widgetAdd", ...name, id: u.add.id, text }, GLANCE_ADD_TIMEOUT_MS);
   };
+  const places = new Map<WgOpen, string>();
+  const place = (row: string): WgOpen => { const at: WgOpen = { app: u.appId }; places.set(at, row); return at; };
+  const open = (at: WgOpen) => { const row = places.get(at); if (row !== undefined) void sendGlanceAct({ kind: "open", target: { ...name, row } }); };
+  const box = widgetKey(name);
+  // The ten minutes start when the box goes away, not at the last letter.
+  useEffect(() => () => { const t = typed.get(box); if (t) keepTyped(box, t.text); }, [box]);
   const data: WgData = {
     kind: u.timeline ? "timeline" : "list",
-    items: u.rows.map((r) => ({ id: r.key, title: r.title, subtitle: r.sub, badge: r.badge, tint: r.tint, icon: r.icon, time: r.at, action: r.button && button(r.button, r.key) })),
+    items: u.rows.map((r) => ({ id: r.key, title: r.title, subtitle: r.sub, badge: r.badge, tint: r.tint, icon: r.icon, time: r.at, action: r.button && button(r.button, r.key), open: r.opens && place(r.key) })),
     actions: u.actions.filter((a) => a.id !== onRow?.id || a.label !== onRow.label).map((a) => button(a)),
     add: u.add && { ...u.add, field: "text" },
   };
   const rest = restLine(u);
   return (
     <section class="mb-unf wv" id={unfoldedId(u)} aria-label={title}
-      // The box keeps its keys to itself: Escape in an empty one folds the row, like anywhere else here.
-      onKeyDownCapture={(e) => { if (e.key === "Escape" && e.target instanceof HTMLInputElement && !e.target.value) { e.preventDefault(); e.stopPropagation(); foldWidget(); } }}>
-      {u.rows.length > 0 && <WidgetRows d={data} act={{ run }} max={u.rows.length} now={Date.now()} count={false} />}
+      // The box keeps its keys to itself. From an empty one Escape folds the row and the arrows walk on, like anywhere else here.
+      onKeyDownCapture={(e) => {
+        if (!(e.target instanceof HTMLInputElement) || e.target.value) return;
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); foldWidget(); }
+        else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+          e.preventDefault(); e.stopPropagation();
+          e.currentTarget.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, bubbles: true, cancelable: true }));
+        }
+      }}>
+      {u.rows.length > 0 && <WidgetRows d={data} act={{ run, open }} max={u.rows.length} now={Date.now()} count={false} />}
       {rest && <div class="mb-unf-rest num">{rest}</div>}
       {!u.rows.length && !rest && !u.actions.length && !u.add && <div class="mb-unf-rest">Nothing here right now.</div>}
-      <WidgetActs d={data} act={{ run }} />
+      <WidgetActs key={box} d={data} act={{ run, typed: { read: () => typed.get(box)?.text ?? "", write: (t) => keepTyped(box, t) } }} />
       {failed && <div class="mb-err" role="alert">{failed}</div>}
       <Button size="sm" kind="ghost" onClick={() => { void sendGlanceAct({ kind: "open", target: { appId: u.appId } }); }}>Open {u.appName}</Button>
     </section>

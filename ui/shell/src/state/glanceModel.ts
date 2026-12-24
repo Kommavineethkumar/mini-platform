@@ -201,7 +201,7 @@ export interface GlanceInput {
  * `{ request }` opens that request's full card in Mini (the review dialog). `{ library }` opens that app's own page in the Library,
  * and only from a widget row that offers it (`GlanceWidget.library`).
  */
-export type GlanceTarget = "mini" | "requests" | "customize" | "apps" | { appId: string } | { request: string } | { library: string; areas?: string[] }
+export type GlanceTarget = "mini" | "requests" | "customize" | "apps" | { appId: string } | /** A row of the unfolded widget: the thing it names. */ { appId: string; widget: string; row: string } | { request: string } | { library: string; areas?: string[] }
   | "chat" | "made" | /** Where a talk's problem is put right (`GlanceTalk.error.fix`). */ "fix" | { work: string } | { recent: string };
 export type GlanceAct =
   | { kind: "decide"; id: string; decision: "allow" | "deny" }
@@ -462,6 +462,7 @@ export function glanceAllows(model: GlanceModel, act: GlanceAct): boolean {
     // Open in Library only from a row on screen that offers it (a widget stopped because its area was taken back).
     // Round one hundred and forty-five: the areas it names must be ones that row stopped for.
     if ("library" in t) return model.widgets.some((w) => w.appId === t.library && w.library === true && (t.areas ?? []).every((a) => w.areas?.includes(a) ?? false));
+    if ("row" in t) return !!openUnder(model, t)?.rows.some((r) => r.key === t.row && r.opens);
     return true;
   }
   if (model.audience === "locked") return false;
@@ -543,6 +544,7 @@ export function parseGlanceAct(raw: unknown): GlanceAct | null {
         if (!areas) return null;
         return { kind: "open", target: areas.length ? { library: t.library, areas } : { library: t.library } };
       }
+      if (isRec(t) && t.row !== undefined) return id(t.appId) && id(t.widget) && id(t.row) ? { kind: "open", target: { appId: t.appId, widget: t.widget, row: t.row } } : null;
       return isRec(t) && id(t.appId) ? { kind: "open", target: { appId: t.appId } } : null;
     }
     case "ask": {

@@ -3,7 +3,7 @@
 // locked or Presenting (glanceModel.ts `buildGlance`). The person opened it, so it follows the sidebar's level, with one rule of the
 // menu bar's own: a name marked private is never here (a private chat's title is not either), only how many there are. Buttons go by
 // id and label, never with what they act on: the main shell finds them again in the data it holds (`rowOf`). Pure.
-import type { WidgetAction, WidgetData, WidgetItem } from "@mini/types";
+import type { WidgetAction, WidgetData, WidgetItem, WidgetOpen } from "@mini/types";
 import { glanceOf } from "@mini/types";
 
 export const UNFOLD_ROWS_MAX = 4;
@@ -21,6 +21,8 @@ export interface GlanceUnfoldRow {
   title: string; sub?: string; badge?: string; tint?: string; icon?: string; at?: number;
   /** `icon: "check"` is a tick box. */
   button?: GlanceUnfoldButton;
+  /** A press on its title opens the thing itself. Where that is stays with the main shell (`rowTarget`). */
+  opens?: true;
 }
 export interface GlanceUnfolded {
   appId: string; widget: string; appName: string;
@@ -100,6 +102,7 @@ export function unfoldOf(o: UnfoldInput): GlanceUnfolded {
     return {
       key: key ?? `#${i}`, title: line(it.title, TITLE_MAX), ...(sub ? { sub } : {}), ...(badge ? { badge } : {}), ...(tint ? { tint } : {}), ...(icon ? { icon } : {}),
       ...(typeof it.time === "number" && Number.isFinite(it.time) ? { at: it.time } : {}), ...(button ? { button } : {}),
+      ...(key !== undefined && it.open && isId(it.open.app) ? { opens: true as const } : {}),
     };
   });
   const more = Math.max(all.length, o.total ?? 0) - rows.length;
@@ -121,4 +124,10 @@ export const canUnfold = (u: GlanceUnfolded): boolean => u.rows.length > 0 || u.
 export function pressedAction(o: Pick<UnfoldInput, "data" | "privacy" | "allowed">, press: { id: string; label: string; row?: string }): WidgetAction | undefined {
   const list = press.row === undefined ? o.data.actions : openItems(o.data, o.privacy).filter((x) => x.key === press.row).map((x) => x.it.action);
   return buttonsOf(list, o.allowed).find((b) => b.shown.id === press.id && b.shown.label === press.label)?.action;
+}
+
+/** Where a row's title leads, found again in the data the shell holds. */
+export function rowTarget(o: Pick<UnfoldInput, "data" | "privacy">, row: string): WidgetOpen | undefined {
+  const open = openItems(o.data, o.privacy).find((x) => x.key === row)?.it.open;
+  return open && isId(open.app) ? open : undefined;
 }

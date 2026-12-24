@@ -17,10 +17,10 @@ import { AGENT_APP, BUILDER_APP } from "./builderHook";
 import { glancePopoverOpen, postGlance, postGlanceResult, setGlanceDispatchHandler, setGlanceResendHandler } from "./desktopBridge";
 import { ASK_ACTION, createAsker } from "./glanceAsk";
 import { GLANCE_ASK_TO, type GlanceAskTo, type GlanceBot, type GlanceChat, type GlanceMade } from "./glanceChat";
-import { atWork, buildGlance, glanceButton, GLANCE_TEXT_MAX, widgetKey, type GlanceAudience, type GlanceKeep, type GlanceTarget } from "./glanceModel";
+import { atWork, buildGlance, glanceButton, GLANCE_TEXT_MAX, widgetKey, type GlanceAudience, type GlanceKeep, type GlanceModel, type GlanceTarget } from "./glanceModel";
 import { BOTS_LIST, readBots } from "./glanceBots";
 import { recentFrom, workFrom } from "./glanceRows";
-import { canUnfold, pressedAction, unfoldOf, type UnfoldInput } from "./glanceUnfold";
+import { canUnfold, pressedAction, rowTarget, unfoldOf, type UnfoldInput } from "./glanceUnfold";
 import { createTalker, type GlanceSaid, type GlanceTalk } from "./glanceTalk";
 import { createGlancePublisher, createSteady, performGlanceAct, type GlanceEnv } from "./glanceWire";
 import { activityNow, activityState, buildPresented, routeAct, withoutShellActivities } from "./islandActivities";
@@ -39,7 +39,7 @@ import { appById, islandEntries, islands, navigate, openCore, openView, pendingR
 import type { OfferId } from "./trustModel";
 import { pressTopbarAction } from "./topbarActions";
 import { audienceFilter } from "./widgetAudience";
-import { readWidget, unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "./widgets";
+import { openWidgetTarget, readWidget, unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "./widgets";
 import { pressWidgetButton } from "./widgetButton";
 import { buttonAllowed, instanceKey, topbarChip } from "./widgetsModel";
 import { takenAreas, takenGlanceText, takenLibraryParams, widgetTakenBy } from "./widgetsTaken";
@@ -113,6 +113,18 @@ const placed = computed(() => placedInMenubar(menubarChoices.value, manifestOf))
 /** The widget whose row is unfolded in the menu bar window. In memory only, and folded again when that window closes. */
 export const glanceUnfold = signal<{ appId: string; widget: string } | null>(null);
 const unfoldedNow = (appId: string, widget: string) => glancePopoverOpen.value && glanceUnfold.value?.appId === appId && glanceUnfold.value.widget === widget;
+/**
+ * What was unfolded when the window closed. A press that goes somewhere in Mini closes the window first (the desktop does, app.rs), so
+ * by the time it arrives nothing is unfolded any more: for a moment it is still checked against what the shell would show there now.
+ */
+let leftOpen: { appId: string; widget: string; at: number } | null = null;
+const LEFT_OPEN_MS = 3_000;
+export function modelForPress(act: unknown): GlanceModel {
+  const model = glanceNow.peek(), a = act as { kind?: unknown; target?: { row?: unknown } } | null, left = leftOpen;
+  if (a?.kind !== "open" || !a.target?.row || model.unfolded || !left || Date.now() - left.at > LEFT_OPEN_MS) return model;
+  const unfolded = untracked(() => under(left.appId, left.widget));
+  return unfolded ? { ...model, unfolded } : model;
+}
 /** The longest a box in the menu bar waits for its action. One that takes longer goes on by itself: it was handed over. */
 const WIDGET_ADD_MS = 45_000;
 
@@ -264,6 +276,11 @@ function open(target: GlanceTarget) {
   else if (target === "customize") navigate("settings/menubar"); // Settings › Menu bar holds what the dialog held (VOI-13)
   else if ("request" in target) reviewRequestId.value = target.request;
   else if ("library" in target) openCore("library", `app/${target.library}`, takenLibraryParams(target.library, target.areas)); // rounds 136, 145
+  else if ("row" in target) {
+    const w = pressable(target.appId, target.widget), to = w && rowTarget(w, target.row);
+    if (!to) throw new Error("No longer available");
+    openWidgetTarget(to);
+  }
   else routeEnv.openApp(target.appId);
 }
 
@@ -375,7 +392,12 @@ export function wireGlance(): void {
   // What was asked here is not kept while Mini is locked: the menu bar opens on nothing after an unlock.
   effect(() => { if (lockedNow.value) { talker.forget(); asker.forget(); glanceKeep.value = null; offerUndo(null); } });
   // What was unfolded goes with the window, a lock or a shared screen.
-  effect(() => { if (!glancePopoverOpen.value || lockedNow.value || audienceContext.value.presenting) glanceUnfold.value = null; });
+  effect(() => {
+    if (glancePopoverOpen.value && !lockedNow.value && !audienceContext.value.presenting) return;
+    const was = glanceUnfold.peek();
+    if (was) leftOpen = { ...was, at: Date.now() };
+    glanceUnfold.value = null;
+  });
   const steady = createSteady((on) => { busy.value = on; });
   effect(() => { steady(atWork({ activities: activitiesNow.value, work: work.value, chat: glanceChat.value })); });
   // A talk: Voice says how far it is, the window's chat says when the answer is in, and both the window closing and a shared screen end it.
@@ -395,7 +417,7 @@ export function wireGlance(): void {
   });
   setGlanceResendHandler(() => publisher.resend());
   setGlanceDispatchHandler((msg) => {
-    void performGlanceAct(glanceNow.peek(), msg.act, glanceEnv, msg.from).then((r) => {
+    void performGlanceAct(modelForPress(msg.act), msg.act, glanceEnv, msg.from).then((r) => {
       // Twenty levels a second need no answer.
       if ((msg.act as { kind?: unknown } | null)?.kind === "mic") return;
       publisher.flush();
