@@ -39,6 +39,8 @@ import type { ListItem, UnsureItem } from "./TasksFromList";
 import { isTyping, keyIntent, nearestIndex, stepIndex } from "./keys";
 import { useKeepPlace } from "./keepPlace";
 import { BlockedMoveDialog } from "./Blocked";
+import { FinishedBar, useFinishedOffer } from "./FinishedOffer";
+import { holderSays } from "./TaskWaits";
 import { applyKind, isDecision, reviewOverdue } from "./decisions";
 import type { KindFilter } from "./decisions";
 import { ShareDialog, ShortcutsDialog } from "./Overlays";
@@ -51,6 +53,8 @@ import { seenKey } from "./since";
 import { RoomCount, RoomPanel, useColumnRoom } from "./ColumnLimit";
 import { columnRoomKey, overBy, overNote } from "./columnRoom";
 import { olderDone, olderLabel } from "./doneFold";
+import { stepsIn } from "./steps";
+import { copyNote, copyOf } from "./duplicate";
 import { applyDue } from "./dueAhead";
 import { DueStrip, useDayTurn, useDueAhead } from "./DueStrip";
 import { PickBox, SelectBar, useSeveral } from "./SelectBar";
@@ -1042,6 +1046,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     onFound: (t, saved) => since.own(t, saved),
     onEnd: (changed, failed) => { if (changed) void sync(true); if (failed) void load(true); else flush(); },
   });
+  const finished = useFinishedOffer({ on: !personal && can.write, api, tasks, people, meId, doneColumn, say, onTold: () => void load(true) });
   // One surface (labs; BoardSurface.tsx): a card on the personal board can be the same object as a note and a sticky
   // Linked work (linkedWork.ts): what was added to these tasks from Notes, Canvas and Creative
   const linked = useBoardWork({ enabled: !!data, personal, ctx, tasks, canWrite: can.write,
@@ -1136,6 +1141,27 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const addCard = (made: Task) => {
     since.own(undefined, made);
     setData((d) => d && !d.tasks.some(task => task.id === made.id) ? { ...d, tasks: [...d.tasks, made] } : d);
+  };
+  /** Duplicate, in a task's More menu: the copy opens, ready for its own date or person. */
+  const duplicateTask = async (t: Task) => {
+    if (!data || !can.write || quickAddFlight.current) return;
+    const copy = copyOf(t, { board: data.board, people, milestones, meId, today, doneColumn, firstColumn: firstAddColumn });
+    quickAddFlight.current = true;
+    try {
+      const made = await write(() => api.createTask(copy));
+      if (!made || liveBoardApi.current !== api) return;
+      if (typeof made.id !== "string" || !made.id || made.id === t.id || made.boardId !== data.board.id || made.title !== t.title) {
+        mini.ui.toastError("Board could not confirm the copy. Check the board before trying again.");
+        void load();
+        return;
+      }
+      addCard(made);
+      void sync(true);
+      if (made.milestoneId) void reloadMilestones();
+      mini.ui.toast(copyNote(t, copy));
+      // Not over something that was opened or begun meanwhile.
+      if (openIdNow.current === t.id && !blockFollowing.current?.()) setOpenId(made.id);
+    } finally { quickAddFlight.current = false; }
   };
   /** Tasks from a list (Labs): makes one task as the quick add does, and throws when it is not confirmed, so the list stops there. */
   const addListed = async (item: ListItem): Promise<Task> => {
@@ -1319,7 +1345,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
         const action = newer ? { ...plan, title: newer.title } : plan;
         setUndo(action);
         const note = action.fromColumn === action.toColumn ? "" : overNote(action.toName, action.toCount, room.of(action.toColumn));
-        say(`${moveAnnouncement(action)}${note && `. ${note}`}`);
+        const tell = finished.moved(cur.column, { ...cur, ...done });
+        say([moveAnnouncement(action), note, tell].filter(Boolean).join(". "));
       }
       if (liveBoardApi.current === api && done.id === id && done.column === column) onConfirmed?.();
     } catch (e) {
@@ -1868,7 +1895,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} linked={surface.strip(open.id)}
           linkedWork={<LinkedWork key={open.id} links={linked.links.get(open.id) ?? []} canWrite={canLink} fresh={freshWork} onRemove={linked.remove} onPutBack={linked.putBack}
             onOpen={(l) => openWork(l, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o) })} />} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}
-          onClose={() => setOpenId(null)} onSaved={afterSave} onReviewCompletion={(column) => {
+          onClose={() => setOpenId(null)} onSaved={afterSave} onMoved={(from, t) => { const words = finished.moved(from, t); if (words) say(words); }} onReviewCompletion={(column) => {
             if (reviewWorkflow?.doneColumn !== column || open.column === column) {
               mini.ui.toast("The task or its review workflow changed. Open the current task again.");
               void load();
@@ -1879,7 +1906,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             if (reason) { mini.ui.toast(reason); return; }
             setOpenId(null);
             void applyMove(open.id, column, undefined);
-          }} onOpenTask={setOpenId} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: (t: Task) => local.work.held(t.id), onPostReport: (t: Task, text: string, reviewed: PersonalHeld) => void postReport(t, text, reviewed), onDeclineWork: (t: Task, reviewed?: PersonalHeld) => void declineWork(t, reviewed) } : {})} onCommented={afterComment}
+          }} onOpenTask={setOpenId} onDuplicate={(t) => void duplicateTask(t)} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: (t: Task) => local.work.held(t.id), onPostReport: (t: Task, text: string, reviewed: PersonalHeld) => void postReport(t, text, reviewed), onDeclineWork: (t: Task, reviewed?: PersonalHeld) => void declineWork(t, reviewed) } : {})} onCommented={afterComment}
           onDeleted={(id, was) => {
             focusBeside(id); setOpenId(null); since.ownGone(id); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d));
             // The bar says it was deleted and takes it back; a linked card's other places are more than the bar can say.
@@ -2046,7 +2073,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         </Dialog>
       )}
       {held && (
-        <BlockedMoveDialog title={tasks.find((t) => t.id === held.id)?.title ?? "This task"} columnName={columns.find((c) => c.id === held.column)?.name ?? "another column"} blockers={held.blockers}
+        <BlockedMoveDialog title={tasks.find((t) => t.id === held.id)?.title ?? "This task"} columnName={columns.find((c) => c.id === held.column)?.name ?? "another column"} blockers={held.blockers} {...(data ? { holder: holderSays(data, meId) } : {})}
           onCancel={() => setHeld(null)}
           onConfirm={canForce(can) && !held.refused ? () => {
             setHeld(null);
@@ -2079,6 +2106,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           <span class="tb-undo-bar" aria-hidden="true" style={{ animationDuration: `${undoFor(undo)}ms` }} />
         </div>
       )}
+      <FinishedBar finished={finished} />
       {surface.picker}
       <div class="tb-sr" aria-live="polite" aria-atomic="true">{announce}</div>
     </div>
@@ -2274,6 +2302,8 @@ function Card({ task, completed, alsoOn = "", linked, quietDays, since, several,
   const labels = (blockedByServer(task) ? task.labels.filter((l) => l.trim().toLowerCase() !== "blocked") : task.labels).filter((l) => !(highRisk && l.trim().toLowerCase() === "high risk") && l.trim().toLowerCase() !== "decision");
   const hasLabels = labels.length > 0 || blockedByServer(task) || highRisk || isDecision(task);
   const hasFields = cardDefs.some((d) => !isEmptyValue(task.fields?.[d.id]));
+  const steps = completed ? [] : stepsIn(task.notes ?? "");
+  const stepsDone = steps.filter((s) => s.done).length;
   return (
     <li class={`task-wrap${dragging ? " dragging" : ""}${several.on ? " can-pick" : ""}`} data-picked={several.has(task.id) ? "" : undefined} data-picking={several.picking || several.selected.length > 0 ? "" : undefined} data-flip-key={task.id}>
     <button type="button" class={`task${selected ? " sel" : ""}${since ? " lit" : ""}${dragging ? " dragging" : ""}`} data-task={task.id} draggable={canWrite}
@@ -2291,16 +2321,17 @@ function Card({ task, completed, alsoOn = "", linked, quietDays, since, several,
       <SinceLine words={since} />
       <QuietLine days={quietDays} comments={task.commentCount} />
       {/* On a personal board every task is yours, so an unassigned card names nobody instead of saying Unassigned on each line. */}
-      {(!quietOwner || milestone || task.work || targetDate || due || task.commentCount > 0 || linked > 0) && <span class="t-meta">
+      {(!quietOwner || milestone || task.work || targetDate || due || steps.length > 0 || task.commentCount > 0 || linked > 0) && <span class="t-meta">
         {quietOwner && milestone && <MilestoneBadge title={milestone} />}
         {!quietOwner && <><AssigneeMark task={task} />
         {isBotTask(task) ? <span class="who">{/^(a )?bot$/i.test(who) ? who : `Bot · ${who}`}</span>
           : /^\S{15}/.test(who) ? <span class="who" title={who}><span class="sr-only">Assigned to </span>{who}</span>
           : <span class="who words" title={who}>{who !== "Unassigned" && <span class="sr-only">Assigned to </span>}{who.split(/(\s+)/).map((w, i) => i % 2 ? w : <span key={i}>{w}</span>)}</span>}</>}
         {task.work && <WorkPill work={task.work} />}
-        {(targetDate || due || task.commentCount > 0 || linked > 0) && <span class="t-when">
+        {(targetDate || due || steps.length > 0 || task.commentCount > 0 || linked > 0) && <span class="t-when">
           {targetDate ? <time class="due" dateTime={targetDate} title={`Target date ${targetDate}`}>Target {shortDay(targetDate)}</time>
             : due && <span class={`due ${due.tone}`}>{due.label}</span>}
+          {steps.length > 0 && <span class="cc"><Icon name="check" size={12} /> <span aria-hidden="true">{stepsDone}/{steps.length}</span><span class="sr-only">{stepsDone} of {steps.length} steps done</span></span>}
           {task.commentCount > 0 && <span class="cc" title={`${task.commentCount} ${task.commentCount === 1 ? "comment" : "comments"}`}><Icon name="chat" size={12} /> {task.commentCount}<span class="sr-only"> {task.commentCount === 1 ? "comment" : "comments"}</span></span>}
           <LinkedCount count={linked} />
         </span>}

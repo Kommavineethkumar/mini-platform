@@ -15,6 +15,7 @@ import { namesSlot } from "./names/namesField";
 import { placeLitExtension } from "./placeLitField";
 import { problemsSlot } from "./problems/problemsField";
 import { rewindGhostExtension } from "./rewindGhostField";
+import { type TextMark, toggleMark } from "./textMarks";
 import { runSlot } from "./run/runField";
 
 export const langCompartment = new Compartment();
@@ -114,6 +115,8 @@ export interface EditorCallbacks extends IndentCallbacks {
   onTabOut?(leaves: boolean): void;
   /** Format document (Alt+Shift+F). */
   onFormat?(): void;
+  /** Whether the file takes Markdown's marks (Mod+B, Mod+I); elsewhere the keys do what they did. */
+  marks?(): boolean;
 }
 
 /**
@@ -181,6 +184,8 @@ const sideScrolled = ViewPlugin.define((view) => {
   return { destroy: () => { view.scrollDOM.removeEventListener("scroll", look); } };
 });
 
+const mark = (cb: EditorCallbacks, which: TextMark) => (view: EditorView): boolean => { if (!cb.marks?.()) return false; toggleMark(which)(view); return true; };
+
 /** Everything except the language (a Compartment filled in once the language pack has loaded). `wrap`: wrap long lines. `indent`: how this file is indented (indent/). */
 export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; indent?: Extension } = {}): Extension[] {
   return [
@@ -205,6 +210,8 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; inde
       { key: "Mod-g", run: gotoLine, preventDefault: true },
       { key: "Ctrl-m", mac: "Shift-Alt-m", run: (v) => { cb.onTabOut?.(toggleTabOut(v)); return true; }, preventDefault: true },
       { key: "Shift-Alt-f", run: () => { if (!cb.onFormat) return false; cb.onFormat(); return true; }, preventDefault: true },
+      { key: "Mod-b", run: mark(cb, "bold") },
+      { key: "Mod-i", run: mark(cb, "italic") },
     ])),
     keymap.of([...editKeys(cb), ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, indentWithTab]),
     EditorView.updateListener.of((u) => {

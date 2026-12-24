@@ -17,6 +17,7 @@ import { ClockHead, ZoneHours, type SecondClock } from "./SecondClockView";
 import { listWords } from "./river";
 import type { DayLoad } from "./dayLoad";
 import { REPLACED, countedKeys, placeSig } from "./gridMotion";
+import type { TimeMark } from "./whichTime";
 import { CANT, askSaid, askWords, hasOthers, type Turnout } from "./replies";
 
 export const HOUR_PX = 56;
@@ -32,7 +33,7 @@ type Gesture = { pointerId: number } & (
   | { kind: "draw"; day: number; anchor: number; x: number; y: number; live: boolean; from: number; to: number });
 
 /** What the grid lays out in a day: an event's occurrence, or an item from another app that has a time. */
-interface Cell extends Span { occ?: Occurrence; item?: OverlayItem }
+interface Cell extends Span { occ?: Occurrence; item?: OverlayItem; mark?: TimeMark }
 
 export interface WeekGridProps {
   /** Start of each day shown, in order. */
@@ -40,6 +41,9 @@ export interface WeekGridProps {
   entries: Occurrence[];
   /** Other apps' dates: drawn beside the events, never dragged or edited. */
   overlays: OverlayItem[];
+  /** Times someone asks about, which are no events yet (whichTime.ts): a press opens the question. */
+  marks?: readonly TimeMark[];
+  onOpenMark?: (question: string) => void;
   /** Explicitly shown Portfolio dates are markers, never events or task links. */
   sharedMilestones?: readonly SharedMilestone[];
   now: number;
@@ -86,7 +90,7 @@ function Load({ of: load }: { of: DayLoad | undefined }) {
   );
 }
 
-export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour12, readOnly, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads, turnout, rootRef, search = "" }: WeekGridProps) {
+export function WeekGrid({ days, entries, overlays, marks, onOpenMark, sharedMilestones, now, hour12, readOnly, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads, turnout, rootRef, search = "" }: WeekGridProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const columns = useRef<HTMLDivElement>(null);
   const boxRef = useRef<DOMRect | null>(null);
@@ -219,11 +223,12 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
   const anyAllDay = !!sharedMilestones?.length || allDay.some(x => x.length > 0);
   const layouts = useMemo(() => {
     const shownCells: Entry<Cell>[] = shown.map((o) => ({ id: o.id, value: { start: o.value.start, end: o.value.end, occ: o } }));
+    const markCells: Entry<Cell>[] = (marks ?? []).map((m) => ({ id: m.id, value: { start: m.start, end: m.end, mark: m } }));
     return days.map((d, i) => {
       const timedCells: Entry<Cell>[] = (overlaysByDay[i]?.timed ?? []).map((it) => ({ id: it.id, value: { start: it.start, end: it.end, item: it } }));
-      return layoutDay([...shownCells, ...timedCells], d);
+      return layoutDay([...shownCells, ...timedCells, ...markCells], d);
     });
-  }, [days, shown, overlaysByDay]);
+  }, [days, shown, overlaysByDay, marks]);
 
   const other = secondClock?.choice ?? null;
   const plan = useMemo(() => (other ? planColumn(days, other.zone, hour12) : null), [days, other, hour12]);
@@ -232,7 +237,7 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
   const head = useRef<HTMLDivElement>(null);
   const daysShown = `${firstDay ?? ""}/${days.length}`;
   const timed = overlaysByDay.flatMap((x) => x.timed);
-  useListMotion(columns, [...entries.map((e) => e.id), ...timed.map((it) => it.id)], { view: `${daysShown}/${search}`, layout: placeSig(entries, timed) });
+  useListMotion(columns, [...entries.map((e) => e.id), ...timed.map((it) => it.id), ...(marks ?? []).map((m) => m.id)], { view: `${daysShown}/${search}`, layout: placeSig(entries, timed) });
   // After the list's own settle, so it takes its place: the lines of the grid stay, so they dim and never go blank.
   useSettle(columns, daysShown, REPLACED);
   useSettle(head, daysShown, REPLACED);
@@ -240,7 +245,7 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
 
   // The grid is one Tab stop: the event last focused, else what is on now or next today, else the first shown.
   const [stop, setStop] = useState<string | null>(null);
-  const cellKey = (v: Cell, day: number) => `${v.item?.id ?? v.occ?.id}@${day}`;
+  const cellKey = (v: Cell, day: number) => `${v.item?.id ?? v.mark?.id ?? v.occ?.id}@${day}`;
   const cells = layouts.flatMap((blocks, col) => [...blocks].sort((a, b) => a.from - b.from || a.column - b.column)
     .map((b) => ({ key: cellKey(b.value, days[col] ?? 0), col, from: b.from, to: b.to })));
   const todays = cells.filter((c) => days[c.col] === today);
@@ -304,6 +309,7 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
 
   const block = (b: Block<Cell>, day: number) => {
     if (b.value.item) return itemBlock(b as Block<Cell> & { value: Cell & { item: OverlayItem } }, day);
+    if (b.value.mark) return markBlock(b, b.value.mark, day);
     const occ = b.value.occ;
     if (!occ) return null;
     const v = occ.value;
@@ -396,6 +402,22 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
           <span class="ev-title"><Icon name={OVERLAY_ICON[it.source]} size={12} /><span class="t">{it.title}</span></span>
           <span class="ev-time">{time}</span>
           {size === "md" && <span class="ev-meta">{OVERLAY_APP[it.source]}{it.detail ? ` · ${it.detail}` : ""}</span>}
+        </button>
+      </div>
+    );
+  };
+
+  /** A time that is only asked about: outlined and dashed like what is no event, with the words that say so. */
+  const markBlock = (b: Block<Cell>, m: TimeMark, day: number) => {
+    const height = Math.max(px(b.to - b.from), 22);
+    const size = height < 40 ? "xs" : height < 72 ? "sm" : "md", time = rangeLabel(m.start, m.end, hour12);
+    return (
+      <div key={`${m.id}@${day}`} data-flip-key={flipKey(m.id)} class={`ev ov possible ${size}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}`}
+        style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%` }}>
+        <button type="button" class="ov-body" data-event={m.question} {...stopProps(b.value, day)} aria-label={`${m.title}, ${dayLabel(m.start)}, ${time}, ${m.spoken}`} title={m.said} onClick={() => onOpenMark?.(m.question)}>
+          <span class="ev-title"><Icon name="cal" size={12} /><span class="t">{m.title}?</span></span>
+          <span class="ev-time">{size === "md" ? time : m.said}</span>
+          {size === "md" && <span class="ev-meta">{m.said}</span>}
         </button>
       </div>
     );
