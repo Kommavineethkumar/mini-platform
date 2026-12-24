@@ -24,6 +24,13 @@ Choose by where the result shows, not by how it is built. When two parts fit, ch
 `state/labPlaces.ui.test.ts` fails for a core lab with no place and for a group with no labs. Add a part only when several labs
 have nowhere to go: a short list of groups is what makes the page easy to scan.
 
+## What a lab's row says
+
+* Its name, then one short line that says what the person gets, then its state and where to look. The full sentence is behind
+  the "?" beside the name.
+* The short line is in `ui/shell/src/state/labShort.ts`, by lab id: everyday words, 100 characters or fewer, no codenames. A lab
+  with no line there shows the first sentence of its `sentence`, so write that one short or add a line.
+
 ## How the page works
 
 * It opens as a list of groups, all closed: the parts of Mini, then the mini apps by name. Each says how many of its switches
