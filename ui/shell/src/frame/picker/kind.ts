@@ -6,7 +6,7 @@ import { KIND_TITLE, type PaletteItem, type PaletteKind } from "../../state/rank
 const WORD: Record<PaletteKind, string> = {
   calc: "Calculator", quicklink: "Link", launch: "Command", action: "Action", app: "App", view: "View", setting: "Setting",
   clipboard: "Copied text", tiling: "Window", sysapp: "App", system: "Command",
-  tab: "Tab", bookmark: "Bookmark", history: "Visited page", recent: "File", chat: "Chat", note: "Note", file: "File",
+  tab: "Tab", bookmark: "Bookmark", teampage: "Team page", history: "Visited page", recent: "File", chat: "Chat", note: "Note", file: "File",
   task: "Task", recipe: "Recipe", bot: "Bot", verb: "Action", agent: "Agent", web: "Web",
   event: "Event", document: "Document", notebook: "Page", capital: "Capital", session: "Session", routine: "Routine", folder: "Folder",
   shared: "Shared item", thing: "Item", live: "Creative", typed: "Command",

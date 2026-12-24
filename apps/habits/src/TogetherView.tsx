@@ -213,7 +213,7 @@ export function SayDialog({ group, place, today, onSave, onClose }: { group: Gro
     if (!(await onSave(words))) { setBusy(false); setError("Your line was not saved. Try again."); }
   }
   return (
-    <Dialog title={`How did ${group.habit.name} go ${when ?? "today"}?`} width={420} onClose={onClose}
+    <Dialog title={`How did ${group.habit.name} go ${when ?? "today"}?`} width={420} typed={[text]} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{removes ? "Remove" : "Save"}</BusyButton></>}>
       <div class="form">
         <Field label="In a line" value={text} placeholder="Two chapters, the good part" onInput={(v) => setText([...v].slice(0, WORDS_MAX).join(""))} onEnter={() => void save()} autoFocus />
@@ -241,7 +241,7 @@ export function AwayDialog({ place, was, kept, paused, today, onSave, onClose }:
     setBusy(false);
   }
   return (
-    <Dialog title={was ? "When are you back?" : "Say you are away"} width={420} onClose={onClose}
+    <Dialog title={was ? "When are you back?" : "Say you are away"} width={420} typed={[text, pause]} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{was ? "Save" : "Say I am away"}</BusyButton></>}>
       <form class="form" onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && !e.repeat && e.target instanceof HTMLInputElement) { e.preventDefault(); void save(); } }}>
         <DateField label="Back on" value={text} min={dateText(today + 1)} onInput={setText} required />
@@ -293,7 +293,7 @@ export function GoalDialog({ group, onSave, onClose }: { group: Group; onSave: (
     if (!(await onSave(to))) { setBusy(false); setError("Your goal was not saved. Try again."); }
   }
   return (
-    <Dialog title={`A goal for ${group.habit.name}`} width={420} onClose={onClose}
+    <Dialog title={`A goal for ${group.habit.name}`} width={420} typed={[times]} onClose={onClose}
       footer={<>{group.goal && <Button kind="ghost" class="goal-none" disabled={busy} onClick={() => void save(null)}>Remove goal</Button>}<Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save(times)}>Save goal</BusyButton></>}>
       <form class="form" onSubmit={(e) => { e.preventDefault(); void save(times); }}>
         <NumberField label="Times a week, between you" value={times} min={1} max={GOAL_MAX} steppers onInput={setTimes} />
