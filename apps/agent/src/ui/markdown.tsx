@@ -81,7 +81,10 @@ function inline(text: string, key = 0, depth = 0): ComponentChildren[] {
 
 // ---------------------------------------------------------------- block patterns
 
-const FENCE = /^```/;
+/** The line that opens a code block: three or more backticks or tildes, then the language. */
+const FENCE = /^(`{3,}|~{3,})([^`]*)$/;
+/** True for the line that closes a block opened with `mark`: the same character, at least as many, and nothing else. */
+const closes = (line: string, mark: string) => line.startsWith(mark) && !line.replace(/\s+$/, "").slice(mark.length).split("").some((c) => c !== mark[0]);
 const HEADING = /^(#{1,6})\s+(.*)$/;
 const LIST = /^(\s*)([-*•+]|\d+[.)])\s+(.*)$/;
 const RULE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
@@ -91,6 +94,12 @@ const TASK = /^\[([ xX])\]\s+(.*)$/;
 const MAX_DEPTH = 4;
 
 const indentOf = (ws: string) => ws.replace(/\t/g, "    ").length;
+const lineIndent = (line: string) => indentOf(/^\s*/.exec(line)![0]);
+/** The line without its first `n` columns of space (fewer when it has fewer). */
+const dedent = (line: string, n: number) => {
+  const s = line.replace(/^\s*/, (ws) => ws.replace(/\t/g, "    "));
+  return s.slice(Math.min(n, lineIndent(s)));
+};
 const canContinueList = (line: string) => LIST.test(line) || /^\s{2,}\S/.test(line);
 
 /** The cells of a table row: split on `|`, but not inside inline code or after a backslash. */
@@ -248,9 +257,15 @@ function list(lines: string[], start: number, depth: number, key: number): { nod
       const item: Item = t ? { text: t[2], task: t[1] !== " ", children: [] } : { text: m[3], children: [] };
       items.push(item);
       i++;
+      if (depth >= MAX_DEPTH) continue;
+      const { body, next } = itemBody(lines, i, base);
+      i = next;
+      let b = 0;
+      while (b < body.length && body[b].trim() && !startsBlock(body, b)) item.text += ` ${body[b++].trim()}`;
+      item.children = blocksOf(body.slice(b), depth + 1);
       continue;
     }
-    // A continuation line of the item above: indented text that starts no block of its own.
+    // Deeper than lists nest: the text still belongs to the item above.
     if (items.length && /^\s{2,}\S/.test(line) && !FENCE.test(line.trim())) {
       items[items.length - 1].text += " " + line.trim();
       i++;
@@ -293,11 +308,12 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
   let k = 0;
   while (i < lines.length) {
     const line = lines[i];
-    if (FENCE.test(line)) {
-      const lang = line.slice(3).trim();
+    const fence = FENCE.exec(line);
+    if (fence) {
+      const lang = fence[2].trim();
       const body: string[] = [];
       i++;
-      while (i < lines.length && !FENCE.test(lines[i])) body.push(lines[i++]);
+      while (i < lines.length && !closes(lines[i], fence[1])) body.push(lines[i++]);
       i++;
       const code = body.join("\n");
       blocks.push(
@@ -378,13 +394,13 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
   return blocks;
 }
 
-function splitBlocksFrom(text: string, startOffset: number, startFenced: boolean, committedPrefix: string[]): { blocks: string[]; nextCommitted: string[]; nextTailStart: number; nextTailFenced: boolean } {
+function splitBlocksFrom(text: string, startOffset: number, startFenced: string, committedPrefix: string[]): { blocks: string[]; nextCommitted: string[]; nextTailStart: number; nextTailFenced: string } {
   const slice = startOffset > 0 ? text.slice(startOffset) : text;
   const normalized = slice.includes("\r") ? slice.replace(/\r\n/g, "\n") : slice;
   const lines = normalized.split("\n");
   // The next line's shape justified the cached cut. An unfinished marker can become a list item as it grows.
   if (startOffset > 0 && (!lines[0].trim() || canContinueList(lines[0]))) {
-    return splitBlocksFrom(text, 0, false, []);
+    return splitBlocksFrom(text, 0, "", []);
   }
   // Track exact line offsets in `text` (only when no \r\n conversion changed indices).
   const canCacheTail = !slice.includes("\r");
@@ -403,7 +419,8 @@ function splitBlocksFrom(text: string, startOffset: number, startFenced: boolean
   let lastCommittedFenced = startFenced;
 
   for (let i = 0; i < lines.length; i++) {
-    if (FENCE.test(lines[i])) fenced = !fenced;
+    if (fenced) { if (closes(lines[i], fenced)) fenced = ""; }
+    else fenced = FENCE.exec(lines[i])?.[1] ?? "";
     if (fenced || lines[i].trim()) continue;
     let j = i + 1;
     while (j < lines.length && !lines[j].trim()) j++;
@@ -424,7 +441,7 @@ function splitBlocksFrom(text: string, startOffset: number, startFenced: boolean
     blocks,
     nextCommitted: allCommitted,
     nextTailStart: canCacheTail ? lastCommittedStart : 0,
-    nextTailFenced: canCacheTail ? lastCommittedFenced : false,
+    nextTailFenced: canCacheTail ? lastCommittedFenced : "",
   };
 }
 
@@ -436,7 +453,7 @@ type StreamSplitEntry = {
   prefix: string;
   committed: string[];
   tailStart: number;
-  tailFenced: boolean;
+  tailFenced: string;
 };
 const streamSplitCache: StreamSplitEntry[] = [];
 const STREAM_SPLIT_MAX = 4;
@@ -466,7 +483,7 @@ export function splitBlocks(text: string): string[] {
       return res.blocks;
     }
   }
-  const res = splitBlocksFrom(text, 0, false, []);
+  const res = splitBlocksFrom(text, 0, "", []);
   if (res.nextTailStart > 0) {
     if (streamSplitCache.length >= STREAM_SPLIT_MAX) streamSplitCache.shift();
     streamSplitCache.push({
