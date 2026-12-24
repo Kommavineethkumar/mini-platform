@@ -1034,7 +1034,7 @@ export function App() {
           <label class="search">
             <Icon name="search" size={14} />
             <span class="sr-only">Search vault</span>
-            <input ref={searchRef} type="search" placeholder="Search items…" value={query} onInput={e => setQuery(e.currentTarget.value)}
+            <input ref={searchRef} type="search" autoCapitalize="none" autoCorrect="off" spellcheck={false} placeholder="Search items…" value={query} onInput={e => setQuery(e.currentTarget.value)}
               onKeyDown={onSearchKey} />
             {!query && <span class="search-key" aria-hidden="true" title="Press / to search"><Kbd>/</Kbd></span>}
           </label>
@@ -1061,9 +1061,9 @@ export function App() {
           <form onSubmit={e => void saveItem(e)}>
             {newKind === "api_key" && <label class="field">Name<input required maxLength={500} value={form.name} onInput={e => setForm(current => ({ ...current, name: e.currentTarget.value }))} placeholder="e.g. Work account" /></label>}
             {newKind === "login" && <>
-              <label class="field site-field">Site<input required aria-invalid={siteError} aria-describedby={siteError ? "vault-site-error" : undefined} inputMode="url" autoCapitalize="none" spellcheck={false} value={form.site} onInput={e => { setSiteError(false); setForm(current => ({ ...current, site: e.currentTarget.value })); }} placeholder="e.g. example.com" /></label>
+              <label class="field site-field">Site<input required aria-invalid={siteError} aria-describedby={siteError ? "vault-site-error" : undefined} inputMode="url" autoCapitalize="none" autoCorrect="off" spellcheck={false} value={form.site} onInput={e => { setSiteError(false); setForm(current => ({ ...current, site: e.currentTarget.value })); }} placeholder="e.g. example.com" /></label>
               {siteError && <p id="vault-site-error" class="error" role="alert">Give the site as a web address, such as example.com.</p>}
-              <label class="field">Username<input autoComplete="username" value={form.username} onInput={e => setForm(current => ({ ...current, username: e.currentTarget.value }))} /></label>
+              <label class="field">Username<input autoComplete="username" autoCapitalize="none" autoCorrect="off" spellcheck={false} value={form.username} onInput={e => setForm(current => ({ ...current, username: e.currentTarget.value }))} /></label>
               <NewPassword value={form.password} describedBy={easy ? "vault-easy" : undefined} hideSignal={hideSignal} fleeting={inMainArea()} onCopy={copyAndReport}
                 onLeave={() => setPasswordTyped(!!currentForm.current.password)} onInput={password => setForm(current => ({ ...current, password }))}
                 suggest={<UseGeneratedButton store={generatedStore} onUse={password => setForm(current => ({ ...current, password }))} />} />
