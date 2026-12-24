@@ -9,6 +9,7 @@ import type { ComponentChildren } from "preact";
 import { OrgAtAGlance, useFloorSwitch, useGlanceView, type GlanceView } from "./Floor";
 import { healthRow, waitingRow, type HealthRow } from "../overviewRows";
 import { readWaiting, waitingTotal } from "../waitingApprovals";
+import { looksNew, settingUp, showsSteps, stepsDone, type FirstStep, type SetupFacts } from "../firstSteps";
 import "./admin.css";
 import { Panel } from "../moves";
 
@@ -83,7 +84,14 @@ function OverviewNumbers() {
   const oldest = w ? waitingRow([...w.agent, ...w.devices, ...w.project], w.listings, Date.now())?.oldest : undefined;
   const hRow = s.isOperator && health.data ? healthRow(health.data) : null;
   // A new organisation has one person, no invitation and no app: three first steps say more than a row of zeros.
-  const looksNew = isAdminRole(s.role) && !!ov.data && ov.data.members <= 1 && ov.data.invited === 0 && !Object.values(ov.data.listings).some((n) => n > 0);
+  const facts = ov.data && isAdminRole(s.role) ? {
+    members: ov.data.members, invited: ov.data.invited, workspaces: (s.org.workspaces ?? []).length, listings: Object.values(ov.data.listings).reduce((a, n) => a + n, 0), createdAt: s.orgInfo?.createdAt,
+  } : undefined;
+  const setting = !!facts && settingUp({ ...facts, agentPolicy: undefined }, Date.now());
+  const rules = useResource(() => api.policies(org), [org, setting], !setting);
+  const setup = facts && { ...facts, agentPolicy: rules.data?.some((p) => p.area === "agent" && !p.isDraft) };
+  const isNew = !!setup && looksNew(setup);
+  const steps = setup && showsSteps(setup, Date.now()) ? <FirstSteps facts={setup} /> : null;
 
   /** The kinds that are decided on a page of their own: one row each, which opens that page. */
   const others = w ? [
@@ -93,11 +101,12 @@ function OverviewNumbers() {
     w.joint.length > 0 && <ListRow key="joint" icon="layers" title={plural(w.joint.length, "run with partners", "runs with partners")} onClick={() => s.go("jointruns")} />,
   ].filter(Boolean) : [];
 
-  if (looksNew && !w) return <LoadingRows rows={3} />;
-  if (looksNew && waitingNow === 0) return <><FirstSteps />{hRow && <HealthCard row={hRow} />}</>;
+  if (isNew && !w) return <LoadingRows rows={3} />;
+  if (isNew && waitingNow === 0) return <>{steps}{hRow && <HealthCard row={hRow} />}</>;
 
   return (
     <>
+      {steps}
       <Async res={ov} rows={2}>
         {(d) => {
           // A count of nothing says nothing: only the cards with something in them show.
@@ -194,15 +203,19 @@ function HealthCard({ row }: { row: HealthRow }) {
   );
 }
 
-/** What a new organisation needs first, in order. Invite people is the page's own button above, so the steps are rows and not more buttons. */
-function FirstSteps() {
+/** What a new organisation needs first, in order, each ticked once it is there. Invite people is the page's own button above, so the steps are rows and not more buttons. */
+function FirstSteps({ facts }: { facts: SetupFacts }) {
   const s = useSession();
+  const done = stepsDone(facts), left = Object.values(done).filter((d) => !d).length;
+  const step = (id: FirstStep, icon: string, title: string, sub: string, there: string, onClick: () => void) =>
+    <ListRow key={id} icon={done[id] ? "check" : icon} wrap title={title} sub={done[id] ? there : sub} trail={done[id] ? <Pill kind="ok">Done</Pill> : undefined} onClick={onClick} />;
   return (
-    <Section title="Three first steps" sub={`${s.org.name} is new. Counts appear here as your team starts to work.`}>
+    <Section title="Three first steps" sub={left < 3 ? `${3 - left} of 3 done` : `${s.org.name} is new. Counts appear here as your team starts to work.`}>
       <div class="portal-list" data-testid="overview-first-steps">
-        <ListRow icon="users" wrap title="Invite your team" sub="They get a link by email and join from their own Mini." onClick={() => s.go("members", { invite: "1" })} />
-        <ListRow icon="folder" wrap title="Make a workspace" sub="A place for one team, with its own projects and people." onClick={() => s.go("adminws")} />
-        <ListRow icon="shield" wrap title="Choose what agents may do" sub="Say which actions need an approver before an agent does them." onClick={() => s.go("policies")} />
+        {step("invite", "users", "Invite your team", "They get a link by email and join from their own Mini.",
+          facts.members > 1 ? `${facts.members} people are here.` : `${plural(facts.invited, "person", "people")} invited.`, () => s.go("members", done.invite ? {} : { invite: "1" }))}
+        {step("workspace", "folder", "Make a workspace", "A place for one team, with its own projects and people.", `${plural(facts.workspaces, "workspace")} so far.`, () => s.go("adminws"))}
+        {step("agents", "shield", "Choose what agents may do", "Say which actions need an approver before an agent does them.", "Your rules for agents are published.", () => s.go("policies", { area: "agent" }))}
       </div>
     </Section>
   );

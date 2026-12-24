@@ -15,7 +15,9 @@ import { stampSender } from "../state/intents";
 import { applyIsland } from "../state/island";
 import { findItem, type ViewItem } from "../state/layout";
 import { otherPaneOf, paneIdOf } from "../state/otherWorkspaceModel";
-import { activeContext, closeViewGlided, connection, contexts, expectQuietOpen, handoffTaken, retargetOpenView, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, sidebarToggleStyle, layout, titles, failToast, toast } from "../state/store";
+import { expectBesideOpen } from "../state/besideOpen";
+import { isHere, sayNoRoomBeside } from "../state/otherWorkspace";
+import { activeContext, closeViewGlided, connection, contexts, expectQuietOpen, handoffTaken, isRuntimeWindow, retargetOpenView, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, sidebarToggleStyle, layout, titles, failToast, toast } from "../state/store";
 import { answerInPlace } from "../pages/requests/route";
 import { openConnectModel } from "../state/connectModel";
 import { openLedgerLinkInPane } from "./PaneTouch";
@@ -757,8 +759,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           const params = stampSender(stampKinSource(msg.params, a.id), a.id);
           // `undoName` (AGT-11): the shell says what opened in a pane, with Undo (`openViewUndoable`).
           // `arrive`: a pane this adds arrives with the light (state/glowOpen.ts).
+          // `beside`: a view in another place in a pane beside, and the window stays (state/otherWorkspace.ts `openAppBeside`).
           const open = (asked: Parameters<typeof openView>[0]) => {
-            const req = msg.arrive ? { ...asked, arrive: msg.arrive } : asked;
+            const req = { ...asked, ...(msg.arrive ? { arrive: msg.arrive } : {}), ...(msg.beside ? { beside: true } : {}) };
             return msg.undoName ? openViewUndoable(req, msg.undoName, a.manifest.name) : openView(req);
           };
           // "Only if open" (CONTRACT § 5): new params for a view that is open, never an open or a focus change. Nothing open: nothing.
@@ -790,11 +793,17 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           else {
             const appId = msg.app;
             // The host's own `view.open` does not say how the pane arrives, so the ask waits for it here.
-            const unasked = msg.arrive ? expectGlowOpen(appId, msg.view) : undefined;
-            void tokenR.then((initial) => {
-              if (!gone) return api.openViewAs(renewedToken ?? initial.token, { appId, viewId: msg.view, params, ...routing });
-              unasked?.();
-            }).catch((e) => { unasked?.(); failToast(e); });
+            const ask = (besideIn?: Context) => {
+              const unasked = [msg.arrive ? expectGlowOpen(appId, msg.view) : undefined, besideIn ? expectBesideOpen(appId, msg.view, besideIn) : undefined];
+              const unask = () => { for (const f of unasked) f?.(); };
+              void tokenR.then((initial) => {
+                if (!gone) return api.openViewAs(renewedToken ?? initial.token, { appId, viewId: msg.view, params, ...routing });
+                unask();
+              }).catch((e) => { unask(); failToast(e); });
+            };
+            // A window of its own never shows another place, and the main window, which opens it, does not know it was to go beside.
+            if (msg.beside && isRuntimeWindow && !isHere(msg.context)) sayNoRoomBeside(() => ask());
+            else ask(msg.beside ? msg.context : undefined);
           }
           break;
         }

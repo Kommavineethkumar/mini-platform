@@ -601,7 +601,7 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
   // Lines that did not fit stay in sight, full or not.
   const field = adding && (canAdd || (canWrite && full && !!draft));
   const lines = linesOf(draft);
-  const offer = last && <Button size="sm" kind="ghost" icon="down" title={`From ${dayOf(last.start)}`} onClick={() => bring(last)}>Bring {pointsSaid(last.points.length)} from last time</Button>;
+  const offer = last && <Button size="sm" kind="ghost" icon="history" title={`From ${dayOf(last.start)}`} onClick={() => bring(last)}>Bring {pointsSaid(last.points.length)} from last time</Button>;
   const headed = points.length > 0 || adding || !isEmpty(left) || !!stepping || !!deciding;
   // Before and during it, what there is to talk about; afterwards, or with nothing but results, what came of it.
   const name = (over && !isEmpty(left)) || (headed && points.length === 0 && !adding) ? "What came of it" : "What to talk about";

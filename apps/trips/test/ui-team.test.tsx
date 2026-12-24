@@ -301,6 +301,34 @@ describe("a teammate", () => {
     await says("Asha will book it already.");
     expect(JSON.stringify(room.get(id)?.value.booked)).not.toContain("Ben");
   });
+  it("gives a phone number to whoever will book, and asks about a code typed beside it", async () => {
+    await run(asha.host, "booking.add", { trip: lisbon, title: "Hotel in Porto", type: "stay", bookedBy: "" });
+    await open(team.person("u1", "Asha"), asha.host, { trip: lisbon });
+    await press("More");
+    await press("Share with Mini HQ…");
+    await press("Share trip");
+    await says("Shared with Mini HQ: Lisbon");
+    const its = () => JSON.stringify([...team.room(`trip.${lisbon}`).values()].filter((e) => JSON.stringify(e).includes("Porto")));
+    const asks = () => [...document.querySelectorAll<HTMLInputElement>('.mini-dialog input[type="checkbox"]')].map((b) => [b.labels?.[0]?.textContent ?? b.getAttribute("aria-label"), b.checked]);
+    const save = () => act(async () => { document.querySelector<HTMLElement>('[role="dialog"] .btn.primary')?.click(); });
+    await press("Bookings");
+    await press("More for Hotel in Porto");
+    await press("Edit…");
+    expect(asks()).toEqual([]);
+    await press("More details");
+    await type("Phone", "+351 5");
+    expect(asks()).toEqual([["Keep the phone number to myself", false]]);
+    await save();
+    await until("the phone number in the room", () => its().includes("+351 5"));
+    await press("I’ll book it: Hotel in Porto");
+    await press("I booked it: Hotel in Porto");
+    await type("Booking code", "SECRET7");
+    expect(asks()).toEqual([["Keep the code to myself", true]]);
+    await save();
+    await says("You booked it");
+    expect(its()).toContain("+351 5");
+    expect(its()).not.toContain("SECRET7");
+  });
   it("says whom a booking is for, leaves out what is not theirs, and joins in with one press", async () => {
     await ashaShares();
     shell.apps = [{ id: "dev.mini.sharedcosts" }];

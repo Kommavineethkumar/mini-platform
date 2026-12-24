@@ -4,17 +4,18 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { Overview } from "./sections/Overview";
 
-const { catalog, agent, go, overview, devices } = vi.hoisted(() => {
+const { catalog, agent, go, overview, devices, fixture } = vi.hoisted(() => {
   const start = { members: 4, invited: 0, devices: 0, devicesWaiting: 0, approvals: 0, listings: {} as Record<string, number>, activity: [] as number[] };
-  return { catalog: vi.fn(), agent: vi.fn().mockResolvedValue([]), go: vi.fn(), overview: { now: start }, devices: { now: [] as object[] } };
+  return { catalog: vi.fn(), agent: vi.fn().mockResolvedValue([]), go: vi.fn(), overview: { now: start }, devices: { now: [] as object[] }, fixture: { workspaces: [] as object[], createdAt: undefined as number | undefined, policies: [] as object[] } };
 });
-vi.mock("./session", () => ({ useSession: () => ({ org: { id: "fixture", name: "Fixture" }, account: "acct", role: "admin", go, nameOf: () => "Someone" }) }));
+vi.mock("./session", () => ({ useSession: () => ({ org: { id: "fixture", name: "Fixture", workspaces: fixture.workspaces }, orgInfo: { createdAt: fixture.createdAt }, account: "acct", role: "admin", go, nameOf: () => "Someone" }) }));
 vi.mock("./portal", async original => ({
   ...await original<typeof import("./portal")>(),
   overview: async () => overview.now,
   devices: async () => devices.now, jointRuns: async () => [], projectAccessToDecide: async () => [],
   agentRequests: agent,
   pendingListings: catalog,
+  policies: async () => fixture.policies,
 }));
 
 it("reports unknown approvals when the catalog approval list fails, then recovers", async () => {
@@ -136,5 +137,30 @@ it("shows a new organisation three first steps in place of figures", async () =>
   } finally {
     await act(() => render(null, root));
     root.remove(); overview.now = start; catalog.mockReset();
+  }
+});
+
+it("ticks the first steps as they are done, beside the figures, and drops them when all are", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const start = overview.now;
+  overview.now = { ...start, members: 3 };
+  Object.assign(fixture, { workspaces: [{ id: "w1" }], createdAt: Date.now() - 86_400_000 });
+  catalog.mockResolvedValue([]);
+  const steps = () => [...root.querySelectorAll('[data-testid="overview-first-steps"] button')].map((b) => b.textContent);
+  try {
+    await act(() => render(h(Overview, {}), root));
+    await vi.waitFor(() => expect(steps()).toHaveLength(3));
+    expect(root.textContent).toContain("2 of 3 done");
+    expect(steps().map((t) => t?.includes("Done"))).toEqual([true, true, false]);
+    expect(steps()[0]).toContain("3 people are here.");
+    expect(root.querySelector(".adm-stats")).not.toBeNull();
+    await act(() => render(null, root));
+    fixture.policies = [{ area: "agent", version: 1, isDraft: false, json: {} }];
+    await act(() => render(h(Overview, {}), root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Nothing waiting"));
+    expect(steps()).toEqual([]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove(); overview.now = start; Object.assign(fixture, { workspaces: [], createdAt: undefined, policies: [] }); catalog.mockReset();
   }
 });
