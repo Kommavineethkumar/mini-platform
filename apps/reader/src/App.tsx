@@ -32,6 +32,8 @@ import { PageScroller, type PageScrollerHandle, type ScrollerFind } from "./view
 import { usePageFind } from "./view/usePageFind";
 import { lazyPanel } from "./lazyPanel";
 import { useReaderLabs } from "./labs/useReaderLabs";
+import { SEND_TO, sendTo } from "@mini/sdk/sendTo";
+import { type Passage, passageRequest, pickedPassage, studyRequest } from "./sendTo";
 import { useStudy } from "./study/useStudy";
 import { StudyPanel } from "./study/StudyPanel";
 import { ExcerptChip } from "./study/ExcerptChip";
@@ -1169,11 +1171,23 @@ export function App() {
     }
   };
   const [notesHasSelection, setNotesHasSelection] = useState(false);
+  // "Send to…" (sendTo.ts): what is selected on the pages while the More menu is open.
+  const [passage, setPassage] = useState<Passage | null>(null);
+  const sendPassage = () => {
+    if (!model || !passage || !currentMenuPage()) return;
+    setPopover("");
+    const req = passageRequest({ title: s.title, path: s.path }, passage, citation(s.title, model, passage.page).label);
+    if (req) void sendTo(mini, req);
+  };
+  const sendStudy = (stay: () => void) => {
+    const req = studyRequest({ title: s.title || s.name, path: s.path }, study.map, (page) => pageLabels?.[page - 1] || String(page));
+    if (req) void sendTo(mini, req, stay);
+  };
   useLayoutEffect(() => {
     if (popover !== "more") return;
     const doc = scroller.current?.ownerDocument;
     if (!doc) return;
-    const update = () => setNotesHasSelection(!!selectedTextOnPage(scroller.current, s.page));
+    const update = () => { setNotesHasSelection(!!selectedTextOnPage(scroller.current, s.page)); setPassage(pickedPassage(scroller.current)); };
     update();
     doc.addEventListener("selectionchange", update);
     return () => doc.removeEventListener("selectionchange", update);
@@ -1523,7 +1537,7 @@ export function App() {
             if (menuVisit.current !== reviewedMenuVisit) return;
             setPopover("");
             openReviewTools("document", () => session.state.generation === s.generation && commentsContextVisit.current === reviewToolbarContextVisit);
-          }}><Icon name="send" size={14} />{activeReview ? "Review comments" : "Share for review…"}</button>
+          }}><Icon name={activeReview ? "chat" : "users"} size={14} />{activeReview ? "Review comments" : "Share for review…"}</button>
           <button type="button" role="menuitem" disabled={copy.preparing !== null} onClick={() => {
             if (menuVisit.current === reviewedMenuVisit && s.generation === session.state.generation) saveACopy();
           }}><Icon name="download" size={14} />{copy.preparing !== null ? "Preparing copy…" : "Save a copy"}</button>
@@ -1552,6 +1566,7 @@ export function App() {
             </>
           ) : <button type="button" role="menuitem" aria-expanded={false} onClick={() => setMoreAll(true)}><Icon name="more" size={14} />More…</button>}
           <hr />
+          {passage && model && <button type="button" role="menuitem" onClick={sendPassage}><Icon name="send" size={14} />{SEND_TO}</button>}
           <button type="button" role="menuitem" onClick={event => {
             if (menuVisit.current !== reviewedMenuVisit || s.generation !== session.state.generation) return;
             closePdf(event.currentTarget.ownerDocument.activeElement === event.currentTarget);
@@ -1601,7 +1616,7 @@ export function App() {
         </aside>
       ))}
       {ready && !presenting && study.open && !visibleReviewTools && (
-        <StudyPanel api={study} title={s.title || s.name} onGoChapter={go} review={recall.on ? { due: recall.due, start: () => { if (ui.current.view() !== "page") change({ view: "page" }); recall.start(); } } : null}
+        <StudyPanel api={study} title={s.title || s.name} onGoChapter={go} onSend={sendStudy} review={recall.on ? { due: recall.due, start: () => { if (ui.current.view() !== "page") change({ view: "page" }); recall.start(); } } : null}
           onClose={() => { study.setOpen(false); scroller.current?.focus({ preventScroll: true }); }} />
       )}
       {!presenting && labs.panel && <LabPanels key={labs.panel} api={labs} s={s} narrow={width > 0 && width <= 760}

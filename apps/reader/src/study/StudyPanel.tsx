@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, Kbd, RollingNumber, useListMotion } from "@mini/kit";
 import { HUES, STUDY_LIMITS, depthOf, mapOrder, moveUnder, removeExcerpt, restoreExcerpt, setHue, setNote, siblingAbove, type Excerpt, type Hue, type MapCard } from "./model";
 import type { StudyApi } from "./useStudy";
+import { SEND_TO } from "@mini/sdk/sendTo";
 import { useKeepFocus } from "../keepFocus";
 
 const HUE_NAME: Record<Hue, string> = { amber: "Amber", green: "Green", blue: "Blue", violet: "Violet", rose: "Rose" };
@@ -14,8 +15,10 @@ const NOTE_SAVE_MS = 500;
 /** How long "Removed · Undo" stays. */
 const UNDO_MS = 8000;
 
-export function StudyPanel({ api, title, onClose, onGoChapter, review = null }: {
+export function StudyPanel({ api, title, onClose, onGoChapter, onSend, review = null }: {
   api: StudyApi; title: string; onClose(): void; onGoChapter(page: number): void;
+  /** Send the excerpts to an app the person picks; `stay` puts the focus back when nothing was sent. */
+  onSend?(stay: () => void): void;
   /** Recall (Labs): how many excerpts are due, and the start of a review. Null while the lab is off. */
   review?: { due: number; start(): void } | null;
 }) {
@@ -140,6 +143,7 @@ export function StudyPanel({ api, title, onClose, onGoChapter, review = null }: 
             </Button>
           )}
           <Button size="sm" icon="map" onClick={api.mapInCanvas} title="Open Canvas beside the PDF with this study as a mind map">Map it in Canvas</Button>
+          {onSend && <Button size="sm" kind="ghost" icon="send" title="Send these excerpts to an app you pick" onClick={(e) => { const at = e.currentTarget as HTMLElement; onSend(() => at.focus()); }}>{SEND_TO}</Button>}
           {count >= STUDY_LIMITS.excerpts * 0.9 && <span class="study-room">{STUDY_LIMITS.excerpts - count} left</span>}
         </div>
       )}
