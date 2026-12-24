@@ -1122,6 +1122,26 @@ fn a_task_that_no_longer_waits_on_somebody_is_read_in_their_inbox() {
     say(&bob, &taken, format!("I have this. @{{{}}}", c.rahul_id));
     assert_eq!(rows(&bob, &taken), ["task_assigned/read", "task/read"]);
     assert_eq!(rows(&c.rahul, &taken), ["task/unread"]);
+
+    // Asked for the task back: it waits until the task goes, not until they say again that they have it.
+    say(&c.rahul, &taken, format!("Can I have this back? @{{{bob_id}}}"));
+    say(&bob, &taken, "I have this.".into());
+    assert_eq!(rows(&bob, &taken), ["task_assigned/read", "task/unread", "task/read"]);
+    p.ok(p.patch(&format!("/tasks/{taken}"), &bob, json!({"assignee": to_rahul})));
+    assert!(rows(&bob, &taken).iter().all(|r| r.ends_with("read/settled")), "{:?}", rows(&bob, &taken));
+
+    // A look at work that stays with who did it waits until the reader sends it back, or it is done; passing it on changes nothing.
+    let looked = p.ok(p.post(&format!("/projects/{}/tasks", c.w.project), &c.rahul, json!({"title": "Look at me", "assignee": to_rahul})))["task"]["id"].as_str().unwrap().to_string();
+    say(&c.rahul, &looked, format!("Ready for review. @{{{bob_id}}}\nThe second page"));
+    p.ok(p.patch(&format!("/tasks/{looked}"), &c.rahul, json!({"assignee": null})));
+    assert_eq!(rows(&bob, &looked), ["task/unread"]);
+    p.ok(p.patch(&format!("/tasks/{looked}"), &c.rahul, json!({"assignee": to_rahul})));
+    say(&bob, &looked, format!("Sent back. @{{{}}}\nThe date is wrong", c.rahul_id));
+    assert_eq!(rows(&bob, &looked), ["task/read"]);
+    say(&c.rahul, &looked, format!("Ready for review. @{{{bob_id}}}"));
+    p.ok(p.patch(&format!("/tasks/{looked}"), &bob, json!({"column": "done"})));
+    assert!(rows(&bob, &looked).iter().all(|r| r.ends_with("read/settled")), "{:?}", rows(&bob, &looked));
+    assert_eq!(rows(&c.rahul, &looked).last().map(String::as_str), Some("task/read/settled"), "what was sent back is done too");
 }
 
 /// What somebody gave a teammate is listed for them until it is done or somebody else gives it, with what was said since.
