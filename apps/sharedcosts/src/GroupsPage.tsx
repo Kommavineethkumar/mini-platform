@@ -32,7 +32,7 @@ export function GroupsPage({ lists, onOpen, onAdd }: { lists: Lists; onOpen: (id
     return (
       <>
         <EmptyPanel fill={!old} level={2} icon="users" title={archived.length ? "No groups in use" : "Who paid, and who owes whom?"} body="Write down what each of you paid. Shared costs works out who pays whom, with the fewest payments."
-          action={{ label: "New group", onClick: () => onAdd(), haspopup: "dialog" }}>
+          action={{ label: "Add group", onClick: () => onAdd(), haspopup: "dialog" }}>
           <ChipGroup label="Start with one of these" class="starters">{STARTERS.map((s) => <Chip key={s} icon="plus" haspopup="dialog" onClick={() => onAdd(s)}>{s}</Chip>)}</ChipGroup>
         </EmptyPanel>
         {old}
@@ -43,7 +43,7 @@ export function GroupsPage({ lists, onOpen, onAdd }: { lists: Lists; onOpen: (id
     <>
       <header class="head">
         <div class="head-text"><p class="state">{open ? `${countWord(open, "payment")} to settle` : used.some((g) => g.costs) ? "Everyone is even" : "No costs yet"}</p></div>
-        <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => onAdd()}>New group</Button>
+        <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => onAdd()}>Add group</Button>
       </header>
       <Rows groups={used} onOpen={onOpen} />
       {old}

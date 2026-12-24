@@ -60,7 +60,7 @@ it("hands the keyboard on when Everyone and Share the rest equally go", async ()
   await run("cost.add", { group: id, what: "Taxi", amount: 90, paidBy: "Ana" });
   await open({ group: id });
   if (!all("h1[tabindex]").length) await press(/^Goa/);
-  await press("Add a cost");
+  await press("Add cost");
   await pressIn("for", "Ben");
   const everyone = all('[data-at="for"] button').find((b) => nameOf(b) === "Everyone");
   everyone?.focus();

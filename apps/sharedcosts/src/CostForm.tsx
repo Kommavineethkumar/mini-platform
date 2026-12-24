@@ -96,7 +96,7 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
   const said = useSaid(problem ? "" : sentence);
 
   return (
-    <Dialog title={entry ? "Edit cost" : "Add a cost"} sub={groups ? undefined : g.name} width={480} first={groups && `[data-at="${start?.what ? "amount" : "what"}"] input`} onClose={onClose} footer={
+    <Dialog title={entry ? "Edit cost" : "Add cost"} sub={groups ? undefined : g.name} width={480} first={groups && `[data-at="${start?.what ? "amount" : "what"}"] input`} onClose={onClose} footer={
       <>
         <p id="cost-says" class="sentence" data-problem={problem ? "" : undefined}>{sentence}</p>
         <p class="sr-only" role="status">{said}</p>

@@ -36,7 +36,9 @@ function control(name: string | RegExp, q = "button,input,textarea,select"): HTM
   if (!first) throw new Error(`No control “${name}”. There are: ${all(q).map(nameOf).join(" | ")}`);
   return first;
 }
-const press = async (name: string | RegExp, q?: string): Promise<void> => { const b = control(name, q); b.focus(); await act(async () => { b.click(); }); await settle(); };
+/** A dialog's own button first: the page behind it has one of the same name. */
+const inDialog = (name: string | RegExp): HTMLElement | undefined => all(".mini-dialog button").find((b) => nameOf(b) === name);
+const press = async (name: string | RegExp, q?: string): Promise<void> => { const b = inDialog(name) ?? control(name, q); b.focus(); await act(async () => { b.click(); }); await settle(); };
 /** A press on a chip or button inside one part of the form. */
 const pressIn = async (part: string, name: string): Promise<void> => { const b = all(`[data-at="${part}"] button`).find((x) => nameOf(x) === name); if (!b) throw new Error(`No “${name}” in ${part}`); await act(async () => { b.click(); }); await settle(); };
 async function type(name: string | RegExp, text: string): Promise<void> {
@@ -72,7 +74,7 @@ describe("first run", () => {
     vi.spyOn(navigator, "languages", "get").mockReturnValue(["en-IN"]);
     await open();
     expect(page()).toContain("Who paid, and who owes whom?");
-    expect(all(".btn.primary").map(nameOf)).toEqual(["New group"]);
+    expect(all(".btn.primary").map(nameOf)).toEqual(["Add group"]);
     await press("Weekend away");
     expect((control("Name") as HTMLInputElement).value).toBe("Weekend away");
     expect((control("Currency") as HTMLSelectElement).value).toBe("INR");
@@ -81,11 +83,11 @@ describe("first run", () => {
     await enter();
     expect(document.querySelector("h1")?.textContent).toBe("Weekend away");
     expect(page()).toContain("It is split between all 4 of you unless you say otherwise.");
-    expect(nameOf(document.activeElement as HTMLElement)).toBe("Add a cost");
+    expect(nameOf(document.activeElement as HTMLElement)).toBe("Add cost");
   });
   it("says what is missing and keeps what was typed", async () => {
     await open();
-    await press("New group");
+    await press("Add group");
     await type("Name", "Goa");
     await enter();
     expect(document.querySelector(".mini-dialog [role=alert]")?.textContent).toContain("Add at least one other person.");
@@ -106,7 +108,7 @@ describe("a cost", () => {
   it("says what it comes to while it is typed, and is kept as said", async () => {
     await goa();
     await open();
-    await press("Add a cost");
+    await press("Add cost");
     await type("What for", "Dinner");
     await type("Amount (₹)", "1,250");
     await pressIn("paid", "Ana");
@@ -118,13 +120,13 @@ describe("a cost", () => {
     expect(lines(".pay-who")).toEqual(["You pay Ana ₹312.50", "Ben pays Ana ₹312.50", "Carla pays Ana ₹312.50"]);
     expect(lines(".balance-text")).toEqual(["You owe ₹312.50", "Ana gets back ₹937.50", "Ben owes ₹312.50", "Carla owes ₹312.50"]);
     expect(shell.title).toEqual(["Shared costs", "Goa: 3 payments to settle"]);
-    await press("Add a cost");
+    await press("Add cost");
     expect(all('[data-at="paid"] [aria-pressed="true"]').map(nameOf)).toEqual(["Ana"]);
   });
   it("says how the amount is understood when it has separators, and what all of it comes to", async () => {
     await goa();
     await open();
-    await press("Add a cost");
+    await press("Add cost");
     await type("What for", "Hotel");
     await type("Amount (₹)", "12.345");
     expect(document.querySelector('[data-at="amount"]')?.textContent).toContain("₹12,345");
@@ -132,7 +134,7 @@ describe("a cost", () => {
     expect(document.querySelector('[data-at="amount"] .hint')).toBeNull();
     await enter();
     expect(page()).toContain("₹1,000 spent in all. Your share is ₹250.");
-    await press("Add a cost");
+    await press("Add cost");
     await type("What for", "For Ana"); await type("Amount (₹)", "100");
     for (const name of ["Me", "Ben", "Carla"]) await pressIn("for", name);
     await enter();
@@ -141,7 +143,7 @@ describe("a cost", () => {
   it("points at what is wrong, in one place", async () => {
     await goa();
     await open();
-    await press("Add a cost");
+    await press("Add cost");
     expect(said()).toBe("");
     await enter();
     expect(said()).toBe("Type the amount as a number, like 12.50.");
@@ -159,7 +161,7 @@ describe("a cost", () => {
   it("is split by exact amounts, with the rest shared out, and by parts", async () => {
     await goa();
     await open();
-    await press("Add a cost");
+    await press("Add cost");
     await type("What for", "Lunch");
     await type("Amount (₹)", "100");
     await press("Amounts");
@@ -178,7 +180,7 @@ describe("a cost", () => {
   it("is paid by several, in another currency at the rate the person types, with both numbers in the list", async () => {
     await goa();
     await open();
-    await press("Add a cost");
+    await press("Add cost");
     await type("What for", "Taxi");
     await type("Amount (₹)", "50");
     await press("More details");
@@ -362,9 +364,9 @@ describe("groups and people", () => {
     await press("Archived groups (1)");
     await press(/^Goa/);
     expect(page()).toContain("Archived. You get back ₹75");
-    expect(all("button").map(nameOf)).not.toContain("Add a cost");
+    expect(all("button").map(nameOf)).not.toContain("Add cost");
     await press("Take out of archive");
-    expect(control("Add a cost")).toBeTruthy();
+    expect(control("Add cost")).toBeTruthy();
   });
   it("deletes a group and undoes it", async () => {
     await goa();
@@ -409,7 +411,7 @@ describe("asked for a trip's costs", () => {
     expect(document.querySelector(".mini-dialog")?.textContent).toContain("Split what this trip costs");
     expect([field("Name"), field("Who else is in it")]).toEqual(["Lisbon", "Ben, Dana the pilot"]);
     expect(((await run("groups.list", {})) as { groups: unknown[] }).groups).toEqual([]);
-    await press("Make group");
+    await press("Add group");
     expect([field("What for"), field("Day")]).toEqual(["Hotel Alma", "2026-12-20"]);
     expect(all('[data-at="paid"] button[aria-pressed="true"]').map(nameOf)).toEqual(["Ben"]);
     await type(/^Amount/, "300");
@@ -580,7 +582,7 @@ describe("with Spending beside it", () => {
     expect(document.querySelector(".mini-dialog")?.textContent).toContain("For costs from today, whoever paid");
     await flip(); await press("Save");
     expect(await spending.rows()).toEqual(["2026-12-20 Dinner 300"]);
-    await press("Add a cost");
+    await press("Add cost");
     await type("What for", "Boat"); await type("Amount (₹)", "300"); await enter();
     expect(told()).toContain("Added Boat, ₹300.Your share is in Spending too.");
     await press("More for Boat"); await press("Delete", "[role=menuitem]");
@@ -616,7 +618,7 @@ it("follows changes made elsewhere without losing what is being typed, and turns
   await run("cost.add", { what: "Dinner", amount: 100 });
   await open();
   expect(lines(".day")).toEqual(["Today"]);
-  await press("Add a cost");
+  await press("Add cost");
   await type("What for", "Half typed");
   await run("cost.add", { what: "From the Agent", amount: 10 });
   for (const f of shell.heard.get("storage.changed") ?? []) f({ appId: "dev.mini.sharedcosts" });
