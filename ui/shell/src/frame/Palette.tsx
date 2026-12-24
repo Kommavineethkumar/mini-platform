@@ -2045,7 +2045,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             </span>
           )}
           {/* A tab picked with the pointer gives the field the keyboard back, so typing and the arrow keys go on; from the keyboard the tabs keep it. */}
-          <div class="scopes" ref={scopesRef} onClick={(e) => { if (e.detail > 0) input.current?.focus(); }}><Segmented items={SCOPES} value={scope} onChange={(v) => { paletteScoped.value = false; setScope(v); }} label="Scope" /></div>
+          <div class="scopes" ref={scopesRef}><Segmented items={SCOPES} value={scope} onChange={(v) => { paletteScoped.value = false; setScope(v); if (!scopesRef.current?.querySelector(":focus-visible")) input.current?.focus(); }} label="Scope" /></div>
         </div>
         {scopedOn && (
           <div class="pal-extra-actions pal-scoped">
