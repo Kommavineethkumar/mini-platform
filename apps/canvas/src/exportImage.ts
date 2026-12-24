@@ -14,6 +14,7 @@ import { openPictures, pictureOf } from "./pictures";
 import { buildTree, type Doc } from "./model";
 import type { Palette } from "./render";
 import type { TextMeasure } from "./textLayout";
+import type { ThingsNow } from "./thingDraw";
 
 /** How long a download's blob URL lives: the browser reads it when the download starts, well within this. */
 const REVOKE_AFTER_MS = 60_000;
@@ -49,6 +50,8 @@ export interface PngOptions {
   palette: Palette;
   /** Paint the theme's ground behind the shapes; without it the PNG is see-through where nothing is drawn. */
   background: boolean;
+  /** How the things of other apps are now, as the board shows them (thingDraw.ts). */
+  things?: ThingsNow | null;
 }
 
 /** The shapes in scope as a PNG at 2 pixels per canvas unit: null when there is nothing to draw, a rejection when the engine cannot make one. */
@@ -58,7 +61,7 @@ export function exportPng(doc: Doc, scope: ExportScope, opts: PngOptions, ready 
   // Pictures are opened first: one still on its way would be a patch of its colour.
   if (!ready && [...doc.values()].some(pictureOf)) return openPictures(doc).then(() => exportPng(doc, scope, opts, true) ?? Promise.reject(new Error("nothing to draw")));
   const { bounds } = scene, size = pngSize(bounds);
-  const painted = paintBoard(scene.layout, opts.palette, { vp: { x: bounds.x, y: bounds.y, zoom: 1 }, w: bounds.w, h: bounds.h, dpr: size.scale }, opts.background ? "solid" : "none");
+  const painted = paintBoard(scene.layout, opts.palette, { vp: { x: bounds.x, y: bounds.y, zoom: 1 }, w: bounds.w, h: bounds.h, dpr: size.scale }, opts.background ? "solid" : "none", opts.things ?? null);
   if (!painted) return Promise.reject(new Error("no 2D canvas"));
   return new Promise((resolve, reject) => {
     try {
@@ -160,13 +163,13 @@ export function plainPalette(pal: Palette): Palette {
   };
   const fills = {} as Palette["fills"];
   for (const k of Object.keys(pal.fills) as (keyof Palette["fills"])[]) fills[k] = { fill: plain(pal.fills[k].fill), stroke: plain(pal.fills[k].stroke) };
-  return { ...pal, ground: plain(pal.ground), ink: plain(pal.ink), muted: plain(pal.muted), accent: plain(pal.accent), sel: plain(pal.sel), fills, peers: pal.peers.map(plain) };
+  return { ...pal, ground: plain(pal.ground), ink: plain(pal.ink), muted: plain(pal.muted), accent: plain(pal.accent), sel: plain(pal.sel), fills, peers: pal.peers.map(plain), ...(pal.danger ? { danger: plain(pal.danger) } : {}) };
 }
 
 /** Downloads the shapes in scope as an SVG file. */
 export function downloadSvg(doc: Doc, scope: ExportScope, opts: PngOptions, name: string): ExportResult {
   try {
-    const svg = exportSvg(doc, scope, { palette: plainPalette(opts.palette), text: canvasTextMeasure(opts.palette.font), background: opts.background });
+    const svg = exportSvg(doc, scope, { palette: plainPalette(opts.palette), text: canvasTextMeasure(opts.palette.font), background: opts.background, things: opts.things ?? null });
     if (svg === null) return "empty";
     return download(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }), name) ? "ok" : "failed";
   } catch {

@@ -12,6 +12,7 @@ import { connectorPath, type ConnectorPath } from "./connector";
 import { connectorBetween, reattachOps } from "./connectorOps";
 import { copyInHand } from "./leaveCopy";
 import { tellGlide } from "./glideSignal";
+import type { ThingsNow } from "./thingDraw";
 import { isLocked } from "./layerFlags";
 import { groupNow, groupPatches } from "./groupResize";
 import { fingerOf, hoverOf, shapeUnder } from "./handleHover";
@@ -77,6 +78,8 @@ export interface DrawLoopHost {
   planPinsRef?: { current: HTMLDivElement | null };
   /** Where a shape came from (useShapeSources.tsx): the button under the one selected shape, placed the same way. */
   sourcePinsRef?: { current: HTMLDivElement | null };
+  /** Things of other apps (useThings.tsx): how each card's thing is now. */
+  thingsRef?: { current: ThingsNow | null };
   /** The marks of meetings above their frames (MeetingBoard.tsx): placed on the top-left corner, clear of the frame's name. */
   meetingPinsRef?: { current: HTMLDivElement | null };
   /** The theme's colours as last read; null to read them again at the next paint. */
@@ -766,7 +769,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     lastDraft.current = drafted;
     const scene: Scene = {
       // The outline belongs to what the hand moves; while that is a copy, the shapes left behind go without.
-      layout, moved: placed, selection: picked,
+      layout, moved: placed, selection: picked, things: host.thingsRef?.current ?? null,
       peers: peers().map((p) => ({ hue: p.hue, name: p.name, selection: (p.selection ?? []).filter((id): id is ShapeId => doc.has(id as ShapeId)) })),
       marquee: m.kind === "selecting" ? rectFrom(m.from, m.to) : null,
       draft: inFlight.draft,
