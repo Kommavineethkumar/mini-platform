@@ -169,7 +169,7 @@ for (const theme of ["light", "dark"]) await check(`the Pictures grid (${theme})
   await page.keyboard.press("ArrowRight"); await page.keyboard.press("ArrowDown");
   const name = await frame.evaluate(() => document.activeElement?.getAttribute("aria-label"));
   await page.keyboard.press("Enter");
-  await frame.locator(".preview-title strong", { hasText: name.split(". ")[0] }).waitFor();
+  await frame.locator(".preview-title h2", { hasText: name.split(". ")[0] }).waitFor();
   await frame.locator(".pv-stage img, .pv .mini-empty-panel").first().waitFor();
   await snap(page, `grid-${theme}-wide`);
   await page.close();

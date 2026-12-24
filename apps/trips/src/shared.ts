@@ -46,7 +46,8 @@ export interface Sharing {
 }
 export const explain = (e: unknown): string => (e as { message?: string } | null)?.message || "That did not work. Try again.";
 
-export type Tab = "plan" | "bookings" | "packing";
+/** "costs" only shows while Shared costs is here. */
+export type Tab = "plan" | "bookings" | "packing" | "costs";
 export interface Place { trip: string; tab: Tab }
 
 /** What a part of the view asks App for. */
@@ -127,7 +128,7 @@ export async function copyText(text: string): Promise<boolean> {
   try { return document.execCommand("copy"); } catch { return false; } finally { box.remove(); back?.focus(); }
 }
 
-/** Up and Down go to the same control of the row above or below; Tab still visits every one. */
+/** Up and Down go to the same control of the row above or below (rowStops.ts has the Tab stops). */
 export function moveRows(e: KeyboardEvent): void {
   if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const from = (e.target as HTMLElement).closest<HTMLElement>("[data-col]"), row = from?.closest("li");

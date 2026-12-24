@@ -4,7 +4,7 @@ import type { PresentedActivity } from "@mini/sdk/island";
 import type { MiniEvent, AudienceContext } from "@mini/types";
 import { REMOTE_APP_ID, type ShellRemoteCommand } from "../../../../apps/remote/src/protocol";
 import { CORE, type ViewItem } from "./layout";
-import { buildRemoteState, lastActiveNonRemoteAppId, parseShellRemoteCommand, remoteStateSignature, type RemoteSyncInput } from "./remoteSyncModel";
+import { buildRemoteState, lastActiveNonRemoteAppId, parseShellRemoteCommand, remoteStateSignature, sharedOnShow, type RemoteSyncInput } from "./remoteSyncModel";
 import { buildPresented } from "./islandActivities";
 
 const effectDisposers = vi.hoisted(() => new Set<() => void>());
@@ -28,6 +28,29 @@ const input = (patch: Partial<RemoteSyncInput> = {}): RemoteSyncInput => ({
   focused: view("editor"), focusedItemId: "editor", titles: {},
   activities: [], statusItems: [], nameOf: (id) => id.toUpperCase(),
   locked: false, widgetsWhenLocked: "redact", presenting: false, ...patch,
+});
+
+describe("the team's items on show", () => {
+  const at = (itemId: string, project?: string) => ({ itemId, appId: "dev.mini.canvas", viewId: "board", key: `k_${itemId}`, title: `Board ${itemId}`,
+    scope: { kind: "project", key: "j", account: "acc", orgId: "o1", workspaceId: "acc/w1", ...(project ? { projectId: project } : {}) } }) as unknown as import("./sharedItems").SharedView;
+  it("keeps the item in front while a pane that shows none has the focus, and moves on with the next item", () => {
+    const views = [at("a", "p1"), at("b", "p1")];
+    const first = sharedOnShow(views, "b", null);
+    expect(first.shared).toEqual([
+      { app: "dev.mini.canvas", view: "board", key: "k_b", title: "Board b", front: true, account: "acc", org: "o1", workspace: "acc/w1", project: "p1" },
+      { app: "dev.mini.canvas", view: "board", key: "k_a", title: "Board a", account: "acc", org: "o1", workspace: "acc/w1", project: "p1" },
+    ]);
+    expect(sharedOnShow(views, "agent", first.last).shared[0]).toMatchObject({ key: "k_b", front: true });
+    expect(sharedOnShow(views, "a", first.last).shared[0]).toMatchObject({ key: "k_a", front: true });
+    // The one that was in front is closed: nothing is "this" until the person is in one again.
+    expect(sharedOnShow([views[0]], "agent", first.last)).toEqual({ shared: [expect.not.objectContaining({ front: true })], last: null });
+  });
+  it("says nothing of them on a locked screen", () => {
+    const { shared } = sharedOnShow([at("a")], "a", null);
+    expect(buildRemoteState(input({ shared }), null).shared).toEqual(shared);
+    expect(buildRemoteState(input({ shared, locked: true }), null)).not.toHaveProperty("shared");
+    expect(buildRemoteState(input({ shared: [] }), null)).not.toHaveProperty("shared");
+  });
 });
 
 describe("Touch Bar follow target", () => {
