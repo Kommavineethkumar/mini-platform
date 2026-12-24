@@ -122,6 +122,7 @@ import { liftNamed } from "./picker/named";
 import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY, aliasMatch, appCommandRows, launchOf, leadRow, ownCommandRows, screenActions, shownRows, withScreenUse } from "./picker/rows";
 import { LongText } from "./palette/LongText";
 import { Peek, scrollPeek, usePeekMemory } from "./palette/Peek";
+import { SEND_TO_KEY, sendToAction } from "./palette/sendTo";
 import { clipName, plainWords, readsAsCode, shortAddress, sizeWords } from "./palette/plainWords";
 import "./palette.css";
 import "./palette/bar.css";
@@ -318,7 +319,7 @@ export function readBarSelection(focusedId: string | null | undefined): BarSelec
   const ls = lassoSelection.peek();
   if (ls?.kind === "text" && (!ls.item || ls.item === focusedId)) {
     const t = cleanSelection(ls.text);
-    if (t) return { text: t, from: ls.appName ?? "an app" };
+    if (t) return { text: t, from: ls.appName ?? "an app", appId: ls.app };
   }
   try {
     const s = typeof window === "undefined" ? null : window.getSelection?.();
@@ -1501,6 +1502,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     trigger: (id, h, said) => void runHit(id, (a) => (id === BOT_TRIGGER ? botTriggerInput(a, h.ref ?? "") : { id: h.ref }), said),
     copied: (text) => { if (!standalone) toast(text, { icon: "copy" }); },
   });
+  /** "Send to…" (palette/sendTo.ts): gives what the row holds to another app through the chooser, once the launcher has closed. */
+  const sendTo = (it: PaletteItem | undefined) => sendToAction(it, { off: locked || standalone, typed: q, selection: seedSel, actions, close });
   /** Everything that can be done with a row: what Return does first, then what the person may set on it. */
   const actionsFor = (it: PaletteItem): RowAction[] => {
     const out: RowAction[] = [{ id: "main", title: hits.openTitle(it) ?? mainLabel(), icon: it.icon ?? "zap", run: () => run(it, { fromList: true }) }];
@@ -1510,6 +1513,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (app) out.push({ id: "sidebar", title: isPinned(app.id) ? "Unpin from the sidebar" : "Pin to the sidebar", icon: "pin", run: () => togglePin(app) });
     if (callOn && it.kind === "action") out.push({ id: "call", title: "Copy as a command line", icon: "term", run: () => copyCall(it) });
     if (q.trim() && agent) out.push({ id: "ask", title: "Ask the agent instead", icon: "agent", key: "Mod+Enter", run: askTyped });
+    const send = sendTo(it); if (send) out.push(send);
     out.push(...found.filter((a) => a.danger)); // What takes the thing away is last.
     return locked ? out : [...out, ...commands.rowActions(it, {
       pinned: custom.pins.includes(it.id) || pinIds.includes(it.id), flipPin: () => flipPin(it),
@@ -1871,6 +1875,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // Delete at the end of the field (where it would edit nothing) on a "Layouts I had" row says Not it.
     if (cur && isRecallNotItKey(e, field) && (recallRowNotIt(cur) || recallThingRowNotIt(cur))) { e.preventDefault(); e.stopPropagation(); notItRecallRow(cur); return; }
     if (keyIs("Mod+K", e)) { e.preventDefault(); e.stopPropagation(); openRowActions(); return; }
+    if (keyIs(SEND_TO_KEY, e)) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) sendTo(cur)?.run(); return; }
     if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.max(0, Math.min(flat.length - 1, s + 1))); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }
     else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
