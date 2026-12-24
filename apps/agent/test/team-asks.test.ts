@@ -1,6 +1,6 @@
 // What a person's agent asked them, put to their team: what the room may hold, whose words count, and who can do what.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type Ask, ASK_CHARS, ASKS_ROOM, asksOf, checkAsk, CLOSED_MS, isAskKey, OPEN_EACH, OPEN_MS, type Reply, replyWords, staleAsks } from "../src/core/team/asks";
+import { type Ask, ASK_CHARS, ASKS_ROOM, asksOf, checkAsk, CLOSED_MS, isAskKey, OPEN_EACH, OPEN_MS, type Reply, replyWords, staleAsks, waitFor } from "../src/core/team/asks";
 import { answerAsk, askTeam, closeAsk, type ListRoom, removeAsk, sweepAsks } from "../src/core/team/jobs";
 import type { Row } from "../src/core/team/shared";
 import { type Person, teamRooms } from "./teamRooms";
@@ -11,6 +11,14 @@ const ask = (o: Partial<Ask> = {}): Ask => ({ v: 1, id: q, by: AMY, at: 1000, te
 const reply = (o: Partial<Reply> = {}): Reply => ({ v: 1, id: r("b"), ask: q, by: BEN, at: 2000, picks: [1], ...o });
 const row = (value: Ask | Reply, by = value.by.id, at = 0): Row => ({ id: value.id, value, by, at });
 const signal = new AbortController().signal;
+
+describe("what the team waits for from one person", () => {
+  it("is the open questions of others that they haven't answered", () => {
+    const q = (id: string, by: string, o: object = {}) => ({ id, by: { id: by, name: by }, replies: [], ...o }) as never;
+    const all = [q("qa", "amy"), q("qb", "ben"), q("qc", "amy", { closed: 1 }), q("qd", "amy", { replies: [{ by: { id: "ben" } }] }), q("qe", "amy", { replies: [{ by: { id: "cy" } }] })];
+    expect(waitFor(all, "ben").map((a) => a.id)).toEqual(["qa", "qe"]);
+  });
+});
 
 describe("a question to the team", () => {
   it("is words, choices and who asked, and nothing else", () => {

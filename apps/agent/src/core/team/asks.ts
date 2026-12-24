@@ -80,3 +80,7 @@ export function staleAsks(rows: readonly Row[], me: string, now = Date.now()): s
   const gone = new Set([...asks.values()].filter((r) => r.by === me && over(r.value as Ask, Math.min((r.value as Ask).at, stamp(r, (r.value as Ask).at)), now)).map((r) => r.id));
   return [...gone, ...good.filter((r) => r.id.startsWith("r") && (gone.has((r.value as Reply).ask) || (r.by === me && !asks.has((r.value as Reply).ask)))).map((r) => r.id)];
 }
+
+/** Open questions of others that this person hasn't answered: what a team waits for from them. */
+export const waitFor = (asks: readonly TeamAsk[], me: string | undefined): TeamAsk[] =>
+  asks.filter((a) => a.closed === undefined && a.by.id !== me && !a.replies.some((r) => r.by.id === me));
