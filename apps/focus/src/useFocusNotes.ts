@@ -100,16 +100,19 @@ export function useFocusNotes(team: CollabScope | undefined): FocusNotes | undef
       if (!room) return "failed";
       const still = () => read.filter((n) => room.get(n.id)), going = still();
       if (!going.length) return "done";
+      /** What was said of one goes only once the note itself is gone. */
+      const tidy = async () => { const said = saidOf(going.filter((n) => !room.get(n.id)).map((n) => n.id)); if (said.length) await room.batch(said).catch(() => { /* it is about nothing now */ }); };
       // A place where nobody clears these is no reason to keep the notes.
       const say = sorted(room.entries()).reads.length + going.length <= NOTES_ALL ? going : [];
       try {
         await room.batch([
           ...going.map((n) => ({ op: "del" as const, id: n.id, ifSeq: n.seq })),
           ...say.map((n) => ({ op: "set" as const, id: readId(n.id), value: readValue(n, name) })),
-          ...saidOf(going.map((n) => n.id)),
         ]);
+        await tidy();
         return "done";
       } catch {
+        await tidy();
         // Some may be gone. The others were not read, whatever was said of them on the way.
         const kept = still(), wrong = kept.map((n) => readId(n.id)).filter((id) => room.get(id)?.by === me);
         if (wrong.length) void remove(wrong);

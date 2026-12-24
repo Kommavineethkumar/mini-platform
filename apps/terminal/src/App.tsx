@@ -48,12 +48,15 @@ import { RepeatMark, useRepeat, type RepeatLab } from "./repeatLab";
 import { useServers, type Servers } from "./servers";
 import { useScripts, type ScriptsLab } from "./scriptsLab";
 import { useSayIt, type SayIt } from "./sayit/useSayIt";
+import { useRunCard, type RunCardApp } from "./runcard/useRunCard";
 import { FIRST_TRIES_KEY } from "./firstTries";
 import { useFirstTries } from "./useFirstTries";
 import { useSessionNote, type SessionNote } from "./sessionNoteLab";
 import { useSetups, type PaneStart, type Setups } from "./setupsLab";
 import { useTeamShare } from "./teamShare";
-import { terminalAsks } from "./openTerminal";
+import { useRunTime, type RunTime } from "./runtime/useRunTime";
+import { useNoteSteps, type NoteSteps } from "./steps/useNoteSteps";
+import { terminalAsks, type TerminalAsks } from "./openTerminal";
 import { EndedRun, putBack } from "./endedRun";
 import { keepRuns, type LastRun, readRuns } from "./keptRun";
 import { useAgentChanges, type AgentChanges } from "./agentChangesBar";
@@ -458,11 +461,12 @@ export function App() {
     onLink: (uri) => openLink(uri),
     onFindResults: (index, count, id) => setFind((f) => (f.open && f.query && findRef.current.open && activeRef.current === id ? { ...f, index, count } : f)),
     onHistory: () => openHistory(),
-    onCommand: (line, id, atPrompt) => { if (historyFeed.typed(line, id, atPrompt)) saveHistory(); },
+    onCommand: (line, id, atPrompt) => { if (atPrompt) noteSteps.current?.entered(line, id); if (historyFeed.typed(line, id, atPrompt)) saveHistory(); },
     copilotHistory: () => history.list(),
     onShortcut: (sc) => shortcut(sc),
     onFocus: (id) => focusPane(id),
     onInput: (data, id) => {
+      runTime.current?.typed(id, data);
       tries.typed(data);
       agentChanges.current?.input(data, id);
       repeat.current?.input(data, id);
@@ -482,7 +486,7 @@ export function App() {
     onListErrors: () => commandLabs.current?.toggleErrors(),
     onCwd: (cwd, id) => { repeat.current?.moved(id, cwd); metaRefresh(); },
     onTitle: () => metaRefresh(),
-    onCommandStart: (id) => { tries.ran(); repeat.current?.began(id); lastRuns.current?.started(id); servers.current?.started(id); same.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
+    onCommandStart: (id) => { tries.ran(); noteSteps.current?.started(id); runTime.current?.started(id); repeat.current?.began(id); lastRuns.current?.started(id); servers.current?.started(id); same.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
     onCommandDone: (exitCode, id) => {
       lastRuns.current?.ended(id);
       servers.current?.ended(id, exitCode);
@@ -498,6 +502,8 @@ export function App() {
         if (alert) void mini.activities.trigger(alert.name, alert.data, alert.fallback).catch(() => {});
       }
       scripts.current?.finished(id);
+      runTime.current?.ended(id);
+      noteSteps.current?.finished(id);
       metaRefresh();
       saveLayout();
     },
@@ -526,6 +532,13 @@ export function App() {
   const servers = useRef<Servers | null>(null);
   /** Labs: Say what you want done, and What went wrong (sayit/). */
   const sayIt = useRef<SayIt | null>(null);
+  /** Labs: Time left, and a time to run it later (runtime/). */
+  const runTime = useRef<RunTime | null>(null);
+  const openAsks = useRef<TerminalAsks | null>(null);
+  /** Labs: Work through a note's commands (steps/). */
+  const noteSteps = useRef<NoteSteps | null>(null);
+  /** Labs: A card for the last command (runcard/). */
+  const runCard = useRef<RunCardApp | null>(null);
   const sessionNote = useRef<SessionNote | null>(null);
   /** Goes up when a list sends commands to the snippet form, so an open one starts again with them; nothing else restarts it. */
   const snipForm = useRef(0);
@@ -1371,6 +1384,7 @@ export function App() {
       session: (id) => { const v = sessionsRef.current.find((s) => s.id === id); return v && !v.ended && tabOf(tabsRef.current, id) ? { agent: !!v.agent } : null; },
       show: (id) => { if (chatPanesRef.current.has(id)) setChatRef.current(id, false); select(id); live.current.get(id)?.focus(); },
       waits: (id, ask) => same.wait(id, ask.command, ask.cwd, ask.reply, ask.session) });
+    openAsks.current = asks;
     const update = async (prefetched?: Parameters<typeof refresh>[0]) => {
       if (!ready || dead) return;
       if (initialized) {
@@ -1472,6 +1486,9 @@ export function App() {
       scripts.current?.refresh();
       repeat.current?.refresh();
       sayIt.current?.refresh();
+      runTime.current?.refresh();
+      noteSteps.current?.refresh();
+      runCard.current?.refresh();
       sessionNote.current?.refresh();
       if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => { s.apply(next); }));
       if (prev.persistHistory && !next.persistHistory) void kvDelete(HISTORY_KEY);
@@ -1502,6 +1519,8 @@ export function App() {
       if (historyFeed.finished(id, e.command)) saveHistory();
     });
     const offParams = mini.on("params", (params) => {
+      runTime.current?.take(params);
+      noteSteps.current?.asked(params);
       requestedSession = sessionParam(params);
       if (!requestedSession) return;
       // Living seams: "Go to where it came from" names a session that may have been closed since; say so rather than wait.
@@ -1768,7 +1787,7 @@ export function App() {
   const showTerminal = (id: string) => { if (chatPanesRef.current.has(id)) setChat(id, false); };
   const broadcasting = () => !!(activeRef.current && tabOf(tabsRef.current, activeRef.current)?.broadcast);
   const team = useTeamShare({
-    session: activeLive, activeId, over: compact, shellIntegration: () => settingsRef.current.shellIntegration, broadcasting, showTerminal, opening: () => commandLabs.current?.hide(),
+    session: activeLive, activeId, over: compact, shellIntegration: () => settingsRef.current.shellIntegration, broadcasting, showTerminal, opening: () => { commandLabs.current?.hide(); noteSteps.current?.hide(); },
   });
   const serving = useServers({
     activeId, live: (id) => live.current.get(id), agent: (id) => !!sessionsRef.current.find((s) => s.id === id)?.agent, short: compact, open: (url) => openLink(url, true), select,
@@ -1776,7 +1795,7 @@ export function App() {
   servers.current = serving;
   const lists = useCommandLabs({
     activeId, session: activeLive, settings: () => settingsRef.current, over: compact, snippets, openSnippet: (draft) => { snipForm.current++; openSnippets(draft); }, openFile: openFileLink, openLink,
-    showTerminal, broadcasting, share: team.canShare ? team.shareEntry : undefined, opening: team.hide, offered: serving.offers,
+    showTerminal, broadcasting, share: team.canShare ? team.shareEntry : undefined, opening: () => { team.hide(); noteSteps.current?.hide(); }, offered: serving.offers,
   });
   commandLabs.current = lists;
   const setupsLab = useSetups({
@@ -1804,20 +1823,39 @@ export function App() {
     closeOthers: () => { if (findRef.current.open) closeFind(); setHistOpen(null); setSnipOpen(null); scripts.current?.leave(); },
   });
   sayIt.current = say;
+  const timing = useRunTime({
+    settings: () => settingsRef.current, activeId, live: (id) => live.current.get(id), view: (id) => sessionsRef.current.find((s) => s.id === id), folder: folderOf,
+    open: (ask) => openAsks.current?.add(ask), focus: () => activeLive()?.focus(),
+  });
+  runTime.current = timing;
+  const steps = useNoteSteps({
+    settings: () => settingsRef.current, activeId, over: compact, live: (id) => live.current.get(id), folder: folderOf, broadcasting, showTerminal,
+    view: (id) => { const v = sessionsRef.current.find((s) => s.id === id); return v && { agent: !!v.agent, fg: !!v.fg }; }, start: (cwd) => newSession(cwd ? { cwd } : {}),
+    held: () => { if (ptyTaken()) setHeld("run"); return ptyTaken(); }, ask: agent === false ? undefined : (id) => { last.ask(id); }, opening: () => { team.hide(); commandLabs.current?.hide(); },
+  });
+  noteSteps.current = steps;
   const showLast = () => showStart(activeLive());
   const noteLab = useSessionNote({ settings: () => settingsRef.current, session: activeLive });
   sessionNote.current = noteLab;
+  const about = useRunCard({
+    settings: () => settingsRef.current, activeId, run, now: clock, session: (id) => live.current.get(id), again: (id) => { void runAgain(id); }, ask: (id) => { last.ask(id); },
+    showStart: () => { if (activeId) showTerminal(activeId); showLast(); },
+  });
+  runCard.current = about;
+  const timed = run ? timing.pill(run, Math.max(clock, run.since), compact) : null, pillTip = pill && `${pill.tip}. ${timed ? `${timed.tip}. ` : ""}${about.on ? "See more about it" : "Show where it started"}`;
   const actions = (
     <>
       {repeats.pill(pill, showLast) ?? serving.pill(pill, showLast) ?? (pill && !saidInLine && (
-        <button type="button" class="cmdpill" title={`${pill.tip}. Show where it started.`} aria-label={`${pill.tip}. Show where it started`} onClick={showLast}>
-          <Pill kind={pill.kind} dot={pill.kind === "progress"}>{pill.text}</Pill>
+        <button type="button" class="cmdpill" title={`${pillTip}.`} aria-label={pillTip ?? undefined}
+          {...(about.on ? { "aria-haspopup": "dialog" as const, "aria-expanded": about.open } : {})} onClick={(e) => { if (!about.press(e.currentTarget)) showLast(); }}>
+          <Pill kind={pill.kind} dot={pill.kind === "progress"}>{timed?.face ?? pill.text}</Pill>
         </button>
       ))}
       {serving.buttons}
       {say.button}
       {lists.button}
       {team.button}
+      {steps.button}
       {tab?.broadcast && <span class="bcast" title="Typing goes to every pane of this tab">Broadcast</span>}
       {copyCall && selCall && <IconButton icon="term" label="Open in Mini's bar" title="Nothing runs until you confirm there" onClick={openSelectedCall} />}
       {/* Terminal or Chat: offered once a coding agent runs in this pane, and kept while Chat is showing. */}
@@ -2028,9 +2066,10 @@ export function App() {
 
       {lists.panel}
       {team.panel}
+      {steps.panel}
       {/* One column at a time: an open list stands where the sessions are, which the tabs still reach. With one session, in its
           tab, there is nothing to list: the terminal has the room. */}
-      {!compact && !lists.open && !team.open && ((sessions?.length ?? 0) > 1 || !!sessions?.some((s) => !placeOf.has(s.id))) && (
+      {!compact && !lists.open && !team.open && !steps.open && ((sessions?.length ?? 0) > 1 || !!sessions?.some((s) => !placeOf.has(s.id))) && (
         <aside class="side" aria-label="Sessions" data-mini-region="sessions" data-mini-region-label="Sessions">
           <div class="head" data-mini-region="sessions/header" data-mini-region-label="Sessions header"><span>Sessions</span>{!!sessions?.length && <span class="count"><RollingTally value={sessions.length} /></span>}</div>
           {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys go between the rows inside it */}
@@ -2085,6 +2124,7 @@ export function App() {
           </Dialog>)}
 
       {setupsLab.dialog}
+      {timing.dialog}
       {noteLab.dialog}
       {team.dialog}
 
@@ -2106,10 +2146,13 @@ export function App() {
             <MenuItem icon="history" onClick={() => { setMoreMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
             <Rare n={5}><MenuItem icon="zap" onClick={() => { setMoreMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem></Rare>
             {scriptsLab.row(() => setMoreMenu(null))}
+            {steps.row(() => setMoreMenu(null))}
             <Rare n={4}>{say.on && <MenuItem icon="agent" onClick={() => { setMoreMenu(null); say.toggle(); }} shortcut={sk("sayIt")}>Say what you want done…</MenuItem>}</Rare>
             <Rare n={6}>{lists.list && <MenuItem icon="list" onClick={() => { setMoreMenu(null); lists.toggleCommands(); }} shortcut={sk("commands")}>Commands in this session</MenuItem>}</Rare>
             <Rare n={10}>{cmdRuns[activeId]?.took !== undefined && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); void copyLastOutput(); }}>Copy last command's output</MenuItem>}</Rare>
             {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="refresh" onClick={() => { setMoreMenu(null); void runAgain(); }} shortcut={sk("runAgain")}>Run the last command again</MenuItem>}
+            {about.row(() => setMoreMenu(null))}
+            {timing.rows(() => setMoreMenu(null))}
             {repeats.row(() => setMoreMenu(null))}
             {changes.row(() => setMoreMenu(null))}
             <Rare n={8}>{lists.canFilter && <MenuItem icon="filter" onClick={() => { setMoreMenu(null); lists.filterLast(); }}>Filter the last output…</MenuItem>}</Rare>
@@ -2132,6 +2175,8 @@ export function App() {
           </FoldedRows>
         </Popover>
       )}
+
+      {about.card}
 
       {tabMenu && menuTab && (
         <Popover x={tabMenu.x} y={tabMenu.y} width={menuWidth()} onClose={() => setTabMenu(null)} label="Tab menu">

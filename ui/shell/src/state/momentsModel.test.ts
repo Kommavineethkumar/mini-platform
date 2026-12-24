@@ -88,6 +88,16 @@ describe("the other moments", () => {
     expect(now(m, fronts(trip, 1000, true), scene())).toBeNull();
     expect(now(m, fronts(trip), scene({ lastHasKey: false }))).toBeNull();
   });
+  it("says that things can be ticked off in the sidebar once an app with such a widget was opened three times", () => {
+    const widget = { id: "open", title: "My open tasks", opens: 3 };
+    const m = momentNow(EMPTY_MOMENTS, EMPTY_TRACK, scene({ widget }));
+    expect(m).toEqual({ id: "widget", apps: ["a"], widget: { id: "open", title: "My open tasks" } });
+    expect(m && momentWords(m, () => "Board")).toEqual({ text: "Tick things off in the sidebar, without opening Board.", action: "Add My open tasks" });
+    expect(now(EMPTY_MOMENTS, EMPTY_TRACK, scene({ widget: { ...widget, opens: 2 } }))).toBeNull();
+    expect(now(EMPTY_MOMENTS, EMPTY_TRACK, scene({ widget, front: null }))).toBeNull();
+    expect(now(mem({ done: ["widget"] }), EMPTY_TRACK, scene({ widget }))).toBeNull();
+    expect(now(mem({ shown: ["widget"] }), EMPTY_TRACK, scene({ widget }))).toBeNull();
+  });
   it("offers to save panes put together on three days, while nothing is saved", () => {
     const m = mem({ sets: { "a+b": ["2026-12-01", "2026-12-02", "2026-12-03"] } });
     expect(now(m, EMPTY_TRACK, scene({ panes: ["b", "a"] }))).toBe("arrangement");

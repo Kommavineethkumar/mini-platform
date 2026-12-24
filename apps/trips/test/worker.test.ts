@@ -21,7 +21,7 @@ async function run<K extends keyof Actions>(action: K, input: Actions[K]["input"
   if (!action.includes("widget") && !action.includes("launcher")) expect(misfit(JSON.parse(JSON.stringify(out)), (schema ?? {}) as Schema), action).toBeNull();
   return out;
 }
-const undo = (u: Undo | undefined) => host.run(worker, u?.action ?? "", u?.input);
+const undo = (u: Undo | null | undefined) => host.run(worker, u?.action ?? "", u?.input);
 const add = async (name = "Tuscany", x: Partial<Actions["trips.add.v1"]["input"]> = {}) => (await run("trips.add.v1", { name, from: "2027-05-14", to: "2027-05-21", ...x })).trip;
 const get = (trip?: string, bookings = true) => run("trips.get.v1", { ...(trip ? { trip } : {}), bookings });
 const hotel = { type: "stay" as const, title: "Hotel Giotto", from: "2027-05-14", fromTime: "15:00", to: "2027-05-17", toTime: "11:00", code: "HX7K2P", place: "Via Roma 12", phone: "+39 055 123", note: "Late arrival is fine" };
@@ -202,7 +202,7 @@ describe("the packing list", () => {
     await add();
     await run("trips.packing.add.v1", { items: ["Hat", "Map", "Kite"] });
     expect(await run("trips.packing.tick.v1", { item: "hat" })).toMatchObject({ changed: ["Hat"], progress: { packed: 1, total: 3 } });
-    expect((await run("trips.packing.tick.v1", { item: "hat" })).undo).toBeUndefined();
+    expect((await run("trips.packing.tick.v1", { item: "hat" })).undo).toBeNull();
     await run("trips.packing.tick.v1", { item: "map" });
     const home = await run("trips.packing.tick.v1", { all: true, packed: false });
     expect(home.progress).toEqual({ packed: 0, total: 3 });
