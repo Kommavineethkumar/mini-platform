@@ -46,7 +46,7 @@ export function HistoryList({ hours, today = isoDay(new Date()), onExport }: { h
         <input ref={input} class="inp" type="search" aria-label="Search hours" placeholder="Search hours" value={query}
           onInput={(e) => setQuery(e.currentTarget.value)}
           onKeyDown={(e) => { if (e.key === "Escape" && query) { e.preventDefault(); e.stopPropagation(); setQuery(""); } }} />
-        {!query && <span class="ch-hist-key" aria-hidden="true">/</span>}
+        {!query && <span class="ch-hist-key" aria-hidden="true"><span class="kbd">/</span></span>}
       </div>
       {counts.length > 1 && <ChipGroup label="Filter by category">
         <Chip size="sm" pressed={!active} count={hours.length} onClick={() => setCategory(null)}>All</Chip>
