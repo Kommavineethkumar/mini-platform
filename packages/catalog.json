@@ -26935,14 +26935,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.16.0",
+    "version": "1.17.0",
     "sha256": "5989901aa460bc7203145c03c1a8cf5cda4a94c7bb123112a6f48dd10093a34d",
     "size": 778263,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.16.0",
+      "version": "1.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27266,6 +27266,18 @@
           "handler": "worker"
         }
       ],
+      "intents": [
+        {
+          "intent": "share.url",
+          "title": "Pin to Dashboard",
+          "view": "main"
+        },
+        {
+          "intent": "share.text",
+          "title": "Pin to Dashboard",
+          "view": "main"
+        }
+      ],
       "capabilities": [
         {
           "id": "storage.kv",
@@ -27362,7 +27374,7 @@
           "key": "layout",
           "type": "json",
           "title": "Team layout",
-          "description": "The widgets members see: {\"items\": [{\"widget\": \"builtin:needs-you\", \"size\": \"l\"}, {\"widget\": \"app:dev.mini.notes:pinned\"}]}. Built-in widgets are builtin:greeting, needs-you, activity, links, clock, summary and today; an app's widget is app:<appId>:<widgetId>; action:<appId>:<actionId> pins an action that each member runs as themselves. An empty list means no team layout.",
+          "description": "The widgets members see: {\"items\": [{\"widget\": \"builtin:needs-you\", \"size\": \"l\"}, {\"widget\": \"app:dev.mini.notes:pinned\"}]}. Built-in widgets are builtin:greeting, capture (Write it down), needs-you, activity, links, clock, summary and today; an app's widget is app:<appId>:<widgetId>; action:<appId>:<actionId> pins an action that each member runs as themselves. An empty list means no team layout.",
           "default": {
             "items": []
           }

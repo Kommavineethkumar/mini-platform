@@ -196,7 +196,7 @@
     }
   },
   "dev.mini.dashboard": {
-    "version": "1.16.0",
+    "version": "1.17.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -415,7 +415,7 @@
     }
   },
   "dev.mini.portal": {
-    "version": "0.9.1",
+    "version": "0.10.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
