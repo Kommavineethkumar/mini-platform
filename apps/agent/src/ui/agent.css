@@ -1087,6 +1087,11 @@ button.bot-working-open:hover { background: var(--wash); }
 .bs-badge.warn { background: var(--warn-wash); color: var(--warn-ink); white-space: normal; border-radius: var(--r-md); }
 .bs-health-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); margin: 0; }
 .bs-stat { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); min-width: 0; }
+/* A label that wraps its field: the field keeps its own weight and stands as far below the words as in a labelled select beside it. */
+.bs-fields .lbl > .inp { margin-top: 5px; font-weight: var(--fw-regular); }
+.bs-fields > div > .lbl:has(> .inp) { margin-bottom: 0; }
+/* In a row the kit's time field has no width to fill, and shrank until its hours and minutes were cut off. */
+.bs-row .mini-datetime { width: 132px; }
 .bs-stat dt { font-size: var(--fs-micro); color: var(--muted); }
 .bs-stat dd { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); font-variant-numeric: tabular-nums; }
 .bs-stat.warn dd { color: var(--warn-ink); }
@@ -1105,9 +1110,10 @@ button.bot-working-open:hover { background: var(--wash); }
 .bs-unsaved { align-self: center; margin-right: auto; font-size: var(--fs-meta); }
 /* The bar sits in the sheet body's bottom gutter (the kit's 14px), at rest and while stuck: stuck at 0 it stopped
    short of the sheet's footer and the fields scrolling past showed in the strip beneath it. */
-.bs-savebar { position: sticky; bottom: -14px; margin: 0 -2px -14px; z-index: 2; display: flex; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-2) var(--sp-05); background: var(--sheet); border-top: 1px solid var(--hair); }
+.bs-savebar { position: sticky; bottom: -14px; margin: 0 -2px -14px; z-index: 3; transform: translateZ(0); display: flex; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-2) var(--sp-05); background: var(--sheet); border-top: 1px solid var(--hair); }
 .bs-days { display: inline-flex; gap: var(--sp-1); flex-wrap: wrap; }
 .bs-day { min-width: 38px; height: 28px; padding: 0 var(--sp-2); border: 0; border-radius: var(--c-chip-r, var(--r-md)); background: var(--fill2); color: var(--ink2); font: inherit; font-size: var(--fs-meta); }
+/* It is its own layer: a text box scrolling past under it kept its scroll bar and grip drawn on top. */
 .bs-day:hover { background: var(--hover); }
 .bs-day[aria-pressed="true"] { background: var(--agent); color: var(--on-accent); }
 .bs-preview-card { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--agent-wash); color: var(--agent-ink); box-shadow: inset 0 0 0 1px var(--agent-line); font-size: var(--fs-sm); overflow-wrap: anywhere; }
