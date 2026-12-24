@@ -115,6 +115,15 @@ describe("the rows", () => {
   const names = (m: ContextMenu) => m.groups.flat().map((r) => r.label);
   const behind = (m: ContextMenu) => m.more.map((r) => r.label);
 
+  it("copy a look from one shape, and paste it only once there is one", () => {
+    const order = [...doc.keys()], looks = { ...acts, copyLook: vi.fn(), pasteLook: undefined } as ContextActs;
+    expect(behind(selectionRows({ doc, order, selection: [A], readOnly: false }, looks))).toContain("Copy look");
+    expect(behind(selectionRows({ doc, order, selection: [A, F], readOnly: false }, looks))).not.toContain("Copy look");
+    expect(behind(selectionRows({ doc, order, selection: [A], readOnly: false }, looks))).not.toContain("Paste look");
+    expect(behind(selectionRows({ doc, order, selection: [A, F], readOnly: false }, { ...looks, pasteLook: vi.fn() }))).toContain("Paste look");
+    expect(behind(selectionRows({ doc, order, selection: [A], readOnly: true }, { ...looks, pasteLook: vi.fn() }))).toEqual([]);
+  });
+
   it("stay within ten, and name what they act on", () => {
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [A], readOnly: false }, acts))).toEqual(["Edit text", "Cut", "Copy", "Paste here", "Duplicate", "Bring to front", "Send to back", "Copy link to selection", "Delete"]);
     // "More…" is the tenth.
@@ -204,6 +213,7 @@ describe("a right-click on the board", () => {
     expect(await front()).toBe(true);
     await rightClick(250, 50);
     await choose("Selected shapes", "More…");
+    await choose("Selected shapes", "Less used…");
     await choose("Selected shapes", "Send backward");
     expect(await front()).toBe(false);
     await key("}", { shiftKey: true });
@@ -356,7 +366,7 @@ describe("a right-click on the board", () => {
     await mount();
     await rightClick(250, 50);
     await choose("Selected shapes", "More…");
-    expect(labels("Selected shapes")).toEqual(["Back", "Bring forward", "Send backward", "Put in a new frame", "Change shape…", "Text size…", "Lock in place", "Hide", "Select alike…", "Add to a task…", "Less used…"]);
+    expect(labels("Selected shapes")).toEqual(["Back", "Bring forward", "Put in a new frame", "Change shape…", "Text size…", "Copy look", "Lock in place", "Hide", "Select alike…", "Add to a task…", "Less used…"]);
     expect([...(openMenu("Selected shapes")?.querySelectorAll('[role="group"]') ?? [])].map((g) => g.getAttribute("aria-label"))).toEqual(["Arrange", "Change", "Find", "Share and plan"]);
     const rows = menuRows("Selected shapes");
     expect(document.activeElement).toBe(rows[0]);
@@ -451,5 +461,23 @@ describe("a right-click on the board", () => {
     await closeMenus();
     expect(await rightClick(250, 50, "touch")).toBe(true);
     expect(openMenu("Selected shapes")).toBeNull();
+  });
+});
+
+describe("a look, for everyone", () => {
+  it("goes from one shape to another from the menu, in one undo step, and with its keys", async () => {
+    const r = await room("canvas");
+    await r.batch([{ op: "set", id: "me1:1", value: rect({ fill: "ok", stroke: "ok" }) }]);
+    r.close();
+    await mount();
+    await rightClick(50, 50);
+    await chooseMore("Copy look");
+    await rightClick(250, 50);
+    await chooseMore("Paste look");
+    await vi.waitFor(async () => expect((await shapes()).get("me1:2")).toMatchObject({ fill: "ok", stroke: "ok", text: "Second" }));
+    await key("z", { ctrlKey: true });
+    await vi.waitFor(async () => expect((await shapes()).get("me1:2")).toMatchObject({ fill: "accent" }));
+    expect(await key("√", { code: "KeyV", altKey: true, ctrlKey: true })).toBe(true);
+    await vi.waitFor(async () => expect((await shapes()).get("me1:2")).toMatchObject({ fill: "ok" }));
   });
 });

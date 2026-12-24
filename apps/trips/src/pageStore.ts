@@ -27,8 +27,10 @@ export interface PageOut {
   news?: News & { fromTime?: string; toTime?: string };
 }
 
+/** The person, or Trips' own screen, which the host names as the app. An agent and another app are refused. */
 export function onlyPerson(ctx: WorkerCtx): void {
-  if (ctx.actor.kind !== "user" || ctx.task) throw problem("Only you can link a booking to its page, in Trips itself.", "forbidden");
+  const { actor } = ctx, theirs = actor.kind === "user" || (actor.kind === "app" && actor.appId === APP);
+  if (!theirs || ctx.task) throw problem("Only you can link a booking to its page, in Trips itself.", "forbidden");
 }
 /** The Browser runs it, with what it found. */
 export const fromBrowser = (ctx: WorkerCtx): boolean => ctx.actor.kind === "app" && ctx.actor.appId === BROWSER;

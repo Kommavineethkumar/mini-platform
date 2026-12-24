@@ -773,6 +773,21 @@ describe("what people say about a record", () => {
     expect(lines(sam)).toEqual(["Kim: Keep this one"]);
   });
 
+  it("does not come back with the same records after an app from before comments deleted the shared ones", async () => {
+    const o = office(), boss = await o.person("bo", "admin", { mine: { deals: [{ id: "a", value: { name: "Acme" } }] } }).open();
+    await boss.share({ copy: true }); await settle();
+    await boss.comment("deals", "a", "Do not call them"); await settle();
+    await boss.stop({}); await settle();
+    // What that app does: it empties the tables it knows, says the records are gone, and leaves the comments.
+    o.room("t-deals")?.drop();
+    const control = o.room("sharing")!, was = control.entries.sharing as { value: Record<string, unknown>; seq: number };
+    control.entries.sharing = { ...was, value: { ...was.value, on: false, gone: true } } as never;
+    expect(Object.keys(o.room("comments")?.entries ?? {})).toHaveLength(1);
+    await boss.share({ copy: true }); await settle();
+    expect(await rowsOf(boss)).toMatchObject([{ id: "a", value: { name: "Acme" } }]);
+    expect(lines(boss)).toEqual([]);
+  });
+
   it("nothing empty, too long, by a viewer, or while offline", async () => {
     const { o, sam, kim } = await both("viewer");
     await sam.comment("deals", "a", "Look"); await settle();

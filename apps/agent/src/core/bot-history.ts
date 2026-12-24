@@ -105,7 +105,7 @@ function parts(v: BotVersion): [label: string, value: unknown][] {
     ["model", s.botModel ?? ""],
     ["access", s.botMode ?? ""],
     ["skills", s.botSkills ?? []],
-    ["fallback model", s.botFallbackModel ?? ""],
+    ["backup model", s.botFallbackModel ?? ""],
     ["check-in model", s.botTriageModel ?? ""],
     ["thinking", s.botThinking ?? ""],
     ["limits", [s.botMaxSteps ?? null, s.botTokenBudget ?? null, s.botMaxRunsPerHour ?? null, s.botCircuitThreshold ?? null]],
@@ -152,7 +152,7 @@ function partLines(v: BotVersion): [label: string, lines: string[]][] {
     ["model", one(s.botModel)],
     ["access", s.botMode ? [MODE_WORDS[s.botMode] ?? s.botMode] : []],
     ["skills", [...(s.botSkills ?? [])]],
-    ["fallback model", one(s.botFallbackModel)],
+    ["backup model", one(s.botFallbackModel)],
     ["check-in model", one(s.botTriageModel)],
     ["thinking", one(s.botThinking)],
     ["limits", [
