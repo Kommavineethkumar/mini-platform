@@ -84,8 +84,12 @@
   .home-head { flex-direction: column; align-items: flex-start; gap: var(--sp-05); }
 }
 
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .home-row[data-state="working"] .home-state::before { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .home-row[data-state="working"] .home-state::before { animation: none; }
+  :root:not([data-motion="full"]) .home-app-icon { transition: none; }
+}
 :root[data-motion="reduced"] .home-row[data-state="working"] .home-state::before { animation: none; }
+:root[data-motion="reduced"] .home-app-icon { transition: none; }
 /* More contrast: every surface gets a full-ink edge. */
 @media (prefers-contrast: more) {
   .home-ask, .home-list:not(.home-pairs), .home-pairs .home-row, .home-app-icon { box-shadow: 0 0 0 var(--bw) var(--ink2); }
