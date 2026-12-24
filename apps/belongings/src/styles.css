@@ -49,7 +49,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bl-state { font-size: var(--fs-lead); overflow-wrap: anywhere; }
 .bl-state:not([data-first]) { margin-top: calc(-1 * var(--sp-3)); color: var(--ink2); font-size: var(--fs-body); }
 .bl-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-.bl-acts > :last-child { margin-inline-start: auto; }
+.bl-acts > [aria-haspopup="menu"] { margin-inline-start: auto; }
 .bl-facts { display: grid; gap: var(--sp-2); margin: 0; }
 .bl-facts > div { display: grid; align-items: baseline; grid-template-columns: 8.5em minmax(0, 1fr); gap: var(--sp-2); }
 .bl-facts dt { color: var(--muted); }
