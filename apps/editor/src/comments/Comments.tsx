@@ -142,7 +142,7 @@ function Said({ desk, snap, here, note, first, onDelete }: { desk: Desk; snap: S
         </span>}
       </div>
       {text === null ? <p class="ed-cm-words"><Words note={note} /></p>
-        : <Writing desk={desk} snap={snap} kind="edit" of={note.key} had={note.to} label="Edit your words" value={text} onInput={(t) => { setText(t); desk.keepDraft("edit", note.key, t); }} verb="Save" busy={snap.busy} onCancel={stop} onSend={() => void desk.edit(note, text, first && suggest).then((ok) => { if (ok) stop(); })} blocked={send.stops} optional={send.alone}>
+        : <Writing desk={desk} snap={snap} kind="edit" of={note.key} had={note.to} label="Edit your words" value={text} onInput={(t) => { setText(t); desk.keepDraft("edit", note.key, t); }} verb="Save" busy={snap.busy} onCancel={stop} onSend={() => void desk.edit(note, text, first && suggest).then((ok) => { if (ok && !desk.draft("edit", note.key)) stop(); })} blocked={send.stops} optional={send.alone}>
           {first && <Suggesting value={suggest} anchor={first.anchor} onInput={(t) => setSuggest(desk.keepSuggest("edit", note.key, first.anchor.quote, t))} />}
         </Writing>}
       {first && first.suggest !== null && text === null && <Suggestion desk={desk} snap={snap} here={here} suggest={first.suggest} />}
@@ -200,7 +200,7 @@ function ThreadCard({ desk, snap, here, onDelete, onTask }: { desk: Desk; snap: 
           {task.task && <Button size="sm" kind="ghost" {...(MAY_OPEN ? { label: "Open the task on the Board" } : {})} title={drawn(task.title)} onClick={() => desk.openTask(task.task ?? "")}>{MAY_OPEN ? "Open" : "Copy link to task"}</Button>}
         </div>}
         {snap.canWrite && !t.resolved && <Writing desk={desk} snap={snap} kind="reply" of={t.id} label="Your reply" rows={2} value={reply} placeholder="Write a reply" verb="Reply" busy={snap.busy} blocked={snap.full} beside={settle}
-          onInput={(text) => { setReply(text); desk.keepDraft("reply", t.id, text); }} onSend={() => void desk.reply(t.id, reply).then((ok) => { if (ok) setReply(""); })} />}
+          onInput={(text) => { setReply(text); desk.keepDraft("reply", t.id, text); }} onSend={() => void desk.reply(t.id, reply).then((ok) => { if (ok) setReply(desk.draft("reply", t.id)); })} />}
         {(!snap.canWrite || t.resolved) && <div class="ed-cm-acts">{settle}</div>}
       </div>}
     </li>

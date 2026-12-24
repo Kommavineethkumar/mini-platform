@@ -224,6 +224,52 @@ describe("writing a comment", () => {
   });
 });
 
+describe("words typed while others are on their way", () => {
+  /** The next change waits until it is let go. */
+  const hold = () => {
+    const r = room(), update = r.update.bind(r);
+    let go = () => {};
+    r.update = async (...a) => { r.update = update; await new Promise<void>((done) => { go = done; }); return update(...a); };
+    return () => act(async () => { go(); });
+  };
+  const written = () => [...sharedOf("w:ws-a").entries.values()].map((e) => (e.value as { text?: string }).text);
+  it("keeps them for the next comment, and leaves the box open", async () => {
+    await mount(); await open("plan.txt"); await caret(2); await commentKey();
+    await until(() => expect(box("Your comment")).not.toBeNull());
+    await typeAt(box("Your comment"), "First");
+    const go = hold();
+    await press(button("Post comment"));
+    await typeAt(box("Your comment"), "First and a second thing");
+    await go();
+    await until(() => expect(box("Your comment")?.value).toBe("and a second thing"));
+    expect(written()).toEqual(["First"]);
+    await press(button("Post comment"));
+    await until(() => expect(written()).toEqual(["First", "and a second thing"]));
+    expect(box("Your comment")).toBeNull();
+  });
+  it("keeps them in a reply and in an edit", async () => {
+    wrote("w:ws-a", "plan.txt", 2, "Look here");
+    await mount(); await open("plan.txt"); await openFirst();
+    await typeAt(box("Your reply"), "Yes");
+    let go = hold();
+    await press(button("Reply"));
+    await typeAt(box("Your reply"), "Yes, and one more");
+    await go();
+    await until(() => expect(box("Your reply")?.value).toBe(", and one more"));
+    await press(threads()[0]?.querySelector(`[aria-label="Edit"]`));
+    await typeAt(box("Edit your words"), "Yes please");
+    go = hold();
+    await press(button("Save"));
+    await typeAt(box("Edit your words"), "Yes please, today");
+    await go();
+    await until(() => expect(written()).toEqual(["Look here", "Yes please"]));
+    expect(box("Edit your words")?.value).toBe("Yes please, today");
+    await press(button("Save"));
+    await until(() => expect(written()).toEqual(["Look here", "Yes please, today"]));
+    expect(box("Edit your words")).toBeNull();
+  });
+});
+
 describe("with a teammate", () => {
   it("shows a comment as it arrives, counts it as new until it is read, and says it once", async () => {
     await mount(); await open("plan.txt");
