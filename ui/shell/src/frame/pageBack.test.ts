@@ -3,9 +3,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
 
-const h = vi.hoisted(() => ({ post: vi.fn(), call: vi.fn(async () => null), press: null as (() => void) | null, reasons: null as any, held: null as any, focused: null as any }));
+const h = vi.hoisted(() => ({ post: vi.fn(), call: vi.fn(async () => null), press: null as (() => void) | null, reasons: null as any, held: null as any, focused: null as any, mode: "main" }));
 vi.mock("../state/occlusion", () => { h.reasons = signal<string[]>([]); h.held = signal(false); return { occlusionReasons: h.reasons, desktopHeld: h.held, postDesktop: h.post }; });
-vi.mock("../state/store", () => { h.focused = signal<{ id: string } | null>({ id: "v1" }); return { focused: h.focused }; });
+vi.mock("../state/store", () => { h.focused = signal<{ id: string } | null>({ id: "v1" }); return { focused: h.focused, get windowMode() { return { kind: h.mode }; } }; });
+vi.mock("../state/popWindows", () => ({ desktopWindowId: () => "win_2" }));
 vi.mock("../state/toolbar", () => ({ toolbarCall: h.call, toolbarStates: { peek: () => ({ v1: {} }) } }));
 vi.mock("../state/menusCore", () => ({ onNativePagePress: (fn: () => void) => { h.press = fn; return () => { h.press = null; }; } }));
 import { bandPressed, installPageBack, pageBack, pageKeyed } from "./pageBack";
@@ -97,6 +98,16 @@ describe("pageBack", () => {
     const frame = add("iframe", false); frame.dataset.item = "v1"; frame.tabIndex = 0; frame.focus();
     pageBack("v1", "shown");
     expect(h.post).toHaveBeenCalledWith(PAGE);
+  });
+
+  it("takes the keyboard from the page for a menu that opens on it, in the window the page is in", () => {
+    const frame = add("iframe", false); frame.dataset.item = "v1"; frame.tabIndex = 0;
+    pageBack("v1", "leave");
+    expect(h.post.mock.calls).toEqual([[{ type: "runtime.focus", windowId: "main" }]]);
+    h.mode = "pop"; pageBack("v1", "leave"); h.mode = "main";
+    expect(h.post).toHaveBeenLastCalledWith({ type: "runtime.focus", windowId: "win_2" });
+    pageBack("v2", "leave"); add("input"); pageBack("v1", "leave");
+    expect(h.post).toHaveBeenCalledTimes(2);
   });
 
   it("goes back to the band's button that a key pressed", () => {

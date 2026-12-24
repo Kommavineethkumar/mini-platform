@@ -145,8 +145,9 @@ async fn describe(state: &S, app: &InstalledApp, def: &ActionDef, input: &Value,
     let Some(worker) = state.worker.clone().filter(|_| def.handler == Handler::Worker) else { return Err(cannot("no worker")) };
     apps::migrate::check_open(state, app)?;
     let mut target = app.clone();
-    target.manifest.actions.retain(|a| a.id != DESCRIBE_CALL);
-    target.manifest.actions.push(ActionDef { id: DESCRIBE_CALL.into(), asks: None, reads: None, card: None, preview: None, timeout_ms: Some(DESCRIBE_TIMEOUT.as_millis() as u64), ..def.clone() });
+    let actions = &mut Arc::make_mut(&mut target.manifest).actions;
+    actions.retain(|a| a.id != DESCRIBE_CALL);
+    actions.push(ActionDef { id: DESCRIBE_CALL.into(), asks: None, reads: None, card: None, preview: None, timeout_ms: Some(DESCRIBE_TIMEOUT.as_millis() as u64), ..def.clone() });
     let ask = json!({ "action": def.id, "input": input });
     let call = worker.run(target, DESCRIBE_CALL.into(), ask, Actor::App { app_id: app.id.clone() }, ctx.clone(), None, crate::env::host_env(state));
     let said = tokio::time::timeout(DESCRIBE_TIMEOUT, call).await.map_err(|_| cannot("too slow"))??;

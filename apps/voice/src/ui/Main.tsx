@@ -5,7 +5,7 @@ import { mini } from "@mini/sdk";
 import { Banner, BotAvatar, Button, Dialog, Disclosure, Empty, Icon, IconButton, Kbd, LinkButton, Listbox, type ListboxOption, Pill, SETTLE_SM, Segmented, Select, SettingRow, Spinner, Toggle, inShell, personActed, settle, textPx } from "@mini/kit";
 import { detectPlatform, isDown, isUp, shortcutLabel } from "@mini/sdk/shortcut";
 import { DEFAULTS, LANGUAGES, RATES, readSettings } from "../core/settings";
-import { chooseEngine, chooseSpeaker, nameOf, type Speaker, type SpeechProvider } from "../core/providers";
+import { chooseEngine, chooseSpeaker, nameOf, NO_ENGINE, type Speaker, type SpeechProvider } from "../core/providers";
 import { anyInstalling, installable, packStatus, percent, type SpeechPack, type SpeechPacks } from "../core/installs";
 import type { BotTarget } from "../core/handoff";
 import type { VoiceSettings } from "../core/types";
@@ -442,7 +442,7 @@ function Live({ v, speech, host, cfg, platform, agentOk, bots, pictures, target,
   const label = shortcutLabel(cfg.shortcut, platform);
   const down = v.status.state === "down";
   const idle = s.phase === "off";
-  const noModel = idle && s.engineLabel === "No voice model";
+  const noModel = idle && s.engineLabel === NO_ENGINE;
   const arrived = useModelArrived(host, noModel);
   const setup = noModel && !arrived;
   // Who Call rings: whoever Talk to names.

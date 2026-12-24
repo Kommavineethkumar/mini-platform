@@ -64,6 +64,12 @@ import { ACCESS_CHANGED, hearAccess, type AccessChange } from "./accessChange";
 import { insertText, noteField, TEXT_INSERT } from "./textInsert";
 import { placeView, positionView, VIEW_POSITION, VIEW_POSITION_SET } from "./viewPosition";
 
+/** Which actions to list: those with these ids, and every action of these apps. Neither: all of them. */
+export interface ActionsWanted { ids?: readonly string[]; apps?: readonly string[] }
+
+export const actionsPath = (only?: ActionsWanted): string =>
+  `/api/v1/actions?context=current${(["ids", "apps"] as const).map((k) => (only?.[k]?.length ? `&${k}=${only[k].map(encodeURIComponent).join(",")}` : "")).join("")}`;
+
 export interface MiniEventMap {
   theme: Theme;
   context: Context;
@@ -1384,9 +1390,10 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     /**
      * Invocable actions visible to this app (`GET /api/v1/actions`), and `did`: tell a recipe being recorded that the person
      * just ran one of this app's own actions from its screen (`mini.actions.did(name, input)`). CONTRACT § 5, "Actions done in
-     * an app's own screen".
+     * an app's own screen". The whole list is a couple of megabytes: to know whether an action or an app is there, name it in
+     * `only`, and just those come back (an older host sends them all, so look for the one you want either way).
      */
-    actions: { list: () => http().request<any[]>("GET", "/api/v1/actions?context=current"), ...actionDid },
+    actions: { list: (only?: ActionsWanted) => http().request<any[]>("GET", actionsPath(only)), ...actionDid },
 
     kv: kvApi,
     fs: makeFs({ ...callerBase }, (type, cb) => on(type, cb)),

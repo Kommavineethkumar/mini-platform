@@ -376,7 +376,7 @@ describe("platform worker", () => {
       const set = ctx();
       expect(await run("platform.reminder.set.v1", { id: "rent", text: "Pay rent", at: "2026-01-31T09:00+01:00", repeats: "month", timeZone: "europe/berlin" }, set.c))
         .toMatchObject({ id: "rent", text: "Pay rent", when: "Every month", nextAt: Date.parse("2026-01-31T08:00Z"), repeats: "month", day: 31, timeZone: "Europe/Berlin" });
-      const value = (changes(set.calls)[0]?.args as { value: unknown }).value;
+      const value = (changes(set.calls)[0]?.args as { value: unknown } | undefined)?.value;
       expect(value).toEqual({ text: "Pay rent", at: Date.parse("2026-01-31T08:00Z"), again: { repeats: "month", day: 31, minute: 540, zone: "Europe/Berlin" } });
       vi.setSystemTime(Date.parse("2026-01-31T08:00:01Z"));
       const { c, calls } = timer({ "storage.kv/get": () => ({ value }) });
@@ -398,8 +398,8 @@ describe("platform worker", () => {
     it("keeps what it is about, gives it to the notice, and takes nothing that cannot be opened", async () => {
       const about = { app: "dev.mini.notes", params: { noteId: "n1" }, workspace: "local:ws_1" }, set = ctx();
       expect(await run("platform.reminder.set.v1", { id: "mum", text: "Budget", at: "2026-12-24T17:00Z", about }, set.c)).toMatchObject({ when: "Once", about });
-      const value = (changes(set.calls)[0]?.args as { value: Record<string, unknown> }).value;
-      expect(value.about).toEqual(about);
+      const value = (changes(set.calls)[0]?.args as { value: Record<string, unknown> } | undefined)?.value;
+      expect(value?.about).toEqual(about);
       vi.setSystemTime(AT + 2_000);
       const { c, calls } = timer({ "storage.kv/get": () => ({ value }), "schedule/list": () => ({ schedules: [{ id: "reminder-mum", action: "platform.reminder.fire.v1", input: { id: "mum" } }] }) });
       expect(await run("platform.reminder.list.v1", {}, c)).toMatchObject({ reminders: [{ id: "mum", about }] });
