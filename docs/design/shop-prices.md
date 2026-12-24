@@ -100,6 +100,9 @@ changed, the last 365, kept on this device and gone with the watch or when it ge
 * A price that was chosen can be chosen again with "Choose another price". `browser.watch.try.v1` gives an agent or an app the same `choices`, and
   takes the one meant as `shop`.
 
+**From start to finish.** `tools/e2e/watch-price.e2e.mjs` walks it in Mini's own shell on the real host, with a small shop of its own: a target, a
+sold-out bargain that is told to nobody, one notice at the target, the history, and a choice between two prices.
+
 ## Plans
 
 `plansOn` lists every price with a period, in the page's order, with the nearest name above it. Left out on purpose: prices without a
