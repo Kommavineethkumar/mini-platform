@@ -154,7 +154,7 @@ function sayOnce(returns: string): string {
 function catalogLine(a: CatalogAction): string {
   const about = a.about && a.about.toLowerCase() !== a.title.toLowerCase() ? ` ${a.about}.` : "";
   const input = a.fields.length ? ` Input: ${a.fields.join(", ")}.` : "";
-  const returns = a.returns ? ` Returns: ${sayOnce(a.returns)}.` : "";
+  const returns = a.returns ? ` Returns: ${a.returns}.` : "";
   return `- ${a.id} (${a.app}): ${a.title}.${about}${input}${returns}`;
 }
 
@@ -361,6 +361,7 @@ const DETAILS: readonly Detail[] = [
   { outer: 6, inner: 10, hints: "forms" },
   { outer: 5, inner: 8, hints: "forms" },
   { outer: 4, inner: 6, hints: "forms" },
+  { outer: 3, inner: 5, hints: "forms" },
   { outer: 3, inner: 5, hints: "none" },
 ];
 
@@ -368,7 +369,7 @@ const DETAILS: readonly Detail[] = [
 function returnsOf(schema: unknown): string {
   let text = "";
   for (const detail of DETAILS) {
-    text = shape(schema, 0, detail);
+    text = sayOnce(shape(schema, 0, detail));
     if (text.length <= RETURNS_MAX) return text === "{}" ? "" : text;
   }
   return "";
