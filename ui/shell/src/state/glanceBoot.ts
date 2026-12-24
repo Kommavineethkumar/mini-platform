@@ -7,6 +7,7 @@ import { sidebarCommand } from "../frame/sidebar/commands";
 import { routeEnv } from "../frame/voice/routeEnv";
 import { voiceAvailable } from "../frame/voice/start";
 import { audienceContext, lockedNow, presenting, setPresenting } from "./audience";
+import { openLauncher, sidebarAppSet } from "./launcher";
 import { AGENT_APP, BUILDER_APP } from "./builderHook";
 import { glancePopoverOpen, postGlance, postGlanceResult, setGlanceDispatchHandler, setGlanceResendHandler } from "./desktopBridge";
 import { ASK_ACTION, createAsker } from "./glanceAsk";
@@ -65,6 +66,9 @@ const askTo = computed(() => GLANCE_ASK_TO.filter((to) => {
 /** The sidebar's rows of apps that are on (already redacted for whoever is looking). */
 const rows = computed(() => entries.value.filter((e) => appById.value.get(e.appId)?.enabled));
 
+/** The pins of the sidebar, all of them, in its order. */
+const pinnedApps = computed(() => sidebarAppSet.value.pinned.map((a) => ({ appId: a.id, name: a.manifest.name })));
+
 const nameOf = (appId: string) => appById.value.get(appId)?.manifest.name ?? appId;
 const manifestOf = (appId: string) => appById.value.get(appId)?.manifest;
 
@@ -112,7 +116,7 @@ export const glanceNow = computed(() => {
   return buildGlance({
     audience: glanceAudience.value, requests: pendingRequests.value, activities: activitiesNow.value, status,
     widgets: glanceWidgets.value, actions: placed.value.actions, nameOf, refused: glanceRefused.value, stainLab: stainLabOn.value,
-    work: work.value, recent: recentFrom(rows.value, nameOf, asker.chatPlace()?.conversationId), ask: askTo.value, voice: voiceAvailable(), bots: glanceBots.value,
+    work: work.value, recent: recentFrom(rows.value, nameOf, asker.chatPlace()?.conversationId), ask: askTo.value, voice: voiceAvailable(), apps: pinnedApps.value, bots: glanceBots.value,
     chat: glanceChat.value, made: glanceMade.value,
     busy: busy.value,
     keep: glanceKeep.value ?? undefined,
@@ -144,6 +148,7 @@ function open(target: GlanceTarget) {
     return;
   }
   if (target === "requests") routeEnv.openRequests();
+  else if (target === "apps") openLauncher();
   else if (target === "customize") navigate("settings/menubar"); // Settings › Menu bar holds what the dialog held (VOI-13)
   else if ("request" in target) reviewRequestId.value = target.request;
   else if ("library" in target) openCore("library", `app/${target.library}`, takenLibraryParams(target.library, target.areas)); // rounds 136, 145

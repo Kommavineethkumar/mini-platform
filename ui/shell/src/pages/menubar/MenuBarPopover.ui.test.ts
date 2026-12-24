@@ -463,6 +463,18 @@ describe("the menu bar popover", () => {
     expect(box().placeholder).toBe("Describe an app to make");
   });
 
+  it("opens a pinned app and All apps from the control panel", async () => {
+    await show(model({ ...ASK, apps: [{ appId: "dev.mini.browser", name: "Browser" }, { appId: "com.example.later", name: "later" }] }));
+    await tap(root.querySelector<HTMLElement>('[aria-label="Control panel"]')!);
+    const app = (name: string) => root.querySelector<HTMLElement>(`.mb-app[aria-label="${name}"]`)!;
+    expect(app("Open Browser").querySelector("img")?.getAttribute("src")).toMatch(/^data:image\/svg/);
+    expect(app("Open later").querySelector(".mb-app-letter")?.textContent).toBe("L");
+    await tap(app("Open Browser"));
+    expect(send).toHaveBeenLastCalledWith({ kind: "open", target: { appId: "dev.mini.browser" } });
+    await tap(app("All apps"));
+    expect(send).toHaveBeenLastCalledWith({ kind: "open", target: "apps" });
+  });
+
   it("leaves no tile alone on a row", () => {
     for (let n = 5; n <= 12; n++) expect(n % tileColumns(n), `${n} tiles`).not.toBe(1);
     expect([1, 3, 4, 5, 7, 8].map(tileColumns)).toEqual([1, 3, 4, 3, 4, 4]);
