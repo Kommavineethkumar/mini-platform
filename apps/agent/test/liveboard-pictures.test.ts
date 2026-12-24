@@ -176,8 +176,9 @@ describe("a call that is refused with a picture in it", () => {
     expect(h.nows().at(-1)!.noPictures).toBeUndefined();
   });
   it("a refusal that has another cause is not blamed on the picture", async () => {
+    // With the provider's own status: a 502 is waited out for minutes, picture or not (patientDelayMs).
     for (const [status, message] of [[400, "Your credit balance is too low to access the API."], [401, "Invalid key"]] as const) {
-      const { h, run, conversation } = await go(async ({ n, give }) => { if (n === 0) { await give("p1", PNG); return TODO; } return refused(status, message); });
+      const { h, run, conversation } = await go(async ({ n, give }) => { if (n === 0) { await give("p1", PNG); return TODO; } return Object.assign(new Error(message), { status }); });
       expect(run.status).toBe("error");
       expect(run.error).toContain(message);
       expect(said(run).filter((t) => t.includes("picture"))).toEqual([]);
