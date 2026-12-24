@@ -89,17 +89,32 @@ describe("sharing a template with the team", () => {
     const asha = new Person(team, "Asha"); await asha.open();
     await asha.press("More"); await choose(asha, "Make a template");
     expect((asha.find("Save template", sheet()))).toBeDefined();
-    await asha.do(() => { const c = [...sheet().querySelectorAll<HTMLElement>('button,[role="radio"],input')].find((x) => x.textContent === "Everyone in Design"); if (!c) throw new Error("no choice"); c.click(); });
+    await asha.do(() => { const c = [...sheet().querySelectorAll<HTMLElement>('button,[role="radio"],input')].find((x) => x.textContent === "Your team"); if (!c) throw new Error("no choice"); c.click(); });
     await press(asha, "Share template");
     expect(shared().map((t) => t.by.name)).toEqual(["Asha"]); expect(own(asha)).toEqual([]);
     expect(stage.toast).toHaveBeenCalledWith(expect.stringMatching(/^Everyone in Design can use “.+” now$/));
   });
 
   it("a template too long for a room, and a refused write, are said and leave nothing behind", async () => {
-    const asha = new Person(team, "Asha"); keep(asha, "Long", `# {A}\n${"字".repeat(30_000)}`);
+    const asha = new Person(team, "Asha"); keep(asha, "Long", `# {A}\n${"字".repeat(30_000)}`); stage.kvs.get(stage.collab)?.set("template:s", { id: "s", name: "Short", text: CALL, createdAt: 1, updatedAt: 1, used: [] });
     await asha.open(); await newNote(asha); await manage(asha);
     await press(asha, "Share Long with everyone in Design");
     expect(sheet().textContent).toContain("too long to share"); expect(shared()).toEqual([]);
+    asha.room(TEAM_ROOM).refuse = Object.assign(new Error("no"), { collabCode: "collab_forbidden" });
+    await press(asha, "Share Short with everyone in Design");
+    expect(sheet().textContent).toContain("You can use the team's templates here, but not change them.");
+    expect(shared()).toEqual([]); expect(asha.room(TEAM_ROOM).unsent()).toEqual([]); expect(names("Your team's")).toEqual([]);
+  });
+
+  it("with many of both the menu stays within ten rows and keeps some of each; More… shows the rest", async () => {
+    for (const n of ["A", "B", "C", "D"]) give(`Team ${n}`, CALL, "Ben", `team${n.toLowerCase()}0000`);
+    const asha = new Person(team, "Asha"); keep(asha, "Mine 1");
+    for (const n of [2, 3, 4, 5, 6]) stage.kvs.get(stage.collab)?.set(`template:${n}`, { id: `${n}`, name: `Mine ${n}`, text: CALL, createdAt: 1, updatedAt: 1, used: [] });
+    await asha.open(); await newNote(asha);
+    expect(await menu(asha)).toEqual(["Mine 1", "Mine 2", "Mine 3", "Team A, by Ben", "Team B, by Ben", "Meeting notes", "To-do list", "Daily journal", "More…", "Manage your templates…"]);
+    await choose(asha, "More…");
+    expect([...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent).filter((x) => /^(Mine|Team)/.test(x ?? ""))).toHaveLength(10);
+    expect(document.activeElement?.textContent).toBe("Mine 4");
   });
 });
 
@@ -181,4 +196,20 @@ describe("who may do what", () => {
     stage.settings = {}; give("Handover"); const asha = new Person(team, "Asha"); await asha.open(); await newNote(asha);
     expect(asha.asked).not.toContain(TEAM_ROOM); expect(asha.host.querySelector(".tpl-line")).toBeNull();
   });
+});
+
+it("works on the room Mini really has: shared, renamed, removed and put back, beside notes that never list it", async () => {
+  team.end(); team = new Team(stage, {}, { n_a: "Launch plan\n\nBread" });
+  const asha = new Person(team, "Asha"); keep(asha, "Our call");
+  await asha.open(); await newNote(asha); await manage(asha);
+  const there = () => Object.values(team.net.portal.entries).filter((e) => !e.tomb && e.value?.v === 1).map((e) => e.value.name);
+  await press(asha, "Share Our call with everyone in Design"); await tick(60);
+  expect(there()).toEqual(["Our call"]); expect(names("Your team's")).toEqual(["Our call"]);
+  await press(asha, "Rename Our call"); await type(asha, section("Your team's").querySelector("input") as HTMLInputElement, "Client call"); await press(asha, "Rename"); await tick(60);
+  expect(there()).toEqual(["Client call"]);
+  await press(asha, "Remove Client call for everyone"); await tick(60);
+  expect(there()).toEqual([]); expect(names("Your team's")).toEqual([]);
+  await press(asha, "Undo"); await tick(60);
+  expect(there()).toEqual(["Client call"]); expect(names("Your team's")).toEqual(["Client call"]);
+  expect([...asha.host.querySelectorAll(".item .title")].map((t) => t.textContent)).toEqual(["Launch plan"]);
 });

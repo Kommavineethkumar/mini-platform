@@ -56,8 +56,8 @@ export function MakeSheet({ note, others, templates, team, onSave, onClose }: {
       {error && <ErrorNote error={error} />}
       <Field label="Name" value={shown} onInput={(v) => setName(v.slice(0, MAX_NAME))} error={taken ? (sharing ? TEAM_TAKEN : TAKEN) : undefined} onEnter={() => void save()} />
       {team && <div class="tpl-for">
-        <Segmented kind="choice" label="Who can use it" items={[{ value: "me", label: "Only you" }, { value: "team", label: `Everyone in ${team.where}` }]} value={sharing ? "team" : "me"} onChange={(v) => setForTeam(v === "team")} />
-        {sharing && !team.live && <p class="tpl-say">{OFFLINE}</p>}
+        <Segmented kind="choice" label="Who can use it" items={[{ value: "me", label: "Only you" }, { value: "team", label: "Your team" }]} value={sharing ? "team" : "me"} onChange={(v) => setForTeam(v === "team")} />
+        {sharing && <p class="tpl-say">{team.live ? `Everyone in ${team.where} can use it and see its words.` : OFFLINE}</p>}
       </div>}
       <div>
         <p class="tpl-say">

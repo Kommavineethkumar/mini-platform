@@ -33,8 +33,8 @@ export function TeamList({ team, busy, did, run, say, naming, setNaming, stop, f
           <p class="tpl-say">{!team.live ? "You are offline. You can use these, and change them when you are back."
             : !team.canWrite ? `Everyone in ${team.where} can use these. You can't change them, but you can take a copy.`
             : team.list.length ? `Everyone in ${team.where} can use these.` : `None yet. Share one of yours, and everyone in ${team.where} finds it here.`}</p>
-          <div class="tpl-did" role="status">{did && <><span>{did.words}</span>
-            {did.undo && <Button size="sm" disabled={fixed} onClick={() => { const { undo, at } = did; if (undo) void run(undo, () => say({ words: "Undone.", at })); }}>Undo</Button>}</>}</div>
+          <div class="tpl-did"><span role="status">{did?.words}</span>
+            {did?.undo && <Button size="sm" disabled={fixed} onClick={() => { const { undo, at } = did; if (undo) void run(undo, () => say({ words: "Undone.", at })); }}>Undo</Button>}</div>
           {team.list.length > 0 && <ul class="tpl-list">
             {team.list.map((t) => {
               const blanks = blanksOf(t.text).join(", ");
