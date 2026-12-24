@@ -31,6 +31,7 @@ vi.mock("../state/agentAttention", async (orig) => ({ ...(await orig<typeof impo
 
 import * as here from "../state/peopleHere";
 import * as join from "../state/joinMe";
+import * as word from "../state/itemWord";
 import type { Ask, Asked, JoinItem } from "../state/joinMeLogic";
 import { awaySheet, closeAway } from "../state/coverStore";
 import { closeHand, handSheet } from "../state/handWorkStore";
@@ -79,6 +80,14 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 afterEach(() => { act(() => { here.peopleOpen.value = false; here.following.value = null; render(null, root); }); root.remove(); contexts.value = null; });
+
+describe("who is here is followed, asked and said", () => {
+  it.each([["with a top bar", TopbarInbox], ["under a theme frame", FrameInbox]] as const)("%s", (_, part) => {
+    vi.clearAllMocks();
+    draw(part);
+    for (const start of [here.wirePeopleHere, join.wireJoinMe, word.wireItemWord]) expect(start).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("the faces", () => {
   it("are one button that names everyone and says whether the list is open", () => {
