@@ -186,6 +186,9 @@ already on that page (matched by `sourceKey`, never a private, agent or snoozed 
 page has loaded, selects them and lights their paragraph. When the words are gone the page stays and one line says so. A quote beside anything but
 an http(s) page is ignored. Nothing goes back to the app that asked (`passageOpen.test.ts`, `viewHandoff.passage.test.ts`).
 
+With "A link goes to the page you already have open" (Labs, [page links](page-links.md#a-link-goes-to-the-page-you-already-have-open)) a link
+without words goes to such a tab too. The app that sent it is not told (`viewHandoff.sameTab.test.ts`).
+
 Any exit not in this table was not found by grep for `intents.send`, `openView(`, `setData(`, `writeText`, `ctx.cap(` and `kv.set`. Whoever adds an exit adds a row and a test.
 
 ### Coming in: a PDF from the web

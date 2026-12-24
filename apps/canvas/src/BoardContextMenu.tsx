@@ -86,8 +86,9 @@ export interface ContextMenu { groups: ContextRow[][]; more: ContextRow[] }
  * shows too and which waits behind "More…" then, so the menu keeps its ten rows.
  * `time` (PlanTime.tsx) sets time aside for the shape on the person's own Schedule: last behind "More…", and in the open on a
  * view-only board, whose short menu has no "More…". `dates` (TimelinePanels.tsx) are a timeline's own: its days, and the date of a thing on it.
+ * `stand` (FrameState.tsx) says where a frame stands, and is not on a view-only board.
  */
-export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selection: readonly ShapeId[]; readOnly: boolean; inList?: boolean; task?: ContextRow | null; time?: ContextRow | null; dates?: readonly ContextRow[]; /** "Open in Board" on a card of another app's thing (useThings.tsx): in the place of Edit text, as its words are its app's. */ open?: ContextRow | null; /** How many shapes a tidy up would move. */ loose?: number }, a: ContextActs): ContextMenu {
+export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selection: readonly ShapeId[]; readOnly: boolean; inList?: boolean; task?: ContextRow | null; time?: ContextRow | null; stand?: ContextRow | null; dates?: readonly ContextRow[]; /** "Open in Board" on a card of another app's thing (useThings.tsx): in the place of Edit text, as its words are its app's. */ open?: ContextRow | null; /** How many shapes a tidy up would move. */ loose?: number }, a: ContextActs): ContextMenu {
   const only = o.selection.length === 1 ? o.selection[0] : undefined, frame = only !== undefined && o.doc.get(only)?.kind === "frame";
   const copy: ContextRow = { label: "Copy", icon: "copy", keys: "Mod+C", run: a.copy };
   const link: ContextRow = { label: frame ? "Copy link to this frame" : "Copy link to selection", icon: "link", run: a.copyLink };
@@ -101,6 +102,7 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
   if (!o.readOnly && o.selection.length > 0 && o.selection.every((id) => isLocked(o.doc.get(id)))) return { groups: [[{ ...unlockRow(a), keys: FLAG_KEYS.locked }], [copy, link], [...same, zoom]], more: [] };
   const made = o.task ? [o.task] : [];
   const time = o.time ? [o.time] : [];
+  const stand = o.stand ? [o.stand] : [];
   const opens = o.open ? [o.open] : [];
   if (o.readOnly) return { groups: [opens, [...made, ...time], [copy, link, ...task], [...same, zoom]], more: [] };
   const around: ContextRow[] = o.selection.some((id) => isBox(o.doc.get(id))) ? [{ label: "Put in a new frame", icon: "plus", keys: "Mod+G", run: a.frame }] : [];
@@ -131,7 +133,7 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
     ...under("Arrange", ...steps, ...(frame ? tidy : []), ...around, ...off),
     ...under("Change", ...middle, ...change, ...sizes, ...flags),
     ...under("Find", ...same, zoom),
-    ...under("Share and plan", ...(o.task ? [link] : []), ...task, ...time, ...(o.dates ?? [])),
+    ...under("Share and plan", ...stand, ...(o.task ? [link] : []), ...task, ...time, ...(o.dates ?? [])),
   ], groups: [
     opens.length ? opens : only !== undefined && isKnown(o.doc.get(only)) ? [{ label: editLabel(o.doc, only), icon: "edit", run: () => a.edit(only) }] : tidy,
     [
