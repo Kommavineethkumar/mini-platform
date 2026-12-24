@@ -50,6 +50,9 @@ body { overflow: hidden; }
 .term .acts .ib { width: 26px; height: 26px; min-width: 26px; min-height: 26px; border-radius: var(--c-btn-r, var(--r-sm)); }
 .term .acts .ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 
+/* Its list is open: the button stays held. */
+.term .acts .btn[aria-expanded="true"] { background: var(--sel); }
+
 .term .tabs { gap: var(--sp-05); padding: 0 var(--sp-15); box-sizing: border-box; min-width: 0; }
 /* The tabs scroll on their own; New tab and the bar's actions stay put. Where more tabs are hidden, that edge fades. */
 .term .tab-strip { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; scroll-padding-inline: var(--sp-6); /* a tab reached with the keyboard stops clear of the fade */ }
@@ -124,7 +127,7 @@ body { overflow: hidden; }
   color: var(--muted);
   flex: none;
 }
-.term .side .head .count {
+.term .side .head .count, .term .spanel-note[data-count] {
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
@@ -276,9 +279,9 @@ body { overflow: hidden; }
 .term :is(.tab, .srow).failed .dot { background: var(--danger); border-radius: 0; }
 .term :is(.tab, .srow).busy .dot { background: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); /* style-ok: the running halo, as on the waiting mark */ animation: term-pulse var(--dur-loop-fast) var(--ease-in-out) infinite; }
 .term :is(.tab.bell, .srow.waiting) .dot { background: var(--warn); border-radius: 0; transform: rotate(45deg); }
-.term :is(.tab, .srow).ended .dot { background: transparent; border-radius: var(--r-round); transform: none; box-shadow: inset 0 0 0 1.5px var(--faint); animation: none; /* style-ok: a hollow dot is a ring, not a shadow */ }
+.term :is(.tab, .srow).ended .dot { box-sizing: border-box; background: transparent; border: var(--bw-md) solid var(--muted); /* a border falls on whole pixels, so the ring is round and open on an ordinary screen; as a shadow its hole was a smudge */ border-radius: var(--r-round); transform: none; box-shadow: none; animation: none; }
 /* It ended with an error: the same ring, in red. */
-.term .srow.ended.err .dot { box-shadow: inset 0 0 0 1.5px var(--danger); /* style-ok: a hollow dot is a ring, not a shadow */ }
+.term .srow.ended.err .dot { border-color: var(--danger); }
 @keyframes term-pulse { 50% { opacity: .35; } }
 /* A coding agent in the tab: its two-letter mark, and a status mark that never relies on colour alone (each has its own
    shape and an accessible name). Waiting is the strongest; a finished turn is a quiet check. */

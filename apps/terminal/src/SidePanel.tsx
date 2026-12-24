@@ -5,6 +5,12 @@ import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import "./sidePanel.css";
 
+/** A folder or file over its rows. A long one gives up its middle: where it starts and its last two names tell it from the others. */
+export function PathHead({ path, tip = path }: { path: string; tip?: string }) {
+  const cut = path.lastIndexOf("/", path.lastIndexOf("/", path.length - 2) - 1);
+  return <h3 class="spanel-group" title={tip}>{cut > 0 && <span class="from">{path.slice(0, cut)}</span>}<span class="end">{cut > 0 ? path.slice(cut) : path}</span></h3>;
+}
+
 export function SidePanel(props: {
   title: string;
   /** Beside the title: a count, a place in the list. */
@@ -50,7 +56,7 @@ export function SidePanel(props: {
     <aside ref={box} class={`spanel${props.over ? " over" : ""}`} aria-label={props.title} tabIndex={-1} onKeyDown={key} data-mini-region="side-panel" data-mini-region-label={props.title}>
       <div class="spanel-head">
         <h2>{props.title}</h2>
-        {props.note !== undefined && <span class="spanel-note" aria-live="polite">{props.note}</span>}
+        {props.note !== undefined && <span class="spanel-note" data-count={/^\d+\+?$/.test(String(props.note)) ? "" : undefined} aria-live="polite">{props.note}</span>}
         <span class="spanel-acts">{props.actions}<IconButton icon="x" label={`Close ${props.title.toLowerCase()}`} onClick={props.onClose} /></span>
       </div>
       {props.bar}
