@@ -243,7 +243,7 @@ export function makeMessages(host: MessagesHost): MiniMessages {
       const ids = new Set(mine.map((i) => i.clientId));
       const others = readQueue(await host.kv.get<unknown>(MESSAGES_QUEUE_KEY)).filter((i) => !ids.has(i.clientId) && !done.has(i.clientId));
       await host.kv.set(MESSAGES_QUEUE_KEY, [...mine, ...others]);
-      ids.forEach((id) => kept.add(id));
+      for (const id of ids) kept.add(id);
     } catch (e) { console.error("[mini] could not save the message queue", e); }
   }));
   const take = async (q: QueuedSend[], item: QueuedSend) => {
