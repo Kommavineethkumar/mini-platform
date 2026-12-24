@@ -396,6 +396,25 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     if (more?.isConnected) more.focus({ preventScroll: true });
     else canvasRef.current?.focus({ preventScroll: true });
   };
+  // Opened from the keyboard, Layers takes it: the list is how a shape is reached without a pointer, and it sits past the board
+  // in the tab order. Asked once the menu that opened it has handed focus back; opened with the pointer, focus stays where it is.
+  const byKey = useRef(false);
+  useEffect(() => {
+    const win = canvasRef.current?.ownerDocument.defaultView;
+    const on = (e: Event) => { byKey.current = e.type === "keydown"; };
+    for (const type of ["keydown", "pointerdown"]) win?.addEventListener(type, on, true);
+    return () => { for (const type of ["keydown", "pointerdown"]) win?.removeEventListener(type, on, true); };
+  }, []);
+  useEffect(() => {
+    const doc = canvasRef.current?.ownerDocument;
+    if (!layersOpen || unavailable || !doc || !byKey.current) return;
+    const t = setTimeout(() => {
+      const at = doc.activeElement;
+      // Still on the button that opened it, or on the board (the command menu): not once something else has been gone on to.
+      if (doc.hasFocus() && (at === canvasRef.current || at === doc.body || at?.closest(".bar"))) layersRef.current?.querySelector<HTMLElement>('button[data-layer-id][tabindex="0"]')?.focus();
+    }, LAYERS_FOCUS_MS);
+    return () => clearTimeout(t);
+  }, [layersOpen, unavailable]);
   // After an export: "Saved as canvas-board.png" in the notice at the bottom, which leaves by itself. It takes no focus, and
   // its own status role is the one announcement (the shell's toast is not used for it). A problem goes to the warning toast.
   const [exported, setExported] = useState<{ text: string; at: number } | null>(null);
@@ -1416,6 +1435,8 @@ function LayersList({
 
 /** How many rows Layers starts with, and how many more each time it is scrolled to its end. */
 const LAYERS_FIRST = 60;
+/** How long after Layers opens its list takes the keyboard: the menu that opened it gives focus back to its button first. */
+const LAYERS_FOCUS_MS = 60;
 const LAYERS_MOVING = `li[data-flip-key]:nth-child(-n + ${LAYERS_FIRST})`;
 
 /** Where the board's description for a screen reader is: the selected shape, or where every shape is listed. */

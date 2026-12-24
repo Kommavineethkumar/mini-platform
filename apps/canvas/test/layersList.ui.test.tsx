@@ -405,3 +405,36 @@ describe("a frame's fold", () => {
     expect((document.activeElement as HTMLElement).dataset.layerId).toBe(listed()[0]);
   });
 });
+
+describe("Layers from the keyboard", () => {
+  const at = () => (document.activeElement as HTMLElement | null)?.dataset.layerId;
+
+  it("takes the keyboard when it was opened from there, on its first row", async () => {
+    await mount();
+    await key("Tab");
+    await boardAction("Layers", el);
+    await tick(80);
+    expect(need(at(), "a focused row")).toBe(el.querySelector<HTMLElement>("ul.layers button[data-layer-id]")?.dataset.layerId);
+  });
+
+  it("starts at the shape that is picked", async () => {
+    await mount();
+    await key("a", { ctrlKey: true });
+    await key("Escape");
+    await boardAction("Layers", el);
+    await tick(80);
+    await act(async () => { need(row("me1:2"), "row").click(); });
+    await boardAction("Layers", el);
+    await tick(400);
+    await key("Tab");
+    await boardAction("Layers", el);
+    await tick(120);
+    expect(at()).toBe("me1:2");
+    await boardAction("Layers", el);
+    await tick(400);
+    await act(async () => { stage().focus(); stage().dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); stage().dispatchEvent(new PointerEvent("pointerup", { bubbles: true })); });
+    await boardAction("Layers", el);
+    await tick(120);
+    expect(at()).toBeUndefined();
+  });
+});
