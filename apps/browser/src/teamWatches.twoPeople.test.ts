@@ -54,10 +54,11 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one watched page",
     expect(site.looks).toBe(1);
     await until("the look at Vic's", () => vic.teamWatches.value[0]?.state?.at, 20_000);
 
-    // The page changes. Asha's computer finds it, and both of them, and the Board, hear of it once.
+    // The page changes. The computer that looked first finds it, whichever of the two that was, and both people and the Board hear once.
     site.text = SHUT;
-    expect(await asha.round(row.id)).toMatchObject({ page: "read", n: 1 });
-    await until("the change at Ben's", () => (ben.teamWatches.value[0]?.state?.n === 1 ? true : undefined), 20_000);
+    const keeper = vic.teamWatches.value[0]?.state?.seenBy?.name === "Ben" ? ben : asha;
+    expect(await keeper.round(row.id)).toMatchObject({ page: "read", n: 1 });
+    await until("the change at both", () => ([asha, ben].every((p) => p.teamWatches.value[0]?.state?.n === 1) ? true : undefined), 20_000);
     await Promise.all([asha.round(), ben.round()]); await Promise.all([ben.round(), asha.round()]);
     expect(site.looks).toBe(2);
     expect(asha.notices).toEqual([`“Tide tables” changed: ${SHUT}`]);

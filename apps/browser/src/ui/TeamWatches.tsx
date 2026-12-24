@@ -48,13 +48,16 @@ export function TeamWatches({ heading, onOpen, rows, words }: { heading: RefObje
       <ul ref={list} class="hist-rows">
         {rows.map((x) => {
           const name = teamPageName(x), last = x.state?.changes?.[0], task = x.task && last && x.task.n === last.n ? x.task : undefined;
+          // What is wrong is said whole; the rest of the line may be cut in a narrow window.
+          const standing = standingWords(x, me, now), wrong = !!x.state?.run?.problem;
           return (
             <li key={x.id} data-flip-key={x.id} class="hist-row rl-row tp-row">
               <SiteTile url={x.url} title={name} />
               <button type="button" class="lnk" title={x.url} onClick={() => onOpen(x.url)}>
                 <span class="ti" dir="auto"><Found text={name} words={words} /></span>
                 {last && <span class="tp-why" dir="auto">{changeWords(last, now)}{last.now && <>{": "}<Found text={last.now} words={words} /></>}</span>}
-                <span class="ho">{[checking === x.id ? "Checking…" : standingWords(x, me, now), toldWords(x), x.ask ? `“${x.ask}”` : "", task?.state === "unsure" ? "Look on the Board: the task may not be there" : "", x.pending ? "Waiting to send" : ""].filter(Boolean).join(" · ")}</span>
+                {wrong && <span class="tp-why">{standing}</span>}
+                <span class="ho">{[checking === x.id ? "Checking…" : wrong ? "" : standing, toldWords(x), x.ask ?? "", task?.state === "unsure" ? "Look on the Board: the task may not be there" : "", x.pending ? "Waiting to send" : ""].filter(Boolean).join(" · ")}</span>
               </button>
               <span class="row-acts">
                 <IconButton icon="more" label={`More for ${name}`} size={13} haspopup="menu" expanded={menu?.id === x.id}

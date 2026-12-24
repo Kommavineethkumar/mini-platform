@@ -38,6 +38,9 @@ function Ask({ offer, row }: NonNullable<typeof teamWatchAsk.value>) {
   const pressed = useRef(false);
   const body = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { body.current?.querySelector("input")?.focus(); }, []);
+  // Said at the top, which may be scrolled away.
+  const told = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (note || error) told.current?.scrollIntoView({ block: "nearest" }); }, [note, error]);
   useEffect(() => {
     let here = true;
     void boardTakesTasks().then((yes) => { if (here && yes) setHasBoard(true); });
@@ -71,10 +74,12 @@ function Ask({ offer, row }: NonNullable<typeof teamWatchAsk.value>) {
         <Button kind="primary" disabled={!able} onClick={save}>{row ? "Save" : "Add"}</Button>
       </>}>
       <div ref={body} class="tp-ask">
+        {(note || error) && <div ref={told}>{note ? <p class="tl-has" role="alert">{note}</p> : <ErrorNote error={error} />}</div>}
         <div>
           <Field label="Name" value={title} onInput={setTitle} onEnter={save} disabled={busy} placeholder={teamPageName({ title: "", url: offer.url })} />
           <div class="tp-url muted" title={offer.url}><span class="sr-only">Address: </span>{offer.url}</div>
         </div>
+        <OfferNotes offer={offer} />
         {!row && <div role="status" class="tp-small tw-seen">
           {!seen ? <span class="muted">Looking at the page signed out, as the team’s watch will…</span>
             : seen.problem ? <span class="tw-no"><Icon name="warn" size={14} />{`${problemWords(seen.problem)}${passes ? " You can still add it, and Mini tries again." : ""}`}</span>
@@ -84,10 +89,7 @@ function Ask({ offer, row }: NonNullable<typeof teamWatchAsk.value>) {
           hint={ask.trim() ? askWords(ask) : "Leave it empty to be told of any change."} />
         <Select label="Check" value={every} onChange={setEvery} disabled={busy} options={EVERY.map((e) => ({ value: String(e), label: everyLabel(e) }))} />
         {hasBoard && <Checkbox checked={board} onChange={setBoard} disabled={busy} label="Add a task to the Board when that happens" sub="One task each time, and none while the last one is still open." />}
-        <OfferNotes offer={offer} />
         <p class="tp-small muted">Mini checks it on one computer at a time: yours, or a teammate’s who is told too, while Mini is open there.</p>
-        {note && <p class="tl-has" role="alert">{note}</p>}
-        {error && <ErrorNote error={error} />}
       </div>
     </Dialog>
   );
