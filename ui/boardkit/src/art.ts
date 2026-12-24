@@ -43,3 +43,5 @@ const GLYPHS: Record<string, (c: string) => string> = {
 export const PICTURES: readonly string[] = Object.keys(GLYPHS);
 export const glyph = (name: string, x: number, y: number, c: string, z = 1): string =>
   `<g transform="translate(${x} ${y}) scale(${z})">${(Object.hasOwn(GLYPHS, name) ? GLYPHS[name] : GLYPHS.text)(c)}</g>`;
+/** The agent's face as a picture of its own. */
+export const faceSvg = (mood: Mood): string => `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="-2 -4 100 100">${face(0, 4, 1, C.shell, mood)}</svg>`;

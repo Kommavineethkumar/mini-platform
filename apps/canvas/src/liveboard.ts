@@ -15,7 +15,7 @@
 // So a running task is two entries and a finished one is one, with its connectors, edits and pins dropped.
 
 import { chatBoard } from "./chatBoard";
-import { cardWords, type CardFace, type Cell, type Measure as CardMeasure } from "@mini/boardkit";
+import { cardWords, FILM_MAX, validFilm, type CardFace, type Cell, type Measure as CardMeasure, type Said, type Scene } from "@mini/boardkit";
 import { COLLAB_LIMITS } from "@mini/types";
 import { approxCardMeasure, CARD_FIELDS, cardOf, fieldWords, type CardField } from "./cards";
 import { between } from "./fractional";
@@ -70,6 +70,9 @@ export interface LiveBoardDoc {
   focus?: string;
   /** The whole picture: goal, parts, checks and thoughts (the board kit's description). With it, everything is drawn as cards. */
   board?: LivePicture;
+  /** The board explained, scene by scene, and the Agent's newest answers to what the person said to the board (film.ts). */
+  film?: Scene[];
+  said?: Said[];
 }
 export const VERDICTS = ["seen", "follow", "decline", "owner"] as const;
 export type Verdict = (typeof VERDICTS)[number];
@@ -204,21 +207,35 @@ export interface TaskEntry {
   drawing?: 1;
 }
 export interface FocusEntry { v: 1; kind: "focus"; step: string; at: number }
-export type LiveEntry = TaskEntry | FocusEntry;
+/** The film of one task, kept apart from its shapes: an entry holds only so much. `at`: when it last changed. */
+export interface FilmEntry { v: 1; kind: "film"; at: number; scenes: Scene[]; said?: Said[] }
+export type LiveEntry = TaskEntry | FocusEntry | FilmEntry;
 
 export const taskKey = (task: string): string => `t:${task}`;
 export const focusKey = (task: string): string => `c:${task}`;
+export const filmKey = (task: string): string => `f:${task}`;
 export const taskOfKey = (key: string): string | null => (key.startsWith("t:") ? key.slice(2) : null);
 export const isTaskEntry = (v: unknown): v is TaskEntry => isObj(v) && v.kind === "task";
+export const isFilmEntry = (v: unknown): v is FilmEntry => isObj(v) && v.kind === "film";
 export const isFocusEntry = (v: unknown): v is FocusEntry => isObj(v) && v.kind === "focus";
 
 const isWrote = (v: unknown): v is Wrote => Array.isArray(v) && v.length >= 3 && v.length <= 4 && isShapeId(v[0]) && Number.isFinite(v[1]) && Number.isFinite(v[2]);
 const wroteMap = (v: unknown): boolean => v === undefined || (isObj(v) && Object.values(v).every(isWrote));
 
+const MAX_SAID = 6;
+const validSaid = (v: unknown): boolean => v === undefined || (isList(v, MAX_SAID) && v.every((x) => isObj(x) && isKey(x.id) && isText(x.text, FILM_MAX.answer) && Number.isFinite(x.at) && (x.show === undefined || (isList(x.show, FILM_MAX.show) && x.show.every(isKey)))));
+/** The film of a doc, as it is kept. A film that cannot be played is left out: the board is drawn all the same. */
+export function filmOfDoc(doc: Pick<LiveBoardDoc, "film" | "said">, was: FilmEntry | undefined, now: number): FilmEntry | null {
+  if (!doc.film?.length || validFilm(doc.film) !== null) return null;
+  const next = { scenes: doc.film, ...(doc.said?.length && validSaid(doc.said) ? { said: doc.said } : {}) };
+  return { v: 1, kind: "film", at: was && JSON.stringify({ scenes: was.scenes, ...(was.said ? { said: was.said } : {}) }) === JSON.stringify(next) ? was.at : now, ...next };
+}
+
 /** The room's `validate`: why an entry is refused, or null. */
 export function validEntry(id: string, value: unknown): string | null {
   if (!isObj(value) || value.v !== 1) return "unknown live board entry";
   if (value.kind === "focus") return id.startsWith("c:") && isKey(value.step) && Number.isFinite(value.at) ? null : "not a focus entry";
+  if (value.kind === "film") return id.startsWith("f:") && Number.isFinite(value.at) && validFilm(value.scenes) === null && validSaid(value.said) ? null : "not a film entry";
   if (value.kind !== "task" || !id.startsWith("t:")) return "unknown live board entry";
   if (!isWrote(value.frame) || !isText(value.title, MAX_TITLE) || !optText(value.owner, MAX_TITLE)) return "not a task entry";
   if (value.status !== "active" && value.status !== "complete") return "not a task entry";

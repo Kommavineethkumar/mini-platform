@@ -31,7 +31,7 @@ export interface Scene {
 /** The agent's answer to something the person said to the board. */
 export interface Said { id: string; text: string; show?: string[]; at: number }
 
-export const FILM_MAX = { scenes: 12, title: 40, say: 260, code: 400, diagram: 1500, source: 60, url: 300, show: 4, answer: 400, /** All scenes together, as JSON, in bytes. */ size: 24_000 } as const;
+export const FILM_MAX = { scenes: 12, title: 40, say: 260, code: 400, diagram: 1500, source: 60, url: 300, show: 4, answer: 400, /** All scenes together, as JSON, in bytes. */ size: 22_000 } as const;
 const TEXTS = ["say", "simple", "more", "weighed"] as const;
 
 type Obj = Record<string, unknown>;

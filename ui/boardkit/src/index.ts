@@ -2,7 +2,7 @@
 // Nothing here needs a page. Painting on a canvas is in paint.ts.
 export * from "./types";
 export { amount, day, shares } from "./amounts";
-export { PICTURES } from "./art";
+export { faceSvg, PICTURES } from "./art";
 export { CATALOG, KINDS, picture } from "./catalog";
 export { type CardFace, cardSvg, cardWords, type Cut, type Look, type Measure, stateWords } from "./card";
 export { check, isId } from "./check";

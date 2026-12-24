@@ -18,6 +18,7 @@ import { COMMENT_GLIDE_MS, viewToShow } from "./commentMotion";
 import { useReviewRoundSwitch } from "./useReview";
 import { byFrame, compareProposal, compareVersion, frameLabel, lineage, roundComments, roundOf, versionBrief, type Version } from "./nextVersion";
 import { placeVersion, useNextVersion, useVersionsRoom } from "./useVersions";
+import { useFilm } from "./useFilm";
 import { useLiveboard } from "./useLiveboard";
 import { CANVAS_ROOM, capacity, coordsOf, fullMessage, isAbsolute, readRoom, type CanvasRoom, type Coords } from "./collab";
 import {
@@ -2325,6 +2326,16 @@ export function App() {
     const selected = selRef.current.filter(shape => doc.has(shape));
     setSelection(!additive ? [id] : selected.includes(id) ? selected.filter(shape => shape !== id) : [...selected, id]);
   };
+  // The film (useFilm.tsx): the board an agent draws on explains itself, and what is typed there goes to that agent.
+  const pickedCard = selection.length === 1 ? selection[0] : null;
+  const filmView = useFilm({
+    film: liveboard.film, board: isChatBoard(copyBoard) ? copyBoard : null, blocked: !room || nav.presenting || past.open || rs.status === "loading" || !!focused || !!cardOpen,
+    stage: stageRef, canvas: canvasRef, bounds: (id) => store.current.bounds(id), has: (id) => store.current.doc.has(id),
+    easeTo, zoom: { min: ZOOM_MIN, max: ZOOM_MAX }, look: focusLook, invalidate,
+    palette: () => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null),
+    picked: pickedCard, unpick: () => setSelection([]), title: (id) => { const s = store.current.doc.get(id); return cardOf(s)?.title ?? (textOf(s)?.split("\n")[0] || undefined); },
+    call: (action, input) => mini.call(action, input), kv, newId: () => `board.${nextId().replace(/[^A-Za-z0-9._:-]/g, "_")}`,
+  });
   return (<>
     <BoardView incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
@@ -2388,6 +2399,7 @@ export function App() {
           here={{ app: "Canvas", icon: TRAIL_APP_ICON.canvas, title: landed.title ?? landed.text }} />,
       }}
       undoLanded={undoArrival} dismissLanded={() => setLanded(null)} openLandedBack={() => { if (landed?.open) { landed.open.act(); return; } const b = landed?.back; if (b) void openBack(b); }}
+      boardDock={filmView.node}
       cardEditor={cardOpen && !past.open ? <CardEditor key={cardOpen.id} card={cardOpen.card} style={cardEditorPlace()} onSave={saveCard}
         onClose={() => { setCardEdit(null); canvasRef.current?.focus(); }} /> : null}
       madeMarks={<>

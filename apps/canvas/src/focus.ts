@@ -22,7 +22,7 @@ export const FOCUS_PAD = 56;
 export const FOCUS_ZOOM_MAX = 2;
 
 /** What the draw loop needs: the frame, when focus began (or ended), and whether it is ending. */
-export interface FocusLook { id: ShapeId; since: number; leaving: boolean }
+export interface FocusLook { id: ShapeId; /** Several at once, as a scene of a film has: these in place of `id`. */ ids?: readonly ShapeId[]; since: number; leaving: boolean }
 
 type Kinds = { get(id: ShapeId): { kind: string } | undefined };
 

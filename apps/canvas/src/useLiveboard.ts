@@ -12,11 +12,12 @@ import { ChatBoards } from "./chatBoards";
 import type { CanvasRoom } from "./collab";
 import type { EditConfirmation, EditRevision } from "./edits";
 import {
-  APPLY_ACTION, EDITS_ACTION, LIVEBOARD_ROOM, READ_ACTION, boardIsHere, detect, editBatches, focusKey, frameLabel, isFocusEntry, isTaskEntry, markSent,
+  APPLY_ACTION, EDITS_ACTION, LIVEBOARD_ROOM, READ_ACTION, boardIsHere, detect, editBatches, filmKey, filmOfDoc, focusKey, frameLabel, isFilmEntry, isFocusEntry, isTaskEntry, markSent,
   planApply, readFrames, readResolves, stamp, sumOf, taskKey, taskOfKey, unsent, validDoc, validEntry,
   type ApplyInput, type ApplyOutput, type FocusEntry, type LiveBoardDoc, type LiveEntry, type ReadInput, type ReadOutput,
   type Stamp, type TaskEntry,
 } from "./liveboard";
+import type { LiveFilm } from "./film";
 import { isBox, type Doc, type DocOp, type ShapeId } from "./model";
 
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -31,6 +32,8 @@ export const RETRIES = 3;
 /** The Agent's cursor is shown while its last move is newer than this. */
 export const FOCUS_FRESH_MS = 15 * 60_000;
 const GONE_MAX = 500;
+/** Films kept beside a board: the newest tasks' only. */
+const FILMS_KEPT = 5;
 /** Less than the Agent's 4 s flush window; the original call is never retained for a future open. */
 const FINAL_OPEN_MS = 1800;
 
@@ -267,6 +270,7 @@ export class LiveboardEngine {
         if (JSON.stringify(entry) !== JSON.stringify(this.entry(task)) && !(await this.keep(taskKey(task), entry))) return { applied: false };
         if (!current()) return { applied: false };
         await this.point(doc);
+        await this.keepFilm(doc);
       }
       if (!current()) return { applied: false };
       this.docs.set(task, doc);
@@ -288,6 +292,15 @@ export class LiveboardEngine {
     if (!on) { if (was !== undefined) await this.keep(key, null); return; }
     if (isFocusEntry(was) && was.step === on && this.now() - was.at < FOCUS_FRESH_MS / 2) return;
     await this.keep(key, { v: 1, kind: "focus", step: on, at: this.now() });
+  }
+
+  /** The film beside the shapes. Losing one costs no drawing, so a refusal is not the apply's. Only the newest few are kept. */
+  private async keepFilm(doc: LiveBoardDoc): Promise<void> {
+    const key = filmKey(doc.task), was = this.room.get(key)?.value, next = filmOfDoc(doc, isFilmEntry(was) ? was : undefined, this.now());
+    if (!next || (isFilmEntry(was) && was.at === next.at)) return;
+    if (!(await this.keep(key, next))) return;
+    const old = [...this.room.entries()].flatMap((e) => (isFilmEntry(e.value) && e.id !== key ? [{ id: e.id, at: e.value.at }] : [])).sort((a, b) => b.at - a.at);
+    for (const e of old.slice(FILMS_KEPT - 1)) await this.keep(e.id, null);
   }
 
   /** `canvas.liveboard.read.v1`. */
@@ -350,7 +363,24 @@ export class LiveboardEngine {
   }
 }
 
+/** The film to show on a board: its newest task's. */
+export function liveFilm(entries: Iterable<{ id: string; value: LiveEntry }>, board: Doc): LiveFilm | null {
+  const all = [...entries];
+  const films = all.flatMap((e) => (isFilmEntry(e.value) ? [{ task: e.id.slice(2), film: e.value }] : [])).sort((a, b) => b.film.at - a.film.at);
+  for (const { task, film } of films) {
+    const t = all.find((e) => e.id === taskKey(task))?.value;
+    if (!isTaskEntry(t) || !board.has(t.frame[0])) continue;
+    const shapes: Record<string, ShapeId> = {};
+    for (const [id, w] of Object.entries(t.steps)) shapes[id] = w[0];
+    for (const [id, w] of Object.entries(t.extra ?? {})) if (id.startsWith("k:")) shapes[id.slice(2)] = w[0];
+    return { task, title: t.title, active: t.status === "active", scenes: film.scenes, said: film.said ?? [], frame: t.frame[0], shapes };
+  }
+  return null;
+}
+
 export interface Liveboard {
+  /** The newest task's film, or null when nothing here has one. */
+  film: LiveFilm | null;
   /** Where the Agent is, for everyone on the board. */
   cursors: AgentCursor[];
   error: string | null;
@@ -399,6 +429,7 @@ export function useLiveboard(
     return () => { off(); chats.current = null; void boards.release(); };
   }, [collab]);
   const [cursors, setCursors] = useState<AgentCursor[]>([]);
+  const [film, setFilm] = useState<LiveFilm | null>(null);
   const [rev, setRev] = useState(0);
 
   useEffect(() => {
@@ -416,6 +447,8 @@ export function useLiveboard(
     const now = hostRef.current.now?.() ?? Date.now();
     const next = room && canvas ? agentCursors(room.entries(), hostRef.current.board(), now) : [];
     setCursors((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
+    const played = room && canvas ? liveFilm(room.entries() as Iterable<{ id: string; value: LiveEntry }>, hostRef.current.board()) : null;
+    setFilm((was) => (JSON.stringify(was) === JSON.stringify(played) ? was : played));
     // A quiet board may receive no more changes after an Agent goes away. Wake at the
     // first visible cursor's expiry, even when a refresh leaves it on the same step.
     if (!room || !next.length) return;
@@ -481,5 +514,5 @@ export function useLiveboard(
     return () => { pending.current?.(null); for (const off of offs) off(); };
   }, [handle, collab]);
 
-  return { cursors, error, makeWay };
+  return { cursors, film, error, makeWay };
 }
