@@ -224,6 +224,7 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .ag-sched > small { font-size: var(--fs-meta); color: var(--muted); }
 .ag-sched-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--sp-1); font-variant-numeric: tabular-nums; }
 .ag-sched-row > span { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+@container ag-workspace (max-width: 520px) { .ag-sched-row > span { flex-basis: 100%; } .ag-sched-row > .btn:nth-child(2) { margin-inline-start: calc(var(--sp-2) * -1); } }
 .ag-sched-row > span > :is(svg, .icon):first-child { vertical-align: text-bottom; }
 .queue .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* A long saved or queued message keeps a readable width: its buttons move under it instead of squeezing it. */
@@ -1268,14 +1269,18 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
    `--raised` is see-through under Liquid Glass and the fields passing beneath were read through both. The strip also
    covers the sheet body's top gutter (the kit's 14px), where a line of the tab showed above it once stuck. Both reach
    2px past the cards on either side: a card's outline is drawn outside its box and ran on through them as two hairlines. */
-.bs-tabs { position: sticky; top: -14px; margin: -14px -2px 0; padding: var(--sp-35) var(--sp-05) 0; z-index: 2; background: var(--sheet); border-bottom: 1px solid var(--hair); overflow-x: auto; scrollbar-width: none; }
+.bs-tabs { position: sticky; top: -14px; margin: -14px -2px 0; padding: var(--sp-35) var(--sp-05) 0; z-index: 2; background: var(--sheet); overflow-x: auto; scrollbar-width: none; }
 .bs-panel { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 .bs-panel[hidden] { display: none; }
 .bs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); align-items: start; }
 .bs-grid > .bot-recovery, .bs-grid > .bot-recovery-note, .bs-grid > .bs-wide, .bs-grid > .bot-duties { grid-column: 1 / -1; }
 .bs-grid > .bot-duties { margin: 0; }
 .bs-card { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
-.bs-card-title { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
+.bs-card-title { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-05) var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
+.bs-card-title > :where(.btn:last-child) { margin-inline-start: auto; }
+.bs-card > .mini-seg { align-self: flex-start; }
+.bs-card > .lbl { margin-bottom: 0; }
+.bs-row > :where(.btn.ghost.sm:first-child) { margin-inline-start: calc(var(--sp-2) * -1); }
 .bs-card-title .muted { font-weight: var(--fw-regular); font-size: var(--fs-meta); }
 .bs-row { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; }
 .bs-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-25); align-items: start; }
@@ -1319,7 +1324,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .bs-preview-card.off { background: var(--wash); color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair); }
 .bs-trigger-card, .bs-handoff-row, .bs-dlq-row { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); }
 .bs-trigger-card.off .bd-t { color: var(--muted); }
-.bs-trigger-card .bd-text, .bs-handoff-row .bd-text, .bs-dlq-row .bd-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.bs-trigger-card .bd-text, .bs-handoff-row .bd-text, .bs-dlq-row .bd-text { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 1px; }
 .bs-trigger-card .bd-s, .bs-handoff-row .bd-s, .bs-dlq-row .bd-s { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .bs-handoff-row > svg { flex: none; color: var(--agent); }
 .bs-dlq-row { align-items: flex-start; box-shadow: inset 2px 0 0 var(--danger); }
@@ -1350,9 +1355,16 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 @container ag-workspace (max-width: 776px) {
   .bs-studio { grid-template-columns: minmax(0, 1fr); }
 }
+/* Between the list and the preview a template had half of what was left: one to a line there reads as on a phone. */
+@container bs-studio (max-width: 960px) {
+  .bot-create-templates { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; }
+}
 @container bs-studio (max-width: 720px) {
   .bs-sidebar { position: static; }
-  .bs-bots { max-height: 140px; }
+  /* The bots lie in one row to scroll sideways: stacked, the list took a third of a phone and cut its third row in half. */
+  .bs-bots { flex-direction: row; gap: var(--sp-1); max-height: none; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .bs-bots::-webkit-scrollbar { display: none; }
+  .bs-bots > li { flex: 0 0 auto; width: min(200px, 62cqw); }
   .bs-templates { flex-direction: row; flex-wrap: wrap; }
   .bs-tpl { width: auto; }
   /* With a bot open the gallery stood between the list and the tabs and left the tab a third of the window. It is
@@ -1364,6 +1376,11 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 @container bs-studio (max-width: 460px) {
   .bs-fields { grid-template-columns: minmax(0, 1fr); }
   .bs-trigger-card, .bs-handoff-row, .bs-dlq-row { flex-wrap: wrap; }
+  /* What starts the bot has the whole width, under its kind and its switch: between them it was a column of single words. */
+  .bs-trigger-card > .bd-text { order: 1; flex-basis: 100%; }
+  .bs-trigger-card > .bd-text + * { margin-inline-start: auto; }
+  .ag-rules th { width: 34%; }
+  .ag-rules td > * { flex: 1 1 100%; }
 }
 /* In a third-width pane the bar's buttons no longer fit one row: they wrap to a second row instead of running past the edge. */
 @container ag-workspace (max-width: 520px) {
