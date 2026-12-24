@@ -1,0 +1,239 @@
+// @vitest-environment happy-dom
+// Conversations as briefs (Labs; src/InboxBrief.tsx) over a fake `mini.messages`: off leaves no trace, whose turn, what waits first,
+// the facts above a mail, one line answered beside itself, the days, and switching off with a mail open.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+
+const fake = vi.hoisted(() => ({
+  identity: { account: "acct", org: "org1", personal: false, self: { id: "usr_me", name: "Vinny Kumar" } } as { account: string; org: string | null; personal: boolean; self: { id: string; name: string } },
+  meError: null as unknown,
+  convs: [] as { id: string; [k: string]: unknown }[],
+  hist: {} as Record<string, { seq: number; [k: string]: unknown }[]>,
+  subs: new Map<string, Set<(m: unknown) => void>>(),
+  sent: [] as { conversation: string; body: string; replyTo?: string }[],
+  created: [] as { kind: string; title?: string; members: string[]; [k: string]: unknown }[],
+  read: [] as { conversation: string; seq: number }[],
+  host: new Map<string, Set<(e: unknown) => void>>(),
+  bots: [] as unknown[],
+  offline: false,
+  portal: {} as Record<string, unknown>,
+}));
+
+const sdk = vi.hoisted(() => {
+  const emitMsg = (cid: string, m: unknown) => { for (const f of fake.subs.get(cid) ?? []) f(m); };
+  const handle = (id: string) => ({
+    id,
+    history: async (since?: number, limit = 50) => {
+      const all = (fake.hist[id] ?? []).slice().sort((a, b) => a.seq - b.seq);
+      return since === undefined ? all.slice(-limit) : all.filter((m) => m.seq > since).slice(0, limit);
+    },
+    send: async (m: { body: string; replyTo?: string }) => {
+      // the SDK answers a send it could not deliver with a pending message and queues it
+      if (fake.offline) return { pending: true, clientId: "cid1", conversation: id, body: m.body, at: 9_000 };
+      fake.sent.push({ conversation: id, ...m });
+      const stored = { id: `m${(fake.hist[id]?.length ?? 0) + 1}`, conversation: id, seq: (fake.hist[id]?.length ?? 0) + 1, from: `user:${fake.identity.self.id}`, body: m.body, replyTo: m.replyTo, mentions: [], hops: 0, at: Date.now() };
+      const list = fake.hist[id] ?? [];
+      fake.hist[id] = list;
+      list.push(stored);
+      return stored;
+    },
+    subscribe: (type: string, cb: (m: unknown) => void) => {
+      if (type !== "message") return () => {};
+      const set = fake.subs.get(id) ?? new Set();
+      fake.subs.set(id, set.add(cb));
+      return () => set.delete(cb);
+    },
+    markRead: async (o: { seq?: number }) => { fake.read.push({ conversation: id, seq: o.seq ?? 0 }); },
+    members: async () => fake.convs.find((c) => c.id === id),
+    close: () => {},
+  });
+  const messages = {
+    me: async () => { if (fake.meError) throw fake.meError; return fake.identity; },
+    conversations: async () => fake.convs.map((c) => ({ ...c })),
+    get: async (id: string) => ({ ...fake.convs.find((c) => c.id === id) }),
+    create: async (o: { kind: string; title?: string; members: string[] }) => {
+      fake.created.push(o);
+      const c = { id: `new${fake.created.length}`, org: "org1", kind: o.kind, title: o.title, scope: { kind: "org", id: "org1" }, members: [`user:${fake.identity.self.id}`, ...o.members], createdBy: fake.identity.self.id, createdAt: 1, head: 0, lastAt: 1, mine: [{ address: `user:${fake.identity.self.id}`, readSeq: 0, unread: 0 }], unread: 0 };
+      fake.convs.push(c);
+      return c;
+    },
+    open: handle,
+    mail: { inbox: async () => [], send: vi.fn() },
+    pending: async () => [],
+    flush: vi.fn(async () => {}),
+  };
+  const mini = {
+    settings: {} as Record<string, unknown>,
+    context: { workspace: "acct/ws1", account: "acct", org: "org1" },
+    view: { id: "inbox", params: undefined as unknown, slot: "full-page" },
+    ui: { openView: vi.fn(), toast: vi.fn(), setTitle: vi.fn() },
+    call: vi.fn(async (action: string): Promise<unknown> => (action === "agent.bots.list.v1" ? { bots: fake.bots } : {})),
+    on: (type: string, cb: (e: unknown) => void) => { const s = fake.host.get(type) ?? new Set(); fake.host.set(type, s.add(cb)); return () => s.delete(cb); },
+    messages,
+    portal: {
+      request: vi.fn(async (_acct: string, _method: string, path: string) => {
+        const hit = Object.entries(fake.portal).find(([k]) => `/${path}`.startsWith(k));
+        if (!hit) throw Object.assign(new Error("not found"), { code: "not_found", status: 404 });
+        return hit[1];
+      }),
+    },
+  };
+  return { mini, emitMsg };
+});
+vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: sdk.mini }));
+
+import { Inbox } from "../src/Inbox";
+import type { Ctx } from "../src/core";
+
+const host = document.createElement("div");
+document.body.append(host);
+const flush = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const wait = async (ms: number) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); await flush(); };
+const click = async (el: Element | undefined | null) => { if (!el) throw new Error("nothing to click"); await act(async () => { (el as HTMLElement).click(); }); await flush(); };
+const need = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("expected something here"); return v; };
+const rows = () => [...document.querySelectorAll<HTMLElement>(".tb-in-row")];
+const type = async (el: HTMLInputElement | HTMLTextAreaElement, value: string) => { await act(async () => { el.value = value; el.setSelectionRange?.(value.length, value.length); el.dispatchEvent(new Event("input", { bubbles: true })); }); };
+const key = async (el: Element, k: string) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
+const emitHost = async (type: string, e: unknown) => { await act(async () => { for (const f of fake.host.get(type) ?? []) f(e); }); };
+
+const TEAM: Ctx = { account: "acct", org: "org1", workspace: "acct/ws1" };
+const ME = "user:usr_me", PRIYA = "user:usr_priya", AVA = "user:usr_ava";
+
+const msg = (cid: string, seq: number, from: string, body: string, at = 1_000 + seq) => ({ id: `${cid}-m${seq}`, conversation: cid, seq, from, body, mentions: [], hops: 0, at });
+const conv = (o: { id: string; [k: string]: unknown }) => ({ org: "org1", scope: { kind: "org", id: "org1" }, members: [ME, PRIYA], createdBy: "usr_priya", createdAt: 1, head: 0, lastAt: 1, mine: [{ address: ME, readSeq: 0, unread: 0 }], unread: 0, ...o });
+
+const ASK = "Hi Vinny,\n\nCan we move the tasting to 28 December? Who gives the welcome? The ferry has to be booked by 1 January.";
+function seed() {
+  const now = Date.now(), day = 864e5;
+  fake.identity = { account: "acct", org: "org1", personal: false, self: { id: "usr_me", name: "Vinny Kumar" } };
+  fake.convs = [
+    conv({ id: "c1", kind: "mail", title: "Opening night", members: [ME, PRIYA, AVA], head: 3, lastAt: now, mine: [{ address: ME, readSeq: 3, unread: 0 }] }),
+    conv({ id: "c2", kind: "dm", head: 1, lastAt: now - day }),
+    conv({ id: "c3", kind: "dm", members: [ME, AVA], head: 2, lastAt: now - 2 * day }),
+    conv({ id: "c4", kind: "channel", title: "design", members: [ME, PRIYA, AVA], head: 2, lastAt: now - 3 * day }),
+  ];
+  fake.hist = {
+    c1: [msg("c1", 1, ME, "Hi both, here is the plan.", now - 5 * day), msg("c1", 2, AVA, "We agreed on the blue poster.", now - 4 * day), msg("c1", 3, PRIYA, ASK, now)],
+    c2: [msg("c2", 1, ME, "Could you lend me the cable?", now - day)],
+    c3: [msg("c3", 1, ME, "It is paid", now - 2 * day), msg("c3", 2, AVA, "Thanks, all good", now - 2 * day)],
+    c4: [msg("c4", 1, PRIYA, `@{${ME}} is that all right?`, now - 3 * day), msg("c4", 2, AVA, "I like it", now - 3 * day)],
+  };
+  const person = (id: string, name: string) => ({ id, name, email: `${id}@acme.test`, role: "member" });
+  fake.portal = {
+    "/workspaces/ws1/board": { board: { id: "b", workspace: { id: "ws1", name: "Eng" }, project: null, columns: [], fields: [], cardFields: [], template: null, onboarded: true }, tasks: [], can: { write: true, delete: true, columns: false },
+      people: [person("usr_me", "Vinny Kumar"), person("usr_priya", "Priya Raman"), person("usr_ava", "Ava Lund")] },
+    "/orgs/org1/bots/members": { bots: [] },
+    "/orgs/org1/federation": { portal: { enabled: false }, policy: { enabled: false, allow: [] } },
+  };
+}
+
+beforeEach(() => {
+  fake.meError = null; fake.convs = []; fake.hist = {}; fake.subs.clear(); fake.sent = []; fake.created = []; fake.read = []; fake.host.clear(); fake.bots = []; fake.portal = {}; fake.offline = false;
+  sdk.mini.call.mockClear(); sdk.mini.portal.request.mockClear();
+});
+afterEach(() => { render(null, host); });
+
+const mount = async (ctx: Ctx) => { await act(async () => { render(h(Inbox, { ctx }), host); }); await flush(); };
+
+const lab = async (on: boolean) => { sdk.mini.settings = { labsInboxBrief: on }; await emitHost("settings", sdk.mini.settings); await flush(); };
+const open = async (id: string) => { await click(host.querySelector(`[data-conversation="${id}"]`)); await wait(30); };
+const chip = (id: string) => host.querySelector(`[data-conversation="${id}"] .tb-br-turn`)?.textContent?.trim();
+const tabs = () => [...host.querySelectorAll('.tb-br-tabs [role="tab"]')].map((t) => t.textContent);
+
+describe("conversations as briefs (Labs)", () => {
+  beforeEach(async () => { seed(); sdk.mini.settings = { labsInboxBrief: true }; });
+
+  it("leaves no trace while it is off", async () => {
+    sdk.mini.settings = {};
+    await mount(TEAM);
+    await open("c1");
+    expect(host.querySelector('[class*="tb-br-"], [data-brief]')).toBeNull();
+    expect(host.querySelectorAll(".tb-in-item")).toHaveLength(3);
+  });
+
+  it("says whose turn each conversation is on, and counts them in the tabs", async () => {
+    await mount(TEAM);
+    expect(["c1", "c2", "c3", "c4"].map(chip)).toEqual(["Your reply", "Waiting for Priya", "Settled", "Your reply"]);
+    expect(tabs()).toEqual(["All 4", "Your reply 2", "Waiting 1"]);
+    await click([...host.querySelectorAll('.tb-br-tabs [role="tab"]')][1]);
+    expect(rows().map((r) => r.dataset.conversation)).toEqual(["c1", "c4"]);
+  });
+
+  it("puts the questions first, and opens the one pressed", async () => {
+    await mount(TEAM);
+    const asks = [...host.querySelectorAll<HTMLElement>(".tb-br-first li button")];
+    expect(host.querySelector(".tb-br-first h2")?.textContent).toBe("2 conversations wait for your reply");
+    expect(asks[0]?.textContent).toContain("Can we move the tasting to 28 December?");
+    expect(asks[0]?.textContent).toContain("1 more question");
+    await click(asks[0]);
+    await wait(30);
+    expect(host.querySelector(".tb-br-letters")).not.toBeNull();
+  });
+
+  it("sums a mail up above it, and folds the read letters before the last two", async () => {
+    await mount(TEAM);
+    await open("c1");
+    const facts = [...host.querySelectorAll<HTMLElement>(".tb-br-fact")].map((f) => f.textContent);
+    expect(facts[0]).toContain("Your reply");
+    expect(facts).toContain("Open questions2");
+    expect(facts).toContain("Agreed1");
+    expect(host.querySelectorAll(".tb-br-fold")).toHaveLength(1);
+    await click(host.querySelector(".tb-br-fold button"));
+    expect(host.querySelectorAll(".tb-br-fold")).toHaveLength(0);
+    const open2 = need([...host.querySelectorAll<HTMLButtonElement>("button.tb-br-fact")].find((f) => f.textContent?.startsWith("Open")));
+    await click(open2);
+    expect(open2.getAttribute("aria-expanded")).toBe("true");
+    expect([...host.querySelectorAll(".tb-br-points:not([hidden]) .tb-br-point")].map((x) => x.textContent)).toEqual(["Can we move the tasting to 28 December?", "Who gives the welcome?"]);
+  });
+
+  it("answers one line: the words go with the line they answer, and only when the person sends them", async () => {
+    await mount(TEAM);
+    await open("c1");
+    await click(host.querySelector(".tb-br-ask"));
+    const box = need(host.querySelector<HTMLTextAreaElement>(".tb-br-box textarea"));
+    expect(document.activeElement).toBe(box);
+    await type(box, "Yes, the 28th works");
+    expect(fake.sent).toEqual([]);
+    await key(box, "Enter");
+    await wait(40);
+    expect(fake.sent).toHaveLength(1);
+    expect(fake.sent[0]).toMatchObject({ conversation: "c1", replyTo: "c1-m3", body: "> Can we move the tasting to 28 December?\n\nYes, the 28th works" });
+    expect(host.querySelector(".tb-br-note")?.textContent).toContain("Yes, the 28th works");
+    // The next question is under the keyboard, and the mail still waits for it.
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Answer: Who gives the welcome?");
+    expect(chip("c1")).toBe("Your reply");
+  });
+
+  it("keeps a half-written answer when the box is closed", async () => {
+    await mount(TEAM);
+    await open("c1");
+    await click(host.querySelector(".tb-br-ask"));
+    await type(need(host.querySelector<HTMLTextAreaElement>(".tb-br-box textarea")), "Let me che");
+    await key(need(host.querySelector(".tb-br-box textarea")), "Escape");
+    await wait(30);
+    expect(host.querySelector(".tb-br-box")).toBeNull();
+    await click(host.querySelector(".tb-br-ask"));
+    expect(host.querySelector<HTMLTextAreaElement>(".tb-br-box textarea")?.value).toBe("Let me che");
+    expect(fake.sent).toEqual([]);
+  });
+
+  it("shows the days said and the days ahead, and today's is the one marked", async () => {
+    await mount(TEAM);
+    await open("c1");
+    const stops = [...host.querySelectorAll<HTMLElement>(".tb-br-days li")];
+    expect(stops.filter((s) => s.dataset.kind === "said").length).toBeGreaterThanOrEqual(2);
+    expect(host.querySelectorAll('.tb-br-days [aria-current="true"]')).toHaveLength(1);
+  });
+
+  it("goes back to the plain Inbox when switched off with a mail open, keeping the draft", async () => {
+    await mount(TEAM);
+    await open("c1");
+    await type(need(host.querySelector<HTMLTextAreaElement>(".tb-in-input textarea")), "Almost");
+    await lab(false);
+    expect(host.querySelector('[class*="tb-br-"]')).toBeNull();
+    expect(host.querySelector<HTMLTextAreaElement>(".tb-in-input textarea")?.value).toBe("Almost");
+    await lab(true);
+    expect(host.querySelector(".tb-br-letters")).not.toBeNull();
+  });
+});
