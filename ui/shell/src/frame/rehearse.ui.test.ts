@@ -81,7 +81,7 @@ describe("the list", () => {
     mount();
     act(() => { rehearseOpen.value = true; });
     await flush();
-    act(() => { steps()[0]!.dispatchEvent(new Event("focus")); });
+    act(() => { steps()[0]!.focus(); });
     await flush();
     expect(document.querySelector(".rh-layer")!.getAttribute("data-step")).toBe("palette");
     expect(document.querySelector(".rh-keys")).not.toBeNull();
@@ -155,7 +155,7 @@ describe("the list", () => {
     mount();
     act(() => { rehearseOpen.value = true; });
     await flush();
-    act(() => { steps()[3]?.dispatchEvent(new Event("focus")); });
+    act(() => { steps()[3]!.focus(); });
     await flush();
     expect(document.querySelector(".rh-layer")?.getAttribute("data-step")).toBe("agent");
     expect(document.querySelector(".rh-hand")).toBeNull();
@@ -171,7 +171,7 @@ describe("the list", () => {
       mount();
       act(() => { rehearseOpen.value = true; });
       await flush();
-      act(() => { steps()[3]?.dispatchEvent(new Event("focus")); });
+      act(() => { steps()[3]!.focus(); });
       await flush();
       expect(document.querySelector(".rh-layer")?.getAttribute("data-step")).toBe("agent");
       // Reduced motion draws no hand; the words say whether there was a button to walk to.
