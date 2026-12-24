@@ -17,7 +17,7 @@ import { dropAuto, fetchMissing, waits, finishPage, getPage, putPage, putPicture
 import { catchUp, getReady, search } from "./core/search";
 import { keptLines, writeLine } from "./core/short";
 import { follow, restoreSite, syncSchedule, unfollow, updateSite } from "./core/sites";
-import { change, chosenNow, eachPosts, followedBy, FRESH, get, postsOf, publicPage, publicPost, publicSite, siteList, sweep, syncFresh, type FreshSite, type StoredPage, type StoredPost } from "./core/store";
+import { change, chosenNow, eachPosts, followedBy, FRESH, get, postsOf, publicPage, publicSite, siteList, sweep, syncFresh, type FreshSite, type StoredPage, type StoredPost } from "./core/store";
 import { ARTICLES_APP, BROWSER_APP, KEYS, LIMITS, type Actions, type Post, type PostBody, type SavedPage } from "./core/types";
 import { newWidget } from "./core/widgets";
 import { foundPages, LAUNCHER_ROWS, newScreen, savedScreen } from "./launcherScreen";
