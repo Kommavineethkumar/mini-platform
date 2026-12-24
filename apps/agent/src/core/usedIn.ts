@@ -74,7 +74,7 @@ export async function chatsUsing(kv: Reads, source: unknown, limit: number, now:
   const [convs, gone] = await Promise.all([many(kv, ids.map(K.conv)), many(kv, ids.map(tombstoneKey))]);
   const items = ids.flatMap((id, i): KeptItem[] => {
     const conv = convs[i] as Conversation | null | undefined;
-    if (!isRecord(conv) || conv.id !== id || !Array.isArray(conv.items) || (gone[i] !== undefined && gone[i] !== null)) return [];
+    if (!isRecord(conv) || conv.id !== id || conv.leaving || !Array.isArray(conv.items) || (gone[i] !== undefined && gone[i] !== null)) return [];
     // An answer on a branch that was set aside is not in the thread: the chat counts only for the answers a person can go to.
     const at = (chats.get(id) ?? []).flatMap((run) => { const item = conv.items.find((x) => x.kind === "run" && x.runId === run.id); return item ? [{ run, item: item.id }] : []; });
     const newest = at[0];

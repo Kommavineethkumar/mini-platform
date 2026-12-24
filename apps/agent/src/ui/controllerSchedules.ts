@@ -86,7 +86,8 @@ export async function startControllerScheduler(h: ScheduleHost): Promise<Schedul
     run: async schedule => {
       const chat = await h.store.getConversation(schedule.chatId);
       if (h.disposed) return;
-      if (!chat) { await h.store.deleteSchedule(schedule.id); return; }
+      // (a chat the person just deleted can still come back: its schedule waits, and goes at its next time if the chat did)
+      if (!chat) { if (!(await h.store.isLeaving(schedule.chatId))) await h.store.deleteSchedule(schedule.id); return; }
       // a bot's schedule is the host's (it goes through the bot's work gate in the worker), never fired from a view
       if (chat.bot) return;
       let text = schedule.prompt;

@@ -88,7 +88,7 @@ import { DRAFT_MAX_TOKENS, MAX_PROMPTS, checkDraft, checkSteps, draftRequest, pa
 import { notInUse } from "../core/skillChoices";
 import { canTeach, chatRequest, chatTemplate, cleanDraft, finishedRuns, leftOutLine, lessonOf, withoutPrivate } from "../core/skillFromChat";
 import { setHintState, toolActions, type HintState, type HintStore, type SkillOffer } from "../core/skillHints";
-import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, titleFrom, updateKv } from "../core/store";
+import { AgentStore, K, LEAVING_LEASE_MS, leavingOver, type LeavingChat, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, titleFrom, updateKv } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { BRING_WORDS, bringChat } from "../core/chatBring";
 import { CATCH_UP, CATCH_UP_CHARS, carryChat } from "../core/team/carry";
@@ -138,7 +138,7 @@ import { readGathered } from "./askSetReads";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
 import { OFFICE_ATTACH, officeLabel, officeReadError, readOfficeFile } from "./officeText";
 import { botOwned, settledToast } from "./attention";
-import { sendReviewToEditor, toastOpenRun } from "./common";
+import { sendReviewToEditor, toast, toastOpenRun } from "./common";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, foreignRunProgressed, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
 import { rewindTo } from "./rewind";
 import type { ChangeSet } from "../core/change-set";
@@ -185,7 +185,7 @@ import { NOTES_TRASH_ACTION, NOTES_TRASH_PAGE, spotView } from "./stainSpot";
 import { answerStainMoved, watchStainMoved, type StainMoved } from "./stainMovedHeard";
 import { watchStainShellForgot } from "./stainShellForgot";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
-import { foreignLiveRun, foreignRunWords, usageLast7Days, type ForeignRun, type AgentFocus, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
+import { LEAVING_MS, canUndoDelete, foreignLiveRun, foreignRunWords, usageLast7Days, type ForeignRun, type AgentFocus, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
 import { askPair, askProjectNames, projectNamesOn } from "./projectNames";
 import { teamChatsFor } from "./team/look";
 import { chatKinFrom } from "./sidebar";
@@ -246,6 +246,8 @@ const ADMITTED_SEND = "A run had already started on this message, so it may have
 /** The person's own prompt templates (this app's storage for the person). */
 const TEMPLATES_KEY = "ui:promptTemplates";
 /** The answers the person kept (core/kept-answers.ts). */
+/** After a removal that failed, or one another view began: how long until this view looks again. */
+const LEAVING_RETRY_MS = 30_000;
 const KEPT_ANSWERS_KEY = "ui:keptAnswers";
 const MAX_TEMPLATES = 50;
 const MAX_PINS = 20;
@@ -1259,6 +1261,7 @@ export class Controller {
     this.work?.stop();
     this.health.stop();
     this.stopPoll();
+    clearTimeout(this.leavingTimer);
     clearTimeout(this.wakeTimer);
     clearTimeout(this.tasksTimer);
     this.tasksWatchers = 0;
@@ -1313,6 +1316,8 @@ export class Controller {
       if (found.some(Boolean)) convs = await this.store.listConversations().catch(() => convs);
     }
     this.set({ convs: convs ?? [], ready: true, chatListRead: convs ? undefined : { phase: "unavailable" } });
+    // Chats deleted before Mini was closed: their time goes on, and what is over is removed now.
+    void this.syncLeaving();
     this.health.start();
     // Start templates, schedules & bots' mail concurrently so they never block initial conversation display. Mail starts
     // here, as soon as the chats are listed; its watcher is fetched now, apart from the view's own code.
@@ -1369,7 +1374,7 @@ export class Controller {
     this.enterNewChat(false);
     this.broughtBack = {};
     const reading = { phase: "checking" } as const;
-    this.set({ conv: undefined, runs: {}, convs: [], error: undefined, chatListRead: reading,
+    this.set({ conv: undefined, runs: {}, convs: [], leaving: undefined, error: undefined, chatListRead: reading,
       tasks: { loaded: false, runs: [], queued: [], days: [], totals: { runs: 0, input: 0, output: 0 }, pausing: [] } });
     const nav = this.navSeq;
     const convs = await this.refreshList().catch(() => undefined);
@@ -3534,8 +3539,8 @@ export class Controller {
    * forgotten (the setting says whether that is the default), its finished-task records go with it, and the files the agent
    * made for it are removed when the person chose to and the app has a delete action. Files that replaced something stay.
    */
-  async remove(id: string, choices: DeleteChoices = {}): Promise<DeleteOutcome> {
-    const chat = await this.store.getConversation(id);
+  async remove(id: string, choices: DeleteChoices = {}, leaving?: LeavingChat): Promise<DeleteOutcome> {
+    const chat = await this.store.keptConversation(id);
     if (!chat) {
       const deletion = await this.botDeletion(id) as { started?: boolean } | undefined;
       // A chat whose deletion stopped part way (its record already gone): its cleanup is finished now.
@@ -3556,7 +3561,7 @@ export class Controller {
         return { forgotten: 0, filesDeleted: 0, filesAsked: 0, filesKept: 0 };
       }, true, true));
     }
-    if (!chat.bot) return this.removeUnlocked(id, choices);
+    if (!chat.bot) return this.removeUnlocked(id, choices, leaving);
     // ponytail: external file deletes are not journaled; retrying partial cleanup could repeat them.
     if (choices.deleteFiles) throw new Error("Delete bot-created files separately before deleting the bot; automatic file deletion cannot be retried safely.");
     return this.store.withBotDeletion(id, (check) => this.store.withBotLock(id, async () => {
@@ -3567,7 +3572,7 @@ export class Controller {
     }, true));
   }
 
-  private async removeUnlocked(id: string, choices: DeleteChoices): Promise<DeleteOutcome> {
+  private async removeUnlocked(id: string, choices: DeleteChoices, leaving?: LeavingChat): Promise<DeleteOutcome> {
     const sess = this.sessionOf(id);
     if (sess) {
       sess.stop();
@@ -3581,7 +3586,7 @@ export class Controller {
     this.storedRevs.delete(id);
     this.chipsOf.delete(id);
     const out: DeleteOutcome = { forgotten: 0, filesDeleted: 0, filesAsked: 0, filesKept: 0 };
-    const chat = (await this.store.getConversation(id)) ?? undefined;
+    const chat = await this.store.keptConversation(id);
     const mctx = this.memoryContext(chat);
     // Files first: the run records that list them go with the chat.
     const { files } = await this.store.chatFiles(id).catch(() => ({ files: [] as Awaited<ReturnType<AgentStore["chatFiles"]>>["files"] }));
@@ -3589,6 +3594,10 @@ export class Controller {
     out.filesKept = kept.length;
     if (choices.deleteFiles) {
       for (const f of removable) {
+        const file = `${f.app}\n${f.id}`;
+        // Asked for already by a view that stopped part way: what has that name now may be something else.
+        if (leaving?.tried?.includes(file)) continue;
+        if (leaving) await this.store.leavingFileTried(id, file);
         try {
           const r = await this.mini.invoke(f.deleteAction!, { id: f.id });
           if (r.status === "ok") out.filesDeleted++;
@@ -3613,6 +3622,135 @@ export class Controller {
     if (this.state.memory.open) void this.loadMemory();
     void this.publishQueued();
     return out;
+  }
+
+  // ---------------------------------------------------------------- a chat just deleted, that Undo can bring back
+
+  /** This view, among the ones that may remove the same chat. */
+  private readonly leaver = globalThis.crypto.randomUUID();
+  private leavingTimer?: ReturnType<typeof setTimeout>;
+  /** The chat that was open here when the person deleted it: Undo opens it again. */
+  private leftOpen?: string;
+
+  /**
+   * The person deleted chat `id`: a run in it is stopped, and it goes from every list, search, view and agent at once. What
+   * is stored, and what they chose to have go with it, is removed when `LEAVING_MS` is over, when they close the line, or,
+   * if Mini was closed first, the next time the Agent opens. Resolves with the outcome only for a chat that went at once.
+   */
+  async deleteChat(id: string, choices: DeleteChoices = {}): Promise<DeleteOutcome | undefined> {
+    const chat = await this.store.getConversation(id);
+    const kv = this.platform.store;
+    if (!chat || !canUndoDelete(chat) || !kv.compareExchange || !kv.delete) return this.remove(id, choices);
+    const sess = this.sessionOf(id);
+    if (sess) {
+      sess.stop();
+      await sess.idle();
+    } else if (chat.lastRunId && (chat.lastStatus === "running" || chat.lastStatus === "waiting")) {
+      await this.requestStop(chat.lastRunId).catch(() => undefined);
+    }
+    await this.persistDraft(id).catch(() => undefined);
+    const wasOpen = this.state.conv?.id === id;
+    if (!await this.store.leaveConversation(id, choices, Date.now() + LEAVING_MS)) throw new Error("Conversation no longer exists.");
+    if (wasOpen) this.leftOpen = id;
+    await this.syncLeaving();
+    this.tasksChanged();
+    this.announce();
+    return undefined;
+  }
+
+  /** Undo, while there is time: the chat is back as it was, in every view. */
+  async undoDelete(id: string): Promise<void> {
+    if (!await this.store.returnConversation(id)) {
+      await this.syncLeaving();
+      throw new Error("The time to undo was over, so the chat is gone.");
+    }
+    await this.refreshList();
+    this.tasksChanged();
+    this.announce();
+    if (this.leftOpen === id && !this.state.conv && this.newChatEmpty()) await this.open(id);
+  }
+
+  /** The person closed the line: chat `id` is removed now. */
+  dismissDelete(id: string): Promise<void> {
+    return this.finishLeaving(id, true);
+  }
+
+  /** Follow the chats that were just deleted, here or in another view: out of sight, the line with Undo, and their removal in time. */
+  private async syncLeaving(): Promise<void> {
+    const workspace = this.selWorkspace;
+    const rows = await this.store.leavingChats().catch(() => undefined);
+    if (!rows || this.disposed || this.selWorkspace !== workspace) return;
+    const now = Date.now();
+    const shown = rows.filter((r) => !leavingOver(r, now)).map(({ id, title, until }) => ({ id, title, until }));
+    if (JSON.stringify(shown) !== JSON.stringify(this.state.leaving ?? [])) this.set({ leaving: shown });
+    for (const r of rows) {
+      this.chatCache.delete(r.id);
+      // A run going in it here is stopped too, also where this view cannot be seen and hears no stop request.
+      const sess = this.sessionOf(r.id);
+      if (sess?.snapshot.running && await this.store.isLeaving(r.id).catch(() => false)) sess.stop();
+      if (this.state.conv?.id !== r.id && !this.state.convs.some((x) => x.id === r.id)) continue;
+      if (await this.store.isLeaving(r.id).catch(() => false)) this.hideChat(r.id);
+    }
+    this.scheduleLeaving(rows);
+  }
+
+  private scheduleLeaving(rows: readonly LeavingChat[], least = 0): void {
+    clearTimeout(this.leavingTimer);
+    if (this.disposed || !rows.length) return;
+    const now = Date.now();
+    const wait = (r: LeavingChat) => leavingOver(r, now) ? (r.by && r.by !== this.leaver ? (r.at ?? 0) + LEAVING_LEASE_MS - now : 0) : r.until - now;
+    this.leavingTimer = setTimeout(() => void this.finishDue(), Math.min(LEAVING_LEASE_MS, Math.max(least, Math.min(...rows.map(wait)))));
+  }
+
+  private async finishDue(): Promise<void> {
+    const workspace = this.selWorkspace;
+    const rows = await this.store.leavingChats().catch(() => []);
+    for (const r of rows) if (!this.disposed && this.selWorkspace === workspace && leavingOver(r, Date.now())) await this.finishLeaving(r.id);
+    if (this.disposed || this.selWorkspace !== workspace) return;
+    await this.syncLeaving();
+    // What is left over its time is another view's to finish, or failed here: looked at again later, never in a tight loop.
+    const left = await this.store.leavingChats().catch(() => rows);
+    if (left.some((r) => leavingOver(r, Date.now()))) this.scheduleLeaving(left, LEAVING_RETRY_MS);
+  }
+
+  /** The view is removing these now: its own timer and a press on the line never do it twice. */
+  private readonly finishing = new Set<string>();
+  /** Chats whose removal failed here once: said once. */
+  private readonly finishFailed = new Set<string>();
+  private async finishLeaving(id: string, now = false): Promise<void> {
+    if (this.finishing.has(id)) return;
+    this.finishing.add(id);
+    try {
+      const row = await this.store.claimLeaving(id, this.leaver, now);
+      if (!row) return;
+      this.set({ leaving: (this.state.leaving ?? []).filter((x) => x.id !== id) });
+      if (this.leftOpen === id) this.leftOpen = undefined;
+      const r = await this.remove(id, row.choices, row);
+      await this.store.forgetLeaving(id);
+      this.announce();
+      const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+      const bits = [
+        r.forgotten ? `forgot ${count(r.forgotten, "note")}` : "",
+        r.filesDeleted ? `deleted ${count(r.filesDeleted, "file")}` : "",
+        r.filesAsked ? `${count(r.filesAsked, "file")} ${r.filesAsked === 1 ? "needs" : "need"} your OK in Requests before ${r.filesAsked === 1 ? "it goes" : "they go"}` : "",
+      ].filter(Boolean);
+      if (bits.length) toast(this, `Chat deleted: ${bits.join(", ")}.`);
+    } catch (e) {
+      // Still written down as leaving: tried again while a view is open, and whenever the Agent opens.
+      if (!this.finishFailed.has(id)) this.note(`A deleted chat is out of your lists, but some of it is still stored (${errMessage(e)}). Mini tries again by itself.`);
+      this.finishFailed.add(id);
+    } finally {
+      this.finishing.delete(id);
+    }
+  }
+
+  /** Chat `id` leaves this view, with nothing it keeps touched: the list, its runs, and the screen. */
+  private hideChat(id: string): void {
+    this.set({
+      convs: this.state.convs.filter((x) => x.id !== id),
+      runs: Object.fromEntries(Object.entries(this.state.runs).filter(([, r]) => r.conversationId !== id)),
+    });
+    if (this.state.conv?.id === id) this.newChat();
   }
 
   /**
@@ -10499,6 +10637,7 @@ export class Controller {
     const have = this.state.runs[id];
     if (have && have.status !== "running") return have;
     const run = await this.store.getRun(id).catch(() => undefined);
+    if (run && await this.store.isLeaving(run.conversationId).catch(() => false)) return undefined;
     if (run && !(have && have.status === "running")) this.set({ runs: { ...this.state.runs, [id]: run } });
     return run ?? have;
   }
@@ -11036,6 +11175,7 @@ export class Controller {
     const convs = await this.store.listConversations().catch(() => undefined);
     if (this.disposed || this.selWorkspace !== workspace || this.mini.context?.workspace !== hostWorkspace) return undefined;
     if (convs) this.set({ convs, chatListRead: undefined });
+    void this.syncLeaving();
     void this.loadBotStarted(); // what the bots handed to each other follows the list (nothing is read with no bot)
     this.schedulePoll();
     return convs;
@@ -11103,6 +11243,8 @@ export class Controller {
     try {
       this.liveOffs.push(this.mini.on("storage.changed", (e) => {
         const id = this.state.conv?.id;
+        // A chat was deleted or brought back in another view: this one agrees at once.
+        if ((e as { key?: unknown } | undefined)?.key === K.leaving) void this.refreshList();
         if (id && (e as { key?: unknown } | undefined)?.key === K.conv(id) && !this.ownRunning()) wake();
       }));
     } catch {
@@ -11321,6 +11463,7 @@ export class Controller {
   }
 
   private async sync(): Promise<boolean> {
+    void this.syncLeaving();
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return false;
     let ownRunning = false;
     let changed = false;

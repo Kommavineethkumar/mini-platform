@@ -251,7 +251,7 @@ describe("Deleting from the chat list", () => {
   it("runs one explicit chat deletion for two confirm clicks in the same tick", async () => {
     const { c } = await setup();
     const cv: ConversationSummary = { id:"conv_fixture", title:"Synthetic chat", updatedAt:1 };
-    const remove = vi.spyOn(c, "remove").mockResolvedValue({ forgotten:0, filesDeleted:0, filesAsked:0, filesKept:0 });
+    const remove = vi.spyOn(c, "deleteChat").mockResolvedValue(undefined);
     const close = vi.fn();
     await act(() => render(<DeleteConfirm c={c} cv={cv} running={false} onClose={close} />, root));
     await settle();
@@ -265,7 +265,7 @@ describe("Deleting from the chat list", () => {
     const { c } = await setup();
     const cv: ConversationSummary = { id: "conv_fixture", title: "Synthetic chat", updatedAt: 1 };
     vi.spyOn(c, "deletePreview").mockResolvedValue({ learned: [], removable: [{ title: "Synthetic file", app: "fixture" }], kept: [] });
-    const remove = vi.spyOn(c, "remove").mockResolvedValue({ forgotten: 0, filesDeleted: 0, filesAsked: 0, filesKept: 0 });
+    const remove = vi.spyOn(c, "deleteChat").mockResolvedValue(undefined);
     await act(() => render(<DeleteConfirm c={c} cv={cv} running={false} onClose={() => {}} />, root));
     await settle();
     const checkbox = root.querySelector<HTMLInputElement>('input[type="checkbox"]');
@@ -286,7 +286,7 @@ describe("Deleting from the chat list", () => {
     const cv: ConversationSummary = { id:"conv_fixture", title:"Synthetic chat", updatedAt:1 };
     let fail!: (error: Error) => void;
     vi.spyOn(c, "deletePreview").mockReturnValue(new Promise((_resolve, reject) => { fail = reject; }));
-    const remove = vi.spyOn(c, "remove").mockResolvedValue({ forgotten:0, filesDeleted:0, filesAsked:0, filesKept:0 });
+    const remove = vi.spyOn(c, "deleteChat").mockResolvedValue(undefined);
     await act(() => render(<DeleteConfirm c={c} cv={cv} running={false} onClose={() => {}} />, root));
     expect(button("Delete chat")?.disabled).toBe(true);
     expect(remove).not.toHaveBeenCalled();
@@ -297,11 +297,11 @@ describe("Deleting from the chat list", () => {
     expect(remove).toHaveBeenCalledExactlyOnceWith(cv.id, { forgetMemory:false, deleteFiles:false });
   });
 
-  it("says a run is stopped first while one is going", async () => {
+  it("says a run is stopped, and not started again by Undo, while one is going", async () => {
     const { c } = await setup();
     const cv: ConversationSummary = { id: "conv_plain", title: "Notes", updatedAt: 1 };
     await act(() => render(<DeleteConfirm c={c} cv={cv} running onClose={() => {}} />, root));
-    expect(root.textContent).toContain("The run going in it stops first.");
+    expect(root.textContent).toContain("The run going in it stops, and Undo does not start it again.");
   });
 });
 
@@ -309,7 +309,7 @@ it.each([false, true])("cancels an Agent deletion before its old button can act 
   const { c } = await setup();
   const cv: ConversationSummary = { id: "conv_fixture", title: "Synthetic chat", updatedAt: 1 };
   vi.spyOn(c, "deletePreview").mockResolvedValue({ learned: [], removable: [], kept: [] });
-  const remove = vi.spyOn(c, "remove").mockResolvedValue({ forgotten: 0, filesDeleted: 0, filesAsked: 0, filesKept: 0 });
+  const remove = vi.spyOn(c, "deleteChat").mockResolvedValue(undefined);
   const close = vi.fn();
   const draw = (key: string) => render(<DeleteConfirm key={key} bare={bare} c={c} cv={cv} running={false} onClose={close} />, root);
   await act(() => draw("old-review"));
@@ -335,7 +335,7 @@ it("cannot delete a chat through a confirmation retained after switching targets
   const second: ConversationSummary = { id: "fixture-second", title: "Second synthetic chat", updatedAt: 1 };
   const close = vi.fn();
   vi.spyOn(c, "deletePreview").mockResolvedValue({ learned: [], removable: [], kept: [] });
-  const remove = vi.spyOn(c, "remove").mockResolvedValue({ forgotten: 0, filesDeleted: 0, filesAsked: 0, filesKept: 0 });
+  const remove = vi.spyOn(c, "deleteChat").mockResolvedValue(undefined);
   const draw = (cv: ConversationSummary) => render(<DeleteConfirm c={c} cv={cv} running={false} onClose={close} />, root);
   await act(() => draw(first));
   await settle();

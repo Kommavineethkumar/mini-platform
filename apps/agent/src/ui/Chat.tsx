@@ -679,6 +679,37 @@ function ArchivedNote({ c, cv, onDone, onLeave }: { c: Controller; cv: Conversat
   );
 }
 
+/** One chat just deleted, in this view or another, with Undo until its time is over (`Controller.deleteChat`). Closing the line deletes it now. */
+function DeletedLine({ c, id, title, onLeave }: { c: Controller; id: string; title: string; /** The line goes with the keyboard on it. */ onLeave: (id: string) => void }) {
+  const el = useRef<HTMLDivElement>(null);
+  const [busy, setBusy] = useState(false);
+  const leave = useRef(onLeave);
+  leave.current = onLeave;
+  useLayoutEffect(() => () => { if (el.current?.contains(document.activeElement)) leave.current(id); }, []);
+  const act = async (what: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    try { await what(); } catch (e) {
+      setBusy(false);
+      c.set({ error: e instanceof Error ? e.message : String(e) });
+    }
+  };
+  return (
+    <div ref={el}>
+      <span title={title}>Deleted “{title}”</span>
+      <Button size="sm" label={`Undo deleting ${title}`} onClick={() => void act(() => c.undoDelete(id))}>Undo</Button>
+      <IconButton icon="x" size={12} label={`Delete ${title} for good now`} onClick={() => void act(() => c.dismissDelete(id))} />
+    </div>
+  );
+}
+/** The region stays while it is empty, so a screen reader hears the words that arrive in it. */
+function DeletedNotes({ c, s, onLeave }: { c: Controller; s: UiState; onLeave: (id: string) => void }) {
+  const region = useRef<HTMLDivElement>(null);
+  const rows = s.leaving ?? [];
+  useMakesRoom(region, rows.map((r) => r.id).join(" "));
+  return <div ref={region} role="status" class="ag-archived-note">{rows.map((r) => <DeletedLine key={r.id} c={c} id={r.id} title={r.title} onLeave={onLeave} />)}</div>;
+}
+
 const CHAT_FILTERS: [ChatFilter, string][] = [["all", "All"], ["bots", "Bots"], ["running", "Running"], ["needs", "Needs you"], ["unread", "Unread"], ["kept", "Kept"]];
 
 /** Is a chat stopped on the person: an approval or a question it cannot go on without? */
@@ -865,6 +896,11 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   const chunk = useAutoChunk(listed.length, { initial: LIST_ROWS, step: LIST_ROWS, root: listBox, resetKey: `${filter}|${project}` });
   const order = new Map(listed.map((x, i) => [x.id, i]));
   const drawn = (list: ConversationSummary[]) => list.filter((x) => (order.get(x.id) ?? 0) < chunk.shown);
+  /** The keyboard goes to chat `id`'s row, or near it: a note about it goes away. */
+  const toRow = (id: string) => {
+    const rows = chatRows.current;
+    (rows?.querySelector<HTMLElement>(`[data-flip-key="${CSS.escape(id)}"] .conv-open`) ?? rows?.querySelector<HTMLElement>('[tabindex="0"]') ?? searchInput.current)?.focus();
+  };
   /** The keyboard brings the next rows before it reaches the last one drawn. */
   const walked = (e: FocusEvent) => {
     const id = chunk.shown < listed.length && (e.target as Element | null)?.closest<HTMLElement>("[data-flip-key]")?.dataset.flipKey;
@@ -974,10 +1010,8 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
         )}
       </div>
       <ArchivedNote c={c} cv={archivedNow && byId.get(archivedNow.id)?.archived ? archivedNow : undefined}
-        onDone={() => setArchivedNow(undefined)} onLeave={(id) => {
-          const rows = chatRows.current;
-          (rows?.querySelector<HTMLElement>(`[data-flip-key="${CSS.escape(id)}"] .conv-open`) ?? rows?.querySelector<HTMLElement>('[tabindex="0"]') ?? searchInput.current)?.focus();
-        }} />
+        onDone={() => setArchivedNow(undefined)} onLeave={toRow} />
+      <DeletedNotes c={c} s={s} onLeave={toRow} />
     </nav>
   );
 }

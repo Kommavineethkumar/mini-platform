@@ -7,9 +7,13 @@ import { readSettings } from "../core/settings";
 import type { ConversationSummary } from "../core/types";
 import { toast, toastError } from "./common";
 import type { Controller, DeletePreview } from "./controller";
+import { LEAVING_MS, canUndoDelete } from "./uiState";
 
 const NOTHING: DeletePreview = { learned: [], removable: [], kept: [] };
 const CHAT_DATA = "messages, attachments, run traces, usage counts, unsent draft and finished-task records";
+
+/** Said only for a chat that can come back (`canUndoDelete`): nothing of it is removed before the time is over. */
+const UNDO_WORDS = `You have ${LEAVING_MS / 1000} seconds to undo. Then it is gone for good.`;
 
 /** The words of a deletion: a bot's by its name, a chat's as a chat. */
 export function deleteWords(cv: Pick<ConversationSummary, "bot" | "title">) {
@@ -79,7 +83,9 @@ function DeleteReview({ c, cv, running, onClose, onLoaded, bare, onArchive }: De
     };
     onClose();
     try {
-      const r = await c.remove(cv.id, cleanup);
+      const r = await c.deleteChat(cv.id, cleanup);
+      // Still to come back: the list says so, with Undo, and what goes with it goes later.
+      if (!r) return;
       const bits = [
         r.forgotten ? `forgot ${count(r.forgotten, "note")}` : "",
         r.filesDeleted ? `deleted ${count(r.filesDeleted, "file")}` : "",
@@ -93,9 +99,10 @@ function DeleteReview({ c, cv, running, onClose, onLoaded, bare, onArchive }: De
     }
   };
   const { learned, removable, kept } = preview ?? NOTHING;
+  const undo = canUndoDelete(cv);
   const body = (
     <>
-      <div class="muted">{w.what}{running ? " The run going in it stops first." : ""} You cannot undo this.{onArchive ? " Archive it instead to take it off the list and keep it." : ""}</div>
+      <div class="muted">{w.what}{running ? undo ? " The run going in it stops, and Undo does not start it again." : " The run going in it stops first." : ""} {undo ? UNDO_WORDS : "You cannot undo this."}{onArchive ? " Archive it instead to take it off the list and keep it." : ""}</div>
       {loading && <div class="muted" role="status">Checking related notes and files…</div>}
       {preview === null && <div class="muted">
         <span role="status">Mini couldn’t check related notes or files. Optional cleanup won’t run.</span>{" "}
@@ -108,6 +115,7 @@ function DeleteReview({ c, cv, running, onClose, onLoaded, bare, onArchive }: De
       {removable.length > 0 && !cv.bot && (
         <Checkbox checked={deleteFiles} onChange={(v) => { choices.current.deleteFiles = v; setDeleteFiles(v); }} label={`Also delete the ${count(removable.length, "file")} the agent made (${removable.slice(0, 3).map((f) => f.title).join(", ")}${removable.length > 3 ? ", …" : ""})`} />
       )}
+      {undo && (forgetMemory && learned.length > 0 || deleteFiles && removable.length > 0) && <div class="muted">What you tick goes when the {LEAVING_MS / 1000} seconds are over, and can't come back after that.</div>}
       {kept.length > 0 && (
         <div class="muted">{count(kept.length, "file")} the agent wrote {kept.length === 1 ? "stays where it is: it" : "stay where they are: they"} replaced something or can't be removed from here.</div>
       )}

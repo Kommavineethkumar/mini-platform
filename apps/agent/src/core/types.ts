@@ -594,6 +594,11 @@ export interface Conversation {
   compactions?: number;
   lastRunId?: string;
   lastStatus?: RunStatus;
+  /**
+   * The person deleted this chat a moment ago and can still undo it (`AgentStore.leaveConversation`): no list, search, view or
+   * agent sees it meanwhile. `going`: the time is over and it is being removed, so it can no longer come back.
+   */
+  leaving?: { token: string; until: number; going?: true };
   /** Chat list (H1c). */
   pinned?: boolean;
   archived?: boolean;
@@ -699,6 +704,8 @@ export interface ConversationSummary {
   updatedAt: number;
   lastRunId?: string;
   lastStatus?: RunStatus;
+  /** Deleted a moment ago (`Conversation.leaving`): such an entry is in storage only, and `listConversations` never gives it. */
+  leaving?: Conversation["leaving"];
   pinned?: boolean;
   archived?: boolean;
   project?: string;

@@ -246,6 +246,8 @@ export const K = {
   recoveryChats: "conversations-recovery-v1",
   /** Chats that may be missing from `convIndex` (`IndexMark[]`, see `AgentStore.reconcileIndex`). */
   convIndexPending: "conversations-pending",
+  /** Chats the person deleted that can still come back, or are being removed (`LeavingChat[]`). */
+  leaving: "conversations:leaving",
   conv: (id: string) => `conv:${id}`,
   botState: botStateKey,
   /** A bot's structured working memory (`BotMemoryDoc`, see `bot-state.ts`). */
@@ -730,6 +732,8 @@ function withStoredListFields(c: Conversation, cur: Conversation | undefined): C
     out.goal = cur.goal;
     out.goalRevision = cur.goalRevision;
   }
+  if (cur.leaving) out.leaving = cur.leaving;
+  else delete out.leaving;
   if (out.projectId === undefined) delete out.projectId;
   if (out.projectWorkspace === undefined) delete out.projectWorkspace;
   if (out.memoryOff === undefined) delete out.memoryOff;
@@ -744,7 +748,7 @@ function withStoredListFields(c: Conversation, cur: Conversation | undefined): C
   return out;
 }
 
-const LIST_FIELDS = ["pinned", "archived", "project", "projectId", "projectWorkspace", "memoryOff", "canvas", "planFirst", "seenAt", "title", "titleSet", "botScheduleHint", "goal", "goalRevision"] as const satisfies readonly (keyof Conversation)[];
+const LIST_FIELDS = ["leaving", "pinned", "archived", "project", "projectId", "projectWorkspace", "memoryOff", "canvas", "planFirst", "seenAt", "title", "titleSet", "botScheduleHint", "goal", "goalRevision"] as const satisfies readonly (keyof Conversation)[];
 
 /** Keep a copy someone holds for long (a run's) in step with the list fields its save took from storage. */
 export function adoptListFields(held: Conversation, saved: Conversation): void {
@@ -800,6 +804,7 @@ export function convSummary(c: Conversation): ConversationSummary {
     updatedAt: c.updatedAt,
     lastRunId: c.lastRunId,
     lastStatus: c.lastStatus,
+    ...(c.leaving ? { leaving: { ...c.leaving } } : {}),
     ...(c.pinned ? { pinned: true } : {}),
     ...(c.archived ? { archived: true } : {}),
     ...(c.project ? { project: c.project } : {}),
@@ -964,6 +969,27 @@ export class ConversationIndexError extends Error {
   }
 }
 
+/** What the person chose in the question before a deletion; done only once the time to undo it is over. */
+export interface LeavingChoices { forgetMemory?: boolean; deleteFiles?: boolean }
+/** A chat the person deleted that is not removed yet (`K.leaving`). `by` and `at`: the view removing it, and when it last said so. */
+export interface LeavingChat { id: string; title: string; token: string; until: number; choices: LeavingChoices; hidden?: true; by?: string; at?: number; tried?: string[] }
+/** How long a view that began to remove a chat is left to it before another takes over. */
+export const LEAVING_LEASE_MS = 60_000;
+/** The longest time to undo. An end further away than this (the clock was set back) counts as over. */
+export const LEAVING_MOST_MS = 60_000;
+export const leavingOver = (r: Pick<LeavingChat, "until" | "by">, now: number): boolean => !!r.by || r.until <= now || r.until - now > LEAVING_MOST_MS;
+
+const leavingRows = (v: unknown): LeavingChat[] => (Array.isArray(v) ? (v as (Partial<LeavingChat> | null)[]) : [])
+  .filter((r): r is LeavingChat => typeof r?.id === "string" && typeof r.token === "string" && typeof r.until === "number")
+  .map((r) => ({ ...r, title: typeof r.title === "string" ? r.title : "", choices: r.choices && typeof r.choices === "object" ? r.choices : {} }));
+
+/**
+ * A chat the person just deleted takes only what its own last run still has to write (it is being stopped, perhaps in
+ * another view), so an undo finds it whole. A new message, or a copy that holds less, is refused as for a deleted chat.
+ */
+const refusedWhileLeaving = (c: Conversation, cur: Conversation | undefined, o: ConversationSaveOptions): boolean =>
+  !!cur?.leaving && (!!o.raw || !!cur.leaving.going || !cur.lastRunId || c.lastRunId !== cur.lastRunId || c.createdAt !== cur.createdAt || c.items.length < cur.items.length);
+
 /** The chat was deleted (it has a tombstone): it is never saved or listed again, from any view or instance. */
 export class ConversationDeletedError extends Error {
   readonly code = "not_found";
@@ -1031,7 +1057,7 @@ export class AgentStore {
 
   /** A bot edit/delete must exclude turns in every view and worker. */
   async withBotLock<T>(id: string, fn: () => Promise<T>, releaseOnError = false, force = false): Promise<T> {
-    if (!force && !(await this.getConversation(id))?.bot) return fn();
+    if (!force && !(await this.keptConversation(id))?.bot) return fn();
     const cas = this.kv.compareExchange?.bind(this.kv);
     if (!cas) throw new Error("Atomic storage is unavailable.");
     const owner: BotClaim = { id: globalThis.crypto.randomUUID(), at: Date.now(), ...(releaseOnError ? { kind: "metadata" as const } : {}) };
@@ -1161,9 +1187,9 @@ export class AgentStore {
 
   async recoverBotDeletion(id: string, observed: unknown): Promise<boolean> {
     if (!observed || typeof observed !== "object" || (observed as { deleted?: unknown }).deleted !== true || (observed as { started?: unknown }).started) return false;
-    if (!(await this.getConversation(id))?.bot || !this.kv.compareExchange) return false;
+    if (!(await this.keptConversation(id))?.bot || !this.kv.compareExchange) return false;
     return this.withBotLock(id, async () => {
-      if (!(await this.getConversation(id))?.bot) return false;
+      if (!(await this.keptConversation(id))?.bot) return false;
       return this.kv.compareExchange!(K.outbox(id), observed, []);
     }, true);
   }
@@ -1265,7 +1291,7 @@ export class AgentStore {
   /** Complete storage only. A recovered checkpoint goes through the normal interruption and manual Resume flow. */
   private async repairInitialRun(initial: Run, cas: NonNullable<KvStore["compareExchange"]>): Promise<void> {
     const { id: runId, conversationId } = initial;
-    const chat = await this.getConversation(conversationId);
+    const chat = await this.keptConversation(conversationId);
     if (!chat?.bot || chat.lastRunId !== runId ||
         !chat.items.some((item) => item.kind === "run" && item.runId === runId && item.at === initial.startedAt)) return;
 
@@ -1469,7 +1495,7 @@ export class AgentStore {
         ? initialDigests.v
         : (() => { throw initialDigests.err; })();
     const back = await this.writtenBackByOlderVersions(list, digests);
-    return back.size ? list.filter((x) => !back.has(x.id)) : list;
+    return list.filter((x) => !x.leaving && !back.has(x.id));
   }
 
   /**
@@ -1507,7 +1533,7 @@ export class AgentStore {
         keep.push(row);
         continue;
       }
-      const chat = await this.getConversation(row.id);
+      const chat = await this.keptConversation(row.id);
       const deletion = await this.kv.get<unknown>(tombstoneKey(row.id));
       // A pending deletion still needs a route back for retries even if the record is already gone.
       const pending = asTombstone(deletion);
@@ -1622,9 +1648,117 @@ export class AgentStore {
       // a listener never changes how a save ended
     }
   }
+  /** A chat, as every view, search and agent may see it: one the person just deleted (`leaving`) is not there. */
   async getConversation(id: string): Promise<Conversation | undefined> {
     const stored = bareRecord(await this.rawRecord(id));
+    return stored && !stored.leaving ? withoutTokens(stored) : undefined;
+  }
+  /** The chat as stored, one the person just deleted included: only for the store's own upkeep and for that deletion. */
+  async keptConversation(id: string): Promise<Conversation | undefined> {
+    const stored = bareRecord(await this.rawRecord(id));
     return stored ? withoutTokens(stored) : undefined;
+  }
+
+  // ---------------------------------------------------------------- a chat just deleted, that can still come back
+
+  /**
+   * Every chat the person deleted that is not removed yet. One that is marked in the chat list but not in this list (its
+   * entry was lost) is in it too, with its time over and no choices, so nothing hidden is ever forgotten.
+   */
+  async leavingChats(): Promise<LeavingChat[]> {
+    const [rows, index] = await Promise.all([this.kv.get<unknown>(K.leaving), this.kv.get<ConversationSummary[]>(K.convIndex)]);
+    const out = leavingRows(rows);
+    const known = new Set(out.map((r) => r.id));
+    for (const x of Array.isArray(index) ? index : []) if (x?.leaving && !known.has(x.id)) out.push({ id: x.id, title: x.title, token: "", until: 0, choices: {} });
+    return out;
+  }
+
+  /** Did the person delete chat `id` a moment ago? For what is found by a run's id, not through its chat. */
+  async isLeaving(id: string): Promise<boolean> {
+    return leavingRows(await this.kv.get<unknown>(K.leaving)).some((r) => r.id === id) && !!(await this.keptConversation(id))?.leaving;
+  }
+
+  private changeLeaving(change: (rows: LeavingChat[]) => LeavingChat[] | undefined): Promise<unknown> {
+    return updateKv<unknown>(this.kv, K.leaving, (cur) => change(leavingRows(cur)));
+  }
+
+  /**
+   * Take chat `id` away from every list, search, view and agent at once, and keep what is stored until `until`. Its entry
+   * is written first (with the person's `choices`), then the chat's own mark, which hides it: a stop between the two leaves
+   * the chat in the list, and never one hidden that nobody removes. Undefined when there is no such chat.
+   */
+  async leaveConversation(id: string, choices: LeavingChoices, until: number): Promise<LeavingChat | undefined> {
+    const c = await this.getConversation(id);
+    if (!c) return undefined;
+    const row: LeavingChat = { id, title: c.title, token: globalThis.crypto.randomUUID(), until, choices };
+    await this.changeLeaving((rows) => [...rows.filter((r) => r.id !== id), row]);
+    let mine = false;
+    const marked = await this.modifyConversation(id, (cur) => {
+      mine = !cur.leaving;
+      if (!mine) return false;
+      cur.leaving = { token: row.token, until };
+    });
+    // Written again once the chat is hidden: other views follow this entry, and one that looked between the two looks again.
+    await this.changeLeaving((rows) => (marked && mine ? rows.map((r) => (r.token === row.token ? { ...r, hidden: true } : r)) : rows.filter((r) => r.token !== row.token)));
+    return marked && mine ? row : undefined;
+  }
+
+  /** Bring back a chat the person just deleted, as it was. False once its removal began (in any view): one swap decides. */
+  async returnConversation(id: string): Promise<boolean> {
+    let back = false;
+    await this.modifyConversation(id, (cur) => {
+      back = !!cur.leaving && !cur.leaving.going;
+      if (!back) return false;
+      delete cur.leaving;
+    });
+    if (back) await this.changeLeaving((rows) => rows.filter((r) => r.id !== id));
+    return back;
+  }
+
+  /**
+   * The time to undo is over (or the person closed the line, `now`): from here the chat cannot come back, and view `by`
+   * removes it. One view at a time: another that began less than `LEAVING_LEASE_MS` ago is left to finish, and one that
+   * stopped part way (it was closed, or crashed) is taken over. Undefined when there is nothing for this view to do.
+   */
+  async claimLeaving(id: string, by: string, now = false): Promise<LeavingChat | undefined> {
+    const row = (await this.leavingChats()).find((r) => r.id === id);
+    if (!row) return undefined;
+    const at = this.now();
+    const held = (r: LeavingChat | undefined) => !!r?.by && r.by !== by && Math.abs(at - (r.at ?? 0)) < LEAVING_LEASE_MS;
+    if (held(row)) return undefined;
+    if (!now && !leavingOver(row, at)) return undefined;
+    if (!(await this.isDeleted(id))) {
+      const c = await this.keptConversation(id);
+      if (!c?.leaving) {
+        // Undone, or never marked (a stop before the mark, which leaves the chat listed). A view may be about to mark it.
+        if (at - row.until >= LEAVING_LEASE_MS) await this.changeLeaving((rows) => rows.filter((r) => r.token !== row.token));
+        return undefined;
+      }
+      let going = false;
+      await this.modifyConversation(id, (cur) => {
+        going = !!cur.leaving;
+        if (!cur.leaving || cur.leaving.going) return false;
+        cur.leaving = { ...cur.leaving, going: true };
+      });
+      if (!going) return undefined;
+    }
+    let mine: LeavingChat | undefined;
+    await this.changeLeaving((rows) => {
+      const cur = rows.find((r) => r.id === id) ?? row;
+      mine = held(cur) ? undefined : { ...cur, by, at };
+      return mine ? [...rows.filter((r) => r.id !== id), mine] : undefined;
+    });
+    return mine;
+  }
+
+  /** A file of chat `id` is about to be deleted: noted first, so a removal taken up again never asks for it twice. */
+  async leavingFileTried(id: string, file: string): Promise<void> {
+    await this.changeLeaving((rows) => rows.map((r) => (r.id === id ? { ...r, at: this.now(), tried: [...(r.tried ?? []), file] } : r)));
+  }
+
+  /** Chat `id` is removed: nothing is left to do for it. */
+  async forgetLeaving(id: string): Promise<void> {
+    if (leavingRows(await this.kv.get<unknown>(K.leaving)).some((r) => r.id === id)) await this.changeLeaving((rows) => rows.filter((r) => r.id !== id));
   }
   /**
    * Save a chat. A run holds its chat in memory for a long time, so the fields the person edits in the list meanwhile
@@ -1662,6 +1796,7 @@ export class AgentStore {
         if (listed) {
           const current = bareRecord(observed);
           if (!o.admit || current) {
+            if (refusedWhileLeaving(c, current, o)) throw new ConversationDeletedError(id);
             if (o.admit && current) await o.admit(current);
             const owner = current?.executionOwner;
             if (o.expectedExecution && (current?.lastRunId !== o.expectedExecution.runId || !sameExecutionOwner(owner, o.expectedExecution))) throw new ConversationFencedError(id);
@@ -1886,6 +2021,7 @@ export class AgentStore {
       if (fencesOf(observed).includes(attempt)) throw new ConversationFencedError(c.id);
       if (await this.isDeleted(c.id)) throw new ConversationDeletedError(c.id);
       const current = bareRecord(observed);
+      if (refusedWhileLeaving(c, current, o)) throw new ConversationDeletedError(c.id);
       if (o.admit) {
         if (!current) throw new ConversationDeletedError(c.id);
         await o.admit(current);
@@ -2007,7 +2143,7 @@ export class AgentStore {
 
   /** Everything the chat's runs made (files, from the runs' ledgers), and the ids of those runs, before the chat is deleted. */
   async chatFiles(id: string): Promise<{ files: FileRecord[]; runIds: string[] }> {
-    const { runIds, runs } = await this.ownedRuns(id, await this.getConversation(id));
+    const { runIds, runs } = await this.ownedRuns(id, await this.keptConversation(id));
     const files: FileRecord[] = [];
     for (const run of runs) for (const f of run.files ?? []) files.push(f);
     return { files, runIds: [...runIds] };
@@ -2465,7 +2601,7 @@ export class AgentStore {
   async deleteConversation(id: string, o: { beforeUnlist?: () => Promise<void> } = {}): Promise<void> {
     // Before anything is written: a host that cannot delete would report a chat gone that storage still keeps.
     if (!this.kv.delete) throw new Error("Storage cannot delete chat data; the chat was not deleted.");
-    const c = await this.getConversation(id);
+    const c = await this.keptConversation(id);
     if (c?.bot) return this.deleteBotConversation(id, c, o);
     const runs = await this.beginDeletion(id, c);
     await this.removeQueued(id);
@@ -2511,7 +2647,7 @@ export class AgentStore {
    */
   async finishBotDeletion(id: string, o: { beforeUnlist?: () => Promise<void> } = {}): Promise<void> {
     if (!this.kv.delete) throw new Error("Storage cannot delete bot data.");
-    await this.removeRuns(id, await this.beginDeletion(id, await this.getConversation(id)));
+    await this.removeRuns(id, await this.beginDeletion(id, await this.keptConversation(id)));
     await this.dropChatKeys(id);
     await o.beforeUnlist?.();
     await this.settleMarkersOf(id);
@@ -2575,12 +2711,12 @@ export class AgentStore {
    * point leaves the transcript in the chat, and starting fresh again files it under the same id.
    */
   async startBotFresh(id: string): Promise<StartFreshResult> {
-    const seen = await this.getConversation(id);
+    const seen = await this.keptConversation(id);
     if (!seen) return { ok: false, reason: "not_found" };
     const early = await this.freshRefusal(seen);
     if (early) return { ok: false, reason: early };
     return this.withBotLock(id, async (): Promise<StartFreshResult> => {
-      const c = await this.getConversation(id);
+      const c = await this.keptConversation(id);
       if (!c) return { ok: false, reason: "not_found" };
       const why = await this.freshRefusal(c, { claimed: true });
       if (why) return { ok: false, reason: why };
@@ -2612,7 +2748,7 @@ export class AgentStore {
       const rec = await this.getBotPastChat(id, pastId);
       if (!rec && !(await this.listBotPastChats(id)).some((p) => p.id === pastId)) return false;
       if (rec) {
-        const live = threadRunIds(await this.getConversation(id));
+        const live = threadRunIds(await this.keptConversation(id));
         const runs = new Set<string>();
         const visit = async (rid: string, root: boolean): Promise<void> => {
           if (runs.has(rid) || live.has(rid)) return;
@@ -2901,7 +3037,7 @@ export class AgentStore {
     return Array.isArray(v) ? v : [];
   }
   async listRuns(): Promise<RunSummary[]> {
-    const v = await this.rawRuns();
+    const [v, rows] = await Promise.all([this.rawRuns(), this.kv.get<unknown>(K.leaving)]);
     if (!v.length) return [];
     const uniqueIds: string[] = [];
     const seen = new Set<string>();
@@ -2910,6 +3046,8 @@ export class AgentStore {
       if (!seen.has(cid)) { seen.add(cid); uniqueIds.push(cid); }
     }
     const deleted = new Map<string, boolean>();
+    // The runs of a chat the person just deleted go from every list with it (an undone one's entry goes before this reads it).
+    const leaving = new Set(leavingRows(rows).map((r) => r.id));
     if (this.kv.getMany && uniqueIds.length > 1) {
       const keys = uniqueIds.map((id) => tombstoneKey(id));
       const found = await this.kv.getMany(keys).catch(() => undefined);
@@ -2917,11 +3055,11 @@ export class AgentStore {
         for (let i = 0; i < uniqueIds.length; i++) {
           deleted.set(uniqueIds[i], found[i] !== undefined && found[i] !== null);
         }
-        return v.filter((run) => !deleted.get(run.conversationId));
+        return v.filter((run) => !deleted.get(run.conversationId) && !leaving.has(run.conversationId));
       }
     }
     for (const cid of uniqueIds) deleted.set(cid, await this.isDeleted(cid));
-    return v.filter((run) => !deleted.get(run.conversationId));
+    return v.filter((run) => !deleted.get(run.conversationId) && !leaving.has(run.conversationId));
   }
   async getRun(id: string, { readOnly = false }: { readOnly?: boolean } = {}): Promise<Run | undefined> {
     const v = await this.kv.get<unknown>(K.run(id));
@@ -3099,7 +3237,7 @@ export class AgentStore {
         const rec = await this.getRun(old.id);
         if (!rec) continue; // already gone (or fenced by a deletion): nothing to take out
         const chat = runOwner(rec);
-        if (chat && await this.getConversation(chat)) continue;
+        if (chat && await this.keptConversation(chat)) continue;
         await deleteRefs(this.kv, runRefs(rec));
         await this.kv.delete(K.run(old.id));
         await this.kv.delete(K.stop(old.id));

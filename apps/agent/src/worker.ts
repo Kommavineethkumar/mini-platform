@@ -3090,7 +3090,7 @@ export default {
       // The initial save may have won while we checked the chat. Return the real record if so.
       run = await store.getRun(id);
     }
-    if (!run) throw notFound(`There is no run ${id || "(none given)"}.`);
+    if (!run || await store.isLeaving(run.conversationId)) throw notFound(`There is no run ${id || "(none given)"}.`);
     const text = run.segments.filter((s): s is { type: "text"; text: string } => s.type === "text").map((s) => s.text).join("\n\n").trim();
     // Held results stay with the owner here as they did in the ask's own answer: the run's id is no way round the rule.
     const held = run.resultsHeld === true && notOwner(ctx) !== undefined;
