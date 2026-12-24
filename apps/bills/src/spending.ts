@@ -58,6 +58,8 @@ export async function stateOf(ctx: WorkerCtx, cash: Cash, id?: string): Promise<
   }
 }
 
+const OUT_TOO = "It is taken out of Spending too.", STAYS = "It stays in Spending, because you changed it there.";
+
 const paidOn = (b: Bill, date: string): string | undefined => b.log[date]?.paid;
 const paymentOn = (b: Bill, date: string): Payment | undefined => paymentsIn(b, date, date)[0];
 
@@ -67,7 +69,10 @@ async function write(ctx: WorkerCtx, b: Bill, cash: Cash, payments: readonly Pay
   try {
     for (const p of payments) {
       const amount = toDecimal(p.amount, cash);
-      const r = await ctx.invoke<{ already?: boolean }>("spending.add.v1", { key: `${b.id}:${p.date}`, amount, currency: cash.code, what: b.name, category: "bills", date: (byHand(b, p.date) && paidOn(b, p.date)) || p.date });
+      const date = (byHand(b, p.date) && paidOn(b, p.date)) || p.date;
+      const r = await ctx.invoke<{ already?: boolean; entry: { amount: number; date: string } }>("spending.add.v1", { key: `${b.id}:${p.date}`, amount, currency: cash.code, what: b.name, category: "bills", date });
+      // Spending was away when an earlier one should have gone: that entry becomes this payment.
+      if (r.already && (r.entry.amount !== amount || r.entry.date !== date)) await updateThere(ctx, b.id, p.date, { amount, currency: cash.code, date });
       marks[p.date] = amount;
       if (!r.already) fresh.push(p.date);
     }
@@ -95,6 +100,18 @@ export async function putThere(ctx: WorkerCtx, b: Bill, cash: Cash, dates: reado
 const takesKeys = (ctx: WorkerCtx) => ctx.invoke("spending.linked.v1", {});
 const updateThere = async (ctx: WorkerCtx, id: string, date: string, to: Record<string, unknown>): Promise<Result> => (await ctx.invoke<{ result: Result }>("spending.linked.update.v1", { key: `${id}:${date}`, ...to })).result;
 
+/** The days of the payments that were written for a bill. */
+export const written = async (ctx: WorkerCtx, id: string): Promise<string[]> => Object.keys((await marksOf(ctx, id)).done);
+
+/** After adding a bill was undone: what it wrote goes too, or the same bill added again would count twice. */
+export async function takeAway(ctx: WorkerCtx, id: string, dates: readonly string[]): Promise<string | undefined> {
+  if (!dates.length) return undefined;
+  try {
+    const stay = await takeOut(ctx, id, dates);
+    return !stay.length ? OUT_TOO : STAYS;
+  } catch (e) { return `It stays as it is in Spending. ${(e as Error).message}`; }
+}
+
 /** Takes payments out again. Answers those that stay, because the person changed them there. */
 export async function takeOut(ctx: WorkerCtx, id: string, dates: readonly string[]): Promise<string[]> {
   const marks: Record<string, null> = {}, stay: string[] = [];
@@ -115,9 +132,9 @@ export async function follow(ctx: WorkerCtx, b: Bill, cash: Cash): Promise<strin
     if (!unpaid && (amount === undefined || amount === was)) continue;
     try {
       const r = await updateThere(ctx, b.id, date, unpaid ? { remove: true } : { amount, currency: cash.code });
-      if (r === "removed") said.add("It is taken out of Spending too.");
+      if (r === "removed") said.add(OUT_TOO);
       if (r === "changed") said.add("Spending is changed too.");
-      if (r === "kept") said.add(unpaid ? "It stays in Spending, because you changed it there." : "Spending stays as it is, because you changed the entry there.");
+      if (r === "kept") said.add(unpaid ? STAYS : "Spending stays as it is, because you changed the entry there.");
       marks[date] = unpaid ? null : amount ?? was;
     } catch (e) {
       said.add(`It stays as it is in Spending. ${whyNot(e)}`);
