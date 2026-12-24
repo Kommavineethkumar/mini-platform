@@ -71,7 +71,7 @@ export function ChangedFiles({ git, front, unsaved, onOpen, onLibrary, onCommit 
       <div class="qo-scrim" aria-hidden="true" onClick={git.close} />
       <div ref={root} class="qo fif gitc" role="dialog" aria-label={gone ? `What was in ${gone.path}` : "Changed since your last commit"} tabIndex={-1} onKeyDown={key}>
         <div class="qo-in">
-          {gone ? <IconButton icon="left" size={14} label="Back to the list" onClick={() => setGone(null)} /> : <Icon name="history" size={14} />}
+          {gone ? <IconButton icon="left" size={14} label="Back to the list" onClick={() => setGone(null)} /> : <Icon name="branch" size={14} />}
           <h2 title={gone?.path}>{gone ? basename(gone.path) : "Changed since your last commit"}</h2>
           {gone ? <span class="gitc-branch">Deleted</span> : git.listed && <span class="gitc-branch" title={git.branch ? `The branch you are on: ${git.branch}` : undefined}><Icon name="branch" size={12} style={{ flex: "none" }} /><span class="gitc-name">{git.branch ?? "No branch"}</span></span>}
         </div>

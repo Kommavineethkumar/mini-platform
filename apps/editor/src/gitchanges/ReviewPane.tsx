@@ -103,7 +103,7 @@ export function ReviewPane({ git, unsaved, onEdit, onCommit }: { git: GitChanges
   return (
     <section ref={root} class="rv" aria-label="Review what changed" onKeyDown={key}>
       <div class="rv-bar">
-        <IconButton icon="list" label="Back to the list" shortcut="Escape" onClick={git.toList} />
+        <IconButton icon="left" label="Back to the list" shortcut="Escape" onClick={git.toList} />
         {file ? <>
           <h2 title={path}><Icon name={fileIcon(name)} size={14} /><span class="n">{name}</span><span class="d">{dir}</span></h2>
           {count}
@@ -130,7 +130,7 @@ export function ReviewPane({ git, unsaved, onEdit, onCommit }: { git: GitChanges
         </section>
         <p class="sr-only" role="status">{cursor ? said : ""}</p>
         {file.secret && <p class="rv-note">This file may hold passwords or keys, so no line of it can go to the Agent.</p>}
-        {writing === null && here.map((n) => <div key={n.id} class="rv-note"><Icon name="agent" size={13} /><span class="w">Your note: {n.words}</span><IconButton icon="x" size={12} label="Remove this note" onClick={() => { look.dropNote(n.id); body.current?.focus({ preventScroll: true }); }} /></div>)}
+        {writing === null && here.map((n) => <div key={n.id} class="rv-note"><Icon name="agent" size={14} /><span class="w">Your note: {n.words}</span><IconButton icon="x" size={14} label="Remove this note" onClick={() => { look.dropNote(n.id); body.current?.focus({ preventScroll: true }); }} /></div>)}
         {writing !== null && place && line && line.kind !== "gap" && <div class="rv-note write">
           <span class="on">{lineWords(line)}</span>
           <input ref={field} aria-label={`Tell the Agent about ${place.where}`} placeholder="What should the Agent know or change here?" maxLength={MAX_NOTE_CHARS} value={writing} onInput={(e) => setWriting(e.currentTarget.value)} />
@@ -157,7 +157,7 @@ function End({ git, title, onCommit }: { git: GitChanges; title: { current: HTML
       <h3 ref={title} tabIndex={-1}>{none ? "Nothing has changed since your last commit" : left ? `${left} ${left === 1 ? "file" : "files"} left to look at` : "All looked at"}</h3>
       {!none && !left && others > 0 && <p>{others === 1 ? "1 other file changed too." : `${others} other files changed too.`}</p>}
       {notes.length > 0 && <ul aria-label="Your notes for the Agent">
-        {notes.map((n) => <li key={n.id}><span class="w">{n.words}</span><span class="d">{n.where}</span><IconButton icon="x" size={12} label={`Remove the note on ${n.where}`} onClick={() => { look.dropNote(n.id); title.current?.focus(); }} /></li>)}
+        {notes.map((n) => <li key={n.id}><span class="w">{n.words}</span><span class="d">{n.where}</span><IconButton icon="x" size={14} label={`Remove the note on ${n.where}`} onClick={() => { look.dropNote(n.id); title.current?.focus(); }} /></li>)}
       </ul>}
       <div class="rv-acts">
         {notes.length > 0 && <Button kind={left ? "" : "primary"} icon="agent" disabled={busy} title="Puts them in the Agent's box, for you to read and send" onClick={() => void send()}>Send {notesLabel(notes.length)} to the Agent</Button>}

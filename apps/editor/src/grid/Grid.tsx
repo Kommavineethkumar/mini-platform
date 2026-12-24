@@ -525,7 +525,7 @@ export function Grid({ path, name, view, link, onRefuse }: { path: string; name:
     <div class="ed-pane g">
       {/* An empty table has nothing to look through yet, so no bar either. */}
       {t.rows > 0 && <div class="pane-bar g-bar">
-        <label class="g-filter"><Icon name="search" size={13} />
+        <label class="g-filter"><Icon name="search" size={14} />
           <input ref={filterBox} type="text" value={L.filter} placeholder="Show rows with…" aria-label="Show only rows with this text" spellcheck={false}
             onInput={(ev) => { endEdit(true); setLook({ filter: ev.currentTarget.value }); }}
             onKeyDown={(ev) => { if (ev.isComposing) return; if (ev.key === "Escape" && L.filter) { ev.preventDefault(); setLook({ filter: "" }); } else if (ev.key === "Enter" || ev.key === "ArrowDown" || ev.key === "Escape") { ev.preventDefault(); root.current?.focus({ preventScroll: true }); } }} />
@@ -533,7 +533,7 @@ export function Grid({ path, name, view, link, onRefuse }: { path: string; name:
         {viewing ? <span class="what" role="note">{L.sort ? `Sorted by ${sayCol(L.sort.col)}. ` : ""}The file keeps its own order.</span> : null}
         <span class="grow" />
         {viewing ? <Button size="sm" kind="ghost" onClick={() => { endEdit(true); setLook({ sort: null, filter: "" }); }}>Show as in the file</Button> : null}
-        <IconButton icon="columns" label="Rows and columns" haspopup="menu" expanded={!!menu} size={15}
+        <IconButton icon="columns" label="Rows and columns" haspopup="menu" expanded={!!menu} size={14}
           onClick={(ev) => { endEdit(true); const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); setMenu((x) => (x ? null : { x: Math.max(8, r.right - 236), y: r.bottom + 6 })); }} />
       </div>}
       {/* One tab stop with an active cell, as a spreadsheet is: the arrows move it, and the cells themselves are not controls. */}
@@ -571,7 +571,7 @@ export function Grid({ path, name, view, link, onRefuse }: { path: string; name:
                 </span>
               );
             })}
-            {c2 === nCols && t.rows > 0 && <span class="g-more" role="presentation"><IconButton icon="plus" size={13} label="Add a column" onClick={() => { endEdit(true); addCol(nCols); root.current?.focus({ preventScroll: true }); }} /></span>}
+            {c2 === nCols && t.rows > 0 && <span class="g-more" role="presentation"><IconButton icon="plus" size={14} label="Add a column" onClick={() => { endEdit(true); addCol(nCols); root.current?.focus({ preventScroll: true }); }} /></span>}
           </div>
           {Array.from({ length: Math.max(0, r2 - r1) }, (_, i) => r1 + i).map((v) => {
             const row = fileRow(m, v), len = rowLen(t, row);
