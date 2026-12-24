@@ -14,6 +14,13 @@ export const realClock: Clock = { now: () => Date.now(), setTimer: (fn, ms) => s
 
 interface Entry { id: string; every: number; load: () => Promise<void>; lastStart: number; lastOk: boolean; fails: number; nextAt: number; running: boolean; hasRun: boolean; rerun: boolean }
 
+/** A load that only came too early says how soon to try again (`retryMs`); anything else that throws is a failure and backs off. */
+const retryMsOf = (err: unknown): number | undefined => {
+  const ms = (err as { retryMs?: unknown } | null)?.retryMs;
+  return typeof ms === "number" && ms > 0 ? ms : undefined;
+};
+const SOON_MAX = 60_000;
+
 export interface SchedulerOptions { clock?: Clock; concurrency?: number; maxBackoffMs?: number }
 
 export class Scheduler {
@@ -110,12 +117,13 @@ export class Scheduler {
   private async run(e: Entry): Promise<void> {
     e.running = true; e.rerun = false; this.active++;
     e.lastStart = this.clock.now();
+    let soon: number | undefined;
     try { await e.load(); e.lastOk = true; e.fails = 0; }
-    catch { e.lastOk = false; e.fails++; }
+    catch (err) { e.lastOk = false; e.fails++; soon = retryMsOf(err); }
     finally {
       e.running = false; e.hasRun = true; this.active--;
       if (this.entries.get(e.id) === e) {
-        e.nextAt = e.rerun ? this.clock.now() : e.every ? this.clock.now() + (e.lastOk ? e.every : Math.min(this.maxBackoff, Math.max(e.every, 30_000) * 2 ** (e.fails - 1))) : Infinity;
+        e.nextAt = e.rerun ? this.clock.now() : soon !== undefined ? this.clock.now() + Math.min(SOON_MAX, soon * 2 ** (e.fails - 1)) : e.every ? this.clock.now() + (e.lastOk ? e.every : Math.min(this.maxBackoff, Math.max(e.every, 30_000) * 2 ** (e.fails - 1))) : Infinity;
       }
       this.pump();
       this.arm();

@@ -27,6 +27,8 @@ export interface PlanDayDialogProps {
   denied: boolean;
   /** Part of this day was planned before, and that is still on it. */
   planned: boolean;
+  /** Others see when this person is busy, and nothing more: the button says so. */
+  othersSeeBusy: boolean;
   /** Said above the plan: what happened to the last press, or why the day shown is another one now. */
   note: string | null;
   busy: boolean;
@@ -164,7 +166,7 @@ export function PlanDayDialog(p: PlanDayDialogProps) {
         <span class={`grow plan-said${told ? " told" : ""}`} role="status">{told?.text ?? said}</span>
         <Button onClick={p.onClose}>{things?.length === 0 ? "Close" : "Cancel"}</Button>
         {goOther ? <Button kind="primary" onClick={p.other?.go}>{`Plan ${p.other?.name ?? ""}`}</Button>
-          : things?.length !== 0 && !full && <Button kind="primary" busy={p.busy} disabled={p.busy || plan.length === 0} title="Adds them as Only me events. Nobody is told." onClick={() => p.onAdd(plan)}>
+          : things?.length !== 0 && !full && <Button kind="primary" busy={p.busy} disabled={p.busy || plan.length === 0} title={`Adds them as Only me events. ${p.othersSeeBusy ? "Others here see only that you are busy then." : "Nobody is told."}`} onClick={() => p.onAdd(plan)}>
             {p.busy ? "Adding…" : plan.length === 0 ? `Add to ${name}` : `Add ${blocks(plan.length)} to ${name}`}
           </Button>}
       </>}>

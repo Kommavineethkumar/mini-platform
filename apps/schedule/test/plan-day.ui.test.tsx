@@ -11,6 +11,7 @@ vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(awa
 import { App } from "../src/App";
 import { PLAN_KEY, type PlanBook } from "../src/planRecord";
 import type { ScheduleEvent } from "../src/model";
+import { BUSY_DEVICE_KEY } from "../src/busy";
 import { replyId } from "../src/replies";
 import { PLANNED_NOTE } from "../src/river";
 
@@ -294,6 +295,17 @@ it("plans over a meeting the person said they are not coming to, until its time 
   expect(line()?.textContent).toContain("9 hr free");
   await act(async () => { lab.replies.rows = says(on(8)); lab.replies.tell(); });
   expect(line()?.textContent).toContain("1 hr free");
+});
+
+it("does not say that nobody knows when the person shares when they are busy", async () => {
+  lab.kv.set(BUSY_DEVICE_KEY, "this-computer");
+  lab.busy.rows = [{ id: `this-computer~${me.id}`, by: me.id, seq: 5, value: { to: on(0, 0, 8), spans: [] } }];
+  await start();
+  await plan();
+  expect(buttons(need(dialog(), "the plan")).find((b) => b.classList.contains("primary"))?.title).toBe("Adds them as Only me events. Others here see only that you are busy then.");
+  await add();
+  expect(line()?.textContent).toContain("Added 4 blocks to today. Others here see only that you are busy then.");
+  expect(JSON.stringify(lab.busy.rows)).not.toMatch(/quote|photos|quick/);
 });
 
 it("does nothing where a block could not stay with the person, and says why when asked", async () => {

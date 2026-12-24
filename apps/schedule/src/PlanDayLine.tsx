@@ -31,6 +31,8 @@ export interface PlanDayProps {
   allMine: boolean;
   /** Who said what about an event (replies.ts): one this person is not coming to does not take their time. */
   turnout: Replies["turnout"];
+  /** Others in this shared schedule see when this person is busy with their Only me events (busy.ts). */
+  othersSeeBusy?: boolean;
   now: number;
   hour12: boolean;
   /** Both rooms have been read, so an open time is one. */
@@ -61,7 +63,7 @@ function beforeOf(book: PlanBook, stored: Stored[]): Before[] {
   }));
 }
 
-export function PlanDay({ stored, me, allMine, turnout, now, hour12, ready, roomNow, roomKind, lineHere, personal, project, client, plan, asked, onLine }: PlanDayProps) {
+export function PlanDay({ stored, me, allMine, turnout, othersSeeBusy = false, now, hour12, ready, roomNow, roomKind, lineHere, personal, project, client, plan, asked, onLine }: PlanDayProps) {
   const [read, setRead] = useState<PlanRead | null>(null);
   const [open, setOpen] = useState<{ day: number; read: boolean } | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -219,7 +221,7 @@ export function PlanDay({ stored, me, allMine, turnout, now, hour12, ready, room
       <section ref={line} class="hold-line plan-line" aria-label="Plan" tabIndex={-1}>
         <Icon name={added ? "lock" : "sun"} size={13} />
         <span class="hold-said">
-          <span role="status">{said ?? (added ? `Added ${blocks(added.events.length)} to ${dayName(added.day, now)}. Only you see them.` : null)}</span>
+          <span role="status">{said ?? (added ? `Added ${blocks(added.events.length)} to ${dayName(added.day, now)}. ${othersSeeBusy ? "Others here see only that you are busy then." : "Only you see them."}` : null)}</span>
           {!receipt && offer && <span>{thingsWord(offer.count)} for {name}, {offer.free > 0 ? `${shortLength(offer.free)} free` : "no free time"}</span>}
         </span>
         {added ? <>
@@ -234,7 +236,7 @@ export function PlanDay({ stored, me, allMine, turnout, now, hour12, ready, room
     )}
     {open && (
       <PlanDayDialog key={open.day} day={open.day} now={now} hour12={hour12} things={shown && read ? thingsOn(open.day, read) : null} rooms={shown?.rooms ?? onDay(open.day).rooms}
-        events={shown?.events ?? []} silent={read?.silent ?? []} denied={read?.denied === true} planned={plannedOn(open.day)} note={note} busy={busy}
+        events={shown?.events ?? []} silent={read?.silent ?? []} denied={read?.denied === true} planned={plannedOn(open.day)} othersSeeBusy={othersSeeBusy} note={note} busy={busy}
         onAdd={(wanted) => add(open.day, wanted)} onRetry={() => show(open.day)} other={open.day === today ? { name: dayName(next, now), go: () => show(next) } : undefined}
         onClose={() => { if (!writing.current) setOpen(null); }} />
     )}

@@ -11,8 +11,10 @@ import { AnswerLink } from "./AnswerLink";
 import { EnvironmentCard } from "./EnvironmentCard";
 import { copyText } from "./copy";
 import { CodeCallOpen } from "./copyCall";
+import { addressFileLink, codeFileLink, textFileLinks } from "./FileRefLink";
 import { looksLikeMath, mathNodes } from "./mathText";
 import { tableTsv } from "./tableText";
+import { CodeToTerminal } from "./toTerminal";
 
 const SAFE_URL = /^(https?:|mailto:)/i;
 const WEB_URL = /^https?:/i;
@@ -89,11 +91,15 @@ const noteNumber = (label: string) => notesNow.get(label);
  */
 export type MarkWords = (text: string, kind: "text" | "code") => ComponentChildren | undefined;
 let wordsNow: MarkWords | undefined;
-const said = (text: string): ComponentChildren => wordsNow?.(text, "text") ?? text;
+/** Inside a link's own words: no marks and no file links there, since a link holds no other control. */
+let inLink = false;
+// Files named with a line (`src/a.ts:12`) open in the Editor (FileRefLink.tsx), where nothing above has marked those words.
+const said = (text: string): ComponentChildren => (inLink ? text : wordsNow?.(text, "text") ?? textFileLinks(text) ?? text);
+const saidCode = (text: string): ComponentChildren => (inLink ? text : wordsNow?.(text, "code") ?? codeFileLink(text) ?? text);
 function unmarked<T>(read: () => T): T {
-  const was = wordsNow;
-  wordsNow = undefined;
-  try { return read(); } finally { wordsNow = was; }
+  const was = inLink;
+  inLink = true;
+  try { return read(); } finally { inLink = was; }
 }
 
 function inline(text: string, key = 0, depth = 0): ComponentChildren[] {
@@ -118,7 +124,7 @@ function inline(text: string, key = 0, depth = 0): ComponentChildren[] {
     const note = m[10] ? noteNumber(t.slice(2, -1)) : undefined;
     if ((m[8] && !maths) || (m[10] && note === undefined)) { re.lastIndex = m.index + 1; continue; }
     if (m.index > last) out.push(said(text.slice(last, m.index)));
-    if (m[1]) out.push(<code key={k++} class="md-code">{wordsNow?.(t.slice(1, -1), "code") ?? t.slice(1, -1)}</code>);
+    if (m[1]) out.push(<code key={k++} class="md-code">{saidCode(t.slice(1, -1))}</code>);
     else if (m[2]) out.push(<strong key={k++}><em>{nest(t.slice(3, -3))}</em></strong>);
     else if (m[3]) out.push(<strong key={k++}>{nest(t.slice(2, -2))}</strong>);
     else if (m[4]) {
@@ -128,7 +134,7 @@ function inline(text: string, key = 0, depth = 0): ComponentChildren[] {
       // Bold or code inside the words is shown as such; an address in them stays plain, so no link sits in a link.
       const shown = /[`*~\\]/.test(label) && !/https?:|\]\(/i.test(label) ? unmarked(() => nest(label)) : label;
       const plain = typeof shown === "string" ? label : label.replace(/[`*~\\]/g, "");
-      out.push(!SAFE_URL.test(href) ? <Fragment key={k++}>{shown}</Fragment> : WEB_URL.test(href)
+      out.push(!SAFE_URL.test(href) ? <Fragment key={k++}>{(!inLink && addressFileLink(href, shown)) || shown}</Fragment> : WEB_URL.test(href)
         ? <AnswerLink key={k++} href={href} title={plain}>{shown}</AnswerLink>
         : <a key={k++} href={href} target="_blank" rel="noopener noreferrer">{shown}</a>);
     } else if (m[5]) out.push(<AnswerLink key={k++} href={t}>{t}</AnswerLink>);
@@ -420,6 +426,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       const body: string[] = [];
       i++;
       while (i < lines.length && !closes(lines[i], fence[1])) body.push(lines[i++]);
+      const closed = i < lines.length;
       i++;
       const code = body.join("\n");
       // An environment proposed for a project (Labs): drawn as what it would set, once it is whole. Anything else stays code.
@@ -432,6 +439,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
           <div class="md-pre-tools">
             {lang && <span class="md-lang" style={badge}>{lang.slice(0, 24)}</span>}
             <CodeCallOpen code={code} />
+            {closed && <CodeToTerminal code={code} lang={lang} />}
             <IconSwapButton class="md-copy" icon="copy" activeIcon="check" label={lang ? `Copy ${lang} code` : "Copy code"} activeLabel="Copied" size={13} onClick={() => copyText(code)} />
           </div>
         </div>,

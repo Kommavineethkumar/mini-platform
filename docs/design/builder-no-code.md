@@ -23,7 +23,7 @@ Found by using Builder as a person would, light and dark, wide and narrow, with 
 **The app is the subject; everything else explains it or changes it.** Three places, always the same way round:
 
 1. **Start:** say what you need, or open an app you made.
-2. **The app, with the chat beside it:** try it, ask for a change, or change it by hand.
+2. **The app:** it fills the window. Try it, ask for a change, change it by hand, or see all its screens on a map.
 3. **About this app and Publish:** what it is, what it can use, where it shows up in Mini, and the one press that adds it.
 
 The owner's aim is **full-fledged apps**: several screens, data that is kept, and many changes over weeks. So the flow is judged
@@ -55,8 +55,35 @@ still only fills the box.
   comes to the front.
 - **Drawn, not captured.** The pictures use the kit's colours, so they are right in light, in dark and in a theme pack, load
   nothing, and are hidden from a screen reader, which hears the name and what the app gives.
-- **A soft tint behind the top of Start,** mixed from the kit's hues. Only Start has it: everywhere else in Builder the ground is
-  plain, so the app is the only thing with colour. Liquid Glass and contrast themes go without.
+- **A soft tint behind the top of Start,** mixed from the kit's hues. The working screen has one too, mixed from the app's own
+  colour. Liquid Glass and contrast themes go without.
+
+## App first
+
+With the chat beside it the app had about two thirds of the window, under a bar of controls, and an app with six screens showed
+one. The owner chose two of three drawn directions, and they are one design (`ui/AppFirst.css`):
+
+- **The app has the window.** The ways to work with it, **Try it**, **Edit** and **Map**, are in the middle of the header. One row
+  under the app has the versions on the left, the box to ask in the middle, and the tools of the way in use on the right: View
+  (width, sample data, Compare, Reload) or the tools of Edit.
+- **The box covers nothing at rest.** It is one line in that row. It opens over the app's lower edge while the person writes,
+  while a change runs, and when there is something to read or answer. A new version keeps it open until the person goes back to
+  the app. Escape or `Back to the app` closes it, never while it holds words.
+- **The chat is one press away,** under the number of versions, and then stands beside the app as before. Builder remembers that
+  choice on this computer.
+- **The app's screens are down the side in pictures.** They are the tabs of the running app, so the names, the order and the open
+  one are the app's own (`core/screens.ts` `bootViews`). An app with one screen has no list and no Map.
+- **The map** shows every screen on one board with what the plan says it is for. Pressing one opens it, `Change` starts an ask
+  about it, and under the board is what the app keeps. A line joins two screens only when the app declares a link between their
+  records, with the name of the field on it. The map never draws a guess.
+- **The ground is tinted with the app's icon colour,** so each app's room is its own and the app stands out from it.
+
+**The pictures are the app itself.** One copy out of sight, with sample data, opens each screen in turn and sends back its markup
+(`bootShots`); what is shown has everything that could run taken out, in a frame that allows nothing (`core/pictures.ts`). One
+running copy for a moment costs the same for two screens or twelve. The pictures of the last few versions are kept, so Undo shows
+its own at once. A field's words are in the picture; a password never is.
+
+Under 720 px, and with the no-code view off, the app and the chat keep their old places. A narrow window has Map on its bar.
 
 ## Edit mode
 
@@ -66,12 +93,12 @@ and asking without changing. Each tool follows the no-code view until the person
 then keeps that choice, with the no-code view on or off. Their settings have no default in the manifest, so the host answers
 `null` for "no choice yet"; Builder (`withNoCode`) and Labs (`comesWith` in `ui/shell/src/state/labs.ts`) read that the same way.
 
-On the stage bar they are one choice, **Try it** or **Edit**:
+They are one choice, **Try it** or **Edit**, in the header (on the stage bar in a narrow window):
 
-- **Try it:** the app works as it will in Mini. The bar has what matters while trying: Empty or With sample data, Compare once
-  there is a version before, the size, and Reload.
-- **Edit:** a press on the app picks what to change and never presses the app's own buttons. The bar has Select a part (on to
-  start with), Edit text and Style, and the size. One line under the app says what to do now. Esc goes back to Try it.
+- **Try it:** the app works as it will in Mini. Its tools are what matters while trying: Empty or With sample data, Compare
+  once there is a version before, the size, and Reload.
+- **Edit:** a press on the app picks what to change and never presses the app's own buttons. Its tools are Select a part (on to
+  start with), Edit text and Style. One line under the app says what to do now. Esc goes back to Try it.
 
 A selected part sits in the chat box's frame with a few quick changes, on a narrow window too, while the app is shown. A change
 does not end Edit, since one small change is often followed by another. While a change runs, Edit text and Style wait and the
@@ -86,7 +113,12 @@ app would no longer work it. Two named modes say both.
   leaves a drag-and-drop builder out of this version. Rejected.
 - **A wizard (describe, choose, publish).** Clear the first time and in the way after that: most of the work is the tenth
   small change, not the first version. Rejected.
-- **Chat and app side by side, tidied, with details in a sheet.** Keeps what works, and takes away the jump to the studio. Chosen.
+- **Chat and app side by side, tidied, with details in a sheet.** Keeps what works, and takes away the jump to the studio. Chosen
+  first, and still there with the chat open.
+- **A picture for each version in the chat, beside the app.** The smallest step from that, but the app gets less room and its
+  screens still show one at a time. The owner passed over it for App first and the map.
+- **The map as the main view.** Good for an app with many screens, in the way for one with a single screen. It is a way to look at
+  the app, one press from it.
 
 ## Parts
 
@@ -97,4 +129,5 @@ Each part merges alone.
 3. **Start:** starters for work, shown as pictures, and app cards that can be read.
 4. **Change it by hand:** the no-code view gathers its Labs tools into one Edit mode.
 5. **Room for a big app:** long histories, the app's screens and what it keeps.
+6. **App first:** the app fills the window, its screens in pictures, and the map.
 
