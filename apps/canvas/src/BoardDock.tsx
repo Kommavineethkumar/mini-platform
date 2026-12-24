@@ -107,7 +107,7 @@ function holds(root: HTMLElement): boolean {
 }
 
 export function BoardDock(p: DockProps) {
-  const root = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), words = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), words = useRef<HTMLDivElement>(null), knob = useRef<HTMLButtonElement>(null), inner = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState("");
   const [over, setOver] = useState(false);
   const [held, setHeld] = useState(false);
@@ -116,7 +116,7 @@ export function BoardDock(p: DockProps) {
   /** Folded on purpose (sent, or Escape), though the pointer or the caret is still here: until either moves. */
   const [folded, setFolded] = useState(false);
   const [fresh, setFresh] = useState(true);
-  const [size, setSize] = useState({ w: 0, h: 0, full: PILL_MAX });
+  const [size, setSize] = useState({ w: 0, h: 0, full: PILL_MAX, more: 0 });
   const { saying, film } = p, busy = saying?.kind === "busy";
   // Words nothing follows are read once, and then it is out of the way. A film's own words stay as long as their scene.
   useEffect(() => {
@@ -129,7 +129,9 @@ export function BoardDock(p: DockProps) {
   const state: PillState = !folded && (over || held || called || draft !== "") ? "open" : saying && (busy || fresh || (film?.playing && !film.reading)) ? "say" : "still";
 
   /** A finger has no hover: a tap opens it, and does not raise the keyboard. */
-  const touch = useRef(false);
+  const touch = useRef(false), opened = useRef(false);
+  const typing = useRef(p.onTyping);
+  typing.current = p.onTyping;
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const later = (ms: number, run: () => void) => { clearTimeout(timer.current); timer.current = setTimeout(run, ms); };
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -138,18 +140,19 @@ export function BoardDock(p: DockProps) {
   useEffect(() => { if (about) { setFolded(false); setCalled(true); } else setCalled(false); }, [about]);
   const met = useRef(p.met);
   met.current = p.met;
-  const stranger = !!p.met && !!saying;
+  const stranger = !!p.met && !!saying, hello = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => {
     if (!stranger) return;
-    let shut: ReturnType<typeof setTimeout> | undefined;
-    const open = setTimeout(() => { setCalled(true); shut = setTimeout(() => { setCalled(false); met.current?.(); }, PILL_HELLO_MS); }, PILL_HELLO_MS);
-    return () => { clearTimeout(open); clearTimeout(shut); };
+    hello.current = setTimeout(() => { setCalled(true); hello.current = setTimeout(() => { setCalled(false); met.current?.(); }, PILL_HELLO_MS); }, PILL_HELLO_MS);
+    return () => clearTimeout(hello.current);
   }, [stranger]);
+  /** The person found it by themselves: nothing left to show them. */
+  const greeted = () => { if (!met.current) return; clearTimeout(hello.current); met.current(); };
   // A press anywhere else folds it; what was typed stays.
   useEffect(() => {
     if (state !== "open") return;
     const doc = root.current?.ownerDocument;
-    const away = (e: Event) => { if (root.current?.contains(e.target as Node)) return; setOver(false); setCalled(false); setFolded(true); input.current?.blur(); };
+    const away = (e: Event) => { if (root.current?.contains(e.target as Node)) return; setOver(false); setHeld(false); setCalled(false); setFolded(true); typing.current(false); input.current?.blur(); };
     doc?.addEventListener("pointerdown", away, true);
     return () => doc?.removeEventListener("pointerdown", away, true);
   }, [state]);
@@ -161,8 +164,8 @@ export function BoardDock(p: DockProps) {
     const el = root.current, stage = el?.parentElement;
     if (!el || !stage) return;
     const measure = () => {
-      const full = Math.min(PILL_MAX, Math.max(240, (stage.clientWidth || PILL_MAX + 24) - 24)), w = words.current?.offsetWidth ?? 0, h = words.current?.offsetHeight ?? 0;
-      setSize((s) => (s.w === w && s.h === h && s.full === full ? s : { w, h, full }));
+      const full = Math.min(PILL_MAX, Math.max(240, (stage.clientWidth || PILL_MAX + 24) - 24)), w = words.current?.offsetWidth ?? 0, h = words.current?.offsetHeight ?? 0, more = inner.current?.scrollHeight ?? 0;
+      setSize((s) => (s.w === w && s.h === h && s.full === full && s.more === more ? s : { w, h, full, more }));
     };
     measure();
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
@@ -172,47 +175,62 @@ export function BoardDock(p: DockProps) {
   }, [saying?.key, saying?.text]);
   // The view keeps clear of the words, not of the open box: that one is there only while the person is.
   const rest = Math.max(PILL_FACE, saying ? size.h : 0);
+  useLayoutEffect(() => tell.current(Math.max(PILL_WORDS, rest)), [rest]);
+  // What else stands at the foot of the board (a picked card's tools, a message) stands above it, open or not.
+  const tall = rest + (state === "open" ? size.more : 0);
   useLayoutEffect(() => {
-    tell.current(Math.max(PILL_WORDS, rest));
     const app = root.current?.closest<HTMLElement>(".canvas-app");
-    app?.style.setProperty("--dock-h", `${rest + 16}px`);
+    app?.style.setProperty("--dock-h", `${tall + 16}px`);
     return () => { app?.style.removeProperty("--dock-h"); };
-  }, [rest]);
+  }, [tall]);
 
   // A draft goes with the box: nothing waits for it any more.
-  const typing = useRef(p.onTyping);
-  typing.current = p.onTyping;
   useEffect(() => () => typing.current(false), []);
   /** Out of the way, so that what was asked for can be seen. The caret stays where it is, and the next key brings the box back. */
   const fold = () => { setFolded(true); setCalled(false); };
+  /** After a tap on the film's own controls the finger is gone, and what it asked for is behind the box. */
+  const tapped = () => { if (touch.current) fold(); };
+  /** What was pressed may be gone the next moment (Send, Undo, a card's name). The caret goes back to the box, so that focus is never lost. */
+  const back = () => { if (!touch.current) input.current?.focus({ preventScroll: true }); };
   const submit = () => {
     const text = draft.trim();
     if (!text || !p.send) return;
-    setDraft(""); p.onTyping(false); fold(); p.send(text);
+    setDraft(""); p.onTyping(false); back(); fold(); p.send(text);
   };
   const width = state === "open" ? size.full : state === "say" ? Math.min(size.full, PILL_FACE + (size.w || size.full - PILL_FACE)) : PILL_FACE;
   const total = film?.scenes.reduce((n, s) => n + s.ms, 0) ?? 0, past = film ? film.scenes.slice(0, film.ended ? undefined : film.at).reduce((n, s) => n + s.ms, 0) : 0;
   return (
     <section ref={root} class="board-dock" data-state={state} aria-label="Talk to the board" data-mini-region="board-dock" data-mini-region-label="Talk to the board"
       style={{ width: `${width}px`, "--full": `${size.full}px` } as never}
-      onPointerDown={(e) => { e.stopPropagation(); touch.current = e.pointerType === "touch"; if (touch.current) { setFolded(false); setCalled(true); } }} onWheel={(e) => e.stopPropagation()}
+      onPointerDown={(e) => { e.stopPropagation(); touch.current = e.pointerType === "touch"; greeted(); if (touch.current && state !== "open") { setFolded(false); setCalled(true); opened.current = true; } else opened.current = false; }} onWheel={(e) => e.stopPropagation()}
       onPointerEnter={(e) => { if (e.pointerType !== "touch") later(state === "open" ? 0 : PILL_OPEN_MS, () => { setOver(true); setFolded(false); }); }}
       onPointerLeave={(e) => { if (e.pointerType !== "touch") later(PILL_CLOSE_MS, () => { setOver(false); setCalled(false); setFolded((f) => f && held); }); }}
-      onFocusIn={() => { if (root.current && holds(root.current)) { setHeld(true); setFolded(false); } }}
-      onFocusOut={(e) => { if (!root.current?.contains(e.relatedTarget as Node | null)) setHeld(false); }}
-      onKeyDown={(e) => { ownKeys(e); if (e.key === "Escape" && state === "open") { e.preventDefault(); setDraft(""); p.onTyping(false); fold(); } else if (folded && e.key !== "Escape" && e.key !== "Enter") setFolded(false); }}>
+      onFocusIn={() => { const on = !!root.current && holds(root.current); setHeld(on); if (on) { setFolded(false); greeted(); if (draft.trim()) p.onTyping(true); } }}
+      onFocusOut={(e) => { if (!root.current?.contains(e.relatedTarget as Node | null)) { setHeld(false); setCalled(false); } }}
+      onKeyDown={(e) => { ownKeys(e); if (e.isComposing) return; if (e.key === "Escape" && state === "open") {
+        e.preventDefault(); setDraft(""); p.onTyping(false);
+        // Nothing keeps focus that cannot be seen: the box waits for the next key, and any other control hands it to the face.
+        if (e.target !== input.current) knob.current?.focus({ preventScroll: true });
+        fold(); setHeld(false);
+      } else if (folded && e.key !== "Escape" && e.key !== "Enter" && e.key !== "Tab" && e.key !== "Shift") { setFolded(false); setHeld(true); } }}>
+      {/* Always here and never replaced, so that a screen reader hears each sentence once. */}
+      <p class="sr-only" role="status">{saying?.text ?? ""}</p>
       <div class="dock-top">
-        <button type="button" class="dock-face" aria-label={p.send ? "Talk to the board" : "About this board"} aria-expanded={state === "open"} onClick={() => { setFolded(false); setCalled(true); if (!touch.current) input.current?.focus({ preventScroll: true }); }}>
+        <button ref={knob} type="button" class="dock-face" aria-label={p.send ? "Talk to the board" : "About this board"} aria-expanded={state === "open"} onClick={(e) => {
+          // Pressed while open, it folds: with a finger there is no other way that leaves the film running. The tap that opened it is not that press.
+          if (state === "open" && touch.current && !opened.current) { setCalled(false); setHeld(false); fold(); typing.current(false); return; }
+          setFolded(false); setCalled(true);
+          if (!touch.current || e.detail === 0) input.current?.focus({ preventScroll: true });
+        }}>
           {film && total > 0 && <svg class="dock-ring" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="20.5" /><circle data-past="" cx="22" cy="22" r="20.5" pathLength={1} style={{ strokeDasharray: `${(past / total).toFixed(3)} 1` }} /></svg>}
           <img src={face(film?.ended ? "done" : "work")} alt="" width={27} height={27} />
         </button>
         <div class="dock-say" style={{ height: `${state === "still" ? PILL_FACE : rest}px` }}>
           {saying && (
-            <div ref={words} key={saying.key} class="dock-bubble" data-kind={saying.kind} role="status">
+            <div ref={words} key={saying.key} class="dock-bubble" data-kind={saying.kind}>
               {busy
                 ? <>{saying.text}<span class="dock-dots" aria-hidden="true"><i /><i /><i /></span></>
                 : <>
-                  <span class="sr-only">{saying.text}</span>
                   <span aria-hidden="true">{saying.text.split(" ").map((w, i) => <span key={i} class="dock-word" style={{ "--i": Math.min(i, 60) } as never}>{w} </span>)}</span>
                   {saying.source && (saying.source.url
                     ? <a href={saying.source.url} target="_blank" rel="noopener noreferrer">{saying.source.name}</a>
@@ -222,23 +240,23 @@ export function BoardDock(p: DockProps) {
           )}
         </div>
       </div>
-      <div class="dock-more"><div>
+      <div class="dock-more"><div ref={inner}>
         {p.send ? (
           <form onSubmit={(e) => { e.preventDefault(); submit(); }}>
-            {p.about && <button type="button" class="dock-about" aria-label={`Stop talking about ${p.about.title}`} onClick={p.about.clear}>{p.about.title}<Icon name="x" size={12} /></button>}
+            {p.about && <button type="button" class="dock-about" aria-label={`Stop talking about ${p.about.title}`} onClick={() => { p.about?.clear(); back(); }}><span>{p.about.title}</span><Icon name="x" size={12} /></button>}
             <input ref={input} value={draft} maxLength={1000} aria-label={p.about ? `Say something about ${p.about.title}` : "Say something to the board"} placeholder={p.placeholder} autocomplete="off"
               onInput={(e) => { setFolded(false); setDraft(e.currentTarget.value); p.onTyping(e.currentTarget.value.trim() !== ""); }}
               onBlur={() => { if (!draft.trim()) p.onTyping(false); }} />
-            {p.offer && !draft && <button type="button" class="dock-offer" onClick={() => { p.offer?.run(); fold(); }}>{p.offer.label}</button>}
+            {p.offer && !draft && <button type="button" class="dock-offer" onClick={() => { p.offer?.run(); back(); fold(); }}><span>{p.offer.label}</span></button>}
             <button type="submit" class="dock-send" aria-label="Send" disabled={!draft.trim()}><Icon name="send" size={16} /></button>
           </form>
         ) : <p class="dock-closed">{p.closed}</p>}
         <div class="dock-foot">
           {film && <>
-            <IconButton icon={film.playing ? "pause" : "play"} label={film.playing ? "Pause" : film.ended ? "Play again" : "Play"} onClick={film.toggle} disabled={film.reading} />
+            <IconButton icon={film.playing ? "pause" : "play"} label={film.playing ? "Pause" : film.ended ? "Play again" : "Play"} onClick={() => { film.toggle(); tapped(); }} disabled={film.reading} />
             <div class="dock-bar">
               {film.scenes.map((s, i) => (
-                <button key={s.id} type="button" data-first={s.first ? "" : undefined} style={{ flexGrow: s.ms }} title={s.name} aria-label={`Go to: ${s.name}`} aria-current={i === film.at ? "step" : undefined} onClick={() => film.go(i)}>
+                <button key={s.id} type="button" data-first={s.first ? "" : undefined} style={{ flexGrow: s.ms }} title={s.name} aria-label={`Go to: ${s.name}`} aria-current={i === film.at ? "step" : undefined} onClick={() => { film.go(i); tapped(); }}>
                   <i data-past={i < film.at || (i === film.at && film.ended) ? "" : undefined}
                     {...(i === film.at && !film.ended ? { key: `${s.id}:now`, "data-now": "", style: { animationDuration: `${s.ms}ms`, animationPlayState: film.moving ? "running" : "paused" } } : {})} />
                 </button>

@@ -30,13 +30,15 @@
 .canvas-app .board-dock[data-state="open"] .dock-more { grid-template-rows: 1fr; opacity: 1; pointer-events: auto; transition: grid-template-rows calc(var(--dur-slow) * 1.7) var(--ease), opacity var(--dur-slow) var(--dur-base); }
 .canvas-app .dock-more > div { min-height: 0; overflow: hidden; }
 .canvas-app .dock-more form { display: flex; align-items: center; gap: var(--sp-15); min-height: 42px; margin: 0 var(--sp-2); padding: 0 var(--sp-1) 0 var(--sp-3); border-radius: var(--r-2xl); background: var(--fill2); }
-.canvas-app .dock-more form:focus-within { box-shadow: inset 0 0 0 2px var(--accent); }
+.canvas-app .dock-more form:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
 .canvas-app .dock-more input { flex: 1; min-width: 60px; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-lg); }
 .canvas-app .dock-more input::placeholder { color: var(--muted); opacity: 1; }
-.canvas-app .dock-closed { margin: 0; padding: var(--sp-1) var(--sp-4) var(--sp-2) 44px; color: var(--muted); font-size: var(--fs-title); }
+.canvas-app .dock-closed { margin: 0; padding: var(--sp-1) var(--sp-4) var(--sp-2) calc(var(--sp-10) + var(--sp-1)); color: var(--muted); font-size: var(--fs-title); }
 .canvas-app .dock-light { position: absolute; inset: auto 0 0; height: 10px; pointer-events: none; animation: canvas-fade var(--dur-slow) var(--ease); }
 .canvas-app .dock-light canvas { display: block; width: 100%; height: 100%; }
-.canvas-app .dock-about, .canvas-app .dock-offer, .canvas-app .dock-mode { flex: none; display: inline-flex; align-items: center; gap: var(--sp-15); min-height: 30px; padding: var(--sp-05) var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: var(--muted); font: inherit; font-size: var(--fs-title); white-space: nowrap; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
+.canvas-app .dock-about, .canvas-app .dock-offer, .canvas-app .dock-mode { flex: none; display: inline-flex; align-items: center; gap: var(--sp-15); min-height: 30px; padding: var(--sp-05) var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: var(--muted); font: inherit; font-size: var(--fs-title); white-space: nowrap; max-width: 40%; }
+.canvas-app :is(.dock-about, .dock-offer) span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.canvas-app .dock-about svg { flex: none; }
 .canvas-app :is(.dock-offer, .dock-mode):hover { background: var(--hover); color: var(--ink); }
 .canvas-app .dock-about { background: var(--accent-wash, var(--fill2)); color: var(--ink); font-weight: 600; }
 .canvas-app .dock-send { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: var(--r-lg); background: var(--ink); color: var(--ground); }

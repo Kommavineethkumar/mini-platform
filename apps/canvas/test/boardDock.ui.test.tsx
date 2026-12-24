@@ -13,12 +13,17 @@ const film = (o: Partial<NonNullable<DockProps["film"]>> = {}): NonNullable<Dock
 let stage: HTMLElement;
 const props = (o: Partial<DockProps> = {}): DockProps => ({ saying: { key: "1", text: TEXT, kind: "say" }, about: null, placeholder: "Ask", offer: null, send: vi.fn(), onTyping: vi.fn(), hide: vi.fn(), onSize: vi.fn(), ...o });
 const show = (p: DockProps) => act(() => { render(<BoardDock {...p} />, stage); });
-const pill = () => stage.querySelector<HTMLElement>(".board-dock")!;
+const need = <T,>(v: T | null): T => { if (!v) throw new Error("not there"); return v; };
+const pill = () => need(stage.querySelector<HTMLElement>(".board-dock"));
+const button = (name: string) => need(stage.querySelector<HTMLButtonElement>(`.board-dock [aria-label="${name}"]`));
 const state = () => pill().dataset.state;
-const box = () => stage.querySelector<HTMLInputElement>(".dock-more input")!;
+const box = () => need(stage.querySelector<HTMLInputElement>(".dock-more input"));
+const face = () => need(stage.querySelector<HTMLButtonElement>(".dock-face"));
 const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 const pointer = (type: string, on: Element = pill(), pointerType = "mouse") => act(() => { const e = new MouseEvent(type, { bubbles: !/enter|leave/.test(type) }); Object.defineProperty(e, "pointerType", { value: pointerType }); on.dispatchEvent(e); });
 const key = (k: string, on: Element = box()) => act(() => { on.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+/** A press with a pointer: a click that came from a key has no count. */
+const press = (el: HTMLElement) => act(() => { el.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })); });
 const type = (text: string) => act(() => { box().value = text; box().dispatchEvent(new Event("input", { bubbles: true })); });
 
 beforeEach(() => { vi.useFakeTimers(); stage = document.createElement("div"); document.body.append(stage); });
@@ -73,7 +78,7 @@ describe("the agent's pill", () => {
   });
   it("a tap opens it without raising the keyboard", () => {
     show(props()); pointer("pointerdown", pill(), "touch"); expect(state()).toBe("open");
-    act(() => { stage.querySelector<HTMLButtonElement>(".dock-face")!.click(); }); expect(document.activeElement).not.toBe(box());
+    press(face()); expect(document.activeElement).not.toBe(box());
   });
   it("shows once what it holds to someone who has not met it", () => {
     const met = vi.fn(); show(props({ met }));
@@ -84,5 +89,42 @@ describe("the agent's pill", () => {
     const onSize = vi.fn(); show(props({ onSize }));
     const before = onSize.mock.calls.length; act(() => { box().focus(); });
     expect(state()).toBe("open"); expect(onSize.mock.calls.length).toBe(before); expect(onSize).toHaveBeenLastCalledWith(66);
+  });
+  it("does not stay open for a button that was only clicked", () => {
+    show(props({ film: film() })); wait(20_000); act(() => { box().focus(); }); pointer("pointerenter"); wait(PILL_OPEN_MS + 10);
+    const pause = button("Play"); vi.spyOn(pause, "matches").mockImplementation((q) => q !== ":focus-visible"); act(() => { pause.focus(); pause.click(); });
+    pointer("pointerleave"); wait(PILL_CLOSE_MS + 10); expect(state()).toBe("still");
+  });
+  it("closes when Tab leaves it, though it was opened with a key", () => {
+    show(props()); const out = document.createElement("button"); document.body.append(out);
+    act(() => { face().focus(); }); act(() => { face().click(); }); expect(state()).toBe("open");
+    act(() => { out.focus(); }); expect(state()).toBe("say"); out.remove();
+  });
+  it("lets the film go on behind a folded draft, and waits again when the caret is back", () => {
+    const onTyping = vi.fn(); show(props({ onTyping })); act(() => { box().focus(); }); type("half a"); expect(onTyping).toHaveBeenLastCalledWith(true);
+    pointer("pointerdown", document.body); expect(onTyping).toHaveBeenLastCalledWith(false);
+    act(() => { box().focus(); }); expect(onTyping).toHaveBeenLastCalledWith(true);
+  });
+  it("Escape inside a word being composed is not for it", () => {
+    show(props()); act(() => { box().focus(); }); type("\u306b");
+    act(() => { const e = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }); Object.defineProperty(e, "isComposing", { value: true }); box().dispatchEvent(e); });
+    expect(box().value).toBe("\u306b"); expect(state()).toBe("open");
+  });
+  it("Escape on a button hands focus to the face, not to something that cannot be seen", () => {
+    show(props({ film: film() })); wait(20_000); act(() => { button("Hide this").focus(); }); key("Escape", button("Hide this"));
+    expect(document.activeElement).toBe(face()); expect(state()).toBe("still");
+  });
+  it("with a finger the face folds it again, and so does a press on Play", () => {
+    show(props({ film: film() })); const tap = (el: HTMLElement) => { pointer("pointerdown", el, "touch"); press(el); }; wait(20_000);
+    tap(face()); expect(state()).toBe("open"); tap(face()); expect(state()).toBe("still");
+    tap(face()); tap(button("Play")); expect(state()).toBe("still");
+  });
+  it("stops showing itself around once the person has found it", () => {
+    const met = vi.fn(); show(props({ met })); wait(PILL_HELLO_MS + 10); pointer("pointerdown", face(), "touch"); expect(met).toHaveBeenCalled();
+    show(props({})); pointer("pointerdown", document.body); pointer("pointerdown", pill(), "touch"); wait(PILL_HELLO_MS * 2); expect(state()).toBe("open");
+  });
+  it("tells a screen reader each sentence in one place that stays", () => {
+    show(props()); const live = stage.querySelector("[role=status]"); expect(live?.textContent).toBe(TEXT);
+    show(props({ saying: { key: "2", text: "Next.", kind: "say" } })); expect(stage.querySelector("[role=status]")).toBe(live); expect(live?.textContent).toBe("Next."); expect(stage.querySelectorAll("[role=status]")).toHaveLength(1);
   });
 });

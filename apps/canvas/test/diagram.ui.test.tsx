@@ -923,7 +923,7 @@ describe("the model capability", () => {
 // The same fake model, asked by the box at the foot of the board (useBoardAsk.tsx, Labs: Talk to the board).
 describe("talking to the board", () => {
   const box = () => el.querySelector<HTMLInputElement>(".dock-more input");
-  const bubble = () => (el.querySelector(".dock-bubble .sr-only") ?? el.querySelector(".dock-bubble"))?.textContent ?? "";
+  const bubble = () => el.querySelector(".board-dock [role=status]")?.textContent ?? "";
   const tell = async (text: string) => { await typeInto(need(box(), "the box"), text); await act(async () => { box()?.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await tick(60); };
   const board = async () => { const r = await room("canvas"); await r.update("a:1", rect({ kind: "sticky", text: "Search is slow" })); await r.update("a:2", rect({ kind: "sticky", x: 200, text: "Refund mail" })); r.close(); };
 

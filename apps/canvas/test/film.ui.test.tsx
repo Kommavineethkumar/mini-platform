@@ -54,7 +54,7 @@ const openBoard = async () => {
   await tick(200);
 };
 const $ = <T extends Element = HTMLElement>(q: string) => join.pane()?.querySelector<T>(q) ?? null;
-const bubble = () => $(".dock-bubble .sr-only")?.textContent ?? $(".dock-bubble")?.textContent ?? "";
+const bubble = () => $(".board-dock [role=status]")?.textContent ?? "";
 const press = async (label: string) => { const b = [...(join.pane()?.querySelectorAll("button") ?? [])].find((x) => x.getAttribute("aria-label") === label || x.textContent === label); if (!b) throw new Error(`no button ${label}`); await act(async () => { b.click(); }); };
 const type = async (text: string) => {
   const el = $<HTMLInputElement>(".dock-more input");
