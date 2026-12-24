@@ -219,7 +219,7 @@ describe("a page that can’t be checked", () => {
   };
   it("says what is wrong and what to do, with that as its one button", async () => {
     await broken({ code: "sign_in" });
-    expect(rows()[0]?.querySelector(".wp-line")?.textContent).toBe("This page needs a sign-in, and Mini checks pages without yours. Open the page to look for yourself.");
+    expect(rows()[0]?.querySelector(".wp-line")?.textContent).toBe("This page needs a sign-in, and Mini checks pages without yours. Open it and choose Watch this page there, to use your sign-in.");
     await press("Open page: Shop");
     expect(opened).toHaveBeenCalledTimes(1);
   });

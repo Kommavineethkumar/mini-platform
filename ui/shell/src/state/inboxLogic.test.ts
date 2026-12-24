@@ -63,6 +63,13 @@ describe("inbox rows", () => {
     // Finished since, so nothing is asked any more.
     expect(one(asked("q", 5, "@{u} is Friday fine?"), asked("f", 9, "Finished. @{u}")).in).toBe("new");
   });
+  it("names the agent that handed something over for a teammate, and only for a hand-over", () => {
+    const words = { app: () => undefined, item: () => undefined, me: () => "u", via: () => "Claude" };
+    const one = (body: string) => group(tree, items({ ...task("h", 5), sender: "Ben", taskId: "t_g", title: "Fix it", body } as OrgNotification), 60_000, words)[0].items[0];
+    expect(one("Handed over to @{u}.")).toMatchObject({ who: "Ben", by: "Ben via Claude", what: "handed you" });
+    expect(one("Handed over to @{u}.").label).toContain("Ben via Claude handed you Fix it.");
+    expect(one("@{u} thanks").by).toBe("Ben");
+  });
   it("words what came of a hand-over: they have it, gave it back or finished it", () => {
     const said = (id: string, at: number, body: string, more: object = {}) => ({ ...task(id, at), taskId: "t_g", title: "Fix it", sender: "Ben", body, ...more }) as OrgNotification;
     const mine = { app: () => undefined, item: () => "Launch plan", me: () => "u" };

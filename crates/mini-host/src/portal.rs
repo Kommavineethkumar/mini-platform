@@ -1437,7 +1437,19 @@ pub async fn org_config(state: &S, ctx: &Context, app_id: &str) -> MiniResult<Va
             "appId": app_id, "orgId": org, "level": v["level"], "values": v["values"], "sources": v["sources"],
             "fetchedAt": now_ms(), "stale": false,
         });
-        let _ = state.store.kv_set("core:orgconfig", &key, &out);
+        let unchanged = state
+            .store
+            .kv_get("core:orgconfig", &key)
+            .ok()
+            .flatten()
+            .is_some_and(|prev| {
+                prev["level"] == out["level"]
+                    && prev["values"] == out["values"]
+                    && prev["sources"] == out["sources"]
+            });
+        if !unchanged {
+            let _ = state.store.kv_set("core:orgconfig", &key, &out);
+        }
         return Ok(out);
     }
     match state.store.kv_get("core:orgconfig", &key)? {
@@ -1856,12 +1868,22 @@ pub async fn apply_templates(state: &S, ctx: &Context) -> MiniResult<Value> {
             suggested.push(it.clone());
         }
     }
-    state.store.kv_set(
-        "core:suggestions",
-        &ctx.workspace,
-        &Value::Array(suggested.clone()),
-    )?;
-    if !suggested.is_empty() || !installed.is_empty() {
+    let next_suggestions = Value::Array(suggested.clone());
+    let suggestions_changed = state
+        .store
+        .kv_get("core:suggestions", &ctx.workspace)
+        .ok()
+        .flatten()
+        .as_ref()
+        != Some(&next_suggestions);
+    if suggestions_changed {
+        state.store.kv_set(
+            "core:suggestions",
+            &ctx.workspace,
+            &next_suggestions,
+        )?;
+    }
+    if !installed.is_empty() || (suggestions_changed && !suggested.is_empty()) {
         state.emit(Event::new(
             "catalog.changed",
             json!({ "workspace": ctx.workspace, "installed": installed, "suggested": suggested }),
