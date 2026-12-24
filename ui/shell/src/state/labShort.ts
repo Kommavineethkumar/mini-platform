@@ -139,6 +139,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   typeevent: "Turns one typed line into a filled event form for you to check.",
   dayload: "Shows how much of each weekday is booked, in the Week view.",
   endearly: "Starts new events a little shorter, to leave a gap before the next.",
+  sharefree: "Copies the times you are free, days and hours only, for you to paste.",
+  everyonesday: "One column for each person in Day, with the time that is open for all of them.",
   pond: "Shows how hard each part of Mini is working, as a living picture.",
   moldtalk: "Say how a table or chart should change, and it changes.",
   policyread: "Read your organisation's rules in plain sentences.",
