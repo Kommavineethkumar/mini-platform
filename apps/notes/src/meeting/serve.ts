@@ -5,6 +5,7 @@
 // two presses at once make one note, a to-do is never in two notes or in none, and a note changed meanwhile is read again.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { KEY_PREFIX, agentsOnlyRead, byAgent, extractActionItemLines, fromPerson, isTrashed, newId, stampWriter, type Note } from "../core";
+import { readFollowUp } from "../followup/model";
 import { meetingFacts, meetingOf, startNote, type MeetingFindInput, type MeetingFindOutput, type MeetingStartInput, type MeetingStartOutput } from "./model";
 import { MEETING_KEY, earlierOf, meetingBook, meetingDay, recordOf, remember, stored, type Meeting, type MeetingBook, type MeetingRecord } from "./record";
 
@@ -48,7 +49,7 @@ export async function findMeeting(input: MeetingFindInput, ctx: WorkerCtx, store
   const m = meetingOf(input, input?.before ?? Date.now());
   const { note, last } = await look(store, (await book(ctx)).meetings, m);
   return {
-    ...(note ? { note: { noteId: note.id, openTodos: openIn(note) } } : {}),
+    ...(note ? { note: { noteId: note.id, openTodos: openIn(note), decisions: readFollowUp(note.text).lines.decided.length } } : {}),
     ...(last ? { last: { noteId: last.note.id, day: meetingDay(last.at), openTodos: openIn(last.note), ...(stays(last.note, ctx) ? { stays: true as const } : {}) } } : {}),
   };
 }

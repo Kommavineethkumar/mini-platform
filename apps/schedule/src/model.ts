@@ -78,8 +78,11 @@ const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "obj
 const wholeUpTo = (x: unknown, max: number): x is number => typeof x === "number" && Number.isInteger(x) && x >= 1 && x <= max;
 const isPerson = (x: unknown): x is Person => isRecord(x) && typeof x.id === "string" && x.id.length > 0 && typeof x.name === "string";
 
+/** An https address by its shape. The worker runs where there is no `URL`, and there every event with a link was taken for a broken one. */
+const HTTPS_SHAPE = /^\s*https:\/\/[^\s/?#\\]+(?:[/?#\\].*)?$/is;
 export function isJoinLink(x: unknown): x is string {
   if (typeof x !== "string" || x.length > LIMITS.link) return false;
+  if (typeof URL === "undefined") return HTTPS_SHAPE.test(x);
   try { return new URL(x).protocol === "https:"; } catch { return false; }
 }
 
