@@ -443,6 +443,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .load-said { flex: none; margin: 0; padding: var(--sp-1) var(--sp-35); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
 /* Too narrow for the words: the bar stays, and the words are in its tooltip and for a screen reader. */
 @container sched-app (max-width: 640px) { .schedule-app .load-words { display: none; } }
+/* A phone's width: the day's name sits over its number, so seven days still fit with the largest text. */
+@container sched-app (max-width: 420px) {
+  .schedule-app .day-head { flex-flow: column nowrap; align-items: center; justify-content: flex-start; gap: 0; padding-inline: 0; letter-spacing: 0; }
+  .schedule-app .day-head .day-load { flex: none; align-self: stretch; }
+}
 /* The bar's colours are dropped where the system chooses them: it takes the system's own. */
 @media (forced-colors: active) { .schedule-app .load-bar { outline: 1px solid CanvasText; } .schedule-app .load-fill { background: Highlight; } }
 

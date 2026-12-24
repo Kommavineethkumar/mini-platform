@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogEntry } from "@mini/types";
 import {
-  choiceOf, inviteCard, joinedLine, parseTemplateEvent, readOffered, resultFor, sameWorkspace, sidebarSummary, suggestedApps, templateLine, withOffered,
+  appIdName, choiceOf, inviteCard, joinedLine, parseTemplateEvent, readOffered, resultFor, sameWorkspace, sidebarSummary, suggestedApps, templateLine, withOffered,
   type SuggestableEntry,
 } from "./orgJoin";
 import { kitVersionText, nextKitVersion, type KitSummary } from "./kitActions";
@@ -116,4 +116,10 @@ describe("team kit version (ACC-11)", () => {
     expect(kitVersionText(undefined, true).value).toBe("Assigned by Portal");
     expect(kitVersionText(undefined, false).value).toBe("Reading…");
   });
+});
+
+it("names an app before its real name is read, never by its id", () => {
+  expect(appIdName("dev.mini.teamboard")).toBe("Board");
+  expect(appIdName("dev.mini.notes")).toBe("Notes");
+  expect(appIdName("dev.acme.time-sheet")).toBe("Time sheet");
 });

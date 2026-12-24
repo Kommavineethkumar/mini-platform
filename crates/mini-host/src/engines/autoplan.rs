@@ -77,7 +77,7 @@ fn bad(m: impl Into<String>) -> MiniError {
 
 // -------------------------------------------------------------------------------------------- helpers
 
-fn opt_str<'a>(v: &'a Value, k: &str) -> MiniResult<Option<&'a str>> {
+pub fn opt_str<'a>(v: &'a Value, k: &str) -> MiniResult<Option<&'a str>> {
     match v.get(k) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(s)) => Ok(Some(s)),
@@ -85,7 +85,7 @@ fn opt_str<'a>(v: &'a Value, k: &str) -> MiniResult<Option<&'a str>> {
     }
 }
 
-fn opt_bool(v: &Value, k: &str) -> MiniResult<Option<bool>> {
+pub fn opt_bool(v: &Value, k: &str) -> MiniResult<Option<bool>> {
     match v.get(k) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Bool(b)) => Ok(Some(*b)),
@@ -93,14 +93,14 @@ fn opt_bool(v: &Value, k: &str) -> MiniResult<Option<bool>> {
     }
 }
 
-fn opt_u64(v: &Value, k: &str) -> MiniResult<Option<u64>> {
+pub fn opt_u64(v: &Value, k: &str) -> MiniResult<Option<u64>> {
     match v.get(k) {
         None | Some(Value::Null) => Ok(None),
         Some(n) => n.as_u64().map(Some).ok_or_else(|| bad(format!("{k} must be a non-negative whole number."))),
     }
 }
 
-fn finite(v: &Value, what: &str) -> MiniResult<f64> {
+pub fn finite(v: &Value, what: &str) -> MiniResult<f64> {
     let n = v.as_f64().ok_or_else(|| bad(format!("{what} must be a number.")))?;
     if !n.is_finite() || n.abs() > MAX_COORD {
         return Err(bad(format!("{what} is out of range.")));
@@ -301,28 +301,42 @@ pub fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
         let h = u32::from_be_bytes(bytes[20..24].try_into().ok()?);
         return (w > 0 && h > 0).then_some((w, h));
     }
-    if bytes.starts_with(&[0xFF, 0xD8]) {
+    if bytes.len() >= 4 && bytes.starts_with(&[0xFF, 0xD8]) {
         let mut i = 2;
-        while i + 9 < bytes.len() {
+        while i + 4 <= bytes.len() {
             if bytes[i] != 0xFF {
                 i += 1;
                 continue;
             }
             let m = bytes[i + 1];
-            if m == 0xFF {
-                i += 1;
+            if m == 0xFF || m == 0x00 || (0xD0..=0xD8).contains(&m) || m == 0x01 {
+                i += if m == 0xFF { 1 } else { 2 };
                 continue;
             }
+            let len = u16::from_be_bytes([bytes[i + 2], bytes[i + 3]]) as usize;
             if (0xC0..=0xCF).contains(&m) && !matches!(m, 0xC4 | 0xC8 | 0xCC) {
+                if i + 9 > bytes.len() {
+                    return None;
+                }
                 let h = u16::from_be_bytes([bytes[i + 5], bytes[i + 6]]) as u32;
                 let w = u16::from_be_bytes([bytes[i + 7], bytes[i + 8]]) as u32;
                 return (w > 0 && h > 0).then_some((w, h));
             }
-            let len = u16::from_be_bytes([bytes[i + 2], bytes[i + 3]]) as usize;
-            i += 2 + len;
+            i += 2 + len.max(2);
         }
     }
     None
+}
+
+/// `Basic`, `Digest`, `NTLM`, `Negotiate` → the event's `scheme`.
+pub fn auth_scheme(s: &str) -> &'static str {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "basic" => "basic",
+        "digest" => "digest",
+        "ntlm" => "ntlm",
+        "negotiate" | "kerberos" => "negotiate",
+        _ => "other",
+    }
 }
 
 // ------------------------------------------------------------------------------------- answers, overlay

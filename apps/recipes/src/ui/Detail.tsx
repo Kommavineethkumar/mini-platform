@@ -3,6 +3,7 @@ import { Button, Checkbox, Field, Icon, Select, Sheet } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs } from "../core";
+import { isTeamWorkspace } from "@mini/types/workspace";
 import { planSteps } from "../barPreview";
 import { NOTES_APP, api, explain, handOff, openLibrary } from "./api";
 import { AppTiles, type CatalogueStatus, RunResult, StepsPreview, copyText, stepsText } from "./parts";
@@ -45,7 +46,7 @@ export function InputsForm({ recipe, values, onChange, onComposition }: {
 function projectKey() {
   if (!mini.isReady) return null;
   const { account, org, workspace, project } = mini.context;
-  return account && org && workspace && !workspace.startsWith("local:") && project
+  return isTeamWorkspace({ account, workspace }) && org && project
     ? JSON.stringify([account, org, workspace, project]) : null;
 }
 

@@ -300,10 +300,10 @@ export const readOutput = (buf: Rows, s: Span): string => outputText(readLines(b
 export type EndKind = "progress" | "ok" | "danger" | "neutral";
 
 /** How a command stands, in the status pill's own words. */
-export function ending(e: Pick<CmdEntry, "running" | "exit">): { word: string; kind: EndKind; icon: "clock" | "check" | "warn" | "stop" } {
+export function ending(e: Pick<CmdEntry, "running" | "exit">): { word: string; kind: EndKind; icon: "clock" | "check" | "danger" | "stop" } {
   if (e.running) return { word: "Running", kind: "progress", icon: "clock" };
   if (e.exit === null) return { word: "Stopped", kind: "neutral", icon: "stop" };
-  return e.exit === 0 ? { word: "Done", kind: "ok", icon: "check" } : { word: "Failed", kind: "danger", icon: "warn" };
+  return e.exit === 0 ? { word: "Done", kind: "ok", icon: "check" } : { word: "Failed", kind: "danger", icon: "danger" };
 }
 
 /** "Failed · 12s", "Running 0:07", or just the word when the times are not known. */

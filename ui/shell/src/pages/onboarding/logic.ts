@@ -39,7 +39,7 @@ export const prevStep = (start: Start, step: Step, express = false): Step | unde
 export interface WelcomePath { v: Start; icon: string; title: string; sub: string; detail: string; lead?: true }
 /** Welcome's cards, lead first: For me is the large card, the two team paths sit beside it. */
 export const WELCOME_PATHS: WelcomePath[] = [
-  { v: "me", icon: "user", title: "For me", sub: "Your own workspace on this computer. Nothing leaves it.", detail: "Quick start skips the questions: every built-in app, a model if Mini finds one on this computer, and your Dashboard.", lead: true },
+  { v: "me", icon: "user", title: "For me", sub: "Your own workspace on this computer. Nothing leaves it.", detail: "Quick start sets everything up in one step: every built-in app, a model if Mini finds one on this computer, and your Dashboard.", lead: true },
   { v: "org", icon: "org", title: "Join my organisation", sub: "Use an invite, a link or your work email.", detail: "Next you name your personal workspace, then sign in. You see what your organisation manages before anything changes." },
   { v: "portal", icon: "server", title: "Set up a team portal", sub: "Start one on this computer in one click, or on your own server.", detail: "Next you name your personal workspace, then start the portal and create its first account." },
 ];
@@ -314,6 +314,13 @@ export function groupSummary(g: AgentGroup): string {
 }
 
 /** "Found Claude Code and Codex, ready to use." from the names of what the person sees; long lists end in "N more". */
+/** The model step's line when tools are installed but none can be used yet, so it never says "nothing found" above their rows. */
+export function notReadySummary(agents: Pick<DetectedAgent, "id" | "name" | "state">[]): string {
+  const signIn = [...new Set(agents.filter((a) => a.state === "needsSignIn").map((a) => a.name))];
+  return signIn.length && signIn.length < 3 ? `Sign in to ${agentSummary(signIn.map((name) => ({ name })))}, add a key below, or skip for now.`
+    : "None of these is ready yet. Add a key below, or skip for now.";
+}
+
 export function foundSummary(names: string[]): string {
   const n = [...new Set(names)];
   if (!n.length) return "";
