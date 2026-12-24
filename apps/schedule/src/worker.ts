@@ -36,13 +36,16 @@ import { datesDay, mayAskDates, type DatesDay } from "./datesDay";
 import { sendMorning } from "./datesMorning";
 import { nextScreen } from "./launcherScreen";
 import { openTimesFor, personKey, readPerson, type OpenTimes } from "./openTime";
-import { mayAskAbout, mayAskToday, plannedFor, plannedToday, type PlannedEvents, type PlannedToday } from "./about";
+import { isAssistant, mayAskAbout, mayAskToday, plannedFor, plannedToday, type PlannedEvents, type PlannedToday } from "./about";
 import { appAsking, eventsFromApp, type FromApp } from "./fromApp";
 import { eventPageLinks } from "./pageLinks";
 import { dayFor, mayReadDay, movableFor, showsTitles, type DayList } from "./day";
+import { planDay, type DayPlanAnswer } from "./dayPlan";
+import { readPlanSources } from "./daySources";
 import { eventsWith, mayAskWith, type WithPerson } from "./withPerson";
 import { AFTER_SHOWN_MS, afterCard, asksAfter, justEnded, meetingOf, notesActionId, offersNotes, readAsked, soonStarts, withAsked, withNotes, type Asked } from "./aroundMeeting";
 import { countReady, opensReady, readyActionId, readyKey, readyLabel, scheduleKey } from "./readyCard";
+import { FOCUS_ACTION, START_LABEL, focusActionId } from "./focusCard";
 import { findNotes, type MeetingId, type NotesFound } from "./meetingNotes";
 import { asksForOwnTimes, hoursFor, hoursOf, mayReadHours, type HoursList } from "./workHours";
 import { mayAskNext, nextMeetings, sharedAhead, type NextMeeting } from "./nextMeetings";
@@ -75,6 +78,7 @@ export type ScheduleActions = {
   "schedule.about.today.v1": { input: Record<string, never> | undefined; output: PlannedToday };
   "schedule.page.links.v1": { input: Record<string, never> | undefined; output: PageLinks };
   "schedule.meetings.next.v1": { input: Record<string, never> | undefined; output: { meetings: NextMeeting[] } };
+  "schedule.day.plan.v1": { input: Record<string, unknown> | undefined; output: DayPlanAnswer };
   "schedule.meeting.brief.v1": { input: BriefAsk | undefined; output: MeetingBrief };
   "schedule.meeting.steps.v1": { input: BriefAsk & { steps: unknown[] }; output: StepsAnswer };
 };
@@ -138,8 +142,8 @@ async function follow(ctx: WorkerCtx, told: Told, events: Stored[], now: number,
     const next = nowUpdate(o, told.on, now);
     if (!next) return true;
     const id = told.notes && offersNotes(o) ? notesActionId(o, onlyMe(o)) : null, join = next.patch.actions;
-    const ready = await readyAction(ctx, o, onlyMe(o));
-    const actions = [...(Array.isArray(join) ? join : []), ...(id ? [{ id, label: "Notes" }] : []), ...(ready ? [ready] : [])];
+    const [ready, focus] = await Promise.all([readyAction(ctx, o, onlyMe(o)), focusAction(ctx, o, onlyMe(o))]);
+    const actions = [...(focus ? [focus] : []), ...(Array.isArray(join) ? join : []), ...(id ? [{ id, label: "Notes" }] : []), ...(ready ? [ready] : [])];
     await ctx.cap("notify", "activity", { op: "update", id: REMINDER_ACTIVITY_ID, ...next.patch, actions: actions.length ? actions : null });
     await writeKv(ctx, SENT_KEY, { ...kept(told), ...(told.shown === undefined ? {} : { shown: told.shown }), via: "activity", ...(told.notes ? { notes: true } : {}), on: next.on });
     return true;
@@ -156,6 +160,14 @@ async function readyAction(ctx: WorkerCtx, o: Occurrence, onlyMe: boolean): Prom
   if (!id) return null;
   const count = countReady(await readKv(ctx, readyKey(scheduleKey(ctx.context), o, onlyMe)).catch(() => null), o);
   return count > 0 ? { id, label: readyLabel(count) } : null;
+}
+
+/** "Start focus" for a block of a day plan (focusCard.ts), when Focus is here. It never keeps the card from showing. */
+async function focusAction(ctx: WorkerCtx, o: Occurrence, onlyMe: boolean): Promise<{ id: string; label: string } | null> {
+  const id = focusActionId(o, onlyMe);
+  if (!id) return null;
+  const listing = await ctx.cap<unknown>("actions.invoke", "list", {}).catch(() => null), list = Array.isArray(listing) ? listing : (listing as { actions?: unknown } | null)?.actions;
+  return Array.isArray(list) && list.some((a) => (a as { id?: unknown } | null)?.id === FOCUS_ACTION) ? { id, label: START_LABEL } : null;
 }
 
 /** A reminder never waits longer than this for Notes. */
@@ -196,8 +208,8 @@ async function tell(ctx: WorkerCtx, told: Told, due: Due[], now: number, me: rea
   const first = due[0]?.o, plain = reminderCard(due, now, me);
   const card = first && offersNotes(first) ? withNotes(plain, first, onlyMe(first), await askNotes(ctx, meetingOf(first, onlyMe(first))), due.length - 1) : plain;
   const join = card.joinEventId ? joinActionId(card.joinEventId) : null;
-  const ready = first ? await readyAction(ctx, first, onlyMe(first)) : null;
-  const actions = [...(join ? [{ id: join, label: "Join" }] : []), ...("notes" in card && card.notes ? [{ id: card.notes, label: "Notes" }] : []), ...(ready ? [ready] : [])];
+  const [ready, focus] = first ? await Promise.all([readyAction(ctx, first, onlyMe(first)), focusAction(ctx, first, onlyMe(first))]) : [null, null];
+  const actions = [...(focus ? [focus] : []), ...(join ? [{ id: join, label: "Join" }] : []), ...("notes" in card && card.notes ? [{ id: card.notes, label: "Notes" }] : []), ...(ready ? [ready] : [])];
   const detail = "detail" in card && card.detail ? { expanded: { body: card.detail } } : {};
   try {
     await ctx.cap("notify", "activity", {
@@ -455,6 +467,14 @@ export default defineWorker<ScheduleActions>({
     return oneEvent(events, input, Date.now(), { includePrivate: mayReadPrivate(ctx, input), me, onlyMe });
   },
 
+  // Where the person's tasks would go on a day (dayPlan.ts), for the Agent. It writes nothing: schedule.day.save.v1 does, once they agree.
+  async "schedule.day.plan.v1"(input, ctx) {
+    const [{ events, capped }, me, kept, sources] = await Promise.all([
+      readEvents(ctx, { cap: ALL_CAP }), personHere(ctx).catch(() => null), readKv(ctx, LENGTHS_KEY).catch(() => null), readPlanSources(ctx, input),
+    ]);
+    return planDay({ ...sources, input, events, now: Date.now(), me, hours: hoursOf(ctx.settings), lengths: parseLengths(kept), includePrivate: mayReadPrivate(ctx, input), incomplete: capped });
+  },
+
   // Everything about one meeting for a short brief (meetingBrief.ts), and what the Agent makes of its notes as a list to look over
   // (meetingSteps.ts). Both only read; whose word opens an Only me event is the same as in the list.
   async "schedule.meeting.brief.v1"(input, ctx) {
@@ -525,12 +545,15 @@ export default defineWorker<ScheduleActions>({
   },
 
   // The events an app's own things led to (originEvents.ts), for Creative to say when a session's follow-up is. It tells that an Only
-  // me event is there, so it is answered as about.list is: to that app alone (as the host names it) and to the person.
+  // me event is there, so it is answered as about.list is: to that app alone (as the host names it) and to the person. An assistant at
+  // work for the person hears when such an event is as well, so that it can move the event along with the thing (askedChange.ts):
+  // schedule.events.list.v1 tells it as much of any event. It never hears a title that is not its to read, nor more of the way back than it gave.
   async "schedule.origin.events.v1"(input, ctx) {
-    if (!mayAskAbout(ctx.actor, input?.app, ctx.task)) throw Object.assign(new Error("Only the app that sent something to Schedule can ask which events were made from it."), { code: "forbidden" });
+    const assistant = isAssistant(ctx.actor, ctx.task);
+    if (!assistant && !mayAskAbout(ctx.actor, input?.app, ctx.task)) throw Object.assign(new Error("Only the app that sent something to Schedule can ask which events were made from it."), { code: "forbidden" });
     const [{ events, capped, keys, onlyMe }, kept] = await Promise.all([readEvents(ctx, { cap: ALL_CAP }), readKv(ctx, ORIGINS_KEY)]);
     const shared = scheduleRooms(keys, ctx.context).find((r) => !r.private), heard = new Set(keys);
-    return originEvents(events, input, Date.now(), { origins: readOrigins(kept), onlyMe, incomplete: capped, known: (id) => !!shared && heard.has(`${shared.prefix}/e/${id}`) });
+    return originEvents(events, input, Date.now(), { origins: readOrigins(kept), onlyMe, incomplete: capped, known: (id) => !!shared && heard.has(`${shared.prefix}/e/${id}`), brief: assistant });
   },
 
   // When the events on Board tasks are (taskEvents.ts). Only the schedule everyone here sees is read: an Only me event is answered
