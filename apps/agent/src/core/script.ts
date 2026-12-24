@@ -25,7 +25,7 @@ export function scriptSpec(): ToolSpec {
   return {
     name: RUN_SCRIPT,
     description:
-      "Do the same thing to many items (about 5 or more) in one step, instead of one call for each. You write a short JavaScript script; you get back what it returns, not every result. Load the tools it needs first, and look at one result if you do not know its shape. In the script, await read(tool, input) gives a tool's result, and change(tool, input) puts a change on a list. The changes are made after the script has ended, exactly as listed, so it cannot use what a change gives back. No imports, files, network or timers. Finish with return.",
+      "Do the same thing to many items (about 5 or more) in one step, instead of a call for each: write a short JavaScript script, and only what it returns comes back. Load the tools it needs first. await read(tool, input) gives a tool's result; change(tool, input) puts a change on a list, which is made exactly as listed after the script has ended. No imports, files, network or timers.",
     inputSchema: {
       type: "object",
       properties: {
