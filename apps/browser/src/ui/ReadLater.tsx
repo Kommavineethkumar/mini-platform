@@ -201,9 +201,9 @@ function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, hea
         <Popup x={menu.x} y={menu.y} width={ROW_MENU_WIDTH} label="Page actions" onClose={closeMenu}>
           {menuRow.copyAt && reader && <MenuItem icon="globe" onClick={() => { closeMenu(); onOpen(menuRow); }}>Open the page</MenuItem>}
           {onOpenBackground && <MenuItem icon="plus" onClick={() => { closeMenu(); onOpenBackground(menuRow); }}>Open in new tab</MenuItem>}
-          {onOpenBeside && <MenuItem icon="split" onClick={() => { closeMenu(); onOpenBeside(menuRow.url); }}>Open beside this tab</MenuItem>}
+          {onOpenBeside && <MenuItem icon="beside" onClick={() => { closeMenu(); onOpenBeside(menuRow.url); }}>Open beside this tab</MenuItem>}
           <MenuItem icon="copy" onClick={() => { closeMenu(); void copyAddress(menuRow.url); }}>Copy address</MenuItem>
-          {teamPagesStatus.value === "ready" && !teamPlace.value.readOnly && <MenuItem icon="users" onClick={() => { closeMenu(); askTeamPage({ url: menuRow.url, title: shownName(menuRow) }); }}>Add to team reading list…</MenuItem>}
+          {teamPagesStatus.value === "ready" && !teamPlace.value.readOnly && <MenuItem icon="share" onClick={() => { closeMenu(); askTeamPage({ url: menuRow.url, title: shownName(menuRow) }); }}>Add to team reading list…</MenuItem>}
           <MenuItem icon="trash" onClick={() => { closeMenu(); remove(menuRow); }}>Remove</MenuItem>
         </Popup>
       )}
@@ -227,7 +227,7 @@ function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, hea
                     onClick={(e) => { const opener = e.currentTarget as HTMLElement; setMenu(menu?.id === x.id ? null : { id: x.id, ...anchorBelow(opener, ROW_MENU_WIDTH), opener }); }} />
                   <span class="rl-trash" data-later="trash"><IconButton icon="trash" label={`Remove ${name}`} size={13} onClick={() => remove(x)} /></span>
                 </span>
-                <span class="row-acts rl-done" data-later="done"><Button size="sm" kind="ghost" icon={read ? "rotate-left" : "check"} label={`${read ? "Mark as unread" : "Mark as read"}: ${name}`} title={read ? "Mark as unread (E)" : "Mark as read (E)"} onClick={() => mark(x)}><span class="rl-word">{read ? "Mark as unread" : "Mark as read"}</span></Button></span>
+                <span class="row-acts rl-done" data-later="done"><Button size="sm" kind="ghost" icon={read ? "undo" : "check"} label={`${read ? "Mark as unread" : "Mark as read"}: ${name}`} title={read ? "Mark as unread (E)" : "Mark as read (E)"} onClick={() => mark(x)}><span class="rl-word">{read ? "Mark as unread" : "Mark as read"}</span></Button></span>
               </li>
             );
           })}

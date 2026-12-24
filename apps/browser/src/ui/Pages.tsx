@@ -281,7 +281,7 @@ function StartSearch({ onOpen, privateTab, viewer, draft, onDraftChange }: {
             if (e.isComposing) composition(true);
             if (composing.current) setText(e.currentTarget.value); else finishText(e.currentTarget.value);
           }} />
-        <button type="submit" class="start-go" aria-label={shownScope === "web" ? "Go" : `Search ${label} or open address`} disabled={unfinished || !text.trim()}><Icon name="right" size={14} /></button>
+        <button type="submit" class="start-go" aria-label={shownScope === "web" ? "Go" : `Search ${label} or open address`} title={shownScope === "web" ? "Go" : `Search ${label} or open address`} disabled={unfinished || !text.trim()}><Icon name="right" size={14} /></button>
         <button type="button" ref={chip} class="start-scope-chip" aria-expanded={!!menu} aria-controls={menu ? scopeListId : undefined} aria-label={`Search with: ${label}`} onClick={toggleMenu}>
           {label}<Icon name="down" size={12} />
         </button>
@@ -675,7 +675,7 @@ function PageRowMenu({ menu, label, url, ways, children }: { menu: RowMenu; labe
   return (
     <Popup x={menu.at.x} y={menu.at.y} width={ROW_MENU_WIDTH} label={label} onClose={menu.close}>
       {background && <MenuItem icon="plus" onClick={menu.pick(() => background(url))}>Open in new tab</MenuItem>}
-      {beside && <MenuItem icon="split" onClick={menu.pick(() => beside(url))}>Open beside this tab</MenuItem>}
+      {beside && <MenuItem icon="beside" onClick={menu.pick(() => beside(url))}>Open beside this tab</MenuItem>}
       <MenuItem icon="copy" onClick={menu.pick(() => copyAddress(url))}>Copy address</MenuItem>
       {children}
     </Popup>
@@ -1224,7 +1224,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
         {!findBookmark(bookmarks.value, menuRow.url) && <MenuItem icon="bookmark" onClick={rowMenu.pick(() => bookmarkPage({ url: menuRow.url, title: menuRow.title, private: viewer?.private }))}>Add to bookmarks</MenuItem>}
         {historySite(menuRow.url) && historySite(menuRow.url) !== site && <MenuItem icon="history" onClick={rowMenu.pick(() => showSite(historySite(menuRow.url)))}>More from this site</MenuItem>}
         <MenuSep />
-        <MenuItem icon="x" disabled={busy} onClick={rowMenu.pick(() => removeRow(rowMenu.at?.opener, menuRow))}>Remove from history</MenuItem>
+        <MenuItem icon="trash" disabled={busy} onClick={rowMenu.pick(() => removeRow(rowMenu.at?.opener, menuRow))}>Remove from history</MenuItem>
       </PageRowMenu>}
       <div ref={list}>
       {groups.map((g) => (

@@ -243,7 +243,7 @@ describe("toolbarMenu", () => {
 
   it("offers a practice copy only with its Labs switch on, on a web page, in the main window", () => {
     expect(ids(base)).not.toContain("menu:practice");
-    expect(toolbarMenu({ ...base, practice: true }).find((m) => m.id === "menu:practice")).toEqual({ id: "menu:practice", label: "Practice copy of this page…", icon: "wand" });
+    expect(toolbarMenu({ ...base, practice: true }).find((m) => m.id === "menu:practice")).toEqual({ id: "menu:practice", label: "Practice copy of this page…", icon: "copy" });
     expect(ids({ ...base, practice: true, web: false })).not.toContain("menu:practice");
     expect(ids({ ...base, practice: true, standalone: true })).not.toContain("menu:practice");
   });

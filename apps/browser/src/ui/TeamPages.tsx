@@ -114,7 +114,7 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
       {menu && menuRow && (
         <Popup x={menu.x} y={menu.y} width={ROW_MENU_WIDTH} label="Page actions" onClose={closeMenu}>
           <MenuItem icon="plus" onClick={() => { closeMenu(); onOpenBackground(menuRow.url); }}>Open in new tab</MenuItem>
-          {onOpenBeside && <MenuItem icon="split" onClick={() => { closeMenu(); onOpenBeside(menuRow.url); }}>Open beside this tab</MenuItem>}
+          {onOpenBeside && <MenuItem icon="beside" onClick={() => { closeMenu(); onOpenBeside(menuRow.url); }}>Open beside this tab</MenuItem>}
           <MenuItem icon="copy" onClick={() => { closeMenu(); void copyAddress(menuRow.url); }}>Copy address</MenuItem>
           <MenuItem icon="chat" onClick={() => { closeMenu(); void discussTeamPage(menuRow); }}>Open and discuss</MenuItem>
           {!readOnly && <MenuItem icon="users" onClick={() => { closeMenu(); void discussTeamPage(menuRow, "handOver"); }}>Send to a teammate…</MenuItem>}
@@ -144,7 +144,7 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
                   <IconButton icon="more" label={`More for ${name}`} size={13} haspopup="menu" expanded={menu?.id === x.id}
                     onClick={(e) => { const opener = e.currentTarget as HTMLElement; setMenu(menu?.id === x.id ? null : { id: x.id, ...anchorBelow(opener, ROW_MENU_WIDTH), opener }); }} />
                 </span>
-                {!readOnly && (news || !x.mine) && <span class="row-acts rl-done"><Button size="sm" kind="ghost" icon={news ? "check" : "rotate-left"} label={`${news ? "Mark as read" : "Mark as unread"}: ${name}`} title={news ? "Mark as read" : "Mark as unread"} onClick={() => mark(x, news)}><span class="rl-word">{news ? "Mark as read" : "Mark as unread"}</span></Button></span>}
+                {!readOnly && (news || !x.mine) && <span class="row-acts rl-done"><Button size="sm" kind="ghost" icon={news ? "check" : "undo"} label={`${news ? "Mark as read" : "Mark as unread"}: ${name}`} title={news ? "Mark as read" : "Mark as unread"} onClick={() => mark(x, news)}><span class="rl-word">{news ? "Mark as read" : "Mark as unread"}</span></Button></span>}
                 </div>
                 {on.length > 0 && <Passages row={x} list={on} name={name} words={words} readOnly={readOnly} onRemove={(p) => void act(() => removeTeamPassage(p.id), () => null)} />}
               </li>

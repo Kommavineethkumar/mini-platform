@@ -215,7 +215,7 @@ function Table({ c, tabId }: { c: Comparison; tabId: string }) {
         <div class="cmp-acts">
           {c.pages.length < MAX_PAGES && <Button size="sm" icon="plus" onClick={() => setAsking("page")}>Add a page</Button>}
           {c.own.length < MAX_OWN_ROWS && <Button size="sm" icon="plus" onClick={() => setAsking("row")}>Add a row</Button>}
-          <Button size="sm" kind="primary" icon="file" disabled={!facts} onClick={() => saveToNotes(`Compared: ${c.pages.map((p) => p.name).join(", ")}`.slice(0, 280), asMarkdown(c))}>Save to Notes</Button>
+          <Button size="sm" kind="primary" icon="note" disabled={!facts} onClick={() => saveToNotes(`Compared: ${c.pages.map((p) => p.name).join(", ")}`.slice(0, 280), asMarkdown(c))}>Save to Notes</Button>
           <IconButton icon="more" label="More" haspopup="menu" active={menu?.kind === "all"} onClick={(e) => openMenu({ kind: "all" }, e.currentTarget as HTMLElement)} />
         </div>
       </header>
@@ -251,14 +251,14 @@ function Table({ c, tabId }: { c: Comparison; tabId: string }) {
             <MenuItem icon="globe" onClick={run(() => void goToValue(c.id, menu.page.id).catch(fail))}>Go to this page</MenuItem>
             {tabFor(menu.page) && <MenuItem icon="refresh" onClick={run(() => void readAgain(c.id, menu.page.id, true).catch(fail))}>Read it again</MenuItem>}
             <MenuSep />
-            <MenuItem icon="x" onClick={run(() => change((x) => withoutPage(x, menu.page.id)))}>Remove from the table</MenuItem>
+            <MenuItem icon="trash" onClick={run(() => change((x) => withoutPage(x, menu.page.id)))}>Remove from the table</MenuItem>
           </>}
           {menu.kind === "row" && <>
-            {menu.at !== 0 && <MenuItem icon="up" onClick={run(() => move(menu.row.key, 0))}>Move to the top</MenuItem>}
-            {menu.at > 0 && <MenuItem onClick={run(() => move(menu.row.key, menu.at - 1))}>Move up</MenuItem>}
-            {menu.at >= 0 && menu.at < shown.length - 1 && <MenuItem onClick={run(() => move(menu.row.key, menu.at + 1))}>Move down</MenuItem>}
+            {menu.at !== 0 && <MenuItem icon="move" onClick={run(() => move(menu.row.key, 0))}>Move to the top</MenuItem>}
+            {menu.at > 0 && <MenuItem icon="up" onClick={run(() => move(menu.row.key, menu.at - 1))}>Move up</MenuItem>}
+            {menu.at >= 0 && menu.at < shown.length - 1 && <MenuItem icon="down" onClick={run(() => move(menu.row.key, menu.at + 1))}>Move down</MenuItem>}
             <MenuSep />
-            <MenuItem icon="x" danger={!!menu.row.own} onClick={run(() => change((x) => hideRow(x, menu.row.key)))}>{menu.row.own ? "Delete this row and its notes" : "Remove row"}</MenuItem>
+            <MenuItem icon="trash" danger={!!menu.row.own} onClick={run(() => change((x) => hideRow(x, menu.row.key)))}>{menu.row.own ? "Delete this row and its notes" : "Remove row"}</MenuItem>
           </>}
         </Popup>
       )}
