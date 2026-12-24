@@ -8,6 +8,7 @@ import { guessCurrency } from "./currencies";
 import { EditGroupDialog, NewGroupDialog, PeopleDialog } from "./GroupDialogs";
 import { GroupPage, type Ask } from "./GroupPage";
 import { GroupsPage } from "./GroupsPage";
+import { ImportCosts } from "./ImportCosts";
 import { ExplainDialog, SummaryDialog } from "./InfoDialogs";
 import { PaymentForm } from "./PaymentForm";
 import { costs, type Desk, type EntryOut, type GroupFull, messageOf, minorOf, personCalled, saveFile, type Undo } from "./shared";
@@ -26,7 +27,7 @@ function firstCurrency(): string {
 }
 
 interface Told { id: number; text: string; bad?: boolean; undo?: Undo }
-type Open = { kind: "new"; name?: string } | { kind: "add" | "payment" | "people" | "edit" | "summary" } | { kind: "entry"; entry: EntryOut } | { kind: "explain"; person: string };
+type Open = { kind: "new"; name?: string } | { kind: "import"; group?: string } | { kind: "add" | "payment" | "people" | "edit" | "summary" } | { kind: "entry"; entry: EntryOut } | { kind: "explain"; person: string };
 
 export function App() {
   const { lists, group, openId, open, error, today, refresh } = useCosts();
@@ -66,7 +67,12 @@ export function App() {
   }
   async function takeBack(undo: Undo): Promise<void> {
     setTold(null);
-    try { await mini.call(undo.action, undo.input); await refresh(); tell("Undone."); } catch (e) { fail(e); }
+    try {
+      const r = (await mini.call(undo.action, undo.input)) as { message?: string } | null;
+      await refresh();
+      // An import says what it left, because it was changed since.
+      tell(undo.action === "sharedcosts.import.undo.v1" ? r?.message ?? "Undone." : "Undone.");
+    } catch (e) { fail(e); }
   }
 
   const amountOf = (e: EntryOut): string => say(minorOf(e.amount, e.currency), e.currency);
@@ -83,12 +89,15 @@ export function App() {
 
   function ask(g: GroupFull, a: Ask): void {
     if (a === "export") void run(async () => { const f = await costs.call("sharedcosts.export.v1", { group: g.id }); if (!saveFile(f.name, f.csv)) throw new Error("The file could not be saved from this window."); return { text: `Saved ${countWord(f.rows, "row")} as ${f.name}.` }; });
+    else if (a === "import") setDialog({ kind: "import", group: g.id });
     else if (a === "archive" || a === "unarchive") void run(async () => { const r = await costs.call("sharedcosts.group.update.v1", { group: g.id, archived: a === "archive" }); if (a === "archive") back(true); else focus.current = ["h1[tabindex]"]; return { text: a === "archive" ? `Archived ${g.name}. It is under Archived groups.` : `${g.name} is in use again.`, undo: r.undo }; });
     else if (a === "delete") void run(async () => { const r = await costs.call("sharedcosts.group.delete.v1", { group: g.id }); back(true); return { text: `Deleted ${g.name} and its costs.`, undo: r.undo }; });
     else setDialog({ kind: a });
   }
 
-  const dialogs = dialog && (dialog.kind === "new" ? (
+  const dialogs = dialog && (dialog.kind === "import" ? (
+    <ImportCosts group={dialog.group} onClose={close} onFail={fail} onDone={async (text, id, undo) => { if (id && id !== openId) show(id); else await refresh(); tell(text, undo); }} />
+  ) : dialog.kind === "new" ? (
     <NewGroupDialog name={dialog.name} currency={lists?.groups.length ? lists.currency : firstCurrency()} onClose={close} onSave={async (v) => { const r = await costs.call("sharedcosts.group.add.v1", v); close(); show(r.group.id, ".mini-empty-panel .btn.primary"); }} />
   ) : group && (
     dialog.kind === "entry" ? (dialog.entry.kind === "payment"
@@ -115,7 +124,7 @@ export function App() {
                   const r = await costs.call("sharedcosts.payment.add.v1", { group: group.id, ...p });
                   return { text: `Wrote down: ${wordsOf(group, r.entry)}, ${amountOf(r.entry)}.`, undo: r.undo };
                 })} />
-            ) : <GroupsPage lists={lists} onOpen={show} onAdd={(name) => setDialog({ kind: "new", name })} />}
+            ) : <GroupsPage lists={lists} onOpen={show} onAdd={(name) => setDialog({ kind: "new", name })} onImport={() => setDialog({ kind: "import" })} />}
           </>
         )}
       </div>

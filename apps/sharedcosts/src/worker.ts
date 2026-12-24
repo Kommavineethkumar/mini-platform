@@ -6,6 +6,7 @@ import { balancesScreen, balancesWidget, entryOut, type EntryOut, explain, type 
 import { changedFields, type CostFields, costFrom, fieldsOf, paymentFrom, type PaymentFields, personIn, type Problem } from "./costs";
 import { guessCurrency, isCurrency } from "./currencies";
 import { dayInWords, dayOf } from "./days";
+import { type FileActions, fileActions } from "./fileActions";
 import { type Cost, type Entry, type Group, GROUP_NAME_MAX, isPayment, ME, nameProblem, NO_SUMS, oneLine, PEOPLE_MAX, type Person, tally } from "./group";
 import { toDecimal } from "./money";
 import { change, create, type Draft, keepMyName, listGroups, myName, open, refuse, sweep, whichGroup } from "./store";
@@ -17,7 +18,7 @@ interface InGroup { group?: string }
 export interface Saved { entry: EntryOut; group: GroupRow; message: string; undo: Undo }
 export interface GroupSaved { group: GroupRow; message: string; undo: Undo }
 
-export type Actions = {
+export type Actions = FileActions & {
   "sharedcosts.groups.list.v1": { input: { archived?: boolean }; output: { groups: GroupRow[]; archived: number; currency: string; myName: string | null } };
   "sharedcosts.balances.v1": { input: InGroup; output: GroupOut };
   "sharedcosts.costs.list.v1": { input: InGroup & { limit?: number }; output: GroupFull };
@@ -287,6 +288,8 @@ export default defineWorker<Actions>({
     await keepMyName(ctx, name);
     return { name };
   },
+
+  ...fileActions(random),
 
   async "sharedcosts.launcher.balances.v1"(_input, ctx) {
     const groups = inOrder((await listGroups(ctx)).filter((g) => !g.archived)).slice(0, SCREEN_GROUPS);

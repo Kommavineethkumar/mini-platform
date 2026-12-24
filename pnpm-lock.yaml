@@ -939,6 +939,9 @@ importers:
 
   apps/sharedcosts:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit

@@ -165,10 +165,10 @@ describe("texts to take away", () => {
   it("exports rows whose columns add up to the balances, with nothing that runs as a formula", () => {
     const csv = toCsv({ ...G, people: G.people.map((p) => (p.id === "ben" ? { ...p, name: "=Ben" } : p)) }, entries);
     const rows = csv.replace("\uFEFF", "").trim().split("\r\n");
-    expect(rows[0]).toBe('Date,Kind,What,Paid by,For,Amount,Currency,Amount as paid,Currency as paid,Rate,Note,"Me","Ana","\'=Ben","Carla"');
-    expect(rows[1]).toBe('2026-12-18,Cost,"Boat","Me","Me, Ana, =Ben, Carla",3000.00,INR,,,,"",2250.00,-750.00,-750.00,-750.00');
-    expect(rows[2]).toBe('2026-12-19,Cost,"\'=HYPERLINK(1)","\'=Ben","Ana",1800.00,INR,20.00,EUR,"1 EUR = 90 INR","\'+1",0.00,-1800.00,1800.00,0.00');
-    expect(rows[3]).toBe('2026-12-20,Payment,"","Ana","Me",500.00,INR,,,,"",-500.00,500.00,0.00,0.00');
+    expect(rows[0]).toBe('Date,Kind,What,Paid by,For,Amount,Currency,Amount as paid,Currency as paid,Rate,Note,"Me","Ana","\'=Ben","Carla",Kept by Mini');
+    expect(rows[1]).toBe('2026-12-18,Cost,"Boat","Me","Me, Ana, =Ben, Carla",3000.00,INR,,,,"",2250.00,-750.00,-750.00,-750.00,');
+    expect(rows[2]).toBe('2026-12-19,Cost,"\'=HYPERLINK(1)","\'=Ben","Ana",1800.00,INR,20.00,EUR,"1 EUR = 90 INR","\'+1",0.00,-1800.00,1800.00,0.00,');
+    expect(rows[3]).toBe('2026-12-20,Payment,"","Ana","Me",500.00,INR,,,,"",-500.00,500.00,0.00,0.00,');
   });
 });
 

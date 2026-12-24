@@ -7,7 +7,7 @@ import { andWords } from "./group";
 import { type Desk, type EntryOut, type GroupFull, minorOf, personCalled } from "./shared";
 import { capital, stateWords, payWords } from "./words";
 
-export type Ask = "add" | "payment" | "people" | "edit" | "export" | "summary" | "archive" | "unarchive" | "delete";
+export type Ask = "add" | "payment" | "people" | "edit" | "export" | "import" | "summary" | "archive" | "unarchive" | "delete";
 
 export function GroupPage({ desk, group: g, newest, onBack, onAsk, onEntry, onRemove, onPaid, onExplain }: {
   desk: Desk; group: GroupFull;
@@ -52,7 +52,8 @@ export function GroupPage({ desk, group: g, newest, onBack, onAsk, onEntry, onRe
           {!g.archived && <MenuItem icon="check" onClick={pick("payment")}>Record a payment</MenuItem>}
           <MenuItem icon="users" onClick={pick("people")}>People</MenuItem>
           <MenuItem icon="edit" onClick={pick("edit")}>Name and currency</MenuItem>
-          {!blank && <MenuItem icon="download" onClick={pick("export")}>Save as a spreadsheet</MenuItem>}
+          {!blank && <MenuItem icon="download" onClick={pick("export")}>Export as a spreadsheet</MenuItem>}
+          {!g.archived && <MenuItem icon="upload" onClick={pick("import")}>Import costs</MenuItem>}
           <MenuSep />
           {!g.archived && <MenuItem icon="box" onClick={pick("archive")}>Archive group</MenuItem>}
           <MenuItem icon="trash" danger onClick={pick("delete")}>Delete group</MenuItem>

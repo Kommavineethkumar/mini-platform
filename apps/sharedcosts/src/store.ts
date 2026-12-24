@@ -22,8 +22,8 @@ const MONTH_BYTES = 900_000;
 
 export const refuse = (message: string, code = "invalid_input"): Error => Object.assign(new Error(message), { code });
 
-type Values = Record<string, unknown>;
-const getMany = async (ctx: WorkerCtx, keys: string[]): Promise<Values> => (await ctx.cap<{ values?: Values }>("storage.kv", "getMany", { keys })).values ?? {};
+export type Values = Record<string, unknown>;
+export const getMany = async (ctx: WorkerCtx, keys: string[]): Promise<Values> => (await ctx.cap<{ values?: Values }>("storage.kv", "getMany", { keys })).values ?? {};
 const swap = async (ctx: WorkerCtx, checks: Values, entries: Values, deleteKeys: string[]): Promise<boolean> =>
   (await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", { checks, entries, deleteKeys })).swapped === true;
 
@@ -81,6 +81,20 @@ export class Draft {
     this.touched.add(month);
     this.months.set(month, [...(this.months.get(month) ?? []), e]);
   }
+  /** Many at once, as an import does: each on its own would sort all of them every time. */
+  putAll(all: readonly Entry[]): void {
+    if (this.entries.length + all.length > ENTRIES_MAX) throw refuse(`“${this.group.name}” would be too full: a group holds up to ${ENTRIES_MAX} entries.`, "conflict");
+    for (const e of all) {
+      const month = monthOf(e.date), there = this.months.get(month);
+      this.touched.add(month);
+      if (there) there.push(e); else this.months.set(month, [e]);
+    }
+  }
+  takeAll(ids: ReadonlySet<string>): void {
+    for (const [month, all] of this.months) if (all.some((e) => ids.has(e.id))) { this.touched.add(month); this.months.set(month, all.filter((e) => !ids.has(e.id))); }
+  }
+  /** Other values to write in the same step, each only if it still is what was read of it. */
+  readonly beside: { checks: Values; entries: Values } = { checks: {}, entries: {} };
   take(e: Entry): void {
     const month = monthOf(e.date);
     this.touched.add(month);
@@ -132,7 +146,7 @@ export async function change<T>(ctx: WorkerCtx, id: string, work: (d: Draft) => 
     const { draft, stored } = await load(ctx, id, deletedToo);
     const answer = work(draft), { entries, deleteKeys } = draft.batch();
     // Every change writes the group's own record, so checking that one is checking all of it.
-    if (await swap(ctx, { [groupKey(id)]: { present: true, value: stored } }, entries, deleteKeys)) return answer();
+    if (await swap(ctx, { [groupKey(id)]: { present: true, value: stored }, ...draft.beside.checks }, { ...entries, ...draft.beside.entries }, deleteKeys)) return answer();
   }
   throw refuse("The group was changed from another place at the same moment. Try again.", "conflict");
 }
@@ -140,6 +154,16 @@ export async function change<T>(ctx: WorkerCtx, id: string, work: (d: Draft) => 
 export async function create(ctx: WorkerCtx, group: Group): Promise<void> {
   if ((await allGroups(ctx)).length >= GROUPS_MAX) throw refuse(`There can be up to ${GROUPS_MAX} groups. Delete one that is no longer needed.`, "conflict");
   if (!(await swap(ctx, { [groupKey(group.id)]: { present: false } }, { [groupKey(group.id)]: { v: 1, ...group } }, []))) throw refuse("The group could not be saved. Try again.", "conflict");
+}
+
+/** A new group that already has entries, written in one step. */
+export async function createWith(ctx: WorkerCtx, group: Group, fill: (d: Draft) => void): Promise<Group> {
+  if ((await allGroups(ctx)).length >= GROUPS_MAX) throw refuse(`There can be up to ${GROUPS_MAX} groups. Delete one that is no longer needed.`, "conflict");
+  const draft = new Draft(group, {}, Date.now());
+  fill(draft);
+  const { entries, deleteKeys } = draft.batch();
+  if (!(await swap(ctx, { [groupKey(group.id)]: { present: false }, ...draft.beside.checks }, { ...entries, ...draft.beside.entries }, deleteKeys))) throw refuse("The group could not be saved. Try again.", "conflict");
+  return draft.group;
 }
 
 /** Lets go of groups that were deleted long enough ago. */
