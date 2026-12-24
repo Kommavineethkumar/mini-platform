@@ -1,0 +1,170 @@
+/* Stickers and stamps (Labs; stickers.ts, StickerSheet.tsx). Colours are the kit's person colours, so the set suits light and
+   dark; durations and easing are the kit's motion tokens, so Mini's own Reduce Motion and the system's both reach them. */
+
+:is(.creative-app, .stk-pick) {
+  --stk-star: var(--peer-4);
+  --stk-heart: var(--peer-7);
+  --stk-question: var(--peer-1);
+  --stk-ship: var(--peer-2);
+  --stk-later: var(--peer-6);
+  --stk-paper: var(--raised);
+}
+:is(.creative-app, .stk-pick) :is(.stk, .stk-art, .stk-sheet-pick, .stk-choice)[data-kind="star"] { --stk-c: var(--stk-star); }
+:is(.creative-app, .stk-pick) :is(.stk, .stk-art, .stk-sheet-pick, .stk-choice)[data-kind="heart"] { --stk-c: var(--stk-heart); }
+:is(.creative-app, .stk-pick) :is(.stk, .stk-art, .stk-sheet-pick, .stk-choice)[data-kind="question"] { --stk-c: var(--stk-question); }
+:is(.creative-app, .stk-pick) :is(.stk, .stk-art, .stk-sheet-pick, .stk-choice)[data-kind="ship"] { --stk-c: var(--stk-ship); }
+:is(.creative-app, .stk-pick) :is(.stk, .stk-art, .stk-sheet-pick, .stk-choice)[data-kind="later"] { --stk-c: var(--stk-later); }
+
+/* ---------------------------------------------------------------- the art */
+
+:is(.creative-app, .stk-pick) .stk-art { display: block; overflow: visible; }
+:is(.creative-app, .stk-pick) .stk-edge { fill: var(--stk-paper); stroke: var(--stk-paper); stroke-width: 5; stroke-linejoin: round; }
+:is(.creative-app, .stk-pick) .stk-body { fill: var(--stk-c); stroke: var(--stk-c); stroke-width: 1.5; stroke-linejoin: round; }
+:is(.creative-app, .stk-pick) .stk-shine { fill: none; stroke: color-mix(in oklab, var(--stk-paper) 75%, transparent); stroke-width: 2.6; stroke-linecap: round; }
+:is(.creative-app, .stk-pick) .stk-glyph { fill: none; stroke: var(--on-peer); stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+:is(.creative-app, .stk-pick) .stk-glyph-dot { fill: var(--on-peer); }
+:is(.creative-app, .stk-pick) .stk-ink-line { fill: none; stroke: var(--stk-c); stroke-linecap: round; stroke-linejoin: round; }
+:is(.creative-app, .stk-pick) .stk-ink-line.stk-dash { stroke-dasharray: 3 2.4; }
+:is(.creative-app, .stk-pick) .stk-ink-word { fill: var(--stk-c); font-family: var(--font-display, var(--sans)); font-size: var(--fs-body); font-weight: var(--fw-bold); letter-spacing: .08em; text-transform: uppercase; }
+/* A die-cut sticker sits a little off the card: a soft shadow under its paper edge. A stamp is ink, flat on the card. */
+.creative-app .stk:not(.stamp) .stk-art, .creative-app .stk-choice:not(.stamp) .stk-art, .creative-app .stk-sheet-pick:not(.stamp) .stk-art {
+  filter: drop-shadow(0 1px 1px color-mix(in oklab, var(--ink) 22%, transparent)); /* style-ok: the paper edge of a sticker */
+}
+
+/* ---------------------------------------------------------------- on a card */
+
+.creative-app .card:where(:has(> .stk-layer)) { position: relative; }
+/* The card's own buttons stay on top: a sticker pressed onto the foot never covers the vote or the menu. */
+.creative-app .card:where(:has(> .stk-layer)) > .card-foot { position: relative; }
+.creative-app .stk-layer { position: absolute; inset: 0; pointer-events: none; }
+.creative-app .stk {
+  position: absolute; left: var(--x); top: var(--y); display: grid; place-items: center;
+  transform: translate(-50%, -50%) rotate(var(--tilt, 0deg)); transform-origin: 30% 80%;
+  transition: transform var(--dur-fast) var(--ease-pop, var(--ease));
+}
+.creative-app .stk.mine { pointer-events: auto; cursor: pointer; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
+/* Pointing at your own sticker lifts its corner a little: it can come off. */
+.creative-app .stk.mine:hover { transform: translate(-50%, -50%) rotate(calc(var(--tilt, 0deg) - 6deg)) scale(1.08); }
+.creative-app .stk-more {
+  position: absolute; inset-block-start: calc(-1 * var(--sp-1)); inset-inline-end: calc(-1 * var(--sp-1)); padding: 0 var(--sp-1);
+  border-radius: var(--r-pill); background: var(--ink); color: var(--ground); font-size: var(--fs-micro); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums;
+}
+
+/* Slapped on: it drops in big and turned, squashes onto the card, and settles at its own tilt. */
+.creative-app .stk.landing { animation: stk-land var(--dur-slow) var(--ease-pop, var(--ease)) both; }
+/* Pressed down hard: a stamp comes down, bites, and the ink is there. */
+.creative-app .stk.stamp.landing { animation: stk-stamp var(--dur-slow) var(--ease-exit, var(--ease)) both; }
+.creative-app .stk-bloom {
+  position: absolute; inset: 0; border: 2px solid var(--stk-c); border-radius: var(--r-md); opacity: 0; pointer-events: none;
+  animation: stk-bloom var(--dur-loop-fast, var(--dur-slow)) var(--ease-exit, var(--ease)) calc(var(--dur-fast) * .9) both;
+}
+/* Peeled off by a corner and gone. */
+.creative-app .stk.peeling { animation: stk-peel var(--dur-base) var(--ease-exit, var(--ease)) both; }
+/* Someone else's: their name rides along for a moment, in their colour. */
+.creative-app .stk-who {
+  position: absolute; top: 100%; left: 50%; padding: 0 var(--sp-1); border-radius: var(--r-pill); white-space: nowrap;
+  background: var(--peer, var(--accent)); color: var(--on-peer, var(--ground)); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-tight);
+  transform: translateX(-50%) rotate(calc(-1 * var(--tilt, 0deg))); animation: stk-who var(--dur-loop, var(--dur-slow)) var(--ease) both;
+}
+.creative-app [data-peer-slot="0"] { --peer: var(--peer-0); }
+.creative-app [data-peer-slot="1"] { --peer: var(--peer-1); }
+.creative-app [data-peer-slot="2"] { --peer: var(--peer-2); }
+.creative-app [data-peer-slot="3"] { --peer: var(--peer-3); }
+.creative-app [data-peer-slot="4"] { --peer: var(--peer-4); }
+.creative-app [data-peer-slot="5"] { --peer: var(--peer-5); }
+.creative-app [data-peer-slot="6"] { --peer: var(--peer-6); }
+.creative-app [data-peer-slot="7"] { --peer: var(--peer-7); }
+
+@keyframes stk-land {
+  0% { opacity: 0; transform: translate(-50%, -50%) translateY(-22px) rotate(calc(var(--tilt, 0deg) - 22deg)) scale(1.8); }
+  50% { opacity: 1; transform: translate(-50%, -50%) rotate(var(--tilt, 0deg)) scale(.84); }
+  72% { transform: translate(-50%, -50%) rotate(var(--tilt, 0deg)) scale(1.07); }
+  100% { opacity: 1; transform: translate(-50%, -50%) rotate(var(--tilt, 0deg)) scale(1); }
+}
+@keyframes stk-shadow {
+  0% { filter: drop-shadow(0 12px 8px color-mix(in oklab, var(--ink) 18%, transparent)); } /* style-ok: held high, its shadow is soft and far */
+  50%, 100% { filter: drop-shadow(0 1px 1px color-mix(in oklab, var(--ink) 22%, transparent)); } /* style-ok: then flat on the card */
+}
+@keyframes stk-stamp {
+  0% { opacity: 0; transform: translate(-50%, -50%) translateY(-12px) rotate(calc(var(--tilt, 0deg) + 7deg)) scale(1.45); }
+  40% { opacity: .25; transform: translate(-50%, -50%) rotate(var(--tilt, 0deg)) scale(1.06); }
+  56% { opacity: 1; transform: translate(-50%, -50%) rotate(var(--tilt, 0deg)) scale(.93); }
+  100% { opacity: 1; transform: translate(-50%, -50%) rotate(var(--tilt, 0deg)) scale(1); }
+}
+@keyframes stk-bloom { 0% { opacity: .6; transform: scale(.7); } 100% { opacity: 0; transform: scale(1.7); } }
+@keyframes stk-peel {
+  0% { opacity: 1; transform: translate(-50%, -50%) rotate(var(--tilt, 0deg)); }
+  35% { opacity: 1; transform: translate(-50%, -50%) rotate(calc(var(--tilt, 0deg) + 12deg)) scale(1.1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) translate(16px, -30px) rotate(calc(var(--tilt, 0deg) + 34deg)) scale(.6); }
+}
+@keyframes stk-who { 0% { opacity: 0; translate: 0 -2px; } 15%, 70% { opacity: 1; translate: 0 2px; } 100% { opacity: 0; translate: 0 6px; } }
+
+/* ---------------------------------------------------------------- the card menu's choices */
+
+.stk-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-1); padding: var(--sp-1); }
+.stk-pick .stk-choice {
+  display: grid; justify-items: center; align-content: center; gap: var(--sp-05); min-height: var(--sp-12); padding: var(--sp-1);
+  border: 1px solid transparent; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; font-size: var(--fs-micro); cursor: pointer;
+}
+.stk-pick .stk-choice.stamp { grid-column: span 1; }
+.stk-pick .stk-choice:hover .stk-art { animation: stk-wiggle var(--dur-base) var(--ease-in-out) both; }
+.stk-pick .stk-choice:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 1px; }
+.stk-pick .stk-choice[aria-checked="true"] { border-color: var(--hair); background: var(--sel, var(--raised)); }
+.stk-pick .stk-choice-name { text-align: center; line-height: var(--lh-tight); }
+@keyframes stk-wiggle { 0% { transform: rotate(0); } 30% { transform: rotate(-9deg) scale(1.08); } 65% { transform: rotate(6deg) scale(1.08); } 100% { transform: rotate(0) scale(1.04); } }
+
+/* ---------------------------------------------------------------- the sticker sheet */
+
+.creative-app .stk-sheet {
+  position: fixed; left: 50%; bottom: var(--sp-4); z-index: 3; /* style-ok: the sheet sits over the board, below dialogs and menus */
+  display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3);
+  border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pop-shadow, none);
+  transform: translateX(-50%); animation: stk-sheet-in var(--dur-enter) var(--ease-pop, var(--ease)) both;
+}
+.creative-app .stk-sheet-title { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.creative-app .stk-sheet-row { display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05) var(--sp-1); border: 1px dashed var(--hair); border-radius: var(--r-lg); }
+.creative-app .stk-sheet-pick {
+  display: grid; place-items: center; min-width: var(--sp-8); min-height: var(--sp-8); padding: var(--sp-05); border: 0; border-radius: var(--r-sm); background: none; cursor: grab;
+  transition: transform var(--dur-fast) var(--ease-pop, var(--ease));
+}
+.creative-app .stk-sheet-pick:hover { transform: translateY(-2px) rotate(-5deg); }
+.creative-app .stk-sheet-pick:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 1px; }
+/* Picked up: it lifts off the sheet, and a faint outline stays where it was. */
+.creative-app .stk-sheet-pick.held { transform: translateY(-6px) rotate(-8deg) scale(1.1); outline: 1px dashed var(--muted); outline-offset: 2px; }
+.creative-app .stk-hint {
+  position: fixed; left: 50%; bottom: calc(var(--sp-4) + var(--sp-12)); z-index: 3; /* style-ok: a line over the sheet */
+  display: flex; align-items: center; gap: var(--sp-1); margin: 0; padding: var(--sp-05) var(--sp-2);
+  border-radius: var(--r-pill); background: var(--ink); color: var(--ground); font-size: var(--fs-micro); white-space: nowrap; transform: translateX(-50%); pointer-events: none;
+  animation: stk-sheet-in var(--dur-base) var(--ease) both;
+}
+/* The sticker in hand follows the pointer, held up off the board. */
+.creative-app .stk-ghost {
+  position: fixed; z-index: 4; /* style-ok: the sticker in hand stays over the sheet and the board */
+  pointer-events: none; transform: translate(-50%, -50%) scale(1.12); rotate: -8deg;
+  filter: drop-shadow(0 10px 8px color-mix(in oklab, var(--ink) 24%, transparent)); /* style-ok: held up off the board */
+}
+/* While a sticker is in hand, every card is a place it can go. */
+.creative-app[data-stk-hand] .card:hover { outline: 2px dashed color-mix(in oklab, var(--stk-hand, var(--accent)) 70%, transparent); outline-offset: 2px; }
+.creative-app[data-stk-hand] .card { cursor: copy; }
+@media (pointer: fine) { .creative-app[data-stk-hand] .card { cursor: none; } }
+.creative-app[data-stk-hand="star"] { --stk-hand: var(--stk-star); }
+.creative-app[data-stk-hand="heart"] { --stk-hand: var(--stk-heart); }
+.creative-app[data-stk-hand="question"] { --stk-hand: var(--stk-question); }
+.creative-app[data-stk-hand="ship"] { --stk-hand: var(--stk-ship); }
+.creative-app[data-stk-hand="later"] { --stk-hand: var(--stk-later); }
+@keyframes stk-sheet-in { 0% { opacity: 0; transform: translate(-50%, 12px) scale(.96); } 100% { opacity: 1; transform: translateX(-50%); } }
+
+/* Under forced colours a sticker keeps its outline: the shape still says what it is without its colour. */
+@media (forced-colors: active) {
+  :is(.creative-app, .stk-pick) .stk-body { fill: CanvasText; stroke: CanvasText; }
+  :is(.creative-app, .stk-pick) .stk-ink-line { stroke: CanvasText; }
+  :is(.creative-app, .stk-pick) .stk-ink-word { fill: CanvasText; }
+  :is(.creative-app, .stk-pick) .stk-glyph { stroke: Canvas; }
+  :is(.creative-app, .stk-pick) .stk-glyph-dot { fill: Canvas; }
+}
+
+/* A stamp is ink, flat on the card: it takes the card's colour through it. */
+.creative-app .stk.stamp .stk-art { opacity: .9; mix-blend-mode: multiply; }
+:where(:root.dark) .creative-app .stk.stamp .stk-art { mix-blend-mode: screen; }
+/* A sticker slapped on: its shadow starts far and soft, held high, and ends tight under its paper edge. */
+.creative-app .stk.landing:not(.stamp) .stk-art { animation: stk-shadow var(--dur-slow) var(--ease) both; }

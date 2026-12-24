@@ -441,6 +441,69 @@
       "title": "Labs: Parking lot",
       "description": "Parking lot in a Creative session: a card's menu has Park for later, which takes the card off the board into a tray of numbered tickets under the lanes, with its votes and stack kept. Bring back returns a ticket to its lane, Surprise me brings one back at random, and in a session's last five minutes the lot points out what is still parked. The summary lists parked cards under their own heading. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsHostNotes",
+      "type": "boolean",
+      "title": "Labs: How it went, for the host",
+      "description": "Once a live session ends, whoever hosted it gets How it went in the recap: a few notes for the host only, on who took part, how evenly the cards came from the people here, which ideas drew the most people in, how the time flowed, and one or two things to try next time. Nobody is ranked or named as quiet, and hidden votes stay hidden. Who was here is kept on the host's device only, and the notes are worked out there. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPointers",
+      "type": "boolean",
+      "title": "Labs: Everyone's pointers",
+      "description": "Everyone's pointers in a Creative session: each person's pointer on the board, with their name and colour, gliding as they move. A pointer is placed by the card or lane it is over, so it lands on the same card on every screen. It stays calm in a crowd: a still pointer folds its name away and fades, only the few people moving most recently show their names, and pointers bunched together share one name. Moving by keyboard puts your pointer on the card you are on. P (or a card's menu) points at a card for everyone, with a ring, a frame and your name for a few seconds; someone who cannot see it gets a chip that brings it into view. Nothing is stored. Press someone's name, or Shift+P, to follow their view: the card they rest on comes into sight on your screen until you move the board yourself. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsStickers",
+      "type": "boolean",
+      "title": "Labs: Stickers and stamps",
+      "description": "Put a sticker on a card (a star, a heart, a question) or stamp it Ship it or Later from the card's menu › Add a sticker, or pick up the sticker sheet from the session's More menu and stamp card after card. Stickers stay on the card for everyone, land with a little thump and can be taken off by whoever put them on; the copied summary lists the cards stamped Ship it and Later. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsNamesOff",
+      "type": "boolean",
+      "title": "Labs: Names off",
+      "description": "Names off in a Creative session: whoever runs it can turn names off from More, so new cards go in with no name at all, for more honest ideas and feedback. A Names off pill stays in the header while it is on, each lane's Add box wears a small mask, and cards written then say Anonymous. Nobody here can see who wrote one, including whoever runs the session; only the person who wrote a card knows, on their own device, and only they can put their name on it later. While names are off, Creative stops sharing which card each person is looking at, and counts say how many cards but not from how many people. Votes and reactions still show who gave them. Turning names back on leaves the cards already written without a name. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTemplates",
+      "type": "boolean",
+      "title": "Labs: Session templates",
+      "description": "Session templates in Creative: a Templates button on the list of sessions opens a gallery of ready-made sessions (retro, pre-mortem, brainstorm, design crit, show and tell, planning, kickoff, weekly check-in, hack day, bug bash and more), filtered by what the session is for, with Surprise me. Each template is drawn as the session it becomes, a small board with its first cards and a ribbon of its steps, and pointing at it plays it through. Before it starts you name it, choose how long you have (the steps refit to the time) and keep the cards you want. The session opens with those cards in their lanes, a warm-up and its steps, shown as one line over the board with the step on now, what to do and the time left; whoever runs the session moves it on, and the lane the step works in is lit. From a session's More menu, Save as a template keeps its cards, steps and a name for everyone in the workspace, on a Made here shelf at the top of the gallery. Anyone with this off sees the cards and no steps. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsDecide",
+      "type": "boolean",
+      "title": "Labs: Weigh up a choice",
+      "description": "Weigh up a choice in a Creative session: pick two to six cards (from More) and everyone decides together without voting. In Pros and cons each choice hangs on a small balance that tips as reasons land, for on one side and against on the other, and a reason that matters a lot weighs double. In Impact and effort everyone drags each choice onto a square at once; each choice sits where the group put it on average inside a halo as wide as people's disagreement, and a wide one says to talk it over. One quiet hint at a time points at disagreement, a choice nobody has questioned yet, or one clearly ahead. Whoever put the question, or whoever runs the session, decides: a Decided stamp lands on the chosen card and the session keeps a record of what was chosen and why, which goes into the summary. Nothing here changes the cards or their lanes. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLinks",
+      "type": "boolean",
+      "title": "Labs: Idea maps",
+      "description": "Idea maps in a Creative session: draw links between cards to show how the ideas hang together. Hover a card and pull the small knob on its edge onto another card, or use Connect to… in the card's menu. Each line follows both cards wherever they go, across lanes, up a lane as votes reorder it, into a stack or out of sight as the lane scrolls. A pill halfway along names the link in one press (leads to, because, needs, goes with, blocks, instead of) or in your own words, turns it around or takes it off. A link someone else makes draws itself on in their colour. On a phone a link to another lane is a small tag that goes there. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsGames",
+      "type": "boolean",
+      "title": "Labs: Game modes",
+      "description": "Game modes in a Creative session: whoever runs it starts a game over the session's cards from More \u203a Play a game. Idea battle puts two cards face to face at a time and everyone picks the one they'd keep; the cards that win most rise to the top. Bracket knocks cards out two at a time, seeded by votes when they are not hidden, until one is left, and an upset is called as one. Hot seat gives each person's card a minute in the seat while everyone fires quick builds at it, which land around the card in each person's colour and stay with it. Picks are not votes and never change a card's count. Off by default; also in Settings \u203a Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTips",
+      "type": "boolean",
+      "title": "Labs: Tips while you learn",
+      "description": "Short tips for someone new to Creative, one at a time and only when it fits: the first time you can add a card, move one, vote, react in a live session, put a card on everyone's screen or pile similar cards. Each tip sits beside the real control with a small moving picture of the move, goes as soon as you do it, and is shown once. Don't show tips turns them all off, and More › Show tips again brings them back. Remembered on this device. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [
@@ -455,7 +518,7 @@
     },
     {
       "id": "work.feedback.creative",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "features": [
         "answered",
         "update",

@@ -1,0 +1,42 @@
+/* The board comes back (Trail, Labs; BoardBack.tsx): one quiet line under the session's title when its board has changed, and
+   the small sheet it opens. The new cards in the sheet look like the stickies they were on the board: a warm wash, a hairline and
+   a slight tilt that straightens under the pointer. Kit tokens only, so it reads in light, dark and any theme pack. The line lands
+   like a sticky put down when what it says changes, and the sheet's notes settle in one after another; none of it with reduced
+   motion. */
+.board-back { min-width: 0; }
+.board-back-line { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; margin: var(--sp-05) 0 0; color: var(--muted); font-size: var(--fs-meta); }
+.board-back-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: var(--r-sm); background: var(--warn-wash); color: var(--warn-ink); }
+.board-back-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.board-back-open { flex: none; }
+.board-back.landing .board-back-mark { animation: creative-board-land var(--dur-slow) var(--ease-pop, var(--ease)) both; }
+.board-back.landing .board-back-words { animation: creative-board-words var(--dur-slow) var(--ease) both; }
+@keyframes creative-board-land {
+  from { transform: translateY(-8px) rotate(-8deg) scale(1.15); opacity: 0; }
+  70% { transform: translateY(1px) rotate(2deg) scale(1); opacity: 1; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes creative-board-words { from { opacity: 0; transform: translateX(-4px); } to { opacity: 1; transform: none; } }
+
+.board-back-sheet { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding: var(--sp-1); }
+.board-back-head { margin: 0; padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
+.board-back-notes,
+.board-back-moves { display: flex; flex-direction: column; gap: var(--sp-1); max-height: 280px; margin: 0; padding: 0; overflow: auto; list-style: none; }
+.board-back-note { animation: creative-board-note var(--dur-base) var(--ease-settle, var(--ease)) both; animation-delay: calc(min(var(--i, 0), 8) * var(--dur-fast) / 3); }
+.board-back-paper { display: block; padding: var(--sp-1) var(--sp-2); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--warn-wash); color: var(--ink); font-size: var(--fs-sm); transform: rotate(-0.6deg); transition: transform var(--dur-fast) var(--ease); }
+.board-back-note:nth-child(even) .board-back-paper { transform: rotate(0.5deg); }
+.board-back-note:hover .board-back-paper,
+.board-back-note:focus-within .board-back-paper { transform: none; }
+.board-back-move-words { display: block; max-width: 100%; color: var(--ink); font-size: var(--fs-sm); }
+.board-back-acts { display: flex; justify-content: flex-end; gap: var(--sp-1); }
+@keyframes creative-board-note { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .board-back.landing .board-back-mark,
+  .board-back.landing .board-back-words,
+  .board-back-note { animation: none; }
+  .board-back-paper { transition: none; }
+}
+:root[data-motion="reduced"] .board-back.landing .board-back-mark,
+:root[data-motion="reduced"] .board-back.landing .board-back-words,
+:root[data-motion="reduced"] .board-back-note { animation: none; }
+:root[data-motion="reduced"] .board-back-paper { transition: none; }

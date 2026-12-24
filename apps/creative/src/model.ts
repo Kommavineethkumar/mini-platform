@@ -9,6 +9,7 @@ import { isCardMedia, type CardMedia } from "./media";
 import { breakoutPlaceProblem, breakoutProblem, joinProblem, type Breakout, type BreakoutJoin } from "./breakout";
 import { LOOK_ID, lookProblem, type SessionLook } from "./looks";
 import { inkIdProblem, inkProblem, type Ink } from "./ink";
+import { GUIDE_ID, guideProblem, type Guide } from "./guide";
 import { ROUND_ID, roundProblem, type Round } from "./round";
 import { isTogetherKind, togetherIdProblem, togetherProblem, type TogetherItem } from "./together";
 import { PLAN_ID, planProblem, type Plan } from "./hostPlan";
@@ -21,6 +22,10 @@ import { actionEntryProblem, actionProblem, type ActionItem } from "./actionItem
 import { parkId, parkProblem, type Park } from "./park";
 import { agreePlaceProblem, agreeProblem, type Agree, type Call, type Sealed } from "./agree";
 import { calmPlace, calmProblem, isCalmKind, type CalmItem } from "./calm";
+import { decideIdProblem, decideProblem, isDecideKind, type DecideItem } from "./decide";
+import { ANON_NAME, anonCardProblem, NAMES_ID, namesProblem, type NamesEntry } from "./namesOff";
+import { buildProblem, gameEntryProblem, gameProblem, pickProblem, type Build, type Game, type Pick as GamePick } from "./games";
+import { stickerProblem, type Sticker } from "./stickers";
 
 /** The room that lists the sessions of a workspace or project. */
 export const SESSIONS_ROOM = "sessions";
@@ -157,6 +162,11 @@ export interface Card {
   about?: CardAbout;
   /** Pictures, links and files on the board (Labs; media.ts): a small copy of a picture, a link, or what a file is. */
   media?: CardMedia;
+  /**
+   * Names off (Labs; namesOff.ts): written while the session's names were off, so saved with no `by` at all. Once its writer
+   * puts their name on it, `by` is theirs and `named` says when.
+   */
+  anon?: true; named?: number;
 }
 /** The part of a Builder app's screen a card is about: its kind and its words, as the kept screen has them. Nothing else. */
 export interface CardAbout { k: ScreenWords[number]["k"]; t: string }
@@ -170,7 +180,7 @@ export const CARD_APP_NAME: Record<CardApp, string> = { builder: "Builder" };
  */
 export interface FromApp { app: CardApp; at: number; ask?: true }
 /** Who a card says wrote it, in words: a person's name, or the app's ("Builder"). */
-export const writerOf = (c: Pick<Card, "by" | "fromApp">): string => c.by?.name ?? (c.fromApp ? CARD_APP_NAME[c.fromApp.app] : "");
+export const writerOf = (c: Pick<Card, "by" | "fromApp" | "anon">): string => c.by?.name ?? (c.fromApp ? CARD_APP_NAME[c.fromApp.app] : c.anon ? ANON_NAME : "");
 /** App origin shared on the card; no person or voter identity belongs in this label. */
 export const appCardSource = (c: Pick<Card, "fromApp">): string | undefined =>
   c.fromApp ? `${c.fromApp.ask ? "Question from" : "From"} ${CARD_APP_NAME[c.fromApp.app]}` : undefined;
@@ -244,6 +254,17 @@ export const stackNameId = (card: string): string => `sn:${card}`;
 export const STACK_NAME_MAX = 40;
 
 /**
+ * Idea maps (Labs; links.ts): a link from one card to another, maybe named in a few words ("leads to"). One entry per pair
+ * of cards (linkId), so linking the same two cards again only renames or turns the link, and taking it off is deleting it.
+ * It shows only while both cards are there; a card's delete takes its links with it, and its Undo brings them back.
+ */
+export interface CardLink { t: "link"; from: string; to: string; label?: string; by: Person; at: number }
+export const linkId = (x: string, y: string): string => (x < y ? `ln:${x}:${y}` : `ln:${y}:${x}`);
+/** The longest name a link can have: a few words on a line. */
+export const LINK_LABEL_MAX = 40;
+const LINK_KEYS = new Set(["t", "from", "to", "label", "by", "at"]);
+
+/**
  * Review a sketch before it's built (Trail, Labs; sketchSession.ts): the screen a person drew on a board, kept in a review
  * session started from it under `SKETCH_ID`, words only: where it came from, the frame's name, its parts in page order, when.
  */
@@ -255,7 +276,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -306,7 +327,11 @@ export function itemProblem(x: unknown): string | null {
   // Undo together (Labs; history.ts): a removed card kept so anyone can put it back.
   if (x.t === "shelf") return shelfProblem(x);
   // A card an app wrote names the app and no person; every other item names who wrote it.
-  if (x.t === "card" && x.by === undefined && x.fromApp !== undefined) {
+  // Names off (Labs; namesOff.ts): a card written with names off names nobody, until its writer signs it.
+  if (x.t === "card" && x.anon !== undefined) {
+    const anon = anonCardProblem(x);
+    if (anon !== null) return anon;
+  } else if (x.t === "card" && x.by === undefined && x.fromApp !== undefined) {
     if (!isFromApp(x.fromApp) || !isTime(x.at)) return "The card does not say which app wrote it.";
   } else if (x.fromApp !== undefined) return "A card is written by a person or by an app, not both.";
   else if (!isPerson(x.by) || !isTime(x.at)) return "The card does not say who wrote it.";
@@ -317,6 +342,11 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "react") return isText(x.card, LIMITS.id) && isReaction(x.kind) ? null : "Choose one of the reactions for a card.";
   if (x.t === "stack") return isText(x.card, LIMITS.id) && isText(x.onto, LIMITS.id) && x.card !== x.onto ? null : "Choose another card to stack this one on.";
   if (x.t === "stackname") return isText(x.card, LIMITS.id) && isText(x.name, STACK_NAME_MAX) ? null : `Give the stack a name of up to ${STACK_NAME_MAX} characters.`;
+  // Idea maps (Labs): two different cards, maybe a few words on one line, nothing else.
+  if (x.t === "link") {
+    if (!isText(x.from, LIMITS.id) || !isText(x.to, LIMITS.id) || x.from === x.to || Object.keys(x).some((k) => !LINK_KEYS.has(k))) return "Choose two different cards to connect.";
+    return x.label === undefined || (isText(x.label, LINK_LABEL_MAX) && !/[\n\r]/.test(x.label)) ? null : `Name the link in up to ${LINK_LABEL_MAX} characters on one line.`;
+  }
   // Writing round (Labs; round.ts): when it starts and ends, and who started it.
   if (x.t === "round") return roundProblem(x);
   // Session plan (Labs; hostPlan.ts): the steps, the one on now, and who set it.
@@ -325,9 +355,15 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "lead") return leadProblem(x);
   // Give the floor (Labs; floor.ts): who has the floor, and whether the room is quiet.
   if (x.t === "floor") return floorProblem(x);
+  // Game modes (Labs; games.ts): the game, a pick in one of its matches, and a build on the card in the hot seat.
+  if (x.t === "game") return gameProblem(x);
+  if (x.t === "pick") return pickProblem(x);
+  if (x.t === "build") return buildProblem(x);
   // Session helper (Labs; helperItems.ts): the helper being in the session, and its notes. Both name the person they came from.
   if (x.t === "helper") return helperProblem(x);
   if (x.t === "helpnote") return noteProblem(x);
+  // Session templates (Labs; guide.ts): the steps a session from a template came with, and which one is on.
+  if (x.t === "guide") return guideProblem(x);
   // Build an app together (Labs; together.ts): who builds, who steers, the ask, the stage and the built turns.
   if (isTogetherKind(x.t)) return togetherProblem(x);
   // Kudos (Labs; kudos.ts): a thank-you from one person to another, kept in the session.
@@ -349,6 +385,12 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "ink") return inkProblem(x);
   // Keep the room calm (Labs; calm.ts): the board's locks, a person paused or asked to leave, a hidden card.
   if (isCalmKind(x.t)) return calmProblem(x);
+  // Weigh up a choice (Labs; decide.ts): a question, a reason for or against a choice, or one person's place on the square.
+  if (isDecideKind(x.t)) return decideProblem(x);
+  // Names off (Labs; namesOff.ts): whether new cards go in without a name, and who last changed that.
+  if (x.t === "names") return namesProblem(x);
+  // Stickers and stamps (Labs; stickers.ts): one person's sticker on one card, where it sits.
+  if (x.t === "sticker") return stickerProblem(x);
   if (x.t === "rules") {
     if (typeof x.votes !== "number" || !Number.isSafeInteger(x.votes) || x.votes < 0 || x.votes > MAX_BUDGET) return `Give each person between 0 and ${MAX_BUDGET} votes.`;
     return typeof x.hidden === "boolean" ? null : "Say whether the votes are hidden.";
@@ -449,9 +491,14 @@ export const validEntry = (id: string, value: unknown): string | null => {
   if (((value as { t?: unknown }).t === "lead") !== (id === LEAD_ID)) return id === LEAD_ID ? "This place holds the host's lead." : "The host's lead has its own place in a session.";
   // The floor lives under its own id, and that id holds nothing else.
   if (((value as { t?: unknown }).t === "floor") !== (id === FLOOR_ID)) return id === FLOOR_ID ? "This place holds the floor." : "The floor has its own place in a session.";
+  // Game modes (Labs): the game, its picks and its builds each live under ids of their own.
+  const game = gameEntryProblem(id, value);
+  if (game !== null) return game;
   // The helper lives under its own id, and its notes under theirs.
   if (((value as { t?: unknown }).t === "helper") !== (id === HELPER_ID)) return id === HELPER_ID ? "This place holds the session helper." : "The session helper has its own place in a session.";
   if (((value as { t?: unknown }).t === "helpnote") !== id.startsWith(NOTE_PREFIX)) return id.startsWith(NOTE_PREFIX) ? "This place holds a note from the session helper." : "A note from the session helper has its own place in a session.";
+  // A session's steps live under their own id, and that id holds nothing else.
+  if (((value as { t?: unknown }).t === "guide") !== (id === GUIDE_ID)) return id === GUIDE_ID ? "This place holds the session's steps." : "The session's steps have their own place in a session.";
   // Build an app together: each item at the id of its kind, and those ids hold nothing else.
   const together = togetherIdProblem(id, value);
   if (together !== null) return together;
@@ -485,6 +532,15 @@ export const validEntry = (id: string, value: unknown): string | null => {
   // The board's locks, a person's pause and a hidden card each live under their own id (calm.ts).
   const calm = calmPlace(id, value as { t?: unknown });
   if (calm !== null) return calm;
+  // Weigh up a choice (Labs): each kind under its own ids, and those ids hold nothing else.
+  const weighed = decideIdProblem(id, value);
+  if (weighed !== null) return weighed;
+  // Idea maps (Labs): a link lives under its pair's id (either way round, one per pair), and that id holds nothing else.
+  const link = (value as { t?: unknown }).t === "link";
+  if (link !== id.startsWith("ln:")) return link ? "A link has its own place in a session." : "This place holds a link between two cards.";
+  if (link && id !== linkId((value as CardLink).from, (value as CardLink).to)) return "A link has its own place in a session.";
+  // Whether names are off lives under its own id, and that id holds nothing else.
+  if (((value as { t?: unknown }).t === "names") !== (id === NAMES_ID)) return id === NAMES_ID ? "This place says whether names are off." : "Whether names are off has its own place in a session.";
   const isRules = (value as { t?: unknown }).t === "rules";
   if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
   return null;
@@ -607,13 +663,21 @@ function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]
   if (idx) return idx;
   idx = new Map();
   for (const e of entries) {
-    if (e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "ink") {
+    if (e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "ink" || e.value.t === "sticker") {
       let list = idx.get(e.value.card);
       if (!list) {
         list = [];
         idx.set(e.value.card, list);
       }
       list.push(e.id);
+    }
+    // Idea maps (Labs): a link goes with either of its cards.
+    else if (e.value.t === "link") {
+      for (const card of [e.value.from, e.value.to]) {
+        const list = idx.get(card);
+        if (list) list.push(e.id);
+        else idx.set(card, [e.id]);
+      }
     }
   }
   votesByCardCache.set(entries, idx);
@@ -848,11 +912,12 @@ export function removalOf(entries: Iterable<Entry<Item>>, card: string): { op: "
   const ops: { op: "del"; id: string }[] = [{ op: "del", id: card }];
   if (Array.isArray(entries)) {
     const votes = indexVotesByCard(entries).get(card);
-    // Its votes, its reactions and its place in a stack (Labs) go with it, and come back with its Undo.
+    // Its votes, its reactions, its place in a stack, its links and its stickers (Labs) go with it, and come back with its Undo.
     if (votes) for (const id of votes) ops.push({ op: "del", id });
     return ops;
   }
-  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "ink") && e.value.card === card) ops.push({ op: "del", id: e.id });
+  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "ink" || e.value.t === "sticker") && e.value.card === card) ops.push({ op: "del", id: e.id });
+  for (const e of entries) if (e.value.t === "link" && (e.value.from === card || e.value.to === card)) ops.push({ op: "del", id: e.id });
   return ops;
 }
 
@@ -993,10 +1058,13 @@ export function nextEndsTick(ends: number, now: number): number | null {
   return ms % 60_000 || 60_000;
 }
 
-/** The cards on a board that were not there before and that someone else wrote: what just arrived from the room. */
-export function newCards(before: ReadonlySet<string>, board: Board, me: string): string[] {
+/**
+ * The cards on a board that were not there before and that someone else wrote: what just arrived from the room. `mine`:
+ * the anonymous cards this person wrote (Names off, Labs), which name nobody but are still not news to them.
+ */
+export function newCards(before: ReadonlySet<string>, board: Board, me: string, mine?: ReadonlySet<string>): string[] {
   const out: string[] = [];
-  for (const l of board.lanes) for (const c of l.cards) if (!before.has(c.id) && c.card.by?.id !== me) out.push(c.id);
+  for (const l of board.lanes) for (const c of l.cards) if (!before.has(c.id) && c.card.by?.id !== me && !(c.card.anon && mine?.has(c.id))) out.push(c.id);
   return out;
 }
 

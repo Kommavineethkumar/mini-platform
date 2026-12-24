@@ -182,8 +182,8 @@ being cut or joined). Creative puts it in the newest review session started from
 (`fromApp: { app: "builder", at, ask: true }`) and answers `{ ok: true, id }`, `id` an opaque hash of that card, or `{ ok: false }`
 for no such session, a view-only or ended one, or three questions there still without an answer. A note that answers it (a card
 right under it in its lane, or stacked on it) comes back from `notes` with `answers: <that id>`; the question itself never does.
-Canvas serves the same call on `work.feedback.canvas` (its manifest and the catalog say `1.11.0` with `answered`, `update`, `ask`,
-`screen`, `made`, `boards`, `talk-key`, `talk-board`; 1.9's `talk-board` with exactly `{ key }` answers which board holds the frame
+Canvas serves the same call on `work.feedback.canvas` (its manifest and the catalog say `1.12.0` with `answered`, `update`, `ask`,
+`screen`, `made`, `boards`, `talk-key`, `talk-board`, `board`; 1.9's `talk-board` with exactly `{ key }` answers which board holds the frame
 that talk is about, `{ ok: true, board: { name, back } }`, `{ ok: true }` or `{ ok: false }`, asked by Creative's "Where this session is"):
 it opens one comment thread with no author (`fromApp: { app: "builder", at, ask: true }`) on that project's newest arrival on the
 shared board, pinned to the arrival's heading, and answers `{ ok: true, id }`, `id` an opaque hash of the board and the thread,
@@ -267,7 +267,7 @@ separate read-only call rather than a flag on `talk`, because `talk` reads the s
 a mark is on screen (every 30 s, on focus, never while hidden). With no count, the asker shows nothing more and never says nobody
 is there ("Live across apps" in [design/trail.md](design/trail.md)). Only the talk key travels out and only the count comes back:
 no names, ids, colours or presence entries.
-1.11 (Creative feature `review-live`; both manifests and the catalog say `1.11.0`, Creative's list ending in `talk-live`,
+1.11 (Creative feature `review-live`; both manifests and the catalog said `1.11.0` then and say `1.12.0` now, Creative's list ending in `talk-live`,
 `review-live`) says the same of the review a sketch was sent to before it was built. Canvas (the frame's made mark and Where this
 frame went's review row) calls `review-live` on Creative with exactly `{ sketch }`, the sketch's 16-letter key it sent the review
 with; Builder (the review session's row in "Where this app is") with exactly `{ sketch, session }`, the key kept with the app's

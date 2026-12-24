@@ -1,0 +1,245 @@
+/* Game modes (Labs; GameStage.tsx). The stage a game takes at the top of the session, in the accent colour so it reads as
+   the room's moment and not one person's. Its motion: the stage drops in, the two cards of a match slide in from either
+   side and meet, a pick pops in as a dot in its person's colour while the tug line under the cards leans towards the side
+   winning, the ring drains and pulses in its last seconds; when the match closes the winner rises and the other card tips
+   back, and the verdict ("Upset", "Landslide") pops. Builds in the hot seat land around the card one after another, each
+   a little tilted, and a bracket's champion bursts out in everyone's colours. Kit tokens only; every animation stops under
+   Reduce Motion and in a hidden frame. */
+.creative-app .game-stage {
+  position: relative; flex: none; display: flex; flex-direction: column; gap: var(--sp-3);
+  margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-3); border-radius: var(--r-lg);
+  background: radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--accent) 12%, var(--raised)), var(--raised) 70%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, var(--hair)); /* style-ok: a hairline ring in the accent, not an elevation */
+  animation: creative-game-in var(--dur-slow) var(--ease-pop, var(--ease)) both;
+}
+.creative-app .game-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); }
+.creative-app .game-badge {
+  display: inline-grid; place-items: center; width: var(--sp-6); height: var(--sp-6); border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--accent) 22%, var(--raised)); color: var(--accent-text, var(--accent));
+}
+.creative-app .game-title { white-space: nowrap; }
+.creative-app .game-progress { display: inline-flex; align-items: center; gap: var(--sp-05); }
+.creative-app .game-progress > span { width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-pill); background: var(--hair2, var(--hair)); transition: background var(--dur-slow) var(--ease), transform var(--dur-slow) var(--ease-pop, var(--ease)); }
+.creative-app .game-progress > span.past { background: color-mix(in srgb, var(--accent) 60%, var(--hair)); }
+.creative-app .game-progress > span.now { background: var(--accent); transform: scale(1.5); }
+
+/* The strip a person shrinks the stage to on their own screen. */
+.creative-app .game-strip {
+  flex: none; display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-15) var(--sp-3);
+  border-radius: var(--r-md); background: color-mix(in srgb, var(--accent) 10%, var(--raised)); font-size: var(--fs-sm);
+  animation: creative-game-in var(--dur-enter) var(--ease) both;
+}
+.creative-app .game-clock { font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); }
+
+/* A match: two cards face to face. */
+.creative-app .game-faceoff { display: flex; flex-direction: column; gap: var(--sp-2); }
+.creative-app .face-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: stretch; gap: var(--sp-3); }
+.creative-app .face-card {
+  position: relative; display: flex; flex-direction: column; gap: var(--sp-2); min-height: calc(var(--sp-12) * 2); padding: var(--sp-3);
+  border: 0; border-radius: var(--r-lg); background: var(--raised2, var(--raised)); color: var(--ink); text-align: start; font: inherit; cursor: pointer;
+  box-shadow: inset 0 0 0 1px var(--hair); /* style-ok: a hairline ring, not an elevation */
+  transition: transform var(--dur-slow) var(--ease-pop, var(--ease)), box-shadow var(--dur-fast) var(--ease), opacity var(--dur-slow) var(--ease), filter var(--dur-slow) var(--ease);
+}
+.creative-app .face-card.a { animation: creative-face-a var(--dur-slow) var(--ease-pop, var(--ease)) both; }
+.creative-app .face-card.b { animation: creative-face-b var(--dur-slow) var(--ease-pop, var(--ease)) both; }
+.creative-app .face-card:hover:not(:disabled) { transform: translateY(calc(var(--sp-05) * -1)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, var(--hair)); /* style-ok: a hairline ring, not an elevation */ }
+.creative-app .face-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.creative-app .face-card:disabled { cursor: default; }
+.creative-app .face-card.mine {
+  background: color-mix(in srgb, var(--accent) 14%, var(--raised2, var(--raised)));
+  box-shadow: inset 0 0 0 2px var(--accent); /* style-ok: the picked card's ring, a 2px outline drawn inside */
+  transform: translateY(calc(var(--sp-05) * -1));
+}
+.creative-app .face-seed { font-size: var(--fs-micro, var(--fs-meta)); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.creative-app .face-text { flex: 1; font-size: var(--fs-lead, var(--fs-body)); font-weight: var(--fw-medium); line-height: var(--lh-tight, var(--lh)); text-wrap: pretty; overflow-wrap: anywhere; }
+.creative-app .face-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-meta); color: var(--muted); }
+.creative-app .face-count { font-variant-numeric: tabular-nums; }
+.creative-app .face-crown {
+  position: absolute; top: calc(var(--sp-2) * -1); inset-inline-end: var(--sp-3); display: inline-grid; place-items: center; width: var(--sp-6); height: var(--sp-6);
+  border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent, var(--raised)); animation: creative-game-pop var(--dur-slow) var(--ease-pop, var(--ease)) both;
+}
+.creative-app .face-vs { display: grid; place-items: center; min-width: var(--sp-12); }
+.creative-app .vs-word { font-weight: var(--fw-bold); color: var(--muted); text-transform: uppercase; letter-spacing: .1em; font-size: var(--fs-meta); }
+
+/* The settle: the winner rises, the other card tips back. */
+.creative-app .game-faceoff.settled .face-card { animation: none; }
+.creative-app .face-card.won {
+  transform: translateY(calc(var(--sp-1) * -1)) scale(1.03);
+  background: color-mix(in srgb, var(--accent) 18%, var(--raised2, var(--raised)));
+  box-shadow: inset 0 0 0 2px var(--accent); /* style-ok: the winner's ring, a 2px outline drawn inside */
+}
+.creative-app .face-card.lost { opacity: .5; filter: saturate(.4); transform: translateY(var(--sp-1)) rotate(-2deg) scale(.97); }
+.creative-app .face-card.b.lost { transform: translateY(var(--sp-1)) rotate(2deg) scale(.97); }
+.creative-app .face-card.draw { opacity: .85; }
+
+/* The tug line: as picks land it leans towards the side ahead. */
+.creative-app .game-tug { display: flex; height: var(--sp-1); border-radius: var(--r-pill); overflow: hidden; background: var(--hair); }
+.creative-app .game-tug > span { transition: flex-grow var(--dur-slow) var(--ease-pop, var(--ease)); }
+.creative-app .tug-a { flex: var(--lean, .5) 1 0; background: var(--accent); }
+.creative-app .tug-b { flex: calc(1 - var(--lean, .5)) 1 0; background: color-mix(in srgb, var(--accent) 35%, var(--hair)); }
+.creative-app .game-hint, .creative-app .game-verdict { margin: 0; text-align: center; font-size: var(--fs-sm); }
+.creative-app .game-verdict { display: flex; justify-content: center; align-items: center; gap: var(--sp-2); font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); }
+.creative-app .verdict-tag {
+  padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent, var(--raised));
+  font-size: var(--fs-meta); text-transform: uppercase; letter-spacing: .06em; animation: creative-game-stamp var(--dur-slow) var(--ease-pop, var(--ease)) both;
+}
+.creative-app .game-verdict.draw .verdict-tag, .creative-app .game-verdict.close .verdict-tag { background: var(--hair2, var(--hair)); color: var(--ink); }
+
+/* Pick dots: each person's colour, the newest popping in. */
+.creative-app .pick-dots { display: inline-flex; flex-wrap: wrap; gap: var(--sp-05); min-height: var(--sp-5); }
+.creative-app .pick-dot {
+  display: inline-grid; place-items: center; width: var(--sp-5); height: var(--sp-5); border-radius: var(--r-pill);
+  background: var(--peer, var(--accent)); color: var(--on-accent, var(--raised)); font-size: var(--fs-micro, var(--fs-meta)); font-weight: var(--fw-semibold);
+  animation: creative-game-pop var(--dur-slow) var(--ease-pop, var(--ease)) both;
+}
+.creative-app .pick-more { font-size: var(--fs-micro, var(--fs-meta)); }
+
+/* The timer ring. */
+.creative-app .game-ring { position: relative; display: inline-grid; place-items: center; flex: none; }
+.creative-app .game-ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.creative-app .ring-track, .creative-app .ring-left { fill: none; stroke-width: 4; }
+.creative-app .ring-track { stroke: var(--hair); }
+.creative-app .ring-left { stroke: var(--accent); stroke-linecap: round; transition: stroke-dashoffset var(--dur-fast) linear; }
+.creative-app .ring-time { position: relative; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); }
+.creative-app .game-ring.last .ring-left { stroke: var(--warn); }
+.creative-app .game-ring.last { animation: creative-game-beat var(--dur-loop-fast, var(--dur-slow)) var(--ease-in-out, var(--ease)) infinite; }
+
+/* The battle's leaders so far. */
+.creative-app .game-leaders { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1) var(--sp-3); margin: 0; padding: 0; list-style: none; font-size: var(--fs-meta); }
+.creative-app .game-leaders li { display: inline-flex; align-items: center; gap: var(--sp-1); animation: creative-game-rise var(--dur-slow) var(--ease) both; animation-delay: calc(var(--i, 0) * var(--dur-fast)); }
+.creative-app .lead-place { display: inline-grid; place-items: center; width: var(--sp-4); height: var(--sp-4); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 22%, var(--raised)); font-weight: var(--fw-semibold); }
+
+/* The bracket. */
+.creative-app .game-bracket { margin: 0; list-style: none; display: flex; gap: var(--sp-3); overflow-x: auto; padding-bottom: var(--sp-1); font-size: var(--fs-meta); }
+.creative-app .bracket-round { display: flex; flex-direction: column; justify-content: space-around; gap: var(--sp-2); min-width: calc(var(--sp-12) * 3); }
+.creative-app .bracket-name { text-transform: uppercase; letter-spacing: .06em; font-size: var(--fs-micro, var(--fs-meta)); }
+.creative-app .bracket-slot {
+  display: flex; flex-direction: column; border-radius: var(--r-sm); background: var(--raised2, var(--raised)); overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--hair); /* style-ok: a hairline ring, not an elevation */
+  transition: box-shadow var(--dur-slow) var(--ease), transform var(--dur-slow) var(--ease-pop, var(--ease));
+}
+.creative-app .bracket-slot.pass { opacity: .6; }
+.creative-app .bracket-slot.now { box-shadow: inset 0 0 0 2px var(--accent); transform: scale(1.03); /* style-ok: the match on now, a 2px ring drawn inside */ }
+.creative-app .slot-row { display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05) var(--sp-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.creative-app .slot-row + .slot-row { border-top: 1px solid var(--hair); }
+.creative-app .slot-row.won { font-weight: var(--fw-semibold); color: var(--ink); animation: creative-game-rise var(--dur-slow) var(--ease) both; }
+.creative-app .slot-row.lost { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+.creative-app .slot-row.tbd, .creative-app .slot-row.bye { color: var(--muted); font-style: italic; }
+.creative-app .bracket-round.champ .bracket-slot { box-shadow: inset 0 0 0 2px var(--accent); /* style-ok: the champion's ring, a 2px outline drawn inside */ }
+
+/* The hot seat. */
+.creative-app .game-seat { display: flex; flex-direction: column; gap: var(--sp-3); }
+.creative-app .seat-card {
+  display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-lg);
+  background: radial-gradient(90% 140% at 0% 50%, color-mix(in srgb, var(--warn) 18%, var(--raised2, var(--raised))), var(--raised2, var(--raised)) 70%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 45%, var(--hair)); /* style-ok: a hairline ring, not an elevation */
+  animation: creative-face-a var(--dur-slow) var(--ease-pop, var(--ease)) both;
+}
+.creative-app .seat-words { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.creative-app .seat-who { font-size: var(--fs-meta); color: var(--warn-ink); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: .05em; }
+.creative-app .seat-text { margin: 0; font-size: var(--fs-lead, var(--fs-body)); font-weight: var(--fw-medium); text-wrap: pretty; overflow-wrap: anywhere; }
+.creative-app .seat-count { font-size: var(--fs-meta); }
+.creative-app .seat-builds { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.creative-app .seat-build {
+  display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-1); border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--peer, var(--accent)) 16%, var(--raised)); font-size: var(--fs-sm);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--peer, var(--accent)) 40%, transparent); /* style-ok: a hairline ring in the builder's colour */
+  rotate: calc((var(--k, 0) - 2.5) * .6deg); animation: creative-build-land var(--dur-slow) var(--ease-pop, var(--ease)) both;
+}
+.creative-app .seat-builds.done .seat-build { rotate: none; animation: none; }
+.creative-app .build-face {
+  flex: none; display: inline-grid; place-items: center; width: var(--sp-5); height: var(--sp-5); border-radius: var(--r-pill);
+  background: var(--peer, var(--accent)); color: var(--on-accent, var(--raised)); font-size: var(--fs-micro, var(--fs-meta)); font-weight: var(--fw-semibold);
+}
+.creative-app .build-text { min-width: 0; overflow-wrap: anywhere; }
+.creative-app .seat-add { display: flex; gap: var(--sp-2); }
+.creative-app .seat-add .inp { flex: 1; min-width: 0; }
+
+/* Results. */
+.creative-app .game-results { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); text-align: center; }
+.creative-app .game-results > p { margin: 0; font-size: var(--fs-sm); }
+.creative-app .champ-card {
+  position: relative; max-width: 100%; min-width: min(100%, calc(var(--sp-12) * 6)); padding: var(--sp-4); border-radius: var(--r-xl);
+  background: radial-gradient(100% 120% at 50% 0%, color-mix(in srgb, var(--accent) 28%, var(--raised2, var(--raised))), var(--raised2, var(--raised)));
+  box-shadow: inset 0 0 0 2px var(--accent); /* style-ok: the champion's ring, a 2px outline drawn inside */
+  animation: creative-game-crown var(--dur-slow) var(--ease-pop, var(--ease)) both;
+}
+.creative-app .champ-label { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); text-transform: uppercase; letter-spacing: .06em; color: var(--accent-text, var(--accent)); font-weight: var(--fw-semibold); }
+.creative-app .champ-text { margin: var(--sp-2) 0 0; font-size: var(--fs-title, var(--fs-lg)); font-weight: var(--fw-semibold); text-wrap: balance; overflow-wrap: anywhere; }
+.creative-app .champ-confetti { position: absolute; inset: 50% auto auto 50%; pointer-events: none; }
+.creative-app .champ-confetti > span {
+  position: absolute; width: var(--sp-15); height: var(--sp-25); border-radius: var(--r-2xs, var(--r-xs)); background: var(--peer, var(--accent)); opacity: 0;
+  animation: creative-confetti calc(var(--dur-slow) * 3) var(--ease) both; animation-delay: calc(var(--i, 0) * var(--dur-fast) / 4);
+}
+.creative-app .podium { display: flex; align-items: flex-end; justify-content: center; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; width: 100%; }
+.creative-app .podium-step {
+  flex: 1 1 0; max-width: calc(var(--sp-12) * 4); display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-3) var(--sp-2);
+  border-radius: var(--r-md) var(--r-md) var(--r-xs) var(--r-xs); background: var(--raised2, var(--raised)); box-shadow: inset 0 0 0 1px var(--hair); /* style-ok: a hairline ring, not an elevation */
+  animation: creative-game-rise var(--dur-slow) var(--ease-pop, var(--ease)) both;
+}
+.creative-app .podium-step.p1 { min-height: calc(var(--sp-12) * 3); background: color-mix(in srgb, var(--accent) 20%, var(--raised2, var(--raised))); animation-delay: calc(var(--dur-fast) * 2); }
+.creative-app .podium-step.p2 { min-height: calc(var(--sp-12) * 2.4); animation-delay: var(--dur-fast); }
+.creative-app .podium-step.p3 { min-height: calc(var(--sp-12) * 2); }
+.creative-app .podium-place { font-size: var(--fs-title, var(--fs-lg)); font-weight: var(--fw-bold); color: var(--accent-text, var(--accent)); }
+.creative-app .podium-text { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.creative-app .podium-score { font-size: var(--fs-meta); }
+.creative-app .ladder-rest { margin: 0; padding-inline-start: var(--sp-5); text-align: start; font-size: var(--fs-sm); }
+.creative-app .seat-list { width: 100%; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); text-align: start; }
+.creative-app .seat-list summary { cursor: pointer; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); }
+.creative-app .seat-list summary:hover { background: var(--hair); }
+.creative-app .seat-list .seat-builds { padding: var(--sp-1) var(--sp-2) var(--sp-2); }
+
+/* The sheet that starts a game. */
+.game-sheet .game-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.game-sheet .game-mode {
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-3); border: 0; border-radius: var(--r-md);
+  background: var(--raised2, var(--raised)); color: var(--ink); text-align: start; font: inherit; font-size: var(--fs-sm); cursor: pointer;
+  box-shadow: inset 0 0 0 1px var(--hair); /* style-ok: a hairline ring, not an elevation */
+  transition: box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease-pop, var(--ease)), background var(--dur-fast) var(--ease);
+}
+.game-sheet .game-mode .muted { font-size: var(--fs-meta); }
+.game-sheet .game-mode:hover { transform: translateY(calc(var(--sp-05) * -1)); }
+.game-sheet .game-mode.on { background: color-mix(in srgb, var(--accent) 12%, var(--raised2, var(--raised))); box-shadow: inset 0 0 0 2px var(--accent); /* style-ok: the chosen mode's ring, a 2px outline drawn inside */ }
+.game-sheet .game-mode:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.game-sheet .mode-icon { display: inline-grid; place-items: center; width: var(--sp-8); height: var(--sp-8); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 18%, var(--raised)); color: var(--accent-text, var(--accent)); }
+.game-sheet .game-mode.on .mode-icon { animation: creative-game-pop var(--dur-slow) var(--ease-pop, var(--ease)) both; }
+.game-sheet .game-what { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); }
+.game-sheet .game-what.warn { color: var(--warn-ink); }
+
+@media (max-width: 640px) {
+  .creative-app .face-row { grid-template-columns: minmax(0, 1fr); }
+  .creative-app .face-vs { order: -1; justify-self: center; }
+  .game-sheet .game-modes { grid-template-columns: minmax(0, 1fr); }
+}
+
+@keyframes creative-game-in { from { opacity: 0; transform: translateY(calc(var(--sp-2) * -1)) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes creative-face-a { from { opacity: 0; transform: translateX(calc(var(--sp-8) * -1)) rotate(-3deg); } to { opacity: 1; transform: none; } }
+@keyframes creative-face-b { from { opacity: 0; transform: translateX(var(--sp-8)) rotate(3deg); } to { opacity: 1; transform: none; } }
+@keyframes creative-game-pop { from { opacity: 0; transform: scale(.3); } to { opacity: 1; transform: none; } }
+@keyframes creative-game-stamp { 0% { opacity: 0; transform: scale(1.8) rotate(-8deg); } 60% { opacity: 1; transform: scale(.94) rotate(-3deg); } 100% { opacity: 1; transform: rotate(-3deg); } }
+@keyframes creative-game-rise { from { opacity: 0; transform: translateY(var(--sp-2)); } to { opacity: 1; transform: none; } }
+@keyframes creative-game-beat { 0%, 100% { transform: none; } 50% { transform: scale(1.08); } }
+@keyframes creative-build-land { from { opacity: 0; transform: translateY(calc(var(--sp-3) * -1)) scale(.8); } to { opacity: 1; transform: none; } }
+@keyframes creative-game-crown { 0% { opacity: 0; transform: scale(.85); } 70% { opacity: 1; transform: scale(1.03); } 100% { opacity: 1; transform: none; } }
+@keyframes creative-confetti {
+  0% { opacity: 0; transform: rotate(calc(var(--i, 0) * 26deg)) translateY(0) scale(.4); }
+  15% { opacity: 1; }
+  100% { opacity: 0; transform: rotate(calc(var(--i, 0) * 26deg)) translateY(calc(var(--sp-12) * -2.5)) rotate(calc(var(--i, 0) * 40deg)) scale(1); }
+}
+
+:root[data-motion="reduced"] .creative-app .game-stage, :root[data-motion="reduced"] .creative-app .game-stage *,
+:root[data-motion="reduced"] .creative-app .game-strip, :root[data-motion="reduced"] .game-sheet .mode-icon,
+:root[data-frame-hidden] .creative-app .game-stage, :root[data-frame-hidden] .creative-app .game-stage *,
+:root[data-frame-hidden] .creative-app .game-strip { animation: none; }
+:root[data-motion="reduced"] .creative-app .face-card, :root[data-motion="reduced"] .creative-app .game-tug > span,
+:root[data-motion="reduced"] .creative-app .ring-left, :root[data-motion="reduced"] .creative-app .bracket-slot { transition: none; }
+:root[data-motion="reduced"] .creative-app .champ-confetti { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .creative-app .game-stage, .creative-app .game-stage *, .creative-app .game-strip { animation: none; }
+  .creative-app .champ-confetti { display: none; }
+}
+@media (forced-colors: active) {
+  .creative-app .game-stage, .creative-app .face-card, .creative-app .bracket-slot, .creative-app .seat-card { border: 1px solid CanvasText; }
+  .creative-app .face-card.mine, .creative-app .face-card.won, .creative-app .bracket-slot.now { outline: 2px solid Highlight; }
+  .creative-app .tug-a, .creative-app .pick-dot, .creative-app .build-face { background: Highlight; color: HighlightText; }
+}
