@@ -1,7 +1,8 @@
 // "Work you gave out" on Home: the tasks this person handed to other people, where each one stands, and asking how one is
 // going. Pure: the section (sections/GaveOut.tsx) reads, draws and sends. What a hand-over, "I have this" and "Finished" look
 // like in a comment is `@mini/briefs/handover`'s word, the same one Board writes.
-import { finishedNote, handoverOf, handoverState, type HandoverComment } from "@mini/briefs/handover";
+import { finishedNote, handoverOf, handoverState, lookedOver, type HandoverComment } from "@mini/briefs/handover";
+import { lookAt } from "@mini/briefs/look-over";
 import { addressParts } from "@mini/types";
 import { isReviewColumn } from "./projectHome";
 import { isOverdue } from "./projects";
@@ -97,6 +98,8 @@ export interface Said {
   words: string;
   /** When the two of them last wrote to each other about it. */
   at: number;
+  /** Finished, and this person has not said yet whether it is what was needed. */
+  look?: true;
 }
 const NOTHING: Said = { words: "", at: 0 };
 
@@ -111,12 +114,16 @@ export function saidOf(row: GaveRow, comments: readonly HandoverComment[] | unde
   const theirs = own.filter((c) => c.author.id === to);
   if (row.group === "finished") {
     const note = theirs.map((c) => ({ c, note: finishedNote(c) })).filter((x) => x.note !== undefined).at(-1);
-    return note?.note ? { words: `${name}: ${plainLine(note.note, named)}`, at: note.c.createdAt } : NOTHING;
+    const look = lookAt(row.task, own, true);
+    if (look?.is === "good" && look.giver.id === me) return { words: "You said that it looks good", at: look.at };
+    const wait = look?.is === "waiting" && look.giver.id === me ? { look: true as const } : {};
+    return note?.note || wait.look ? { words: note?.note ? `${name}: ${plainLine(note.note, named)}` : "", at: note?.c.createdAt ?? 0, ...wait } : NOTHING;
   }
   const state = handoverState(own, to);
-  const asked = own.filter((c) => c.author.id === me && mentions(c.body, to) && !handoverOf(c) && finishedNote(c) === undefined).at(-1);
+  const asked = own.filter((c) => c.author.id === me && mentions(c.body, to) && !handoverOf(c) && finishedNote(c) === undefined && lookedOver(c)?.word !== "good").at(-1);
   const answer = asked && theirs.filter((c) => c.createdAt >= asked.createdAt).at(-1);
   if (answer && answer.createdAt !== state.answeredAt) return { words: `${name} answered ${daysAgo(answer.createdAt, now)}: ${plainLine(answer.body, named)}`, at: answer.createdAt };
+  if (asked && lookedOver(asked)) return { words: `You said what is missing ${daysAgo(asked.createdAt, now)}`, at: asked.createdAt };
   // A change to the task after the question may be the answer to it.
   if (asked && (row.task.updatedAt ?? 0) <= asked.createdAt && !(state.answeredAt && state.answeredAt >= asked.createdAt)) return { words: `You asked ${daysAgo(asked.createdAt, now)}. No answer yet`, at: asked.createdAt };
   if (state.answer === "taken") return { words: `${name} has this`, at: state.answeredAt ?? 0 };

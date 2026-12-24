@@ -125,6 +125,7 @@ function GaveOutList({ today }: { today: string }) {
                     return (
                       <Row key={r.task.id} row={r} said={said} today={today} now={now}
                         onOpen={() => openBoard(s, { workspaceId: bare(r.task.workspaceId), projectId: r.task.projectId ? bare(r.task.projectId) : null, task: r.task.id })}
+                        mayLook={!!said.look && mayAsk(r, s.org.workspaces, s.role, s.isOperator)}
                         onAsk={!open && !ask?.text.trim() && isQuiet(r, said, now) && mayAsk(r, s.org.workspaces, s.role, s.isOperator) ? () => setAsk({ task: r.task.id, text: "" }) : undefined}>
                         {open && <AskBox ask={ask} name={r.holder.name} onText={(text) => setAsk((a) => (a && !a.sending ? { task: a.task, text } : a))} onSend={() => void send(r)} onCancel={() => close(r.task.id)} />}
                       </Row>
@@ -149,7 +150,7 @@ function whyNot(e: unknown, name: string): string {
   return `${name} was not asked. ${plainError(e)}`;
 }
 
-function Row({ row, said, today, now, onOpen, onAsk, children }: { row: GaveRow; said: Said; today: string; now: number; onOpen: () => void; onAsk?: (() => void) | undefined; children?: ComponentChildren }) {
+function Row({ row, said, today, now, mayLook, onOpen, onAsk, children }: { row: GaveRow; said: Said; today: string; now: number; /** Finished, and waits for this person's word, which is given on the task. */ mayLook: boolean; onOpen: () => void; onAsk?: (() => void) | undefined; children?: ComponentChildren }) {
   const { task: t, holder, late } = row;
   const facts = [holder.name, whereOf(t), changedWords(t, now)].filter(Boolean);
   const due = !t.done && t.due ? dueText(t.due, today) : "";
@@ -163,7 +164,8 @@ function Row({ row, said, today, now, onOpen, onAsk, children }: { row: GaveRow;
         </span>
         {due && <span class={`num pt-gave-due${late ? " late" : ""}`}>{due}</span>}
       </button>
-      {(said.words || onAsk) && <div class="pt-gave-foot">
+      {(said.words || onAsk || mayLook) && <div class="pt-gave-foot">
+        {mayLook && <span>Finished. <LinkButton underline="always" label={`Look it over: ${t.title}`} onClick={onOpen}>Look it over</LinkButton></span>}
         {said.words && <span class="muted">{said.words}</span>}
         {onAsk && <LinkButton tone="muted" underline="always" label={`Ask how it is going: ${t.title}`} onClick={onAsk}>Ask how it is going</LinkButton>}
       </div>}

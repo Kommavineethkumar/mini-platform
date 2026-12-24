@@ -14,7 +14,8 @@
     "./answer": "./src/answer.ts",
     "./answer-store": "./src/answerStore.ts",
     "./day": "./src/day.ts",
-    "./handover": "./src/handover.ts"
+    "./handover": "./src/handover.ts",
+    "./look-over": "./src/lookOver.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json --noEmit",

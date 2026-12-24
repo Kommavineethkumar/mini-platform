@@ -14,18 +14,24 @@ import "./waits.css";
 /** Notes longer than this open with "Show all". */
 const LONG = 320;
 
+/** What somebody wrote, in its own lines; a long one opens with "Show all". */
+export function NoteWords({ text, people }: { text: string; people: Person[] }) {
+  const [all, setAll] = useState(false);
+  const long = text.length > LONG || text.split("\n").length > 5;
+  return <>
+    <div class="done-note-words" data-cut={long && !all ? "" : undefined}><CommentText text={text} people={people} /></div>
+    {long && <Button size="sm" kind="ghost" expanded={all} onClick={() => setAll((v) => !v)}>{all ? "Show less" : "Show all"}</Button>}
+  </>;
+}
 /** The newest note of one kind, with who wrote it and when. Nothing for a note without words. */
 function SaidNote({ title, read, data, comments, ready }: { title: string; read: (c: Comment) => string | undefined; data: BoardData; comments: readonly Comment[] | null; ready?: boolean }) {
-  const [all, setAll] = useState(false);
   const note = useMemo(() => (comments ?? []).filter((c) => read(c) !== undefined).sort((a, b) => b.createdAt - a.createdAt)[0], [comments, read]);
   const words = note && read(note);
   if (!note || !words) return null;
-  const long = words.length > LONG || words.split("\n").length > 5;
   return (
     <section class={`done-note mini-settle-sm${ready ? " ready" : ""}`} aria-label={title}>
       <h3 class="cap">{title}</h3>
-      <div class="done-note-words" data-cut={long && !all ? "" : undefined}><CommentText text={words} people={data.people} /></div>
-      {long && <Button size="sm" kind="ghost" expanded={all} onClick={() => setAll((v) => !v)}>{all ? "Show less" : "Show all"}</Button>}
+      <NoteWords text={words} people={data.people} />
       <div class="muted done-note-by"><Icon name={ready ? "eye" : "check"} size={12} /> {note.author.name} · {ago(note.createdAt)}</div>
     </section>
   );

@@ -2,6 +2,7 @@
 // comment sent once) is shared with the bell: @mini/briefs/answer, given on from here. Pure: the caller passes the reads and the
 // writes in. The Portal enforces every rule again; what is worked out here only decides which buttons are worth showing.
 import { chars, rolesAt, taskAnswers, taskPath, unclear, type Me, type PortalRequest, type TaskRead as Read } from "@mini/briefs/answer";
+import type { LookBoard } from "@mini/briefs/look-over";
 import { toPortalError, type PortalError } from "./host";
 import type { OrgTask, Person } from "./types";
 import { bare } from "./util";
@@ -14,6 +15,17 @@ export type TaskRead = Read<OrgTask & { notes?: string; approvedBy?: string | nu
 export function answersApi(request: PortalRequest, normTask: (r: unknown) => OrgTask) {
   return {
     ...taskAnswers<TaskRead["task"]>(request, normTask),
+    /** The columns of the board a task is on, with the one that means finished. The smallest read of a board there is. */
+    columns: async (at: { workspaceId: string; projectId?: string | null }): Promise<LookBoard> => {
+      const r = await request("GET", `/${at.projectId ? `projects/${encodeURIComponent(bare(at.projectId))}` : `workspaces/${encodeURIComponent(bare(at.workspaceId))}`}/board?assignee=me`) as
+        { board?: { columns?: { id: string; name: string }[]; reviewWorkflow?: { doneColumn?: string } | null } } | null;
+      const columns = r?.board?.columns;
+      if (!Array.isArray(columns) || !columns.length) throw new Error("Mini could not read the board this task is on.");
+      return { columns, doneColumn: r?.board?.reviewWorkflow?.doneColumn ?? columns.at(-1)?.id };
+    },
+    /** Moves a task, only while its column and its holder are still those of `task`: naming the holder it has changes nothing. */
+    move: async (task: TaskRead["task"], column: string): Promise<TaskRead["task"]> =>
+      normTask((await request("PATCH", taskPath(task.id), { column, assignee: task.assignee, base: task }) as { task?: unknown } | null)?.task),
     decide: async (id: string, verdict: Verdict, input: { note?: string; expectedUpdatedAt: number }): Promise<TaskRead["task"]> =>
       normTask((await request("POST", `${taskPath(id)}/${verdict === "approved" ? "approve" : "reject"}`, input) as { task?: unknown } | null)?.task),
   };
