@@ -42,13 +42,21 @@ export function runsByChat(list: readonly SbEntry[]): ReadonlyMap<string, SbEntr
   for (const e of list) if (e.parentId && !e.redacted && runPhase(e) !== null && !out.has(parentKey(e))) out.set(parentKey(e), e);
   return out;
 }
-/** A flat list without the runs whose chat is in it: the chat's row has their mark. Returns the same array when there are none. */
+/**
+ * A flat list without the runs whose chat is in it: the chat's row has their mark. A chat that does not say itself that it is at work
+ * or new is marked as the agent's, so no fold puts it away while its run goes or waits. Returns the same array when there are none.
+ */
 export function withoutCarriedRuns(list: SbEntry[]): SbEntry[] {
   const runs = runsByChat(list);
   if (!runs.size) return list;
   const carried = new Set<SbEntry>();
-  for (const e of list) { const run = e.kind === "run" ? undefined : runs.get(`${e.appId}\u001f${e.id}`); if (run) carried.add(run); }
-  return carried.size ? list.filter((e) => !carried.has(e)) : list;
+  const out = list.map((e) => {
+    const run = e.kind === "run" ? undefined : runs.get(`${e.appId}\u001f${e.id}`);
+    if (!run) return e;
+    carried.add(run);
+    return e.state?.agent || e.state?.unread ? e : { ...e, state: { ...e.state, agent: true } };
+  });
+  return carried.size ? out.filter((e) => !carried.has(e)) : list;
 }
 
 /**
