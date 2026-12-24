@@ -1,5 +1,5 @@
 // Who is signed in, which organisation is active, and what the nav should badge.
-import { createContext, ComponentChildren } from "preact";
+import { createContext, type ComponentChildren } from "preact";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import * as api from "./portal";
 import { hostStatus, isSessionEnded, mini, toPortalError, type PortalError } from "./host";

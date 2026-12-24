@@ -6,7 +6,6 @@ import { applyEdits } from "../src/core/app/edits";
 import { DEFAULT_STYLE } from "../src/core/app/look";
 import type { AppHeader } from "../src/core/app/format";
 import {
-  BUILD_PROMPT_TOKEN_BUDGET,
   EDIT_PROMPT_TOKEN_BUDGET,
   briefSystemPrompt,
   continueMessages,
