@@ -1,10 +1,9 @@
 //! Storage rows and repository methods for reviewing a versioned PDF together (Prompt 32). The SQLite implementation
-//! lives in `sqlite/p32_doc_review.rs`; `Tx` has this trait as a supertrait so services reach it through `&mut dyn Tx`.
+//! lives in `sqlite/p32_doc_review.rs`; `Tx` has this trait as a supertrait so services reach it through `&mut Tx<'_>`.
 //!
 //! The PDF bytes and page text of each revision are an ordinary project snapshot (kind `document`); these rows only say
 //! which snapshot is which revision of which review, and hold the comments, each tied to the revision it was written on.
 
-use mini_contract::MiniResult;
 
 /// One document under review in one project.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,17 +54,4 @@ pub struct DocComment {
     pub parent_id: Option<String>,
     pub author_id: String,
     pub created_at: i64,
-}
-
-pub trait DocReviewTx {
-    fn dr_insert_review(&mut self, r: &DocReview) -> MiniResult<()>;
-    fn dr_review(&mut self, id: &str) -> MiniResult<Option<DocReview>>;
-    fn dr_reviews_for_project(&mut self, project_id: &str) -> MiniResult<Vec<DocReview>>;
-    fn dr_insert_revision(&mut self, r: &DocRevision) -> MiniResult<()>;
-    /// Oldest first.
-    fn dr_revisions(&mut self, review_id: &str) -> MiniResult<Vec<DocRevision>>;
-    fn dr_insert_comment(&mut self, c: &DocComment) -> MiniResult<()>;
-    /// Oldest first.
-    fn dr_comments(&mut self, review_id: &str) -> MiniResult<Vec<DocComment>>;
-    fn dr_comment(&mut self, id: &str) -> MiniResult<Option<DocComment>>;
 }

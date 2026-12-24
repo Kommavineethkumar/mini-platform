@@ -11,7 +11,7 @@ import "./nextThing.css";
 /** When the card goes after an answer, keep the keyboard in the empty pane (its first app button), not on the page body. */
 const keepFocus = () => setTimeout(() => {
   if (document.activeElement && document.activeElement !== document.body) return;
-  document.querySelector<HTMLElement>(".slot-empty .apps .btn")?.focus();
+  document.querySelector<HTMLElement>(".slot-empty .home-app")?.focus();
 }, 0);
 
 export function NextThingCard() {

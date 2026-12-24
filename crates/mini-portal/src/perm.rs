@@ -241,14 +241,14 @@ pub fn collab_role(r: &Roles) -> &'static str {
 }
 
 /// Resolves the caller's roles for `target` and checks `perm`.
-pub fn can(tx: &mut dyn Tx, user: &User, perm: Perm, target: &Target) -> MiniResult<bool> {
+pub fn can(tx: &mut Tx<'_>, user: &User, perm: Perm, target: &Target) -> MiniResult<bool> {
     let need_policy = matches!(perm, Perm::Publish | Perm::Approve);
     let roles = resolve_with(tx, user, target, need_policy, true)?;
     Ok(allowed(&roles, perm))
 }
 
 /// Like [`can`], returning resolved [`Roles`] on success or `forbidden`/`not_found` on failure.
-pub fn require_roles(tx: &mut dyn Tx, user: &User, perm: Perm, target: &Target) -> MiniResult<Roles> {
+pub fn require_roles(tx: &mut Tx<'_>, user: &User, perm: Perm, target: &Target) -> MiniResult<Roles> {
     let need_policy = matches!(perm, Perm::Publish | Perm::Approve);
     let roles = resolve_with(tx, user, target, need_policy, true)?;
     if allowed(&roles, perm) {
@@ -271,13 +271,13 @@ pub fn require_roles(tx: &mut dyn Tx, user: &User, perm: Perm, target: &Target) 
 }
 
 /// Like [`can`], but returns `forbidden` (or `not_found` when the caller cannot even see it).
-pub fn require(tx: &mut dyn Tx, user: &User, perm: Perm, target: &Target) -> MiniResult<()> {
+pub fn require(tx: &mut Tx<'_>, user: &User, perm: Perm, target: &Target) -> MiniResult<()> {
     require_roles(tx, user, perm, target).map(|_| ())
 }
 
 /// `not_found`; for someone who was removed from it, with who removed them and when (`access_removed`). Only they have
 /// that notice, and they knew the project already, so nobody learns of a project they never had.
-fn hidden(tx: &mut dyn Tx, user: &User, target: &Target) -> MiniError {
+fn hidden(tx: &mut Tx<'_>, user: &User, target: &Target) -> MiniError {
     match crate::service::project_access::removal_notice(tx, user, target) {
         Ok(Some(notice)) => MiniError::not_found(notice["message"].as_str().unwrap_or("Not found."))
             .with_detail(serde_json::json!({"code": "access_removed", "notice": notice})),
@@ -285,12 +285,12 @@ fn hidden(tx: &mut dyn Tx, user: &User, target: &Target) -> MiniError {
     }
 }
 
-pub fn resolve(tx: &mut dyn Tx, user: &User, target: &Target) -> MiniResult<Roles> {
+pub fn resolve(tx: &mut Tx<'_>, user: &User, target: &Target) -> MiniResult<Roles> {
     resolve_with(tx, user, target, true, false)
 }
 
 fn resolve_with(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     target: &Target,
     need_policy: bool,
@@ -364,7 +364,7 @@ fn resolve_with(
 }
 
 /// Reads the published `publishing` policy of an org.
-pub fn org_policy(tx: &mut dyn Tx, org_id: &str) -> MiniResult<OrgPolicy> {
+pub fn org_policy(tx: &mut Tx<'_>, org_id: &str) -> MiniResult<OrgPolicy> {
     let Some(p) = tx.policy_published(org_id, PolicyArea::Publishing)? else {
         return Ok(OrgPolicy::default());
     };

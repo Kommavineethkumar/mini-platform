@@ -63,7 +63,7 @@ fn lower_hex(text: &str, n: usize) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn last(tx: &mut dyn Tx) -> MiniResult<Option<Proof>> {
+fn last(tx: &mut Tx<'_>) -> MiniResult<Option<Proof>> {
     tx.portal_setting(KEY)?
         .map(|text| {
             serde_json::from_str(&text)
@@ -73,7 +73,7 @@ fn last(tx: &mut dyn Tx) -> MiniResult<Option<Proof>> {
 }
 
 pub fn record(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     current: Option<&BackupIdentity>,
     mut proof: Proof,
@@ -125,7 +125,7 @@ pub fn record(
     Ok(json!({"changed": true}))
 }
 
-pub fn summary(tx: &mut dyn Tx, current: Option<&BackupIdentity>, now: i64) -> MiniResult<Value> {
+pub fn summary(tx: &mut Tx<'_>, current: Option<&BackupIdentity>, now: i64) -> MiniResult<Value> {
     let proof = last(tx)?;
     let matching = current
         .zip(proof.as_ref())

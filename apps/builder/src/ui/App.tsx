@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, keepTrail, ListRow, pourLab, Segmented, Skeleton, Spinner, ToastStack, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useTrailHere, withTrail, withTrailFrom, type TrailArrival, type TrailEntry, type TrailHere, type TrailHereOpen, type TrailHereSource, type TrailStop } from "@mini/kit";
 import { DEFAULT_BLUEPRINT, blueprint } from "../core/blueprints";
-import { manifestJson } from "../core/generate";
+import { manifestJson, slugify } from "../core/generate";
 import { toggleSurface } from "../core/edit";
 import { previewTabs } from "../core/preview";
 import { applyFix, validateDraft } from "../core/validate";
@@ -38,7 +38,7 @@ import { versionsOf, versionsOn } from "../core/versions";
 import { type Asked, askAbout, askOn } from "../core/askabout";
 import { sizesOn } from "../core/sizes";
 import { Versions } from "./Versions";
-import { type AppPicture, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
+import { type AppMark, type AppPicture, markOf, MAX_MARKS, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
 import { readCatalog, usesSentence } from "../core/app/crossApp";
@@ -49,6 +49,7 @@ import { useSideRows, type SideHost } from "./useSideRows";
 import { Thread, type ThreadRun } from "./Thread";
 import { useFeedbackHome, type FeedbackHost } from "./FeedbackHome";
 import { useBoardInStep } from "./BoardInStep";
+import { AppDetails } from "./AppDetails";
 import { AroundThisApp } from "./AroundThisApp";
 import { useAskSession } from "./AskSession";
 import { outlineNow } from "../core/inStep";
@@ -291,6 +292,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [duplicated, setDuplicated] = useState<{ id: string; name: string } | null>(null);
   const [changesAt, setChangesAt] = useState<number | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
+  // More › About this app.
+  const [aboutOpen, setAboutOpen] = useState(false);
   // A prompt another app sent (Make an app from this, core/handoff.ts): it fills Start's box with a note of where it came
   // from; a send that could not be used is said on Start instead. A hand-off from here that did not open says why.
   const [arrival, setArrival] = useState<(PromptArrival & { quiet?: true; trail?: TrailStop[] }) | null>(null);
@@ -1139,6 +1142,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // A More row leaves the working screen for the studio at that pane; "Back to chat" returns. Keyboard shortcuts stays here.
   const openMore = (to: MoreTarget) => {
     if (to === "keys") { setKeysOpen(true); return; }
+    if (to === "about") { setAboutOpen(true); return; }
     if (to === "send") return;
     // A build goes on where it is: a new app starts in another view of Builder.
     if (to === "start" && runCtl.current && host.another) { host.another({ start: true }); return; }
@@ -1158,28 +1162,36 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     );
   }, [host.store]);
   useEffect(() => { if (atStart) refreshApps(); }, [atStart, refreshApps]);
-  // App pictures (Labs): the newest apps on Start are each read for their html, drawn small in a sealed frame. A picture is read
-  // again only when its app has changed since (the list's `updatedAt`).
+  // Each app on Start shows its own icon and colour, and with App pictures (Labs) its first screen, drawn small in a sealed frame.
+  // Both come from the kept app, which is read again only when it has changed since (the list's `updatedAt`).
+  const [marks, setMarks] = useState<Record<string, AppMark>>({});
   const [pictures, setPictures] = useState<Record<string, AppPicture>>({});
-  const pictureAt = useRef(new Map<string, number>());
+  const readAt = useRef(new Map<string, string>());
   useEffect(() => {
-    if (!picturesLab || !atStart || !apps?.length) return;
-    const want = apps.slice(0, MAX_PICTURES).filter((a) => pictureAt.current.get(a.id) !== a.updatedAt);
+    if (!atStart || !apps?.length) return;
+    const stamp = (a: ProjectInfo, i: number) => `${a.updatedAt}${picturesLab && i < MAX_PICTURES ? " picture" : ""}`;
+    const want = apps.slice(0, MAX_MARKS).map((a, i) => ({ a, at: stamp(a, i) })).filter(({ a, at }) => readAt.current.get(a.id) !== at);
     if (!want.length) return;
     let live = true;
-    void Promise.all(want.map(async (a) => {
-      try { return { a, pic: pictureOf((await host.store.project(a.id)).app?.html) }; } catch { return { a, pic: undefined }; }
+    void Promise.all(want.map(async ({ a, at }) => {
+      try {
+        const app = (await host.store.project(a.id)).app;
+        return { a, at, mark: markOf(app), pic: at.endsWith(" picture") ? pictureOf(app?.html) : undefined };
+      } catch { return { a, at, mark: undefined, pic: undefined }; }
     })).then((got) => {
       if (!live) return;
-      for (const { a } of got) pictureAt.current.set(a.id, a.updatedAt);
-      setPictures((now) => {
+      for (const { a, at } of got) readAt.current.set(a.id, at);
+      const put = <T,>(of: (g: (typeof got)[number]) => T | undefined) => (now: Record<string, T>) => {
         const next = { ...now };
-        for (const { a, pic } of got) {
-          if (pic) next[a.id] = pic;
-          else delete next[a.id];
+        for (const g of got) {
+          const v = of(g);
+          if (v) next[g.a.id] = v;
+          else delete next[g.a.id];
         }
         return next;
-      });
+      };
+      setMarks(put((g) => g.mark));
+      setPictures(put((g) => g.pic));
     });
     return () => { live = false; };
   }, [picturesLab, atStart, apps, host.store]);
@@ -1568,7 +1580,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app)); }}
           onChooseModel={view && (() => view({ app: "core", view: "settings", params: { section: "models" } }))}
           onOpenPermissions={openLibrary}
-          apps={apps} notice={appsNotice} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { void openApp(id); }}
+          apps={apps} marks={marks} notice={appsNotice} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { void openApp(id); }}
           onRenameApp={(id, name) => { void renameApp(id, name); }} onDuplicateApp={(id) => { void duplicateApp(id); }} onDeleteApp={(id) => { void deleteApp(id); }}
           onTemplate={openTemplates} />
         {/* Arrive where you were sent (Labs, Trail; ui/trailArrive.ts): the prompt settles into Start's box, saying where it came from. */}
@@ -1599,7 +1611,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         <Header name={activeTitle} {...(versionNow > 0 ? { version: `Version ${versionNow}` } : {})} onRename={(name) => { const d = currentDraft.current; if (d) update({ ...d, name }); }}
           canUndo={turnUndoable} canRedo={turnRedoable}
           onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")}
-          scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop, send: Boolean(draft.app && view), empty: !draft.app && !draft.visual }}
+          scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop, send: Boolean(draft.app && view), app: Boolean(draft.app) && !draft.visual, empty: !draft.app && !draft.visual }}
           onOpen={openMore} onSend={(to) => { void sendApp(to); }}
           publish={<PublishMenu draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { update(d); save(); }}
             install={host.install} installed={host.installed} share={host.share} onFix={send}
@@ -1724,6 +1736,17 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             onSave={(notes) => { keepNotes(notes); setNotesOpen(false); }} />
         )}
         {keysOpen && <KeysDialog onClose={() => setKeysOpen(false)} />}
+        {aboutOpen && draft.app && (
+          <AppDetails name={activeTitle} version={`Version ${versionNow}`} description={draft.app.header.description || draft.description} app={draft.app} check={smokeOnce}
+            onAsk={(ask) => { setSide("chat"); setFillAsk((f) => ({ ask, key: (f?.key ?? 0) + 1 })); }}
+            onDownload={async () => {
+              const d = currentDraft.current;
+              if (!d) return;
+              const [{ download }, { installPackage }] = await Promise.all([loadShip(), import("../core/package")]);
+              download(`${slugify(d.name)}.minipkg`, installPackage(d));
+            }}
+            onClose={() => setAboutOpen(false)} />
+        )}
         {/* Leave as one motion (Labs, Trail; ui/trailArrive.ts): a way back arrives at the app's screen, saying where it came from. */}
         <TrailArrive arrival={trailLab ? backArrival : null} target={workScreen} edge />
       </div>

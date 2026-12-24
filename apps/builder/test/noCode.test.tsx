@@ -13,7 +13,7 @@ import manifest from "../manifest.json";
 describe("withNoCode", () => {
   it("brings every way to change an app by hand, and what goes with them", () => {
     const on = withNoCode({ labsNoCode: true, labsLook: false, labsTrail: false, theme: "x" });
-    for (const key of ["labsPointAt", "labsWords", "labsLook", "labsCompare", "labsIdeas", "labsLineUp", "labsAskAbout", "labsAppPictures"]) expect(on[key as keyof typeof on], key).toBe(true);
+    for (const key of ["labsPointAt", "labsWords", "labsLook", "labsCompare", "labsIdeas", "labsLineUp", "labsAskAbout"]) expect(on[key as keyof typeof on], key).toBe(true);
     expect(on).toMatchObject({ labsNoCode: true, labsTrail: false, theme: "x" });
   });
 

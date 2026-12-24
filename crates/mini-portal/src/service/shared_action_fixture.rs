@@ -52,7 +52,7 @@ pub(super) fn action(revision: i64) -> MiniResult<(&'static str, Value)> {
         .ok_or_else(|| MiniError::not_found("Fixture action revision not found."))
 }
 
-fn manager(tx: &mut dyn Tx, user: &User, owner: &str) -> MiniResult<Workspace> {
+fn manager(tx: &mut Tx<'_>, user: &User, owner: &str) -> MiniResult<Workspace> {
     let w = workspace(tx, owner)?;
     if !in_ws(tx, user, Perm::ViewWorkspace, owner)? || !leads(tx, user, &w)? {
         return Err(MiniError::not_found("Fixture action not found."));
@@ -68,7 +68,7 @@ fn projection(id: &str, owner: &str, revision: i64, contract: &Value) -> Value {
     })
 }
 
-pub fn management(tx: &mut dyn Tx, user: &User, owner: &str) -> MiniResult<Value> {
+pub fn management(tx: &mut Tx<'_>, user: &User, owner: &str) -> MiniResult<Value> {
     let publisher = manager(tx, user, owner)?;
     let mut teams = tx.workspaces_for_org(&publisher.org_id)?;
     teams.retain(|w| w.id != publisher.id);
@@ -116,7 +116,7 @@ pub fn management(tx: &mut dyn Tx, user: &User, owner: &str) -> MiniResult<Value
 }
 
 pub fn publish(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     owner: &str,
     revision: i64,
@@ -160,7 +160,7 @@ pub struct DirectoryQuery {
 }
 
 pub fn directory(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     viewer: &str,
     query: DirectoryQuery,
@@ -197,7 +197,7 @@ pub fn directory(
 }
 
 pub fn preview(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     viewer: &str,
     owner: &str,
@@ -222,7 +222,7 @@ pub fn preview(
     Ok(projection(id, owner, revision, &row.contract))
 }
 
-pub fn retire(tx: &mut dyn Tx, user: &User, owner: &str, revision: i64) -> MiniResult<Value> {
+pub fn retire(tx: &mut Tx<'_>, user: &User, owner: &str, revision: i64) -> MiniResult<Value> {
     let publisher = manager(tx, user, owner)?;
     let (id, _) = action(revision)?;
     let row = tx

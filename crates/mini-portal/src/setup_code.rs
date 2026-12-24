@@ -55,7 +55,7 @@ pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
 
 /// Replaces any pending code with a new one and returns the raw code (shown once by the caller).
 /// Fails when the portal already has an operator.
-pub fn issue(tx: &mut dyn Tx) -> MiniResult<String> {
+pub fn issue(tx: &mut Tx<'_>) -> MiniResult<String> {
     if tx.user_count()? > 0 {
         return Err(MiniError::new(ErrorCode::Conflict, "This portal already has an operator, so it needs no setup code.")
             .with_detail(json!({"reason": "operator_exists"})));
@@ -68,7 +68,7 @@ pub fn issue(tx: &mut dyn Tx) -> MiniResult<String> {
 
 /// Checks `given` against the pending code inside the registration transaction and, when it matches,
 /// ends it (the caller creates the operator in the same transaction, so two requests cannot both win).
-pub fn consume(tx: &mut dyn Tx, given: Option<&str>) -> MiniResult<()> {
+pub fn consume(tx: &mut Tx<'_>, given: Option<&str>) -> MiniResult<()> {
     let need = |reason: &str, msg: &str| MiniError::forbidden(msg).with_detail(json!({"reason": reason}));
     let Some(given) = given.map(str::trim).filter(|g| !g.is_empty()) else {
         return Err(need(

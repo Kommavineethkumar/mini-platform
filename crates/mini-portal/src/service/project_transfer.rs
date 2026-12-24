@@ -358,7 +358,7 @@ struct Collected {
 }
 
 fn collect(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     project_id: &str,
     selected: &[String],
@@ -660,7 +660,7 @@ fn counts(p: &Payload) -> BTreeMap<String, usize> {
 }
 
 /// `GET /projects/{id}/export`: what an export would carry and what stays behind, before anything is created.
-pub fn preview(tx: &mut dyn Tx, user: &User, project_id: &str) -> MiniResult<Value> {
+pub fn preview(tx: &mut Tx<'_>, user: &User, project_id: &str) -> MiniResult<Value> {
     let c = collect(tx, user, project_id, &[])?;
     Ok(json!({
         "format": FORMAT, "version": VERSION,
@@ -675,7 +675,7 @@ pub fn preview(tx: &mut dyn Tx, user: &User, project_id: &str) -> MiniResult<Val
 
 /// `POST /projects/{id}/export`: the bundle (`manifest` + `payload`).
 pub fn export(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     project_id: &str,
     input: ExportIn,
@@ -747,7 +747,7 @@ pub fn verify(bundle: &Value) -> MiniResult<(Manifest, Payload)> {
 
 /// Destination user for `source`, if mapped and allowed to see `target`.
 fn mapped_with_access(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     map: &BTreeMap<String, Option<String>>,
     source: &str,
     perm: Perm,
@@ -764,7 +764,7 @@ fn mapped_with_access(
 
 /// `POST /workspaces/{id}/project-imports`.
 pub fn import(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     workspace_id: &str,
     input: ImportIn,
@@ -1175,7 +1175,7 @@ pub fn import(
 
 /// Who holds a role on the project itself. Workspace and organization admins of the destination also see it through
 /// their own roles there, as with any project.
-fn access(tx: &mut dyn Tx, project_id: &str) -> MiniResult<Value> {
+fn access(tx: &mut Tx<'_>, project_id: &str) -> MiniResult<Value> {
     let members: Vec<Value> = tx
         .scope_members(MemberScope::Project, project_id)?
         .into_iter()
