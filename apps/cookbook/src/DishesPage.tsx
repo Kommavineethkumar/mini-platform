@@ -43,6 +43,7 @@ export function DishesPage({ dishes, tags, desk, onAdd, onSamples }: {
           action={<Button kind="primary" onClick={() => onAdd(false)}>Add a dish</Button>} />
         <div class="starters">
           <Button icon="copy" onClick={() => onAdd(true)}>Paste a whole recipe</Button>
+          <Button icon="upload" onClick={desk.bringIn}>Import recipes</Button>
           <Button icon="plus" onClick={onSamples}>Add three simple dishes to try</Button>
         </div>
       </div>
@@ -54,7 +55,9 @@ export function DishesPage({ dishes, tags, desk, onAdd, onSamples }: {
       <header class="head">
         <h1 aria-live="polite">{narrowed ? `${counted(found.length, "dish", "dishes")} found` : counted(dishes.length, "dish", "dishes")}</h1>
         <Button kind="primary" icon="plus" onClick={() => onAdd(false)}>Add a dish</Button>
-        <More label="More" items={[{ label: "Paste a whole recipe", icon: "copy", onSelect: () => onAdd(true) }]} />
+        <More label="More" items={[
+          { label: "Paste a whole recipe", icon: "copy", onSelect: () => onAdd(true) }, { label: "Import", icon: "upload", onSelect: desk.bringIn }, { label: "Export", icon: "download", onSelect: () => desk.takeOut() },
+        ]} />
       </header>
       {(dishes.length >= SEARCH_FROM || tags.length > 0) && (
         <div class="finders" ref={search}>
