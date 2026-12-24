@@ -32,9 +32,9 @@
 /* The app and action keep the right-hand column on every step: a long name wraps beside it. Only where the name would be
    left with a word or two to a line do they go under it. */
 .notes .run-step-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-3); }
+.notes .run-kind { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .notes .run-step-top .run-kind { flex: none; max-width: 100%; }
 .notes .run-step-top strong { flex: 1 1 calc(130px * var(--text-scale)); min-width: 0; font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
-.notes .run-kind { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .notes .run-state { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .notes .run-state.tone-ok, .notes .run-examples .tone-ok { color: var(--ok-ink); }
 .notes .run-state.tone-warn { color: var(--warn-ink); }
@@ -60,9 +60,9 @@
 .notes .run-sched.paused { background: var(--warn-wash); color: var(--warn-ink); }
 .notes .run-sched-row { display: flex; align-items: flex-start; gap: var(--sp-15, 6px); }
 /* The clock stands on the first line, which is as tall as the buttons that may share it. */
-.notes .run-sched-row > svg { flex: none; margin-top: calc((var(--hit-sm) - 13px) / 2); }
+.notes .run-sched-row > svg { flex: none; height: var(--hit-sm); }
 .notes .run-sched-main { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); }
-.notes .run-sched-what { flex: 99 1 220px; min-width: 0; padding: var(--sp-05) 0; overflow-wrap: anywhere; }
+.notes .run-sched-what { flex: 99 1 220px; min-width: 0; padding: calc((var(--hit-sm) - var(--lh) * var(--fs-sm)) / 2) 0; overflow-wrap: anywhere; }
 .notes .run-sched-acts { flex: none; max-width: 100%; display: flex; flex-wrap: wrap; gap: var(--sp-05) var(--sp-25); }
 /* A plain text button's words start where the line above starts. */
 .notes .run-sched-acts > .btn.ghost { margin-left: calc(-1 * var(--sp-2)); }
@@ -83,7 +83,7 @@
 .notes .run-sched-more > summary:hover { color: var(--ink); }
 .notes .run-sched-more > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .notes .run-examples li { display: flex; align-items: flex-start; gap: var(--sp-15); }
-.notes .run-examples li > svg { flex: none; margin-top: calc((var(--lh) * var(--fs-sm) - 11px) / 2); }
+.notes .run-examples li > svg { flex: none; height: calc(var(--lh) * var(--fs-sm)); }
 .notes .run-examples li > span { min-width: 0; }
 .notes .run-examples { list-style: none; margin: 0; padding: 0; font-size: var(--fs-sm); display: flex; flex-direction: column; gap: var(--sp-05); overflow-wrap: anywhere; }
 /* A finished answer, named. Plain: orange is for the Agent at work. */
