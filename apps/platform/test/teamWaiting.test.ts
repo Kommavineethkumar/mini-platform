@@ -94,6 +94,24 @@ it("says what is with the person, and keeps to one teammate when asked", async (
   await expect(waiting(p, { person: "me" })).rejects.toThrow(/Say a teammate/);
 });
 
+it("lists the invitations nobody answered yet, the person's and those to their own meetings", async () => {
+  const p = fakePortal({ mine: [], given: [] }), at = Math.floor(NOW / H) * H + 30 * H, asha = { id: "u_asha", name: "Asha" }, ben = { id: "u_ben", name: "Ben" }, vic = { id: "u_vic", name: "Vic" };
+  const event = (title: string, host: object, attendees: object[], over: object = {}): [string, { value: unknown; seq: number; by: string; at: number }] => [title, { value: { title, kind: "meeting", start: at, end: at + H, host, attendees, ...over }, seq: 1, by: "u_ben", at: 1 }];
+  p.rooms.schedule = new Map([event("Weekly", ben, [asha], { repeat: "daily" }), event("Mine", asha, [ben, vic]), event("Theirs", ben, [vic]), event("Far", ben, [asha], { start: at + 30 * 24 * H, end: at + 31 * 24 * H }), event("Said", vic, [asha])]);
+  const said = (e: string, who: string, answer: string): [string, { value: unknown; seq: number; by: string; at: number }] => { const d = new Date(at); return [`${e}~${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}~${who}`, { value: { answer, start: at, of: at, name: who }, seq: 2, by: who, at: 1 }]; };
+  p.rooms["schedule-replies"] = new Map([said("Mine", "u_vic", "no"), said("Said", "u_asha", "maybe")]);
+  const r = await waiting(p);
+  expect(r.onYou.meetings).toEqual([{ event: "Weekly", title: "Weekly", start: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/), end: expect.any(String), host: "Ben" }]);
+  expect(r.onOthers.meetings).toEqual([expect.objectContaining({ title: "Mine", notYet: ["Ben"] })]);
+  const vics = await waiting(p, { person: "Vic" });
+  expect([vics.onYou.meetings, vics.onOthers.meetings, vics.gaps]).toEqual([undefined, undefined, []]);
+  // Without the answers, nobody is said to owe one.
+  const q = fakePortal({ mine: [], given: [], refuse: { "schedule-replies": { status: 500, code: "internal", message: "No." } } });
+  q.rooms.schedule = p.rooms.schedule;
+  const blind = await waiting(q);
+  expect([blind.onYou.meetings, blind.onOthers.meetings, blind.gaps]).toEqual([undefined, undefined, ["Who is coming could not be read just now."]]);
+});
+
 it("says what could not be read, and fails only when nothing could", async () => {
   const p = fakePortal({ mine: [], refuse: { "tasks/given": { status: 404, code: "not_found", message: "Not found." } } });
   expect((await waiting(p)).gaps).toEqual(["Tasks given to others could not be read: Not found."]);
