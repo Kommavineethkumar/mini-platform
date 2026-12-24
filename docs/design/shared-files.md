@@ -107,6 +107,43 @@ note? }`, the one in use and the one before (a third only while an update is on 
   version before from that moment; an earlier one that is still there can be opened.
 - **On the device:** `kept`, by share: where the person's copy is, which version, and its hash. A rename or move in Files follows it.
 
+## Words from other apps
+
+Every "Send to…" in Mini (a note, a page, an answer, terminal output, a task) can end on the team's shared files.
+
+**On screen**
+
+- **Share with your team** in Mini's "Send to…" list opens the share dialog with the words as a Markdown file: a name made from the
+  title that the person can change, the size, where it came from, the first lines with **Show all**, the Why line, and who will see it.
+  Nothing leaves this device before **Share file**. The words are shown as text, never drawn as a page.
+- After **Share file** the shared file is open, with "You sent this from Notes". Teammates are not told where it came from.
+- *It can't be shared* (switch off, a personal workspace, someone who may only look, too big): one line says why and what to do, and that
+  nothing was shared. *It didn't go* (offline, full): the dialog stays with the words. In all of these **Save as a file** puts the words in
+  the open folder under a free name, so nobody has to go back for them.
+- A half done share keeps its place; the words open after it. A switch of workspace closes the dialog, so words meant for one team are
+  never one press away from another. A layout that is restored does not offer words again that were shared, saved or cancelled.
+- **Mini's search.** "Search files" also shows shared files by name, under the person's own, "Shared by Ben". Opening one opens it in
+  Shared files.
+
+**Decisions**
+
+- *Offered always, for now.* Mini offers every app that takes words; an app can't say "only in a team, with the switch on". Only the
+  shell's own list (`NEEDS` in `ui/shell/src/state/intents.ts`) can hide one. Until then the dialog answers in words with a way on.
+- *The way back* needs `shell.views` ("Open other apps"), which Files does not have. That is a new permission for everybody who has
+  Files, so it is not added here. `CAN_OPEN_APPS` in `sent.ts` turns the button on once the manifest has it; a test holds them together.
+- *The search reads the copy on this device* of the list (Mini keeps one of every shared room), never the network: a worker can't open a
+  room. The view notes beside it who this person is and what the place is called (`shelf:place:<scope>`). A list nobody opened here for 30
+  days, or that was closed to this person, says nothing.
+- *An agent reads through the view*, not the worker: looking at a file leaves no copy of it here, so there is none to read. Mini starts a
+  hidden Files when none is open.
+
+**For agents.** `files.shared.list.v1` (what is shared: name, who, when, kind, size, why, what changed, and what is asked for) and
+`files.shared.read.v1` (the text of one, by id or exact name, in parts of 40,000 characters). Both change nothing and mark nothing as seen.
+Teammates' words come back marked as content (`untrusted`). With the switch off or without a team they say so and open nothing.
+
+**What changed.** `mini.shared.did` after the person shared a file that is now open, updated it, brought a version back, or answered a
+request: "updated the file", never a name or a word of it. Not for a teammate's change, an agent, or when nothing differed.
+
 ## Data
 
 | Room | Entries |
