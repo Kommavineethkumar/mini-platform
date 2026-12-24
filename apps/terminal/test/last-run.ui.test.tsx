@@ -144,6 +144,13 @@ it("again: puts the command back at that session's prompt, brings it forward, an
   expect(socket().typed()).not.toMatch(/[\r\n]/);
 }, 20_000);
 
+it("ended: a run of the Editor's own is only listened to by the Editor's word, and while the lab that remembers passes is on", async () => {
+  await boot(); await ask();
+  const ended = (by: string) => options().onCall?.("ended", { command: "npm test", cwd: "/w", exit: 0, endedAt: 1 }, { appId: by });
+  expect(await ended("com.other.app")).toMatchObject({ ok: false });
+  expect(await ended(EDITOR.appId)).toBeNull();
+}, 20_000);
+
 it("again: refuses with the reason when that session is not at an empty prompt in the same folder", async () => {
   await boot(); await ask();
   await feed(ran("npm test", TWO, 1));

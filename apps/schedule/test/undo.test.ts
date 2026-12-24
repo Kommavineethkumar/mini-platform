@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ScheduleEvent } from "../src/model";
-import { STEP_MS, UNDO_KEPT, UNDO_KEY_MS, UndoStack, backSaid, deletedSaid, movedSaid, blocksBackSaid, leftSaid, takeBack, takeBackAll, type UndoRoom, type Undoable } from "../src/undo";
+import { STEP_MS, UNDO_KEPT, UNDO_KEY_MS, UndoStack, addedSaid, backSaid, deletedSaid, movedSaid, blocksBackSaid, leftSaid, takeBack, takeBackAll, type UndoRoom, type Undoable } from "../src/undo";
 
 const at = (hour: number, minute = 0, day = 5) => new Date(2024, 1, day, hour, minute).getTime();
 const host = { id: "u1", name: "Rico" };
@@ -171,5 +171,17 @@ describe("what is said", () => {
   it("says where it is again, with the year only when it is another one", () => {
     expect(backSaid(at(10, 0, 7), now)).toBe(`Put back on ${day(7)}`);
     expect(backSaid(new Date(2025, 1, 7).getTime(), now)).toContain("2025");
+  });
+});
+
+describe("the message after a new event on a day that is not shown", () => {
+  const now = at(9), day = (d: number) => new Date(2024, 1, d).getTime();
+  it("says its day and time, or its whole day", () => {
+    expect(addedSaid({ start: at(10, 0, 20), end: at(11, 0, 20) }, now, true)).toMatch(/^Added to Tue, Feb 20, 10 – 11 AM$/);
+    expect(addedSaid({ start: day(20), end: day(21) }, now, true)).toBe("Added to Tue, Feb 20, all day");
+  });
+  it("says the first and the last day of one over several, also into another year", () => {
+    expect(addedSaid({ start: day(20), end: day(23) }, now, true)).toBe("Added from Tue, Feb 20 to Thu, Feb 22, all day");
+    expect(addedSaid({ start: new Date(2024, 11, 30).getTime(), end: new Date(2025, 0, 3).getTime() }, now, true)).toBe("Added from Mon, Dec 30 to Thu, Jan 2, 2025, all day");
   });
 });
