@@ -13,6 +13,7 @@ import { CopilotOverlay, type CellGeometry } from "./copilotOverlay";
 import { SecretCovers } from "./coverSecrets";
 import { isSecretPrompt } from "./history";
 import { pasteChord, shortcutFor, shortcutLabel, type Shortcut } from "./keys";
+import { LOG_LIMIT, ONLY_LAST } from "./cmdLog";
 import { SessionLog } from "./sessionLog";
 import { StickyCommand } from "./stickyCommand";
 import { LineTracker } from "./linetrack";
@@ -95,7 +96,7 @@ export interface LiveOptions {
   scheme?: SchemeId;
   /** The folder the session started in, until the shell reports one (OSC 7). */
   cwd?: string;
-  /** Remember what was run, for "Share the last command…" (`keepLog`). */
+  /** Know the last command, for "Share the last command…" (`keepLog`). */
   keepLog?: boolean;
 }
 
@@ -444,7 +445,7 @@ export class LiveSession {
   }
 
   private logKept = false;
-  /** Keep the command log (in memory, on this device) whatever the Labs settings say: a team workspace can share the last command. */
+  /** Know the last command (in memory, on this device) whatever the Labs settings say: a team workspace can share it. */
   keepLog(on: boolean): void {
     if (on === this.logKept || this.disposed) return;
     this.logKept = on;
@@ -454,13 +455,15 @@ export class LiveSession {
   /** Make or drop the command log and the pinned line, as the Labs settings and `keepLog` say. Off, neither exists and no mark is kept. */
   private syncCommandLabs(): void {
     const { labsCommandList, labsStickyCommand, labsOpenErrors, labsLocalSite, labsOutputFilter, labsSetups } = this.settings;
-    if (!(this.logKept || labsCommandList || labsStickyCommand || labsOpenErrors || labsLocalSite || labsOutputFilter || labsSetups)) {
+    const labs = labsCommandList || labsStickyCommand || labsOpenErrors || labsLocalSite || labsOutputFilter || labsSetups;
+    if (!labs && !this.logKept) {
       this.sticky?.dispose(); this.sticky = null;
       this.log?.dispose(); this.log = null;
       return;
     }
     this.log ??= new SessionLog(this.term, { cwd: () => this.cwd, changed: () => { this.sticky?.schedule(); this.o.hooks.onLogChange?.(); } });
     const log = this.log;
+    log.log.limit = labs ? LOG_LIMIT : ONLY_LAST;
     log.errors = labsOpenErrors;
     log.localSites = labsLocalSite;
     if (labsStickyCommand) this.sticky ??= new StickyCommand(this.el, this.term, log, () => { if (this.id) this.o.hooks.onFocus?.(this.id); this.term.focus(); }, () => this.covering);

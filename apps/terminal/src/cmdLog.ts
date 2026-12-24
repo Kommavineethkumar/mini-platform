@@ -1,13 +1,17 @@
-// The commands of one session, for what needs to know them: the Labs experiments Commands in this session, Keep the command in
-// sight and Errors you can open, and sharing the last command with a workspace. Pure: no DOM, no SDK, no xterm (sessionLog.ts feeds it from the terminal's own marks).
+// The commands of one session, for the Labs experiments that need to know them (Commands in this session, Keep the command in
+// sight, Errors you can open) and for sharing the last command with a workspace. Pure: no DOM, no SDK, no xterm (sessionLog.ts
+// feeds it from the terminal's own marks).
 //
-// The log is in memory only, holds the newest 200 commands, and exists only while one of those is on. A command's
+// The log is in memory only and exists only while one of those is on. It holds the newest 200 commands; for sharing alone, only
+// the last one, which goes as soon as the next starts. A command's
 // text comes from the shell itself (OSC 7771;cmd, docs/terminal-agent-protocol.md); a line the shell kept out of its own
 // history (nokeep) and one that looks like it carries a secret are dropped here at once, so such an entry has no text at all.
 import { elapsed, outputText, took } from "./cmdStatus";
 import { isSecretLine } from "./history";
 
 export const LOG_LIMIT = 200;
+/** Sharing the last command needs no other. */
+export const ONLY_LAST = 1;
 /** The shells send at most this much of a line: one that is this long was probably cut, and half a command is not one to run again. */
 const TEXT_LIMIT = 4096;
 
@@ -74,10 +78,14 @@ export class CommandLog {
   /** Running when the screen was replaced, while the replay has not said what became of it. */
   private carried: CmdEntry | null = null;
   private count = 0;
+  private most = LOG_LIMIT;
   /** A prompt or command mark has arrived, so the shell does report. */
   heard = false;
 
   get entries(): readonly CmdEntry[] { return this.list; }
+  /** Hold this many. Older ones go at once, with their marks. */
+  set limit(most: number) { this.most = most; this.trim(); }
+  private trim(): void { while (this.list.length > this.most) { const old = this.list.shift(); if (old) drop(old); } }
   /** The running or last command. */
   get last(): CmdEntry | null { return this.list[this.list.length - 1] ?? null; }
 
@@ -121,7 +129,7 @@ export class CommandLog {
     this.promptMark = null;
     this.current = e;
     this.list.push(e);
-    while (this.list.length > LOG_LIMIT) { const old = this.list.shift(); if (old) drop(old); }
+    this.trim();
     return e;
   }
 
@@ -171,7 +179,7 @@ export class CommandLog {
     this.list = mergeReplay(this.before, this.list, this.carried);
     this.before = null;
     this.resume(); // nothing in the replay ended it, so it still runs
-    while (this.list.length > LOG_LIMIT) { const old = this.list.shift(); if (old) drop(old); }
+    this.trim();
   }
 
   /** Forget everything, and take the marks out of the terminal. */
