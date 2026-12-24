@@ -1105,6 +1105,8 @@ button.collab-pill:active, .presence-more:active { background: color-mix(in srgb
 .collab-pop { position: fixed; z-index: 70; box-sizing: border-box; width: min(300px, calc(100vw - 16px)); max-height: calc(var(--vvh) - 16px); overflow-y: auto; padding: 12px; border-radius: var(--c-pop-r, var(--r-md)); -webkit-app-region: no-drag;
   background: var(--c-pop-c, var(--menu-bg)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--c-pop-sh, var(--menu-shadow));
   color: var(--ink); font-size: var(--fs-body); animation: mini-menu-in var(--dur-fast) var(--ease); }
+/* A long name or an address with no spaces wraps inside the box, instead of giving it a sideways scrollbar. */
+.collab-pop { overflow-wrap: anywhere; }
 .collab-pop:focus { outline: none; }
 .collab-pop p { margin: 4px 0 0; color: var(--muted); }
 .collab-pop-title { font-weight: 600; }

@@ -175,6 +175,8 @@ const ADDED_RULES: readonly string[] = [
   // A Trail chip darkens under the pointer, from its own fill (trail.css).
   "button.mini-trail-chip:not([data-here]):hover{background: color-mix(in srgb, var(--fill2), var(--ink) 8%);}",
   "button.mini-trail-chip:not([data-here]):active{background: color-mix(in srgb, var(--fill2), var(--ink) 14%);}",
+  // Long names wrap in the workspace pop-over (tokens.css).
+  ".collab-pop{overflow-wrap: anywhere;}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */
