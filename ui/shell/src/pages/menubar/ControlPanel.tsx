@@ -1,11 +1,14 @@
 // The control panel: the second view of the menu bar window. The first row is switches, which change things right here and say how they
-// stand; the rest are ways to start, what the person pinned included. What waits and what is at work is listed under them, as at home.
+// stand; the rest are ways to start, what the person pinned included. What waits and what is at work is listed under them, as at home,
+// and the pinned apps come last.
 import { useState } from "preact/hooks";
 import { Chip, Icon } from "@mini/kit";
 import { dndChoices } from "../../state/proactiveModel";
 import type { GlanceAskTo } from "../../state/glanceChat";
 import type { GlanceModel, GlanceSwitch } from "../../state/glanceModel";
 import { sendMenubarAction } from "../../state/desktopBridge";
+import { packIcon } from "../../state/iconPacks";
+import { sendGlanceAct } from "../../state/glancePresenter";
 import { useActs } from "./GlanceSections";
 
 function Tile({ icon, label, sub, on, busy, onClick }: { icon: string; label: string; sub?: string; on?: boolean; busy?: boolean; onClick: () => void }) {
@@ -13,6 +16,29 @@ function Tile({ icon, label, sub, on, busy, onClick }: { icon: string; label: st
     <button type="button" class="mb-tile" data-on={on ? "" : undefined} aria-pressed={on} disabled={busy} onClick={onClick}>
       <Icon name={icon} size={18} /><span class="t">{label}</span>{sub && <span class="s">{sub}</span>}
     </button>
+  );
+}
+
+/** The person's pinned apps. An app from another publisher has no picture here (this page reads nothing from the host), so it shows its first letter. */
+export function Apps({ apps }: { apps: NonNullable<GlanceModel["apps"]> }) {
+  return (
+    <section class="mb-sec" aria-label="Your apps">
+      <h2 class="mb-h">Your apps</h2>
+      <div class="mb-apps">
+        {apps.map((a) => {
+          const src = packIcon(a.appId);
+          return (
+            <button type="button" key={a.appId} class="mb-app" aria-label={`Open ${a.name}`} title={a.name} onClick={() => { void sendGlanceAct({ kind: "open", target: { appId: a.appId } }); }}>
+              {src ? <img src={src} alt="" aria-hidden="true" draggable={false} width={32} height={32} class="mini-app-icon" /> : <span class="mb-app-letter" aria-hidden="true">{[...a.name][0]?.toUpperCase()}</span>}
+              <span class="t">{a.name}</span>
+            </button>
+          );
+        })}
+        <button type="button" class="mb-app" aria-label="All apps" title="All apps" onClick={() => { void sendGlanceAct({ kind: "open", target: "apps" }); }}>
+          <span class="mb-app-letter" aria-hidden="true"><Icon name="grid" size={16} /></span><span class="t">All apps</span>
+        </button>
+      </div>
+    </section>
   );
 }
 

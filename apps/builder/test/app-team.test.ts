@@ -14,6 +14,7 @@ import type { AppDraft, Draft } from "../src/core/types";
 const TABLES = '<script type="application/json" data-mini-tables>{"deals":{"one":"deal","title":"name","fields":{"name":"text!","stage":"choice: New | Won"}}}</script>';
 const SCRIPT = `
 const deals = mini.table("deals"), list = document.getElementById("list");
+window.people = () => mini.people();
 const draw = () => { list.textContent = deals.all().map((d) => d.name + ":" + d.stage).join(","); };
 deals.onChange(draw); draw();
 document.getElementById("add").addEventListener("click", () => { deals.add({ name: document.getElementById("name").value }); });
@@ -135,6 +136,9 @@ describe("two people and one app", () => {
     await see(kim.list, "Acme:New");
     kim.el("#win").click();
     await see(sam.list, "Acme:Won");
+    const names = (p: typeof sam) => JSON.stringify((p.win as unknown as { people(): unknown }).people());
+    await see(() => names(sam), '[{"name":"Kim","me":false},{"name":"Sam","me":true}]');
+    await see(() => names(kim), '[{"name":"Kim","me":true},{"name":"Sam","me":false}]');
     sam.add("Beta");
     await see(kim.list, "Acme:Won,Beta:New");
 
@@ -160,12 +164,49 @@ describe("two people and one app", () => {
     expect(o.portal.filter((c) => c.startsWith("Vi POST"))).toEqual([]);
   });
 
+  it("Mini's Agent changes shared records as the person: with their name and their role, and never the private ones", async () => {
+    const d = draft(), o = office(d), sam = o.person("Sam");
+    const ask = async (p: typeof sam, what: string, args: object) => {
+      const id = `c${Math.random()}`;
+      p.send({ type: "command", id, name: `${d.id}.deals.${what}-shared.v1`, args });
+      return vi.waitFor(() => { const m = p.toShell.find((x) => x.re === id) as { output?: { item?: Record<string, unknown> }; error?: { message: string } } | undefined; if (!m) throw new Error("no answer"); return m; }, { timeout: 3000 });
+    };
+    // Asked while the app is still opening.
+    expect((await ask(sam, "change", { name: "X" })).error?.message).toBe("These records are not shared.");
+    await says(sam, "Only you");
+    expect(sam.list()).toBe("");
+    sam.press("Share"); await says(sam, "Share this app"); sam.press("Share with Sales");
+    await says(sam, "Shared with Sales");
+    const kim = o.person("Kim");
+    await says(kim, "Sam shares"); kim.press("Open the shared records"); await says(kim, "Shared with");
+    const made = await ask(kim, "change", { name: "Acme" });
+    expect(made.output?.item).toMatchObject({ name: "Acme", stage: "New" });
+    await see(sam.list, "Acme:New");
+    expect(o.text()).toContain('"addedBy":"Kim"');
+    await ask(sam, "change", { id: "Acme", stage: "won" });
+    await see(kim.list, "Acme:Won");
+    expect((await ask(sam, "change", { id: "Acme", stage: "Lost" })).error?.message).toMatch(/New or Won/);
+    const vi1 = o.person("Vi", "viewer");
+    await says(vi1, "Sam shares"); vi1.press("Open the shared records"); await see(vi1.list, "Acme:Won");
+    for (const [what, args] of [["change", { name: "Vi's" }], ["change", { id: "Acme", stage: "New" }], ["remove", { id: "Acme" }]] as const)
+      expect((await ask(vi1, what, args)).error?.message).toBe("You can look at these records but not change them.");
+    expect(o.portal.filter((c) => c.startsWith("Vi POST"))).toEqual([]);
+    await ask(kim, "remove", { id: "Acme" });
+    await see(sam.list, "");
+  });
+
+  it("an app that can share declares those changes as ones that reach others, so the Agent is asked in every mode", () => {
+    const m = JSON.parse(unzipStored(installPackage(draft()))["manifest.json"] ?? "{}") as { actions: { id: string; sideEffect: string; handler: string }[] };
+    expect(m.actions.filter((a) => a.id.endsWith("-shared.v1")).map((a) => [a.id.split(".").at(-2), a.sideEffect, a.handler])).toEqual([["change-shared", "external", "ui"], ["remove-shared", "destructive", "ui"]]);
+  });
+
   it("in a personal workspace nothing about sharing shows and the Portal is never asked", async () => {
     const o = office(draft()), me = o.person("Me", "member", { team: false });
     await vi.waitFor(() => expect(me.el("[data-started]")).toBeTruthy());
     me.add("Acme");
     await see(me.list, "Acme:New");
     expect(me.bar()).toBe("");
+    expect((me.win as unknown as { people(): unknown }).people()).toEqual([]);
     expect(o.portal).toEqual([]);
   });
 

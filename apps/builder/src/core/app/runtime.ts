@@ -50,6 +50,8 @@ export interface AppHost {
   moveTime?(trigger: string, at: string | null): Promise<unknown>;
   /** For an app that keeps records: the store its page works over once its workspace can share them (docs/design/builder-team-data.md). */
   share?(own: RecordStore, tables: string[]): Promise<RecordStore>;
+  /** For an app whose records can be shared: answers its actions that need the page. */
+  onCommand?(fn: (name: string, args: unknown) => Promise<unknown>): void;
 }
 
 /** Posted to the parent when the app's own code fails. `line` is in the model's file, when known. */

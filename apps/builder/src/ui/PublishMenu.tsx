@@ -6,6 +6,7 @@ import type { SmokeResult } from "../core/app/smoke";
 import { asksSentence } from "../core/capabilities";
 import { appCapabilities, draftToManifest } from "../core/generate";
 import type { Draft } from "../core/types";
+import { MAX_SENT } from "../core/edit";
 import { isReservedId, suggestId } from "../core/validate";
 import type { FixtureRun } from "../core/workshop";
 import type { OrgShare } from "../core/workshopStore";
@@ -26,6 +27,8 @@ export const WAIT_MS = 60_000;
 
 const PANEL_WIDTH = 320;
 const SHOWN_PROBLEMS = 3;
+/** Lines on what the app does that Publish shows before the rest: what it reaches outside itself is always the first. */
+const SHOWN_FACTS = 3;
 const ADDED_TOAST_MS = 8000;
 
 /** 1.0.0 → 1.0.1. A version that is not x.y.z starts again at 1.0.0. */
@@ -99,8 +102,9 @@ type Phase = { kind: "idle" } | { kind: "checking" } | { kind: "sending" } | { k
  * was installed by an older Builder or some other way, or the change it came from is no longer kept).
  */
 export function installedTurn(d: Pick<Draft, "app" | "sent">, have: InstalledApp): { n: number; same: boolean } | null {
-  if (!d.app || d.sent?.version !== have.version) return null;
-  const i = d.app.turns.findIndex((t) => t.id === d.sent?.turn);
+  const from = d.sent?.find((x) => x.version === have.version);
+  if (!d.app || !from) return null;
+  const i = d.app.turns.findIndex((t) => t.id === from.turn);
   return i < 0 ? null : { n: i + 1, same: i === d.app.head };
 }
 
@@ -114,6 +118,8 @@ export function PublishMenu(p: PublishMenuProps) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [toasts, setToasts] = useState<StackToast[]>([]);
+  // An app that does a lot in Mini has a long list: the first few, then the rest on a press.
+  const [allFacts, setAllFacts] = useState(false);
   const run = useRef<AbortController | null>(null);
   useEffect(() => () => run.current?.abort(), []);
   // This app as Mini has it now, looked up each time the panel opens: the person may have removed it meanwhile.
@@ -130,7 +136,18 @@ export function PublishMenu(p: PublishMenuProps) {
   };
 
   const say = (t: StackToast) => setToasts((all) => [...all.filter((x) => x.id !== t.id), t]);
-  const close = () => { setAt(null); setPhase({ kind: "idle" }); };
+  const close = () => { setAt(null); setPhase({ kind: "idle" }); setAllFacts(false); };
+  // A check reads one version of one app. When that app changes, or another is opened, what it was going to send is no longer what
+  // is on screen: nothing is sent, and the person hears why unless they left for another app.
+  const checking = useRef<{ project?: string; html?: string } | null>(null);
+  useEffect(() => {
+    const c = checking.current;
+    if (!c || (c.project === p.draft.projectId && c.html === p.draft.app?.html)) return;
+    checking.current = null;
+    run.current?.abort();
+    close();
+    if (c.project === p.draft.projectId) say({ id: "publish", kind: "warn", icon: "warn", text: "The app changed while it was being checked.", sub: "Nothing was sent. Publish it again when you're ready." });
+  }, [p.draft.projectId, p.draft.app?.html]);
   const installable = Boolean(p.draft.app || p.draft.visual);
 
   const begin = () => {
@@ -143,6 +160,7 @@ export function PublishMenu(p: PublishMenuProps) {
   /** The smoke run of this html when it passed. Otherwise shows the problems (or was stopped) and returns null. */
   const passing = async (html: string, signal: AbortSignal): Promise<FixtureRun | null> => {
     setPhase({ kind: "checking" });
+    checking.current = { project: p.draft.projectId, html };
     let problems: string[];
     let result: SmokeResult | null = null;
     try {
@@ -153,6 +171,7 @@ export function PublishMenu(p: PublishMenuProps) {
       problems = [messageOf(e)];
     }
     if (signal.aborted) return null;
+    checking.current = null;
     if (problems.length > 0 || !result) { setPhase({ kind: "failed", problems, shown: false }); return null; }
     return result.run;
   };
@@ -174,7 +193,7 @@ export function PublishMenu(p: PublishMenuProps) {
     }
     if (ctl.signal.aborted) return;
     const turn = d.app?.turns[d.app.head]?.id;
-    p.keep(turn ? { ...next, sent: { version: next.version, turn } } : next);
+    p.keep(turn ? { ...next, sent: [{ version: next.version, turn }, ...(d.sent ?? [])].slice(0, MAX_SENT) } : next);
     p.install?.(next.name || "Your app", base64);
     close();
     say({ id: "publish", text: "Sent to Mini's install review.", sub: "Mini shows what it can use before anything is added." });
@@ -238,6 +257,7 @@ export function PublishMenu(p: PublishMenuProps) {
   const reach = app ? asksSentence(appCapabilities(app)) : "";
   // An app that is in this Mini already said all of it when it was added, and About this app still does: an update repeats only the reach.
   const facts = app ? [...(reach ? [`It will be able to ${reach}. Mini asks you before it is added.`] : []), ...(have ? [] : surfaceNotes(app))] : [];
+  const shownFacts = allFacts ? facts : facts.slice(0, SHOWN_FACTS);
   // Why the main button is off, or what it is doing. Nothing when it can simply be pressed.
   const note = !p.install
     ? `Builder is running outside Mini. Use ${app ? "Download a copy in About this app" : "Export a copy"} instead.`
@@ -301,7 +321,9 @@ export function PublishMenu(p: PublishMenuProps) {
               <>
                 {have && !mine?.same && <p>{mine && app ? `Version ${app.head + 1} replaces version ${mine.n}.` : "This version replaces the one you have."}</p>}
                 {facts.length > 0
-                  ? <ul class="bd-about-rows">{facts.map((f, i) => <li key={f}><Icon name={reach && i === 0 ? "shield" : "check"} size={14} /><span>{f}</span></li>)}</ul>
+                  ? <ul class="bd-about-rows">{shownFacts.map((f, i) => <li key={f}><Icon name={reach && i === 0 ? "shield" : "check"} size={14} /><span>{f}</span></li>)}
+                      {facts.length > shownFacts.length && <li><Button kind="ghost" size="sm" onClick={() => setAllFacts(true)}>{`${facts.length - shownFacts.length} more ${facts.length - shownFacts.length === 1 ? "thing" : "things"} it does in Mini`}</Button></li>}
+                    </ul>
                   : installable && !have && <p>Install it here so it opens like any other app.</p>}
                 <div class="bd-pub-act">
                   {mine?.same && canOpen && have && openButton(have)}

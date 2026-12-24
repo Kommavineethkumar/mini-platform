@@ -79,6 +79,7 @@
   .cm-card, .cm-chip { forced-color-adjust: auto; border: 1px solid CanvasText; }
   .cm-card[data-front] { border-color: Highlight; }
   .cm-card-pic { forced-color-adjust: none; }
+  .cm-seg-btn[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 
 /* Reduced motion (docs/design/design-system/motion.md § 2): no travel and no scale; colour and opacity still ease. Both forms: Mini's own setting, and the system's unless the person picked Full. */
