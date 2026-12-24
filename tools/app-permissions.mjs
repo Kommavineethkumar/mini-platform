@@ -41,7 +41,8 @@ export function grown(prev, next) {
 
 /** Every built-in app in `apps/`: `{ id: { version, permissions } }`. The version is the manifest's own, without the changes since. */
 export function readApps(root = ROOT) {
-  return Object.fromEntries(builtInApps(root).map(({ dir, manifest }) => [manifest.id, { version: JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')).version, permissions: permissionsOf(manifest) }]));
+  const byFolder = builtInApps(root).sort((a, b) => (a.dir < b.dir ? -1 : 1));
+  return Object.fromEntries(byFolder.map(({ dir, manifest }) => [manifest.id, { version: JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')).version, permissions: permissionsOf(manifest) }]));
 }
 
 /** An app whose `version` was changed in its manifest: two branches that do that clash, so a file in `changes/` raises it. */
