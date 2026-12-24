@@ -218,8 +218,9 @@ function Detail({ host, file, now, back }: { host: ShelfHost; file: SharedFile; 
     {busy === "update" && <ProgressLine value={part} label={`Updating ${file.name}`} />}
     {!host.readOnly && mine && own?.kind === "changed" && <p class="shelf-note"><Icon name="info" size={13} /><span>Your file changed since you shared it. Updating replaces the copy that teammates see.{host.draft(own.path) ? " Your unsaved edits are not included." : ""}</span></p>}
     {!host.readOnly && mine && own?.kind === "gone" && <p class="shelf-note"><Icon name="info" size={13} /><span>Your own file is no longer where it was, so this copy can't be updated. Teammates can still open it.</span></p>}
-    {saved && <p class="shelf-note" role="status"><Icon name="check" size={13} /><span>Saved as {saved.name} in {host.into}. <button type="button" class="shelf-link" disabled={!!busy} onClick={() => void undo()}>Undo</button></span></p>}
-    {note && <p class="shelf-note" role="status"><Icon name="check" size={13} />{note}</p>}
+    <div class="sr-only" role="status">{saved ? `Saved as ${saved.name} in ${host.into}. You can undo it.` : note}</div>
+    {saved && <p class="shelf-note"><Icon name="check" size={13} /><span>Saved as {saved.name} in {host.into}. <button type="button" class="shelf-link" disabled={!!busy} onClick={() => void undo()}>Undo</button></span></p>}
+    {note && <p class="shelf-note"><Icon name="check" size={13} />{note}</p>}
     {error && <Banner tone="danger" role="alert" onDismiss={() => setError("")}>{error}</Banner>}
     <div class="shelf-inside">{opened.kind === "ready" ? <SharedView key={file.copy} file={file} bytes={opened.bytes} />
       : opened.kind === "reading" ? <div class="shelf-wait" role="status"><Spinner /><p>Opening the copy…</p></div>
