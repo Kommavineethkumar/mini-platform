@@ -215,7 +215,7 @@ export function withNames<T extends RuleWords>(r: T, place: { columns: readonly 
 /** What this person just did to a task, from the Portal's events of a few seconds, and the task as it is after them. */
 export interface TaskDid {
   added: boolean; moved: boolean; given: boolean;
-  now: { column: string; done: boolean; /** The person who has it. */ assignee: string | null; /** The bot that has it, by its address. */ bot?: string | null; labels?: readonly string[] };
+  now: { column: string; done: boolean; /** The person who has it. */ assignee: string | null; /** The bot that has it, by its address. */ bot?: string | null; labels?: readonly string[]; /** A rule added it. */ made?: boolean };
 }
 /** A rule for one label leaves every task without it. */
 export const labelFits = (w: When, labels: readonly string[] | undefined): boolean => { const l = whenLabel(w); return !l || hasLabel(labels, l); };
@@ -234,8 +234,11 @@ export function fits(w: When, d: TaskDid): boolean {
 export type Moment =
   | { m: "kept" | "good" | "changes" | "settled" } | { m: "handed"; to: Actor } | { m: "decided"; /** The line that was written down. */ text: string };
 export const fitsMoment = (w: When, d: Moment): boolean => w.on === d.m && (w.on !== "handed" || !w.to || (d.m === "handed" && w.to.id === d.to.id));
-/** A step that would change nothing is not done, and not told: the task is there already, or has this person already. */
-export const needless = (s: Step, now: TaskDid["now"] | null): boolean => (!now ? false : s.do === "give" || s.do === "hand" ? s.to.id === now.assignee : s.do === "move" ? s.column.id === now.column : s.do === "label" ? hasLabel(now.labels, s.label) : false);
+/**
+ * A step that would change nothing is not done, and not told: the task is there already, or has this person already. Nor does a task that a
+ * rule added get another one from a rule: "Check it" finished would be checked, and that again, with no end.
+ */
+export const needless = (s: Step, now: TaskDid["now"] | null): boolean => (!now ? false : s.do === "give" || s.do === "hand" ? s.to.id === now.assignee : s.do === "move" ? s.column.id === now.column : s.do === "label" ? hasLabel(now.labels, s.label) : s.do === "task" && !!now.made);
 
 // ---------------------------------------------------------------- what a rule did
 

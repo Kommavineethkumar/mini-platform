@@ -64,12 +64,12 @@ export function heard(ev: MiniEvent): void {
 const cause = (w: When, it: Doing): Seen | undefined => (w.on === "added" ? it.added : w.on === "given" ? it.given : w.on === "done" || w.on === "moved" ? it.moved : undefined);
 
 const labelsOf = (v: unknown): string[] => (Array.isArray(v) ? v.filter((l): l is string => typeof l === "string" && !!l) : []);
-interface TaskNow { id: string; title: string; column: string; assignee: string | null; bot: string | null; updatedAt: number; createdAt: number; comments: number; done: boolean; projectId: string; labels: string[]; due: string | null }
+interface TaskNow { id: string; title: string; column: string; assignee: string | null; bot: string | null; updatedAt: number; createdAt: number; comments: number; done: boolean; projectId: string; labels: string[]; due: string | null; made: boolean }
 export async function readTask(account: string, id: string): Promise<TaskNow | null> {
   const r = await api.portal<unknown>(account, "GET", `tasks/${encodeURIComponent(id)}`), t = isObj(r) && isObj(r.task) ? r.task : null, standing = isObj(r) && isObj(r.standing) ? r.standing : {};
   if (!t || !str(t.id) || !str(t.title)) return null;
   const who = str(t.assignee);
-  return { id: str(t.id), title: str(t.title), column: str(t.column), assignee: who.startsWith("user:") ? who.slice(5) : null, bot: who.startsWith("bot:") ? who : null, updatedAt: num(t.updatedAt), createdAt: num(t.createdAt), comments: num(t.commentCount), done: standing.done === true, projectId: str(t.projectId), labels: labelsOf(t.labels), due: str(t.due) || null };
+  return { id: str(t.id), title: str(t.title), column: str(t.column), assignee: who.startsWith("user:") ? who.slice(5) : null, bot: who.startsWith("bot:") ? who : null, updatedAt: num(t.updatedAt), createdAt: num(t.createdAt), comments: num(t.commentCount), done: standing.done === true, projectId: str(t.projectId), labels: labelsOf(t.labels), due: str(t.due) || null, made: t.via === RULE_VIA };
 }
 
 /** The rules of a place that are on, when this person may act there and has not switched them off for themselves. */
@@ -134,7 +134,7 @@ async function lookAbout(it: DoneItem, moment: Moment, at: number): Promise<void
     if (moment.m === "kept") { await loadShelf(scope); if (!keptEntry(it)) return; }
     const task = it.appId === TEAMBOARD_APP ? await readTask(scope.account ?? "", it.key) : null;
     const item: RunItem = { app: it.appId, key: it.key, title: it.title };
-    const about: About = { item, words: (moment.m === "decided" && ruleLine(moment.text, TASK_TITLE_MAX)) || it.title, now: task && { ...task }, ...(it.discussion === false ? { mute: true as const } : {}) };
+    const about: About = { item, words: (moment.m === "decided" && ruleLine(moment.text, TASK_TITLE_MAX)) || it.title, now: task && { ...task, made: false }, ...(it.discussion === false ? { mute: true as const } : {}) };
     // Two things decided about one item are two things to see to, however close together.
     for (const rule of may) await runRule(scope, rule, `${moment.m}\u0000${scope.key}\u0000${it.appId}\u0000${it.key}\u0000${at}`, about, moment.m === "decided");
   } catch { /* as above */ }

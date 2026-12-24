@@ -135,6 +135,13 @@ describe("when it runs", () => {
 
 describe("when it does not", () => {
   const DONE: RuleWords = { when: { on: "done" }, does: [{ do: "shelf" }] };
+  it("does not have the check of a task checked, and that one again", async () => {
+    rule("r", { when: { on: "done" }, does: [{ do: "task", title: "Check it", to: "none" }] }); task("t1", { title: "Launch page" });
+    await move("t1", "done");
+    const [made] = Object.values(portal.tasks).filter((t) => t.title === "Check it: Launch page");
+    await move(made?.id ?? "", "done");
+    expect([Object.keys(portal.tasks).length, runs().length]).toEqual([2, 1]);
+  });
   it("does nothing while it is off, for what was done before it was on, or for somebody who does not want it", async () => {
     rule("off", DONE, false); rule("later", DONE, true, Date.now() + 60_000);
     task("t1");

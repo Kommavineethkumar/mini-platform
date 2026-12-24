@@ -28,6 +28,7 @@ What this costs: when that person did it from somewhere Mini is not running, the
 **A task that is late** is nobody's doing, so the Mini of whoever has it sees to it: soon after it opens and once an hour, as them. A task is late from the first moment of the day after the one it was due, on that person's clock. What was late before the rule was set, or for more than a week, is left alone, and so is a task nobody has. One rule sees to one due day of a task once, whoever has it by then: with another date it can be late again. The history says who had it, not that they set it off. Ten are seen to at a time, the rest an hour later.
 
 - **Not in a chain.** What a rule writes carries `via: "Team rule"`. An event with that in its detail starts nothing.
+- **Not one task after another.** A task that a rule added gets no further task from a rule when it is finished, moved, given to somebody or late, or "Check it" would have to be checked itself, and that again. The other steps still run for it.
 - **Once.** The first Mini to write the run's entry goes on (`ifSeq: 0`; the id is a hash of the rule and the event), so two computers do it once. The same rule leaves the same task alone for ten minutes after it ran, so moving it back and forth does not repeat it.
 - **After the task has come to rest.** The rule looks 2.5 seconds after the last change and goes by where the task is then. One that was moved on is not in the column it passed.
 - **Not for what was done before.** A rule sees to what is done after it was set, changed or switched on.

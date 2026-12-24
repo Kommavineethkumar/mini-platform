@@ -99,6 +99,10 @@ describe("does it fit", () => {
     const now = { column: "review", done: false, assignee: "u_priya" };
     expect([needless({ do: "give", to: PRIYA }, now), needless({ do: "move", column: REVIEW }, now), needless({ do: "give", to: BEN }, now), needless({ do: "shelf" }, now), needless({ do: "hand", to: PRIYA }, now), needless({ do: "hand", to: PRIYA }, null), needless({ do: "label", label: "Web" }, { ...now, labels: ["web"] }), needless({ do: "label", label: "Web" }, now)]).toEqual([true, true, false, false, true, false, true, false]);
   });
+  it("adds no task for one that a rule added", () => {
+    const now = { column: "done", done: true, assignee: null, made: true };
+    expect([needless({ do: "task", title: "Check it", to: "none" }, now), needless({ do: "task", title: "Check it", to: "none" }, { ...now, made: false }), needless({ do: "shelf" }, now)]).toEqual([true, false, false]);
+  });
 });
 
 describe("late", () => {
