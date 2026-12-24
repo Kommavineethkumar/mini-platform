@@ -1,0 +1,90 @@
+// "Open now" (openNow.ts) and "New…" (make.ts) as the palette uses them: their groups in its list, and what a press on one of
+// their rows does. Palette.tsx holds the state; everything about these two is here.
+import { useCallback, useMemo } from "preact/hooks";
+import { signal } from "@preact/signals";
+import type { ActionInfo } from "@mini/types";
+import { sidebarCreateLabel } from "@mini/types";
+import { needsComputer } from "@mini/types/needsComputer";
+import type { PaletteItem } from "../../state/rank";
+import { activeWorkspaceId, apps, appById, contexts, isRuntimeWindow, phoneMode } from "../../state/store";
+import type { RowAction } from "../picker/Actions";
+import type { Place } from "../picker/Place";
+import type { PaletteGroup } from "./bar";
+import { MAKE_MORE_ID, makeItems, makeOf, makeVerb, newPath, placeMake, type MakePick } from "./make";
+import { goTo, openRowActions, openViews } from "./openNowLive";
+import { openNowItems, openOf, placeOpenNow, type OpenView } from "./openNow";
+import { quickOf } from "./quickAdd";
+
+const NONE: OpenView[] = [];
+/** The words "More to make" was pressed for: other words fold the list again. */
+const moreFor = signal<string | null>(null);
+
+const app = (appId: string): string | null => {
+  const a = appById.value.get(appId);
+  return a?.enabled && !(phoneMode.value && needsComputer(a.manifest)) ? a.manifest.name : null;
+};
+
+/** Puts both groups in the palette's list. `on` is off while Mini is locked or the list is about one place only. */
+export function useNowNew(o: { on: boolean; standalone: boolean; q: string; actions: readonly ActionInfo[]; all: readonly PaletteItem[]; usage: ReadonlyMap<string, number>; quick: readonly PaletteItem[] }): (groups: PaletteGroup[]) => PaletteGroup[] {
+  // The floating launcher is a window of its own and sees none of the main one's views, so it offers no way to them.
+  const views = o.on && !o.standalone ? openViews.value : NONE;
+  const open = useMemo(() => openNowItems(views, o.q), [views, o.q]);
+  // Only a personal workspace says here whether it has a folder.
+  const mine = contexts.value?.local.find((w) => w.id === activeWorkspaceId.value), folder = !mine || !!mine.folder;
+  const all = moreFor.value === o.q, here = apps.value, phone = phoneMode.value;
+  const made = useMemo(() => makeItems(o.on ? o.q : "", {
+    actions: o.actions, app, now: Date.now(), usage: o.usage, folder, workspace: !isRuntimeWindow,
+    row: (id) => o.all.find((i) => i.id === id),
+    others: here.flatMap((a) => { const label = app(a.id) ? sidebarCreateLabel(a.manifest) : null; return label ? [{ appId: a.id, app: a.manifest.name, label }] : []; }),
+  }, o.quick.map((i) => quickOf(i)?.quick.kind ?? ""), all), [o.on, o.q, o.actions, o.all, o.usage, o.quick, all, here, phone, folder]);
+  return useCallback((groups) => placeMake(placeOpenNow(groups, made.items.length ? [] : open, o.q), made, o.q), [open, made, o.q]);
+}
+
+/** What Return does with one of these rows, for the foot; null for any other row. */
+export function nowNewVerb(it: PaletteItem | undefined): string | null {
+  if (openOf(it)) return "go to it";
+  if (it?.id === MAKE_MORE_ID) return "show them";
+  const m = makeOf(it);
+  return m && makeVerb(m);
+}
+
+export interface NowNewDeps {
+  standalone: boolean;
+  q: string;
+  close: () => void;
+  push: (p: Place) => void;
+  /** Hands a pick to the main window; false when it is too long to be sent. */
+  send: (payload: Record<string, unknown>) => boolean;
+  /** Ask the agent, as the palette's own row does. */
+  ask: (text: string) => void;
+  /** The palette's own form for a snippet. */
+  snippet: (name: string) => void;
+  /** A view was opened: the workspace comes back when only the sidebar shows. */
+  onStage: () => void;
+}
+/** Return on one of these rows. False when it is another kind of row. */
+export function runNowNew(it: PaletteItem, d: NowNewDeps): boolean {
+  const v = openOf(it);
+  if (v) { d.close(); goTo(v); d.onStage(); return true; }
+  if (it.id === MAKE_MORE_ID) { moreFor.value = d.q; return true; }
+  const m = makeOf(it);
+  if (!m) return false;
+  const make = (pick: MakePick) => {
+    if (d.standalone) { if (d.send({ kind: "make", ...pick })) d.close(); return; }
+    d.close();
+    void import("./makeRun").then((x) => { d.onStage(); return x.runMake(pick); });
+  };
+  if (m.make === "snippet") { d.snippet(m.name ?? ""); return true; }
+  if (m.make === "chat" && m.name) { d.ask(m.name); return true; }
+  const { ask, ...pick } = m;
+  if (!ask) { make(pick); return true; }
+  const folder = m.make === "folder";
+  d.push({
+    kind: "form", title: it.title, icon: it.icon, submit: folder ? "Make the folder" : "Make the file",
+    fields: [{ key: "name", label: folder ? "Name, such as plans" : "Name, such as notes/todo.md", type: "string", required: true }], values: { name: m.name ?? "" },
+    done: (given) => { const at = newPath(String(given.name ?? "")); if ("problem" in at) return at.problem; make({ ...pick, name: at.path }); },
+  });
+  return true;
+}
+/** The Actions menu of an open row; null for any other row. */
+export const nowNewActions = (it: PaletteItem, d: Pick<NowNewDeps, "close" | "push">, after: readonly RowAction[]): RowAction[] | null => openRowActions(it, d, after);
