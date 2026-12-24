@@ -636,7 +636,7 @@ export interface Conversation {
   /** Tagline, about, greeting, starters and look (absent: the look comes from the bot's id). */
   botIdentity?: BotIdentity;
   /** How it may look around by itself, as the person agreed with Start (core/bot-looks.ts). Absent: it does nothing by itself. */
-  botLooks?: import("./bot-looks").BotLooks;
+  botLooks?: import("./bot-looks").BotLooks | import("./bot-looks").LooksOff;
 }
 
 export interface ConversationSummary {
@@ -681,7 +681,7 @@ export interface ConversationSummary {
   botTriggersOff?: boolean;
   /** What a row draws of the bot's identity. The about, greeting and starters stay with the bot, out of the list. */
   botIdentity?: Pick<BotIdentity, "tagline" | "look">;
-  botLooks?: import("./bot-looks").BotLooks;
+  botLooks?: import("./bot-looks").BotLooks | import("./bot-looks").LooksOff;
 }
 
 export interface RunSummary {
@@ -1941,6 +1941,8 @@ export interface Run { easy?: import("./easy-steps").EasyUse }
 export interface RunOptions {
   /** Summaries, the tidy of memory and look-ups may run on a cheaper model: the one named here, else one Mini picks. Absent: off. */
   easySteps?: { model?: string };
+  /** At its step limit a run whose checklist is getting done goes on by itself, up to `GO_ON_TIMES` as far. Absent: it stops there. */
+  goOn?: boolean;
 }
 export interface Step {
   /** The model this step ran on, when it is not the run's own. */

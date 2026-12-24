@@ -9,6 +9,7 @@ import type { ClaimReconcile, ReconcileLogEntry } from "../core/store";
 import { handedGoing } from "./bots/startedWork";
 import { childRequest, shownRunStatus } from "./childRequests";
 import { botStateLine, type BotStandingWhy } from "../core/bot-standing-words";
+import { isWaiting } from "../core/bot-updates";
 import type { UiState } from "./uiState";
 
 export { botStateLine, failedRunsWait, failuresInARow, type BotStandingWhy } from "../core/bot-standing-words";
@@ -144,6 +145,7 @@ export type BotActivityView = Pick<UiState, "sessions" | "runs"> & {
   deadLetters?: readonly Pick<DeadLetterEntry, "conversationId" | "status">[];
   botPictures?: UiState["botPictures"];
   botStarted?: UiState["botStarted"];
+  botLooks?: UiState["botLooks"];
 };
 
 /** What a bot's state is read from: its row in the chat list, or its own record. */
@@ -213,6 +215,8 @@ export function botStanding(s: BotActivityView, conv: BotActivitySource, now = D
   // Its own turn is over, but work it handed to another bot is still going: it is working, somewhere else.
   const elsewhere = handedGoing(s, conv.id, now);
   if (elsewhere) return { state: "working", why: "elsewhere", count: elsewhere };
+  if (s.botLooks?.looking.includes(conv.id)) return { state: "working", why: "looking" };
+  if (s.botLooks?.byId[conv.id]?.updates.some((u) => isWaiting(u, now))) return { state: "needs-you", why: "brought" };
   const triggersOff = conv.botTriggersOff || (!!conv.botTriggers?.length && conv.botTriggers.every((t) => !t.enabled));
   if (triggersOff) return { state: "paused", why: "triggers-off" };
   // A chat started fresh holds no run of its own, yet the bot has run: only one that never had a chat is new.
@@ -229,8 +233,8 @@ export type BotTone = "" | "ok" | "warn" | "danger";
 
 /** Trouble is danger, ready is ok, what has no problem of its own is neutral, and anything that waits, works, or was paused is warn. */
 export const STANDING_TONES: Record<BotStandingWhy, BotTone> = {
-  answer: "warn", approval: "warn", budget: "warn", held: "warn", "needs-you": "warn",
-  thinking: "warn", step: "warn", working: "warn", elsewhere: "warn",
+  answer: "warn", approval: "warn", budget: "warn", held: "warn", "needs-you": "warn", brought: "warn",
+  thinking: "warn", step: "warn", working: "warn", looking: "warn", elsewhere: "warn",
   circuit: "danger", retry: "danger", failed: "danger",
   archived: "", "triggers-off": "warn", ready: "ok", new: "",
 };

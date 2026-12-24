@@ -7,6 +7,9 @@ import type { ContextDraft } from "../core/context-preview";
 import type { ContextReview } from "../core/context-review";
 import type { BotPrecheck } from "../core/bot-precheck";
 import { BOT_STUDIO_FIELDS } from "../core/bot-fields";
+import type { BotLooks } from "../core/bot-looks";
+import type { BotUpdate } from "../core/bot-updates";
+import type { LookActions } from "./controllerLooks";
 import { scheduleTriggerOf } from "../core/bot-schedules";
 import { scheduledRuns, type ScheduledRun } from "../core/schedule-queue";
 import { expandSlashTemplate } from "../core/skills";
@@ -880,6 +883,7 @@ export class Controller {
       ...(liveBoard ? { liveBoard: { ...liveBoard, model: modelFor(this.state.models, pm.provider, pm.model)?.id } } : {}),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: this.maxSteps(),
+      ...(cfg.goOn ? { goOn: true } : {}),
       thinking: picked.thinking,
       contextWindow: reviewedModelRoute
         ? this.state.models.find(m => modelKey(m) === reviewedModelRoute)?.contextWindow
@@ -3038,6 +3042,38 @@ export class Controller {
   private botsQuiet(act: (b: BotActions) => Promise<unknown>): void {
     this.bots(act).catch(() => undefined);
   }
+
+  // A bot that looks around by itself (controllerLooks.ts), loaded on first use.
+  private looksLoaded: LookActions | undefined;
+  private looksLoading: Promise<LookActions> | undefined;
+  private loadLooks(): Promise<LookActions> {
+    if (this.looksLoaded) return Promise.resolve(this.looksLoaded);
+    const ctl = this;
+    this.looksLoading ??= import("./controllerLooks").then(({ LookActions }) => (this.looksLoaded = new LookActions({
+      mini: this.mini, store: this.store, kv: this.platform.store,
+      get state() { return ctl.state; }, get disposed() { return ctl.disposed; },
+      set: (patch) => this.set(patch), open: (id) => this.open(id), send: (text, attachments) => this.send(text, { literal: true, attachments }),
+      patchConv: (id, patch) => this.patchConv(id, patch),
+    })), (e: unknown) => { this.looksLoading = undefined; throw e; });
+    return this.looksLoading;
+  }
+  loadBotLooks(): Promise<void> { return this.loadLooks().then((l) => l.load(), () => undefined); }
+  /** The terms a new Start offers; undefined until the models are read, or with none that may be used. */
+  offerBotLooks(): BotLooks | undefined { return this.looksLoaded?.offer(); }
+  saveBotLooks(id: string, terms: BotLooks): Promise<void> { return this.loadLooks().then((l) => l.save(id, terms)); }
+  onlyWhenAsked(id: string): Promise<void> { return this.loadLooks().then((l) => l.stop(id)); }
+  quietBot(id: string, until: number | null | undefined): Promise<void> { return this.loadLooks().then((l) => l.quiet(id, until)); }
+  quietAllBots(until: number | null | undefined): Promise<void> { return this.loadLooks().then((l) => l.quietAll(until)); }
+  tellBot(id: string, text: string): Promise<void> { return this.loadLooks().then((l) => l.tell(id, text)); }
+  untellBot(id: string, text: string): Promise<void> { return this.loadLooks().then((l) => l.untell(id, text)); }
+  stopBotJob(id: string, jobId: string): Promise<void> { return this.loadLooks().then((l) => l.stopJob(id, jobId)); }
+  lookNow(id: string): Promise<string | undefined> { return this.loadLooks().then((l) => l.lookNow(id)); }
+  laterBotUpdate(id: string, uid: string): Promise<number> { return this.loadLooks().then((l) => l.later(id, uid)); }
+  doneBotUpdate(id: string, uid: string): Promise<void> { return this.loadLooks().then((l) => l.done(id, uid)); }
+  usefulBotUpdate(id: string, uid: string): Promise<void> { return this.loadLooks().then((l) => l.useful(id, uid)); }
+  lessLikeThis(id: string, u: BotUpdate): Promise<void> { return this.loadLooks().then((l) => l.lessLikeThis(id, u)); }
+  answerBotUpdate(id: string, u: BotUpdate, answer: string): Promise<boolean> { return this.loadLooks().then((l) => l.answer(id, u, answer)); }
+  setBackgroundCap(usd: number): Promise<void> { return this.loadLooks().then((l) => l.setCap(usd)); }
 
   createBot(...a: Parameters<BotActions["createBot"]>) { return this.bots((b) => b.createBot(...a)); }
   configureBot(...a: Parameters<BotActions["configureBot"]>) { return this.bots((b) => b.configureBot(...a)); }

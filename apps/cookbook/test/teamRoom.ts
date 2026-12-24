@@ -9,7 +9,7 @@ type Op = { op: "set"; id: string; value: Value } | { op: "del"; id: string };
 
 export function createTeam() {
   const kept = new Map<string, Map<string, Entry>>(), rooms = new Set<{ key: string; emit: (type: string, e?: unknown) => void }>(), heard = new Set<(s: CollabScope) => void>();
-  const state = { scope: undefined as CollabScope | undefined, opened: [] as string[], refuse: undefined as Error | undefined, status: "live", unreachable: false };
+  const state = { scope: undefined as CollabScope | undefined, opened: [] as string[], refuse: undefined as Error | undefined, status: "live", unreachable: false, /** Until it is settled the Portal has not answered what was written. */ answer: undefined as Promise<void> | undefined };
   let seq = 0;
   const at = (key: string) => { const m = kept.get(key) ?? new Map<string, Entry>(); kept.set(key, m); return m; };
   const apply = (key: string, op: Op, by: string, from?: object) => {
@@ -35,6 +35,7 @@ export function createTeam() {
           if (state.refuse) throw state.refuse;
           for (const op of ops) { const bad = op.op === "set" && opts.validate(op.id, op.value); if (bad) throw new Error(`refused ${op.id}: ${bad}`); }
           for (const op of ops) apply(key, op, scope.self?.id ?? "", me);
+          await state.answer;
         },
         subscribe: (type: string, cb: (e: unknown) => void) => { const s = subs.get(type) ?? new Set(); subs.set(type, s.add(cb)); return () => { s.delete(cb); }; },
         close: () => { if (closed) return; closed = true; rooms.delete(me); me.emit("status", { status: "closed" }); },
@@ -53,6 +54,6 @@ export function createTeam() {
     put: (name: string, by: string, id: string, value: unknown) => apply(`${KEY}#${name}`, { op: "set", id, value }, by),
     drop: (name: string, id: string) => apply(`${KEY}#${name}`, { op: "del", id }, "asha"),
     setStatus: (s: string) => { state.status = s; for (const r of [...rooms]) r.emit("status", { status: s }); },
-    reset: () => { kept.clear(); rooms.clear(); heard.clear(); Object.assign(state, { scope: undefined, opened: [], refuse: undefined, status: "live", unreachable: false }); },
+    reset: () => { kept.clear(); rooms.clear(); heard.clear(); Object.assign(state, { scope: undefined, opened: [], refuse: undefined, status: "live", unreachable: false, answer: undefined }); },
   };
 }

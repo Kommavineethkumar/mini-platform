@@ -98,6 +98,8 @@ export const orgPath = (at: Place, rest: string): string => `orgs/${enc(at.org)}
 export const roomPath = (at: Place, room: CoreRoom): string => orgPath(at, `collab/${at.kind}/${enc(at.id)}/${CORE_APP}/${room}`);
 export const readRoom = async (ctx: WorkerCtx, at: Place, room: CoreRoom): Promise<CoreDoc> => parseCoreDoc(await portal(ctx, "GET", roomPath(at, room)));
 
+/** The app a task opens in; its key there is `task:<id>` (apps/teamboard/src/Board.tsx, `taskOfKey`). */
+export const BOARD = "dev.mini.teamboard";
 /** The link that opens an item in Mini, for an answer to point to it. It names the item by its key and never by its title. */
 export function linkTo(at: Place, e: { app: string; key: string; view?: string }): { link?: string } {
   const link = itemLink({ app: e.app, key: e.key, ...(e.view ? { view: e.view } : {}), workspace: at.workspace, ...(at.kind === "project" ? { project: at.id } : {}) });

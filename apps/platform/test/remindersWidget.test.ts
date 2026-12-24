@@ -35,3 +35,10 @@ describe("the Reminders widget", () => {
     expect(checkWidgetData(manifest.widgets[0]?.preview)).toBeNull();
   });
 });
+
+describe("a reminder on days of the week", () => {
+  it("says them in words, the week from Monday", () => {
+    const said = (days?: number[]) => { const d = remindersWidget([{ id: "a", text: "A", when: "x at 09:00", nextAt: NOW + 1, daily: "09:00", ...(days ? { days } : {}) }], NOW); return "items" in d ? d.items[0]!.subtitle : ""; };
+    expect([said(), said([1, 2, 3, 4, 5]), said([4]), said([0, 6]), said([5, 1, 3])]).toEqual(["Every day", "Every weekday", "Every Thursday", "Every Saturday and Sunday", "Every Mon, Wed and Fri"]);
+  });
+});
