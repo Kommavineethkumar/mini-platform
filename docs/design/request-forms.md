@@ -1,0 +1,45 @@
+# Request forms
+
+A team that gets asked for things ("can you make a banner?", "the printer is broken") wants the same few answers each time, in one place, and
+the person who asked wants to know how it is going. A request form is a short list of questions on a team board. Whoever answers them makes a
+task on that board and follows it until it is done.
+
+## What a person does
+
+1. **Board's More menu, "Request forms"** lists the board's forms and has "New form". Once a board has a form, **"Make a request"** stands beside
+   the views, so nobody has to know the menu.
+2. **Making a form** takes a name and at least one question. The first is always a short answer that everyone gives: it becomes the task's title.
+   The others are a short or a long answer, one of a few choices, a date, yes or no, or the day it is needed by, which becomes the task's due date.
+   "Where requests go" picks the column, the person and a label; left alone, requests go to the first column and to nobody.
+3. **Filling one in** first says where the request goes, who gets it, and **who will see the answers**, with a way to see the list of people.
+   Then it asks the form's questions, and the fields that the board needs on every task.
+4. **After sending** the task is on the board. Whoever asked follows it, so they hear when it moves, changes hands, gets a comment or is finished.
+   "Your requests", under the forms, shows the column each of theirs is in.
+5. A form's menu changes it, stops it from taking requests for a while, or removes it for everyone, with Undo. The tasks stay either way.
+
+## Who can do what
+
+A form belongs to one board, so it is seen by exactly the people who can open that board. There is no page or link for anybody else.
+
+- People who can add tasks to the board can make a form, change it and send a request.
+- Guests and view-only people can read the forms and every answer on the board. They can't add tasks, so they can't send a request; the form says so and
+  offers "Ask for access…". The Portal decides this, not the form.
+- A personal board has no forms.
+
+## What is kept, and where
+
+Two shared lists of the board's own place, next to its saved views and follows:
+
+- `board.forms`: one entry for each form (`src/forms.ts`), at most 30.
+- `board.requests`: for each task made with a form, which form and who asked, under the task's id. An entry counts only when the person it names wrote it.
+  It holds no answers. Entries of tasks that are gone are tidied up by whoever has the board open.
+
+The answers are the task: the title, the notes with each answer under its question, the due date and the fields. They change, move and go away with it, and a
+form that is changed or removed changes no task that was made with it.
+
+## When something goes wrong
+
+- A form names people and columns by id and name. One that is gone is passed over: the request goes to the first column, or to nobody.
+- If a teammate changes, stops or removes a form while somebody is filling it in, what was typed stays on screen and the dialog says what happened.
+- If the answer to "make this task" is lost, the board looks for the task before it says that sending failed, so a second press makes no second task.
+- Two people who change one form at once: the second is told, and nothing is written over.
