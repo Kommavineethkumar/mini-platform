@@ -1,5 +1,5 @@
 // The home screen's lists: what is coming up, who it is time to say hello to, and everyone. Each row opens its person.
-import { Avatar, Button, Icon, IconButton, ListRow, RollingTally, useAutoChunk } from "@mini/kit";
+import { Avatar, Button, Icon, IconButton, ListRow, listStep, RollingTally, useAutoChunk } from "@mini/kit";
 import { Fragment, type ComponentChildren, type RefObject } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { talkFacts, type Coming, type Passed, type PersonRow } from "./core";
@@ -16,13 +16,14 @@ interface RowActions { openId: string | null; held: Held; onOpen: (id: string) =
 const COMING_SHOWN = 5;
 const HELLO_SHOWN = 4;
 
-/** Up and Down go to the same control of the next row (rowStops.ts has the Tab stops). */
+/** Up and Down go to the same control of the next row, Home and End to the first and last (rowStops.ts has the Tab stops). */
 export function moveRows(e: KeyboardEvent): void {
-  if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
   const from = (e.target as HTMLElement).closest<HTMLElement>("[data-col]"), row = from?.closest("li");
   if (!from || !row) return;
-  const rows = [...(e.currentTarget as HTMLElement).querySelectorAll("li")].filter((li) => li.getClientRects().length > 0);
-  const next = rows[rows.indexOf(row) + (e.key === "ArrowDown" ? 1 : -1)];
+  const rows = [...(e.currentTarget as HTMLElement).querySelectorAll("li")].filter((li) => li.getClientRects().length > 0 && li.querySelector("[data-col]"));
+  const next = rows[listStep(e.key, rows.indexOf(row), rows.length) ?? -1];
+  if (next === row) return;
   const to = next?.querySelector<HTMLElement>(`[data-col="${from.dataset.col}"]`) ?? next?.querySelector<HTMLElement>("[data-col]");
   if (!to) return;
   e.preventDefault();
