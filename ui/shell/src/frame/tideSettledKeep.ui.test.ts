@@ -39,8 +39,8 @@ const lapsed = (over: Partial<ApprovalRequest> = {}): ApprovalRequest =>
 const decided = (r: ApprovalRequest, at = T0): MiniEvent => ({ type: "request.decided", at, request: r });
 const fire = (ev: MiniEvent) => act(() => { for (const tap of [...eventTaps]) tap(ev); });
 
-const PHONE_TEXT = "You allowed a request from dev.release.bot on your phone: git push to harbour/api.";
-const LAPSE_TEXT = "A request from dev.release.bot expired: Delete the staging bucket. Nobody answered in time, so it was not allowed.";
+const PHONE_TEXT = "You allowed a request from Bot (not from Mini) on your phone: git push to harbour/api.";
+const LAPSE_TEXT = "A request from Bot (not from Mini) expired: Delete the staging bucket. Nobody answered in time, so it was not allowed.";
 
 let card: HTMLElement;
 let stops: (() => void)[] = [];
@@ -192,7 +192,7 @@ describe("after a reload", () => {
     restoreSettled(deps([phone({}, "main"), phone({ id: "req_2" }, "lock"), req({ id: "req_3" })]));
     await settle();
     expect(settledLines.value.map((l) => [l.id, l.how, l.text])).toEqual([
-      ["req_2", "lock", "You allowed a request from dev.release.bot on your phone's lock screen: git push to harbour/api."],
+      ["req_2", "lock", "You allowed a request from Bot (not from Mini) on your phone's lock screen: git push to harbour/api."],
     ]);
     expect(JSON.parse(stored() ?? "[]")).toEqual([{ id: "req_2", how: "lock", at: T0 }]);
   });
@@ -212,7 +212,7 @@ describe("after a reload", () => {
     await settle();
     expect(settledLines.value.map((l) => [l.id, l.text])).toEqual([
       ["req_1", "newer"],
-      ["req_5", "You did not allow a request from dev.release.bot on your phone: Send the invoice."],
+      ["req_5", "You did not allow a request from Bot (not from Mini) on your phone: Send the invoice."],
       ["req_2", LAPSE_TEXT],
     ]);
     expect(JSON.parse(stored() ?? "[]").map((k: { id: string }) => k.id)).toEqual(["req_1", "req_5", "req_2"]);

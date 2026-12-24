@@ -5,7 +5,7 @@ import { IMPORT_BATCHES_MAX, mergeBookmarkImport, parseBookmarkFile, undoBookmar
 import { iconsForUrls } from "./core/answerIcons";
 import { historyText, withoutTop } from "./core/noteText";
 import { searchHistory, type HistoryWindow } from "./core/history";
-import { ABOUT_DEFAULT, ABOUT_MAX, LIST_DEFAULT, LIST_MAX, keptAboutPage, keptList, offsetOf } from "./core/kept";
+import { ABOUT_DEFAULT, ABOUT_MAX, LIST_DEFAULT, LIST_MAX, keptAboutPage, keptList, offsetOf, waitingPages } from "./core/kept";
 import { wakeEntries, type SidebarEntry } from "./core/sidebar";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
 import { dissolveConflict, planGroupEdits, type GroupEdit } from "./core/groupEdit";
@@ -154,12 +154,18 @@ function seesPrivateBookmarks(ctx: Ctx): boolean {
  * agent or another app.
  */
 async function keptHighlights(ctx: Ctx): Promise<unknown> {
-  if (ctx.settings?.labsGathered !== true) return undefined;
-  const a = ctx.actor;
-  const allowed = !ctx.task && (a?.kind === "user" || (a?.kind === "app" && KEPT_HIGHLIGHT_APPS.has(a.appId ?? "")));
-  if (!allowed) return undefined;
+  if (ctx.settings?.labsGathered !== true || !isPersonOrNotes(ctx)) return undefined;
   return (await get<unknown>(ctx, KV.highlights)) ?? {};
 }
+
+/** The person, or Notes' or the Browser's own screens, with no agent run behind the call. */
+function isPersonOrNotes(ctx: Ctx): boolean {
+  const a = ctx.actor;
+  return !ctx.task && (a?.kind === "user" || (a?.kind === "app" && KEPT_HIGHLIGHT_APPS.has(a.appId ?? "")));
+}
+
+/** `kept.items`: the pages waiting on Read later, for the person and Notes only, as highlights are. Undefined for anyone else; never a saved copy's words. */
+const keptLater = async (ctx: Ctx): Promise<unknown> => (isPersonOrNotes(ctx) ? await get<unknown>(ctx, KV.readLater).catch(() => undefined) : undefined);
 
 function keptLimit(v: unknown, fallback: number, max: number): number {
   if (v === undefined || v === null) return fallback;
@@ -364,9 +370,10 @@ export default {
    */
   async "browser.launcher.pages.v1"(input: { query?: unknown } | undefined, ctx: Ctx) {
     const query = typeof input?.query === "string" ? input.query.trim() : "";
-    const [history, bookmarks] = await Promise.all([get<HistoryEntry[]>(ctx, KV.history), get<BookmarksState>(ctx, KV.bookmarks)]);
     const mine = seesPrivateBookmarks(ctx);
-    return pagesScreen((bookmarks?.items ?? []).filter((b) => mine || !b.private), searchHistory(history ?? [], query, 200), query);
+    // What waits on Read later is the person's own list too: nobody else asks for it here.
+    const [history, bookmarks, later] = await Promise.all([get<HistoryEntry[]>(ctx, KV.history), get<BookmarksState>(ctx, KV.bookmarks), mine ? get<unknown>(ctx, KV.readLater).catch(() => undefined) : undefined]);
+    return pagesScreen((bookmarks?.items ?? []).filter((b) => mine || !b.private), searchHistory(history ?? [], query, 200), query, waitingPages(later));
   },
 
   async "browser.history.search.v1"(input: { q?: string; limit?: number; since?: unknown; until?: unknown } | undefined, ctx: Ctx) {
@@ -414,8 +421,8 @@ export default {
       if (at === null) throw new InvalidInput("cursor must be the nextCursor of an earlier answer.");
       offset = at;
     }
-    const [bookmarks, highlights] = await Promise.all([get<BookmarksState>(ctx, KV.bookmarks), keptHighlights(ctx)]);
-    return keptList({ bookmarks, highlights }, { source: source || undefined, query: (query as string | undefined) ?? "", limit, offset });
+    const [bookmarks, highlights, later] = await Promise.all([get<BookmarksState>(ctx, KV.bookmarks), keptHighlights(ctx), keptLater(ctx)]);
+    return keptList({ bookmarks, highlights, later }, { source: source || undefined, query: (query as string | undefined) ?? "", limit, offset });
   },
 
   /** `kept.items` v1 "about": what the Browser keeps about a page (the bookmark, others from the site, its highlights). */

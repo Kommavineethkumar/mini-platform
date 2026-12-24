@@ -1,6 +1,7 @@
 // One event by its id, for a tile that keeps showing it (schedule.event.when.v1).
 import { describe, expect, it } from "vitest";
 import { eventWhen } from "../src/eventWhen";
+import worker from "../src/worker";
 import { eventProblem, type ScheduleEvent, type Stored } from "../src/model";
 
 const at = (day: number, hour: number, minute = 0) => new Date(2024, 1, day, hour, minute).getTime();
@@ -36,4 +37,14 @@ describe("eventWhen", () => {
   it("refuses what is not an id or a day", () => {
     for (const bad of [{}, null, { id: 3 }, { id: "a", day: "soon" }, { id: "a", day: 4 }]) expect(() => eventWhen([], bad, NOW, all)).toThrow();
   });
+});
+
+it("answers the Dashboard and the person, and no other app or agent", async () => {
+  const kv: Record<string, unknown> = { "collab/v1/p/schedule/e/m1": { value: ev({ title: "Dentist" }), seq: 1 } };
+  const cap = async (_c: string, op: string, args: { prefix?: string; key?: string }) => (op === "list" ? { keys: Object.keys(kv).filter((k) => k.startsWith(args.prefix ?? "")) } : { value: kv[args.key ?? ""] });
+  const ask = (actor: unknown, task?: string) => Promise.resolve().then(() => worker["schedule.event.when.v1"]({ id: "m1" }, { context: { workspace: "local:home" }, settings: {}, actor, ...(task ? { task } : {}), cap, invoke: async () => undefined, log: () => {} } as never));
+  expect(await ask({ kind: "app", appId: "dev.mini.dashboard" })).toEqual({ found: true, start: at(6, 10), end: at(6, 11), private: true });
+  expect(await ask({ kind: "user" })).toMatchObject({ found: true, title: "Dentist" });
+  await expect(ask({ kind: "app", appId: "dev.mini.notes" })).rejects.toMatchObject({ code: "forbidden" });
+  await expect(ask({ kind: "app", appId: "dev.mini.dashboard" }, "t1")).rejects.toMatchObject({ code: "forbidden" });
 });

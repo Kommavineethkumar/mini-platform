@@ -69,6 +69,23 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("fill a deck together in a team workspac
     await act("Asha", "flashcards.cards.update.v1", { deck: "Spanish", card: hers, front: "w0, too" });
     await has("Ben", [...many.slice(1), "w0, too", "tres"]);
     expect((await cards("Ben")).find((c) => c.front === "w0, too")?.plan.k).not.toBe("new");
+    // Each is told what the others did, and not what they did themselves.
+    await ben.says("Asha changed 1 card since you last looked."); await vic.says("added 1 card and changed 1 since you last looked."); await asha.says("Ben added 1 card since you last looked.");
+
+    // Asha sets a day: Ben and Vic see what it takes each of them, and Ben takes it.
+    await asha.press("More"); await asha.menu("Set a day to know it by"); await asha.confirm("Set the day");
+    await ben.says("260 cards left to begin: that takes 33 a day."); await vic.says("261 cards left to begin: that takes 33 a day.");
+    await ben.press("Learn 33 a day"); await ben.says("260 cards left to begin, 33 a day."); expect((await act("Ben", "flashcards.deck.get.v1", { deck: "Spanish" })).deck.ready).toBeGreaterThanOrEqual(32);
+    expect((await act("Asha", "flashcards.deck.get.v1", { deck: "Spanish" })).deck.team).not.toHaveProperty("by");
+
+    // Asha leaves a way to remember it: Ben and Vic have it with the answer, and Vic can only read it.
+    await asha.press("More for w0, too"); await asha.menu("A way to remember it");
+    const field = await until("the field", () => document.querySelector<HTMLTextAreaElement>("[role=dialog] textarea"));
+    field.value = "Think of a well."; field.dispatchEvent(new Event("input", { bubbles: true })); await asha.confirm("Save");
+    const ways = await vic.mini.collab.room<{ text: string; who: string }>(`ways-${id}`, { presenceMs: 0 });
+    await until("the way in the room", () => ways.entries().some((e) => e.value.text === "Think of a well."));
+    await vic.press("Review "); await vic.press("Show answer"); await vic.says("Think of a well. Asha"); expect(vic.button("Add yours")).toBeUndefined();
+    await vic.press("Stop reviewing");
 
     // Both change it while neither page is open: one of the two stands, for everyone.
     asha.close(); ben.close();
@@ -84,10 +101,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("fill a deck together in a team workspac
 
     // Asha stops sharing: the rooms are empty, and everyone keeps the cards.
     await a2.press("Spanish"); await a2.press("More"); await a2.menu("Stop sharing"); await a2.confirm("Stop sharing");
-    await until("empty rooms", () => room.entries().length === 0 && list.entries().length === 0);
+    await until("empty rooms", () => room.entries().length === 0 && list.entries().length === 0 && ways.entries().length === 0);
     await b2.says("Spanish is no longer shared with"); await vic.says("Spanish is no longer shared with");
     for (const who of ["Asha", "Ben", "Vic"]) expect(await cards(who), who).toHaveLength(261);
-    room.close(); list.close();
+    room.close(); list.close(); ways.close();
     for (const p of [a2, b2, vic]) p.close();
   } finally { vi.doUnmock("@mini/sdk"); await t.end(); }
 }, 90_000);
@@ -102,6 +119,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("answer the same cards in a live round, 
     await asha.press("Spanish"); await asha.press("More"); await asha.menu("Share with "); await asha.confirm("Share deck"); await asha.says("Shared with");
     const known = async () => ((await t.of("Asha").action("flashcards.deck.get.v1", { deck: "Spanish" })) as Actions["flashcards.deck.get.v1"]["output"]).cards.map((c) => [c.front, c.plan]);
     const before = await known();
+    // A time for it, set by one and called off by another.
+    await asha.press("More"); await asha.menu("Set a time for a live round"); await asha.confirm("Set the time");
+    for (const p of all) await p.says("Live round tomorrow at 10:00");
+    await cy.says("Set by Asha."); await cy.press("More for the live round of Spanish"); await cy.menu("Call it off");
+    await until("no time on Asha's page", () => !asha.root.textContent?.includes("Live round tomorrow"));
     await asha.press("More"); await asha.menu("Start a live round"); await asha.says("Only you are here so far.");
     for (const p of [ben, cy]) { await p.says("Live round. Started by Asha."); await p.press("Join the live round of Spanish"); await p.says("Asha starts the round."); }
     await asha.says("Ben"); await asha.says("Cy"); await asha.press("Start");

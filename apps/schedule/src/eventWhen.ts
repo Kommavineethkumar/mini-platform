@@ -1,5 +1,5 @@
-// When one event is (schedule.event.when.v1): for an app that was sent an event and keeps showing it, like a tile pinned to the
-// Dashboard. It asks by the id it was handed; there is no way to ask what else is on the schedule. Pure.
+// When one event is (schedule.event.when.v1): for the Dashboard, which was sent an event and keeps showing it as a tile. It asks by
+// the id it was handed; there is no way to ask what else is on the schedule. Pure.
 //
 // An Only me event answers with its times and no words, as in schedule.events.list.v1: the app keeps the title it was sent.
 import { addDays, dayFromKey, expandEvents, startOfDay, type Stored } from "./model";

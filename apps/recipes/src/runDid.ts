@@ -6,6 +6,7 @@ import type { ListedAction } from "./practice";
 import { listedOf, practiceRight } from "./practice";
 import { maskSecrets } from "./readable";
 import { type LeftStep, type StepUndo, knownRead, madeOf, rootOf, tooOldToUndo, undoDeletes, undoProblem, waysBack, withoutWays } from "./runHints";
+import { WATCH_PAGE, WATCH_STEPS } from "./watchPage";
 
 export interface Listing extends ListedAction { title?: string; appName?: string }
 
@@ -75,7 +76,8 @@ export function didOf(run: RunRecord, actions: readonly Listing[], now: number):
     // A step that went through a list and stopped partway did change the things before.
     if (s.status !== "ok" && !s.times?.done) return;
     const on = list.get(s.action);
-    const kind = sideOf(s.action, on?.side);
+    // Checking a page opens it, remembers it and tells the person: “Page unchanged” beside “Changed 2 things” would be two answers.
+    const kind = run.recipeId === WATCH_PAGE && WATCH_STEPS.has(s.action) ? "screen" : sideOf(s.action, on?.side);
     if (kind !== "changed") { did.read.push(maskSecrets(stepName(s))); if (kind === "screen") did.screen++; return; }
     const info = actions.find((a) => a.id === s.action);
     const made = s.made ?? madeOf(s.action, s.output, s.undo);
