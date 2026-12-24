@@ -4,6 +4,7 @@
 import type { ActionInfo } from "@mini/types";
 import { FILES_APP, type CrossHit, type CrossKind } from "../../state/crossSearch";
 import { EVENTS_LIST } from "../../state/crossSources";
+import { textOf } from "../../state/fileLines";
 import { bytes, plural } from "../../pages/common/format";
 import { LIST_ACTION, readEntries } from "./pathWalk";
 import { rangeSaid } from "./quickAdd";
@@ -36,6 +37,9 @@ const about = (text: string): PeekBlock => ({ is: "about", text });
 
 const BLOCKS = 80;
 const FILE_LINES = 40;
+/** Beside one matching line: about this many lines around it. */
+const AROUND = 12, AROUND_BEFORE = 5;
+const around = (text: string, h: CrossHit): PeekBlock[] => excerpt(text, { line: h.line, query: h.phrase ?? "", most: AROUND, before: AROUND_BEFORE });
 const FOLDER_ROWS = 14;
 /** Files looks for words in files up to 100 KB, so a file found by its words is always under this. */
 export const FILE_BYTES = 256_000;
@@ -56,6 +60,7 @@ function withoutTitle(text: string, title: string): string {
 function noteBlocks(out: unknown, h: CrossHit, w: PeekWith): PeekBlock[] {
   const note = row(row(out).note);
   if (note.private === true || typeof note.text !== "string") return [];
+  if (h.phrase) return around(note.text, h);
   const blocks = readable(withoutTitle(note.text, h.title));
   return blocks.length ? fewBlocks(blocks, typedWords(w.query), BLOCKS) : [about("Nothing is written under the title.")];
 }
@@ -63,6 +68,8 @@ function noteBlocks(out: unknown, h: CrossHit, w: PeekWith): PeekBlock[] {
 function fileBlocks(out: unknown, h: CrossHit, w: PeekWith): PeekBlock[] {
   const o = row(out), p = row(o.preview);
   if (o.private === true || p.private === true) return [];
+  const found = h.phrase ? textOf(out) : null;
+  if (found !== null) return around(found, h);
   const size = typeof o.size === "number" ? bytes(o.size) : "";
   const say = (kind: string) => [about(size ? `${kind}, ${size}.` : `${kind}.`)];
   const ext = /\.([a-z0-9]{1,8})$/i.exec(h.ref ?? "")?.[1]?.toUpperCase() ?? "";

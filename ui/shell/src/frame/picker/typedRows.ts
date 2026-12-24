@@ -4,7 +4,7 @@
 import type { ActionInfo } from "@mini/types";
 import type { PaletteItem, UsageCounts } from "../../state/rank";
 import { CROSS_MIN_CHARS } from "../../state/crossSearch";
-import { shortSelection } from "../palette/barRows";
+import { shortSelection, unquoted } from "../palette/barRows";
 import type { AppSearch } from "./appThings";
 import { aliasMatch, launchOf, ownHasInput, type LaunchData } from "./rows";
 
@@ -24,7 +24,7 @@ export function typedRows({ query, rows, listed, aliases, searches, actions, usa
   const text = query.trim();
   if (!text) return [];
   const there = new Set(listed.map((i) => i.id)), alias = aliasMatch(rows, aliases, text)?.item.id;
-  const short = shortSelection(text, 40), out: { row: PaletteItem; used: number }[] = [];
+  const short = shortSelection(unquoted(text), 40), out: { row: PaletteItem; used: number }[] = [];
   const used = (action: string | undefined, row = "") => Math.max(action ? usage?.get(`action:${action}`) ?? 0 : 0, usage?.get(row) ?? 0);
   for (const it of rows) {
     const launch = launchOf(it);
