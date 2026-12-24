@@ -1,7 +1,7 @@
 // pnpm replay:agent: what it prints, and how it ends for a run that comes out the same, one that does not, and a wrong file.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -11,7 +11,7 @@ import { report } from "./replay-agent.mjs";
 const tool = fileURLToPath(new URL("./replay-agent.mjs", import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), "replay-agent-test-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
-const run = (...args) => spawnSync(process.execPath, [tool, ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, INIT_CWD: dir } });
+const run = (...args) => spawnSync(process.execPath, [tool, ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, INIT_CWD: dir, REPLAY_SAVED_RUNS: join(dir, "kept") } });
 
 const NOTE = "notes.create.v1";
 const file = (o = {}) => ({
@@ -48,6 +48,31 @@ test("a file it can't use ends with 2 and says why", () => {
     assert.equal(r.status, 2);
     assert.match(r.stderr, words);
   }
+});
+
+test("a run is kept as a test of what the agent does now, says why, and can be kept again", () => {
+  const from = save("mail.json", file({ prompt: "Write a note for Sam, the password is marigold" }));
+  const need = run(from, "--keep", "a-note");
+  assert.equal(need.status, 2);
+  assert.match(need.stderr, /Say why it is worth keeping/);
+  assert.match(run(from, "--keep", "a-note", "--why", "x", "--told", "never said").stderr, /The model was not told “never said”/);
+  assert.equal(existsSync(join(dir, "kept/a-note.json")), false);
+  const r = run(from, "--keep", "a-note", "--why", "It has to be told the id", "--told", "n1", "--hide", "Sam");
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /Read it first/);
+  const text = readFileSync(join(dir, "kept/a-note.json"), "utf8"), kept = JSON.parse(text);
+  assert.doesNotMatch(text, /marigold|Sam/);
+  assert.deepEqual([kept.why, kept.expected], ["It has to be told the id", { ended: { status: "done", reason: "end_turn" }, steps: [{ tool: "notes__create__v1", did: "worked" }], told: ["n1"] }]);
+  assert.match(run("kept/a-note.json").stdout, /Kept as a test \(It has to be told the id\), and it passes\./);
+  // Another run may not take its name; the same one is kept again with its reason.
+  assert.match(run(from, "--keep", "a-note", "--why", "other").stderr, /There is a saved run called a-note already/);
+  assert.equal(run("kept/a-note.json", "--keep", "a-note").status, 0);
+  assert.equal(JSON.parse(readFileSync(join(dir, "kept/a-note.json"), "utf8")).why, "It has to be told the id");
+  save("kept/a-note.json", { ...kept, expected: { ...kept.expected, steps: [{ tool: "notes__create__v1", did: "failed" }] } });
+  const off = run("kept/a-note.json");
+  assert.equal(off.status, 1);
+  assert.match(off.stdout, /no longer passes:\n  Step 1: expected notes__create__v1 failed, got notes__create__v1 worked/);
+  assert.match(run(from, "--why", "x").stderr, /go with --keep/);
 });
 
 test("the report says what the file leaves out", () => {

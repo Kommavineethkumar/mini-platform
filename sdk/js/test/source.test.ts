@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseSource, placedSource, SOURCE_LIMITS, type SourceRef, sourceKey, sourceLabel, sourceOfView, sourceOpenLabel, sourcePlace, sourceUrl, sourceView } from "../src/source";
+import { codePlace, isCodeSource, parseSource, placedSource, SOURCE_LIMITS, type SourceRef, sourceKey, sourceLabel, sourceOfView, sourceOpenLabel, sourcePlace, sourceUrl, sourceView } from "../src/source";
 
 describe("sourceUrl", () => {
   it("keeps the page and the query it needs, and drops what can carry a session or a campaign", () => {
@@ -123,5 +123,22 @@ describe("the workspace and project a thing is in", () => {
     expect(placedSource(page, there)).toBe(page);
     const note: SourceRef = { kind: "note", id: "n" };
     expect(placedSource(note, undefined)).toBe(note);
+  });
+});
+
+describe("lines of a file", () => {
+  it("keeps the first and the last line, and drops a last one that cannot be", () => {
+    expect(parseSource({ kind: "file", path: "src/prices.ts", line: 12, to: 18, title: "priceOf", text: "x" })).toEqual({ kind: "file", path: "src/prices.ts", line: 12, to: 18, title: "priceOf" });
+    expect(parseSource({ kind: "file", path: "a.ts", line: 1, to: 2_001 })).toMatchObject({ to: 2_001 });
+    for (const to of [4, 2_006, "9", 7.5, null]) expect(parseSource({ kind: "file", path: "a.ts", line: 5, to })).toEqual({ kind: "file", path: "a.ts", line: 5 });
+    expect(parseSource({ kind: "file", path: "a.ts", to: 9 })).toEqual({ kind: "file", path: "a.ts" });
+  });
+  it("opens them in the Editor and says them in words", () => {
+    const s = parseSource({ kind: "file", path: "src/prices.ts", line: 12, to: 18, title: "priceOf" }), one = parseSource({ kind: "file", path: "src/prices.ts", line: 12 });
+    if (!isCodeSource(s) || !isCodeSource(one)) throw new Error("not lines");
+    expect(sourceView(s)).toMatchObject({ app: "dev.mini.editor", params: { path: "src/prices.ts", line: 12, to: 18 } });
+    expect(sourceOfView("dev.mini.editor", sourceView(s).params, { title: "priceOf" })).toEqual(s);
+    expect([sourceLabel(s), sourceOpenLabel(s), codePlace(s), codePlace(one)]).toEqual(["priceOf, lines 12–18", "Open in Editor · lines 12–18", "src/prices.ts, lines 12–18", "src/prices.ts, line 12"]);
+    expect(isCodeSource(parseSource({ kind: "file", path: "a.png" }))).toBe(false);
   });
 });

@@ -11,16 +11,21 @@ task on that board and follows it until it is done.
 2. **Making a form** takes a name and at least one question. The first is always a short answer that everyone gives: it becomes the task's title.
    The others are a short or a long answer, one of a few choices, a date, yes or no, or the day it is needed by, which becomes the task's due date.
    "Where requests go" picks the column, the person and a label; left alone, requests go to the first column and to nobody.
+   A question with choices can also **show its answer on the card, as a label**, so the board shows how urgent a request is without opening it. A label
+   has up to 24 characters, so a longer choice has to be made shorter first.
 3. **Filling one in** first says where the request goes, who gets it, and **who will see the answers**, with a way to see the list of people.
    Then it asks the form's questions, and the fields that the board needs on every task.
 4. **After sending** the task is on the board. Whoever asked follows it, so they hear when it moves, changes hands, gets a comment or is finished.
    "Your requests", under the forms, shows the column each of theirs is in.
-5. **"Ask another team"**, at the end of the list, shows the forms of the other boards this person may add tasks to, this workspace's first, and what
+5. **Turning one down.** On a task that somebody asked for with a form, the button that deletes it reads "Turn down" and asks why. The task goes off the
+   board without counting as done, whoever asked gets a message with the reason, and "Your requests" shows it as "Not taken on" with the reason for 30 days.
+   Undo, or "Recently deleted…", brings the task back, and whoever asked hears that too. Who may turn one down is who may delete it: the Portal decides.
+6. **"Ask another team"**, at the end of the list, shows the forms of the other boards this person may add tasks to, this workspace's first, and what
    they asked those teams for. The form opens there and then: nobody has to find the other board first.
-6. **From elsewhere.** "Copy link" in a form's menu gives a link that opens the form for a teammate who can open this board. "Make a request" in Mini's
+7. **From elsewhere.** "Copy link" in a form's menu gives a link that opens the form for a teammate who can open this board. "Make a request" in Mini's
    launcher lists the open board's forms. Mini's Agent can read the forms and send one (`teamboard.forms.list.v1`, `teamboard.request.send.v1`), in the
    person's name and with their permissions. Sending shows to other people, so it counts as `external`.
-7. A form's menu also changes it, stops it from taking requests for a while, or removes it for everyone, with Undo. The tasks stay either way.
+8. A form's menu also changes it, stops it from taking requests for a while, or removes it for everyone, with Undo. The tasks stay either way.
 
 ## Who can do what
 
@@ -39,7 +44,8 @@ Two shared lists of the board's own place, next to its saved views and follows:
 
 - `board.forms`: one entry for each form (`src/forms.ts`), at most 30.
 - `board.requests`: for each task made with a form, which form and who asked, under the task's id. An entry counts only when the person it names wrote it.
-  It holds no answers. Entries of tasks that are gone are tidied up by whoever has the board open.
+  It holds no answers. For a request that was turned down it also keeps the title, the reason, who said so and when: that is all that is left once the task
+  is gone, and it counts only when that person wrote it. It is not shown after 30 days, nor once the task is deleted for good. Entries of tasks that are gone are tidied up by whoever has the board open.
 
 The answers are the task: the title, the notes with each answer under its question, the due date and the fields. They change, move and go away with it, and a
 form that is changed or removed changes no task that was made with it.

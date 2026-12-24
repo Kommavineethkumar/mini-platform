@@ -233,7 +233,7 @@ describe("capStream", () => {
 
   it("yields parsed SSE chunks, merges event names, stops at [DONE]", async () => {
     const { mini, calls } = await readyMini(() => sse('data: {"type":"text","text":"Hel"}\n\n', 'data: {"type":"text","te', 'xt":"lo"}\n\nevent: done\ndata: {"usage":1}\n\ndata: [DONE]\n\ndata: {"type":"text","text":"never"}\n\n'));
-    const got: any[] = [];
+    const got: unknown[] = [];
     for await (const c of mini.model.complete({ messages: [{ role: "user", content: "hi" }] })) got.push(c);
     expect(got).toEqual([{ type: "text", text: "Hel" }, { type: "text", text: "lo" }, { type: "done", usage: 1 }]);
     expect(calls[0]!.url).toContain("/api/v1/cap/model/complete");
@@ -285,7 +285,7 @@ describe("pty", () => {
 
   it("spawn/list/kill/resize call host.pty and connect opens the token websocket", async () => {
     FakeWS.instances.length = 0;
-    const { mini, calls } = await readyMini((c) => c.url.endsWith("/spawn") ? { json: { id: "pty_1", pid: 42 } } : c.url.endsWith("/list") ? { json: { sessions: [{ id: "pty_1" }] } } : { json: {} }, { WebSocket: FakeWS as any });
+    const { mini, calls } = await readyMini((c) => c.url.endsWith("/spawn") ? { json: { id: "pty_1", pid: 42 } } : c.url.endsWith("/list") ? { json: { sessions: [{ id: "pty_1" }] } } : { json: {} }, { WebSocket: FakeWS as never });
     expect(await mini.pty.spawn({ cwd: "/w", cols: 100, rows: 30 })).toMatchObject({ id: "pty_1", pid: 42 });
     expect(calls[0]!.body).toEqual({ cols: 100, rows: 30, cwd: "/w" });
     expect(await mini.pty.list()).toEqual([{ id: "pty_1" }]);
@@ -323,7 +323,7 @@ describe("pty", () => {
 describe("host events", () => {
   it("opens the events socket lazily, filters by type, and closes after the last unsubscribe", async () => {
     FakeWS.instances.length = 0;
-    const { mini } = await readyMini(() => ({ json: {} }), { WebSocket: FakeWS as any });
+    const { mini } = await readyMini(() => ({ json: {} }), { WebSocket: FakeWS as never });
     expect(FakeWS.instances).toHaveLength(0);
     mini.on("theme", () => {}); // local events never open a socket
     expect(FakeWS.instances).toHaveLength(0);
@@ -358,8 +358,8 @@ describe("webview", () => {
   const fakeDoc = () => {
     const kids: any[] = [];
     const mk = () => { const el: any = { style: {}, attrs: {} as Record<string, string>, listeners: {} as Record<string, () => void>, setAttribute(k: string, v: string) { el.attrs[k] = v; }, addEventListener(k: string, f: () => void) { el.listeners[k] = f; }, remove() { kids.splice(kids.indexOf(el), 1); } }; return el; };
-    const container: any = { appendChild: (e: any) => kids.push(e), getBoundingClientRect: () => ({ left: 10, top: 20, width: 300, height: 200 }) };
-    return { container, kids, doc: { createElement: mk } as any };
+    const container: any = { appendChild: (e: unknown) => kids.push(e), getBoundingClientRect: () => ({ left: 10, top: 20, width: 300, height: 200 }) };
+    return { container, kids, doc: { createElement: mk } as never };
   };
 
   it("uses the native webview when the host supports it, placing it in window coordinates", async () => {

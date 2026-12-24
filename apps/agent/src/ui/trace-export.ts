@@ -1,4 +1,4 @@
-import { redactRun } from "../core/redact-run";
+import { redactRun, secretsIn } from "../core/redact-run";
 import type { Run } from "../core/types";
 
 export function runTrace(run: Run): string {
@@ -10,5 +10,6 @@ export function runTrace(run: Run): string {
     ...(childJobs ?? []).map((job) => ({ type: "child_job", ...job })),
     ...(bgTasks ?? []).map((task) => ({ type: "background_task", ...task })),
   ];
-  return records.map((row) => JSON.stringify(redactRun(row))).join("\n") + "\n";
+  const secrets = secretsIn(records);
+  return records.map((row) => JSON.stringify(redactRun(row, secrets))).join("\n") + "\n";
 }

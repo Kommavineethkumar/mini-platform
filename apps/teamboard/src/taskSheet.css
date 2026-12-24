@@ -33,3 +33,6 @@
   .due-time { margin-inline-start: 0; }
   .mini-sheet > .df > .grow:empty + .btn:has(+ .ib) { order: -1; flex: 1 0 100%; }
 }
+/* A request that is turned down: why, and what happens to the task. */
+.ts-refuse { display: flex; flex-direction: column; gap: var(--sp-3); }
+.ts-refuse p { margin: 0; }

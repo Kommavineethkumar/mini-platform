@@ -102,17 +102,17 @@ export function yearOver(stored: unknown, next: YearPage): Row {
   };
 }
 
-/** A year that is about to be written. One that cannot be read is left as it is: writing it would lose every tick in it. */
-export function pageToChange(stored: unknown): YearPage {
+/** A year that is about to be written. One that cannot be read is left as it is: writing it would lose every tick in it. `name` is the habit, so nobody thinks all of them are gone. */
+export function pageToChange(stored: unknown, name?: string): YearPage {
   const days = (stored as { days?: unknown } | undefined)?.days;
-  if (stored !== undefined && stored !== null && (typeof days !== "object" || days === null || Array.isArray(days))) throw lost("The ticks of this year");
+  if (stored !== undefined && stored !== null && (typeof days !== "object" || days === null || Array.isArray(days))) throw lost(name ? `The ticks of “${name}” this year` : "The ticks of this year");
   return readPage(stored);
 }
 
 /** Answers with what was marked before and what is marked now. */
 export async function changeMark(ctx: WorkerCtx, h: Habit, day: number, next: (was: Mark) => Mark): Promise<{ was: Mark; now: Mark }> {
   return change(ctx, ticksKey(h.id, yearOf(day)), (stored) => {
-    const page = pageToChange(stored), was = markIn(page, day), now = next(was);
+    const page = pageToChange(stored, h.name), was = markIn(page, day), now = next(was);
     return { store: now.n === was.n && now.skip === was.skip ? stored : yearOver(stored, withMark(page, day, now)), answer: { was, now } };
   });
 }

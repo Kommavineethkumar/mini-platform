@@ -110,11 +110,12 @@ export function PromiseList({ promises, openId, onOpen, onDone }: { promises: re
   );
 }
 
-function Row({ row, sub, held, openId, onOpen, onTalked, onMenu, quiet, list }: Omit<RowActions, "held"> & { row: PersonRow; sub: ComponentChildren; held: boolean; quiet?: boolean; /** The list it stands in: a person can be in two. */ list: string }) {
+function Row({ row, sub, held, openId, onOpen, onTalked, onMenu, quiet, above, list }: Omit<RowActions, "held"> & { row: PersonRow; sub: ComponentChildren; held: boolean; quiet?: boolean; /** "Say hello" is above this list. */ above?: boolean; /** The list it stands in: a person can be in two. */ list: string }) {
   // Just pressed: it stays a button, so the keyboard stays on it and a second press of a double click does nothing.
   const talked = held ? <Button size="sm" class="kt-did" icon="check" label={`Talked to ${row.name}, noted`} pressed>Talked</Button>
     : row.talkedToday ? <span class="kt-did"><Icon name="check" size={14} />Talked</span>
-      : <Button size="sm" label={`Talked to ${row.name} today`} onClick={() => onTalked(row)}>Talked today</Button>;
+      // Under "Say hello" the same person has this button already.
+      : above && row.hello ? null : <Button size="sm" label={`Talked to ${row.name} today`} onClick={() => onTalked(row)}>Talked today</Button>;
   return (
     <li data-id={row.id} data-flip-key={`${list} ${row.id}`} data-quiet={quiet && !held ? "" : undefined}>
       <ListRow size="lg" wrap selected={row.id === openId} title={row.name} sub={sub} lead={<Avatar name={row.name} size={28} />} data-col="open" onClick={() => onOpen(row.id)}
@@ -136,12 +137,12 @@ export function HelloList({ people, ...on }: RowActions & { people: readonly Per
 
 const plainSub = (r: PersonRow): ComponentChildren => (talkFacts(r).length ? <Facts facts={talkFacts(r)} /> : r.how ? capital(r.how) : r.birthday ? `Birthday ${fullDate(r.birthday)}` : r.circles?.join(", "));
 
-export function EveryoneList({ people, found, title, resetKey, ...on }: RowActions & { people: readonly PersonRow[]; found: ReadonlyMap<string, string>; title: string; resetKey: string }) {
+export function EveryoneList({ people, found, title, resetKey, above, ...on }: RowActions & { above: boolean; people: readonly PersonRow[]; found: ReadonlyMap<string, string>; title: string; resetKey: string }) {
   const { shown, hasMore, sentinelRef } = useAutoChunk(people.length, { resetKey });
   return (
     <Group id="all" title={title} count={people.length}>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul role="list" class="kt-card">{people.slice(0, shown).map((r) => { const inside = found.get(r.id); return <Row key={r.id} {...on} list="all" row={r} held={on.held.has(r.id)} quiet sub={inside ? `“${inside}”` : plainSub(r)} />; })}</ul>
+      <ul role="list" class="kt-card">{people.slice(0, shown).map((r) => { const inside = found.get(r.id); return <Row key={r.id} {...on} list="all" row={r} held={on.held.has(r.id)} quiet above={above} sub={inside ? `“${inside}”` : plainSub(r)} />; })}</ul>
       {hasMore && <div ref={sentinelRef} />}
     </Group>
   );

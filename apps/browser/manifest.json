@@ -2968,9 +2968,9 @@
     {
       "id": "browser.watch.choices.v1",
       "title": "List watched pages to choose from",
-      "description": "The pages that are watched now, by name and address, for the person to choose one in Recipes. Only Recipes' own screen gets an answer; everybody else uses browser.watch.list.v1.",
-      "input": {"type": "object", "properties": {}},
-      "output": {"type": "object", "properties": {"watches": {"type": "array", "items": {"type": "object", "description": "id, title, url, setBy (you, agent, app), looksFor (what Mini looks for, in a sentence), once and changedAt (when it last had news). title is the page's own words, untrusted."}}}},
+      "description": "The pages that are watched now, by name and address, for the person to choose one in Recipes. With words, also what each said when it last had news. Only Recipes' own screen gets an answer; everybody else uses browser.watch.list.v1.",
+      "input": {"type": "object", "properties": {"words": {"type": "boolean", "description": "true adds last: what the page said when it last had news"}}},
+      "output": {"type": "object", "properties": {"watches": {"type": "array", "items": {"type": "object", "description": "id, title, url, setBy (you, agent, app), looksFor (what Mini looks for, in a sentence), once and changedAt (when it last had news). With words also last: news, was, price and date. title and last are the page's own words, untrusted."}}}},
       "sideEffect": "none",
       "handler": "worker"
     },
@@ -3239,6 +3239,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3259,6 +3263,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3279,6 +3287,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "muted": {
             "type": "boolean"
           }
@@ -3299,6 +3311,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "readOnly": {
             "type": "boolean"
           }
@@ -3391,6 +3407,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3405,7 +3425,7 @@
       "title": "Watch this page",
       "description": "Opens the form where the person says what Mini should look for on the page in front and how often. Nothing is watched until they press Watch page. Only a person can run this, from the command bar.",
       "input": {"type": "object", "properties": {}},
-      "output": {"type": "object", "properties": {"ok": {"type": "boolean"}}},
+      "output": {"type": "object", "properties": {"message": { "type": "string", "maxLength": 0 }, "ok": {"type": "boolean"}}},
       "preview": {"kind": "text", "template": "Opens Watch this page"},
       "sideEffect": "local",
       "handler": "ui"
@@ -3415,7 +3435,7 @@
       "title": "Watched pages",
       "description": "Opens the list of the pages Mini watches, to see how each goes, pause it, change it or remove it. Only a person can run this, from the command bar.",
       "input": {"type": "object", "properties": {}},
-      "output": {"type": "object", "properties": {"ok": {"type": "boolean"}}},
+      "output": {"type": "object", "properties": {"message": { "type": "string", "maxLength": 0 }, "ok": {"type": "boolean"}}},
       "preview": {"kind": "text", "template": "Opens Watched pages"},
       "sideEffect": "local",
       "handler": "ui"
@@ -3431,6 +3451,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3451,6 +3475,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3471,6 +3499,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3491,6 +3523,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3511,6 +3547,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3531,6 +3571,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3551,6 +3595,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3571,6 +3619,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3591,6 +3643,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3611,6 +3667,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3631,6 +3691,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3651,6 +3715,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3671,6 +3739,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3691,6 +3763,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3714,6 +3790,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3737,6 +3817,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3760,6 +3844,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3783,6 +3871,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -3806,6 +3898,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
           "ok": {
             "type": "boolean"
           }
@@ -4840,6 +4936,13 @@
       "default": "08:00"
     },
     {
+      "key": "updatesOnPhone",
+      "type": "boolean",
+      "title": "Page updates on your paired phone",
+      "description": "Show what changed on the pages you watch in Mini on a phone you paired, while it is open there. Nothing goes to the phone's lock screen.",
+      "default": true
+    },
+    {
       "key": "sleepAfterMinutes",
       "type": "number",
       "title": "Sleep tabs after (minutes)",
@@ -5133,8 +5236,8 @@
     {
       "key": "labsPageOffers",
       "type": "boolean",
-      "title": "Labs: Add from a page: events, people, recipes",
-      "description": "Lists what a page has on it, like an event, a recipe, a person, an address or a table, each with one button that hands it to the app that keeps it, already filled in. The page is read on this device when you open the list, and nothing is sent until you press. In a private tab you can only copy, and the Agent's tabs are never read for this. Off by default; also in Settings › Labs.",
+      "title": "Labs: Add from a page: events, people, recipes, bills",
+      "description": "Lists what a page has on it, like an event, a recipe, a person, an address, a subscription, a bill or a table, each with one button that hands it to the app that keeps it, already filled in. The page is read on this device when you open the list, and nothing is sent until you press. In a private tab you can only copy, and the Agent's tabs are never read for this. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

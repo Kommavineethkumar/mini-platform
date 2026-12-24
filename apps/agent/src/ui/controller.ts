@@ -9662,7 +9662,7 @@ export class Controller {
     } catch (e) {
       // No chat holds the task id, so nothing could show or stop the script: stop it here.
       if (setupTask) await this.platform.bgKill?.(setupTask).catch(() => {});
-      this.set({ error: `Could not make a worktree thread: ${errMessage(e)}` });
+      this.set({ error: `Could not make the chat its own folder: ${errMessage(e)}` });
       return undefined;
     }
   }
