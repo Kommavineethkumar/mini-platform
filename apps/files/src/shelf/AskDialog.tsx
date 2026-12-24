@@ -1,5 +1,6 @@
 // "Ask for a file": what is needed, by when, and from whom. Teammates see it once "Ask" is pressed, and the dialog says so.
 import { Banner, Button, DateField, Dialog, Field, Select } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useFocusBack } from "../focus";
 import { ASK_MAX, cleanAsk, dayOf, type Draft, isDay } from "./asks";
@@ -22,7 +23,7 @@ export function AskDialog({ team, people, online, ask, words, onClose }: { team:
     setBusy(true);
     setError("");
     try { await ask({ what: clean, ...(due ? { due } : {}), ...(who ? { to: who } : {}) }); if (alive.current) onClose(); }
-    catch (e) { if (alive.current) { setError(words(e)); setBusy(false); } }
+    catch (e) { if (alive.current) { setError(words(e)); setBusy(false); } else mini.ui.toastError(`“${clean}” was not asked: ${words(e)}`); }
   };
   return <Dialog title="Ask for a file" width={420} onClose={onClose}
     footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!ready} onClick={() => void go()}>{busy ? "Asking…" : "Ask"}</Button></>}>

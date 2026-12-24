@@ -5,7 +5,7 @@ import { Button, Dialog, Empty, ErrorNote, Field, Radio, Segmented, Skeleton } f
 import type { CollabScope } from "@mini/types";
 import type { Teammate } from "../state/aboutPeople";
 import { aboutOf } from "../state/aboutStore";
-import { dropEvent, putEvent, readTimes } from "../state/firstDayStore";
+import { dropEvent, putEvent, readTimes, readTimesAgain } from "../state/firstDayStore";
 import { helloEvent, helloTimes, type Slot } from "../state/firstDayTimes";
 import { appById, toast } from "../state/store";
 import "./firstDay.css";
@@ -27,7 +27,7 @@ export function FindTimeDialog({ scope, m, onBack, onClose }: { scope: CollabSco
   useEffect(() => { setFailed(false); readTimes(scope).then((r) => { if (live.current) setRead({ ...r, now: Date.now() }); }, () => { if (live.current) setFailed(true); }); }, [turn]);
 
   const mine = aboutOf(me.id)?.hours, theirs = m.about?.hours;
-  const timesIn = (r: { events: { id: string; value: unknown }[]; busy: NonNullable<typeof read>["busy"]; now: number }) => helloTimes({ ...r, me: { ...me, hours: mine }, them: { id: m.id, name: m.name, hours: theirs }, minutes: Number(length) });
+  const timesIn = (r: { events: { id: string; value: unknown }[]; busy: NonNullable<typeof read>["busy"]; missing: boolean; now: number }) => helloTimes({ ...r, me: { ...me, hours: mine }, them: { id: m.id, name: m.name, hours: theirs }, minutes: Number(length) });
   const times = useMemo(() => (read ? timesIn(read) : null), [read, length, mine, theirs]);
   const slot = times?.slots.find((s) => s.start === start);
 
@@ -36,7 +36,7 @@ export function FindTimeDialog({ scope, m, onBack, onClose }: { scope: CollabSco
     setBusy(true); setError(undefined);
     try {
       // The times were read when this opened: somebody may have taken this one since.
-      const now = read && { ...(await readTimes(scope)), now: read.now };
+      const now = read && { ...(await readTimesAgain(scope, read)), now: read.now };
       if (!now || at.start <= Date.now() || !timesIn(now).slots.some((s) => s.start === at.start)) {
         if (live.current) { setRead(now && { ...now, now: Date.now() }); setStart(null); setError("That time is taken now. Choose another one."); setBusy(false); }
         return;

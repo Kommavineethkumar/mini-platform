@@ -11,7 +11,7 @@ import { byId, canHold, hasItem, holds, itemKey, placeKey, PROJECT_COLORS, proje
 import { setAsk } from "../../state/mySetsStore";
 import { canMakeProjectWidgets } from "../../state/projectWidgetsStore";
 import { eventWords, FIND_KINDS, FIND_WITH_EVENTS, fileWords, itemsOfHits, pathOf } from "../../state/projectSearch";
-import { addFound, addToProject, canCarryProject, carrySheet, currentProject, deleteProjectWithUndo, editProject, enterProject, newProject, onlyYou, openEnvSheet, openTeamSpace, pairedWith, pairSheet, projectPick, projects, removeFromProject, removeRow, renamingProject, toggleProjectApp } from "../../state/projectsStore";
+import { addFound, addToProject, canCarryProject, carrySheet, currentProject, deleteProjectWithUndo, editProject, enterProject, newProject, openContents, onlyYou, openEnvSheet, openTeamSpace, pairedWith, pairSheet, projectPick, projects, removeFromProject, removeRow, renamingProject, toggleProjectApp } from "../../state/projectsStore";
 import { appName, entries } from "../../state/sidebar";
 import { activeContext } from "../../state/store";
 import { colorOf, keyOf, timeOf, type SbEntry } from "../../state/sidebarModel";
@@ -34,6 +34,7 @@ export function ProjectMenu({ at, onClose, onAbout, onAsk, pages }: { at: PanelA
   return (
     <Popover x={at.x} y={at.y} width={224} onClose={onClose} label={p.name}>
       {!onAbout && <MenuItem icon="popout" onClick={run(() => enterProject(p.id))}>Open</MenuItem>}
+      {!onAbout && <MenuItem icon="book" onClick={run(() => openContents(p.id))}>Contents</MenuItem>}
       {!p.team && <MenuItem icon="edit" onClick={run(() => { if (currentProject.peek()?.id !== p.id) enterProject(p.id); renamingProject.value = p.id; })}>Rename…</MenuItem>}
       {onAbout && <MenuItem icon="note" onClick={run(onAbout)}>{p.about ? "Edit what it's for…" : "Say what it's for…"}</MenuItem>}
       {p.team && <MenuItem icon="flag" sub="Board, milestones and people" onClick={run(() => openTeamSpace(p))}>Open the team's space</MenuItem>}

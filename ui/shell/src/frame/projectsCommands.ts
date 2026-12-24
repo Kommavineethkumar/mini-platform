@@ -1,6 +1,6 @@
 // Projects in the palette (labs.projects; docs/design/projects.md). Spread into frame/commands.ts; with the lab off none is listed.
 import { labProjects } from "../state/labSignals";
-import { canCarryProject, carrySheet, currentProject, enterLoose, enterProject, inLoose, leaveProject, newProject, openEnvSheet, projectPick, projects, projectsLocked } from "../state/projectsStore";
+import { canCarryProject, carrySheet, currentProject, enterLoose, enterProject, inLoose, leaveProject, newProject, openContents, openEnvSheet, projectPick, projects, projectsLocked } from "../state/projectsStore";
 import { askAboutProject, canAskAboutProject } from "./sidebar/projectAsk";
 import { canLayOut, openProjectBoard } from "./sidebar/projectBoard";
 import { canMakeApp, makeHere } from "./sidebar/ProjectMake";
@@ -27,6 +27,7 @@ export const PROJECTS_COMMANDS: Record<string, () => void> = {
   "projects.board": () => { close(); const p = on() ? currentProject.value : null; if (p) void openProjectBoard(p.id); },
   "projects.app": () => { close(); const p = on() ? currentProject.value : null; if (p && canMakeApp()) makeHere(p, BUILDER_APP); },
   "projects.pages": () => { close(); if (on()) void openPages(closedPages()); },
+  "projects.contents": () => { close(); const p = on() ? currentProject.value : null; if (p) openContents(p.id); },
   "projects.environment": () => { close(); const p = on() ? currentProject.value : null; if (p) openEnvSheet(p.id); },
   "projects.carry": () => { close(); const p = on() ? currentProject.value : null; if (p && canCarryProject.value) carrySheet.value = p.id; },
   "projects.loose": () => { close(); if (!on()) return; show(); enterLoose(); },
@@ -40,6 +41,7 @@ export const PROJECTS_PALETTE_COMMANDS: PaletteRow[] = [
   { name: "projects.board", get title() { const p = currentProject.value; return p?.board ? `Open the board of ${p.name}` : `Lay out ${p?.name ?? "this project"} on a board`; }, sub: "A board of your own in Canvas, with what is in the project", keywords: ["project", "board", "canvas", "lay out", "layout", "overview", "arrange"], icon: "lay1", available: () => { const p = currentProject.value; return on() && !!p && canLayOut(p); } },
   { name: "projects.app", get title() { return `New app for ${currentProject.value?.name ?? "this project"}`; }, sub: "Say what you want in Builder. The app goes in the project", keywords: ["project", "new", "app", "make", "build", "builder"], icon: "plus", available: () => on() && !!currentProject.value && canMakeApp() },
   { name: "projects.pages", get title() { return `Open the pages of ${currentProject.value?.name ?? "this project"}`; }, get sub() { const n = closedPages().length; return n === 1 ? "Its closed page comes back as it was" : `Its ${n} closed pages come back as they were`; }, keywords: ["project", "open", "pages", "tabs", "reopen", "restore", "resume", "continue", "closed"], icon: "history", available: () => on() && closedPages().length > 0 },
+  { name: "projects.contents", get title() { return `Contents of ${currentProject.value?.name ?? "this project"}`; }, sub: "Everything in it on one page, by kind", keywords: ["project", "contents", "documents", "files", "list", "overview", "index"], icon: "book", available: () => on() && !!currentProject.value },
   { name: "projects.environment", get title() { return `Environment of ${currentProject.value?.name ?? "this project"}…`; }, sub: "How the Agent works in it, its folder, variables and setup", keywords: ["project", "environment", "setup", "set up", "research", "development", "variables", "folder"], icon: "gear", available: () => on() && !!currentProject.value },
   { name: "projects.carry", get title() { return `Copy ${currentProject.value?.name ?? "this project"} to another workspace…`; }, sub: "Its pages and the apps made for it. You see what goes and what stays first", keywords: ["project", "copy", "move", "workspace", "duplicate", "team", "personal"], icon: "copy", available: () => on() && !!currentProject.value && canCarryProject.value },
   { name: "projects.loose", title: "Show what is not in a project", sub: "Only what no project has, ready to be sorted", keywords: ["project", "projects", "loose", "none", "unsorted", "other", "without"], icon: "folder", available: () => on() && !inLoose.value },

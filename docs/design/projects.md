@@ -166,9 +166,18 @@ Code: `apps/dashboard/src/core/projectTiles.ts` (pure), `projectTilesState.ts` (
 it, so a book keeps its place. A spine is wider the more pages it has, and a ribbon hangs as far down as the person has read. The
 finished ones stand at the end under "Read", and the one read last is pulled forward, with "Continue" under the shelf; "Open a PDF…"
 stays the screen's one primary button. Pointing at a book says its title and page. "Show as a list" gives plain rows instead and is
-remembered. The Reader remembers the page of the last 30 PDFs only, so an older one says "No page saved yet", not that it was never
-opened. How long is left is not said, since the Reader knows a PDF's words only while it is open. The pages are read by Reader's own view
+remembered. The Reader remembers the page of its last 30 PDFs, and beside those, of up to 600 it has seen in projects: a PDF is noted
+when it stands on the shelf or is read in its project, and then keeps its page however many others are opened. One that was read long before
+that says "No page saved yet", not that it was never opened. "Remove from this list" and "Take off" are the person's word: the page goes
+too, also for a book on a shelf, and Undo brings it back. How long is left is not said, since the Reader knows a PDF's words only while it is open. The pages are read by Reader's own view
 from its own storage: no action hands them out. Code: `apps/reader/src/shelf/`.
+
+**What is marked in them.** With Study on (`labsStudy`), a book has a thin flag on its edge at the height of each marked page, in the
+passage's colour, like the ones people stick in books; close ones are one, and there are at most 12. The line under the shelf says "Page 12 of 80 ·
+5 passages marked". One quiet line under it, "14 passages marked in 3 PDFs", opens Study's list of the project beside the start screen, and Study
+offers the same list as "In Trip" while a PDF is open. It goes by book as they stand on the shelf, and a press on a passage opens its page.
+"Save all to Notes" opens Notes with one note, "Trip: what I marked", by PDF with the page and the way back at each passage, and "Copy
+all" copies it. Both act only on a press. Notes makes a new note each time: the Reader does not know which note came from it before.
 
 ## From inside an app
 
@@ -190,6 +199,56 @@ a project in the sidebar.
   because nothing could open it again.
 
 Code: `sdk/types/projectPick.ts` (shape and what is refused, shared), `frame/projectPickFrames.ts`, and `@mini/kit` `projectPick.ts` for any app.
+
+## Finding
+
+A person often knows the project and not the thing: "that quote from the kitchen project". So in the palette the words that name a project
+are a place to look.
+
+* **In a project.** "kitchen quote" lists what matches "quote" in Kitchen under "In Kitchen": by name, and for a page also by its site. "kitchen"
+  alone offers the project first, then its latest four things. A project is named by a whole word of its name or a clear start of it (three
+  letters), whatever the accents, and one slip is forgiven when nothing else has the words. Of two that start alike, the one that takes in
+  more of the words wins, else the one named in full; when that does not settle it, both are shown, never more than two.
+* **It adds, and takes nothing away.** The group leads only where the words don't name the first row as well. An app or a command called like
+  the project stays first, and so does what a person pinned. A thing its app found is listed once, where it was.
+* **Which project a thing is in.** A found row that is in a project says so at the end of its muted line: a dot in the project's colour and its
+  name, "in Kitchen" to a screen reader. In several, it is the one the window is in, else the one opened last, with "+1". In a narrow
+  list the mark gives its room to the name.
+* **In another workspace.** When nothing here is any good and a project of another of the person's workspaces matches, one row says "Kitchen
+  is in Home, 2 things match". A press takes the window there and into the project. The things are not named, and only what is typed right
+  counts.
+* **Not named in front of a team.** With a team's workspace in front the row says only "In your workspace Home", unless the project is of
+  the same organisation. That is the window people share in meetings. The shell lists workspaces by name there already, but nowhere
+  says what is in a personal one, and a client's project must not show in another client's. The press is the person's own.
+* **What is read.** Names kept on this device, for the workspaces the person has now, and an organisation's only while its account answers. No
+  app and no agent is asked or told anything. Nothing of this is there while presenting, locked, with someone beside the person, or in the
+  floating launcher, which can't tell who is looking.
+* **What a key costs.** The names of the projects, and then the things only of those that were named; which project each thing is in is worked
+  out once for each change to the projects.
+
+Code: `state/projectFind.ts` (matching, pure), `state/projectsElsewhere.ts`, `frame/palette/inProjects.ts` (rows and their place) and
+`useInProjects.tsx`.
+
+## Contents
+
+Everything in a project on one page, with room to read, like the contents page of a book: its name, what it is for, then chapters (Documents,
+Notes, Boards and drawings, Pages, Chats, Tasks, Apps made here, Other), only those with something in them. A line is a thing's name, a
+row of dots, and one plain fact: "page 12 of 80" or "read", "changed today", a task's column, a page's site, or "open". The dots of
+a PDF are filled in as far as it was read.
+
+* **Getting there.** The book beside a project's name in the sidebar, "Contents" in its menu on the shelf, and "Contents of Trip" in the
+  palette for the project the window is in. It opens in a pane and leaves the sidebar as it is.
+* **Using it.** A press opens a thing as its row in the sidebar does, with the same offer to take out one that is gone, and a line's menu is that
+  row's. The page is one Tab stop: the arrows walk the lines. "Latest first" puts what was added last on top. From 13 things on there
+  is a filter. "Copy as a list" under More gives Markdown: names, and addresses for pages, without what is hidden or marked private.
+* **Where the facts come from.** Three read-only actions the palette's search uses or Files has for its own lists, asked as the person: the
+  Reader's list of recent PDFs, Files' list of a folder (eight folders at most) and the board's tasks, each for 2.5 seconds at most.
+  Without an answer a line has no fact. No app is told of the project, though Files is asked for the folders its files are in.
+* **While someone else may be looking** it says what the sidebar says, asks nothing, and has no list to copy.
+* **A team's project** has "Shared with the team" as its last chapter, once the sidebar has read it. The page reads nothing of the team's itself.
+* **Not here.** Printing: Mini has no way to print one of its own pages yet.
+
+Code: `state/projectContents.ts` (pure), `state/projectFacts.ts` (asking), `pages/contents/`.
 
 ## Events
 

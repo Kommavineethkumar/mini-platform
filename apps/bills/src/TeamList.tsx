@@ -1,5 +1,5 @@
 // What the team pays for: what has to be decided or cancelled, what runs on, and what is over folded away.
-import { Button, Disclosure, EmptyPanel, Field, IconButton, ListRow, Skeleton, useListMotion } from "@mini/kit";
+import { Button, Disclosure, EmptyPanel, Field, IconButton, ListRow, Skeleton, useListMotion, RollingFigures } from "@mini/kit";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { AheadPart } from "./AheadPart";
 import { worthLooking } from "./ahead";
@@ -7,7 +7,6 @@ import { asksFirst } from "./asking";
 import { Rows } from "./BillList";
 import { dateText, rhythmText, spokenDates, whenText } from "./days";
 import { keeperText, offerText, wantsKeeper } from "./keeper";
-import { Figures } from "./motion";
 import { capital } from "./outlook";
 import { Price, sayPrice, sayYear } from "./Price";
 import { byText, changeText, countText, freeText, holds, howOften, looksAfter, newPrice, type Row, search, stateText, useText, yearly } from "./teamSubs";
@@ -43,7 +42,7 @@ export function TeamHead({ subs, onAdd, onMore }: { subs: TeamSubs; onAdd: () =>
   return (
     <header class="bi-head">
       <div class="bi-sum">
-        <p class="bi-to-come">{sums.length ? <Figures text={capital(sayYear(sums))} /> : countText(rows)}</p>
+        <p class="bi-to-come">{sums.length ? <RollingFigures text={capital(sayYear(sums))} /> : countText(rows)}</p>
         {sums.length > 0 && <p class="muted">{countText(rows)}</p>}
       </div>
       {can && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onAdd}>Add a subscription</Button>}
