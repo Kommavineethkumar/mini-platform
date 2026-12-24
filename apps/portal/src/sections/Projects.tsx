@@ -158,9 +158,9 @@ function ScopedProjects({ session: s }: { session: Session }) {
         {!missingTaskList && sum.mineOpen > 0 && <StatCard n={sum.mineOpen} label="Assigned to you" loading={false} />}
       </div>
 
-      {tasks.error && <Note icon="warn">Task counts are not available right now: {plainError(tasks.error)} <Button size="sm" onClick={() => tasks.reload()}>Try again</Button></Note>}
-      {!!extra.data?.unread.length && <Note icon="warn">Some project details couldn’t be loaded. Project names and available details are still shown.{" "}
-        <Button size="sm" disabled={extra.loading} onClick={() => void extra.reload()}>Retry project details</Button>
+      {tasks.error && <Note icon="warn" action={<Button size="sm" onClick={() => tasks.reload()}>Try again</Button>}>Task counts are not available right now: {plainError(tasks.error)}</Note>}
+      {!!extra.data?.unread.length && <Note icon="warn" action={<Button size="sm" disabled={extra.loading} onClick={() => void extra.reload()}>Retry project details</Button>}>
+        Some project details couldn’t be loaded. Project names and available details are still shown.
       </Note>}
 
       <div class="portal-toolbar" role="search">

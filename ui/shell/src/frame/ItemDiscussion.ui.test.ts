@@ -6,6 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
 import { api } from "../api/client";
+import { politeText } from "../state/announce";
 import { sharedAsked, sharedForgot, sharedInfoOf, sharedInfos, sharedSaid, sharedViews } from "../state/sharedItems";
 import { discussionSheet, openDiscussion, openDiscussionList, resetDiscussionsForTests, wireDiscussions } from "../state/itemDiscussions";
 import { inboxItems, openInboxItem } from "../state/inbox";
@@ -238,8 +239,19 @@ describe("looking", () => {
     talk("launch", Array.from({ length: 70 }, (_, i) => `c${i + 1}`));
     await show(); await open();
     expect(said()).toHaveLength(50);
-    await click(button("Show older comments"));
+    const log = must(sheet().querySelector<HTMLElement>('[role="log"]')), older = must(button("Show older comments"));
+    older.focus();
+    let live: string | null = "";
+    const watch = new MutationObserver(() => { live = log.getAttribute("aria-live"); });
+    watch.observe(must(log.querySelector("ol")), { childList: true });
+    await click(older);
+    watch.disconnect();
     expect(said()).toHaveLength(70);
+    // Twenty old comments are not read out as if they were news: only how many came.
+    expect([live, politeText.value]).toEqual(["off", "20 older comments above. That is all of them."]);
+    expect(document.activeElement).toBe(log);
+    await flush(320);
+    expect(log.hasAttribute("aria-live")).toBe(false);
     expect(said()[0]).toBe("c1");
     expect(button("Show older comments")).toBeUndefined();
   });
@@ -1216,8 +1228,11 @@ describe("the list", () => {
     await click([...sheet().querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === "Decisions"));
     const titles = () => [...sheet().querySelectorAll(".team-list .mini-lr-title")].map((t) => t.textContent);
     expect([titles().length, titles()[0]]).toEqual([30, "Item 31"]);
+    must(button("Show all 32", sheet())).focus();
     await click(button("Show all 32", sheet()));
     expect(titles()).toHaveLength(32);
+    expect(document.activeElement?.querySelector(".mini-lr-title")?.textContent).toBe("Item 1");
+    expect([...sheet().querySelectorAll<HTMLElement>(".team-list button")].filter((b) => b.tabIndex === 0)).toEqual([document.activeElement]);
   });
 
   it("finds a decision by its words, a person or the item, and copies out what is shown with names and years", async () => {

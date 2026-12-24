@@ -3,9 +3,8 @@
 import { computed, effect, signal, untracked } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import type { CoreOp } from "@mini/types/coreRoom";
-import { api } from "../api/client";
-import { readCoreRoom, writeCoreRoom } from "./coreRooms";
-import { membersOf } from "./firstDayStore";
+import { startersIn, writeCoreRoom } from "./coreRooms";
+import { membersIn } from "./firstDayStore";
 import { NotKept, whyNotKept, type Kept } from "./firstStepsStore";
 import { PORTAL_APP, bare } from "./inboxLogic";
 import { activeTeamScope, eventIn } from "./itemDiscussions";
@@ -24,7 +23,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 // ------------------------------------------------------------------ reading
 
 export async function readAsk(scope: CollabScope): Promise<AskList | null> {
-  return ((await readCoreRoom(scope, "starters"))?.entries ?? []).flatMap((e) => parseAsk(e) ?? [])[0] ?? null;
+  return (await startersIn(scope)).flatMap((e) => parseAsk(e) ?? [])[0] ?? null;
 }
 const placeOf = (scope: CollabScope | null): string | null => (scope?.self && scope.account ? JSON.stringify([scope.account, scope.self.id, scope.key]) : null);
 const read = signal<{ place: string; list: AskList | null } | null>(null);
@@ -60,9 +59,8 @@ export function wireAsk(): void {
  * somebody who is not among them has left. A guest of one project may not read its workspace.
  */
 export async function askable(scope: CollabScope): Promise<{ people: Member[]; whole: boolean }> {
-  const get = async (path: string) => membersOf(await api.portal<unknown>(scope.account ?? "", "GET", path));
-  const paths = [`workspaces/${encodeURIComponent(bare(scope.workspaceId))}/members`, ...(scope.kind === "project" ? [`${placePath(scope)}/members`] : [])];
-  const got = await Promise.all(paths.map((p) => get(p).catch(() => null)));
+  const paths = [`workspaces/${encodeURIComponent(bare(scope.workspaceId))}`, ...(scope.kind === "project" ? [placePath(scope)] : [])];
+  const got = await Promise.all(paths.map((p) => membersIn(scope, p).catch(() => null)));
   const me: Member[] = scope.self ? [{ userId: scope.self.id, name: scope.self.name, role: "" }] : [];
   const people = [...new Map([...me, ...got.flatMap((g) => g ?? [])].filter((m) => m.name.trim()).map((m) => [m.userId, m])).values()].sort((a, b) => a.name.localeCompare(b.name));
   return { people, whole: got.every((g) => g !== null) };
