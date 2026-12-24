@@ -176,6 +176,12 @@ export type LabId =
   | "exthole"
   | "designpick"
   | "practice"
+  | "pagechecks"
+  | "pagecalls"
+  | "testrows"
+  | "testcompare"
+  | "testwatch"
+  | "testpretend"
   | "pagemarkup"
   | "islandcc"
   | "runcard"
@@ -353,7 +359,6 @@ export type LabId =
   | "translate"
   | "comparepages"
   | "newsshort"
-  | "pagechecks"
   | "pageguide"
   | "siteswait"
   | "picturesready"
@@ -439,14 +444,9 @@ export type LabId =
   | "crmotion"
   | "livewindow"
   | "livewindownotes"
-  | "pagecalls"
-  | "testrows"
-  | "testcompare"
-  | "testwatch"
   | "testagent"
   | "phonetoday"
   | "carryapp"
-  | "otherschedules"
   | "wentto"
   | "sendplace"
   | "appsends"
@@ -500,7 +500,8 @@ export type LabId =
   | "filestory"
   | "filestable"
   | "smallpdf"
-  | "coverpdf" | "acrossday"
+  | "coverpdf"
+  | "acrossday"
   | "pointSets";
 
 export type LabSwitch =
@@ -3791,6 +3792,15 @@ export const LABS: readonly Lab[] = [
     sentence: "A collection in Tests runs from every 15 minutes to once a day while Mini is open. You are told when it starts failing and when it works again. A request that changes data, or that Mini would ask you about, is never sent by itself. No agent and no model is used.",
     where: "Tests: a collection's More, \"Runs and ways to run\", then \"Run by itself\"",
     switch: { kind: "app", app: TESTING_APP, key: "labsWatchTests" },
+  },
+  // Pretend server: Tests' own setting (apps/testing src/core/pretend.ts, src/pretend.ts, src/ui/Pretend.tsx) over the host's `net.listen`
+  // (crates/mini-caps/src/listen.rs). Off, no server can be started and one that runs stops.
+  {
+    id: "testpretend",
+    name: "Pretend server",
+    sentence: "A collection in Tests answers your own program in place of the real server, with answers you kept. Make it slow, failing or down on purpose, and see each call. Only this computer can reach it, only while Tests is open, and only you can start it.",
+    where: "Tests: a collection's More, \"Runs and ways to run\", then \"Pretend to be this server\"",
+    switch: { kind: "app", app: TESTING_APP, key: "labsPretend" },
   },
   // Let the Agent run your tests: Tests' own setting (apps/testing src/core/agentRun.ts). The host asks before every run and refuses
   // everyone but Mini's Agent in an attended chat (crates/mini-host/src/ask_every.rs). Off, the Agent is refused as before.
