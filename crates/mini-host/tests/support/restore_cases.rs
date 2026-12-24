@@ -6,46 +6,46 @@ use super::*;
 const NOTES: &str = "app:dev.mini.notes:local:ws_1";
 const TASKS: &str = "app:dev.test.tasks:local:ws_1";
 
-async fn backup(t: &T) -> String {
+pub(super) async fn backup(t: &T) -> String {
     let (s, r) = t.post("/api/v1/data/backup", json!({ "passphrase": PASSPHRASE })).await;
     assert_eq!(s, 200, "{r}");
     r["file"].as_str().unwrap().to_string()
 }
 
 /// `body` with the file and its passphrase added.
-fn with(file: &str, mut body: Value) -> Value {
+pub(super) fn with(file: &str, mut body: Value) -> Value {
     body["file"] = json!(file);
     body["passphrase"] = json!(PASSPHRASE);
     body
 }
 
-async fn preview(t: &T, file: &str) -> Value {
+pub(super) async fn preview(t: &T, file: &str) -> Value {
     let (s, r) = t.post("/api/v1/data/restore/preview", with(file, json!({}))).await;
     assert_eq!(s, 200, "{r}");
     r
 }
-async fn restore(t: &T, file: &str, body: Value) -> Value {
+pub(super) async fn restore(t: &T, file: &str, body: Value) -> Value {
     let (s, r) = t.post("/api/v1/data/restore", with(file, body)).await;
     assert_eq!(s, 200, "{r}");
     r["restored"].clone()
 }
-async fn undo(t: &T) -> Value {
+pub(super) async fn undo(t: &T) -> Value {
     let (s, r) = t.post("/api/v1/data/restore/undo", json!({})).await;
     assert_eq!(s, 200, "{r}");
     r["undone"].clone()
 }
-async fn status(t: &T) -> Value {
+pub(super) async fn status(t: &T) -> Value {
     let (s, r) = t.get("/api/v1/data/backup").await;
     assert_eq!(s, 200, "{r}");
     r
 }
-fn kv(t: &T, ns: &str, key: &str) -> Option<Value> {
+pub(super) fn kv(t: &T, ns: &str, key: &str) -> Option<Value> {
     t.host().env().kv_get(ns, key).unwrap()
 }
-fn put(t: &T, ns: &str, key: &str, v: Value) {
+pub(super) fn put(t: &T, ns: &str, key: &str, v: Value) {
     t.host().env().kv_set(ns, key, &v).unwrap();
 }
-fn app<'a>(seen: &'a Value, id: &str) -> &'a Value {
+pub(super) fn app<'a>(seen: &'a Value, id: &str) -> &'a Value {
     seen["apps"].as_array().unwrap().iter().find(|a| a["id"] == id).unwrap_or(&Value::Null)
 }
 

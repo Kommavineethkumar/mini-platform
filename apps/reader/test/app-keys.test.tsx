@@ -2126,6 +2126,20 @@ it("discloses the limit when Reader Find can only step through the first matches
   expect(session().state.page).toBe(1);
 });
 
+it("takes whole words as a selection drawn with the pointer is let go, and leaves one drawn with keys", async () => {
+  const model = buildModel([{ pageNumber: 1, width: 612, height: 792, items: [{ str: "Worms turn the soil at night", width: 200, transform: [12, 0, 0, 12, 20, 700] }] }]);
+  const reader = session(), before = reader.state;
+  try {
+    await act(() => { reader.state = { ...reader.state, model, pages: 1 }; reader.goto(1); key("r"); });
+    const text = must(must(host.querySelector(".reflow p, .reflow [data-block-id]")).firstChild), selection = must(window.getSelection());
+    selection.setBaseAndExtent(text, 1, text, 17);
+    document.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", shiftKey: true, bubbles: true }));
+    expect(String(selection)).toBe("orms turn the so");
+    document.dispatchEvent(new MouseEvent("mouseup", { button: 0, bubbles: true }));
+    expect(String(selection)).toBe("Worms turn the soil");
+  } finally { window.getSelection()?.removeAllRanges(); await act(() => { reader.state = before; reader.observe(149); }); }
+});
+
 it("starts Find in the reading view at the page being read, and goes round to the start from the last match", async () => {
   const model = buildModel(Array.from({ length: 6 }, (_, i) => ({
     pageNumber: i + 1, width: 612, height: 792, items: [{ str: i === 3 ? "Nothing of it here" : "A fixture passage", width: 110, transform: [12, 0, 0, 12, 20, 700] }],

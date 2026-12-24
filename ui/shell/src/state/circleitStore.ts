@@ -325,7 +325,7 @@ const undoKey = () => `${formatShortcut("Mod+Z")} outside a text field`;
 /** Propose plugging block `b` of Notes pane `from` into pane `to`: a cable that follows the paragraph as it changes. */
 function proposePlug(from: PaneBox, to: PaneBox, b: BlockInfo): void {
   const q = quoted(b.label), app = deps.nameOf(to.app);
-  if (!labCables.peek()) { info("Arrows need “Connect two panes”", `An arrow connects ${q} to ${app}. Turn on "Connect two panes" in Settings › Labs to use it.`); return; }
+  if (!labCables.peek()) { info("Arrows need “Connect two panes”", `An arrow connects ${q} to ${app}. Turn on "Connect two panes" in Settings › Advanced › Labs to use it.`); return; }
   const port = inputsOf(to.app)[0];
   if (!port) { info(`${app} can't be connected`, `An arrow connects a paragraph to a pane that can take one: Notes takes a new line, the Agent a message draft. ${app} takes none.`); return; }
   // Checked before asking, with a stand-in token: the real one comes from Notes only on Do it.
@@ -362,7 +362,7 @@ function proposePlug(from: PaneBox, to: PaneBox, b: BlockInfo): void {
 
 /** Propose unplugging the cables across the seam between `a` and `b`. */
 function proposeUnplug(a: PaneBox, b: PaneBox): void {
-  if (!labCables.peek()) { info("Scribbles need “Connect two panes”", "A scribble across the line between two panes disconnects them. Turn on \"Connect two panes\" in Settings › Labs to use it."); return; }
+  if (!labCables.peek()) { info("Scribbles need “Connect two panes”", "A scribble across the line between two panes disconnects them. Turn on \"Connect two panes\" in Settings › Advanced › Labs to use it."); return; }
   const list = cablesAcross(cables.peek(), a.item, b.item);
   if (!list.length) { info("Nothing is connected across this line", `Nothing is connected between ${deps.nameOf(a.app)} and ${deps.nameOf(b.app)}.`); return; }
   const one = list.length === 1 && list[0];

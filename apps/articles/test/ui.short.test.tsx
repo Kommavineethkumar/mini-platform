@@ -130,7 +130,7 @@ it("asks for twenty lines a press and three at a time, and offers the rest", asy
   expect(document.querySelector(".brief-note")).toBeNull();
 });
 
-it.each([["none", "Mini has no model to shorten them with. Add one in Settings › Models."], ["refused", "You can allow it in Settings › Apps."], ["limit", "Try again later."]])("stands in the posts' own words when there is no line to be had: %s", async (why, words) => {
+it.each([["none", "Mini has no model to shorten them with. Add one in Settings › Agent › Models."], ["refused", "You can allow it in Library › Installed."], ["limit", "Try again later."]])("stands in the posts' own words when there is no line to be had: %s", async (why, words) => {
   await start({ settings: ON, change: many(9), host: (f) => writes(f, async (i) => ({ line: i, stop: why })) });
   await press("The short version");
   await settle(20);

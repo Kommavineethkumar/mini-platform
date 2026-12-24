@@ -81,6 +81,8 @@ it("saves a first login from three fields, named after its site", async () => {
   await act(async () => press("New item"));
   const shown = [...host.querySelectorAll("form label.field")].filter(label => !label.closest("#vault-more-details, [aria-labelledby='vault-more-details-btn']")).map(label => label.firstChild?.textContent);
   expect(shown.slice(0, 3)).toEqual(["Site", "Username", "Password"]);
+  // Names and sites are not words of a language: nothing marks them as misspelled or changes them.
+  for (const name of ["Site", "Username"]) expect([...host.querySelectorAll("form label.field")].find(l => l.firstChild?.textContent === name)?.querySelector("input")?.getAttribute("autocorrect"), name).toBe("off");
   await fill("Site", "www.example.com"); await fill("Username", "ava"); await fill("Password", "S3cure!-and-long");
   await act(async () => { press("Save item"); }); await flush();
   expect(mock.create).toHaveBeenCalledWith({ kind: "login", name: "example.com", site: "https://www.example.com", username: "ava", password: "S3cure!-and-long" });

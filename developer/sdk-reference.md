@@ -348,7 +348,7 @@ await chat.send({ body: `@{user:${teammate}} the build is green` });
 
 ## mini.channels
 
-Send the owner a message through the chat channels they connected in Settings › Channels, and see which are connected. Five are built (Telegram, Discord, Slack, WhatsApp and iMessage), and none has yet been run against the real platform. Calls go to the host's `/api/v1/channels` routes. Declare what you use:
+Send the owner a message through the chat channels they connected in Settings › Devices and remote access › Channels, and see which are connected. Five are built (Telegram, Discord, Slack, WhatsApp and iMessage), and none has yet been run against the real platform. Calls go to the host's `/api/v1/channels` routes. Declare what you use:
 
 ```jsonc
 "capabilities": [
@@ -372,7 +372,7 @@ Send the owner a message through the chat channels they connected in Settings �
 
 ```ts
 const { sent } = await mini.channels.send("Your export is ready");
-if (sent === 0) showHint("Connect a chat in Settings › Channels to get this on your phone.");
+if (sent === 0) showHint("Connect a chat in Settings › Devices and remote access › Channels to get this on your phone.");
 ```
 
 ## mini.pty
@@ -436,6 +436,7 @@ if (sent === 0) showHint("Connect a chat in Settings › Channels to get this on
 | `holdDownloads?` | `boolean` | Downloads on this page wait for `answerDownload` where the engine can (CONTRACT § 3.1.1, F3-4). Omitted: they start at once. |
 | `startGround?` | `string` | While the person's look is dark, each new document stays behind this `#rrggbb` until the app has looked at it, 0.9 s at most (CONTRACT § 3.1 `create`; the built-in engine). |
 | `startHold?` | `string[]` | Host names whose pages are not drawn until the app has looked at each new document, 0.5 s at most, so that what the app takes off a page does not show first (CONTRACT § 3.1 `create`; the built-in engine). |
+| `pageMenu?` | `boolean` | The app draws the right-click menu of this page itself, from the page's `contextMenu` event (CONTRACT § 3.1; the built-in engine on Linux). Omitted: the system's menu. |
 <!-- sdk:end -->
 
 ## mini.ui

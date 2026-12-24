@@ -154,8 +154,8 @@ impl Native {
 
     fn exec_sync(&mut self, cmd: NativeCmd) -> MiniResult<Value> {
         match cmd {
-            NativeCmd::Create { id, app_id, view_instance: _, window, url, bounds, store, visible, third_party, start_ground, start_hold, stay_out, way_out } => {
-                self.create(&id, &app_id, &window, &url, bounds, store, visible, third_party, start_ground.as_deref(), &start_hold, stay_out, way_out)?;
+            NativeCmd::Create { id, app_id, view_instance: _, window, url, bounds, store, visible, third_party, start_ground, start_hold, stay_out, way_out, page_menu } => {
+                self.create(&id, &app_id, &window, &url, bounds, store, visible, third_party, start_ground.as_deref(), &start_hold, stay_out, way_out, page_menu)?;
                 Ok(json!({ "id": id }))
             }
             NativeCmd::Adopt { id, app_id, view_instance, fence } => {
@@ -433,7 +433,7 @@ impl Native {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn create(&mut self, id: &str, app_id: &str, win: &str, url: &str, bounds: Bounds, store: Store, visible: bool, third_party: Option<CookiePolicy>, start_ground: Option<&str>, start_hold: &[String], stay_out: Option<StayOut>, way_out: Option<u16>) -> MiniResult<()> {
+    fn create(&mut self, id: &str, app_id: &str, win: &str, url: &str, bounds: Bounds, store: Store, visible: bool, third_party: Option<CookiePolicy>, start_ground: Option<&str>, start_hold: &[String], stay_out: Option<StayOut>, way_out: Option<u16>, page_menu: bool) -> MiniResult<()> {
         // The capability removes the registry entry when it gave up waiting; then there is nothing to build.
         if !self.registry.contains(id) {
             return Err(MiniError::new(ErrorCode::Conflict, "The page was cancelled before it opened."));
@@ -641,11 +641,18 @@ impl Native {
         let view = build_overlay_child(builder, &layer, id, first, shown);
         #[cfg(target_os = "linux")]
         let _ = &window;
+        #[cfg(not(target_os = "linux"))]
+        let _ = page_menu;
         let view = view.map_err(|e| MiniError::internal(format!("Could not open the page: {e}")))?;
         #[cfg(target_os = "linux")]
         if store == Store::Agent {
             crate::gtk_window::full_screen_key(&view);
         }
+        #[cfg(target_os = "linux")]
+        crate::gtk_window::page_menu(&view, page_menu.then(|| {
+            let (shared, page) = (shared.clone(), id.to_string());
+            Box::new(move |asked: Value| if let Some(em) = shared.emitter(&page) { em.emit("contextMenu", asked) }) as Box<dyn Fn(Value)>
+        }));
         let perf_after_build = perf_t0.map(|_| Instant::now());
         #[cfg(windows)]
         if let Err(error) = observe_frame_messages(&view, frame_hook) {
@@ -872,7 +879,6 @@ fn build_overlay_child(builder: WebViewBuilder<'_>, layer: &Layer, id: &str, bou
     let view = builder.build_gtk(&scratch)?;
     crate::gtk_compositing::guard(&view);
     crate::gtk_window::enable_spell_checking(&view);
-    crate::gtk_window::name_page_menu(&view);
     let gw = view.webview();
     scratch.remove(&gw);
     gw.set_widget_name(id);

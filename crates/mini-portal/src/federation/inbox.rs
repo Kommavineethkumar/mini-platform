@@ -125,7 +125,7 @@ fn check(tx: &mut Tx<'_>, d: &Delivery, sender: &Sender) -> MiniResult<()> {
         return Err(invalid(format!("This portal reads delivery version {VERSION}.")));
     }
     if !matches!(d.conversation.kind, ConversationKind::Mail | ConversationKind::Dm) {
-        return Err(coded(MiniError::invalid("Only mail and direct messages go between organizations."), "federation_kind", json!({})));
+        return Err(coded(MiniError::invalid("Only mail and direct messages go between organisations."), "federation_kind", json!({})));
     }
     let m = &d.message;
     if d.to.is_empty() || d.to.len() > MAX_MEMBERS || (d.conversation.kind == ConversationKind::Dm && d.to.len() != 1) {
@@ -145,7 +145,7 @@ fn check(tx: &mut Tx<'_>, d: &Delivery, sender: &Sender) -> MiniResult<()> {
     }
     if let Some(org) = sender.org() {
         if tx.org_by_id(org)?.is_none() {
-            return Err(invalid("No such sending organization."));
+            return Err(invalid("No such sending organisation."));
         }
     }
     Ok(())
@@ -196,7 +196,7 @@ pub fn receive(tx: &mut Tx<'_>, d: &Delivery, sender: &Sender, budget: &Budget, 
     for (org_id, to) in by_org {
         // An org of this portal by its id; another portal's by the slug it gives.
         if !org_policy(tx, &org_id)?.admits(&d.origin, sender.org().unwrap_or(&d.org)) {
-            refuse(&mut out, &to, "federation_denied", "The receiving organization does not accept mail from there.");
+            refuse(&mut out, &to, "federation_denied", "The receiving organisation does not accept mail from there.");
             continue;
         }
         budget.take(Class::FedOrg, &org_id)?;

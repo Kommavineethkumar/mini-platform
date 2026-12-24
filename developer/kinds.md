@@ -124,7 +124,7 @@ No view: a worker and its actions.
 
 A small service can be one plain script: `mini app new <name> --kind service --script` writes `manifest.json`, `icon.svg` and a `worker.js` with no build step, and `mini app pack` zips the folder as it is. The worker is the same `export default { "<id>": (input, ctx) => ... }` table a built one has, in a single file with no `import` lines.
 
-A service runs when something calls one of its actions (an agent, the command line, another app) and, with a `background` block, by itself: when Mini starts, on a schedule, at an interval, or when one of a short list of events happens. It runs while Mini is running, including with no window open when the person keeps Mini in the background, and it stops when Mini quits. A service from outside Mini does nothing until the person turns it on in Settings, Running. See [Services and background work](background.md).
+A service runs when something calls one of its actions (an agent, the command line, another app) and, with a `background` block, by itself: when Mini starts, on a schedule, at an interval, or when one of a short list of events happens. It runs while Mini is running, including with no window open when the person keeps Mini in the background, and it stops when Mini quits. A service from outside Mini does nothing until the person turns it on in Settings › Advanced › Background tasks. See [Services and background work](background.md).
 
 ### Plugin (Add-on)
 

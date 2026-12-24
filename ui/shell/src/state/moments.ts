@@ -176,7 +176,7 @@ export function lookNow(now = Date.now()): Moment | null {
   const line = {
     id: m.id, lead: w.text, action: w.action, keys: chord ? chordKeys(chord, shortcutOs) : [], spokenKeys: chord ? spokenChord(chord, shortcutOs) : "",
     text: chord ? `${w.text} ${formatChord(chord, shortcutOs)}` : w.text,
-    spoken: `Tip: ${w.text}${chord ? ` ${spokenChord(chord, shortcutOs)}.` : ""} It is also in Settings, General, Tips so far.`,
+    spoken: `Tip: ${w.text}${chord ? ` ${spokenChord(chord, shortcutOs)}.` : ""} It is also in Settings › General › Tips so far.`,
   };
   const placed = () => remember((x) => markShown(x, m.id, dayOf(Date.now())));
   return showMoment(line, momentAnchor, { placed, run: () => run(m) }) ? m : null;

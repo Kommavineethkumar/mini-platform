@@ -4,4 +4,4 @@
 export const streamOn = (settings: Record<string, unknown> | null | undefined): boolean => settings?.labsStream === true;
 
 /** The one line the Stream view shows while the lab is off. */
-export const STREAM_OFF = "Stream is off. You can turn it on in Settings › Labs › Notes as one timeline.";
+export const STREAM_OFF = "Stream is off. You can turn it on in Settings › Advanced › Labs › Notes as one timeline.";
