@@ -27,7 +27,7 @@ export * from "./surfaces";
 import type { TopbarBlock } from "./topbar";
 import type { ToolbarState } from "./toolbar";
 import type { HandTarget } from "./remoteHand";
-import type { PlacesAnswer, TakeAnswer, TakeAsk } from "./places";
+import type { LookAnswer, PlacesAnswer, TakeAnswer, TakeAsk } from "./places";
 export * from "./topbar";
 // Commands and screens in the launcher: ./launcher.
 import type { LauncherBlock } from "./launcher";
@@ -53,6 +53,7 @@ export * from "./condense";
 export * from "./translate";
 // `host.git` result shapes and a unified-patch parser (crates/mini-caps/src/git.rs).
 export * from "./git";
+export * from "./database";
 // Conversations, messages and mail between people and bots (docs/design/collaboration-framework.md).
 export * from "./messages";
 // Task assignees, `task.assigned` and the org notification inbox (docs/design/company-and-federation.md).
@@ -969,6 +970,9 @@ export type BridgeMessage =
   | { mini: 1; type: "places.count.result"; re: string; count: number }
   | { mini: 1; type: "places.read"; id: string; room: string }
   | { mini: 1; type: "places.read.result"; re: string; answer: PlacesAnswer }
+  // `places.look` reads one room of the app in one of those places, on the person's press.
+  | { mini: 1; type: "places.look"; id: string; context: Context; room: string }
+  | { mini: 1; type: "places.look.result"; re: string; answer: LookAnswer }
   // `places.take` has the person choose one of those places in the shell's own dialog and opens the app's `view` there.
   | ({ mini: 1; type: "places.take"; id: string } & TakeAsk)
   | { mini: 1; type: "places.take.result"; re: string; answer: TakeAnswer }
@@ -1149,6 +1153,10 @@ export type BridgeMessage =
   // sidebar ids; the shell takes the app from the frame, opens its own picker, and tells the app nothing of it. Offered only while the
   // shell says `command labs.projects.pick {on: true}`, which it says to the apps on its list (`@mini/types/projectPick`).
   | { mini: 1; type: "project.pick"; items: PickItem[]; at?: { x: number; y: number } }
+  // "Choose from People" beside a box for names (`@mini/types/contactPick`). The shell opens its own list of the person's contacts, and
+  // hands over the name of the one they press with `command contact.picked {id, name}`. Heard only from the apps the shell told
+  // `command contact.pick.may {on: true}`, right after a press in that frame. A list closed without a press is not told.
+  | { mini: 1; type: "contact.pick"; id: string; at?: { x: number; y: number } }
   // Projects (labs): what a drag from such an app's list stands for, so a project in the sidebar can take it. The drag itself carries a mark
   // only. No items: the drag is over.
   | { mini: 1; type: "project.carry"; items: PickItem[] }
