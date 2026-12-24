@@ -16,7 +16,7 @@ import { owed, type OwedOut } from "./owed";
 import { follow, putThere, type SpendingState, stateOf, takeAway, takeOut } from "./spending";
 import { change, create, type Draft, keepMyName, listGroups, myName, notRead, open, refuse, sweep, whichGroup } from "./store";
 import { settle } from "./split";
-import { countWord, wentOver } from "./words";
+import { countWord, NO_BUDGET, wentOver } from "./words";
 
 /** One of this app's own actions that takes a change back, for the launcher's Undo (docs/CONTRACT.md, "Undo from the bar"). */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
@@ -368,7 +368,7 @@ export default defineWorker<Actions>({
     const { id } = await whichGroup(ctx, input?.group ?? "");
     return change(ctx, id, (d) => {
       const was = d.group, before: Record<string, unknown> = { group: id };
-      let said = "Saved";
+      let said = "Saved", also = "";
       if (input.name !== undefined) { before.name = was.name; d.group = { ...d.group, name: groupName(input.name) }; }
       if (input.currency !== undefined) {
         const code = currencyFrom(input.currency);
@@ -378,7 +378,7 @@ export default defineWorker<Actions>({
         before.currency = was.currency;
         d.group = { ...d.group, currency: code };
         // 50,000 rupees are not 50,000 dollars.
-        if (code !== was.currency && was.budget && input.budget === undefined) { const { budget, ...rest } = d.group; before.budget = budget && toDecimal(budget, was.currency); d.group = rest; }
+        if (code !== was.currency && was.budget && input.budget === undefined) { const { budget, ...rest } = d.group; before.budget = budget && toDecimal(budget, was.currency); d.group = rest; also = ` ${NO_BUDGET}`; }
       }
       if (input.archived !== undefined) {
         const { archived, ...rest } = d.group;
@@ -411,7 +411,7 @@ export default defineWorker<Actions>({
         d.group = input.intoSpending ? { ...rest, spend: spend ?? today() } : rest;
         said = input.intoSpending ? "From today, your shares go into Spending:" : "Your shares no longer go into Spending by themselves:";
       }
-      return groupSaved(d, `${said} ${d.group.name}.`, { action: "sharedcosts.group.update.v1", input: before, title: `Put ${was.name} back as it was` });
+      return groupSaved(d, `${said} ${d.group.name}.${also}`, { action: "sharedcosts.group.update.v1", input: before, title: `Put ${was.name} back as it was` });
     });
   },
 

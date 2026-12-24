@@ -420,6 +420,24 @@ describe("settling up", () => {
     await press("Undo");
     expect(document.querySelector(".all")?.textContent).toContain("₹210 over the ₹5,000 budget");
   });
+  it("writes a budget the way the person's language writes amounts", async () => {
+    vi.spyOn(navigator, "language", "get").mockReturnValue("de-DE");
+    const id = await goa(["Ana"]);
+    await run("cost.add", { group: id, what: "Hotel", amount: 3200 });
+    await run("group.update", { group: id, budget: 3000 });
+    await open();
+    expect(document.querySelector(".all")?.textContent).toMatch(/^200\s₹ over the 3\.000\s₹ budget\. Your share is 1\.600\s₹\.$/);
+  });
+  it("saves once when Enter is pressed twice", async () => {
+    const id = await goa(["Ana"]);
+    await open();
+    await press("Add cost");
+    await type("What for", "Tea");
+    await type("Amount (₹)", "20");
+    const form = document.querySelector<HTMLFormElement>("[role=dialog] form");
+    await act(async () => { for (let i = 0; i < 2; i++) form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 30)); });
+    expect(((await run("costs.list", { group: id })) as { entries: { what: string }[] }).entries.filter((e) => e.what === "Tea")).toHaveLength(1);
+  });
   it("refuses a day that is over before the first cost", async () => {
     const id = await goa();
     await run("cost.add", { group: id, what: "Hotel", amount: 100, paidBy: "Ana", date: "2026-12-31" });

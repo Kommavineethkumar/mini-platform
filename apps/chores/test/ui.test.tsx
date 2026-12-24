@@ -111,15 +111,44 @@ describe("first run", () => {
     await press("Undo");
     expect(text()).toContain("When did I last do that?");
   });
-  it("asks when a starter was last done instead of guessing", async () => {
+  it("asks when a starter was last done instead of guessing, and the answer adds it", async () => {
     await mount();
     await press("Change the water filter");
-    expect(dialog()?.textContent).toContain("Last done");
-    await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((r) => r.textContent === "Today")?.click(); });
-    await act(async () => { dialog()?.querySelector<HTMLElement>(".btn.primary")?.click(); }); await settle();
+    expect(text()).toContain("Change the water filter · Every 3 months");
+    expect(text()).toContain("When did you last do it?");
+    await press("Today");
     expect(group("Later")).toContain("Due 24 Mar");
-    expect(text()).toContain("Nothing due");
     expect(text()).toContain("Next: Change the water filter, on 24 Mar");
+  });
+  it("adds one from a line with Enter, says when it is due, and keeps the line for the next one", async () => {
+    await mount(); await settle(20);
+    const field = () => root.querySelector<HTMLInputElement>(".ch-start input");
+    expect(document.activeElement).toBe(field());
+    await key(await type("What needs doing, and how often", "Water the plants every 3 days, last done Monday"), "Enter"); await settle(20);
+    expect(group("Due")).toContain("Water the plants");
+    expect(group("Due")).toContain("Due today");
+    expect(field()?.value).toBe("");
+    expect(document.activeElement).toBe(field());
+    await type("What needs doing, and how often", "Polish the taps weekly"); await press("I don't know");
+    expect(group("Due")).toContain("Polish the taps");
+    // The next time there are chores, and nothing to start with.
+    await act(async () => { render(null, root); }); await mount();
+    expect(field()).toBeNull();
+  });
+  it("says beside the line why it cannot be added, and keeps it", async () => {
+    await mount();
+    await key(await type("What needs doing, and how often", "Water the plants every 900 days"), "Enter");
+    expect(root.querySelector('.ch-start [role="alert"]')?.textContent).toContain("How often can be from 1 to");
+    expect(root.querySelector<HTMLInputElement>(".ch-start input")?.value).toBe("Water the plants every 900 days");
+  });
+  it("is ready to type in when it is asked to start, and leaves a list with chores as it is", async () => {
+    shell.view.params = { startWith: "first" };
+    await mount(); await settle(20);
+    expect(document.activeElement).toBe(root.querySelector(".ch-start input"));
+    await run("chores.add.v1", { name: "Water the plants", rhythm: "3 days" });
+    await act(async () => { render(null, root); }); await mount(); await act(async () => { send("params", { startWith: "first" }); }); await settle(20);
+    expect(root.querySelector(".ch-start")).toBeNull();
+    expect(document.activeElement).toBe(document.body);
   });
   it("keeps what was typed when something is wrong, and says it beside it", async () => {
     await mount();
@@ -129,7 +158,7 @@ describe("first run", () => {
   });
   it("adds several ideas in one press", async () => {
     await mount();
-    await press("Pick from ideas");
+    await press("More ideas");
     for (const n of ["Wash the bed sheets", "Service the car"]) await act(async () => { [...document.querySelectorAll<HTMLLabelElement>("label.mini-check")].find((l) => l.textContent?.startsWith(n))?.querySelector("input")?.click(); });
     await press("Add 2 chores");
     expect(text()).toContain("2 due");

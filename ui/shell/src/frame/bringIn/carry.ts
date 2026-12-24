@@ -8,6 +8,7 @@ import { api, HostError } from "../../api/client";
 import { slimFile, MAX_FILE, MAX_READ, IMPORT_ACTION, UNDO_ACTION, previewNote } from "../../state/movingStore";
 import { activeContext, appById, focusView, layout, openView } from "../../state/store";
 import { sameContext } from "../../state/contextSwitch";
+import { meantFirst } from "../../state/viewsUsed";
 import { callFrame, frameById } from "../bridge";
 import { type BroughtFile, parseBrought } from "@mini/sdk/broughtFile";
 import { APP, freeName, plainName, type AppKey } from "./places";
@@ -48,7 +49,7 @@ export async function handToApp(key: AppKey, brought: File | readonly BroughtFil
 /** The app's view, in front: the one that is open, as its icon in the sidebar would bring it, else a new one. */
 function showApp(appId: string): string | null {
   const main = appById.peek().get(appId)?.manifest.views[0]?.id;
-  const open = layout.peek().items.find((i) => i.appId === appId && i.viewId === main && i.slot !== "sidebar-panel");
+  const open = meantFirst(layout.peek().items.filter((i) => i.appId === appId && i.viewId === main && i.slot !== "sidebar-panel"))[0];
   if (open) { focusView(open.id); return open.id; }
   return openView({ appId, viewId: main });
 }

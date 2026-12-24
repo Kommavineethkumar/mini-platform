@@ -66,20 +66,58 @@ const changed = async () => { await act(async () => { for (const fn of fake.list
 const back = (days: number) => dateText(localDay() - days);
 
 describe("the first time", () => {
-  it("offers one button and four plain starters; pressing one adds it for every day and leaves the others", async () => {
+  it("two habits are ticked for today with two presses", async () => {
     await open();
-    expect(heading()).toBe("No habits yet");
-    expect(names()).toEqual(["Add habit", "Read", "Walk", "Drink water", "Go to bed on time", "Import them"]);
-    await press("Walk");
+    expect(heading()).toBe("What do you want to do regularly?");
+    await press("Walk: I did it today");
+    expect(heading()).toBe("1 of 1 done");
+    expect(focused()).toBe("Walk, today");
+    await press("Read: I did it today");
+    expect(heading()).toBe("2 of 2 done");
+    expect(rows().slice(0, 2)).toEqual(["Walk", "Read"]);
+    expect(names()).not.toContain("Read: I did it today");
+    expect(names()).toContain("Drink water: I did it today");
+    expect(fake.title).toEqual(["Habits", "2 of 2 done"]);
+  });
+  it("adds one for later without a tick, and the picks are gone the next time Habits opens", async () => {
+    await open(); await press("Add Walk");
     expect(heading()).toBe("0 of 1 done");
     expect(text()).toContain("Every day");
-    expect(names()).toContain("Drink water");
-    expect(names()).toContain("Read");
-    expect(fake.title).toEqual(["Habits", "0 of 1 done"]);
+    act(() => render(null, root)); await open();
+    expect(names()).not.toContain("Add Read");
+    expect(names()).not.toContain("A habit of your own");
+  });
+  it("adds a person's own from one line, and keeps the line for the next one", async () => {
+    await open();
+    await type("A habit of your own", "Piano on Mon and Thu");
+    expect(text()).toContain("Piano · Mon and Thu.");
+    await key("Enter");
+    expect((await run("habits.list.v1", {})).habits[0]).toMatchObject({ name: "Piano", days: ["mon", "thu"], today: { state: "open" } });
+    expect((control("A habit of your own") as HTMLInputElement).value).toBe("");
+    expect(focused()).toBe("A habit of your own");
+    await type("A habit of your own", "piano"); await key("Enter");
+    expect(text()).toContain("You already have a habit called Piano.");
+    expect((control("A habit of your own") as HTMLInputElement).value).toBe("piano");
+  });
+  it("opens the whole form filled in with what was typed", async () => {
+    await open();
+    await type("A habit of your own", "Swim 4 times a week"); await press("Change that");
+    expect((control("Name") as HTMLInputElement).value).toBe("Swim");
+    await press("Add habit");
+    expect((await run("habits.list.v1", {})).habits[0]).toMatchObject({ name: "Swim", every: "week", times: 4 });
+  });
+  it("is ready for the keyboard when it is asked to start, and leaves a list with habits as it is", async () => {
+    await open();
+    const ask = async () => { await act(async () => { for (const fn of fake.listeners.get("params") ?? []) fn({ startWith: "first" }); }); await settle(); };
+    await ask(); await ask();
+    expect(focused()).toBe("Read: I did it today");
+    expect((await run("habits.list.v1", {})).habits).toEqual([]);
+    await press("Read: I did it today"); (document.activeElement as HTMLElement).blur(); await ask();
+    expect(document.activeElement).toBe(document.body);
   });
   it("adds one from the form with the keyboard, and goes to it", async () => {
     await open();
-    await press("Add habit");
+    await press("Choose days, an amount or a start date");
     expect(focused()).toBe("Name");
     await key("Enter");
     expect(document.body.textContent).toContain("Give the habit a name, such as Read or Walk.");
@@ -90,7 +128,7 @@ describe("the first time", () => {
     await key("Escape"); await press("Discard");
     await act(async () => { await new Promise((r) => setTimeout(r, 40)); }); await settle();
     expect(document.querySelector("[role=dialog]")).toBeNull();
-    await press("Add habit"); await type("Name", "Practise the piano"); await press("On chosen days"); await press("Wednesday"); await press("Thursday");
+    await press("Choose days, an amount or a start date"); await type("Name", "Practise the piano"); await press("On chosen days"); await press("Wednesday"); await press("Thursday");
     await act(async () => { control("Name").focus(); }); await key("Enter");
     expect(document.querySelector("[role=dialog]")).toBeNull();
     expect((await run("habits.list.v1", {})).habits[0]).toMatchObject({ name: "Practise the piano", days: ["mon", "thu", "fri"] });
@@ -193,7 +231,7 @@ describe("today", () => {
     await open();
     await press("More"); expect(names()).not.toContain("Deleted habits"); await key("Escape");
     await press("More for Read"); await press("Delete"); await press("Dismiss");
-    expect(heading()).toBe("No habits yet");
+    expect(heading()).toBe("What do you want to do regularly?");
     await press("More"); await press("Deleted habits");
     expect(document.querySelector("[role=dialog]")?.textContent).toContain("Deleted today");
     await press("Bring back Read");
@@ -356,7 +394,7 @@ describe("files", () => {
     expect(names()).toContain("Undo");
     await press("Undo");
     expect(words()).toContain("Took back 1 habit from Loop Habits CSV 2026-12-24.zip.");
-    expect(heading()).toBe("No habits yet");
+    expect(heading()).toBe("What do you want to do regularly?");
   });
   it("says why a file cannot be read", async () => {
     await open();
@@ -375,7 +413,7 @@ describe("a habit that ticks itself", () => {
   it("is set in its details, is ticked at once for what was done today, and says so with a way back", async () => {
     offer("flashcards.answered.v1"); answered(3);
     await open();
-    await press("Add habit"); await type("Name", "Spanish"); await press("More details");
+    await press("Choose days, an amount or a start date"); await type("Name", "Spanish"); await press("More details");
     expect([...document.querySelectorAll("select option")].map((o) => o.textContent)).toEqual(["No, I tick it myself", "When I answer cards in Flashcards"]);
     await choose("Tick it for me", "flashcards"); await type("Only decks with this in their name", "spanish"); await press("Add habit"); await settle();
     expect(heading()).toBe("1 of 1 done");
@@ -395,7 +433,7 @@ describe("a habit that ticks itself", () => {
   it("is not offered when neither app is there", async () => {
     offer("notes.list.v1");
     await open();
-    await press("Add habit"); await press("More details");
+    await press("Choose days, an amount or a start date"); await press("More details");
     expect(document.querySelector("select")).toBeNull();
   });
 });

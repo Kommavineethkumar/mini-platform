@@ -241,6 +241,24 @@ export function usePanelState(host: HelperHost, options: HelperOptions): { helpe
 
 `examples/hello-panel` is the whole pane: a manifest with one `host.service` command, the three screens (starting, failed with the program's output and Restart, ready), and a test for each.
 
+### A language server
+
+A program that talks over stdin and stdout (a language server, a debug adapter) has no port. Use `createStdioHelper` from `@mini/sdk/helper`: each message you send is one whole JSON body, and each one you get back is too, because Mini adds and removes the `Content-Length` framing.
+
+```ts
+const ls = createStdioHelper(mini, { id: "ts", command: "typescript-language-server", args: ["--stdio"], workspace: true, unusedStopMs: 60_000 });
+ls.onMessage((text) => receive(JSON.parse(text)));
+ls.onState((s) => render(s)); // starting, ready { workspace }, reconnecting, or failed { message, logTail, reason }
+await ls.start();
+ls.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params }));
+```
+
+- **`workspace: true`** starts the program in the workspace's folder; `state().workspace` is its absolute path, for `rootUri`. You cannot name a folder. Your app must also hold `host.fs` with a `${workspace}` root; without it, or in a workspace with no folder, the start fails with a sentence that says so.
+- **`unusedStopMs`** (5,000 to 600,000) stops the program once no view has been connected for that long, so a pane that closes leaves nothing running.
+- **One view at a time** can be connected to a helper. If the connection drops while the program runs, it reconnects once by itself; a message that was on its way can be lost.
+- **`dispose()`** closes the connection; **`stop()`** ends the program.
+- Mini does not install programs. `failed` with `reason: "command_missing"` means that it is not on this computer.
+
 ## vault
 
 Access to saved logins without ever seeing a secret. `list` returns metadata; `fill` puts a credential into one of your own native pages, and only on the login's own site. Accepting the capability does not allow silent use: **every** `list` and `fill` raises a request, unless the person set an "always allow" rule. Show a waiting state, because the call can take up to two minutes.

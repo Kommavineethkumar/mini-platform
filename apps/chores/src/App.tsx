@@ -3,7 +3,8 @@ import { useBrought, windowOpen } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
-import { Badge, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, Popover, Segmented, Skeleton } from "@mini/kit";
+import { onStartWith } from "@mini/sdk/startWith";
+import { Badge, Button, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, Popover, Segmented, Skeleton } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { ChoreForm, type FormValues } from "./ChoreForm";
@@ -13,22 +14,24 @@ import { ChorePage } from "./ChorePage";
 import type { ChoreRow } from "./core";
 import { DeletedDialog } from "./DeletedDialog";
 import { EntryDialog } from "./EntryDialog";
-import { STARTERS, type Idea } from "./ideas";
+import type { Idea } from "./ideas";
 import { IdeasDialog } from "./IdeasDialog";
 import { ImportChores } from "./ImportChores";
 import { FilteredList, focusRow, Frame, Summary, useMessages } from "./parts";
 import { PutOffDialog } from "./PutOffDialog";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { ShareDialog } from "./ShareDialog";
+import { shareOwn } from "./shareOwn";
 import { SharedChores } from "./SharedChores";
 import { waitsFor } from "./shared";
+import { focusLine, StartLine } from "./StartLine";
 import { chores, useChores, useWide, type Loaded } from "./useChores";
 import { useShared, type Shared } from "./useShared";
 import { useTeam } from "./useTeamRoom";
 import type { Entry, Undo } from "./worker";
 
 const TITLE = "Chores";
-type Open = { kind: "add"; idea?: Idea } | { kind: "edit"; row: ChoreRow } | { kind: "done-on"; row: ChoreRow } | { kind: "put-off"; row: ChoreRow } | { kind: "entry"; row: ChoreRow; entry: Entry } | { kind: "share"; row: ChoreRow } | { kind: "ideas" } | { kind: "remind" } | { kind: "deleted" } | { kind: "import"; brought?: BroughtFile[] };
+type Open = { kind: "add" } | { kind: "edit"; row: ChoreRow } | { kind: "done-on"; row: ChoreRow } | { kind: "put-off"; row: ChoreRow } | { kind: "entry"; row: ChoreRow; entry: Entry } | { kind: "share"; row: ChoreRow } | { kind: "ideas" } | { kind: "remind" } | { kind: "deleted" } | { kind: "import"; brought?: BroughtFile[] };
 
 const choreOf = (params: unknown): string | null => {
   const id = (params as { chore?: unknown } | null | undefined)?.chore;
@@ -69,7 +72,7 @@ export function App() {
   const switcher = shared && <Segmented label="Whose chores" value={side} onChange={setSide} items={[
     { value: "yours", label: "Yours" }, { value: "shared", label: <><span class="ch-place">{shared.place}</span>{yourTurn > 0 && <span class="ch-yours"><Badge>{yourTurn}</Badge><span class="sr-only"> waiting for you</span></span>}</> }]} />;
   return shared && side === "shared"
-    ? <SharedChores key={team?.key} shared={shared} today={own.list?.today ?? ""} switcher={switcher} reminding={reminding} wanted={wanted} onWanted={() => setWanted(null)} />
+    ? <SharedChores key={team?.key} shared={shared} today={own.list?.today ?? ""} switcher={switcher} reminding={reminding} own={own.list?.chores ?? []} onShareOwn={(rows) => shareOwn(rows, shared, own.reload)} wanted={wanted} onWanted={() => setWanted(null)} />
     : <OwnChores own={own} shared={shared} switcher={switcher} reminding={reminding} asked={asked} onAsked={() => setAsked(null)} brought={brought} onBrought={() => setBrought(null)} />;
 }
 
@@ -96,6 +99,12 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
   useEffect(() => { if (list) mini.ui.setTitle(TITLE, !list.chores.length ? undefined : list.due ? `${list.due} due` : "Nothing due"); }, [list]);
   // Nothing of a person's own list has a name for anyone else.
   useEffect(() => { mini.shared?.show(null); }, []);
+
+  // Nothing here yet: the line for the first chore has the keyboard, and stays for the next ones until Chores is opened again.
+  const none = !!list && !list.chores.length, [starting, setStarting] = useState(false), [startAsked, setStartAsked] = useState(false);
+  useEffect(() => onStartWith(mini, "first", () => setStartAsked(true)), []);
+  useEffect(() => { if (none) setStarting(true); if (none || starting) focusLine(); }, [none]);
+  useEffect(() => { if (startAsked && list) { setStartAsked(false); if (none && !dialog) focusLine(); } }, [startAsked, list]);
 
   const rows = list?.chores ?? [];
   const today = list?.today ?? "";
@@ -170,16 +179,12 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
     await reload();
     say(change ? `Entry changed: ${row.name}` : `Entry removed: ${row.name}`, capital(r.chore.when), r.undo);
   }
-  /** The chore moves: it is on the shared list first, then off this one, where Deleted chores still has it with its notes. */
   async function share(row: ChoreRow) {
     if (!shared) return;
-    const { history } = await chores.call("chores.last.v1", { id: row.id, limit: 60 });
-    const added = await shared.add({ ...row, rhythm: `${row.every} ${row.unit}`, months: row.months ?? [] }, { days: history.map((e) => e.date), putOff: row.putOff ? row.due : undefined });
-    const r = await chores.call("chores.delete.v1", { id: row.id });
+    const r = await shareOwn([row], shared, reload);
     setDialog(null);
     if (openId === row.id) setOpenId(null);
-    await reload();
-    tell(`Shared with ${shared.place}: ${row.name}`, undefined, async () => { await mini.call(r.undo.action, r.undo.input); await reload(); await added.back(); });
+    tell(`Shared with ${shared.place}: ${row.name}`, undefined, r.back);
   }
   async function addIdeas(ideas: Idea[]) {
     const r = await chores.call("chores.addmany.v1", { chores: ideas });
@@ -199,7 +204,7 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
   const close = () => { const id = openId; setOpenId(null); if (id) requestAnimationFrame(() => focusRow(id)); };
   const page = open && <ChorePage key={open.id} row={open} today={today} version={version} onDone={done} onDoneOn={(row) => setDialog({ kind: "done-on", row })} onResume={(row) => void setPaused(row, false)} onMenu={setMenu} onEntry={(row, entry) => setDialog({ kind: "entry", row, entry })} />;
   const dialogs = dialog && (
-    dialog.kind === "add" ? <ChoreForm idea={dialog.idea} places={list?.places ?? []} today={today} onSave={(v) => saveChore(v)} onClose={() => setDialog(null)} />
+    dialog.kind === "add" ? <ChoreForm places={list?.places ?? []} today={today} onSave={(v) => saveChore(v)} onClose={() => setDialog(null)} />
     : dialog.kind === "edit" ? <ChoreForm row={dialog.row} places={list?.places ?? []} today={today} onSave={(v) => saveChore(v, dialog.row)} onClose={() => setDialog(null)} />
     : dialog.kind === "done-on" ? <EntryDialog name={dialog.row.name} today={today} onSave={(date, note) => saveDone(dialog.row, date, note)} onClose={() => setDialog(null)} />
     : dialog.kind === "put-off" ? <PutOffDialog row={dialog.row} today={today} onSave={(to) => savePutOff(dialog.row, to)} onClose={() => setDialog(null)} />
@@ -211,6 +216,7 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
     : <DeletedDialog onRestore={async (id) => { await chores.call("chores.restore.v1", { id }); await reload(); }} onClose={() => setDialog(null)} />
   );
 
+  const start = <StartLine have={rows.map((r) => r.name)} today={today} first={!rows.length} onAdd={(v) => saveChore(v)} onForm={() => setDialog({ kind: "add" })} onIdeas={() => setDialog({ kind: "ideas" })} />;
   const next = list?.summary.replace(/^Nothing due\. ?/, "") ?? "";
   return (
     <Frame wide={wide} view={list ? (rows.length ? "list" : "empty") : undefined} open={open} page={page} onClose={close} rest={<>
@@ -232,9 +238,8 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
           {switcher}
           {error && <ErrorNote error={error} />}
           {rows.length === 0 ? (
-            <EmptyPanel fill level={2} icon="sync" title="When did I last do that?" body="Add the things you do every so often. Chores remembers when each was done and says when it is due again."
-              action={{ label: "Add chore", onClick: () => setDialog({ kind: "add" }), haspopup: "dialog" }} secondary={{ label: "Pick from ideas", onClick: () => setDialog({ kind: "ideas" }), haspopup: "dialog" }}>
-              <div class="ch-first"><ChipGroup label="Start with one of these" class="ch-starters">{STARTERS.map((i) => <Chip key={i.name} icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add", idea: i })}>{i.name}</Chip>)}</ChipGroup>
+            <EmptyPanel fill level={2} icon="sync" title="When did I last do that?" body="Add the things you do every so often. Chores remembers when each was done and says when it is due again.">
+              <div class="ch-first">{start}
               <p class="muted ch-import">{"Do you have a list already? "}<LinkButton size="inline" onClick={() => setDialog({ kind: "import" })}>Import it</LinkButton></p>
               {list.deleted > 0 && <Button size="sm" kind="ghost" onClick={() => setDialog({ kind: "deleted" })}>Deleted chores</Button>}</div>
             </EmptyPanel>
@@ -244,6 +249,7 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
               <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 250, y: r.bottom + 4 }); }} />
             </Summary>
             <FilteredList rows={rows} added={added} places={list.places} above={list.due ? "" : next} held={held} openId={wide ? openId : null} onOpen={(r) => setOpenId(r.id)} onDone={done} onResume={(r) => void setPaused(r, false)} onMenu={setMenu} />
+            {starting && start}
           </>}
         </>}
     </Frame>
