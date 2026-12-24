@@ -56,7 +56,7 @@ describe("adding from what a service's page says", () => {
     expect(put).toHaveBeenCalledWith("weather", { command: "npx", args: ["-y", "weather-mcp"], env: { WEATHER_API_KEY: "sk-1234567890" }, sandbox: true });
     // Nothing runs yet: the next thing is the question, with exactly what would run and how far it reaches.
     expect(text()).toContain("Allow weather?");
-    expect(text()).toContain("Mini will run npx -y weather-mcp.");
+    expect(text()).toContain("Mini will run this program:npx -y weather-mcp");
     expect(text()).toContain("Your other files stay closed to it.");
   });
 

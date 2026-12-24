@@ -57,7 +57,7 @@ try {
   assert.ok(spill.scroll <= spill.client + 1 && spill.page <= spill.view, `nothing spills sideways at 400 px: ${JSON.stringify(spill)}`);
   await dialog.getByRole('button', { name: 'Continue' }).click();
   // The question comes next, with exactly what would run.
-  await dialog.getByText('Mini will run npx -y slack-mcp-server@1.3.0.').waitFor();
+  await dialog.getByText('npx -y slack-mcp-server@1.3.0', { exact: true }).waitFor();
   await dialog.getByRole('button', { name: 'Not now' }).click();
   await dialog.waitFor({ state: 'detached' });
   assert.equal(puts.length, 1);

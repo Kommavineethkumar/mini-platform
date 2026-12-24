@@ -72,7 +72,7 @@ export function McpServers(props: PageProps) {
               empty={<SettingsNone icon="server" title="Nothing added yet" sub="Add a service, like Slack or Figma, and the agent can use its tools." />}
               columns={[
                 { key: "n", title: "Name", render: (s) => <span><b style={{ fontWeight: "var(--fw-semibold)" }}>{s.name}</b><span class="muted mono" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{s.transport === "stdio" ? [s.command, ...(s.args ?? [])].join(" ") : s.url}</span></span> },
-                { key: "t", title: "What it can do", render: (s) => (s.tools.length ? <Button size="sm" kind="ghost" label={`${toolsLine(s)}, ${s.name}`} onClick={() => setLooking(s.name)}>{toolsLine(s)}</Button> : <span class="muted">Not known yet</span>) },
+                { key: "t", title: "What it can do", render: (s) => (s.tools.length ? <Button size="sm" kind="ghost" class="mcp-what" label={`${toolsLine(s)}, ${s.name}`} onClick={() => setLooking(s.name)}>{toolsLine(s)}</Button> : <span class="muted">Not known yet</span>) },
                 { key: "s", title: "Status", render: (s) => <span><Pill kind={STATUS_META[s.status].pill}>{STATUS_META[s.status].text}</Pill>{s.error && <span style={{ display: "block", fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{s.error}</span>}</span> },
                 { key: "a", title: "", width: 150, align: "right", render: (s) => { const p = s.enabled && s.waiting ? { label: "Look at changes" } : primaryAction(s); return p ? <Button size="sm" disabled={act.busy} onClick={() => press(s)}>{p.label}</Button> : null; } },
                 { key: "m", title: "", width: 44, align: "right", render: (s) => (
@@ -101,6 +101,7 @@ export function McpServers(props: PageProps) {
       {consent && (
         <Dialog title={`Allow ${consent.name}?`} width={480} onClose={() => setConsent(undefined)}
           footer={<><Button onClick={() => setConsent(undefined)}>Not now</Button><Button kind="primary" onClick={() => { const s = consent; setConsent(undefined); void run(s, "start"); }}>Allow and start</Button></>}>
+          <div class="mcp-does">{consent.transport === "stdio" ? "Mini will run this program:" : "Mini will connect to:"}</div>
           <div class="mcp-run">{consentText(consent)}</div>
           <ul class="mcp-lines">
             {(consent.transport === "stdio" ? commandWarnings(consent.command ?? "", consent.args ?? []) : openAddress(consent.url) ? ["This address is not encrypted. Others on the network could read what is sent, a key too."] : []).map((w) => <li key={w} class="warn">{w}</li>)}
@@ -226,7 +227,7 @@ function ServerDialog({ editing, draft, others, canLimit, onClose, onOpenVault, 
             <PresetGuide preset={preset} value={tokenId} error={errs.token} onOpenVault={onOpenVault}
               onPick={(id) => { const next = { ...d, env: envWithToken(preset, d.env, id) }; setTokenId(id); setD(next); if (JSON.stringify(d) === JSON.stringify(generated)) setGenerated(next); setErrs({ ...errs, token: "" }); }} />
           ) : (
-            <TextArea label="Address or command" value={pasted} onInput={paste} rows={pasted.includes("\n") ? 6 : 2} placeholder="https://mcp.example.com/mcp" mono error={errs.paste || (pasted.trim() && read && !read.ok ? read.problem : undefined)}
+            <TextArea label="Address or command" value={pasted} onInput={paste} rows={Math.min(8, Math.max(2, pasted.split("\n").reduce((n, l) => n + Math.ceil((l.length || 1) / 52), 0)))} placeholder="https://mcp.example.com/mcp" mono error={errs.paste || (pasted.trim() && read && !read.ok ? read.problem : undefined)}
               hint={found ? <>{d.transport === "http" ? "Connects to a web address" : "Runs a program on this computer"}, as <b>{d.name}</b>.</> : "Copy it from the service's page, where it says MCP. The whole block of settings works too."} />
           )}
           {keys.map((k) => (

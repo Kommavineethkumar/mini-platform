@@ -37,11 +37,11 @@ export function McpTools({ server, onChanged, onClose, toast }: { server: McpSer
         <div class="mcp-tool-n" title={t.name}>{toolTitle(t)}{t.change && <Pill kind="warn">{t.change === "new" ? "New" : "Changed"}</Pill>}</div>
         {t.change === "changed" && t.was ? (
           <dl class="mcp-tool-was">
-            {t.was.title !== t.title && <><dt>Name before</dt><dd>{t.was.title}</dd></>}
+            {t.was.title !== (t.title ?? t.name) && <><dt>Name before</dt><dd>{t.was.title}</dd></>}
             {t.was.description !== (t.description ?? "") && <><dt>Before</dt><dd>{t.was.description || "It said nothing"}</dd><dt>Now</dt><dd>{t.description || "It says nothing"}</dd></>}
             {t.was.description === (t.description ?? "") && t.description && <><dt>It says</dt><dd>{t.description}</dd></>}
             {!same(t.was.inputs, t.inputs ?? []) && <><dt>Asked for before</dt><dd>{t.was.inputs.join(", ") || "Nothing"}</dd><dt>Asks for now</dt><dd>{(t.inputs ?? []).join(", ") || "Nothing"}</dd></>}
-            {t.was.title === t.title && t.was.description === (t.description ?? "") && same(t.was.inputs, t.inputs ?? []) && <><dt>What changed</dt><dd>How it describes what it takes</dd></>}
+            {t.was.title === (t.title ?? t.name) && t.was.description === (t.description ?? "") && same(t.was.inputs, t.inputs ?? []) && <><dt>What changed</dt><dd>How it describes what it takes</dd></>}
           </dl>
         ) : t.description && <div class="mcp-tool-d">{t.description}</div>}
         <div class="muted mcp-tool-e">{toolEffect(t)}</div>
@@ -55,7 +55,7 @@ export function McpTools({ server, onChanged, onClose, toast }: { server: McpSer
       <ErrorNote error={act.error} />
       {waiting.length > 0 && (
         <section class="mcp-tools-new" aria-label="New and changed">
-          <div class="mcp-tools-h">{waiting.length === 1 ? "This one is new or different since you allowed it. It stays off until you allow it." : "These are new or different since you allowed them. They stay off until you allow them."}</div>
+          <div class="mcp-tools-h">{waiting.length === 1 ? "This one is new or different, so the agent can't use it yet." : "These are new or different, so the agent can't use them yet. Turn off any you don't want."}</div>
           {waiting.map(row)}
         </section>
       )}

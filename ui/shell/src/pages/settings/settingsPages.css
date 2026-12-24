@@ -143,6 +143,8 @@
   .set-row.sc-row > .tx { flex-basis: 160px; }
 }
 
+/* In the table: what it can do is a button, in line with the plain words of the other rows. */
+.btn.mcp-what { margin-left: calc(-1 * var(--sp-25)); text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px; }
 /* What a source's tools can do: a name, its maker's words, what it may do, and its switch. */
 .mcp-tool { display: flex; align-items: flex-start; gap: var(--sp-4); padding: var(--sp-3) 0; border-top: 1px solid var(--hair-0); }
 .mcp-tool:first-child { border-top: 0; }
@@ -156,6 +158,7 @@
 .mcp-tools-new { padding: var(--sp-3); margin-bottom: var(--sp-3); border-radius: var(--r-md); background: var(--fill); }
 .mcp-tools-h { font-size: var(--fs-sm); }
 /* The question before a source starts: exactly what runs, then what to look at twice. */
-.mcp-run { margin: 0 0 var(--sp-3); padding: var(--sp-3); border-radius: var(--r-md); background: var(--fill); font-family: var(--mono); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.mcp-does { font-size: var(--fs-body); }
+.mcp-run { margin: var(--sp-2) 0 var(--sp-3); padding: var(--sp-3); border-radius: var(--r-md); background: var(--fill); font-family: var(--mono); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 .mcp-lines { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--sp-2); font-size: var(--fs-body); }
 .mcp-lines .warn { color: var(--danger-ink); font-weight: var(--fw-medium); }

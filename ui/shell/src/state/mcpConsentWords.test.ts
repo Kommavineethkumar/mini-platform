@@ -1,7 +1,7 @@
 // The request that asks to start a tool the person set up: the card says exactly what will run, in Settings' words.
 import { describe, expect, it } from "vitest";
 import type { ApprovalRequest } from "@mini/types";
-import { mcpChange, mcpStart, mcpStartWhat } from "./mcpConsentWords";
+import { mcpChange, mcpStart } from "./mcpConsentWords";
 import { cardFor } from "./trustModel";
 import { consentText, type McpServer } from "../pages/settings/mcpServersModel";
 
@@ -21,11 +21,11 @@ describe("mcpStart", () => {
     expect(mcpStart(start({ command: undefined }))).toBeUndefined();
   });
 
-  it("says the same first clause as Settings' consent line", () => {
+  it("names exactly what Settings' question names", () => {
     const stdio: McpServer = { name: "linear", transport: "stdio", command: "npx", args: ["-y", "linear-mcp"], enabled: true, status: "needs_consent" } as McpServer;
     const remote: McpServer = { name: "linear", transport: "http", url: "https://mcp.linear.app/sse", enabled: true, status: "needs_consent" } as McpServer;
-    expect(consentText(stdio).startsWith(`Mini will ${mcpStartWhat(start({}).detail)}.`)).toBe(true);
-    expect(consentText(remote).startsWith(`Mini will ${mcpStartWhat(http().detail)}.`)).toBe(true);
+    expect(consentText(stdio)).toBe(mcpStart(start({}))?.command);
+    expect(consentText(remote)).toBe(mcpStart(http())?.url);
   });
 });
 

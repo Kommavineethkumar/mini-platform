@@ -1,6 +1,8 @@
 // MCP servers Mini connects to (CONTRACT 3.10, HOST_API "MCP servers"): shapes, form validation and wording. Pure.
 import { reachText } from "../../state/mcpConsentWords";
 
+export { toolTitle } from "../../state/mcpConsentWords";
+
 export type McpStatus = "disabled" | "needs_consent" | "idle" | "starting" | "running" | "error";
 export type McpEffect = "none" | "local" | "external" | "destructive";
 
@@ -41,13 +43,6 @@ export const EFFECT_TEXT: Record<McpEffect, string> = {
   none: "Only reads", local: "Changes data in Mini", external: "Reaches outside Mini", destructive: "Can delete or overwrite",
 };
 
-/** A tool's name as a person reads it: `create_issue` is "Create issue". */
-export function toolTitle(t: Pick<McpTool, "name" | "title">): string {
-  if (t.title && t.title !== t.name) return t.title;
-  const s = t.name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[._-]+/g, " ").trim().toLowerCase();
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
-
 /** What a tool can do, in a word or two, beside its name. Mini's own judgement; only the first is the maker's. */
 export function toolEffect(t: Pick<McpTool, "sideEffect" | "says">): string {
   if (t.sideEffect === "destructive") return "Can delete or overwrite";
@@ -71,11 +66,8 @@ export function primaryAction(s: McpServer): { label: string; action: "start" | 
   return { label: s.status === "error" ? "Try again" : "Start", action: "start" };
 }
 
-/** One-line explanation of what "Allow and start" does, shown before the person agrees (consent is once per server). */
-export function consentText(s: McpServer): string {
-  const what = s.transport === "stdio" ? `run ${[s.command, ...(s.args ?? [])].filter(Boolean).join(" ")}` : `connect to ${s.url}`;
-  return `Mini will ${what}.`;
-}
+/** Exactly what "Allow and start" runs or connects to: the command line, or the address. */
+export const consentText = (s: McpServer): string => (s.transport === "stdio" ? [s.command, ...(s.args ?? [])].filter(Boolean).join(" ") : s.url ?? "");
 
 /** How far it reaches once it runs, and what stays asked: the lines under the command. `short` writes a folder as people do. */
 export function consentLines(s: McpServer, short: (path: string) => string = (p) => p): string[] {

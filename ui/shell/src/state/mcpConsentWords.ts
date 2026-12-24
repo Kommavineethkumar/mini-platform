@@ -1,6 +1,5 @@
 // The words for the request that asks to start a tool (an MCP server) the person set up in Settings. One place for the
-// sentence, so the approval card and Settings' "Allow and start" line (`consentText` in pages/settings/mcpServersModel.ts)
-// say the same thing about what will run. Pure: the card cleans what it shows (secrets, control characters).
+// words, so the approval card and Settings' "Allow and start" question (pages/settings/McpServers.tsx) say the same thing. Pure: the card cleans what it shows (secrets, control characters).
 import type { ApprovalRequest } from "@mini/types";
 
 /** What starting the tool does, read from the host's request detail (names only: no env or header values are in it). */
@@ -49,6 +48,13 @@ export function reachText(sandbox: boolean | undefined, places: readonly string[
     : "It is a program that can open anything you can open on this computer. Allow it only if you trust who made it.";
 }
 
+/** A tool's name as a person reads it: `create_issue` is "Create issue". */
+export function toolTitle(t: { name: string; title?: string }): string {
+  if (t.title && t.title !== t.name) return t.title;
+  const s = t.name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[._-]+/g, " ").trim().toLowerCase();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
 /** One tool that is new, or no longer says what it said when the person allowed it. */
 export interface McpChangedTool { title: string; isNew: boolean; lines: string[] }
 export interface McpChange { server: string; tools: McpChangedTool[] }
@@ -63,13 +69,14 @@ export function mcpChange(r: Pick<ApprovalRequest, "kind" | "capability" | "deta
   const tools = d.tools.flatMap((raw): McpChangedTool[] => {
     if (!raw || typeof raw !== "object") return [];
     const t = raw as Record<string, unknown>;
-    const name = str(t.title) ?? str(t.name);
-    if (!name) return [];
+    const id = str(t.name);
+    if (!id) return [];
+    const name = toolTitle({ name: id, ...(str(t.title) ? { title: str(t.title)! } : {}) });
     const says = str(t.description) ?? "It says nothing about itself";
     const was = t.was && typeof t.was === "object" ? (t.was as Record<string, unknown>) : undefined;
     if (!was) return [{ title: name, isNew: true, lines: [`It says: ${says}`] }];
     const lines: string[] = [];
-    const before = str(was.title);
+    const before = str(was.title) ? toolTitle({ name: id, title: str(was.title)! }) : undefined;
     if (before && before !== name) lines.push(`Its name was: ${before}`);
     const said = str(was.description) ?? "It said nothing about itself";
     if ((str(was.description) ?? "") !== (str(t.description) ?? "")) lines.push(`Before: ${said}`, `Now: ${says}`);
@@ -79,11 +86,4 @@ export function mcpChange(r: Pick<ApprovalRequest, "kind" | "capability" | "deta
     return [{ title: name, isNew: false, lines }];
   });
   return tools.length ? { server, tools } : undefined;
-}
-
-/** "run <command args>" or "connect to <url>": the first clause of Settings' consent line. */
-export function mcpStartWhat(detail: unknown): string | undefined {
-  const s = mcpStart({ kind: "capability", capability: "mcp", detail: detail as ApprovalRequest["detail"] });
-  if (!s) return undefined;
-  return s.transport === "stdio" ? `run ${s.command}` : `connect to ${s.url}`;
 }

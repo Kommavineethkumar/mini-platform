@@ -72,8 +72,8 @@ describe("MCP servers settings", () => {
     expect(primaryAction(server({ status: "error" }))!.label).toBe("Try again");
   });
   it("says what consent runs", () => {
-    expect(consentText(server())).toContain("run npx -y srv");
-    expect(consentText(server({ transport: "http", url: "https://x.example/mcp" }))).toContain("connect to https://x.example/mcp");
+    expect(consentText(server())).toBe("npx -y srv");
+    expect(consentText(server({ transport: "http", url: "https://x.example/mcp" }))).toBe("https://x.example/mcp");
   });
   it("validates the form", () => {
     const d = { ...emptyMcpDraft(), name: "Bad Name" };
