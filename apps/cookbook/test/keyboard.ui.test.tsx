@@ -1,3 +1,5 @@
+// @vitest-environment happy-dom
+// The keyboard alone: one Tab stop for each list, Enter saves from every box, and focus goes somewhere sensible when its control goes.
 
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import { render } from "preact";
