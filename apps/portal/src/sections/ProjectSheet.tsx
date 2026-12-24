@@ -283,7 +283,8 @@ function CheckIns({ row, onChanged }: { row: ProjectRow; onChanged: () => Promis
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)" }}>A short status from the team: what moved, what is next, what is in the way.</span>
-        {may && <Button kind="primary" icon="plus" size="sm" onClick={() => setWriting(true)}>Post check-in</Button>}
+        {/* With no check-ins the empty state holds the button, so there is one, not two. */}
+        {may && visible.data?.length !== 0 && <Button kind="primary" icon="plus" size="sm" onClick={() => setWriting(true)}>Post check-in</Button>}
       </div>
       <Async res={visible} rows={3} isEmpty={(d) => d.length === 0}
         empty={<EmptyState icon="flag" title="No check-ins yet" sub="The latest check-in sets the project's health unless a manager set it directly." action={may ? <Button kind="primary" onClick={() => setWriting(true)}>Post the first check-in</Button> : undefined} />}>
@@ -480,7 +481,7 @@ function Milestones({ row, today, fromRoadmap, onChanged }: { row: ProjectRow; t
       {linked && <div><Button size="sm" kind="ghost" pressed={first}
         onClick={() => setUnpinnedId(first ? linked.id : undefined)}>Selected milestone first</Button></div>}
       <Async res={res} rows={3} isEmpty={(d) => d.length === 0}
-        empty={<EmptyState icon="flag" title="No milestones yet" sub={may ? "Add the checkpoints this project is working towards." : "A project manager adds milestones."} action={may ? <Button kind="primary" onClick={() => setEditing({})}>Add a milestone</Button> : undefined} />}>
+        empty={<EmptyState icon="flag" title="No milestones yet" sub={may ? "Press New milestone to add the first checkpoint this project is working towards." : "A project manager adds milestones."} />}>
         {(list) => {
           const shown = first && linked ? [linked, ...sortMilestones(list.filter(m => m !== linked))] : sortMilestones(list);
           return (

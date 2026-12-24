@@ -216,7 +216,7 @@ function KeptWorkspaces({ toast }: { toast: Toast }) {
           <span style={{ color: "var(--muted)", display: "flex" }}><Icon name="layers" size={16} /></span>
           <div class="tx">
             <div class="ti">{e.name}</div>
-            <div class="su mono">{keptSub(e, now)}</div>
+            <div class="su">{keptSub(e, now)}</div>
           </div>
           <Button size="sm" disabled={busy !== undefined} onClick={() => void addBack(e.key, e.name)}>{busy === e.key ? "Adding back…" : "Add back"}</Button>
           <RowMenu label={`Removed workspace ${e.name}`} items={[{ text: "Forget it", icon: "trash", danger: true, run: () => forget(e.key) }]} />

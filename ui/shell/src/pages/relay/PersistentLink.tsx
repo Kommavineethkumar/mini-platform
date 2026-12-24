@@ -3,7 +3,7 @@ import { Button, ErrorNote, Pill, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
 import { useAction, useLoad, useVisiblePoll } from "../common/hooks";
 import { Code, ConfirmDialog } from "../common/ui";
-import { Setting, SettingGroup } from "../settings/SettingsUi";
+import { MoreOptions, Setting, SettingGroup } from "../settings/SettingsUi";
 import { linkStatus } from "./model";
 
 /** One bookmark that keeps finding this computer. The registry only ever holds ciphertext; this link is the key. */
@@ -22,7 +22,7 @@ export function RelayPersistentLink({ relayRunning, disabled, toast }: { relayRu
   const copy = () => act.run(async () => { if (!data.link) return; await navigator.clipboard.writeText(data.link); toast("Persistent link copied"); });
   return <SettingGroup id="relay-link" title="Persistent link" sub="One bookmark that always finds this computer, even after a quick tunnel gets a new address.">
     <Setting id="relay-link-on" title="Keep a persistent link for this computer"
-      sub="Turning it off or replacing it deletes the stored record."
+      sub={enabled ? "On. Turning it off or replacing it deletes the stored record." : "Off. Turn it on to get a link you can bookmark on another device."}
       control={<div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         {enabled && <span role="status" aria-live="polite"><Pill dot kind={status.kind}>{status.label}</Pill></span>}
         <Toggle label="Persistent link" on={enabled} disabled={disabled || act.busy} onChange={(on) => void set({ enabled: on })} />
@@ -38,10 +38,13 @@ export function RelayPersistentLink({ relayRunning, disabled, toast }: { relayRu
           <Button icon="refresh" disabled={disabled || act.busy} onClick={() => setAsking(true)}>Replace link</Button>
         </div>} />
     )}
-    <div class="set-row" style={{ display: "block" }}>
+    {/* How to use it and what the registry can see: read once, so it waits under a fold that opens by itself once the link is on. */}
+    <MoreOptions name="relay-link-how" summary="How it works and what stays private" open={enabled}>
+      <div class="relay-link-how">
       <div class="hint">Open and bookmark the full persistent link on your other device. Here, select Create pairing link, then Copy pairing link. Send that link to the other device and paste it into Pairing code on the bookmarked page.</div>
       <div class="hint">Your address is encrypted on this computer before it leaves it, with a key that exists only in this link and in this computer's secure credential store. The registry (Firebase) stores unreadable data, so neither it nor anyone browsing its database can see your address or name. Treat the link like a password: anyone who has it can see where this computer is.</div>
-    </div>
+      </div>
+    </MoreOptions>
     {asking && (
       <ConfirmDialog title="Replace the persistent link?" sub="Bookmarks to the old link stop working." confirm="Replace link" busy={act.busy}
         onClose={() => setAsking(false)} onConfirm={() => { setAsking(false); void set({ enabled: true, rotate: true }); }} />

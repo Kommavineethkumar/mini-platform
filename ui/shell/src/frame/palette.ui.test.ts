@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The palette's calculator (P3), quicklinks (P5), cross-app results (P6) and combobox semantics (Z1), and the
 // launcher's combobox (Z1).
+import { formatShortcut } from "@mini/kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { enterWord } from "@mini/kit";
 import { h, render } from "preact";
@@ -82,7 +83,7 @@ describe("palette", () => {
     expect(first.id).toBe(optionId("calc"));
     expect(first.textContent).toContain("558.5333333");
     expect(root.querySelector('[aria-live="polite"]')!.textContent).toContain("558.5333333.");
-    expect(root.querySelector(".pal-foot")!.textContent).toContain("copy");
+    expect(root.querySelector(".pal-foot-main")!.textContent).toBe(`Copy ${formatShortcut("Enter")}`);
     key("Enter");
     await flush();
     expect(writeText).toHaveBeenCalledWith("558.5333333");

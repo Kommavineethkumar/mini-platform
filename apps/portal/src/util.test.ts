@@ -159,3 +159,11 @@ describe("fmtDate and fmtTime", () => {
   });
   it("renders a real timestamp", () => { expect(fmtDate(Date.UTC(2026, 11, 3, 12))).toMatch(/2026/); });
 });
+
+describe("offboarding times", () => {
+  it("name the whole clock time, also where it is written with AM or PM", () => {
+    const tomorrow = whenOptions(new Date(2026, 2, 4, 9).getTime()).find((o) => o.value === "tomorrow");
+    expect(tomorrow?.label).toBe(`Tomorrow, ${new Date(tomorrow?.at ?? 0).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`);
+    expect(tomorrow?.label).toMatch(/^Tomorrow, .*\d.*00/);
+  });
+});

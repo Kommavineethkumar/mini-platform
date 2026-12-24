@@ -37,7 +37,7 @@ describe("inbox rows", () => {
     expect(g[0].items.map((v) => v.item.note.id)).toEqual(["new", "old", "m1"]);
     expect(g[1].items.map((v) => v.item.note.id)).toEqual(["read"]);
     const v = g[0].items[0];
-    expect(v).toMatchObject({ who: "Asha", what: "mentioned you in", title: "Ship v1", where: "Launch in Design", unread: true, openLabel: "Open in Team Board" });
+    expect(v).toMatchObject({ who: "Asha", what: "mentioned you in", title: "Ship v1", where: "Launch in Design", unread: true, openLabel: "Open in Board" });
     expect(v.label).toContain("Unread. Asha mentioned you in Ship v1. Launch in Design.");
     expect(flatten(g)).toHaveLength(4);
     expect(group(tree, [], 0)).toEqual([]);
@@ -52,6 +52,10 @@ describe("inbox rows", () => {
     expect(whenText(0, 5 * 60_000)).toBe("5 min ago");
     expect(whenText(0, 3 * 3600_000)).toBe("3 h ago");
     expect(whenText(0, 30 * 3600_000)).toBe("Yesterday");
+    // An older one is a date as people write it, with the year only when it is another year's.
+    const at = new Date(2026, 11, 3, 9).getTime();
+    expect(whenText(at, new Date(2026, 11, 24, 9).getTime())).toMatch(/^(3 Dec|Dec 3)$/);
+    expect(whenText(at, new Date(2027, 1, 24, 9).getTime())).toContain("2026");
   });
   it("opens a task in Team Board with its context, and a message in Portal", () => {
     const [t] = items(task("a", 1));
@@ -81,7 +85,7 @@ describe("actionable queue (Prompt 22)", () => {
     const [chat, ship] = rows;
     expect(chat).toMatchObject({ count: 2, unreadCount: 2, title: "the canvas chat", openLabel: "Open in Canvas" });
     expect(chat.item.note.id).toBe("n5");
-    expect(ship).toMatchObject({ count: 3, unreadCount: 3, what: "asked you to review", title: "Ship v1", openLabel: "Open in Team Board" });
+    expect(ship).toMatchObject({ count: 3, unreadCount: 3, what: "asked you to review", title: "Ship v1", openLabel: "Open in Board" });
     expect(ship.keys).toHaveLength(3);
     expect(ship.label).toContain("3 updates, 3 unread.");
     expect(unreadCount(all)).toBe(2);

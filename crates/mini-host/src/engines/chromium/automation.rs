@@ -659,16 +659,7 @@ pub(super) fn safe_answer(kind: PromptKind) -> Answer {
     }
 }
 
-/// `Basic`, `Digest`, `NTLM`, `Negotiate` → the event's `scheme`.
-pub(super) fn auth_scheme(s: &str) -> &'static str {
-    match s.trim().to_ascii_lowercase().as_str() {
-        "basic" => "basic",
-        "digest" => "digest",
-        "ntlm" => "ntlm",
-        "negotiate" | "kerberos" => "negotiate",
-        _ => "other",
-    }
-}
+pub(super) use super::super::autoplan::auth_scheme;
 
 /// The `accept` attribute of a file input (`describeNode` attributes are a flat name, value list).
 pub(super) fn accept_list(attrs: &Value) -> Vec<String> {

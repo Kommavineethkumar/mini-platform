@@ -27,7 +27,7 @@ export interface NavItem {
 
 export const SETTINGS_NAV: readonly NavItem[] = [
   { id: "general", label: "General", icon: "gear", tabs: [
-    { section: "general", label: "General", keywords: ["start page", "layout", "login", "background", "tips", "quicklinks", "import"] },
+    { section: "general", label: "General", keywords: ["start page", "layout", "login", "background", "tips", "quicklinks", "import", "launcher", "commands", "aliases", "hidden"] },
     { section: "tabs", label: "Tabs", keywords: ["tab layout", "sleep", "tidy", "tab groups", "memory"] },
     // Its own side-list item until round 2; a tab here keeps the list within ten, and its id and address are unchanged.
     { section: "shortcuts", label: "Shortcuts", keywords: ["keyboard", "keys", "hotkeys", "hyper key"] },

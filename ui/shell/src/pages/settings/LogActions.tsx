@@ -7,6 +7,8 @@
 import { useState } from "preact/hooks";
 import { Button, ErrorNote } from "@mini/kit";
 import { hostUrl, shellToken } from "../../api/client";
+import { tildePath } from "./pathWords";
+import "./settingsPages.css";
 import { useAction } from "../common/hooks";
 import { copiedMessage, copyText, parseLogs } from "./logActionsModel";
 
@@ -22,12 +24,13 @@ export function LogActions() {
   const [note, setNote] = useState("");
   const [dir, setDir] = useState("");
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
-      <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center" }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Log files</div>
-          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Mini keeps the last 7 days of logs on this computer. Passwords, keys and private text are removed before they are written.{dir ? ` Folder: ${dir}` : ""}</div>
+    <>
+      <div class="set-row" data-setting="log-files">
+        <div class="tx">
+          <div class="ti">Log files</div>
+          <div class="su">Mini keeps the last 7 days of logs on this computer. Passwords, keys and private text are removed before they are written.{dir ? ` Folder: ${tildePath(dir)}` : ""}</div>
         </div>
+        <div class="set-acts">
         <Button icon="folder" disabled={act.busy} onClick={async () => {
           setNote("");
           const r = await act.run(async () => parseLogs(await call("POST", "/api/v1/diagnostics/logs/reveal")));
@@ -41,9 +44,10 @@ export function LogActions() {
           if (r.lines.length > 0) await navigator.clipboard.writeText(copyText(r));
           setNote(copiedMessage(r));
         }}>Copy last 200 lines</Button>
+        </div>
       </div>
-      {note ? <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)" }}>{note}</div> : null}
+      {note ? <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-2)" }}>{note}</div> : null}
       <ErrorNote error={act.error} />
-    </div>
+    </>
   );
 }

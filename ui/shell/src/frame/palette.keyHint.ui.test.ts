@@ -108,8 +108,8 @@ describe("palette rows", () => {
   });
 
   it.each([
-    ["Linux x86_64", ["↑↓", "Enter", "Ctrl+1–9", "Ctrl+K", "esc"]],
-    ["MacIntel", ["↑↓", "↵", "⌘1–9", "⌘K", "esc"]],
+    ["Linux x86_64", ["Ctrl+1–9", "esc", "Enter", "Ctrl+K"]],
+    ["MacIntel", ["⌘1–9", "esc", "↵", "⌘K"]],
   ])("writes the foot's keys as %s does", async (platform, keys) => {
     Object.defineProperty(navigator, "platform", { value: platform, configurable: true });
     try {

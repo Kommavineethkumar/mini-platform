@@ -51,7 +51,7 @@ export function MaterialSetting() {
 function RowDetails() {
   const show = rowShow.value;
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", alignItems: "flex-start" }}>
+    <div class="set-checks">
       {ROW_PROPS.map((p) => <Checkbox key={p.id} label={p.label} sub={p.hint} checked={show[p.id]} onChange={(on) => setRowShow(p.id, on)} />)}
       {!sameRowShow(show, DEFAULT_ROW_SHOW) && <Button onClick={resetRowShow}>Reset</Button>}
     </div>
@@ -100,10 +100,10 @@ export function Appearance(props: PageProps) {
   const appLooksSet = Object.keys(appLooks.value).length > 0;
   const sidebarExtrasSet = !sidebarHoverReveal.value || sidebarTint.value !== "clear" || sidebarTransparency.value !== null || detachedSidebarScope.value !== "app" || !sameRowShow(rowShow.value, DEFAULT_ROW_SHOW);
 
-  if (cs.loading && !cs.data) return <><SectionHead title="Appearance" sub="How Mini looks" /><Loading rows={3} /></>;
+  if (cs.loading && !cs.data) return <><SectionHead title="Appearance" sub="Theme, text, colours and the sidebar." /><Loading rows={3} /></>;
   return (
     <>
-      <SectionHead title="Appearance" sub="How Mini looks" />
+      <SectionHead title="Appearance" sub="Theme, text, colours and the sidebar." />
       <SettingGroup>
         {/* Linux draws no system glass, so neither row could ever change anything there. */}
         {rowHere("appearance", "look") && <LookSetting />}
@@ -119,8 +119,8 @@ export function Appearance(props: PageProps) {
         </>}
         <Setting id="font" title="Font" sub="The typeface Mini's text is set in, on this device." help="Mini uses your system's font by default. You can switch to Google Sans, which comes with Mini, or to one of the well-known fonts installed on this device. Code keeps its own monospaced font."
           control={<Select<TextFont> ariaLabel="Font" value={textFont} onChange={setTextFont} options={fonts} width={220} />} />
-        <Setting id="accent" title="Accent color" sub="Buttons, selection and focus rings." help={`System follows your system's accent colour. Each colour is tuned for light and dark so text on it stays readable. Also in the Look panel (${formatShortcut("Mod+Shift+L")}).`}
-          control={<Select<Accent> popup ariaLabel="Accent color" width={180} value={accentPref.value} onChange={setAccent} options={ACCENTS.map((a) => ({ value: a.id, label: a.label }))} />} />
+        <Setting id="accent" title="Accent colour" sub="Buttons, selection and focus rings." help={`System follows your system's accent colour. Each colour is tuned for light and dark so text on it stays readable. Also in the Look panel (${formatShortcut("Mod+Shift+L")}).`}
+          control={<Select<Accent> popup ariaLabel="Accent colour" width={220} value={accentPref.value} onChange={setAccent} options={ACCENTS.map((a) => ({ value: a.id, label: a.label }))} />} />
         <Setting id="density" title="Density" sub="Compact tightens controls for a mouse." help="Compact makes buttons, rows and fields a little smaller under a mouse or trackpad. With touch, targets stay finger-sized."
           control={<Segmented<Density> label="Density" value={densityPref.value} onChange={setDensity} items={DENSITIES.map((d) => ({ value: d.id, label: d.label }))} />} />
         {!a11yLab && <>
@@ -168,15 +168,18 @@ export function Appearance(props: PageProps) {
         <MoreOptions name="sidebar-more" summary="More options · show on hover, colour, separate windows, what each row shows" open={sidebarExtrasSet}>
         {can("hoverReveal") && <Setting id="sidebar-hover" title="Sidebar hover reveal" sub="Show it when the pointer rests at the edge. Off while presenting, locked or in Glance-safe."
           control={<Segmented<"on" | "off"> label="Sidebar hover reveal" value={sidebarHoverReveal.value ? "on" : "off"} onChange={(v) => { sidebarHoverReveal.value = v === "on"; }} items={[{ value: "on", label: "On" }, { value: "off", label: "Off" }]} />} />}
-        {can("colour") && <Setting id="sidebar-color" title="Sidebar color" sub="Tint the glass."
-          control={<Select ariaLabel="Sidebar color" width={180} value={sidebarTint.value} onChange={setSidebarTint} options={[{ value: "clear", label: "Clear" }, { value: "orange", label: "Orange" }, { value: "green", label: "Green" }, { value: "blue", label: "Blue" }]} />} />}
+        {can("colour") && <Setting id="sidebar-color" title="Sidebar colour" sub="Tint the glass."
+          control={<Select ariaLabel="Sidebar colour" width={220} value={sidebarTint.value} onChange={setSidebarTint} options={[{ value: "clear", label: "Clear" }, { value: "orange", label: "Orange" }, { value: "green", label: "Green" }, { value: "blue", label: "Blue" }]} />} />}
         {vibrantMac && can("transparency") && <Setting id="sidebar-transparency" title="Sidebar transparency" sub="0% is opaque; 100% removes the overlay." help="The native material may remain opaque, especially with Reduce Transparency turned on in macOS."
           control={<Range ariaLabel="Sidebar transparency" min={0} max={100} step={1} value={transparency} onInput={setSidebarTransparency} format={(v) => `${v}%`} />} />}
         <Setting id="detached-sidebar" title="Sidebar in separate windows" sub="What the sidebar shows in a window you moved out of the main one (a detached window)."
           control={<Segmented<DetachedSidebarScope> label="Sidebar in separate windows" value={detachedSidebarScope.value} onChange={setDetachedSidebarScope} items={[{ value: "app", label: "Current app only" }, { value: "workspace", label: "Full workspace" }]} />} />
-        <Setting id="sidebar-rows" title="What each row shows" sub="The details drawn on each sidebar row (row details)."
-          help="Applies to the rows of every sidebar layout and to the collapsed rail. A page asking for permission always shows."
-          control={<RowDetails />} />
+        {/* A list of boxes, not a control: it takes the width under its title, in columns, instead of a tall strip at the end of the row. */}
+        <div class="set-wide">
+          <Setting id="sidebar-rows" title="What each row shows" sub="The details drawn on each row in the sidebar."
+            help="Applies to the rows of every sidebar layout and to the collapsed rail. A page asking for permission always shows."
+            control={<RowDetails />} />
+        </div>
         </MoreOptions>
       </SettingGroup>
       <SettingGroup title="Top bar" id={topBar ? undefined : "island"} sub={topBar ? undefined : NO_TOP_BAR_NOTE}>
