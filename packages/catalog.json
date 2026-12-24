@@ -16781,14 +16781,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.7.0",
+    "version": "0.8.0",
     "sha256": "90a8aba3532b8b2ec219e31248793610f1de1403a04571d944bb43ceb89407bf",
     "size": 267392,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -25912,14 +25912,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.11.0",
+    "version": "1.12.0",
     "sha256": "35d3731bfa3c5fdd10867fb60e17ccfb79374d853f43bfd3348194b7143bda68",
     "size": 445388,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

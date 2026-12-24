@@ -624,8 +624,8 @@ export function App() {
   /** The folder a session's shell is in now, as the shell last said it ("" when it never did). */
   const folderOf = useCallback((id: string): string => live.current.get(id)?.cwd || sessionsRef.current.find((s) => s.id === id)?.cwd || places.current[id]?.cwd || "", []);
 
-  /** `beside`: start in the folder of that session, as a split does with the pane it divides. `into`: an ended pane the new session takes the place of (same tab, same spot in its splits). */
-  const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string; beside?: string; into?: string; setup?: PaneStart; /** Said in the caller's own words when it returns true. */ failed?: (e: unknown) => boolean } = {}): Promise<string | null> => {
+  /** `beside`: start in the folder of that session, as a split does with the pane it divides. `into`: an ended pane the new session takes the place of (same tab, same spot in its splits); with `quiet` the tab and the pane in front stay in front. */
+  const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string; beside?: string; into?: string; quiet?: boolean; setup?: PaneStart; /** Said in the caller's own words when it returns true. */ failed?: (e: unknown) => boolean } = {}): Promise<string | null> => {
     if (!screen.current) return null;
     if (ptyTaken()) { setHeld("start"); return null; }
     const splitFrom = opts.split ? tabsRef.current.find(t => t.key === activeTabRef.current) : undefined;
@@ -671,8 +671,8 @@ export function App() {
         const put = opts.setup.place(next, id, active);
         next = put.tabs; active = put.active;
       } else if (into && home) {
-        next = next.map((t) => (t.key === home.key ? { ...t, layout: replace(t.layout, into, id), focus: id } : t));
-        active = home.key;
+        next = next.map((t) => (t.key === home.key ? { ...t, layout: replace(t.layout, into, id), focus: opts.quiet && t.focus !== into ? t.focus : id } : t));
+        if (!opts.quiet) active = home.key;
         forgetEnded(into);
       } else if (opts.split && splitFrom && splitTarget && panes(splitTarget.layout).length < MAX_PANES) {
         next = next.map((t) => (t.key === splitTarget.key
@@ -773,9 +773,12 @@ export function App() {
     setEnded(new Set([...endedRef.current, ...ids]));
     const at = Math.max(0, Math.min(last.at, tabsRef.current.length));
     setTabs([...tabsRef.current.slice(0, at), back.tab, ...tabsRef.current.slice(at)], back.tab.key);
-    // The pane that had the keyboard is last, so it has it again. One that can't start stays, and says how to start it.
-    for (const id of [...ids.filter((x) => x !== back.tab.focus), back.tab.focus]) {
-      if (endedRef.current.has(id)) await newSession({ into: id, cwd: back.places[id]?.cwd, name: back.places[id]?.name });
+    await startEnded(ids);
+  };
+  /** A new shell in each of these ended panes, where its own was. One that can't start stays, and says how to start it. */
+  const startEnded = async (ids: readonly string[]) => {
+    for (const id of ids) {
+      if (endedRef.current.has(id) && !(await newSession({ into: id, quiet: true, cwd: places.current[id]?.cwd, name: places.current[id]?.name }))) return;
     }
   };
   const closedName = () => {
@@ -1809,6 +1812,7 @@ export function App() {
                     : "This shell stopped when Mini quit or while Terminal was closed. Nothing was restarted."}
                   actions={<>
                     <Button kind={id === leadEnded ? "primary" : undefined} icon="plus" disabled={noStart} onClick={() => void newSession({ into: id, cwd: places.current[id]?.cwd, name: places.current[id]?.name })}>New session</Button>
+                    {id === leadEnded && ended.size > 1 && <Button disabled={noStart} onClick={() => void startEnded([...ended])}>{`Start all ${ended.size}`}</Button>}
                     <Button disabled={busy} onClick={() => void close(id)}>Close pane</Button>
                   </>} />
               </section>

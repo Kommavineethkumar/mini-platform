@@ -62,12 +62,25 @@ it("brings back a closed tab in its place, with its name, its splits and its fol
   if (!document.querySelector('[role="menu"]')) await press("More");
   await press("Reopen closed tab");
   await vi.waitFor(() => expect(fixture.spawn).toHaveBeenCalledTimes(2));
-  // The pane that had the keyboard starts last, so it has it again.
-  expect(fixture.spawn.mock.calls.map(([a]) => [a.cwd, a.name])).toEqual([["/w/web", "vite"], ["/w/api", undefined]]);
+  expect(fixture.spawn.mock.calls.map(([a]) => [a.cwd, a.name])).toEqual([["/w/api", undefined], ["/w/web", "vite"]]);
   await vi.waitFor(() => expect(root.querySelector('[aria-label="Session ended"]')).toBeNull());
   expect(tabs()).toHaveLength(3);
   expect(tabs()[1]).toContain("Server");
   expect(root.querySelector(".divider")?.getAttribute("aria-valuenow")).toBe("70");
+});
+
+it("starts every ended shell at once, each in its folder, and leaves the tab in front in front", async () => {
+  fixture.stored["layout/v1"] = { tabs: [{ key: "a", name: "Docs", layout: { kind: "pane", id: "a1" }, focus: "a1" }, pair], active: "b", schemes: {}, places: { a1: { cwd: "/w/docs" }, b1: { cwd: "/w/api" }, b2: { cwd: "/w/web", name: "vite" } } };
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(root.querySelectorAll('[aria-label="Session ended"]')).toHaveLength(2));
+  let n = 0;
+  fixture.spawn.mockImplementation(async (a) => { const id = `all${++n}`; fixture.sessions = [...fixture.sessions, { id, status: "running", cwd: a.cwd as string }]; return { id }; });
+  await press("Start all 3");
+  await vi.waitFor(() => expect(fixture.spawn).toHaveBeenCalledTimes(3));
+  expect(fixture.spawn.mock.calls.map(([a]) => a.cwd)).toEqual(["/w/docs", "/w/api", "/w/web"]);
+  await vi.waitFor(() => expect(root.querySelector('[aria-label="Session ended"]')).toBeNull());
+  expect(root.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain("Server");
 });
 
 it("gives the tab and its panes new ids, and keeps the folder of each", () => {
