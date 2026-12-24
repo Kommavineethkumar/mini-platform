@@ -22,7 +22,7 @@ export function Answers({ m, items, names, me, onFind }: { m: ChatMessage; items
 /** Over the box: the message the next one answers, until it is sent or taken off. */
 export function Answering({ m, names, me, onStop }: { m: Message; names: Names; me: Address; onStop: () => void }) {
   const q = quoteOf(m, names, me);
-  return <div class="msg-answering" role="group" aria-label={`Replying to ${q.who}`}>
+  return <div class="msg-answering">
     <span class="ell">Reply to <b>{q.who}</b> <span class="muted">{q.words}</span></span>
     <IconButton icon="x" label="Write a new message instead" shortcut="Escape" onClick={onStop} />
   </div>;

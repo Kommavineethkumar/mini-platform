@@ -112,7 +112,7 @@ The first action is what Return does. All of them are in the row's Actions menu 
 | `open` | Opens one of your views with `params` |
 | `copy` | Copies `text` |
 | `insert` | Types `text` where the person was; copies it when there is no such place |
-| `link` | Opens an `https://`, `http://` or `mailto:` address. Unless your app came with Mini, the launcher first shows the whole address and asks |
+| `link` | Opens an `https://`, `http://` or `mailto:` address, or a shared item by its link (`mini://open?app=…&item=…`). Unless your app came with Mini, the launcher first shows the whole address and asks |
 
 An action may also have an `icon`, a `key`, `tone: "danger"` and a `section` it is listed under. Mod+K, Mod+Enter and Mod+1 to 9 are Mini's, and Mod+P on a list with a filter.
 

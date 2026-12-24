@@ -3,7 +3,9 @@
 // Nothing here changes the note's own elements.
 import { differs, type Match } from "./matches";
 
-const ALL = "note-find", HERE = "note-find-here";
+/** One kind of mark: the names its two strengths are painted under, and a class of its own for the copy behind the box. */
+export interface Ink { all: string; here: string; layer?: string }
+const FIND: Ink = { all: "note-find", here: "note-find-here" };
 /** Marks drawn at once, around the one the person is at: a letter that is everywhere must not slow the note down. */
 const MOST = 1000;
 const TYPE = ["font-family", "font-size", "font-weight", "font-style", "font-kerning", "font-feature-settings", "font-variant-ligatures", "line-height", "letter-spacing", "word-spacing", "word-break", "line-break", "text-indent", "text-align", "text-rendering", "direction", "tab-size", "padding-top", "padding-right", "padding-bottom", "padding-left"] as const;
@@ -11,10 +13,10 @@ const TYPE = ["font-family", "font-size", "font-weight", "font-style", "font-ker
 /** Whether the page can paint ranges of text itself (older WebKit cannot). */
 const painted = (): HighlightRegistry | null => (typeof Highlight === "function" && typeof CSS !== "undefined" && CSS.highlights ? CSS.highlights : null);
 
-export function clearMarks(): void { const h = painted(); h?.delete(ALL); h?.delete(HERE); }
+export function clearMarks(ink: Ink = FIND): void { const h = painted(); h?.delete(ink.all); h?.delete(ink.here); }
 
 /** Mark `matches`, the one at `index` more strongly. `rangeOf` finds a match on the page. */
-function paint(matches: readonly Match[], index: number, rangeOf: (m: Match) => Range | null): { all: Range[]; here: Range | null } {
+function paint(matches: readonly Match[], index: number, rangeOf: (m: Match) => Range | null, ink: Ink): { all: Range[]; here: Range | null } {
   const from = Math.max(0, Math.min(index - MOST / 2, matches.length - MOST));
   const all: Range[] = [];
   let here: Range | null = null;
@@ -24,7 +26,7 @@ function paint(matches: readonly Match[], index: number, rangeOf: (m: Match) => 
     else if (r) all.push(r);
   }
   const h = painted();
-  if (h) { h.set(ALL, new Highlight(...all)); if (here) h.set(HERE, new Highlight(here)); else h.delete(HERE); }
+  if (h) { h.set(ink.all, new Highlight(...all)); if (here) h.set(ink.here, new Highlight(here)); else h.delete(ink.here); }
   return { all, here };
 }
 
@@ -42,8 +44,8 @@ export class BoxMarks {
   private drawn: { all: Range[]; here: Range | null } = { all: [], here: null };
   private readonly seen: ResizeObserver;
 
-  constructor(private readonly ta: HTMLTextAreaElement) {
-    this.layer.className = "find-layer";
+  constructor(private readonly ta: HTMLTextAreaElement, private readonly ink: Ink = FIND) {
+    this.layer.className = `find-layer${ink.layer ? ` ${ink.layer}` : ""}`;
     this.layer.setAttribute("aria-hidden", "true");
     this.sheet.className = "find-sheet";
     this.sheet.append(this.words);
@@ -83,7 +85,7 @@ export class BoxMarks {
     return r;
   }
 
-  draw(matches: readonly Match[], index: number): void { this.drawn = paint(matches, index, (m) => this.rangeOf(m)); this.box(); }
+  draw(matches: readonly Match[], index: number): void { this.drawn = paint(matches, index, (m) => this.rangeOf(m), this.ink); this.box(); }
 
   /** Without the page's own painting, each mark is a small box behind its words. */
   private box(): void {
@@ -109,12 +111,12 @@ export class BoxMarks {
     this.seen.disconnect();
     this.ta.removeEventListener("scroll", this.follow);
     this.layer.remove();
-    clearMarks();
+    clearMarks(this.ink);
   }
 }
 
 /** The preview's words as one text, a line for each block, and the way back from a place in it to the page. */
-export interface PageText { text: string; rangeOf: (m: Match) => Range | null; draw: (matches: readonly Match[], index: number) => void; show: (m: Match) => void }
+export interface PageText { text: string; rangeOf: (m: Match) => Range | null; draw: (matches: readonly Match[], index: number, ink?: Ink) => void; show: (m: Match) => void }
 
 const BLOCK = "p,li,h1,h2,h3,h4,h5,h6,td,th,pre,blockquote,div";
 
@@ -149,7 +151,7 @@ export function readPage(preview: HTMLElement): PageText {
   };
   return {
     text: text.replace(/\u00a0/g, " "), rangeOf,
-    draw: (matches, index) => { paint(matches, index, rangeOf); },
+    draw: (matches, index, ink = FIND) => { paint(matches, index, rangeOf, ink); },
     show: (m) => {
       const r = rangeOf(m)?.getClientRects?.()[0], box = preview.getBoundingClientRect();
       if (r) bringIn(preview, r.top - box.top, r.bottom - box.top);
