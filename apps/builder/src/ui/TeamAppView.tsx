@@ -4,7 +4,7 @@
 import { Banner, Button, EmptyPanel, Icon, Segmented } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { faceFrom } from "../core/appIcon";
-import { type TeamApp, type TeamApps, type TeamComment, type TeamPage, type TeamPart } from "../core/teamApps";
+import type { TeamApp, TeamApps, TeamComment, TeamPage, TeamPart } from "../core/teamApps";
 import { spotsOf } from "../core/teamSpots";
 import { canReword, readWords } from "../core/teamWords";
 import type { Together } from "../core/teamMerge";

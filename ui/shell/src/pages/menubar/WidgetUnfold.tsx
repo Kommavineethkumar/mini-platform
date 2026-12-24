@@ -72,8 +72,8 @@ export function Unfolded({ u, title, onRow }: { u: GlanceUnfolded; title: string
     const act = presses.get(a);
     if (act) return Date.now() - seen.current.at >= CLICK_GUARD_MS && send(act);
     // Not one of the buttons: the box, with what was typed in it.
-    const { text } = (a.input ?? {}) as { text?: string };
-    return !!u.add && !!text && send({ kind: "widgetAdd", ...name, id: u.add.id, text }, GLANCE_ADD_TIMEOUT_MS);
+    const { text, day } = (a.input ?? {}) as { text?: string; day?: string };
+    return !!u.add && !!text && send({ kind: "widgetAdd", ...name, id: u.add.id, text, ...(day ? { day } : {}) }, GLANCE_ADD_TIMEOUT_MS);
   };
   const places = new Map<WgOpen, string>();
   const place = (row: string): WgOpen => { const at: WgOpen = { app: u.appId }; places.set(at, row); return at; };
@@ -85,7 +85,7 @@ export function Unfolded({ u, title, onRow }: { u: GlanceUnfolded; title: string
     kind: u.timeline ? "timeline" : "list",
     items: u.rows.map((r) => ({ id: r.key, title: r.title, subtitle: r.sub, badge: r.badge, tint: r.tint, icon: r.icon, time: r.at, action: r.button && button(r.button, r.key), open: r.opens && place(r.key) })),
     actions: u.actions.filter((a) => a.id !== onRow?.id || a.label !== onRow.label).map((a) => button(a)),
-    add: u.add && { ...u.add, field: "text" },
+    add: u.add && { ...u.add, field: "text", day: u.add.day && "day" },
   };
   const rest = restLine(u);
   return (

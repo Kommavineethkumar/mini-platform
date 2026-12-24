@@ -11,7 +11,7 @@ import { normalizeWidgetStyle, widgetPreset, type WidgetData, type WidgetOpen } 
 import { api } from "../api/client";
 import { appById, openCore } from "../state/store";
 import { audienceFilter } from "../state/widgetAudience";
-import { runWidgetButton } from "../state/widgetButton";
+import { runWidgetButton, runWidgetMany } from "../state/widgetButton";
 import { closeWidgetGlance, widgetsAtAGlance } from "../state/widgetGlance";
 import { fixWidget, widgetLine } from "../state/widgetLine";
 import { openWidgetTarget, readWidget, unwatchWidgets, watchWidgets, widgetNow, widgetStates } from "../state/widgets";
@@ -43,6 +43,7 @@ function GlanceCard({ w, first, tab, onFocus, onKeyDown }: { w: SidebarWidget; f
   const act = f?.interactive ? {
     open: go,
     run: (a: Parameters<typeof runWidgetButton>[1]) => { clear(); return runWidgetButton(w.app, a, () => void readWidget(w, true), say); },
+    runMany: (list: Parameters<typeof runWidgetMany>[1]) => { clear(); return runWidgetMany(w.app, list, () => void readWidget(w, true), say); },
   } as unknown as WgActions : undefined;
   const style = normalizeWidgetStyle(w.style);
   const body = full ? undefined

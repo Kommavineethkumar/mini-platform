@@ -3796,7 +3796,7 @@ mod tests {
 
     #[test]
     fn a_passed_through_answer_keeps_the_portals_retry_after() {
-        let r = |status, retry_after_ms| passthrough(portal::PortalResponse { status, content_type: "application/json".into(), body: b"{}".to_vec(), retry_after_ms });
+        let r = |status, retry_after_ms| passthrough(portal::PortalResponse { status, content_type: "application/json".into(), body: b"{}".to_vec(), retry_after_ms, from_app: false });
         let limited = r(429, Some(1500));
         assert_eq!((limited.status().as_u16(), limited.headers()["retry-after"].to_str().unwrap()), (429, "2"));
         assert!(r(200, None).headers().get("retry-after").is_none());

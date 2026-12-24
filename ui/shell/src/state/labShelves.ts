@@ -14,10 +14,10 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
     ["Working by itself", ["wakelater", "nightcrew", "worktreeseed"]],
   ],
   [BUILDER_APP]: [
-    ["Starting an app", ["setuptalk", "sentenceapp", "rapid", "fanout", "togetherbuilder", "appsends", "appopens", "appsources"]],
+    ["Starting an app", ["setuptalk", "sentenceapp", "rapid", "fanout", "togetherbuilder", "appsends", "appopens", "appsources", "apprealpreview"]],
     ["Making a change", ["nocode", "pointat", "words", "look", "askabout", "lineup", "ideas", "pourbuilder"]],
     ["Seeing what changed", ["watchwork", "plansteps", "wherechanged", "compare", "allsizes", "firstlook"]],
-    ["Versions and keeping track", ["versions", "another", "otherways", "apppics", "appnotes", "trailbuilder"]],
+    ["Versions and keeping track", ["versions", "another", "otherways", "carryapp", "apppics", "appnotes", "trailbuilder"]],
   ],
   [CANVAS_APP]: [
     ["Drawing and arranging", ["sprout", "ports", "gaps", "measure", "turn", "borrow", "tidyup", "review", "lantern", "droplet", "pour", "listnotes", "boardthings"]],
@@ -37,7 +37,7 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
   [FILES_APP]: [
     ["Looking at files", ["filepreviews", "filetables", "morekinds", "filetree", "zipfiles"]],
     ["Finding things out", ["filefinder", "askfolder", "filespace", "comparefiles", "filesgit"]],
-    ["Keeping order", ["pickseveral", "tidyfolder", "filenames", "clearcopies", "foldercheckpoint", "copyacross"]],
+    ["Keeping order", ["pickseveral", "filenames", "clearcopies", "foldercheckpoint", "copyacross"]],
     ["Pictures", ["editpicture", "picturesready", "cleanpapers"]],
     ["With other people", ["foldernote", "sharedfiles"]],
   ],

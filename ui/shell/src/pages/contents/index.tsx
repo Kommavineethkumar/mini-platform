@@ -9,7 +9,7 @@ import { api } from "../../api/client";
 import { sidebarCommand } from "../../frame/sidebar/commands";
 import { shareMenuFor } from "../../frame/sidebar/projectMenu";
 import { AddThings, type PanelAt } from "../../frame/sidebar/ProjectPanels";
-import { makeHere } from "../../frame/sidebar/Projects";
+import { makeHere } from "../../frame/sidebar/ProjectMake";
 import { openShared } from "../../frame/sidebar/ProjectShare";
 import { EntryMenu, type MenuAt, SnoozeMenu } from "../../frame/sidebar/rows";
 import { SnoozePicker } from "../../frame/sidebar/SnoozePicker";

@@ -24,7 +24,9 @@ const openEvent = async (title: string, nth = 0) => {
   await click(cards[nth], title);
   await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
 };
-const box = () => document.querySelector(".meeting-notes");
+/** The row of buttons under the fields, with what is said about it. */
+const box = () => document.querySelector(".known-acts");
+const last = () => document.querySelector(".known-last");
 const dialog = () => document.querySelector('[role="dialog"]');
 
 beforeEach(() => {
@@ -76,14 +78,14 @@ it("says for a repeating event what last time left open, brings it only because 
   await openEvent("Standup", 2);
   const day = new Date(2024, 1, 6).toLocaleDateString(undefined, { day: "numeric", month: "short" });
   expect(asked("notes.meeting.find.v1")).toEqual([{ key: "w@2024-02-07", series: "w", before: on(7, 10) }]);
-  expect(box()?.textContent).toContain(`Last time, ${day}: 2 to-dos still open. They move to the new notes.`);
+  expect(last()?.textContent).toContain(`Last time, ${day}: 2 to-dos still open. They move to the new notes.`);
   const about = button("Take notes")?.getAttribute("aria-describedby")?.split(" ").map((id) => document.getElementById(id)?.textContent).join(" ");
   expect(about).toMatch(/Only you see these notes\. Last time, .*They move to the new notes\.$/);
   await press("Open last time's notes");
   expect(lab.openView).toHaveBeenLastCalledWith({ app: "dev.mini.notes", view: "main", params: { noteId: "n_old" } });
   await press("Take notes");
   expect(asked("notes.meeting.start.v1")[0]).toMatchObject({ key: "w@2024-02-07", series: "w", start: on(7, 10), people: ["Asha"], carry: true });
-  expect(box()?.textContent).not.toContain("still open");
+  expect(last()?.textContent).not.toContain("still open");
   expect(button("Open notes")).toBeTruthy();
 });
 

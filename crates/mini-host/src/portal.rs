@@ -60,6 +60,8 @@ pub struct PortalResponse {
     pub body: Vec<u8>,
     /// The `Retry-After` header in milliseconds, when the portal sent one in seconds (an HTTP date is ignored).
     pub retry_after_ms: Option<u64>,
+    /// An app's own server on the Portal answered, not the Portal itself (team_server.rs).
+    pub from_app: bool,
 }
 
 /// How long to leave a rate-limiting portal alone when it names no time, and the bounds of what it may ask for.
@@ -221,6 +223,7 @@ fn blocking_request(
         .get("retry-after")
         .and_then(|v| v.to_str().ok())
         .and_then(parse_retry_after);
+    let from_app = resp.headers().contains_key("x-mini-from-app");
     let mut resp = resp;
     let body = resp
         .body_mut()
@@ -238,6 +241,7 @@ fn blocking_request(
         content_type,
         body,
         retry_after_ms,
+        from_app,
     })
 }
 
@@ -997,25 +1001,28 @@ pub async fn proxy(
     if write {
         forget_reads(state, account_id);
     }
-    // Reading a conversation reads its inbox rows on the portal, which sends no event for it: tell the shell to count again.
-    if write && reads_a_conversation(path) && r.as_ref().is_ok_and(|r| r.status < 300) {
+    // Reading a conversation or a task's comments reads their inbox rows on the portal, which sends no event for it: tell the
+    // shell to count again.
+    if write && reads_inbox_rows(path) && r.as_ref().is_ok_and(|r| r.status < 300) {
         state.emit(Event::new("inbox.read", json!({ "account": account_id })));
     }
     r
 }
 
-/// `…/conversations/{id}/read`, for a person or for an org.
-fn reads_a_conversation(path: &str) -> bool {
-    let mut parts = path.trim_matches('/').rsplit('/');
-    parts.next() == Some("read") && parts.next().is_some() && parts.next() == Some("conversations")
+/// `…/conversations/{id}/read`, for a person or for an org, and `tasks/{id}/comments/read`.
+fn reads_inbox_rows(path: &str) -> bool {
+    let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
+    matches!(parts[..], [.., "conversations", _, "read"] | ["tasks", _, "comments", "read"])
 }
 
 #[cfg(test)]
 #[test]
-fn only_reading_a_conversation_tells_the_inbox() {
-    assert!(reads_a_conversation("orgs/org_1/conversations/conv_1/read"));
-    for p in ["orgs/org_1/notifications/n_1/read", "orgs/org_1/conversations/conv_1/messages", "conversations/read"] {
-        assert!(!reads_a_conversation(p), "{p}");
+fn only_reading_what_people_wrote_tells_the_inbox() {
+    for p in ["orgs/org_1/conversations/conv_1/read", "/tasks/tsk_1/comments/read"] {
+        assert!(reads_inbox_rows(p), "{p}");
+    }
+    for p in ["orgs/org_1/notifications/n_1/read", "orgs/org_1/conversations/conv_1/messages", "conversations/read", "tasks/tsk_1/comments", "tasks/tsk_1/comments/tcm_1/reactions"] {
+        assert!(!reads_inbox_rows(p), "{p}");
     }
 }
 
@@ -1209,7 +1216,7 @@ pub fn app_blocked_error() -> MiniError {
 }
 
 /// `%41` → `A`. A `%` that is not followed by two hex digits stays as it is.
-fn percent_decode(s: &str) -> String {
+pub(crate) fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
@@ -3444,6 +3451,7 @@ mod tests {
             content_type: "application/json".into(),
             body: serde_json::to_vec(&body).unwrap(),
             retry_after_ms: None,
+            from_app: false,
         }
     }
 
