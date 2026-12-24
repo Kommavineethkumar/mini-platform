@@ -72,6 +72,8 @@ When you are done, press Ctrl-C in the portal terminal to stop it.
 
 **Library and apps.** Every app ships inside the `mini` binary. You find them in the Library and install or turn them on there.
 
+**What's new.** [docs/WHATS_NEW.md](docs/WHATS_NEW.md) lists what you can now do in each app, and which features are in Labs.
+
 ![The Library, where you find and install apps](docs/assets/readme/library.png)
 
 ![The Notes app with a saved note, next to the sidebar](docs/assets/readme/app-notes.png)
