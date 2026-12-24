@@ -13,12 +13,14 @@ import { OnlyMe } from "./OnlyMe";
 import { BurstLine, EventInputs, type WhenKind, WhenSwitch } from "./EventWhen";
 import { AppTiles, type CatalogueStatus, EventTrigger, RunResult } from "./parts";
 import type { RoutineStart } from "../offer";
+import { RunBeside } from "./Runners";
+import type { Team } from "./useTeam";
 import { ScheduleFields, ScheduleMoreControls, tzName, useActiveSheet, useScheduleFields } from "./scheduleFields";
 
 export { tzName };
 
-export function RoutineSheet({ recipe, routine, presetInputs, start, actions, installed, catalogue, onClose, onSaved, onDeleted, onHeld }: {
-  recipe: Recipe; routine?: RoutineRow; presetInputs?: Record<string, string>; /** What a link filled in for a new routine: a name, and when. */ start?: RoutineStart; actions: ActionInfo[]; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; onSaved: () => void; /** Told before `onSaved` when the routine was deleted, for the toast's Undo. */ onDeleted?: (id: string) => void; onHeld?: (held: boolean) => void;
+export function RoutineSheet({ recipe, routine, presetInputs, start, team, actions, installed, catalogue, onClose, onSaved, onDeleted, onHeld }: {
+  recipe: Recipe; routine?: RoutineRow; presetInputs?: Record<string, string>; /** What a link filled in for a new routine: a name, and when. */ start?: RoutineStart; /** Whose shared recipes say who already runs this one. */ team?: Team | null; actions: ActionInfo[]; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; onSaved: () => void; /** Told before `onSaved` when the routine was deleted, for the toast's Undo. */ onDeleted?: (id: string) => void; onHeld?: (held: boolean) => void;
 }) {
   const sug: ScheduleForm = routine?.schedule ?? start?.schedule ?? recipe.suggested ?? { kind: "weekdays", at: "08:30" };
   const [label, paintLabel] = useState(routine?.label ?? start?.label ?? recipe.title);
@@ -209,6 +211,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, actions, in
         onCompositionEnd={text => { setLabel(text); composingName.current = false; }} />
       <WhenSwitch value={when} onChange={pickWhen} />
       {onEvent ? <div class="rc-ev-in"><EventTrigger main events={events} value={trigger} onChange={pickEvent} /><BurstLine event={trigger} cooldown={cooldown} /></div> : <ScheduleFields s={sched} />}
+      {!routine && <RunBeside team={team} recipe={recipe} />}
 
       {recipe.inputs.length > 0 && <div class="rc-group"><div class="cap">Inputs</div>
         {onEvent ? <EventInputs recipe={recipe} event={trigger} fill={fill} onFill={setFill} values={values} onChange={setValues} onComposition={composing} />
