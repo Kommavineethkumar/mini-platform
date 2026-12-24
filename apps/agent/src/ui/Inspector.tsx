@@ -8,7 +8,7 @@ import { downloadText } from "./export";
 // The inspector beside the thread: the open run, the plan, changed files, what is in the model's context (with pinned
 // context and permission rules), the rules that applied in the run (AGT-17), the agent's health as this view knows it,
 // and the open bot's health.
-import { Button, Dialog, Icon, IconButton, LinkButton, MenuItem, Pill, Popover, Tabs, ago, useSettle, SETTLE_SM } from "@mini/kit";
+import { Button, Dialog, EmptyPanel, Icon, IconButton, LinkButton, MenuItem, Pill, Popover, Tabs, ago, useSettle, SETTLE_SM } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ContextBreakdown, Conversation, Goal, PermissionDecision, RewindReviewedFile, Run, StepDiff } from "../core/types";
@@ -263,9 +263,9 @@ function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversatio
   if (!plan && !todo.length && !goal && !graph && !unreadable) {
     return (
       <>
-        {empty(graphId ? "Saved plan details aren’t available here."
-          : "No plan in this chat. Switch to Plan and the agent investigates read-only, then proposes steps for you to approve.")}
-        {!graphId && s.interactionMode !== "plan" && <Button size="sm" icon="list" onClick={() => c.setInteractionMode("plan")} style={{ alignSelf: "flex-start" }}>Switch to Plan</Button>}
+        {graphId ? empty("Saved plan details aren’t available here.")
+          : <EmptyPanel size="compact" icon="list" title="No plan in this chat." body="Switch to Plan and the agent looks things over without changing anything, then proposes steps for you to approve."
+              secondary={s.interactionMode === "plan" ? undefined : { label: "Switch to Plan", onClick: () => c.setInteractionMode("plan") }} />}
         {savedProgress}
       </>
     );
