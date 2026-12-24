@@ -1,10 +1,10 @@
 import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { mini, sourceView } from "@mini/sdk";
+import { MAKE_APP_LABEL, makeAppRequest, mini, sourceView } from "@mini/sdk";
 import { onBroughtFile } from "@mini/sdk/broughtFile";
 import { kinSourceOf } from "@mini/types";
 import { progressLine, readFraction, timeLeft, wordsLeftByPage } from "./readingProgress";
-import { Button, Dialog, EmptyState, Icon, inProjectFirst, inShell, Kbd, LinkButton, Sheet, Spinner, Toggle, useProjectHere, ADD_TO_PROJECT, addToProject, useCanAddToProject } from "@mini/kit";
+import { Button, Dialog, EmptyState, Icon, inProjectFirst, inShell, Kbd, LinkButton, Sheet, Spinner, Toggle, useMakeApp, useProjectHere, ADD_TO_PROJECT, addToProject, useCanAddToProject } from "@mini/kit";
 import { activeContext, api, explain, sameWorkspace } from "./api";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
@@ -15,6 +15,7 @@ import { basename, isPdfPath, openTarget, placeTarget, requirePdfPath } from "./
 import { PICTURE_SENT, pictureRequest, smallPicture } from "@mini/sdk/picture";
 import { pagePicture } from "./view/pagePicture";
 import { documentCapture, keptAboutView, passageSource, shareText, textWithWeb } from "./notesHandoff";
+import { passageSeed, pdfSeed } from "./makeAppFrom";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
 import { RecentList, useRemoveRecent } from "./RecentList";
 import { FindAll } from "./findall/FindAll";
@@ -1586,6 +1587,18 @@ export function App() {
       }
     }
   };
+  // "Make an app from this…" (labs): Builder opens with the selected words, or with the PDF's text (makeAppFrom.ts).
+  const makeApp = useMakeApp();
+  const makeAppFromThis = () => {
+    if (!model || !currentMenuPage()) return;
+    const picked = selectionOn(scroller.current, s.page), at = { title: s.title, path: s.path, page: picked?.from ?? s.page };
+    const seed = picked ? passageSeed(at, (paragraphsOn() && selectedParagraphs(scroller.current, model)) || picked.text) : pdfSeed(at, model.text);
+    setPopover("");
+    setNotice("");
+    if (!seed) return;
+    const failed = () => { if (s.generation === session.state.generation) setNotice("Could not make an app from this PDF. Try again."); };
+    try { mini.intents.send(makeAppRequest(seed)).catch(failed); } catch { failed(); }
+  };
   // Mini itself says when no app takes it: only a send that broke is said here.
   const addToTask = () => {
     const link = currentMenuPage() ? toTask({ title: s.title, path: s.path, page: s.page }) : null;
@@ -1937,6 +1950,7 @@ export function App() {
           {aloudChapter && <button type="button" role="menuitem" onClick={() => readInVoice(aloudChapter)}><Icon name="speaker" size={14} />Read this chapter aloud</button>}
           {!aloud.on && !s.textless && <button type="button" role="menuitem" disabled={!model || model.partial} onClick={() => readInVoice(null)}><Icon name="speaker" size={14} />Read aloud from {passage ? "the selection" : s.page > 1 ? "this page" : "the start"}</button>}
           {passage && model && <button type="button" role="menuitem" onClick={sendPassage}><Icon name="send" size={14} />{SEND_TO}</button>}
+          {makeApp && notesHasSelection && <button type="button" role="menuitem" disabled={!model} onClick={makeAppFromThis}><Icon name="puzzle" size={14} />{MAKE_APP_LABEL}</button>}
           {bookmarks.can && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("bookmark")} onClick={() => { setPopover(""); void bookmarks.toggle(); }}><Icon name="bookmark" size={14} />{bookmarked ? "Remove bookmark" : "Bookmark this page"}</button>}
           <button type="button" role="menuitem" disabled={!model && !s.textless} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
           {projectPath && <button type="button" role="menuitem" onClick={askProject}><Icon name="folder" size={14} />{ADD_TO_PROJECT}</button>}
@@ -1988,6 +2002,8 @@ export function App() {
               {s.path && <button type="button" role="menuitem" onClick={addToTask}><Icon name={TASK_LINK_ICON} size={14} />{TASK_LINK_LABEL}</button>}
               {home.web && <button type="button" role="menuitem" onClick={openWebPage}><Icon name="globe" size={14} />Open the web page</button>}
               {s.path && <button type="button" role="menuitem" onClick={() => void copyPath()}><Icon name="copy" size={14} />Copy file path</button>}
+              {/* With words selected the row is above, by Save selection to Notes. A scan has no text to make anything from. */}
+              {makeApp && !notesHasSelection && !!model?.text.trim() && <button type="button" role="menuitem" onClick={makeAppFromThis}><Icon name="puzzle" size={14} />{MAKE_APP_LABEL}</button>}
               <hr />
               <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("properties")} onClick={openProperties}><Icon name="info" size={14} />Properties</button>
               <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("shortcuts")} onClick={openShortcuts}><Icon name="keyboard" size={14} />Keyboard shortcuts</button>
