@@ -56,6 +56,12 @@ pub fn kill_owned_by(owner: &str) -> usize {
     asked
 }
 
+/// Can this computer hold a command in to the workspace folder, with no internet (`runClosed`)? True only once the sandbox's
+/// own try to get out has failed here. The first call makes that try, so not from an async task.
+pub fn holds_commands_in(profile: &std::path::Path) -> bool {
+    sandbox::support(profile, Reach::Closed).is_ok()
+}
+
 /// Background tasks of `owner` that have not yet ended (a killed task counts until its supervisor records it).
 pub fn running_owned_by(owner: &str) -> usize {
     live_tables().iter().map(|table| lock(table).values().filter(|t| t.owner == owner && t.state == "running").count()).sum()

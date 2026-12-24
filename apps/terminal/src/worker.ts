@@ -16,7 +16,7 @@ export type TerminalActions = {
   "terminal.sessions.v1": { input: Record<string, never>; output: { sessions: { id: string; title: string; cwd: string; pid?: number; status: "running" | "ended"; exitCode: number | null; lastExitCode?: number | null; busy?: boolean; agent?: ReturnType<typeof agentSummary> }[] } };
   "terminal.input.v1": { input: { sessionId: string; data: string; appendNewline?: boolean }; output: { ok: boolean; sessionId: string; bytes: number } };
   "terminal.run.v1": { input: { sessionId: string; command: string; waitSeconds?: number }; output: { ok: boolean; sessionId: string; finished: boolean; exitCode: number | null; output: string; truncated: boolean; shellIntegration: boolean; note?: string } };
-  "terminal.task.run.v1": { input: { command: string; cwd?: string; sessionId?: string; onlyThere?: boolean }; output: TaskStart };
+  "terminal.task.run.v1": { input: { command: string; cwd?: string; sessionId?: string; earlier?: string; onlyThere?: boolean }; output: TaskStart };
   "terminal.task.follow.v1": { input: { sessionId: string; mark: string; waitSeconds?: number }; output: TaskLook };
   "terminal.session.open.v1": { input: { sessionId: string }; output: { shown: boolean } };
   "terminal.widget.sessions.v1": { input: Record<string, never>; output: ReturnType<typeof sessionsWidget> };
@@ -146,12 +146,14 @@ export default defineWorker<TerminalActions>({
   async "terminal.task.run.v1"(input, ctx) {
     const p = parseTask(input);
     if (!p.ok) throw new Error(p.error);
-    const { command, cwd, sessionId, onlyThere } = p.value, name = taskName(command), wanted = ctx.settings?.shellIntegration !== false;
+    const { command, cwd, sessionId, earlier, onlyThere } = p.value, name = taskName(command), wanted = ctx.settings?.shellIntegration !== false;
     const size = { cols: 120, rows: 30 };
     const before = sessionId ? (await listed(ctx)).find((x) => String(x.id) === sessionId) : undefined;
-    let s = before && reusable(before, name) ? before : undefined;
+    let s = before && reusable(before, earlier ? taskName(earlier) : name) ? before : undefined;
     if (!s && onlyThere) return { started: false, why: !before || toView(before).ended ? "closed" : "busy", sessionId: sessionId ?? "", mark: "", cwd: "", shellIntegration: false, reused: false };
     const reused = s !== undefined;
+    // Its tab says what runs in it now.
+    if (s && earlier && taskName(earlier) !== name) await ctx.cap("host.pty", "rename", { id: String(s.id), name });
     if (!s) {
       const made = await ctx.cap<RunLook>("host.pty", "spawn", { ...size, ...(cwd ? { cwd } : {}), name, shellIntegration: wanted });
       const id = String(made.id);

@@ -67,6 +67,8 @@ import { memoryEnabled } from "./core/memory/switch";
 import { MemoryEngine, files as memoryFiles, forget, heardInChat, heardRunIds, sitesOf, recall, remember, isHallway, roomFields, roomOfContext, toolsRead, type Caller, type RoomTag, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
 import { matchesAllowedAction, OWN_TOOLS } from "./core/tools";
 import { RECALL_LIMIT, WhenError, parseWindow, recallRead, recallSearch, untrustedChats } from "./core/recall";
+import { chatPageLinks } from "./core/page-links";
+import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { localDay } from "./core/prompt";
 import { resolveRole, roleFromBot } from "./core/roles";
 import { easyOptions, MODES, readSettings } from "./core/settings";
@@ -2114,6 +2116,13 @@ export default {
   async "agent.memory.files.v1"(input: FilesInput, ctx: WorkerCtx) {
     const { engine, c } = await caller(ctx);
     return memoryFiles(engine, input, c);
+  },
+
+  /** `page.links` v1 (core/page-links.ts): the person's chats a web page is part of, for the Browser acting for the person and nobody else. */
+  async "agent.page.links.v1"(_input: Record<string, never>, ctx: WorkerCtx): Promise<PageLinks> {
+    if (!isPageLinksActor(ctx.actor, ctx.task)) return { items: [] };
+    const kv = createWorkerPlatform(ctx).store;
+    return chatPageLinks({ store: new AgentStore(kv), kv, context: ctx.context, candidateKeys: (words) => indexedSearchKeys(ctx, "conversations", words) });
   },
 
   // ---- kept in Notes (`kept.items` v1): Memory and Skills as rows for Notes' shelf. Read-only; memory only for Notes' own

@@ -9,7 +9,7 @@ import { titleMatch, type PaletteItem } from "../../state/rank";
 import { sendSource } from "./sendContent";
 
 /** What "@" finds, by the word said for it. */
-const KIND_WORDS: Partial<Record<CrossKind, string>> = { note: "Note", file: "File", recent: "File", task: "Task", event: "Event", tab: "Tab", chat: "Chat" };
+const KIND_WORDS: Partial<Record<CrossKind, string>> = { note: "Note", file: "File", recent: "File", task: "Task", event: "Event", tab: "Tab", bookmark: "Bookmark", chat: "Chat" };
 export const MENTION_KINDS: ReadonlySet<CrossKind> = new Set(Object.keys(KIND_WORDS) as CrossKind[]);
 /** Things that go with one question. The Agent takes six attachments, and "Continue in the Agent" adds the answer to them. */
 export const MENTIONS_MAX = 5;
@@ -132,7 +132,7 @@ export function goesOf(h: Pick<CrossHit, "kind">): string {
     case "file": case "recent": return "Its text. A long file, a picture or a PDF goes as its name and folder only";
     case "task": return "Its title, notes and due date";
     case "event": return "Its title, time and notes";
-    case "tab": return "Its title and address, not the page itself";
+    case "tab": case "bookmark": return "Its title and address, not the page itself";
     case "chat": return "Mini's last answer in it";
     default: return "Its name";
   }
@@ -145,7 +145,7 @@ export function namesSaid(held: readonly Mention[]): string {
 
 const SENT: Partial<Record<string, [one: string, many: (n: number) => string]>> = {
   Note: ["a note's text", (n) => `the text of ${n} notes`], File: ["a file's text", (n) => `the text of ${n} files`], Task: ["a task", (n) => `${n} tasks`],
-  Event: ["an event", (n) => `${n} events`], Tab: ["a tab's address", (n) => `the addresses of ${n} tabs`], Chat: ["a chat's last answer", (n) => `the last answers of ${n} chats`],
+  Bookmark: ["a bookmark's address", (n) => `the addresses of ${n} bookmarks`], Event: ["an event", (n) => `${n} events`], Tab: ["a tab's address", (n) => `the addresses of ${n} tabs`], Chat: ["a chat's last answer", (n) => `the last answers of ${n} chats`],
 };
 /** "your question, a note's text and 2 tasks": said on the row too, since a small window has no room beside the list. */
 export function sentSaid(held: readonly Mention[]): string {
