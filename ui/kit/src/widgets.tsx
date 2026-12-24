@@ -20,7 +20,7 @@ import { ICONS } from "./icons";
 import { localKeys } from "./platform";
 import { AddBox } from "./widgetAddBox";
 import { useCountdown } from "./widgetCountdown";
-import { DayStrip, DaysLine, dayCells, type WgDays } from "./widgetDays";
+import { DayStrip, DaysLine, dayCells, dayValue, type WgDays } from "./widgetDays";
 import { textWidth, useFit } from "./widgetFit";
 import { crowds, planRows, SIDE_WIDTH, type RowForm, type RowPlan, type RowWords } from "./widgetRoom";
 import { useRowMenu } from "./widgetRowMenu";
@@ -403,7 +403,7 @@ function ListView({ d, act, max: room, now, form, under, wraps, count = true, un
 
 /** For a surface that puts something between a widget's rows and its buttons (the menu bar window): the parts of `WidgetBody`, and how many rows there are in all. */
 export { ADD_SAID_MS, ADD_WAIT_MS } from "./widgetAddBox";
-export { DaysLine };
+export { DaysLine, dayCells, dayValue };
 export { ListView as WidgetRows, Acts as WidgetActs, wholeCount as widgetCount };
 
 function MetricView({ d, big }: { d: WgData; big?: boolean }) {

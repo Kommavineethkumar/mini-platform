@@ -31,6 +31,7 @@ import { canChoose, openChoices, titleWithChoice } from "../state/widgetOptions"
 import { openWidgetTarget, readWidget, unwatchWidgets, watchWidgets, widgetNow, widgetStates, wireWidgets } from "../state/widgets";
 import { instanceKey, topbarChip } from "../state/widgetsModel";
 import { ChoiceName } from "./ChoiceName";
+import { CopyWidgetText } from "./CopyWidgetText";
 import { frontPane, giveFocus } from "./focusKeeper";
 import { trafficRoom } from "./frames/actions";
 import { restingToasts } from "./toastLift";
@@ -350,6 +351,7 @@ function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behin
         <Popover x={menu.x} y={menu.y} width={210} label={`${title} options`} onClose={() => setMenu(null)}>
           <MenuItem icon="link" onClick={from(() => openWidgetTarget({ app: w.app, view: def.detail?.view, params: def.detail?.params }))}>Open {name}</MenuItem>
           {canChoose(w) && <MenuItem icon="sliders" onClick={from(() => openChoices("screen", w.id))}>Choose what it shows…</MenuItem>}
+          <CopyWidgetText w={w} title={title} onDone={() => setMenu(null)} />
           <MenuSep />
           {SIZES.map((s) => <MenuItem key={s.size} check={w.size === s.size} onClick={from(() => changeKept(w.id, { size: s.size }))}>{s.label}</MenuItem>)}
           <MenuSep />

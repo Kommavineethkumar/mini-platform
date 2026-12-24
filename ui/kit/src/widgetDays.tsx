@@ -50,6 +50,12 @@ export function dayCells(d: WgDays | undefined): DayCell[] {
 const MARK_SAYS: Record<WgDayMark, string> = { done: "done", partly: "partly done", missed: "not done", off: "nothing due", today: "still open" };
 const DAY_MS = 86_400_000;
 
+/** What one day says for itself: "25 min", "done", "" where there is nothing to say yet. */
+export function dayValue(d: WgDays, cells: readonly DayCell[], i: number): string {
+  const mark = cells[i]?.mark, own = Array.isArray(d.values) && d.values.length === cells.length ? d.values[i] : undefined, n = d.bars?.[i];
+  return mark ? MARK_SAYS[mark] : typeof own === "string" ? own.trim().slice(0, 40) : typeof n === "number" && Number.isFinite(n) ? n.toLocaleString() : "";
+}
+
 /** One day in words: "Today: 25 min", "Tuesday: done", or "Dec 3: €12.50" where the weekday alone could be another week's. */
 export function daySays(d: WgDays, cells: readonly DayCell[], i: number): string {
   const cell = cells[i];
@@ -57,8 +63,7 @@ export function daySays(d: WgDays, cells: readonly DayCell[], i: number): string
   const [y = 0, m = 1, day = 1] = String(d.from).split("-").map(Number), at = new Date(Date.UTC(y, m - 1, day) + i * DAY_MS);
   const now = cells.findIndex((c) => c.today), near = Math.abs(i - now) < LETTERS;
   const name = Number.isNaN(at.getTime()) ? `Day ${i + 1}` : at.toLocaleDateString(undefined, near && cells.length <= 2 * LETTERS ? { weekday: "long", timeZone: "UTC" } : { day: "numeric", month: "short", timeZone: "UTC" });
-  const own = Array.isArray(d.values) && d.values.length === cells.length ? d.values[i] : undefined, n = d.bars?.[i];
-  const value = cell.mark ? MARK_SAYS[cell.mark] : typeof own === "string" ? own.trim().slice(0, 40) : typeof n === "number" && Number.isFinite(n) ? n.toLocaleString() : "";
+  const value = dayValue(d, cells, i);
   return `${cell.today ? "Today" : name}${value ? `: ${value}` : ""}`;
 }
 
