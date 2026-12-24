@@ -3,7 +3,8 @@
 // string in a fresh happy-dom window, the way the generated page runs it.
 import { Window } from "happy-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type AppHost, appBootSource, FLUSH_MS, RETRY_MAX_MS, VALUE_MAX } from "../src/core/app/runtime";
+import { type AppHost, appBootSource, FLUSH_MS, VALUE_MAX } from "../src/core/app/runtime";
+import { SAVE_LIMITS } from "../src/core/app/saving";
 
 interface Shim {
   getItem(k: string): string | null;
@@ -83,7 +84,7 @@ describe("app runtime: localStorage shim", () => {
     expect(local.key(0)).toBe("app:items");
   });
 
-  it("3 setItem calls within 300 ms send one setMany", async () => {
+  it("a first change goes out at once, and what follows within 300 ms in one setMany", async () => {
     vi.useFakeTimers();
     const { host, calls } = fakeHost();
     boot().kv(host);
@@ -94,7 +95,7 @@ describe("app runtime: localStorage shim", () => {
     local.setItem("app:a", "3");
     await vi.advanceTimersByTimeAsync(FLUSH_MS);
     const writes = calls.filter((c) => c.op !== "getPrefix");
-    expect(writes).toEqual([{ capability: "storage.kv", op: "setMany", args: { entries: { "ls:app:a": "3", "ls:app:b": "2" } } }]);
+    expect(writes.map((w) => [w.op, w.args])).toEqual([["setMany", { entries: { "ls:app:a": "1" } }], ["setMany", { entries: { "ls:app:a": "3", "ls:app:b": "2" } }]]);
   });
 
   it("removeItem calls deleteMany, and a set after a remove cancels it", async () => {
@@ -136,11 +137,30 @@ describe("app runtime: localStorage shim", () => {
     expect(sizes).toEqual([500, 500, 200]);
   });
 
-  it("never writes back when the preload failed, so saved data is not overwritten", async () => {
+  it("while what was saved cannot be read the app does not start, and starts with it once it can", async () => {
     vi.useFakeTimers();
-    const post = vi.spyOn(win, "postMessage");
+    let away = true;
     const cap = vi.fn(async (_c: string, op: string) => {
-      if (op === "getPrefix") throw new Error("offline");
+      if (op !== "getPrefix") return { ok: true };
+      if (away) throw new Error("offline");
+      return { entries: [{ key: "ls:app:items", value: '["kept"]' }] };
+    });
+    boot().kv({ cap });
+    const seen: Array<string | null> = [];
+    const started = mb().start((local) => { seen.push(local.getItem("app:items")); });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(seen).toEqual([]);
+    away = false;
+    await vi.advanceTimersByTimeAsync(10_000);
+    await started;
+    expect(seen).toEqual(['["kept"]']);
+    expect(cap.mock.calls.every(([, op]) => op === "getPrefix")).toBe(true);
+  });
+
+  it("never writes back when Mini refuses the preload, so saved data is not overwritten", async () => {
+    vi.useFakeTimers();
+    const cap = vi.fn(async (_c: string, op: string) => {
+      if (op === "getPrefix") throw Object.assign(new Error("This app may not use storage."), { status: 403 });
       return { ok: true };
     });
     boot().kv({ cap });
@@ -151,7 +171,36 @@ describe("app runtime: localStorage shim", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(cap).toHaveBeenCalledTimes(1);
     expect(local.getItem("app:items")).toBe("[]");
-    expect(post).toHaveBeenCalledWith({ type: "app-storage-error", message: "Could not load saved data: offline" }, "*");
+  });
+
+  it("reads every key of an app that keeps more than one read gives", async () => {
+    const saved = Object.fromEntries(Array.from({ length: 2300 }, (_, i) => [`ls:app:${i}`, String(i)]));
+    const cap = vi.fn(async (_c: string, op: string, args: Record<string, unknown>) => {
+      if (op === "getPrefix") return { entries: Object.entries(saved).slice(0, 2000).map(([key, value]) => ({ key, value })) };
+      if (op === "list") return { keys: Object.keys(saved) };
+      if (op === "getMany") return { values: Object.fromEntries((args.keys as string[]).map((k) => [k, saved[k]])) };
+      return {};
+    });
+    boot().kv({ cap });
+    const { local } = await run();
+    expect(local.length).toBe(2300);
+    expect(local.getItem("app:2299")).toBe("2299");
+  });
+
+  it("keeps what is set as a property, as a browser's own storage does", async () => {
+    vi.useFakeTimers();
+    const { host, calls } = fakeHost({ "ls:old": "1" });
+    boot().kv(host);
+    const { local } = await run();
+    const l = local as unknown as Record<string, unknown>;
+    l.theme = 4;
+    l["app:x"] = "y";
+    delete l.old;
+    expect([l.theme, l["app:x"], l.old, Object.keys(l), "theme" in l]).toEqual(["4", "y", undefined, ["theme", "app:x"], true]);
+    l.getItem = "not this";
+    expect(local.getItem("theme")).toBe("4");
+    await vi.advanceTimersByTimeAsync(FLUSH_MS);
+    expect(calls.filter((c) => c.op !== "getPrefix").map((c) => c.args)).toEqual([{ entries: { "ls:theme": "4", "ls:app:x": "y" } }, { keys: ["ls:old"] }]);
   });
 
   it("sessionStorage never calls the host", async () => {
@@ -259,7 +308,7 @@ describe("app runtime: start", () => {
 });
 
 describe("app runtime: a save Mini refuses", () => {
-  const notice = () => win.document.querySelector("[data-mini-notice]");
+  const notice = () => win.document.querySelector("[data-mini-saves]");
   const words = () => (notice() as unknown as { shadowRoot: { textContent: string } } | null)?.shadowRoot.textContent ?? "";
 
   /** A host that keeps what it is given, and refuses while `down`. */
@@ -287,11 +336,11 @@ describe("app runtime: a save Mini refuses", () => {
     local.setItem("app:items", "[1]");
     await vi.advanceTimersByTimeAsync(FLUSH_MS);
     expect(kept).toEqual({});
-    expect(words()).toContain("Your latest changes aren't saved.");
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(words()).toContain("Mini keeps trying.");
+    expect(words()).toContain("Your latest change isn't saved");
+    expect(words()).toContain("it saves it by itself when Mini is back");
     state.down = false;
-    await vi.advanceTimersByTimeAsync(RETRY_MAX_MS);
+    await vi.advanceTimersByTimeAsync(SAVE_LIMITS.retryMax);
     expect(kept).toEqual({ "ls:app:items": "[1]" });
     expect(notice()).toBeNull();
   });
@@ -354,19 +403,103 @@ describe("app runtime: a save Mini refuses", () => {
     local.setItem("app:note", "still saved");
     await vi.advanceTimersByTimeAsync(FLUSH_MS);
     expect(kept).toEqual({ "ls:app:items": "[1]", "ls:app:note": "still saved" });
-    expect(words()).toContain("longer than Mini can keep");
+    expect(words()).toContain("more than Mini can keep in one place");
     local.setItem("app:items", "[1,2]");
     expect(notice()).toBeNull();
   });
+});
 
-  it("says when the saved data could not be read, and keeps what is there", async () => {
-    vi.useFakeTimers();
-    const calls: string[] = [];
-    boot().kv({ cap: async (_c, op) => { calls.push(op); throw new Error("offline"); } });
-    const { local } = await run();
-    local.setItem("app:items", "[]");
-    await vi.advanceTimersByTimeAsync(5000);
-    expect(calls).toEqual(["getPrefix"]);
-    expect(words()).toContain("Nothing was deleted");
+describe("app runtime: a value that another open copy of the app changed", () => {
+  type Host = AppHost & { kv: Map<string, unknown>; tell(keys: string[] | null): void; hold(op: string): () => void };
+  /** Mini's storage under two pages. `hold` keeps the next call of that kind waiting until the answer is let go. */
+  function shared(seed: Record<string, unknown> = {}): Host {
+    const kv = new Map<string, unknown>(Object.entries(seed));
+    const watchers: Array<(keys: string[] | null) => void> = [];
+    const tell = (keys: string[] | null) => { for (const w of watchers) w(keys); };
+    let held: { op: string; gate: Promise<void> } | null = null;
+    return {
+      kv, tell,
+      hold(op) { let go = () => {}; held = { op, gate: new Promise((r) => { go = r; }) }; return go; },
+      watch: (fn) => void watchers.push(fn),
+      cap: async (_c, op, args) => {
+        const wait = held?.op === op ? held.gate : null;
+        if (wait) held = null;
+        const answer = op === "getMany" ? { values: Object.fromEntries((args.keys as string[]).filter((k) => kv.has(k)).map((k) => [k, kv.get(k)])) } : null;
+        if (wait) await wait;
+        if (answer) return answer;
+        if (op === "getPrefix") return { entries: [...kv].filter(([k]) => k.startsWith(String(args.prefix))).map(([key, value]) => ({ key, value })) };
+        if (op === "list") return { keys: [...kv.keys()].filter((k) => k.startsWith(String(args.prefix))) };
+        if (op === "setMany") { for (const [k, v] of Object.entries(args.entries as object)) kv.set(k, v); tell(Object.keys(args.entries as object)); }
+        if (op === "deleteMany") { for (const k of args.keys as string[]) kv.delete(k); tell(args.keys as string[]); }
+        return { ok: true };
+      },
+    };
+  }
+  async function copyOf(host: AppHost) {
+    const w = new Window({ url: "http://localhost:7561/" });
+    new Function("window", appBootSource())(w);
+    const m = (w as unknown as { __mb: Mb }).__mb;
+    const heard: Array<[string | null, string | null, string | null]> = [];
+    let local: Shim | undefined;
+    m.kv(host);
+    await m.start((l) => {
+      local = l;
+      w.addEventListener("storage", (e) => { const s = e as unknown as StorageEvent; heard.push([s.key, s.oldValue, s.newValue]); });
+    });
+    return { local: local as Shim, heard, flush: () => m.flush() };
+  }
+  const soon = () => new Promise((r) => setTimeout(r, 80));
+
+  it("is there, and told with a storage event, in the other copy only", async () => {
+    const host = shared({ "ls:timer": "SEO" });
+    const a = await copyOf(host), b = await copyOf(host);
+    a.local.setItem("timer", "Brand");
+    await a.flush();
+    await soon();
+    expect(b.local.getItem("timer")).toBe("Brand");
+    expect(b.heard).toEqual([["timer", "SEO", "Brand"]]);
+    b.local.removeItem("timer");
+    await b.flush();
+    await soon();
+    expect(a.local.getItem("timer")).toBeNull();
+    expect(a.heard).toEqual([["timer", "Brand", null]]);
+    expect(b.heard).toHaveLength(1);
+  });
+
+  it("never goes over a write of this copy that is still on its way, whichever way the two cross", async () => {
+    const host = shared({ "ls:timer": "old" });
+    const a = await copyOf(host);
+    // Written here and not sent yet: the change from elsewhere waits, and this one goes last.
+    a.local.setItem("timer", "mine");
+    host.kv.set("ls:timer", "theirs");
+    host.tell(["ls:timer"]);
+    await soon();
+    expect(a.local.getItem("timer")).toBe("mine");
+    await a.flush();
+    await soon();
+    expect([a.local.getItem("timer"), host.kv.get("ls:timer"), a.heard]).toEqual(["mine", "mine", []]);
+    // Read just before this copy wrote: the old answer is not taken.
+    const go = host.hold("getMany");
+    host.kv.set("ls:timer", "theirs again");
+    host.tell(["ls:timer"]);
+    await soon();
+    a.local.setItem("timer", "mine again");
+    await a.flush();
+    go();
+    await soon();
+    await soon();
+    expect([a.local.getItem("timer"), host.kv.get("ls:timer"), a.heard]).toEqual(["mine again", "mine again", []]);
+  });
+
+  it("is looked for in every key when some changes were missed, and the widget's own value asks for no drawing", async () => {
+    const host = shared({ "ls:a": "1", "ls:b": "1", "tb:leads:x": { id: "x" } });
+    const a = await copyOf(host);
+    host.kv.delete("ls:a");
+    host.kv.set("ls:c", "3");
+    host.kv.set("ls:app:widget", "{}");
+    host.tell(null);
+    await soon();
+    expect([a.local.getItem("a"), a.local.getItem("b"), a.local.getItem("c"), a.local.getItem("app:widget"), a.local.length]).toEqual([null, "1", "3", "{}", 3]);
+    expect(a.heard.map(([k]) => k).sort()).toEqual(["a", "c"]);
   });
 });

@@ -11,6 +11,8 @@
 //                  they looped with a pen; the block quoted as their draft question, never sent, whatever else it says)
 //   Living seams:  { prefill, source: "seam" }  (the shell, after the person's press of "Quote into Agent" on the Lasso card;
 //                  the quote with its source line as a draft, never sent, whatever else it says)
+//   Projects:      { attachments, source: "project" }  (labs; the shell, after the person's press of "New chat" inside a project;
+//                  a view already open starts a new chat for it, with the project as a chip, never sent)
 //   Tide:          { conversationId, prefill, source: "tide" }  (the shell, after the person's press of "Write in its chat"
 //                  on a lapsed request whose run had ended; the line they would have told the run, as a draft in that
 //                  run's chat, never sent, whatever else it says)
@@ -48,7 +50,11 @@ export interface Launch {
   recipe?: string;
   /** Customs (labs): the shell's crossing to this Room, once per press (core/customs-arrival.ts). */
   crossing?: Crossing;
+  /** `ask.agent` for a chat that began here: its id, or `NEW_CHAT` for one of its own. The chat is looked up before it is used. */
+  chat?: string;
 }
+
+export const NEW_CHAT = "new";
 
 const LAUNCH_MODES: Mode[] = ["read", "ask", "full"];
 const RANK: Record<Mode, number> = { read: 0, ask: 1, full: 2 };
@@ -156,7 +162,7 @@ function pageAttachment(v: unknown): ContextAttachment | undefined {
 
 /**
  * Intents (CONTRACT § 3.8) arrive as `{intent, data, from}`. `ask.agent` `{prompt, attachments?: [{kind, title, text?, url?}]}`
- * is the same hand-off in the intent's words (attachments with only a URL become a line naming it); `share.url` and
+ * (and `chat`, one of the Agent's own ids it gave with a command, or "new") is the same hand-off in the intent's words (attachments with only a URL become a line naming it); `share.url` and
  * `share.text` attach the page or text and leave the question to the person.
  */
 function fromIntent(p: Record<string, unknown>): Record<string, unknown> {
@@ -166,11 +172,11 @@ function fromIntent(p: Record<string, unknown>): Record<string, unknown> {
   if (p.intent === "share.url") return { page: { url: str(d.url), title: str(d.title), text: str(d.excerpt) }, source: "intent" };
   if (p.intent === "share.text") return { attachments: [{ kind: "text", label: str(d.title) || "Shared text", text: str(d.text) }], source: "intent" };
   if (p.intent !== "ask.agent") return p;
-  return { prompt: str(d.prompt), attachments: d.attachments, source: "intent" };
+  return { prompt: str(d.prompt), attachments: d.attachments, source: "intent", ...(typeof d.chat === "string" && AGENT_REF.test(d.chat) ? { chat: d.chat } : {}) };
 }
 
 /** Hand-offs that are only ever a draft for the person to read and send: `send` is ignored for these. */
-export const DRAFT_ONLY: ReadonlySet<string> = new Set(["customs", "cable", "ink", "seam", "tide"]);
+export const DRAFT_ONLY: ReadonlySet<string> = new Set(["customs", "cable", "ink", "seam", "tide", "project"]);
 
 /** Read the launch hand-off from view params (or a `view.params` command). Never throws. */
 export function parseLaunch(params: unknown): Launch {
@@ -194,7 +200,9 @@ export function parseLaunch(params: unknown): Launch {
   // Customs, round fifty-nine: a fresh start carries nothing at all, whatever else the params say.
   const crossing = crossingOf(p, prefill);
   if (crossing?.fresh) return { prefill: "", attachments: [], send: false, source, crossing };
-  return { prefill, attachments: attachments.slice(0, MAX_ATTACHMENTS), send, source, ...(mode ? { mode } : {}), ...(recipe ? { recipe } : {}), ...(crossing ? { crossing } : {}) };
+  // Only the intent names a chat of its own; it stays a draft there.
+  const chat = source === "intent" && typeof p.chat === "string" && AGENT_REF.test(p.chat) ? p.chat : undefined;
+  return { prefill, attachments: attachments.slice(0, MAX_ATTACHMENTS), send: send && !chat, source, ...(chat ? { chat } : {}), ...(mode ? { mode } : {}), ...(recipe ? { recipe } : {}), ...(crossing ? { crossing } : {}) };
 }
 
 /** A run id or a sub-agent's id as view params may carry it: printable, with no spaces, and bounded. */

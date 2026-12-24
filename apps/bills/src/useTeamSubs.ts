@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem } from "./core";
 import { clean, ended, entryProblem, leftOver, type Me, newId, planned, ROOM, type Row, rowsOf, runsOn, sameSub, sameWords, type Sub, subKey, tell, type Told, useKey, type Value } from "./teamSubs";
 import { explain } from "./useBills";
-import { useTeam, useTeamRoom } from "./useTeamRoom";
+import { placeName, useTeam, useTeamRoom } from "./useTeamRoom";
 
 /** After this long without an answer the page says so. */
 const SLOW_MS = 10_000;
@@ -105,7 +105,7 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
   });
 
   return {
-    ...(scope ? { team: scope.label.project || scope.label.workspace || "your team" } : {}),
+    ...(scope ? { team: placeName(scope) } : {}),
     me, rows, viewOnly, can, stale: here && rs.status === "offline",
     state: unopened ? "offline" : here && rs.status === "access-removed" ? "removed" : waits ? (slow ? "slow" : "opening") : "ready",
     rowOf: (key) => rows.find((r) => r.key === key),

@@ -13,12 +13,19 @@ describe("runsOf", () => {
       { text: "a " }, { text: "b ", bold: true }, { text: "c", bold: true, italic: true }, { text: " " }, { text: "d*", mono: true }, { text: " " }, { text: "site" }, { text: " " }, { text: "a cat" }, { text: " " }, { text: "*" }, { text: "e" },
     ]);
   });
+  it("keeps a link's address for a page, when it is one a page may open", () => {
+    expect(runsOf("see **[the site](https://x.test/a \"A\")** or [this](javascript:alert(1))", {}, { page: true }).filter((r) => r.text.trim() && !/^(see|or)/.test(r.text.trim())).slice(0, 2))
+      .toEqual([{ text: "the site", bold: true, href: "https://x.test/a" }, { text: "this" }]);
+  });
   it("leaves a name with underscores and a sum with stars as they are", () => {
     expect(runsOf("my_file_name 2 * 3 * 4")).toEqual([{ text: "my_file_name 2 * 3 * 4" }]);
   });
 });
 
 describe("markdownBlocks", () => {
+  it("reads for a page: lines end where they were ended, and a quote says it is one", () => {
+    expect(markdownBlocks("first\nsecond\n\n> said", { page: true })).toEqual([{ kind: "text", paragraphs: [{ runs: [{ text: "first" }, { text: "\nsecond" }] }, { quote: true, runs: [{ text: "said" }] }] }]);
+  });
   it("reads headings, lists with their depth and numbers, tasks, quotes and code", () => {
     const b = markdownBlocks("---\ntags: x\n---\n# One #\n\nfirst\nsecond\n\n- a\n  - b\n    more\n3. c\n- [x] done\n> said\n\n```js\nlet x = 1;\n\n```\n");
     expect(b).toEqual([

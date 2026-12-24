@@ -349,3 +349,30 @@ it("serves a person with years of trips quickly, reading only what it shows", as
   await run("trips.widget.next.v1", {});
   expect(host.calls.length - before).toBeLessThanOrEqual(2);
 });
+
+describe("the next trip as text", () => {
+  it("is quiet without a trip ahead", async () => {
+    await add("Old", { from: "2026-05-01", to: "2026-05-02" });
+    expect(await run("trips.next.v1", {})).toEqual({ count: 0, text: "", plan: "", packing: "", toPack: 0 });
+  });
+  it("gives the plan from today on and what is still to pack, and nothing of a booking that only the person should see", async () => {
+    await add("Lisbon", { from: "2027-08-01", to: "2027-08-03" });
+    await add();
+    await run("trips.booking.add.v1", { trip: "Tuscany", ...hotel });
+    await run("trips.plan.add.v1", { trip: "Tuscany", text: "9:30 train to Pisa", day: "2027-05-15" });
+    await run("trips.plan.add.v1", { trip: "Tuscany", text: "Gelato" });
+    await run("trips.packing.add.v1", { trip: "Tuscany", items: ["3 socks", "Passport"] });
+    await run("trips.packing.tick.v1", { trip: "Tuscany", item: "Passport" });
+    const r = await run("trips.next.v1", {});
+    expect(r).toMatchObject({ count: 1, trip: { name: "Tuscany", from: "2027-05-14", to: "2027-05-21" }, daysLeft: 16, toPack: 1, text: "Tuscany, in 9 days, 14 to 21 May. 1 of 2 packed." });
+    expect(r.plan).toBe("### Fri 14 May\n\n- 15:00 Hotel Giotto (check in)\n\n### Sat 15 May\n\n- 09:30 Train to Pisa\n\n### Mon 17 May\n\n- 11:00 Hotel Giotto (check out)\n\n### Ideas\n\n- Gelato");
+    expect(r.packing).toBe("### Clothes\n\n- [ ] 3 Socks");
+    for (const secret of [hotel.code, hotel.place, hotel.phone, hotel.note]) expect(JSON.stringify(r)).not.toContain(secret);
+  });
+  it("has no days to count for a trip without dates", async () => {
+    await add("Grandma", { from: undefined, to: undefined, when: "Some time in May" });
+    const r = await run("trips.next.v1", {});
+    expect(r.text).toBe("Grandma, some time in May.");
+    expect("daysLeft" in r).toBe(false);
+  });
+});

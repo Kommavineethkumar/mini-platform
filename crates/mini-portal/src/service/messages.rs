@@ -967,12 +967,17 @@ pub fn send(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: Messag
             other => other.map(String::from),
         },
     };
-    if let Some(parent) = &input.reply_to {
-        let joined = members.iter().find(|m| m.address == from).map_or(0, |m| m.from_seq);
-        tx.message_by_id(parent)?
-            .filter(|p| p.conversation_id == conv.id && p.seq > joined)
-            .ok_or_else(|| MiniError::not_found("The message you reply to is not in this conversation."))?;
-    }
+    let answers = match &input.reply_to {
+        Some(parent) => {
+            let joined = members.iter().find(|m| m.address == from).map_or(0, |m| m.from_seq);
+            let parent = tx
+                .message_by_id(parent)?
+                .filter(|p| p.conversation_id == conv.id && p.seq > joined)
+                .ok_or_else(|| MiniError::not_found("The message you reply to is not in this conversation."))?;
+            Some(parent.from)
+        }
+        None => None,
+    };
     let now = now_ms();
     let hops = hops_for(tx, &conv, &from, now)?;
     if hops > MAX_HOPS {
@@ -1028,7 +1033,18 @@ pub fn send(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: Messag
                 members.push(ConversationMember { address: a, read_seq: 0, from_seq: 0 });
             }
         }
-        if answers_for(person, &members) && sees_scope(tx, person, &conv.org_id, &conv.scope)? {
+    }
+    let told = people.into_iter().chain(also_told(tx, &conv, &members, &from, answers.as_ref())?);
+    let mut heard: BTreeSet<String> = BTreeSet::new();
+    for person in told {
+        if !heard.insert(person.id.clone()) {
+            continue;
+        }
+        if answers_for(&person, &members) && sees_scope(tx, &person, &conv.org_id, &conv.scope)? {
+            if conv.kind == ConversationKind::Dm {
+                // A direct message is one row, its latest, so a long talk never pushes other work out of the inbox.
+                tx.notifications_drop_conversation(&conv.id, &person.id)?;
+            }
             let about = NotificationAbout::Message { conversation: &conv.id, message: &m.id };
             tx.notification_put(&conv.org_id, about, &person.id, &user.id, &chars(&m.body, NOTIFICATION_CHARS))?;
         }
@@ -1039,7 +1055,24 @@ pub fn send(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: Messag
     Ok((json!({"message": message}), Some(event)))
 }
 
+/// Who hears of a message without being named in it: the person it answers and, in a direct message, the other person. Only
+/// for what a person wrote themselves: a bot tells someone something by naming them.
+fn also_told(tx: &mut Tx<'_>, conv: &ConversationRow, members: &[ConversationMember], from: &Address, answers: Option<&Address>) -> MiniResult<Vec<User>> {
+    if !matches!(from, Address::User { .. }) {
+        return Ok(Vec::new());
+    }
+    let across = members.iter().map(|m| &m.address).filter(|_| conv.kind == ConversationKind::Dm);
+    let mut out = Vec::new();
+    for a in answers.into_iter().chain(across).filter(|a| *a != from) {
+        if let Address::User { id, host: None } = a {
+            out.extend(tx.user_by_id(id)?);
+        }
+    }
+    Ok(out)
+}
+
 /// `POST …/{id}/read {seq?, as?}`: moves the read mark of one of the caller's addresses forward (to the head by default).
+/// What a person has read there is read in their inbox too.
 pub fn mark_read(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: ReadIn, fed: &FedCtx) -> MiniResult<Value> {
     let Open { conv, members } = open(tx, user, org_key, id)?;
     let who = own_address(user, input.as_address, fed)?;
