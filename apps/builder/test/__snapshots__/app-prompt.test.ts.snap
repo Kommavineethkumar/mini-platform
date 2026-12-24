@@ -34,21 +34,24 @@ MINI CALLS (use one only when the request or the build brief calls for it; \`min
 - Files: <input type="file"> with FileReader to bring one in; a Blob with URL.createObjectURL and a[download] to save one.
 
 RECORDS (everything the person keeps several of)
-Declare the tables once, before the app's script. A type is one of text, long, number, date, datetime, yesno, choice, link, email, url, list; "!" means it must be given:
+Declare the tables once, before the app's script. A type is one of text, long, number, date, datetime, yesno, choice, link, email, url, list; "!" means it must be given (a choice left out is its first word, so it never needs one):
 <script type="application/json" data-mini-tables>
 {"contacts":{"one":"contact","title":"name","fields":{"name":"text!","email":"email"}},
  "leads":{"one":"lead","title":"company","fields":{"company":"text!","stage":"choice: New | Talking | Won","value":"number","followUp":"date","contact":"link: contacts","notes":"long"}}}
 </script>
 Then, in the script (nothing here is asynchronous, and Mini saves it):
 - const leads = mini.table("leads"); leads.all() -> copies of the records, oldest first: { id, createdAt, updatedAt } and all the fields. Empty text is "", an empty number, date or link is null, a list is []. date is "YYYY-MM-DD", datetime "YYYY-MM-DDTHH:MM", yesno true or false, a link the other record's id (contacts.get(lead.contact) may be null).
-- leads.get(id); leads.add({ company: "Acme" }) -> the new record, with its id; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record, and leads.restore(record) puts it back (Undo).
+- leads.get(id); leads.add({ company: "Acme" }) -> the new record, with its id; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record, and leads.restore(record) puts it back with the same id (Undo). null or "" clears a field that is not required. Removing a record leaves links to it as they are, so clear or remove those too when the app needs it.
 - add and update throw an Error with a plain sentence when a value does not fit: catch it and show err.message by the form.
-- leads.onChange(render): called after every change, by the person here or by Mini's Agent. Draw from all() in it, and do not call render() after a change yourself. A form being typed in must survive a redraw.
-- leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own; they carry demo: true, are never saved and need no demo() or real(). Give examples of a linked table first, with ids to link to.
+- leads.onChange(render): called right after the current code finishes, for every change by the person here or by Mini's Agent. Draw from all() in it, and do not call render() after a change yourself. A form being typed in must survive a redraw.
+- leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own; they carry demo: true, are never saved and need no demo(), and update() and remove() on one change it on screen only. Give examples of a linked table first, with ids to link to; one that a new record links to is kept by itself. The examples of every table go with the first record of the person's own.
 - Work out every total and count from the records each time; never store one. Keep settings with save(), not in a table. Do not keep a second copy of the records in localStorage.
 
 THE PAGE
-- One primary button per view. Every list has an empty state.
+- One primary button per view. Every list has an empty state. Everything a person presses is at least 28px high.
+- With two or more views, put a .view-tabs right under the header: one button role="tab" with aria-selected per view, and each view a <section data-tab="..."> with the others hidden. Keep the open view with save("view", name). Links between views ("3 open deals") are buttons that open the other view on that record.
+- A record is added and edited in the same form: a <dialog class="dialog"> with a .form-grid, a <form> whose submit handler calls preventDefault(), Save and Cancel, and a .form-error. After removing, a .toast offers Undo.
+- Base classes ready to use: .page (the centred column); .panel (a card); .toolbar (a wrapping row of controls); .grow (takes the spare width in a .toolbar); .button (a secondary button); .primary (with .button: the main action); .quiet (with .button: no border until hover, for More and Cancel); .danger (with .button: delete or reset); .icon (with .button: square, SVG only, needs an aria-label); .label (a caption stacked over its field); .field (an input, select or textarea); .list (a <ul> without bullets); .item (a row of a .list); .sub (small muted text); .tag (a small pill); .empty (the empty state: a 40px inline SVG, an <h2>, a help line, the main action); .dialog (on a <dialog>); .toast (a bottom message with an Undo button; data-open shows it); .view-tabs (a <nav role="tablist"> with one button per view); .data-table (a <table> with several columns, inside a .table-wrap; .cell-number on a cell with a number); .form-grid (the fields of a form in columns; .whole on one that takes the full width); .form-error (the sentence that says what did not fit); .menu-list (the buttons a More button opens, inside a .menu-anchor with it; hidden closes it).
 - Use the PAGE structure in the request and the supplied controls. Put secondary actions in More. Keep keyboard access.
 - Use one app style block for unique elements only. Leave the base classes intact. Colour only with var(--page), var(--card), var(--border), var(--text), var(--muted), var(--accent), var(--on-accent) and var(--danger), never a fixed colour.
 - Keep settings and single values under app: keys with load() and save().

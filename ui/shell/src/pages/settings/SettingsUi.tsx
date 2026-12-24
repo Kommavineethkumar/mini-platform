@@ -195,14 +195,16 @@ const focusVisible = (el: Element): boolean => { try { return el.matches(":focus
 
 /**
  * One setting: a title, ONE line of explanation, the control. Anything longer (a caveat, how it works) goes in `help`, a tip
- * that opens from a "?" next to the title. `id` is what search jumps to (`focusSetting`).
+ * that opens from a "?" next to the title. `id` is what search jumps to (`focusSetting`). `what` is for a row whose name alone does
+ * not say what it is (a lab): the explanation in the text's own colour, with `sub` then left for its state.
  */
-export function Setting({ id, title, sub, help, control, lock }: { id?: string; title: ComponentChildren; sub?: ComponentChildren; help?: ComponentChildren; control?: ComponentChildren; lock?: OrgLockInfo }) {
+export function Setting({ id, title, what, sub, help, control, lock }: { id?: string; title: ComponentChildren; what?: ComponentChildren; sub?: ComponentChildren; help?: ComponentChildren; control?: ComponentChildren; lock?: OrgLockInfo }) {
   const label = typeof title === "string" ? title : "this setting";
   return (
     <div class="set-row" data-setting={id} data-locked={lock ? "" : undefined}>
       <div class="tx">
         <div class="ti">{title}{help && <HelpTip label={label}>{help}</HelpTip>}</div>
+        {what && <div class="wh">{what}</div>}
         {sub && <div class="su">{sub}</div>}
         {lock && <div class="su"><OrgLock {...lock} /></div>}
       </div>
