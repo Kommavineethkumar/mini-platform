@@ -3,11 +3,13 @@
 export interface Labs {
   /** "Find a time" (findTime.ts). */
   findTime: boolean;
+  /** "Hold focus time" (holdFocus.ts). */
+  holdFocus: boolean;
 }
 
-export const NO_LABS: Labs = { findTime: false };
+export const NO_LABS: Labs = { findTime: false, holdFocus: false };
 
 export function labsOf(settings: unknown): Labs {
   const s = typeof settings === "object" && settings !== null ? (settings as Record<string, unknown>) : {};
-  return { findTime: s.labsFindTime === true };
+  return { findTime: s.labsFindTime === true, holdFocus: s.labsHoldFocus === true };
 }

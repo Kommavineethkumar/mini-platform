@@ -391,6 +391,13 @@
       "default": false
     },
     {
+      "key": "labsHoldFocus",
+      "type": "boolean",
+      "title": "Labs: Hold focus time",
+      "description": "In the Week and Day views, one line says how many open stretches of 90 minutes or more are left in the week's working hours (weekdays, 8 AM to 6 PM), around the events you are on. A press holds up to two hours of one as an Only me event called Focus time, with an undo. It stays on this device, nobody is told, and no other event is changed. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "meetingReminders",
       "type": "boolean",
       "title": "Remind me before my events",

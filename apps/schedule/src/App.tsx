@@ -14,6 +14,7 @@ import { shortcutFor, type Shortcut } from "./keys";
 import { COUNTDOWN_AHEAD, freeLeft, isoWeek, shortLength, startsIn, timeLeft, workDay } from "./lengths";
 import { River } from "./RiverView";
 import { FindTime } from "./FindTimeView";
+import { HoldFocusLine } from "./HoldFocusLine";
 import { NO_LABS, labsOf } from "./labs";
 import { ImportDialog } from "./ImportDialog";
 import { MonthGrid } from "./MonthGrid";
@@ -1289,6 +1290,11 @@ export function App() {
         <>
           {stored.length === 0 && <p class="hint">{!canCreate ? "Nothing is planned here yet." : "Nothing is planned here yet. Drag on a day to add the first event."}</p>}
           {stored.length > 0 && q && shown.length === 0 && overlays.length === 0 && <p class="hint">No event matches “{query.trim()}”.</p>}
+          {/* "Hold focus time" (Labs): written where the River's planned blocks go, so only where one can stay on this device. */}
+          {labs.holdFocus && planWhere !== null && rs.status !== "loading" && (planWhere !== "private" || ps.status !== "loading") && (
+            <HoldFocusLine stored={stored} day={firstDay} oneDay={oneDay} weekStart={weekStart} me={me} allMine={scope.kind === "personal"}
+              now={now} hour12={hour12} roomNow={() => (ownsOverlayRoom() ? roomFor(planWhere === "private") : null)} />
+          )}
           <WeekGrid
             days={days}
             entries={shown}

@@ -128,7 +128,11 @@ export async function tearDown() {
 
 export const buttons = (within: ParentNode = document) => [...within.querySelectorAll("button")];
 export const button = (text: string, within: ParentNode = document) => buttons(within).find((b) => b.textContent?.trim() === text || b.getAttribute("aria-label") === text);
-export const press = async (text: string, within: ParentNode = document) => { await act(async () => { need(button(text, within), `“${text}”`).click(); }); };
+/** Click, then let what the press started (a write and its answer) settle. */
+export const click = async (el: HTMLElement | null | undefined, what: string) => {
+  await act(async () => { need(el, what).click(); await new Promise((r) => setTimeout(r, 0)); });
+};
+export const press = (text: string, within: ParentNode = document) => click(button(text, within), `“${text}”`);
 export const field = (label: string): HTMLInputElement => {
   const l = [...document.querySelectorAll("label")].find((x) => x.textContent?.trim() === label);
   return need(document.getElementById(need(l, `label ${label}`).getAttribute("for") ?? ""), label) as HTMLInputElement;
