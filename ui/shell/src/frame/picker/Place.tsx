@@ -3,30 +3,29 @@
 // while it is on top; Esc, or Backspace in an empty field, goes back to the one before with everything as it was.
 //
 // A screen is data an app sent. It is read by `readLauncherScreen`, drawn here, and every action on it is looked up in the
-// app's own manifest again when it is pressed (`launcherActionAllowed`): an app reaches only itself. An action runs through
-// the same path as its own row, as the person, and asks first where that row would (SRC-06).
+// app's own manifest again when it is pressed (screenActions.ts): an app reaches only itself.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, Icon, IconButton, Kbd, Pill, Tile, formatShortcut, textPx } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import {
-  launcherActionAllowed, readLauncherScreen,
-  type LauncherAction, type LauncherAfter, type LauncherDetail, type LauncherItem, type LauncherListScreen, type LauncherScreen, type LauncherTone,
+  readLauncherScreen,
+  type LauncherAction, type LauncherDetail, type LauncherItem, type LauncherListScreen, type LauncherScreen, type LauncherTone,
 } from "@mini/types/launcher";
 import { api, explain } from "../../api/client";
-import { coerceInput, initialValues, schemaToFields, type Field, type FormValues } from "../../state/schema";
+import { coerceInput, type Field, type FormValues } from "../../state/schema";
 import { scoreItem } from "../../state/rank";
 import { FieldInput } from "../PaneField";
 import { lazyComponent } from "../lazy";
 import type { AnswerWays, Exchange } from "../palette/answerOpen";
-import { isRisky, riskSentence } from "../palette/barRows";
 import { ActionsMenu, type RowAction } from "./Actions";
 import { composing, keyIs, moveBy, useLayer } from "./keys";
-import { plain } from "./rows";
+import { screenActions } from "./screenActions";
 
 export type Place =
   | { kind: "form"; title: string; icon?: string; appId?: string; note?: string; fields: Field[]; values: FormValues; submit: string; done: (input: Record<string, unknown>) => void | string | Promise<string | void | null> }
   | { kind: "ask"; title: string; icon?: string; appId?: string; sentence: string; submit: string; danger?: boolean; done: () => void }
-  | { kind: "screen"; title: string; icon?: string; appId: string; action: string; input: Record<string, unknown> }
+  /** `query`: the app's search, opened with these words; it is asked again as they change. */
+  | { kind: "screen"; title: string; icon?: string; appId: string; action: string; input: Record<string, unknown>; query?: string }
   /** A quick answer from the person's model (picker/AnswerPlace.tsx). `left`: told when the view closes. */
   | { kind: "answer"; title: string; icon?: string; appId?: undefined; exchange: Exchange; ways: AnswerWays; left: () => void };
 const AnswerPlace = lazyComponent(() => import("./AnswerPlace").then((m) => m.AnswerPlace));
@@ -172,7 +171,7 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
   const [shown, setShown] = useState<Shown>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(place.query ?? "");
   // The selected row: by its id, so it stays the same row when the app sends the list again; `sel` is its place, for when it is gone.
   const [sel, setSel] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
@@ -186,7 +185,7 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
   /** The words of the question that is out, or null. */
   const out = useRef<string | null>(null);
   /** What is on screen now, for an answer or an action that ends later. */
-  const now = useRef<{ query: string; id: string | null }>({ query: "", id: null });
+  const now = useRef<{ query: string; id: string | null }>({ query: place.query ?? "", id: null });
   /** How many answers the list on screen is made of. */
   const pages = useRef(1);
   useEffect(() => () => { live.current = false; }, []);
@@ -240,10 +239,11 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
       if (!old()) { out.current = null; setBusy(false); }
     }
   };
-  useEffect(() => { void ask(""); }, []);
+  useEffect(() => { void ask(place.query ?? ""); }, []);
   const screen = shown?.screen ?? null;
   const listed = screen?.screen === "list" ? screen : null;
-  const byApp = listed?.search === "app";
+  /** Asked again as the person types. A list Mini filters is filtered here as well, whoever is asked. */
+  const byApp = listed?.search === "app" || (!!listed && place.query !== undefined);
   useEffect(() => {
     if (!byApp) return;
     if (q.trim() === shown?.query) {
@@ -256,7 +256,7 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
   }, [q, byApp]);
   useLayoutEffect(() => { if (top && !menu) field.current?.focus(); }, [top, menu, listed === null]);
 
-  const sections = useMemo(() => (!listed ? [] : byApp || !q.trim() ? listed.sections : filtered(listed, q)), [listed, byApp, q]);
+  const sections = useMemo(() => (!listed ? [] : listed.search === "app" || !q.trim() ? listed.sections : filtered(listed, q)), [listed, q]);
   const items = useMemo(() => sections.flatMap((s) => s.items), [sections]);
   const found = picked === null ? -1 : items.findIndex((i) => i.id === picked);
   const at = found >= 0 ? found : Math.max(0, Math.min(sel, items.length - 1));
@@ -274,57 +274,10 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
     if (i >= items.length - 5) more();
   };
 
-  // ------------------------------------------------ what a row does
-  const done = async (a: ActionInfo, input: Record<string, unknown>, after: LauncherAfter | undefined, asked: boolean) => {
-    if (!host.stays || !after || after === "close") { host.close(); void host.run(a, input, asked); return; }
-    const ok = await host.run(a, input, asked);
-    if (!live.current || !ok) return;
-    if (after === "back") pop();
-    else if (after === "refresh") void ask(now.current.query, undefined, true);
-  };
-  /** Run it, or ask first: the same rule as the action's own row. `forms`: steps to leave once it has run. */
-  const run = (a: ActionInfo, input: Record<string, unknown>, after: LauncherAfter | undefined, inForm: boolean): Promise<void> | void => {
-    if (!isRisky(a)) { if (inForm) pop(); return done(a, input, after, false); }
-    push({ kind: "ask", title: a.title, icon: "zap", appId: place.appId, sentence: `${riskSentence(a)} Run it?`, submit: `Run ${a.title}`, danger: a.sideEffect === "destructive",
-      done: () => { pop(); if (inForm) pop(); void done(a, input, after, true); } });
-  };
-  // Each action once at a time: a second press while it is looked up or runs would do it twice.
+  // What a row does (screenActions.ts).
   const pressing = useRef(new Set<string>());
-  const press = async (x: LauncherAction) => {
-    const what = JSON.stringify(x);
-    if (pressing.current.has(what)) return;
-    pressing.current.add(what);
-    try { await act(x); } finally { pressing.current.delete(what); }
-  };
-  const act = async (x: LauncherAction): Promise<void> => {
-    if (!launcherActionAllowed(host.manifest(place.appId), x)) { setError(`“${x.title}” is not something this app may do.`); return; }
-    switch (x.do) {
-      case "open": host.close(); host.open(place.appId, x.view, x.params); return;
-      case "copy": host.close(); host.copy(x.text); return;
-      case "insert": host.insert(x.text); return;
-      case "link": {
-        const go = () => { host.close(); host.link(x.url); };
-        // An address can carry what the app knows, so where it goes is read first (CONTRACT § 5 "Launcher screens", Reach).
-        if (host.ours(place.appId)) go();
-        else push({ kind: "ask", title: x.title, icon: x.icon ?? "link", appId: place.appId, sentence: `${appName()} wants to open ${plain(x.url)}`, submit: "Open it", done: go });
-        return;
-      }
-      case "screen": push({ kind: "screen", title: x.title, icon: x.icon, appId: place.appId, action: x.action, input: x.input ?? {} }); return;
-      case "run": case "form": {
-        let a: ActionInfo | null;
-        try { a = await host.action(place.appId, x.action); } catch (e) { setError(explain(e)); return; }
-        if (!live.current) return;
-        if (!a) { setError("The app no longer offers that."); return; }
-        const found = a;
-        const fields = schemaToFields(found.input);
-        if (x.do === "run") { await run(found, x.input ?? {}, x.after, false); return; }
-        push({ kind: "form", title: x.title, icon: x.icon, appId: place.appId, note: found.description, fields, values: { ...initialValues(fields), ...asValues(fields, x.input) }, submit: x.title, done: (input) => { void run(found, input, x.after, true); } });
-      }
-    }
-  };
-  const appName = (): string => { const m = host.manifest(place.appId) as { name?: string } | undefined; return m?.name ? plain(m.name) : "This app"; };
+  const { press, rows: rowActions } = screenActions({ appId: place.appId, host, push, pop, live: () => live.current, fail: setError, pressing, back: pop, refresh: () => void ask(now.current.query, undefined, true) });
   const offered = (screen?.screen === "detail" ? screen.actions : cur?.actions) ?? [];
-  const rowActions = (of: readonly LauncherAction[]): RowAction[] => of.map((x, i) => ({ id: String(i), title: x.do === "link" ? `${x.title} · ${siteOf(x.url)}` : x.title, icon: x.icon ?? ICON[x.do], key: x.key, danger: x.tone === "danger", section: x.section, run: () => void press(x) }));
   const actions = rowActions(offered);
 
   const openMenu = (it: LauncherItem | undefined, of: RowAction[]) => { if (of.length) setMenu({ title: it?.title ?? title, actions: of }); };
@@ -379,9 +332,6 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
   );
 }
 
-const ICON: Record<LauncherAction["do"], string> = { run: "zap", form: "edit", screen: "list", open: "grid", copy: "copy", insert: "edit", link: "link" };
-/** Where an address goes, as a browser reads it: the host of a web address, the address of a mail. */
-const siteOf = (url: string): string => { try { const u = new URL(url); return plain(u.host || u.pathname); } catch { return plain(url); } };
 /** A DOM id of its own for each row of each open screen: two app ids never share one. */
 const domId = (uid: string, id: string): string => `${uid}-item-${id.replace(/[^A-Za-z0-9.-]/g, (c) => `_${c.charCodeAt(0).toString(16)}_`)}`;
 /** How many tiles the grid has in a row now. */
@@ -389,8 +339,6 @@ const columns = (el: HTMLElement | null): number => {
   const row = el?.querySelector(".lp-sec");
   return Math.max(1, row ? getComputedStyle(row).gridTemplateColumns.split(" ").filter(Boolean).length : 1);
 };
-const asValues = (fields: readonly Field[], input: Record<string, unknown> | undefined): FormValues =>
-  Object.fromEntries(fields.flatMap((f) => (input?.[f.key] === undefined ? [] : [[f.key, f.type === "boolean" ? input[f.key] === true : f.type === "json" ? JSON.stringify(input[f.key]) : String(input[f.key])]])));
 
 /** The next page after what is there; a section that goes on is one section, and a row that comes again is shown once. */
 function joined(a: LauncherListScreen, b: LauncherListScreen): LauncherListScreen["sections"] {
@@ -412,7 +360,7 @@ function filtered(l: LauncherListScreen, q: string): LauncherListScreen["section
   })).filter((s) => s.items.length);
 }
 
-function Mark({ it, size }: { it: LauncherItem; size: number }) {
+export function Mark({ it, size }: { it: LauncherItem; size: number }) {
   if (it.color) return <span class="lp-mark" style={{ width: size, height: size, background: it.color }} aria-hidden="true" />;
   if (it.mark) return <span class="lp-mark" style={{ width: size, height: size, fontSize: textPx(Math.round(size * 0.62)) }} aria-hidden="true">{it.mark}</span>;
   return <Tile icon={it.icon ?? "doc"} size={size} radius={size > 24 ? 10 : 7} />;
@@ -429,9 +377,10 @@ function Row({ id, it, grid, selected, onHover, onPress, onMenu }: { id: string;
   );
 }
 
-function Detail({ d, heading, wide }: { d: LauncherDetail; heading?: string; wide?: boolean }) {
+/** `bare`: inside a panel that is there already. */
+export function Detail({ d, heading, wide, bare }: { d: LauncherDetail; heading?: string; wide?: boolean; bare?: boolean }) {
   return (
-    <div class={wide ? "lp-detail wide" : "pal-detail lp-detail"} tabIndex={wide ? 0 : undefined}>
+    <div class={wide ? "lp-detail wide" : bare ? "lp-detail" : "pal-detail lp-detail"} tabIndex={wide ? 0 : undefined}>
       {heading && <h2>{heading}</h2>}
       {d.text && <div class="lp-text">{d.text}</div>}
       {d.facts && <dl>{d.facts.map((f, i) => <div key={i}><dt>{f.label}</dt><dd>{f.value}</dd></div>)}</dl>}
