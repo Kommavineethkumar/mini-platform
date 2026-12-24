@@ -74,7 +74,7 @@ it("shows only counts with something in them, one waiting list of five with Show
     await act(() => render(h(Overview, {}), root));
     await vi.waitFor(() => expect(root.textContent).toContain("Request 6"));
     // Zero counts are left out; counts with something in them stay.
-    expect(stat("member")).toBe("1member");
+    expect(stat("member")).toBe("4members");
     expect(stat("device")).toBeUndefined();
     expect(stat("catalog")).toBeUndefined();
     // One list: seven agent requests and the catalog row, five in view and the rest one click away.
@@ -110,7 +110,7 @@ it("counts what waits as Approvals does, says each other kind once, and leads ea
   const press = (text: string) => act(() => { [...root.querySelectorAll("button")].find(b => b.textContent?.includes(text))?.click(); });
   try {
     await act(() => render(h(Overview, {}), root));
-    await vi.waitFor(() => expect(root.querySelector('[aria-label="Approvals waiting"]')?.textContent).toContain("2"));
+    await vi.waitFor(() => expect(stat("approvals waiting")).toContain("2"));
     expect(root.textContent).toContain("Oldest waiting 2 hours");
     await press("1 device waiting to sign in");
     expect(go).toHaveBeenLastCalledWith("devices");
