@@ -41,17 +41,14 @@ import { checkFoundFiles, foundFileGone, foundFileMenu, KIN_OPEN_FILE } from "./
 import { foundNoteMenu, KIN_OPEN_NOTE } from "./kinFoundNote";
 import { foundChatOf, openFoundChat } from "./kinFoundChat";
 import { foundPageMenu } from "./kinFoundPage";
+import { actIcon } from "./actIcon";
 import { projectMenuFor, shareRowMenu } from "./projectMenu";
 import { folds, MENU_BUDGET, MORE_LABEL, useMoreFold } from "../menuFold";
 import { useRevealFocus } from "./revealFocus";
 
-/** SF Symbols' moon, for snoozing (the kit has no moon). */
+/** The moon, for snoozing: the kit's own drawing at the sidebar's size. */
 export function Moon({ size = 13 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width={1.45} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style={{ flex: "none" }}>
-      <path d="M13.2 9.6A5.6 5.6 0 0 1 6.4 2.8a5.6 5.6 0 1 0 6.8 6.8z" />
-    </svg>
-  );
+  return <Icon name="moon" size={size} />;
 }
 
 /** What a row under Later says on its right: when it comes back, with a mark when it does so again and again. */
@@ -113,7 +110,7 @@ export function AskMark({ line, size = 11 }: { line: string; size?: number }) {
 }
 
 /** A row the person pinned in its app. The row's name says so too, so the mark itself is not read out. */
-export const PinMark = () => <span class="sb-gly sb-pinned" title="Pinned" aria-hidden="true"><Icon name="pin" size={11} /></span>;
+export const PinMark = () => <span class="sb-gly sb-pinned" title="Pinned" aria-hidden="true"><Icon name="pin" size={12} /></span>;
 
 /**
  * Right-hand state of a row, as its view says (state/rowFacts.ts): the chart when the person turned it on, then one mark at rest,
@@ -220,8 +217,8 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
         onContextMenu={(ev) => { ev.preventDefault(); openMenu(ev.clientX, ev.clientY); }}>
         {card && (siteCard ? <SiteCardBody hc={hc} card={labTabCards.value ? card : { ...card, thumbnail: null }} e={e} /> : <TabCardBody hc={hc} card={card} />)}
         {kids.length > 0 && (
-          <button type="button" class="sb-disc" aria-label={open ? `Fold ${e.title}` : `Unfold ${e.title}`} aria-expanded={open} onClick={() => setOpen(!open)}>
-            <Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} />
+          <button type="button" class="sb-disc" aria-label={open ? `Fold ${e.title}` : `Unfold ${e.title}`} title={open ? "Fold" : "Unfold"} aria-expanded={open} onClick={() => setOpen(!open)}>
+            <Icon name="right" size={10} style={{ transform: open ? "rotate(90deg)" : undefined }} />
           </button>
         )}
         <button ref={btn} type="button" class="sb-r" aria-current={e.selected ? "true" : undefined} aria-label={picked ? `${label}, picked` : label} aria-describedby={hc.describedBy} title={card ? undefined : [e.title, sub, engineLine(e), marks.join(", ")].filter(Boolean).join("\n")} {...(card ? hc.props : {})}
@@ -247,7 +244,7 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
         </button>
         <span class="sb-hov">
           {snooze && <button type="button" class="sb-x" data-rest="hover" aria-label={`Snooze ${e.title}`} title="Snooze" onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom + 4, snooze: true }); }}><Moon size={12} /></button>}
-          {closable && <button type="button" class="sb-x" data-rest="hover" aria-label={`Close ${e.title}`} title="Close" onClick={() => void closeRow(e)}><Icon name="x" size={11} stroke={1.7} /></button>}
+          {closable && <button type="button" class="sb-x" data-rest="hover" aria-label={`Close ${e.title}`} title="Close" onClick={() => void closeRow(e)}><Icon name="x" size={12} /></button>}
           {!closable && !snooze && (e.actions?.length ?? 0) > 0 && <button type="button" class="sb-x" aria-label={`More for ${e.title}`} title="More" onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); openMenu(r.left, r.bottom + 4); }}><Icon name="more" size={12} /></button>}
         </span>
       </div>
@@ -283,7 +280,7 @@ export function SectionHead({ id, title, count, icon, children, defaultOpen = tr
       <button type="button" class="sb-sechead" aria-expanded={isOpen} onClick={() => toggleFold(defaultOpen ? id : `open:${id}`)}>
         {icon && <Icon name={icon} size={13} />}
         <span class="grow">{title}</span>
-        <Icon name="right" size={9} stroke={2} style={{ transform: isOpen ? "rotate(90deg)" : undefined }} />
+        <Icon name="right" size={10} style={{ transform: isOpen ? "rotate(90deg)" : undefined }} />
         {count !== undefined && <span class="sb-meta num">{count}</span>}
       </button>
       {children}
@@ -305,7 +302,7 @@ export function EarlierFold({ label, count, noun, open, onToggle, preview, child
     <>
       <div class="sb-item">
         <button type="button" class="sb-r dim" aria-expanded={open} onClick={onToggle} aria-label={`${label}, ${count} ${count === 1 ? noun : `${noun}s`}`}>
-          <span class="sb-disc in"><Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} /></span>
+          <span class="sb-disc in"><Icon name="right" size={10} style={{ transform: open ? "rotate(90deg)" : undefined }} /></span>
           <span style={{ display: "flex", color: "var(--sb-label3)" }}><Icon name="history" size={15} /></span>
           <span class="t">{label}</span>
           <span class="sb-right">
@@ -439,7 +436,7 @@ function PickedMenu({ m, rows, onClose, onSnooze }: EntryMenuProps & { rows: rea
       {groups.length > 0 && <MenuSep />}
       {!more && folds(5, groups.length)
         ? <MenuItem icon="more" onClick={() => { keepPlace(); showMore(); }}>{MORE_LABEL}</MenuItem>
-        : groups.map((a) => <MenuItem key={a.id} onClick={run(() => actOnRows(rows, a.id, (t) => `Moved ${t} to ${a.label.replace(/^Move to /, "")}.`))}>{a.label}</MenuItem>)}
+        : groups.map((a) => <MenuItem key={a.id} icon="layers" onClick={run(() => actOnRows(rows, a.id, (t) => `Moved ${t} to ${a.label.replace(/^Move to /, "")}.`))}>{a.label}</MenuItem>)}
       <MenuSep />
       <MenuItem icon="x" onClick={run(() => closeRows(rows))}>Close {n} tabs</MenuItem>
     </Popover>
@@ -553,7 +550,7 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
       {!takersLate && takerRows}
       {stackLabel && <MenuItem icon="layers" shortcut={stackKeyShown(e, sidebarLayoutEntries.value, pickedRows.value) ? chordLabel("makeStack") : undefined} onClick={() => { onClose(); makeStackAsk.value = askFor(e, sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{stackLabel}</MenuItem>}
       {inProject && <MenuItem icon="folder" shortcut="P" onClick={() => { onClose(); inProject.run(); }}>{inProject.words}</MenuItem>}
-      {toTeam && <MenuItem icon="users" onClick={() => { onClose(); toTeam.run(); }}>{toTeam.words}</MenuItem>}
+      {toTeam && <MenuItem icon="share" onClick={() => { onClose(); toTeam.run(); }}>{toTeam.words}</MenuItem>}
       {linksLabel && <MenuItem icon="copy" onClick={() => { onClose(); void copyPickedLinks(sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{linksLabel}</MenuItem>}
       {unpin && <MenuItem icon="pin" onClick={() => runAct(unpin)}>{unpin.label}</MenuItem>}
       {liveCard && <MenuItem icon="eye" onClick={() => { onClose(); void editLiveCard(e); }}>Live card…</MenuItem>}
@@ -563,14 +560,14 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
       {folded ? <><MenuSep /><MenuItem icon="more" onClick={() => { keepPlace(); showMore(); }}>{MORE_LABEL}</MenuItem></> : <>
         {(takersLate > 0 || appActs.length > 0) && <MenuSep />}
         {takersLate > 0 && takerRows}
-        {appActs.map((a) => <MenuItem key={a.id} shortcut={a.hint} onClick={() => runAct(a)}>{a.label}</MenuItem>)}
+        {appActs.map((a) => <MenuItem key={a.id} icon={actIcon(a.label)} shortcut={a.hint} onClick={() => runAct(a)}>{a.label}</MenuItem>)}
         {run && runAppActs.length > 0 && <MenuSep />}
-        {run && runAppActs.map((a) => <MenuItem key={`run:${a.id}`} onClick={() => { onClose(); void runRowAction(run, a.id); }}>{a.label}</MenuItem>)}
+        {run && runAppActs.map((a) => <MenuItem key={`run:${a.id}`} icon={actIcon(a.label)} onClick={() => { onClose(); void runRowAction(run, a.id); }}>{a.label}</MenuItem>)}
       </>}
       {hasDanger && <MenuSep />}
       {canClose && <MenuItem icon="x" onClick={() => { onClose(); void closeRow(e); }}>Close</MenuItem>}
-      {dangerActs.map((a) => <MenuItem key={a.id} danger shortcut={a.hint} onClick={() => runAct(a)}>{a.label}</MenuItem>)}
-      {run && runDangerActs.map((a) => <MenuItem key={`run:${a.id}`} danger onClick={() => { onClose(); void runRowAction(run, a.id); }}>{a.label}</MenuItem>)}
+      {dangerActs.map((a) => <MenuItem key={a.id} icon={actIcon(a.label)} danger shortcut={a.hint} onClick={() => runAct(a)}>{a.label}</MenuItem>)}
+      {run && runDangerActs.map((a) => <MenuItem key={`run:${a.id}`} icon={actIcon(a.label)} danger onClick={() => { onClose(); void runRowAction(run, a.id); }}>{a.label}</MenuItem>)}
     </Popover>
   );
 }

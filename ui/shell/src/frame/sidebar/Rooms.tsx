@@ -128,7 +128,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     // On a row, a relative further along the thread says only which way it is; the thread under the row says how.
     const relWords = rel ? ((rel.depth ?? 1) > 1 ? (rel.dir === "from" ? "further back" : "further on") : kinLabel(rel.rel, rel.dir)) : "";
     const meta = rel ? <span class="rm-kin-rel">{relWords}</span>
-      : mine.length ? <span class="rm-kin-mark" title={mark} aria-hidden="true"><Icon name="branch" size={11} /></span> : undefined;
+      : mine.length ? <span class="rm-kin-mark" title={mark} aria-hidden="true"><Icon name="branch" size={12} /></span> : undefined;
     return (
       <Fragment key={k}>
         <EntryRow node={{ entry: e, children: [] }} onMenu={menuFor} snooze pane={pane} sibs={sibs} meta={meta}
@@ -394,7 +394,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
             <Fragment key={p.id}>
               <div class="rm-pile">
                 <button type="button" class="rm-pile-n" aria-expanded={open} aria-label={`${p.title}, ${p.entries.length} ${p.entries.length === 1 ? "item" : "items"}`} onClick={() => toggleFold(id)}>
-                  <Icon name="right" size={9} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} />
+                  <Icon name="right" size={10} style={{ transform: open ? "rotate(90deg)" : undefined }} />
                   <span class="dot" style={{ background: p.color }} aria-hidden="true" />
                   <span class="t">{p.title}</span>
                   <span class="sb-meta num">{p.entries.length}</span>
@@ -467,7 +467,7 @@ function RoomRow({ r, meta, today, todayWords, why, flip, tab, editing, onDone, 
           <MenuItem icon="edit" onClick={run(onRename)}>Rename</MenuItem>
           {labLanes.value && <MenuItem icon="kanban" onClick={run(() => { togglePeek(r.id); })}>{lanesPeek.value === r.id ? "Hide its lanes" : "Show its lanes"}</MenuItem>}
           {r.pinned && <MenuItem icon="pin" onClick={run(() => unplaceRoom(r.id))}>Back to recent order</MenuItem>}
-          {canShareRoom() && <MenuItem icon="send" onClick={run(() => shareRoom(r.id))}>Share…</MenuItem>}
+          {canShareRoom() && <MenuItem icon="share" onClick={run(() => shareRoom(r.id))}>Share…</MenuItem>}
           {canMakeTeamRoom() && <MenuItem icon="users" onClick={run(() => shareRoom(r.id, "team"))}>Make this the team layout…</MenuItem>}
           <MenuSep />
           <MenuItem icon="trash" danger onClick={run(() => deleteRoomWithUndo(r.id))}>Delete room</MenuItem>

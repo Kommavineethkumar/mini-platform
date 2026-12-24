@@ -220,7 +220,7 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
                       <div class="col-r">
                         <Field label={undefined} value={c.title} placeholder="Title" onInput={(v) => setMap((m) => ({ ...m, columns: (m.columns ?? []).map((x, j) => (j === i ? { ...x, title: v } : x)) }))} />
                         <PathField label="" value={c.path} onChange={(v) => setMap((m) => ({ ...m, columns: (m.columns ?? []).map((x, j) => (j === i ? { ...x, path: v } : x)) }))} paths={arrFirst} />
-                        <button type="button" class="ib" aria-label={`Remove column ${c.title || i + 1}`} onClick={() => setMap((m) => ({ ...m, columns: (m.columns ?? []).filter((_, j) => j !== i) }))}><Icon name="x" size={13} /></button>
+                        <button type="button" class="ib" aria-label={`Remove column ${c.title || i + 1}`} title={`Remove column ${c.title || i + 1}`} onClick={() => setMap((m) => ({ ...m, columns: (m.columns ?? []).filter((_, j) => j !== i) }))}><Icon name="x" size={13} /></button>
                       </div>
                     ))}
                     <Button size="sm" icon="plus" onClick={() => setMap((m) => ({ ...m, columns: [...(m.columns ?? []), { title: "", path: "" }] }))}>Add column</Button>

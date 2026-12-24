@@ -517,7 +517,7 @@ button { -webkit-tap-highlight-color: transparent; }
   .set-layout .set-row { flex-wrap: wrap; gap: var(--sp-2); }
 }
 /* A phone-width Settings drills down (flow SET-37, pages/settings/index.tsx): the section list alone, full height, each row with
-   a chevron; pick one and the section alone, under a "‹ Settings" back button. The list keeps its search. Wider, the back bar
+   a chevron; pick one and the section alone, under a back button (arrow and "Settings"). The list keeps its search. Wider, the back bar
    is not drawn and both show, whatever was last picked. */
 .set-back-bar { display: none; }
 @container (max-width: 440px) {

@@ -545,6 +545,27 @@ describe("text from another app", () => {
     expect(field("Currency it was paid in")).toBe("EUR");
   });
 
+  it("waits until what is open is closed, one text after the other, and leaves that as it is", async () => {
+    const id = await goa();
+    await run("cost.add", { group: id, what: "Rent", amount: 900, date: "2026-12-01" });
+    await open({ group: id });
+    await act(async () => { document.querySelector<HTMLElement>("[data-entry] .mini-lr-main")?.click(); });
+    await settle();
+    await type("What for", "Rent and power");
+    await hand({ text: "Museum 40" });
+    await hand({ text: "Taxi 12" });
+    expect(document.querySelector(".mini-dialog")?.textContent).toContain("Edit cost");
+    expect([field("What for"), field(/^Amount/)]).toEqual(["Rent and power", "900"]);
+    expect(told()).toContain("What you sent comes once this is closed.");
+    await press("Save");
+    expect([field("What for"), field(/^Amount/)]).toEqual(["Museum", "40"]);
+    await press("Add cost");
+    expect([field("What for"), field(/^Amount/)]).toEqual(["Taxi", "12"]);
+    await press("Cancel");
+    expect(document.querySelector(".mini-dialog")).toBeNull();
+    expect((await costsOf(id)).map((c) => c.what).sort()).toEqual(["Museum", "Rent and power"]);
+  });
+
   it("asks for a group first when there is none, and then goes on to the cost", async () => {
     await open();
     await hand({ text: "Total 44.00", title: "Lunch" });
