@@ -171,6 +171,22 @@ Under the apps shown, **Asked for in Garden** has what someone needs an app for 
 
 An app made in one workspace can go on in another: see [Copy an app to another workspace](builder-carry.md).
 
+### Suggesting a change to an app the team uses
+
+Most apps are used by people who did not make them. What they would change got back to the maker in a chat, or not at all.
+
+1. **Change in Builder**, in Mini's own menu for an app, says when the app is not among one's own apps, and offers **Suggest a
+   change…**. It takes a sentence or two.
+2. The suggestion stands in **Asked for in Garden** as "A change to Habits". Teammates can press **I want this too**. Nobody is
+   offered to make an app of it.
+3. Whoever keeps that app in their Builder reads it there and when they open the app: "Ben suggests a change to this app.", with who
+   wants it too. **Change this** puts the words in the app's box, to read before they are sent. The cross leaves it for later.
+4. Once the app was changed with those words, one line offers **Tell them**. Where the maker used other words, **It's in the app** in
+   the list does the same. Ben then reads "Asha says that it is in the newest version", and takes the suggestion off the list.
+
+It goes by the app's id in Mini, which everyone who has the app shares. People keep the version they have until the maker sends the new
+one, as with any change. A teammate who made a copy of their own has another app: suggestions do not go there.
+
 ### Before two people make the same app
 
 While someone describes an app on Start, one line under the box says when the team already has one like it:

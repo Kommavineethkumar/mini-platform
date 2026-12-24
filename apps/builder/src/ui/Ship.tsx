@@ -112,7 +112,7 @@ export function Ship({ draft, settled = draft, issues, fs, fsState, set, onTaken
               {busy ? "Writing…" : replace ? "Replace the files" : "Write to workspace"}
             </button>
             <button type="button" class="btn" onClick={downloadZip} disabled={!ok} aria-describedby={why ? "ship-why" : undefined}>Download .zip</button>
-            <CopyButton text={copyAll} label="Copy all files as text" word="Copy all files" />
+            <CopyButton text={copyAll} label="Copy all files as text" word="Copy all files" small={false} />
           </div>
           {replace && <Banner class="note" tone="warn" role="alert">{clean}/ already has a manifest.json. Press the button again to replace the files in it.</Banner>}
           {stopped && stopped.n > 0 && !replace && <Banner class="note" tone="warn" role="status" attrs={{ "data-access-stopped": "" }}>{stoppedLine(stopped)} Write to workspace again to finish it.</Banner>}
@@ -123,7 +123,7 @@ export function Ship({ draft, settled = draft, issues, fs, fsState, set, onTaken
             : fsState !== "probing" && fsState !== "ready" && <p class="muted small">{WHY[fsState]}</p>}
           <div class="row-gap">
             <button type="button" class="btn primary" onClick={downloadZip} disabled={!ok} aria-describedby={why ? "ship-why" : undefined}><Icon name="download" size={14} />Download .zip</button>
-            <CopyButton text={copyAll} label="Copy all files as text" word="Copy all files" />
+            <CopyButton text={copyAll} label="Copy all files as text" word="Copy all files" small={false} />
           </div>
         </div>
       )}

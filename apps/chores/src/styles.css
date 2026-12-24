@@ -60,6 +60,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .ch-who { display: flex; flex: 1; flex-direction: column; min-width: 0; line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .ch-who > .muted, .ch-line .ch-turn { font-size: var(--fs-sm); }
 .ch-turn-acts { padding-top: var(--sp-3); }
+.ch-parts { display: grid; gap: var(--sp-2); }
+.ch-parts .mini-check { overflow-wrap: anywhere; }
+/* Who did it is there to be read, so a box that is not mine to change is quieter and not faint. */
+.ch-parts .mini-check.disabled { color: var(--muted); opacity: 1; }
 .ch-hand { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); }
 .ch-hand > p { flex: 1 1 14em; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 /* The weeks to come. */

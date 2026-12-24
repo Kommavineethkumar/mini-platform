@@ -124,10 +124,10 @@ import {
 import { boardKitsOn, type KitShelf } from "../core/kitShelf";
 import type { KitTeam } from "../core/kitTeam";
 import type { TeamApp, TeamApps, TeamComment, TeamPage } from "../core/teamApps";
-import type { TeamAsk } from "../core/teamAsks";
+import { type AboutApp, askLine, changesFor, type TeamAsk } from "../core/teamAsks";
 import type { OwnVersion } from "./TeamAppView";
 import { beforePublish } from "../core/teamAnswers";
-import { askedSince, changeAsk, openComments } from "../core/teamTodo";
+import { askedSince, changeAsk, openComments, wasAsked } from "../core/teamTodo";
 import { reworded, type TeamWords, wordsAsk } from "../core/teamWords";
 import { withoutHanded } from "../core/teamHand";
 import { teamKeyFor } from "../core/app/team";
@@ -358,6 +358,8 @@ export interface Host extends TeamHost {
 /** Words that fill Start's box: a prompt from Canvas or Creative, or an app an agent asked for (`project`: built in that draft). */
 /** How many of the newest apps are looked through for a copy of a teammate's. */
 const COPIES_LOOKED_AT = 30;
+/** Someone else's app, or one's own from somewhere else. */
+const NOT_HERE = "That app isn't among your apps here. A teammate made it, or you did in another workspace or on another computer.";
 type Arrival = Omit<PromptArrival, "from"> & { from: PromptArrival["from"] | "agent" | "team"; project?: string; /** The app that a teammate asked for (core/teamAsks.ts), by its id. */ asked?: string; quiet?: true; trail?: TrailStop[] };
 
 export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; forceOpen?: Pane }) {
@@ -408,6 +410,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // A teammate's app that is looked at (ui/TeamAppView.tsx), and the project whose "With the team" dialog is open.
   const [teamKey, setTeamKey] = useState<string | null>(null);
   const [teamDialog, setTeamDialog] = useState<string | null>(null);
+  /** An app in Mini that someone else keeps in their Builder: the person may suggest a change to it, and `open` when they do. */
+  const [others, setOthers] = useState<(AboutApp & { open: boolean }) | null>(null);
+  /** The changes that teammates suggest to the open app which the person put away for now, by the ask's id. */
+  const [ideasLater, setIdeasLater] = useState<readonly string[]>([]);
   // An app of the person's own that they look at as the team has it, for the comments on it.
   const [teamLook, setTeamLook] = useState<string | null>(null), [teamWith, setTeamWith] = useState(false);
   useEffect(() => { if (teamKey === null) { setTeamLook(null); setTeamWith(false); } }, [teamKey]);
@@ -1711,8 +1717,27 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setArrivalProblem(undefined);
     setArrival({ id: `team-${a.id}`, from: "team", title: a.by, prefill: a.text, asked: a.id });
   };
+  /** A change that a teammate suggests to an app that the person keeps: that app opens, with the words in its box. */
+  const changeAsked = async (a: TeamAsk) => {
+    const id = a.about && await host.store.projectOf(a.about.app).catch(() => null);
+    if (!id) { setAppsNotice("That app isn't on this device. Open Builder where you make it."); return; }
+    if (currentDraft.current?.projectId !== id || !working) {
+      if (runCtl.current) { setAppsNotice("Builder is still making a change to another app. Do this when that is done."); return; }
+      await openApp(id);
+    }
+    if (currentDraft.current?.projectId !== id) return;
+    setIdeasLater((l) => [...l, a.id]);
+    setSide("chat"); fillBox(a.text);
+  };
+  const changedAsked = async (a: TeamAsk) => {
+    const id = a.about && await host.store.projectOf(a.about.app).catch(() => null);
+    if (id) await team?.changed(a.id, id);
+  };
+  // In the app that a change is suggested to: first what is in it now and nobody was told, then what is still to be read.
+  const changes = team?.canWrite() && working && !atStart && draft.app ? changesFor(team.asks(), draft.id) : [];
+  const ideaIn = changes.find((a) => wasAsked(draft.app, a.text) && !ideasLater.includes(`in ${a.id}`)), idea = ideaIn ?? changes.find((a) => !wasAsked(draft.app, a.text) && !ideasLater.includes(a.id));
   // Two people don't make the same app without knowing it: what a teammate shows or asked for that is like the words being typed.
-  const teamSame = team ? { apps: withoutHanded(team.list(), team).filter((a) => !a.mine), asks: team.asks().filter((a) => !a.mine) } : undefined;
+  const teamSame = team ? { apps: withoutHanded(team.list(), team).filter((a) => !a.mine), asks: team.asks().filter((a) => !a.mine && !a.about) } : undefined;
   const teamSameMod = useLazy(loadTeamSame, atStart && Boolean(teamSame && teamSame.apps.length + teamSame.asks.length));
   const sameLine = (text: string, more: { onMake?: (a: TeamAsk) => void; done?: () => void }) => team && teamSame && teamSameMod
     && <teamSameMod.TeamSame text={text} {...teamSame} canWrite={team.canWrite()} onOpen={openShown} {...(more.onMake ? { onMake: more.onMake } : {})}
@@ -1788,7 +1813,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       const id = await host.store.projectOf(change).catch(() => null);
       if (id) { await openApp(id); return; }
       if (host.model) { setWorking(false); setAtStart(true); }
-      setAppsNotice("That app isn't among your apps here. It was made in another workspace or on another computer, or it was deleted from Builder.");
+      const theirs = (await host.installed?.().catch(() => []))?.find((r) => r.id === change);
+      setOthers(theirs?.name ? { app: change, name: theirs.name, open: false } : null);
+      setAppsNotice(NOT_HERE);
       return;
     }
     const project = projectParam(params);
@@ -2272,7 +2299,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app || running)); }}
           onUseReady={useReady} onChooseModel={connectModel}
           onOpenPermissions={openLibrary}
-          apps={apps} marks={marks} inMini={inMini} {...(host.openView ? { onOpenInMini: (id: string) => { const app = appIds[id]; if (app) host.openView?.({ app, view: "main" }); } } : {})} notice={appsNotice} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { if (runCtl.current && host.another) host.another({ project: id }); else void openApp(id); }}
+          apps={apps} marks={marks} inMini={inMini} {...(host.openView ? { onOpenInMini: (id: string) => { const app = appIds[id]; if (app) host.openView?.({ app, view: "main" }); } } : {})} notice={appsNotice} {...(others && !others.open && appsNotice === NOT_HERE && team?.canWrite() ? { noticeAct: { label: "Suggest a change…", run: () => { setAppsNotice(undefined); setOthers({ ...others, open: true }); } } } : {})} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { if (runCtl.current && host.another) host.another({ project: id }); else void openApp(id); }}
           onNameApp={(id) => { void naming.open(id); }} onDuplicateApp={(id) => { void duplicateApp(id); }} {...(canCarry ? { onCarryApp: (id: string) => { void carryApp(id); } } : {})} onDeleteApp={(id) => { void deleteApp(id); }} onClearNeverMade={() => { void clearNeverMade(); }}
           {...(!arrival?.asked && teamSameMod ? { same: (text: string) => sameLine(text, arrival ? {} : { onMake: (a) => {
             // The person's own words stay: they are for a teammate now, too.
@@ -2281,7 +2308,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             setArrivalProblem(undefined); setArrival({ id, from: "team", title: a.by, prefill: text, asked: a.id });
           } }) } : {})}
           {...(team && (teamShelfMod || teamAsksMod || teamRulesMod) ? { team: <>{teamShelfMod && <teamShelfMod.TeamShelf team={team.name} canWrite={team.canWrite()} waits={(key) => { const h = team.hand(key); return Boolean(h && !h.next); }} apps={withoutHanded(team.list(), team).filter((a) => !a.of || !team.list().some((b) => b.key === a.of?.app))} said={(key) => ({ versions: team.suggested(key).filter((x) => !x.used).length, all: team.comments(key).length, fresh: teamUi.fresh(key), since: teamUi.since(key), good: team.answers(key).filter((x) => x.good && x.version === team.list().find((y) => y.key === key)?.version).length })} onOpen={openShown} />}
-            {teamAsksMod && <teamAsksMod.TeamAsks team={team.name} asks={team} canWrite={team.canWrite()} onMake={makeAsked} onOpen={openShown} {...(teamSameMod ? { same: (text: string, done: () => void) => sameLine(text, { done }) } : {})} />}
+            {teamAsksMod && <teamAsksMod.TeamAsks team={team.name} asks={team} canWrite={team.canWrite()} onMake={makeAsked} onOpen={openShown} keeps={(app) => Object.values(appIds).includes(app)} onChange={(a) => { void changeAsked(a); }} onChanged={changedAsked}
+              about={others?.open ? { app: others.app, name: others.name } : null} onAboutEnd={() => setOthers(null)} {...(teamSameMod ? { same: (text: string, done: () => void) => sameLine(text, { done }) } : {})} />}
             {rulesHere && teamRulesMod && <teamRulesMod.TeamRulesNote team={team.name} rules={team} canWrite={team.canWrite()} onOpen={() => setRulesOpen(true)} />}</> } : {})}
           {...(storageNote ? { trouble: storageNote } : {})} prefs={startPrefs} onPrefs={changeStartPrefs} onTemplate={openTemplates} />
         {/* Arrive where you were sent (Labs, Trail; ui/trailArrive.ts): the prompt settles into Start's box, saying where it came from. */}
@@ -2364,6 +2392,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ) : origin && originNewer && !teamOpen && teamUi.unopened(origin) ? (
           <Banner tone="info" role="status" title={`${origin.by} shows version ${origin.number} of ${origin.name}, which you copied.`}
             action={<Button size="sm" onClick={() => setTeamKey(origin.key)}>See it</Button>}>{origin.changed}</Banner>
+        ) : idea && !teamOpen && !running ? (
+          <Banner key={idea.id} tone="info" role="status" title={ideaIn ? `The change that ${idea.by} suggested is in the app.` : `${idea.by} suggests a change to this app.`} onDismiss={() => setIdeasLater((l) => [...l, ideaIn ? `in ${idea.id}` : idea.id])} dismissLabel="Not now"
+            action={ideaIn ? <Button size="sm" onClick={() => { void changedAsked(idea).catch((e: unknown) => setSendNote(e instanceof Error ? e.message : "That didn't work. Try again in a moment.")); }}>Tell them</Button> : <Button size="sm" onClick={() => { void changeAsked(idea); }}>Change this</Button>}>
+            {idea.text}{!ideaIn && askLine(idea) ? ` (${askLine(idea)}.)` : ""}
+          </Banner>
         ) : null}
         {narrow && (
           <div class="bd-work-side">
