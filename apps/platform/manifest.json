@@ -1199,6 +1199,10 @@
             "maxLength": 40,
             "minLength": 1,
             "pattern": "^[A-Za-z0-9._-]+$"
+          },
+          "due": {
+            "type": "boolean",
+            "description": "Mini's own window sends this at the moment a countdown ends, so the reminder is shown and taken off. Before that moment nothing happens."
           }
         },
         "required": [
