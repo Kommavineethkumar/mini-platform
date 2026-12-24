@@ -3,7 +3,7 @@ import { BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote,
 import { useEffect, useRef, useState } from "preact/hooks";
 import { WhoField } from "./ForEveryone";
 import { BOOKING_TYPES, type BookingType } from "./core";
-import { enterSaves, useLeave, useSaving } from "./parts";
+import { enterSaves, useOpened, useSaving } from "./parts";
 import { readBooking, typeOf, type Suggestion } from "./paste";
 import { momentsOf, TYPE_NAMES } from "./plan";
 import type { TripRow } from "./core";
@@ -25,13 +25,14 @@ export function BookingForm({ booking, found, trip, people = [], claim = false, 
   const askWho = !!trip.shared && (!booking?.addedBy || !(booking.code || booking.phone) || !!booking.onlyYou), [onlyMe, setOnlyMe] = useState(!booking || !(booking.code || booking.phone) || !!booking.onlyYou);
   const me = people.find((p) => p.you)?.id ?? "", was = booking && (booking.open ? "" : (booking.who ?? me)), [by, setBy] = useState(claim ? me : (was ?? me));
   const { busy, error, save } = useSaving(() => onSave({ ...v, ...(askWho ? { onlyMe } : {}), ...(people.length && by !== was ? { bookedBy: by } : {}) }));
-  const first = useRef(v), startMe = useRef(onlyMe), { leave, question } = useLeave(!!found || JSON.stringify(v) !== JSON.stringify(first.current) || onlyMe !== startMe.current || (!claim && by !== (was ?? me)), onClose);
+  // What was read out of a mail is lost with the form, so it counts as typed from the start.
+  const opened = useOpened();
   const codeRow = useRef<HTMLDivElement>(null);
   useEffect(() => { if (claim) codeRow.current?.querySelector("input")?.focus(); }, []);
   const set = <K extends keyof BookingValues>(k: K) => (value: BookingValues[K]) => setV((all) => ({ ...all, [k]: value }));
   const words = momentsOf(v.type), missed = found ? SOUGHT.filter(([k]) => !found[k]).map(([, say]) => say) : [];
   return (
-    <Dialog title={claim ? "Mark as booked" : booking ? "Edit booking" : found ? "Check the booking" : "Add booking"} sub={found ? `For ${trip.name}` : undefined} width={480} onClose={leave}
+    <Dialog title={claim ? "Mark as booked" : booking ? "Edit booking" : found ? "Check the booking" : "Add booking"} sub={found ? `For ${trip.name}` : undefined} width={480} typed={[v, onlyMe, by, !!found && opened]} onClose={onClose}
       footer={<>{onBack && <Button kind="ghost" class="tr-foot-start" onClick={onBack}>Back to the text</Button>}<Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>{claim ? "Mark as booked" : booking ? "Save changes" : "Add booking"}</BusyButton></>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter is about the boxes inside */}
       <div class="tr-form" onKeyDown={enterSaves(save)}>
@@ -71,7 +72,6 @@ export function BookingForm({ booking, found, trip, people = [], claim = false, 
         {!trip.from && !v.from && <p class="hint">A booking with a day also shows on the plan.</p>}
         <ErrorNote error={error} />
       </div>
-      {question}
     </Dialog>
   );
 }
@@ -81,9 +81,11 @@ export function PasteBooking({ trip: first, trips, people, text: given = "", onS
   const [text, setText] = useState(given);
   const [trip, setTrip] = useState(first);
   const [found, setFound] = useState<Suggestion | null>(null);
+  // Back from the form, the dialog opens again with the text in it: that text still counts as typed.
+  const opened = useOpened(!found);
   if (found) return <BookingForm found={found} trip={trip} people={people} onSave={(v) => onSave(v, trip)} onBack={() => setFound(null)} onClose={onClose} />;
   return (
-    <Dialog title={trips ? "Add to a trip" : "Paste a booking"} width={480} onClose={onClose}
+    <Dialog title={trips ? "Add to a trip" : "Paste a booking"} width={480} typed={opened ? [text, trip.id] : [given, first.id]} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!text.trim()} onClick={() => setFound(readBooking(text, trip))}>Read the text</Button></>}>
       <div class="tr-form">
         {trips && <Select label="Trip" value={trip.id} onChange={(id) => setTrip(trips.find((t) => t.id === id) ?? trip)} options={trips.map((t) => ({ value: t.id, label: t.dates ? `${t.name}, ${t.dates}` : t.name }))} />}
