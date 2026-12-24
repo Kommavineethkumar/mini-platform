@@ -106,9 +106,12 @@ pub fn check_options(options: &Value, is_none: &dyn Fn(&str) -> Option<bool>) ->
     Ok(())
 }
 
-/// Whether `action` is what one of `widgets[].options` asks for its choices (`from`).
-pub fn asks_for_choices(options: &Value, action: &str) -> bool {
-    options.as_array().is_some_and(|list| list.iter().any(|o| o["from"].as_str() == Some(action)))
+/// Whether a call of `action` with `input` is what Mini's sheet asks to list the choices of a widget: the action is the `from` of one of
+/// `options`, and the input holds nothing but settings of the widget (its options, and what its own `input` schema names, `settings`).
+pub fn asks_for_choices(options: &Value, settings: Option<&Value>, action: &str, input: &Value) -> bool {
+    let Some(list) = options.as_array() else { return false };
+    let known = |k: &str| list.iter().any(|o| o["id"].as_str() == Some(k)) || settings.is_some_and(|s| s["properties"].get(k).is_some());
+    list.iter().any(|o| o["from"].as_str() == Some(action)) && (input.is_null() || input.as_object().is_some_and(|i| i.keys().all(|k| known(k))))
 }
 
 #[cfg(test)]
@@ -119,8 +122,12 @@ mod tests {
     #[test]
     fn the_action_that_lists_the_choices_is_known() {
         let options = json!([{"id": "days", "kind": "number"}, {"id": "note", "kind": "choice", "from": "notes.widget.todoNotes.v1"}]);
-        assert!(asks_for_choices(&options, "notes.widget.todoNotes.v1"));
-        assert!(!asks_for_choices(&options, "notes.list.v1") && !asks_for_choices(&json!([]), "a.v1") && !asks_for_choices(&Value::Null, "a.v1"));
+        let from = "notes.widget.todoNotes.v1";
+        let asks = |action: &str, input: Value| asks_for_choices(&options, Some(&json!({"type": "object", "properties": {"limit": {"type": "integer"}}})), action, &input);
+        assert!(asks(from, json!({})) && asks(from, Value::Null) && asks(from, json!({"days": 3, "note": "n_1", "limit": 5})));
+        assert!(!asks(from, json!({"export": "all"})) && !asks(from, json!("n_1")), "a call with anything else is more than a look at the choices");
+        assert!(!asks("notes.list.v1", json!({})));
+        assert!(!asks_for_choices(&json!([]), None, "a.v1", &json!({})) && !asks_for_choices(&Value::Null, None, "a.v1", &json!({})));
     }
 
     /// The same cases as `sdk/js/test/widgetOptions.test.ts`.
