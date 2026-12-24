@@ -808,6 +808,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .look-chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .look-hours { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-25); }
 .look-field { display: grid; gap: var(--sp-15); }
+.look-more { display: grid; gap: var(--sp-4); padding-top: var(--sp-2); }
 .look-say { display: flex; gap: var(--sp-2); }
 .look-say .inp { flex: 1; min-width: 0; }
 .look-btn-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }

@@ -104,6 +104,10 @@ describe("Agent widgets and intent", () => {
     expect(offered(w)).toEqual([]);
     expect(w.glance).toEqual({ text: "4 waiting for you", icon: "hand", tint: "warn" });
     expect(checkWidgetData(needsYouWidget([], undefined, NOW))).toBeNull();
+    // what a bot found by itself is here too, and opens that bot
+    const found = needsYouWidget([], undefined, NOW, () => undefined, [{ botId: "bot1", bot: "Juno", id: "upd_1", title: "The photos come a day too late", at: NOW }]);
+    expect(checkWidgetData(found)).toBeNull();
+    expect(found).toMatchObject({ kind: "list", value: 1, items: [{ title: "The photos come a day too late", subtitle: "Juno found this", badge: "Read", open: { params: { conversationId: "bot1" } } }] });
   });
 
   it("the worker actions read the run store", async () => {

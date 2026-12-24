@@ -199,6 +199,7 @@ export function LookSheet({ c, s, conv, onClose, onSettings }: { c: Controller; 
   });
   const quiet = (until: number | null | undefined) => void save("That could not be saved", () => c.quietBot(conv.id, until));
   const off = level === "ask";
+  const lastOf = mine?.last;
   const schedules = (conv.botTriggers ?? []).filter((t) => t.kind === "schedule" && t.enabled).length;
   return (
     <Sheet title={`How ${name} works for you`} sub={botByline(conv)} width={480} onClose={onClose}
@@ -227,15 +228,9 @@ export function LookSheet({ c, s, conv, onClose, onSettings }: { c: Controller; 
               <Select label="From" value={String(d.from)} options={HOURS.slice(0, 24).map((h) => ({ value: String(h), label: clock(h) }))} onChange={(x) => edit({ from: Number(x) })} />
               <Select label="To" value={String(d.to)} options={HOURS.slice(1).map((h) => ({ value: String(h), label: clock(h) }))} onChange={(x) => edit({ to: Number(x) })} />
             </div>
-            <Select label="It comes to you" value={d.perDay === undefined ? "" : String(d.perDay)} options={LIMITS} onChange={(x) => setD((cur) => { if (!cur) return cur; const { perDay: _was, ...rest } = cur; return x ? { ...rest, perDay: Number(x) } : rest; })} />
-            <Select label="Model" value={d.model} hint={modelLine(model)} options={[...(model ? [] : [{ value: d.model, label: "Not available" }]), ...(v?.models ?? []).map((m) => ({ value: m.key, label: m.label }))]} onChange={(m) => edit({ model: m })} />
             {problem && <div role="alert" class="bs-error">{problem}</div>}
           </>
         )}
-        <div class="look-field">
-          <Select label="AI all your bots may use a day" value={String(v?.capUsd ?? 0)} options={[...new Set([...CAPS, v?.capUsd ?? 0])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: n > 0 ? money(n) : "None" }))} onChange={(x) => void save("The limit could not be saved", () => c.setBackgroundCap(Number(x)))}
-            hint={v?.usedUsd === undefined ? undefined : `${money(v.usedUsd)} used today${mine?.day === localClock(now, offsetNow()).day && mine.usd > 0 ? `, ${money(mine.usd)} of it by ${name}` : ""}. Mini's other background AI shares it.`} />
-        </div>
         <div class="look-quiet"><span>{schedules ? `Runs on ${schedules === 1 ? "a schedule" : `${schedules} schedules`} you set` : "At a set time, too"}</span><Button size="sm" onClick={() => onSettings("triggers")}>{schedules ? "Change" : "Add a schedule"}</Button></div>
         {saved && (
           <div class="look-field"><span class="lbl">What you've told it</span>
@@ -246,6 +241,18 @@ export function LookSheet({ c, s, conv, onClose, onSettings }: { c: Controller; 
             </form>
           </div>
         )}
+        <Disclosure title="More options" defaultOpen={d?.perDay !== undefined || lastOf === "limit" || lastOf === "no_model"}>
+          <div class="look-more">
+            {d && !off && <>
+              <Select label="It comes to you" value={d.perDay === undefined ? "" : String(d.perDay)} options={LIMITS} onChange={(x) => setD((cur) => { if (!cur) return cur; const { perDay: _was, ...rest } = cur; return x ? { ...rest, perDay: Number(x) } : rest; })} />
+              <Select label="Model" value={d.model} hint={modelLine(model)} options={[...(model ? [] : [{ value: d.model, label: "Not available" }]), ...(v?.models ?? []).map((m) => ({ value: m.key, label: m.label }))]} onChange={(m) => edit({ model: m })} />
+            </>}
+            <div class="look-field">
+              <Select label="AI all your bots may use a day" value={String(v?.capUsd ?? 0)} options={[...new Set([...CAPS, v?.capUsd ?? 0])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: n > 0 ? money(n) : "None" }))} onChange={(x) => void save("The limit could not be saved", () => c.setBackgroundCap(Number(x)))}
+                hint={v?.usedUsd === undefined ? undefined : `${money(v.usedUsd)} used today${mine?.day === localClock(now, offsetNow()).day && mine.usd > 0 ? `, ${money(mine.usd)} of it by ${name}` : ""}. Mini's other background AI shares it.`} />
+            </div>
+          </div>
+        </Disclosure>
       </div>
     </Sheet>
   );

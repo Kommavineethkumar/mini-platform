@@ -183,6 +183,7 @@ describe("how it works for you", () => {
   it("changes the one daily limit only when the person does", async () => {
     const t = await setup({ looks: TERMS });
     const sheet = await openSheet();
+    await press("More options", sheet);
     const cap = [...sheet.querySelectorAll("label")].find((l) => l.textContent === "AI all your bots may use a day")!;
     const select = document.getElementById(cap.getAttribute("for")!) as HTMLSelectElement;
     expect(select.value).toBe("0.25");

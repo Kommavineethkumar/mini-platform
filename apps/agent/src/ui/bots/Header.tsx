@@ -73,7 +73,6 @@ export function BotHeader({ c, s, conv, onEdit, onLooks, studio = true }: { c: C
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label={`More for ${name}`} onClose={() => setMenu(null)}>
           <MenuItem icon="refresh" disabled={!conv.items.length} onClick={pick(() => setAsk("fresh"))}>Start fresh</MenuItem>
           <MenuSep />
-          {onLooks && <MenuItem icon="sliders" onClick={pick(onLooks)}>How {name} works for you</MenuItem>}
           <MenuItem icon="edit" onClick={pick(onEdit)}>Edit profile</MenuItem>
           <MenuItem icon="wand" onClick={pick(() => c.openBotStudio(conv.id))}>Open bot settings</MenuItem>
           <MenuItem icon="copy" disabled={copying} onClick={pick(() => void duplicate())}>Duplicate</MenuItem>

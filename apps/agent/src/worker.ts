@@ -43,6 +43,7 @@ import { writeBotImport } from "./core/bot-import";
 import { LOOK_SOURCE, LOOK_TOKENS, runLook } from "./core/bot-look-run";
 import { lookTeller } from "./core/bot-look-tell";
 import { desiredLookSchedules, LOOK_RUN_ACTIONS, LOOK_TRIGGER_ID, looksOf, type LookApp, type LookLevel } from "./core/bot-looks";
+import { isWaiting, readBotUpdates } from "./core/bot-updates";
 import { crewPlatform } from "./core/nightcrew";
 import { exportBotPack, importBotPack } from "./core/bot-pack";
 import { botMemoryKey, clearBotMemoryFor, deleteBotMemoryEntry, flattenBotMemory, markBotSeenIds, patchBotMemoryObject, readBotMemoryDoc, replaceBotMemoryFor, setBotMemoryEntry, writeBotMemoryDoc } from "./core/bot-state";
@@ -3078,9 +3079,12 @@ export default {
 
   async "agent.widget.needs.v1"(input: { limit?: number }, ctx: WorkerCtx) {
     const store = new AgentStore(createWorkerPlatform(ctx).store);
+    const now = Date.now();
+    const bots = (await store.listConversations()).filter((b) => b.bot && !b.archived && looksOf(b.botLooks));
+    const brought = (await Promise.all(bots.map(async (b) => (await readBotUpdates(store.kv, b.id).catch(() => [])).filter((u) => isWaiting(u, now)).map((u) => ({ botId: b.id, bot: b.title, id: u.id, title: u.title, at: u.showAt }))))).flat();
     const waiting = (await store.listRuns()).filter((r) => r.status === "waiting").slice(0, 20);
     const runs = (await Promise.all(waiting.map((r) => store.getRun(r.id)))).filter((r): r is NonNullable<typeof r> => !!r);
-    return needsYouWidget(runs, input, Date.now(), await botAvatars(createWorkerPlatform(ctx).store));
+    return needsYouWidget(runs, input, now, await botAvatars(store.kv), brought);
   },
 
   /** The Bots widget: every bot, archived ones last, those that need a look first. */
