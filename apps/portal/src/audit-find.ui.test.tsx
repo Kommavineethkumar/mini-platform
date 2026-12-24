@@ -89,3 +89,26 @@ it("clears every filter from the empty result", async () => {
   await act(async () => { button("Clear filters")?.click(); });
   await vi.waitFor(() => expect(rows()).toHaveLength(3));
 });
+
+const chip = (label: string) => [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Kind of activity"] button')].find((b) => b.textContent?.startsWith(label));
+
+it("narrows the log to one kind of activity from a chip that counts it", async () => {
+  await open();
+  expect(chip("People")?.textContent).toContain("2");
+  expect(chip("Projects and tasks")?.textContent).toContain("1");
+  // A kind with no events has no chip.
+  expect(chip("Apps")).toBeUndefined();
+  await act(async () => { chip("Projects and tasks")?.click(); });
+  expect(rows()).toHaveLength(1);
+  expect(rows()[0]).toContain("Changed workspace members");
+  expect(chip("Projects and tasks")?.getAttribute("aria-pressed")).toBe("true");
+  // The portal cannot filter by kind, so the export is what the page shows.
+  await act(async () => { button("Export CSV")?.click(); });
+  expect(world.exported).not.toHaveBeenCalled();
+  expect(String(world.download.mock.calls[0]?.[1])).not.toContain("member.remove");
+  // A search that leaves nothing of the chosen kind says so and offers the way back.
+  await type("Filter by name or email", "lena@acme.test");
+  await vi.waitFor(() => expect(root.textContent).toContain("No events of this kind"));
+  await act(async () => { button("Show all kinds")?.click(); });
+  expect(rows()).toHaveLength(1);
+});

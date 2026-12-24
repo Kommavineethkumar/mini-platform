@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Bars, Button, Card, Icon, IconButton, KV, Pill, Select, Sheet, Table, ago } from "@mini/kit";
+import { Bars, Button, Card, Chip, ChipGroup, Icon, IconButton, KV, Pill, Select, Sheet, Table, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, Note, Page, SearchBox, copyText, downloadText, toast, useBusy, useDebounced, useResource, Who, PageHead } from "../kitx";
 import { AUDIT_EXPORT_MAX, AUDIT_LIMIT, AUDIT_MAX } from "../portal";
@@ -7,7 +7,7 @@ import { auditCsv, auditMatchesTarget, csvFileName, csvRecords } from "../csv";
 import { useSession } from "../session";
 import { bare, fmtTime, hourlyBuckets } from "../util";
 import { auditAbout, auditWords, whenWords, type AuditNames } from "../adminWords";
-import { matchesAction, serverAction, serverTarget } from "../auditFilter";
+import { AUDIT_GROUPS, auditGroup, auditGroupCounts, matchesAction, serverAction, serverTarget, type AuditGroup } from "../auditFilter";
 import { usePackageNames } from "./common";
 import type { AuditRow } from "../types";
 import "./admin.css";
@@ -35,6 +35,7 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
   const [action, setAction] = useState(() => linked.action ?? "");
   const [range, setRange] = useState(() => RANGES.find((r) => r.value === linked.range)?.value ?? "24h");
   const [target, setTarget] = useState(() => linked.target ?? "");
+  const [group, setGroup] = useState<AuditGroup>("all");
   const [open, setOpen] = useState<AuditRow | null>(null);
   const dAction = useDebounced(action, 300);
   const dTarget = useDebounced(target, 200);
@@ -79,12 +80,20 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
   };
   const about = (r: AuditRow) => auditAbout(r, appName, known);
   // Older portals ignore `target`, so the rows are always checked against it here as well.
-  const rows = loaded.filter((r) => (!!askAction || matchesAction(r.action, dAction)) && auditMatchesTarget(r, dTarget, dTarget.trim() ? about(r) : ""));
+  const matched = loaded.filter((r) => (!!askAction || matchesAction(r.action, dAction)) && auditMatchesTarget(r, dTarget, dTarget.trim() ? about(r) : ""));
+  // The chips keep their last counts while a changed filter loads, so the row under the pointer does not jump away.
+  const counts = useRef(auditGroupCounts([]));
+  if (res.data !== undefined) counts.current = auditGroupCounts(matched);
+  const chips = AUDIT_GROUPS.filter((g) => g.value === "all" || g.value === group || counts.current[g.value] > 0);
+  const rows = group === "all" ? matched : matched.filter((r) => auditGroup(r.action) === group);
+  const pickGroup = (next: AuditGroup) => { filterRevision.current++; setGroup(next); };
   const cutOff = loaded.length >= limit;
-  const filtered = !!actor || !!action.trim() || !!target.trim();
-  const clearFilters = () => { filterRevision.current++; setActor(""); setAction(""); setTarget(""); };
+  const filtered = !!actor || !!action.trim() || !!target.trim() || group !== "all";
+  const clearFilters = () => { filterRevision.current++; setActor(""); setAction(""); setTarget(""); setGroup("all"); };
   const clearButton = filtered ? <Button onClick={clearFilters}>Clear filters</Button> : undefined;
 
+  /** The portal can apply neither a search for words nor a kind chip, so then the export is what the page shows. */
+  const shownOnly = searching || group !== "all";
   /** The portal's own export (up to AUDIT_EXPORT_MAX rows) when it can apply the same filters, otherwise the rows shown. */
   const exportCsv = () => {
     if (exportInFlight.current) return;
@@ -94,7 +103,7 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
       if (!isCurrent() || !current || !rows.length) return;
       const name = csvFileName("audit", s.org.name);
       let csv: string | null = null, server = false;
-      if (!searching) {
+      if (!shownOnly) {
         try { csv = await api.auditCsvExport(org, { ...filter(), limit: AUDIT_EXPORT_MAX }); server = csv !== null; } catch { /* fall back to the rows on screen */ }
       }
       if (!isCurrent()) return;
@@ -118,13 +127,17 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
     <Page>
       <PageHead title="Activity" sub="Every admin, member, agent and system action in this organisation. No secret values are ever logged."
         right={<><IconButton icon="refresh" label="Refresh" onClick={() => res.reload()} />
-          <Button icon="download" disabled={!current || !rows.length || exporting} onClick={exportCsv} title={searching ? "Saves the events shown" : `Saves up to ${AUDIT_EXPORT_MAX.toLocaleString()} events with the same filters`}>{exporting ? "Exporting…" : "Export CSV"}</Button></>} />
+          <Button icon="download" disabled={!current || !rows.length || exporting} onClick={exportCsv} title={shownOnly ? "Saves the events shown" : `Saves up to ${AUDIT_EXPORT_MAX.toLocaleString()} events with the same filters`}>{exporting ? "Exporting…" : "Export CSV"}</Button></>} />
       <div class="portal-toolbar" role="search" aria-label="Filter activity">
         <Select ariaLabel="Who" width={150} value={actor} options={actorOptions} onChange={changeFilter(setActor)} />
         <SearchBox value={action} onInput={changeFilter(setAction)} placeholder="Filter by action" />
         <SearchBox value={target} onInput={changeFilter(setTarget)} placeholder="Filter by name or email" />
         <Select ariaLabel="Time range" width={140} value={range} options={RANGES.map(({ value, label }) => ({ value, label }))} onChange={changeFilter(setRange)} />
       </div>
+      {/* One kind of activity needs no choice between kinds. */}
+      {(chips.length > 2 || group !== "all") && <ChipGroup label="Kind of activity">
+        {chips.map((g) => <Chip key={g.value} pressed={group === g.value} count={counts.current[g.value]} onClick={() => pickGroup(g.value)}>{g.label}</Chip>)}
+      </ChipGroup>}
       <Card style={{ padding: "var(--sp-3) var(--sp-4)", display: "flex", alignItems: "center", gap: "var(--sp-2) 18px", flexWrap: "wrap" }}>
         <div class="cap adm-keep">Events per hour</div>
         <div style={{ flex: "1 1 200px", minWidth: 0, maxWidth: 360, overflow: "hidden", display: "flex", justifyContent: "flex-end" }}><Bars values={hourly} width={360} height={44} highlight={peak > 0 ? peakAt : undefined} /></div>
@@ -134,7 +147,8 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
         ? <>Looked through the latest <span class="num">{limit.toLocaleString()}</span> events. There may be older ones: pick a person or a shorter time range to reach them.</>
         : <>Showing the latest <span class="num">{limit}</span> events. Older ones match too: narrow the time range or the filters to reach them.</>}</Note>}
       <Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="history" title="No events match" sub={filtered ? "Widen the time range or clear the filters." : "Widen the time range to see older ones."} action={clearButton} />}>
-        {() => rows.length === 0 ? <EmptyState icon="filter" title="No events match" sub={`None of the ${loaded.length.toLocaleString()} events loaded mention “${[dAction, dTarget].map((t) => t.trim()).filter(Boolean).join("” and “")}”.`} action={clearButton} /> : (
+        {() => rows.length === 0 && matched.length > 0 ? <EmptyState icon="filter" title="No events of this kind" sub="The time range and filters above still match events of other kinds." action={<Button onClick={() => pickGroup("all")}>Show all kinds</Button>} />
+          : rows.length === 0 ? <EmptyState icon="filter" title="No events match" sub={`None of the ${loaded.length.toLocaleString()} events loaded mention “${[dAction, dTarget].map((t) => t.trim()).filter(Boolean).join("” and “")}”.`} action={clearButton} /> : (
           <div class="portal-table portal-audit">
           <div class="muted adm-table-note" aria-live="polite"><span class="num">{rows.length}</span> event{rows.length === 1 ? "" : "s"}{dTarget.trim() ? ` about “${dTarget.trim()}”` : ""}. Select a row for its details.</div>
           <Table label="Audit events" rows={rows} onRowClick={setOpen} selected={(r) => r.id === open?.id} columns={[

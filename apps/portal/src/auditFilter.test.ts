@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchesAction, serverAction, serverTarget } from "./auditFilter";
+import { AUDIT_GROUPS, auditGroup, auditGroupCounts, matchesAction, serverAction, serverTarget } from "./auditFilter";
 
 describe("what the Activity filters ask the portal for", () => {
   it("sends recorded action names, and looks for the page's own words here", () => {
@@ -24,5 +24,24 @@ describe("what the Activity filters ask the portal for", () => {
     expect(matchesAction("invite.create", "invited")).toBe(true);
     expect(matchesAction("invite.create", "removed")).toBe(false);
     expect(matchesAction("invite.create", "")).toBe(true);
+  });
+});
+
+describe("kinds of activity", () => {
+  it("sorts recorded actions into the kinds on the chips", () => {
+    expect(auditGroup("member.remove")).toBe("people");
+    expect(auditGroup("task.review.complete")).toBe("work");
+    expect(auditGroup("listing.approve")).toBe("apps");
+    expect(auditGroup("agent_request.create")).toBe("agents");
+    expect(auditGroup("auth.password_changed")).toBe("devices");
+    expect(auditGroup("policy.publish")).toBe("settings");
+    // An action a newer portal records, or a word every object has, is still counted.
+    expect(auditGroup("something.new")).toBe("other");
+    expect(auditGroup("constructor")).toBe("other");
+  });
+  it("counts every row once, under All and under its own kind", () => {
+    const counts = auditGroupCounts([{ action: "member.add" }, { action: "invite.create" }, { action: "task.create" }, { action: "x" }]);
+    expect(counts).toEqual({ all: 4, people: 2, work: 1, apps: 0, agents: 0, devices: 0, settings: 0, other: 1 });
+    expect(Object.keys(counts)).toEqual(AUDIT_GROUPS.map((g) => g.value));
   });
 });
