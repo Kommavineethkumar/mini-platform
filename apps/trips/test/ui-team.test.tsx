@@ -286,6 +286,21 @@ describe("a teammate", () => {
     await until("Ben on it", () => JSON.stringify(team.room(`trip.${lisbon}`).get(`b.${booking.id}`)?.value.booked).includes('"Ben"'));
     await says("You will book it");
   });
+  it("lets the first of two who say it at once book it, also from the menu", async () => {
+    const { booking } = await asha.host.run(worker, "trips.booking.add.v1", { trip: lisbon, title: "Train to Porto", type: "train", bookedBy: "" }) as { booking: { id: string } };
+    await ashaShares();
+    await open(team.person("u2", "Ben"));
+    await says("Also in Mini HQ");
+    await act(async () => { shell.opener?.(lisbon); });
+    await press("Bookings");
+    await press("More for Train to Porto");
+    // Asha's word gets to the Portal first, and Ben has not heard of it yet.
+    const room = team.room(`trip.${lisbon}`), id = `b.${booking.id}`;
+    team.before = () => { team.before = null; const e = room.get(id); if (e) room.set(id, { ...e, by: "u1", seq: e.seq + 0.5, value: { ...e.value, booked: ["open", { id: "u1", name: "Asha" }] } }); };
+    await press("I’ll book it");
+    await says("Asha will book it already.");
+    expect(JSON.stringify(room.get(id)?.value.booked)).not.toContain("Ben");
+  });
   it("gives a phone number to whoever will book, and asks about a code typed beside it", async () => {
     await run(asha.host, "booking.add", { trip: lisbon, title: "Hotel in Porto", type: "stay", bookedBy: "" });
     await open(team.person("u1", "Asha"), asha.host, { trip: lisbon });

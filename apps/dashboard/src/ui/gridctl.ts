@@ -7,6 +7,11 @@ import type { Store } from "../store";
 
 export const GAP = 14;
 export const ROW_H = 150;
+/** A grid row at the text size in use: with larger text (Settings › General › Text size) the rows grow with it, so a tile's words are not cut. */
+export function rowHeight(root: HTMLElement = document.documentElement): number {
+  const s = Number.parseFloat(root.style.getPropertyValue("--text-scale"));
+  return Math.round(ROW_H * Math.min(1.6, Math.max(1, Number.isFinite(s) ? s : 1)));
+}
 /** How long a tile that was just added, put back or looked up stays marked: the ring's --dur-loop in styles.css. */
 export const SHOWN_MS = 1600;
 const PHANTOM = "\u0000drop";
@@ -56,7 +61,7 @@ export class GridCtl {
   constructor(private store: Store) {}
 
   get columns(): Cols { return this.cols; }
-  metrics(): Metrics { return { width: this.width || 800, cols: this.cols, gap: GAP, rowH: ROW_H }; }
+  metrics(): Metrics { return { width: this.width || 800, cols: this.cols, gap: GAP, rowH: this.rowH }; }
 
   attach(box: HTMLElement) {
     this.box = box;
@@ -73,8 +78,11 @@ export class GridCtl {
       this.layout();
     });
     this.ro.observe(box);
+    this.rowH = rowHeight();
+    this.scaleMo = new MutationObserver(() => { const h = rowHeight(); if (h !== this.rowH) { this.rowH = h; this.layout(); } });
+    this.scaleMo.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
   }
-  detach() { this.ro?.disconnect(); this.ro = null; this.box = null; }
+  detach() { this.ro?.disconnect(); this.ro = null; this.scaleMo?.disconnect(); this.scaleMo = null; this.box = null; }
 
   register(id: string, el: HTMLElement | null) { if (el) this.els.set(id, el); else this.els.delete(id); }
 
@@ -287,7 +295,7 @@ export class GridCtl {
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pid) return;
       const w = r0.w + (ev.clientX - sx), h = r0.h + (ev.clientY - sy);
-      const next = sizeForCells((w + GAP) / (cw + GAP), (h + GAP) / (ROW_H + GAP), allowed, this.cols);
+      const next = sizeForCells((w + GAP) / (cw + GAP), (h + GAP) / (this.rowH + GAP), allowed, this.cols);
       if (next !== this.sizeOf(inst)) { this.sizes.set(id, next); this.layout(); }
     };
     const end = (ev: PointerEvent) => {

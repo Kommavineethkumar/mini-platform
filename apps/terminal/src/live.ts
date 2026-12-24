@@ -1,5 +1,6 @@
 // One xterm.js instance bound to one host PTY session. Output arrives as binary frames over the PTY websocket (see
 // ptylink.ts for the flow control that keeps a flood from burying the webview); keystrokes go back the same way.
+import { focusOrFirstKey } from "@mini/kit/src/firstKey";
 import { AfterFail } from "./afterFailBar";
 import { outputText } from "./cmdStatus";
 import { FitAddon } from "@xterm/addon-fit";
@@ -91,6 +92,8 @@ export interface LiveHooks {
   onRunAgain?(id: string): void;
   /** Run only the tests that failed again: the runner's own command for them, in the folder they ran in. */
   onRunOnly?(id: string, command: string, cwd: string): void;
+  /** Put this command at the prompt, for the person to start. */
+  onPutNext?(id: string, command: string, cwd: string): void;
   onAskLast?(id: string): void;
   /** ... and its words, which go to where the command started. */
   onShowLast?(id: string): void;
@@ -496,6 +499,7 @@ export class LiveSession {
       tell: () => h.tellOf?.(this.id) ?? null,
       again: () => h.onRunAgain?.(this.id),
       only: (command, cwd) => h.onRunOnly?.(this.id, command, cwd),
+      put: (command, cwd) => h.onPutNext?.(this.id, command, cwd),
       list: () => (this.settings.labsOpenErrors && h.onListErrors ? () => h.onListErrors?.() : null),
       moved: () => { this.refreshCopilot(); this.refreshAskPill(); },
       start: () => h.onShowLast?.(this.id),
@@ -1139,7 +1143,7 @@ export class LiveSession {
     this.visible = true;
     this.el.classList.remove("hidden");
     if (!was) { this.renderer.resume(); this.el.dataset.renderer = this.renderer.kind; }
-    requestAnimationFrame(() => { if (!this.visible) return; this.safeFit(); this.term.refresh(0, this.term.rows - 1); this.refreshCopilot(); this.afterFail?.schedule(); if (focus) this.term.focus(); });
+    requestAnimationFrame(() => { if (!this.visible) return; this.safeFit(); this.term.refresh(0, this.term.rows - 1); this.refreshCopilot(); this.afterFail?.schedule(); if (focus) this.focus(); });
   }
   get shown(): boolean { return this.visible; }
   hide(): void {
@@ -1151,7 +1155,7 @@ export class LiveSession {
     this.el.classList.add("hidden");
     this.renderer.suspend();
   }
-  focus(): void { this.term.focus(); }
+  focus(): void { focusOrFirstKey(this.term.textarea, () => this.term.focus()); }
   /** The scheme's colours. A match the find bar selected keeps its match colour: the grey of a selection without the keyboard hid which one is current. */
   private theme() {
     const t = schemeTheme(this.scheme, this.dark);

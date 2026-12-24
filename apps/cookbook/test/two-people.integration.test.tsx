@@ -128,6 +128,14 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one week of dinners, and who cooks", as
     await until("Ben's own word on it", () => ben.control("Show list"));
     await ben.press("Undo");
     await until("the list empty again", () => !asha.root.textContent?.includes("Lentils"));
+
+    // Ben plans it again for next week, with its dish. Who cooks is asked again.
+    await ben.press("More");
+    (await until("the way to plan it again", () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.includes("Plan these again")))).click();
+    (await until("the way to plan one", () => [...document.querySelectorAll<HTMLButtonElement>("[role=dialog] button")].find((e) => e.textContent === "Plan 1 dinner" && !e.disabled))).click();
+    await until("next week at Ben's", () => ben.control("I’ll cook Dal"));
+    await vic.press("Seven days later"); await until("the dinner at Vic's", () => vic.control("More for Dal")); expect(vic.root.textContent).not.toContain("Ben cooks");
+    await vic.press("Dal"); await vic.says("Cook the lentils.");
     for (const p of [asha, ben, vic]) p.close();
   } finally { vi.doUnmock("@mini/sdk"); await t.end(); }
 }, 60_000);

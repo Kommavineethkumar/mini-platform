@@ -1,9 +1,9 @@
 html, body, #app { min-height: 100%; background: var(--ground); }
 body { margin: 0; font-family: var(--font); }
 .runtime { box-sizing: border-box; width: min(100%, 800px); margin: 0 auto; padding: clamp(18px, 4vw, 40px); display: grid; gap: var(--sp-5); color: var(--ink); }
-.runtime h1 { font-size: calc(clamp(19px, 3vw, 27px) * var(--text-scale)); letter-spacing: -.025em; margin: 5px 0; }
-.runtime h2 { font-size: var(--fs-lead); margin: 0; }
-.runtime p { color: var(--muted); font-size: var(--fs-sm); line-height: 1.6; margin: 5px 0; }
+.runtime h1 { font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); margin: 5px 0; }
+.runtime h2 { font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); margin: 0; }
+.runtime p { color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); max-width: 68ch; margin: 5px 0; }
 .runtime-card { padding: var(--sp-5); border-radius: var(--c-card-r, var(--r-xl)); display: grid; gap: var(--sp-35); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .runtime-heading, .runtime-progress-copy { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-25); flex-wrap: wrap; }
 .runtime-heading { justify-content: flex-start; flex-wrap: nowrap; }
@@ -21,7 +21,7 @@ body { margin: 0; font-family: var(--font); }
 .runtime-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .runtime-progress { width: 100%; height: 7px; accent-color: var(--accent); }
 .runtime-progress-copy { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
-.runtime-facts { display: grid; grid-template-columns: auto 1fr; gap: var(--sp-25) var(--sp-6); margin: 0; font-size: calc(12.5px * var(--text-scale)); font-variant-numeric: tabular-nums; }
+.runtime-facts { display: grid; grid-template-columns: auto 1fr; gap: var(--sp-25) var(--sp-6); margin: 0; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .runtime-facts dt { color: var(--muted); }.runtime-facts dd { margin: 0; overflow-wrap: anywhere; }
 .runtime-profile { padding-block: var(--sp-2); font-size: var(--fs-sm); }.runtime-profile strong { font-weight: var(--fw-medium); }
 .runtime-profile-meta { color: var(--muted); }
