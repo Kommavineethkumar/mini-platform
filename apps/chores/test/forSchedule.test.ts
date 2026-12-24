@@ -30,6 +30,6 @@ it("gives the day each chore is next due, a late one today, and none that is pau
   await run("chores.update.v1", { id: off, paused: true });
   expect(await dates("2026-12-01", "2027-12-01")).toEqual([
     { id: expect.any(String), title: "Water the plants", day: "2026-12-24", detail: "Due 3 days ago", open: expect.anything() },
-    { id: `${filter}/2027-01-10`, title: "Change the filter", day: "2027-01-10", detail: "Every 3 months, Kitchen", open: { view: "main", params: { chore: filter } } },
+    { id: filter, title: "Change the filter", day: "2027-01-10", detail: "Every 3 months, Kitchen", open: { view: "main", params: { chore: filter } } },
   ]);
 });

@@ -73,7 +73,7 @@ export function PersonFields({ form, onForm, tags, onSave, withAbout }: { form: 
       <legend class="lbl">{title}</legend>
       {form[key].map((d, i) => (
         <div class="pp-set-row" key={i}>
-          <div class="pp-set-main">
+          <div class="pp-set-main" data-text={key === "addresses" ? d.value : undefined}>
             {key === "addresses"
               // An address has lines, and a one-line box would drop them.
               ? <textarea class="inp" rows={Math.max(1, d.value.split("\n").length)} spellcheck={false} aria-label={nameOf(i)} value={d.value} onInput={(e) => put(i, { value: e.currentTarget.value })} />
