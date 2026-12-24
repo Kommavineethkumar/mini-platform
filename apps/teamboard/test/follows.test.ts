@@ -29,12 +29,12 @@ it("says who follows, people still on the board only", () => {
     .toEqual(["", "Priya follows this", "You follow this", "You and Priya follow this", "Priya, Asha and Ben follow this", "You, Priya and 2 more follow this", ""]);
 });
 
-it("puts one saved change in a few words, with the followers named and a link to the task", () => {
+it("puts one saved change in a few words, with the followers named after it, or one follower before it, and a link to the task", () => {
   const all = notice({ task: task({ column: "done", due: "2026-03-04", assignee: "user:ben", assigneeLabel: "Ben" }), was: task({ due: "2026-03-01", assignee: "user:asha", assigneeLabel: "Asha" }), sent: { column: "done", due: "2026-03-04", assignee: "user:ben" } }, ["priya", "asha"]);
   expect(all?.channel).toBe("the task “Launch page”");
-  expect(all?.body.split("\n")[0]).toBe("Finished: moved from To do to Done. Now with Ben, was with Asha. Due 4 March 2026, was 1 March 2026. Followed by @{user:priya} @{user:asha}");
+  expect(all?.body.split("\n")[0]).toBe("Finished: moved from To do to Done. Now with Ben, was with Asha. Due 4 March 2026, was 1 March 2026. For those who follow this task: @{user:priya} @{user:asha}");
   expect(all?.body.split("\n")[1]).toMatch(/^mini:\/\/open.*task/);
-  expect(notice({ task: task(), was: task({ assignee: "user:asha", assigneeLabel: "Asha", due: "2026-03-01" }), sent: { assignee: null, due: null } })?.body).toMatch(/^Nobody has it now, was with Asha\. The due date was taken away, was 1 March 2026\. /);
+  expect(notice({ task: task(), was: task({ assignee: "user:asha", assigneeLabel: "Asha", due: "2026-03-01" }), sent: { assignee: null, due: null } })?.body).toMatch(/^@\{user:priya\}: Nobody has it now, was with Asha\. The due date was taken away, was 1 March 2026\.\n/);
 });
 
 it("says nothing of what stayed the same, or of what a teammate changed meanwhile", () => {
@@ -53,7 +53,8 @@ it("never tells who did it, who left, or whom the Portal tells already", () => {
 
 it("quotes a comment without telling anybody else through it", () => {
   const n = notice(comment("Ask @{ben} or @Asha\nabout   it"));
-  expect(n?.body.split("\n")[0]).toBe("New comment: “Ask Ben or Asha about it” Followed by @{user:priya}");
+  expect(n?.body.split("\n")[0]).toBe("@{user:priya}: New comment: “Ask Ben or Asha about it”");
+  expect(notice(comment("Done"), ["priya", "asha"])?.body.split("\n")[0]).toBe("New comment: “Done”. For those who follow this task: @{user:priya} @{user:asha}");
   expect([...plain("a".repeat(500), 200)]).toHaveLength(200);
   expect(notice({ task: task({ title: "Ask @everyone", column: "doing" }), was: task(), sent: { column: "doing" } })?.channel).toBe("the task “Ask everyone”");
 });
