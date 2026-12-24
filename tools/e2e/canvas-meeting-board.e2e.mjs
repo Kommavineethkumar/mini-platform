@@ -65,7 +65,7 @@ try {
     mark = await marks(c.frame).first().textContent();
     assert.match(mark, /3:00.PM$/);
     await c.frame.getByText("Made a frame for “Weekly planning”").waitFor();
-    await c.frame.getByText("4 lines from the event are in it as sticky notes.").waitFor();
+    await c.frame.getByText("4 lines from the event are in it as sticky notes.", { exact: true }).waitFor();
     await snap(c.page, "frame-light");
     const back = await asked(c.page, () => marks(c.frame).first().click());
     assert.deepEqual(back, { app: SCHEDULE, view: "main", params: { eventId: one, day: day1 } });

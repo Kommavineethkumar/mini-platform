@@ -188,10 +188,10 @@ describe("text", () => {
     // 8 to the character, 100 wide: "aaaa bbbb cccc" is 112, so "cccc" goes down a line.
     expect(lines(one({ kind: "text", w: 100, h: 100, text: "aaaa bbbb cccc dddd" }))).toEqual([["0", "12.8", "aaaa bbbb"], ["0", "33.6", "cccc dddd"]]);
   });
-  it("keeps a word longer than the box whole, and starts a line at every line break", () => {
-    expect(lines(one({ kind: "text", w: 40, h: 100, text: "abcdefghij k\n\nz" })).map((l) => l[2])).toEqual(["abcdefghij", "k", "z"]);
-    // The empty line between is not written, and the line after it still sits three lines down.
-    expect(lines(one({ kind: "text", w: 40, h: 100, text: "abcdefghij k\n\nz" }))[2]?.[1]).toBe("75.2");
+  it("breaks a word longer than the box where the line is full, as the board does, and starts a line at every line break", () => {
+    expect(lines(one({ kind: "text", w: 40, h: 100, text: "abcdefghij k\n\nz" })).map((l) => l[2])).toEqual(["abcde", "fghij", "k", "z"]);
+    // The empty line between is not written, and the line after it still sits below its place, four lines down.
+    expect(lines(one({ kind: "text", w: 40, h: 100, text: "abcdefghij k\n\nz" }))[3]?.[1]).toBe("96");
   });
   it("escapes a teammate's text: no element, attribute or entity of theirs reaches the document", () => {
     const evil = `</text><script>alert(1)</script><a href="x" onload='y'>&lt;&#x26; ]]>`;

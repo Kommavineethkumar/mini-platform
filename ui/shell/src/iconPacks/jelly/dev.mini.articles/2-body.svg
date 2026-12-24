@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Articles, layer 2</title>
+<defs>
+  <linearGradient id="articles-body" gradientUnits="userSpaceOnUse" x1="20" y1="10" x2="36" y2="61">
+    <stop offset="0" stop-color="#79EFE1"/>
+    <stop offset="1" stop-color="#00BEAF"/>
+  </linearGradient>
+</defs>
+<rect x="4" y="11" width="46" height="50" rx="10" fill="url(#articles-body)"/>
+</svg>

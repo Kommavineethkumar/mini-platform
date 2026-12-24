@@ -9,6 +9,7 @@ type Opts = { context: { workspace: string }; onPending?: (id: string) => void; 
 const m = vi.hoisted(() => ({
   ctx: { workspace: "local:ws_1" } as Record<string, unknown>,
   actions: ["teamboard.task.create.v1"] as string[], cbs: {} as Record<string, Set<(v: unknown) => void>>,
+  view: { params: { noteId: "n_1" } as Record<string, unknown>, slot: "pane" },
   kv: new Map<string, unknown>(), tasks: [] as { id: string; title: string; columnId: string; column: string; assignee?: string }[],
   create: vi.fn(), openView: vi.fn(), calls: [] as { action: string; opts: Opts }[],
   api: { list: vi.fn(), get: vi.fn(), update: vi.fn(), create: vi.fn(), search: vi.fn(async () => []), remove: vi.fn(), restore: vi.fn(), trash: vi.fn(async () => []), revisions: vi.fn(async () => []), restoreRevision: vi.fn() },
@@ -16,7 +17,7 @@ const m = vi.hoisted(() => ({
 vi.mock("../src/api", () => ({ api: m.api, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("@mini/sdk", () => ({
   mini: {
-    get context() { return m.ctx; }, settings: {}, view: { params: { noteId: "n_1" }, slot: "pane" },
+    get context() { return m.ctx; }, settings: {}, view: m.view,
     on: (name: string, cb: (v: unknown) => void) => { m.cbs[name] ??= new Set(); const set = m.cbs[name]; set.add(cb); return () => set.delete(cb); },
     handle: () => () => {}, sidebar: { on: () => () => {} }, ui: { setTitle: vi.fn(), toast: vi.fn(), toastError: vi.fn(), openView: m.openView },
     cap: async () => ({ actions: m.actions.map((id) => ({ id })) }),
@@ -56,7 +57,7 @@ const open = async () => { await more(); await press(menuRow("Add to-dos to Boar
 const type = async (el: HTMLInputElement | undefined, v: string) => { if (!el) throw new Error("no field"); el.value = v; await act(async () => { el.dispatchEvent(new Event("input", { bubbles: true })); }); await tick(); };
 
 beforeEach(() => {
-  vi.clearAllMocks(); m.ctx = { workspace: "local:ws_1" }; m.actions = ["teamboard.task.create.v1"]; m.kv.clear(); m.tasks = []; m.calls = [];
+  vi.clearAllMocks(); m.view.params = { noteId: "n_1" }; m.ctx = { workspace: "local:ws_1" }; m.actions = ["teamboard.task.create.v1"]; m.kv.clear(); m.tasks = []; m.calls = [];
   m.api.list.mockImplementation(async () => [note()]); m.api.get.mockImplementation(async () => note());
   m.api.update.mockImplementation(async (_id: string, patch: { text: string }) => { stored = patch.text; return note(); });
   m.create.mockImplementation(async (input: { title: string }) => { const id = `tsk_${m.tasks.length + 1}`; m.tasks.push({ id, title: input.title, columnId: "todo", column: "To do" }); return { status: "ok", output: { task: { id } }, invocation: "i" }; });
@@ -81,6 +82,43 @@ describe("the way in", () => {
   it("is not there for a note with nothing open", async () => {
     await start("# Done\n- [x] Order lunch"); await more();
     expect(menuRow("Add to-dos to Board…")).toBeUndefined();
+  });
+});
+
+describe("opened from another app for its to-dos", () => {
+  const ask = async (params: Record<string, unknown>) => { await act(async () => { for (const cb of m.cbs.command ?? []) cb({ name: "view.params", args: params }); }); await tick(); };
+  it("opens the note with the sheet up, once, and adds nothing by itself", async () => {
+    await start(); expect(sheet()).toBeNull();
+    await ask({ noteId: "n_1", board: true, at: Date.now() });
+    expect(titles()).toHaveLength(2);
+    expect(m.create).not.toHaveBeenCalled();
+    await press(button("Close") ?? sheet()?.querySelector('[aria-label="Close"]'));
+    expect(sheet()).toBeNull();
+    await act(async () => { for (const cb of m.cbs["apps.changed"] ?? []) cb({}); }); await tick();
+    expect(sheet()).toBeNull();
+  });
+  it("does the same from the list, and for another note than the one that is open", async () => {
+    const list = [note(), { ...note(), id: "n_2", title: "Lunch", text: "# Lunch\n\n- [ ] Book a table\n" }];
+    m.view.params = {}; m.api.list.mockImplementation(async () => list);
+    await start(); expect(host.querySelector(".editor textarea")).toBeNull();
+    await ask({ noteId: "n_1", board: true, at: Date.now() });
+    expect(titles()).toHaveLength(2);
+    await ask({ noteId: "n_2", board: true, at: Date.now() });
+    expect(titles()).toEqual(["Book a table"]);
+  });
+  it("shows just the note without Board, with nothing open, or when a window comes back with an old ask", async () => {
+    m.actions = [];
+    await start(); await ask({ noteId: "n_1", board: true, at: Date.now() });
+    expect(sheet()).toBeNull();
+    expect(host.querySelector(".editor")).toBeTruthy();
+    render(null, host); m.actions = ["teamboard.task.create.v1"];
+    await start(); await ask({ noteId: "n_1", board: true, at: Date.now() - 3 * 60_000 });
+    expect(sheet()).toBeNull();
+    await ask({ noteId: "n_1", board: true });
+    expect(sheet()).toBeNull();
+    render(null, host);
+    await start("# Done\n- [x] Order lunch"); await ask({ noteId: "n_1", board: true, at: Date.now() });
+    expect(sheet()).toBeNull();
   });
 });
 

@@ -10,8 +10,9 @@ const KEY_MAX = 300;
 /** Which meeting: the stored event (`series` for one that repeats) and, in `key`, the event with the day of this occurrence. */
 export interface Meeting { key: string; series?: string; start: number }
 /**
- * A meeting and its note. A later feature that keeps more about a meeting (lines waiting to be brought up, say) adds an
- * optional field here and its check to `meetingBook`. A field this version does not know is kept as it is.
+ * A meeting and its note. A later feature that keeps more about a meeting adds an optional field here and its check to
+ * `meetingBook`. A field this version does not know is kept as it is. (Lines waiting to be brought up are kept apart, in
+ * bring.ts: a meeting without a note has none here.)
  */
 export interface MeetingRecord extends Meeting {
   noteId: string;
@@ -44,12 +45,14 @@ export const stored = (book: MeetingBook): { meetings: MeetingBook } => ({ meeti
 const eventOf = (m: Pick<Meeting, "key" | "series">): string => m.series ?? m.key;
 
 /**
- * The record of this very meeting. An event that started to repeat (or stopped) after its note was made has another key now:
- * the same event on the same day is still the same meeting.
+ * Whether what was kept under `r` is about this very meeting. An event that started to repeat (or stopped) since has another
+ * key now: the same event on the same day is still the same meeting.
  */
+export const sameMeeting = (r: Meeting, m: Meeting): boolean =>
+  r.key === m.key || (r.series !== m.series && eventOf(r) === eventOf(m) && dayOf(new Date(r.start)) === dayOf(new Date(m.start)));
+/** The record of this very meeting. */
 export const recordOf = (book: MeetingBook, m: Meeting): MeetingRecord | undefined =>
-  book.find((r) => r.key === m.key)
-  ?? book.find((r) => r.series !== m.series && eventOf(r) === eventOf(m) && dayOf(new Date(r.start)) === dayOf(new Date(m.start)));
+  book.find((r) => r.key === m.key) ?? book.find((r) => sameMeeting(r, m));
 
 /** The earlier meetings of the same repeating event that have a note, newest first. None for an event that does not repeat. */
 export function earlierOf(book: MeetingBook, m: Meeting): MeetingRecord[] {

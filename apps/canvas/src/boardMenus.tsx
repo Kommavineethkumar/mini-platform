@@ -70,7 +70,7 @@ export function ArrangeMenu({ count, onOrder, onTidy, onLineUp = null }: { count
 }
 
 /** One row of the board's More menu. `check` makes it a toggle that shows its state. */
-export interface MoreRow { label: string; icon: string; run: () => void; check?: boolean; sub?: ComponentChildren; shortcut?: string; disabled?: boolean }
+export interface MoreRow { label: string; icon: string; run: () => void; check?: boolean; sub?: ComponentChildren; shortcut?: string; disabled?: boolean; /** The last of its group: a line follows it. */ last?: boolean }
 
 /** The board's More menu: the daily rows, a line, the command menu, then "More…" for the rest, shown in place. */
 export function BoardMoreMenu({ daily, menu, rest }: { daily: readonly MoreRow[]; menu: MoreRow; rest: readonly MoreRow[] }) {
@@ -116,7 +116,7 @@ export function BoardMoreMenu({ daily, menu, rest }: { daily: readonly MoreRow[]
       }} />
       {at && (
         <Popover x={at.x} y={at.y} width={260} onClose={done} label="More">
-          {daily.map(r => <Fragment key={r.label}><span hidden data-canvas-daily={r.label} />{row(r)}</Fragment>)}
+          {daily.map(r => <Fragment key={r.label}><span hidden data-canvas-daily={r.label} />{row(r)}{r.last && <MenuSep />}</Fragment>)}
           {daily.length > 0 && <MenuSep />}
           {row(menu)}
           <span ref={mark} hidden />

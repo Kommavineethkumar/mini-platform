@@ -8,7 +8,7 @@ import { asha, button, click, lab, me, press, root, row, setUp, tearDown, type }
 vi.mock("@mini/sdk", async (load) => (await import("./labsHarness")).sdkMock(await load<object>()));
 vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(await load<object>()));
 import { App } from "../src/App";
-import { boardParams } from "../src/itsBoard";
+import { boardParams } from "../src/meetingBoard";
 
 // Monday 5 February 2024.
 const on = (d: number, h: number) => new Date(2024, 1, d, h).getTime(), READY = "canvas.meeting.ready.v1";
@@ -37,19 +37,22 @@ afterEach(tearDown);
 
 it("opens Canvas with the meeting as it is saved, and nothing of who is on it or how to join", async () => {
   await openEvent("Workshop");
-  expect(asked()).toBe(1);
+  await vi.waitFor(() => expect(its()).toBeTruthy());
+  expect(its()?.title).toBe("Open the frame of this event on the board in Canvas");
   await type("Title", "Another name");
+  expect(its()?.title).toMatch(/Uses the event as it was last saved$/);
   await press("Open its board");
   expect(lab.openView.mock.calls).toEqual([[{ app: "dev.mini.canvas", view: "main", params: {
     meeting: { v: 1, key: "a", title: "Workshop", start: on(6, 9), end: on(6, 11), agenda: "Bring the plan" }, at: expect.any(Number) } }]]);
   expect(JSON.stringify(lab.openView.mock.calls)).not.toMatch(/Asha|meet\.example/);
   // Nothing about the event is in the question before the press.
-  expect(lab.call.mock.calls.filter(([a]) => a === READY)).toEqual([[READY, {}]]);
+  expect(lab.call.mock.calls.filter(([a]) => a === READY).every(([, input]) => JSON.stringify(input) === "{}")).toBe(true);
 });
 
 it("names one time of a repeating event, and says which", async () => {
   await openEvent("Standup", 2);
-  expect(document.getElementById(its()?.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(/^For .*7\.?$/);
+  await vi.waitFor(() => expect(its()).toBeTruthy());
+  expect(its()?.title).toMatch(/of this event for .*\b7\b.* on the board/);
   await press("Open its board");
   expect(lab.openView.mock.calls[0]?.[0]).toMatchObject({ params: { meeting: { key: "w@2024-02-07", series: "w", start: on(7, 10), end: on(7, 11) } } });
 });

@@ -74,7 +74,7 @@ describe("reading a crossing from the hand-off (pure)", () => {
 
   it("says where it came from in plain words", () => {
     expect(arrivalLine({ from: "Client Atlas", chars: 42, fresh: false })).toBe("Crossed from Client Atlas: only your question, 42 characters. This chat has read nothing else from there.");
-    expect(arrivalLine({ chars: 0, fresh: true })).toBe("Started fresh from the hallway. Nothing crossed, not even your question.");
+    expect(arrivalLine({ chars: 0, fresh: true })).toBe("Started fresh from outside your rooms. Nothing crossed, not even your question.");
     expect(crossedLine({ from: "Client Atlas", chars: 1, fresh: false })).toBe("This chat began with your customs note from Client Atlas: 1 character, and nothing else from there.");
     expect(crossedLine({ from: "Client Atlas", chars: 0, fresh: true })).toBe("This chat began fresh from Client Atlas: nothing crossed.");
     expect(freshLabel({ roomName: "Client Birch" })).toBe("Start fresh in Client Birch");
