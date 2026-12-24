@@ -55,6 +55,19 @@ it("leaves a request in its corner beside a box it does not touch", () => {
   act(() => { messageBox(712, 290, 480); pendingRequests.value = [request("a")]; });
   expect(lift()).toBe(0);
 });
+it("rests above the row the keyboard is on, moves on with it, and comes down when nothing is in its way", async () => {
+  const at = (top: number) => { const b = document.createElement("button"); b.getBoundingClientRect = () => ({ left: 700, right: 1000, width: 300, height: 40, top, bottom: top + 40, x: 700, y: top }) as DOMRect; document.body.append(b); return b; };
+  const low = at(750), high = at(100);
+  const go = (b: HTMLElement) => act(async () => { b.focus(); await new Promise((r) => requestAnimationFrame(r)); });
+  low.focus();
+  act(() => { pendingRequests.value = [request("a")]; });
+  expect(REST - lift()).toBe(750 - 8);
+  await go(high);
+  expect(lift()).toBe(0);
+  await go(low);
+  expect(REST - lift()).toBe(750 - 8);
+  low.remove(); high.remove();
+});
 it("the shell's sheet moves the stack by that much, over the kit's own place", () => {
   const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles.css"), "utf8");
   expect(css).toContain(".toasts .mini-toasts { bottom: calc(var(--toast-bottom, 16px) + var(--toast-lift, 0px)); }");

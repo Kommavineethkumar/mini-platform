@@ -3,7 +3,7 @@
 // the stack or tabbing into it, which fans it out upward, never moves it away from under the pointer.
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect } from "preact/hooks";
-import { keepClearBoxes, keepClearFrames, keepClearRev, toastLift } from "../state/keepClear";
+import { type ClearRect, keepClearBoxes, keepClearFrames, keepClearRev, toastLift } from "../state/keepClear";
 import { layout, sidebarMode, sidebarWidth, winH, winW } from "../state/store";
 
 /** A folded stack shows this many cards behind the front one, each this much higher (kit `.mini-toasts > .mini-toast`). */
@@ -12,6 +12,16 @@ const PEEK = 2, PEEK_STEP = 10;
 const MORE = 22;
 /** Panes glide to their place for about this long after the layout changes. */
 const SETTLE_MS = 400;
+
+/** Taller than this, what has the focus is a page or a text to write in, not a row or a button, and no notice hides all of it. */
+const FOCUS_TALL = 160;
+/** What has the focus in Mini's own pages: under a notice, the person would not see where they are, or what they just pressed. */
+function focusBox(stack: HTMLElement): ClearRect[] {
+  const el = document.activeElement;
+  if (!(el instanceof HTMLElement) || el === document.body || el.tagName === "IFRAME" || stack.contains(el)) return [];
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && r.height <= FOCUS_TALL ? [{ x: r.left, y: r.top, w: r.width, h: r.height }] : [];
+}
 
 export function placeToasts(root: HTMLElement): void {
   const stack = root.querySelector<HTMLElement>(".mini-toasts");
@@ -22,7 +32,7 @@ export function placeToasts(root: HTMLElement): void {
   const scale = stack.offsetWidth > 0 && box.width > 0 ? box.width / stack.offsetWidth : 1; // window zoom
   const lifted = (Number.parseFloat(root.style.getPropertyValue("--toast-lift")) || 0) * scale;
   const behind = Math.min(cards.length - 1, PEEK) * PEEK_STEP + (stack.querySelector(".more") ? MORE : 0);
-  const lift = Math.round(toastLift({ x: box.left, w: box.width, bottom: box.bottom + lifted, h: (front.offsetHeight + behind) * scale }, keepClearBoxes()) / scale);
+  const lift = Math.round(toastLift({ x: box.left, w: box.width, bottom: box.bottom + lifted, h: (front.offsetHeight + behind) * scale }, [...keepClearBoxes(), ...focusBox(stack)]) / scale);
   if (lift) root.style.setProperty("--toast-lift", `${lift}px`); else root.style.removeProperty("--toast-lift");
 }
 
@@ -41,6 +51,14 @@ export function useToastLift(ref: RefObject<HTMLElement>, ids: string): void {
     for (const el of [...root.querySelectorAll<HTMLElement>(".mini-toast"), ...keepClearFrames()]) sizes.observe(el);
     return () => { cancelAnimationFrame(raf); sizes.disconnect(); };
   }, [ids, rev]);
+  // The keyboard moves on, and the page scrolls to where it went, while a notice shows.
+  useEffect(() => {
+    if (!ids) return;
+    let raf = 0;
+    const soon = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(place); };
+    document.addEventListener("focusin", soon);
+    return () => { cancelAnimationFrame(raf); document.removeEventListener("focusin", soon); };
+  }, [ids]);
   const moved = [layout.value, sidebarMode.value, sidebarWidth.value];
   useEffect(() => {
     if (!ids || !keepClearFrames().length) return;
