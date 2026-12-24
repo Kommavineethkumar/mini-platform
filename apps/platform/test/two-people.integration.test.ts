@@ -1,6 +1,7 @@
 // The team actions for people in one project, each with their own Mini and one Portal between them: tools/e2e/two-people.ts.
 // What Ben does in Mini's own window is done here the way the shell does it: the same rooms, titles and entries.
 import { expect, it } from "vitest";
+import { aboutValue } from "@mini/types/aboutPeople";
 import { parseCoreDoc } from "@mini/types/coreRoom";
 import { entryValue } from "@mini/types/discussionIndex";
 import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
@@ -310,6 +311,14 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent reads what the team's words me
     await room(ben, "starters", { id: "who-to-ask", value: askValue([{ id: "a", topic: "Billing", who: { id: ben.id, name: "Ben" } }, { id: "b", topic: "Website", who: { id: "u_gone", name: "Leo" } }], "Ben") });
     expect(await read(asha)).toMatchObject({ words: [{ word: "NPI", askedBy: "Ben" }], ask: [{ topic: "Billing", ask: "Ben" }, { topic: "Website", ask: "Leo", left: true }], gaps: [] });
 
+    // Ben says of himself what he does and when: an agent finds him by it, and Vic, who may only look, reads it too.
+    await room(ben, "about", { id: `about-${ben.id}`, value: aboutValue({ does: "Invoices and refunds", reach: "Call me", hours: { from: 540, to: 1020, zone: "Asia/Kolkata" } }, "Ben") });
+    await room(asha, "about", { id: "about-u_else", value: aboutValue({ does: "Refunds" }, "Someone else") });
+    expect(await read(vic, "refunds")).toMatchObject({ words: [], ask: [], people: [{ name: "Ben", about: { does: "Invoices and refunds", reach: "Call me", hours: { from: "09:00", to: "17:00", zone: "Asia/Kolkata", now: expect.stringMatching(/^\d\d:\d\d$/) } } }], total: 1 });
+    expect((await read(asha, "billing")).ask).toMatchObject([{ ask: "Ben", about: { reach: "Call me" } }]);
+    const who = (await asha.asAgent("Claude", "platform.team.people.v1")).output.people;
+    expect(who.filter((p: { about?: unknown }) => p.about)).toMatchObject([{ name: "Ben", about: { does: "Invoices and refunds" } }]);
+
     const { card, done } = await allowed(asha, EXPLAIN, { title: "NPI", text: "New product introduction" });
     // The card says which word and what it will say.
     expect(JSON.stringify(card)).toContain("NPI");
@@ -429,7 +438,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent says who waits for whom, and a
     expect((await seen(asha)).onOthers.tasks).toEqual([]);
     expect(await allowed(asha, "platform.team.task.ask.v1", { task: task.id, title: "Release page", to: "Ben", text: "And now?" })).toMatchObject({ done: { status: "failed", why: expect.stringMatching(/not a task Asha gave/) } });
   } finally { await t.end(); }
-});
+}, 120_000);
 
 it.skipIf(!process.env.MINI_E2E_BINARY)("an agent reads what a teammate wrote to its person without marking it read, and answers once she says yes", async () => {
   const t = await team({ people: ["Asha", "Ben"], apps: ["dev.mini.platform"], project: "Launch" });

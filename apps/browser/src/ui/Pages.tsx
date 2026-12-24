@@ -46,6 +46,7 @@ import { useOpens, useStepSettle } from "./rowMotion";
 import { ClearDataPanel } from "./ClearData";
 import { ProjectOnlyRow, pageOf, useProjectOnly } from "./ProjectOnly";
 import type { TrailTaken } from "../projectTrail";
+import { useLinkedByName, useRowLinks } from "./RowLinks";
 import { LookAgainForget } from "./LookAgainForget";
 import { ClosedGroupsList } from "./ClosedGroupsList";
 import type { ClosedGroupRow } from "../core/closed";
@@ -1105,12 +1106,15 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
   // A day whose last page was removed is no longer in the list: every day shows again.
   const day = days.find((d) => String(d.day) === pickedDay);
   useEffect(() => { setLimit(HISTORY_PAGE_STEP); }, [q, by, site, day?.day, project.on]);
+  // Labs, What links to this page: a visit is also found by the title of a note or task that links to its page.
+  const named = useLinkedByName(viewer, q);
   const matching = useMemo(() => searchHistory(site ? visits.filter((h) => historySite(h.url) === site) : visits, q, limit + 1, by === "all" ? undefined : by,
-    day && { since: day.day, until: day.end }), [visits, q, by, limit, site, day]);
+    day && { since: day.day, until: day.end }, named ?? undefined), [visits, q, by, limit, site, day, named]);
   const older = matching.length > limit;
   const rows = useMemo(() => older ? matching.slice(0, limit) : matching, [matching, older, limit]);
   const groups = useMemo(() => groupByDay(rows), [rows]);
   const words = useMemo(() => q.toLowerCase().split(/\s+/).filter(Boolean), [q]);
+  const links = useRowLinks(viewer, rows, named, words);
   const narrowed = !!words.length || by !== "all" || !!site || !!day;
   // Nothing on the page: there is nothing to filter by who opened it.
   const nothing = !allHistory.value.length && !closedGroups?.length && !narrowed;
@@ -1263,10 +1267,12 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
       {menuRow && <PageRowMenu menu={rowMenu} label="Page actions" url={menuRow.url}
         ways={{ background: onOpenBackground && ((u) => onOpenBackground(u, menuRow.by === "you" ? menuRow.profile : undefined)) }}>
         {!findBookmark(bookmarks.value, menuRow.url) && <MenuItem icon="bookmark" onClick={rowMenu.pick(() => bookmarkPage({ url: menuRow.url, title: menuRow.title, private: viewer?.private }))}>Add to bookmarks</MenuItem>}
+        {links.menuItem(menuRow, rowMenu)}
         {historySite(menuRow.url) && historySite(menuRow.url) !== site && <MenuItem icon="history" onClick={rowMenu.pick(() => showSite(historySite(menuRow.url)))}>More from this site</MenuItem>}
         <MenuSep />
         <MenuItem icon="trash" disabled={busy} onClick={rowMenu.pick(() => removeRow(rowMenu.at?.opener, menuRow))}>Remove from history</MenuItem>
       </PageRowMenu>}
+      {links.panel}
       <div ref={list}>
       {groups.map((g) => (
         <section key={g.day} aria-label={g.label}>
@@ -1277,7 +1283,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
             <div class="hist-row">
               <span class="time num">{time(h.visitedAt)}</span>
               <SiteTile url={h.url} title={h.title} />
-              <button type="button" class="lnk" onKeyDown={rowKey} {...middleOpens(onOpenBackground && ((u) => onOpenBackground(u, h.by === "you" ? h.profile : undefined)), h.url)} onClick={(e) => { if (!previewClick(e, h.url, (h.by === "you" ? h.profile : undefined) ?? null)) openRow(h, ch, e); }} onContextMenu={(e) => rowMenu.atPointer(historyRenderKey(h), e)} title={historyRowTitle(h.url, ch, now)}><span class="ti" dir="auto"><Found text={h.title || hostOf(h.url)} words={words} /></span><span class="ho"><Found text={placeOf(h.url, h.title)} words={words} /></span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
+              <button type="button" class="lnk" onKeyDown={rowKey} {...middleOpens(onOpenBackground && ((u) => onOpenBackground(u, h.by === "you" ? h.profile : undefined)), h.url)} onClick={(e) => { if (!previewClick(e, h.url, (h.by === "you" ? h.profile : undefined) ?? null)) openRow(h, ch, e); }} onContextMenu={(e) => rowMenu.atPointer(historyRenderKey(h), e)} title={historyRowTitle(h.url, ch, now)}><span class="ti" dir="auto"><Found text={h.title || hostOf(h.url)} words={words} /></span><span class="ho"><Found text={placeOf(h.url, h.title)} words={words} /></span>{links.note(h)}{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
               {h.profile && h.by === "you" && <Pill><span class="hist-by" title="Visited in this project profile; opens there again">{labelOf(identityOf({ private: false, agent: false, profile: h.profile }), profiles.value).label}</span></Pill>}
               {h.by === "agent" && <Pill kind="agent"><span class="hist-by" title={h.runName ? `Opened by the agent: ${h.runName}` : "Opened by the agent"}>{agentMarker(h)}</span></Pill>}
               {lookOn && <LookAgainRowForget row={h} rowKey={h.id ?? h.url + h.visitedAt} viewer={viewer} title={h.title || hostOf(h.url)} disabled={busy} />}
@@ -1523,15 +1529,18 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   const openAllUrls = folderRecord && !search.trim() && !project.on && onOpenBackground ? folderUrls(b, folderRecord.id) : [];
   const groupUrls = folderRecord && !search.trim() && !project.on && onOpenGroup ? folderUrls(b, folderRecord.id) : [];
   const words = useMemo(() => bookmarkSearchText(search).split(/\s+/).filter(Boolean), [search]);
+  // Labs, What links to this page: a bookmark is also found by the title of a note or task that links to its page.
+  const named = useLinkedByName(viewer, search);
   // Sorting is display only and follows the filter, so search, folders and Show more all page through the chosen order. It
   // re-runs only when the choice or the saved list changes; a rename draft is not in the list, so its row never jumps mid-edit.
   const items = useMemo(() => sortBookmarks(project.list.filter((x) => {
     if (folder !== "all" && (folder === "none" ? x.folder : x.folder !== folder)) return false;
     if (!words.length) return true;
     const title = bookmarkSearchText(x.title), url = bookmarkSearchText(x.url);
-    return words.every(w => title.includes(w) || url.includes(w));
-  }), order), [project.list, folder, words, order]);
+    return words.every(w => title.includes(w) || url.includes(w)) || !!named?.(x);
+  }), order), [project.list, folder, words, order, named]);
   const shownItems = useMemo(() => items.length > visibleLimit ? items.slice(0, visibleLimit) : items, [items, visibleLimit]);
+  const links = useRowLinks(viewer, shownItems, named, words);
   // The inline field owns the exact draft and an in-flight write. Filters can hide the bookmark, not unmount its editor.
   const editingBookmark = renaming?.kind === "bookmark" && currentRename(renaming)
     ? b.items.find((item) => item.id === renaming.id)
@@ -1966,8 +1975,10 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
           {openProblem && <p role="alert">{openProblem}</p>}
           {groupOpened && <p class="said">{groupOpened}</p>}
           {menuRow && <PageRowMenu menu={rowMenu} label="Bookmark actions" url={menuRow.url} ways={ways}>
+            {links.menuItem(menuRow, rowMenu)}
             {onEdit && <MenuItem icon="edit" onClick={rowMenu.pick(() => onEdit(menuRow))}>Edit bookmark…</MenuItem>}
           </PageRowMenu>}
+          {links.panel}
           {openAllAsk && createPortal(<OpenAllDialog name={openAllAsk.name} total={openAllAsk.urls.length} asGroup={openAllAsk.asGroup} onOpen={confirmOpenAll} onClose={() => setOpenAllAsk(null)} />, document.body)}
           <div ref={rowsBox}>
           {renamed && receipt("renamed", `Renamed “${renamed.from}” to “${renamed.to}”.`, () => void rename({ ...renamed, from: renamed.to, to: renamed.from }, true))}
@@ -1994,7 +2005,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
                     onClick={(e) => { if (selecting) tick(x.id, e.shiftKey); else openPage(x.url, ch, e, onOpen, onOpenAtChange, ways); }}
                     {...(selecting ? {} : middleOpens(openBackground, x.url))}
                     onContextMenu={(e) => rowMenu.atPointer(x.id, e)}
-                    title={selecting ? x.url : pageRowTitle(x.url, ch, now, ways, onOpenAtChange)}><span class="ti" dir="auto"><Found text={x.title || hostOf(x.url) || x.url} words={words} /></span><span class="ho"><Found text={placeOf(x.url, x.title)} words={words} /></span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
+                    title={selecting ? x.url : pageRowTitle(x.url, ch, now, ways, onOpenAtChange)}><span class="ti" dir="auto"><Found text={x.title || hostOf(x.url) || x.url} words={words} /></span><span class="ho"><Found text={placeOf(x.url, x.title)} words={words} /></span>{links.note(x)}{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
                 ); })()}
               {!selecting && <span class="row-acts">
               <IconButton icon="edit" label={`Rename bookmark ${x.title || hostOf(x.url) || x.url}`} size={13} onClick={(e) => startRename(e, "bookmark", x.id, x.title)} />

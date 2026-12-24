@@ -27,7 +27,7 @@ async function open(lab: boolean, other: boolean) {
   const m = new Map<string, unknown>(), kv: KvLike = { get: async (k) => m.get(k), set: async (k, v) => { m.set(k, v); } };
   const carry = vi.fn<(p: CarryParcel) => void>(), store = new Store(kv), d = await draft();
   await store.save(d);
-  let tell: (on: boolean) => void = () => {};
+  let tell: (on: boolean, look?: boolean) => void = () => {};
   const host: Host = {
     store, fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {},
     model: { complete: async function* () { yield { type: "done" as const }; }, catalog: async () => ({ access: "ready" as const, model: "Qwen" }) },
@@ -35,7 +35,7 @@ async function open(lab: boolean, other: boolean) {
   };
   await act(async () => { render(h(App, { initial: d, host }), root); });
   await settle();
-  return { carry, tell: (on: boolean) => act(async () => { tell(on); }) };
+  return { carry, store, kept: m, tell: (on: boolean, look?: boolean) => act(async () => { tell(on, look); }) };
 }
 
 it("offers nothing with the lab off, or with no other workspace, until there is one", async () => {
@@ -61,4 +61,17 @@ it("hands the open app to Mini from More, and any app from its menu on Start", a
   await press(document.querySelector<HTMLElement>('.bd-app [aria-haspopup="menu"]'));
   await press(row(ROW));
   await vi.waitFor(() => expect(carry).toHaveBeenCalledTimes(2));
+});
+
+it("shows the version that Mini's window has just put in the open app", async () => {
+  const { store, kept, tell, carry } = await open(true, true);
+  const d = await store.project("p1");
+  kept.set("project:p1", JSON.parse(JSON.stringify(withApp(d, await commit(d.app, { html: "<h1>From there</h1>", ask: "Bring it here", status: "done" })))));
+  await tell(true, true);
+  await settle();
+  expect(document.querySelector("header")?.textContent).toContain("Version 2");
+  await press(button("More"));
+  await press(row(ROW));
+  await vi.waitFor(() => expect(carry).toHaveBeenCalledTimes(1));
+  expect(carry.mock.calls[0]?.[0]).toMatchObject({ number: 2, html: "<h1>From there</h1>" });
 });

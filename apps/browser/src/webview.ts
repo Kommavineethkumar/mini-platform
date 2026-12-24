@@ -24,6 +24,8 @@ export interface WebviewEvent {
    * `answerDownload` before the file lands, `held` when it also paused the transfer. `denied` on the `failed` of a denied one.
    */
   held?: boolean; awaitsAnswer?: boolean; denied?: boolean;
+  /** `download` `completed`: the host's id for {@link wv.keepDownload}. Absent for private and agent pages, and from an older host. */
+  keepId?: string;
   state?: "started" | "progress" | "completed" | "failed" | "confirmed"; filename?: string | null; name?: string | null; path?: string | null;
   /** `navigated` (CR B3c). */
   canGoBack?: boolean; canGoForward?: boolean;
@@ -185,6 +187,8 @@ export const wv = {
   cancelDownload: (id: string, downloadId: string) => call<{ ok?: boolean }>("cancelDownload", { id, downloadId }),
   /** Answer a download whose `started` event said `awaitsAnswer` (CONTRACT § 3.1.1). An engine that does not wait rejects `unsupported_role`. */
   answerDownload: (id: string, downloadId: string, allow: boolean) => call<Record<string, never>>("answerDownload", { id, downloadId, allow }),
+  /** Put a copy of a finished download in the folder of `workspace` (CONTRACT § 3.1.1). The path that comes back is the one in that folder. */
+  keepDownload: (args: { keepId: string; folder: string; name?: string; workspace?: string }) => call<{ path?: unknown; size?: unknown; copied?: unknown }>("keepDownload", args),
   /** See {@link MuteResult}. An older host answers without `state`; one without the op rejects it as unknown (`not_found` "no operation", or `unsupported_role`), and only then does the caller fall back to eval. */
   setMuted: (id: string, muted: boolean, requestId?: string) => call<MuteResult>("setMuted", requestId === undefined ? { id, muted } : { id, muted, requestId }),
   close: (id: string) => call("close", { id }),

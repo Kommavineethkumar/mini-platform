@@ -320,6 +320,14 @@ b, strong { font-weight: var(--fw-semibold); }
 /* Ask from where it asked (Labs): where a landed download came from, one quiet line that ends in an ellipsis when it is long. */
 .dll-from { display: block; }
 .dll-acts { flex: none; display: flex; align-items: center; }
+/* One press into the workspace's folder and its app, on a finished download's card and row (KeepDownload.tsx). */
+.dll-card:has(.keep) { width: 330px; }
+.keep > .dll-sub, .keep > .dl-sub { white-space: normal; overflow-wrap: anywhere; }
+.keep { min-width: 0; margin-top: var(--sp-05); }
+.keep-acts, .keep-in { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.keep-in { margin-top: var(--sp-1); }
+.keep-in .inp { flex: 1 1 80px; min-width: 0; }
+.keep .keep-no { display: block; white-space: normal; overflow-wrap: anywhere; }
 @keyframes dll-land { from { transform: translateY(40%); opacity: 0; } to { transform: none; opacity: 1; } }
 :root[data-motion="reduced"] .dll-card.fresh { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .dll-card.fresh { animation-name: mini-fade; } }
@@ -390,6 +398,9 @@ b, strong { font-weight: var(--fw-semibold); }
 .hist-row .lnk .ti { font-weight: var(--fw-regular); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The title is what a person reads for: a long address gives way first, and never pushes the title out of the row. */
 .hist-row .lnk .ho { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
+/* Labs, What links to this page: how many of the person's things link here, as quiet as the site beside it. */
+.hist-linked { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; max-width: 30%; color: var(--muted); font-size: var(--fs-sm); }
+.hist-linked > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The words that were searched for, where they appear in a row. */
 mark.found { background: color-mix(in srgb, var(--accent) 18%, transparent); color: inherit; border-radius: var(--r-2xs); }
 /* What the last change did, with its Undo: a quiet line on the rows' own height and inset, so the list only steps down by one row. */
@@ -460,6 +471,8 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
   .hist-row .lnk .ti { grid-column: 1; }
   .hist-row .lnk .ho { grid-column: 1 / -1; grid-row: 2; max-width: 100%; }
   .hist-row .lnk .hist-changes { grid-column: 2; grid-row: 1; }
+  .hist-row .lnk .ho:has(+ .hist-linked) { grid-column: 1; }
+  .hist-linked { grid-column: 2; grid-row: 2; max-width: 9rem; }
   .hist-by { max-width: 8em; padding-block: var(--sp-05); margin-block: calc(-1 * var(--sp-05)); overflow: hidden; text-overflow: ellipsis; }
 }
 .la-hist-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); border: 0; margin: 0 0 var(--sp-1); padding: var(--sp-1) var(--sp-2) var(--sp-1) calc(58px + var(--sp-25) + var(--sp-2)); min-width: 0; font-size: var(--fs-sm); } /* style-ok: lines up with the row's 58px time column */

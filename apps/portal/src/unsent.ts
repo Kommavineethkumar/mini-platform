@@ -95,6 +95,8 @@ export class UnsentBook {
     this.tell();
   }
   flush() { for (const id of [...this.due.keys()]) this.write(id); }
+  /** What waits to be kept is let go. */
+  drop() { for (const timer of this.due.values()) clearTimeout(timer); this.due.clear(); }
 
   /** What the list shows. */
   all = (): ReadonlyMap<string, Unsent> => this.shown;
@@ -124,5 +126,5 @@ export function unsentBook(who: string): UnsentBook {
   }
   return book;
 }
-/** Test hook: a new start of the app. */
-export function forgetUnsent() { books.clear(); }
+/** Test hook: a new start of the app. A write of the last one must not reach the next. */
+export function forgetUnsent() { for (const b of books.values()) b.drop(); books.clear(); }
