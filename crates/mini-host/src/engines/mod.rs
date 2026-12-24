@@ -255,11 +255,11 @@ fn page_features() -> Value {
 }
 
 /// The `features.page` block of the built-in engine's row. `print` is `true` where `host.webview/print` opens the system
-/// print dialog over the page: the desktop serves the op (CR IDE3) and this is macOS. On Linux and Windows the desktop
-/// answers `unsupported` for now, so the row says nothing there and the Browser keeps its entry hidden.
+/// print dialog over the page: the desktop serves the op (CR IDE3) on macOS and Linux. On Windows the desktop answers
+/// `unsupported` for now, so the row says nothing there and the Browser keeps its entry hidden.
 fn system_page_features(serves_print: bool) -> Value {
     let mut page = page_features();
-    if serves_print && cfg!(target_os = "macos") {
+    if serves_print && cfg!(any(target_os = "macos", target_os = "linux")) {
         page["print"] = json!(true);
     }
     page
@@ -2944,7 +2944,7 @@ mod tests {
         assert_eq!(pack_page_features(None), json!({ "evalReturnsValues": true }));
         // The built-in engine's row says it prints only where the desktop serves the op and opens a dialog (macOS today).
         assert!(system_page_features(false).get("print").is_none());
-        assert_eq!(system_page_features(true).get("print").is_some(), cfg!(target_os = "macos"));
+        assert_eq!(system_page_features(true).get("print").is_some(), cfg!(any(target_os = "macos", target_os = "linux")));
         assert_eq!(cef_features()["page"]["print"], json!(false));
         assert!(ENGINE_OPS.contains(&"print"), "Browser can only call ops the engines advertise");
     }

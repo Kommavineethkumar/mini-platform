@@ -43,6 +43,27 @@ export function stateKind(s: RunningState): PillKind {
   return s === "enabled" || s === "running" ? "ok" : s === "paused" || s === "error" || s === "blocked" ? "warn" : "neutral";
 }
 
+/** The word on a row's pill. A failing row's own error is under Last run, where there is room for it, not in the pill. */
+export function pillText(r: Pick<RunningRow, "state" | "stateText" | "pausedBy">): string {
+  return r.state === "paused" && r.pausedBy ? r.stateText : STATE_LABEL[r.state];
+}
+
+/** When a row runs next. One that failed is still on and will try again, so it says when. */
+export function rowNext(r: Pick<RunningRow, "state" | "nextAt">, globalPause: boolean, now: number): string {
+  if (globalPause) return "When the pause ends";
+  return r.state === "enabled" || r.state === "running" || r.state === "error" ? nextText(r.nextAt, now) : r.state === "waiting" ? "After you unlock Mini" : "Not scheduled";
+}
+
+/**
+ * The offer to turn on what an app does in the background, shown where the app was just installed and on its own page: until then
+ * a service from outside Mini does nothing, and nothing else says so. Undefined when there is nothing to turn on here.
+ */
+export function turnOnOffer(r: RunningRow | undefined): { text: string; when: string } | undefined {
+  if (!r || !runningActions(r, false).enable) return undefined;
+  const when = r.triggers.map((t) => t.describe).filter(Boolean).join(" · ");
+  return { text: `${r.name} works in the background, and that part is off until you turn it on.`, when: when ? `Runs: ${when}` : "" };
+}
+
 /** "2 ms processor, 4 KB memory, 0.3 s" for the last run, and the limits it is held to. */
 export function usageText(r: RunningRow): { last: string; limits: string } {
   const u = r.usage;

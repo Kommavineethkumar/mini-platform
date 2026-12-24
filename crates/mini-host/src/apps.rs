@@ -628,6 +628,8 @@ mod slim {
         intro: Option<&'a IntroBlock>,
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         needs_computer: bool,
+        #[serde(skip_serializing_if = "<[_]>::is_empty")]
+        requires: &'a [String],
     }
 
     #[derive(Serialize)]
@@ -700,6 +702,7 @@ mod slim {
                 topbar: m.topbar.as_ref(),
                 intro: m.intro.as_ref(),
                 needs_computer: m.needs_computer,
+                requires: &m.requires,
             }
         }
     }
