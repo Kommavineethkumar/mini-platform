@@ -250,6 +250,7 @@ describe("the editor's Change kind", () => {
     // A plain note names no kind in the bar: its kind is changed from More.
     expect(kindButton()).toBeUndefined();
     await click(more());
+    if (moreRow("More…")) await click(moreRow("More…"));
     await click(moreRow("Change kind…"));
     await click(menuItems().find((m) => m.textContent === "Clip"));
     expect(apiMocks.update).toHaveBeenCalledWith("n_2", { kind: "clip" }, "local:ws_1");

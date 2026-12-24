@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Message } from "@mini/types";
 import {
-  OPEN_MS, ROOM_KEEP, ROOM_MAX, answerIn, answerWords, askId, askValue, askedElsewhere, closeChoices, closesWords, decidedLine, goneOps, myPicks, namesOf, openQuestionWords, parsePickSlot, parseQuestion, pickId, pickValue, pressed,
+  OPEN_MS, ROOM_KEEP, ROOM_MAX, answerIn, answerWords, askId, askValue, askedElsewhere, closeChoices, closesWords, decidedLine, endedOf, goneOps, myPicks, namesOf, openQuestionWords, outcomeWords, parsePickSlot, parseQuestion, pickId, pickValue, pressed,
   questionBody, questionLine, readyQuestion, resultWords, tallyOf, tidyOps, waiting, winnerOf, withMine, type Question, type Slot,
 } from "./itemQuestionLogic";
 import { lineOf, shownDecisions } from "./itemThreadLogic";
@@ -171,6 +171,14 @@ describe("a question that closes by itself", () => {
     }
     // Closed by hand before its time: the closing counts, and the time is kept for Undo.
     expect(tally([ends(AT + 5000, "priya", 0)])).toMatchObject({ open: false, until: AT + 5000 });
+  });
+  it("tells whoever asked what came of it, for a week or until they closed it by hand", () => {
+    const slots = [ends(AT + 100), picked("leo", [0], { at: AT + 99 }), picked("me", [1], { at: AT + 100 })], of = (s: Slot[], me: string, now: number) => endedOf([ask], s, me, now).map((e) => outcomeWords(e.q, e.t));
+    expect([of(slots, "priya", AT + 99), of(slots, "priya", AT + 100), of(slots, "leo", AT + 100), of(slots, "priya", AT + 100 + 7 * 86_400_000)]).toEqual([[], ["Blue has the most: 1 of 1 person."], [], []]);
+    expect(of([ends(AT + 100, "priya", 1), ...slots.slice(1)], "priya", AT + 100)).toEqual([]);
+    expect(askedElsewhere("cnv_1", slots, () => false, AT + 100, "priya")).toEqual([{ id: "msg_1", seq: 7 }]);
+    const words = (me: string) => [...openQuestionWords([...slots, asked("leo", undefined, { ...ask, id: "msg_9" })], AT + 100, me).values()];
+    expect([words("priya"), words("leo")]).toEqual([["Your question closed, 1 answer"], ["1 open question, no answer yet"]]);
   });
   it("offers each time once, and says when it is", () => {
     const at = (day: number, h: number, min = 0) => new Date(2027, 0, day, h, min).getTime();
