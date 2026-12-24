@@ -81,7 +81,7 @@ describe("palette", () => {
     expect(first.id).toBe(optionId("calc"));
     expect(first.textContent).toContain("558.5333333");
     expect(root.querySelector('[aria-live="polite"]')!.textContent).toContain("558.5333333.");
-    expect(root.querySelector(".pal-foot")!.textContent).toContain("copy");
+    expect(root.querySelector(".pal-foot-main")!.textContent).toBe("Copy ↵");
     key("Enter");
     await flush();
     expect(writeText).toHaveBeenCalledWith("558.5333333");

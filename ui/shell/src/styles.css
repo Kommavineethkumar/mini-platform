@@ -309,13 +309,11 @@ button { -webkit-tap-highlight-color: transparent; }
 .pal-item .tl .b { flex: 1 1 0; min-width: 0; font-size: var(--fs-sm); color: var(--muted); letter-spacing: 0; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
 .pal-item .tl .b.code { font-family: var(--mono); font-size: var(--fs-meta); }
 .pal-kind { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--muted); }
-.pal-foot { display: flex; align-items: center; gap: var(--sp-1) var(--sp-3); padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); flex-wrap: wrap; }
-.pal-foot span { display: inline-flex; align-items: center; gap: 5px; }
-/* The palette could not reach the host for everything: a quiet line lies over the foot's key hints (which stay in the layout,
-   hidden, so nothing moves) and leaves "esc close" where it is. */
-.pal-foot { position: relative; }
-.pal-foot[data-incomplete] > span:not(:last-of-type) { visibility: hidden; }
-.pal-foot-note { position: absolute; inset-block: 0; inset-inline: var(--sp-4) calc(var(--sp-4) + 4.5em); display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+/* The foot: where the row is from at the start (or a note, in its place), then the hints, what Return does and Actions. It
+   wraps rather than cutting a button when the text is large. */
+.pal-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); min-height: max(40px, var(--hit)); box-sizing: border-box; padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-4); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
+.pal-foot > :is(.pal-tip, .pal-tip-esc) { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; }
+.pal-foot-note { flex: 1 1 8em; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .pal-foot-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* At phone widths (labs.phoneshell): which apps' commands were left out because they need a computer (SYN-17). */
 .pal-left-out { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }

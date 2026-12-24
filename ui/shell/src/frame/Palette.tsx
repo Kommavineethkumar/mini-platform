@@ -123,6 +123,9 @@ import "./palette/preview.css";
 import "./palette/reel.css";
 import "./picker/picker.css";
 
+/** The most hints the foot shows beside Return, Actions and Esc. */
+const FOOT_TIPS = 2;
+
 type PaletteScope = Scope | "clipboard" | "windows" | "snippets" | "emoji";
 /** The field's placeholder, longest first: the longest that fits the field is shown (paletteFit.ts). */
 const PLACEHOLDERS = ["Search apps, actions, clipboard, or ask", "Search apps, actions, or ask", "Search or ask"] as const;
@@ -1453,7 +1456,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   });
   /** Everything that can be done with a row: what Return does first, then what the person may set on it. */
   const actionsFor = (it: PaletteItem): RowAction[] => {
-    const out: RowAction[] = [{ id: "main", title: footVerb[0]!.toUpperCase() + footVerb.slice(1), icon: it.icon ?? "zap", run: () => run(it, { fromList: true }) }];
+    const out: RowAction[] = [{ id: "main", title: mainLabel(), icon: it.icon ?? "zap", run: () => run(it, { fromList: true }) }];
     const app = it.kind === "app" && !standalone ? appById.value.get((it.data as { appId: string }).appId) : undefined;
     if (app) out.push({ id: "sidebar", title: isPinned(app.id) ? "Unpin from the sidebar" : "Pin to the sidebar", icon: "pin", run: () => togglePin(app) });
     if (callOn && it.kind === "action") out.push({ id: "call", title: "Copy as a command line", icon: "term", run: () => copyCall(it) });
@@ -1849,6 +1852,33 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           : cur && (OPEN_KINDS.has(cur.kind) || cur.kind === "app" || cur.kind === "setting" || (cur.kind === "view" && /^(view|page):/.test(cur.id)))
             ? "open"
             : "run";
+
+  const mainLabel = () => footVerb[0]!.toUpperCase() + footVerb.slice(1);
+
+  // The foot's hints beside Return, Actions and Esc: only what the selected row or the moment can use, the closest first, and
+  // never more than two. Every one of these keys works whether or not it is named.
+  const rowCalls = callOn && !locked && (callsPinned || cur?.kind === "action");
+  const pickTip = barOn && flat.length > 1 && <span class="pal-tip"><Kbd>{formatShortcut("Mod+1").replace("1", "1–9")}</Kbd> pick</span>;
+  const tips = [
+    modHeld && pickTip,
+    barOn && !q && flat.some((x) => x.id.startsWith(UNDO_PREFIX)) && <span class="pal-tip"><Kbd>{formatShortcut("Mod+Z")}</Kbd> undo</span>,
+    rowCalls && showCalls && <span class="pal-tip"><Kbd>{formatShortcut(copyCallKey(plat))}</Kbd> copy call</span>,
+    rowCalls && !showCalls && holdOn && <span class="pal-tip"><Kbd>⌥</Kbd> hold for calls</span>,
+    rowCalls && (
+      <button type="button" class="pal-call-toggle" tabIndex={-1} aria-pressed={callsPinned} aria-keyshortcuts={ariaShowCalls(plat)}
+        onMouseDown={(e) => e.preventDefault()} onClick={() => { if (!locked) toggleCalls(); input.current?.focus(); }}>
+        <Kbd>{formatShortcut(SHOW_CALLS_KEY)}</Kbd> {callsPinned ? "hide calls" : "show calls"}
+      </button>
+    ),
+    tabTo?.next && !q
+      ? <span class="pal-tip"><Kbd>⇥</Kbd> {wholeWindow ? "onto the pane" : "next pane"}</span>
+      : fields.length > 0 && <span class="pal-tip"><Kbd>⇥</Kbd> {fields.length === 1 ? "fill it in" : "fill in details"}</span>,
+    reelOn && <span class="pal-tip"><Kbd>⌥↑↓</Kbd> where to look</span>,
+    agent && q.trim() && cur?.kind !== "agent" && <span class="pal-tip"><Kbd>{formatShortcut("Mod+Enter")}</Kbd> ask the agent</span>,
+    !modHeld && pickTip,
+  ].filter(Boolean).slice(0, FOOT_TIPS);
+  // Where the selected row is from: the scope that is on, or the heading it stands under (which may have scrolled away).
+  const footName = scopedOn ? wsName || "This workspace" : scope !== "all" ? SCOPES.find((s) => s.value === scope)?.label : groups.find((g) => g.items.some((i) => i.id === cur?.id))?.title;
 
   // A confirm step is up for this row: where the detail is hidden (a narrow window, the floating palette), it comes up anyway
   // (palette/bar.css), since its press is the only way the row runs.
@@ -2289,34 +2319,24 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           </div>
         )}
         <div class="pal-foot" id="pal-hints" data-incomplete={incomplete ? "" : undefined}>
-          {refusedLong && (
+          {/* A note takes the name's place, which gives way to it: the hints beside it do not move. */}
+          {refusedLong ? (
             <div class="pal-foot-note">
               <Icon name="warn" size={13} />
               <span class="pal-foot-text">{TOO_LONG}</span>
             </div>
-          )}
-          {incomplete && !refusedLong && (
+          ) : incomplete ? (
             <div class="pal-foot-note" role="status">
               <Icon name="warn" size={13} />
               <span class="pal-foot-text" title="Mini could not reach everything it needs, so some results may be missing.">Results may be incomplete</span>
               <button type="button" class="pal-retry" onClick={loadFull}>Retry</button>
             </div>
-          )}
-          {/* A key is named only while it would do something: no rows, nothing to move through or run. */}
-          {flat.length > 0 && <><span><Kbd>↑↓</Kbd> move</span><span><Kbd>↵</Kbd> {footVerb}</span></>}{barOn && flat.length > 1 && <span><Kbd>{formatShortcut("Mod+1").replace("1", "1–9")}</Kbd> pick</span>}{barOn && !q && flat.some((x) => x.id.startsWith(UNDO_PREFIX)) && <span><Kbd>{formatShortcut("Mod+Z")}</Kbd> undo</span>}{tabTo?.next && !q ? <span><Kbd>⇥</Kbd> {wholeWindow ? "onto the pane" : "next pane"}</span> : fields.length > 0 && <span><Kbd>⇥</Kbd> {fields.length === 1 ? "fill it in" : "fill in details"}</span>}
-          {agent && q.trim() && cur?.kind !== "agent" && <span><Kbd>{formatShortcut("Mod+Enter")}</Kbd> ask the agent instead</span>}
-          {reelOn && <span><Kbd>⌥↑↓</Kbd> where to look</span>}
-          {callOn && !locked && showCalls && <span><Kbd>{formatShortcut(copyCallKey(plat))}</Kbd> copy call</span>}
-          {callOn && !locked && !showCalls && holdOn && <span><Kbd>⌥</Kbd> hold for calls</span>}
-          {callOn && !locked && (
-            <button type="button" class="pal-call-toggle" tabIndex={-1} aria-pressed={callsPinned} aria-keyshortcuts={ariaShowCalls(plat)}
-              onMouseDown={(e) => e.preventDefault()} onClick={() => { if (!locked) toggleCalls(); input.current?.focus(); }}>
-              <Kbd>{formatShortcut(SHOW_CALLS_KEY)}</Kbd> {callsPinned ? "hide calls" : "show calls"}
-            </button>
-          )}
-          <span style={{ flex: 1 }} />
+          ) : <span class="lp-foot-name" aria-hidden="true">{footName}</span>}
+          {/* A key is named only while it would do something: no rows, nothing to run. */}
+          {tips}
+          <span class="pal-tip-esc"><Kbd>esc</Kbd> {barOn && (confirm || q) ? (confirm ? "back" : "clear") : "close"}</span>
+          {cur && <button type="button" class="pal-foot-main" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => run(cur, { fromList: true })}><span class="t">{mainLabel()}</span> <Kbd>↵</Kbd></button>}
           {cur && <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={openRowActions}>Actions <Kbd>{formatShortcut("Mod+K")}</Kbd></button>}
-          <span><Kbd>esc</Kbd> {barOn && (confirm || q) ? (confirm ? "back" : "clear") : "close"}</span>
         </div>
         </div>
       </div>
