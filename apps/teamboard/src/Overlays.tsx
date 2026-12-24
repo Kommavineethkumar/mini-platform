@@ -24,9 +24,11 @@ export function ShortcutsDialog({ canWrite, select = false, plan = false, onClos
 }
 
 /** Confirms what is shared, then posts the board as filtered to the portal for the members of its workspace or project. */
-export function ShareDialog({ api, board, filter, shown, total, view, scope, onClose }: {
+export function ShareDialog({ api, board, filter, shown, total, view, scope, leftOut, onClose }: {
   api: BoardApi; board: Board; filter: SnapshotFilter; shown: Task[]; total: number; view: "board" | "table";
-  scope: { workspaceId: string; projectId?: string }; onClose: () => void;
+  scope: { workspaceId: string; projectId?: string };
+  /** The person's own project the board is narrowed to on their screen. Said here only: it is not part of what is shared. */
+  leftOut?: string; onClose: () => void;
 }) {
   const [title, setTitle] = useState(() => snapshotTitle(board, filter, shown.length, total));
   const [reviewedView] = useState(() => ({ api, board, filter, shown, total, view, workspaceId: scope.workspaceId, projectId: scope.projectId }));
@@ -99,6 +101,7 @@ export function ShareDialog({ api, board, filter, shown, total, view, scope, onC
             setComposing(false);
           }} />
         <p class="muted tb-share-sum"><span class="num">{reviewedView.shown.length}</span> of <span class="num">{reviewedView.total}</span> {reviewedView.total === 1 ? "task" : "tasks"}{filterWords ? <>, filtered by {filterWords}</> : ", no filters"}. It does not change when the board does.</p>
+        {leftOut && <p class="muted tb-share-sum">The filter “In {leftOut}” is left out. Only you see your projects.</p>}
         <Checkbox checked={notes} onChange={(v) => { if (!sending.current) { draft.current.notes = v; setNotes(v); } }} label="Include task notes" sub="Leave them out if a note holds anything private." disabled={busy} />
         <ErrorNote error={error} />
       </div>
