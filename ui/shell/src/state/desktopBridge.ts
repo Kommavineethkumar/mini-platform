@@ -285,6 +285,8 @@ export const clearClipboardHistory = () => {
 };
 export const requestMenubarReady = () => postDesktop({ type: "menubar.ready" });
 export const closeMenubarPopover = () => postDesktop({ type: "menubar.close" });
+/** How tall the menu bar window's content is; the desktop fits the window to it, within its own bounds. */
+export const sizeMenubarPopover = (height: number) => postDesktop({ type: "menubar.size", height });
 export const requestIslandReady = () => postDesktop({ type: "island.ready" });
 /** Ask the desktop for the island's expanded card (true) or its compact shape. */
 export const setIslandExpanded = (expanded: boolean) => postDesktop({ type: "island.expand", expanded });

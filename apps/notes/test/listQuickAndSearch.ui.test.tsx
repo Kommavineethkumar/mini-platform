@@ -85,8 +85,11 @@ describe("quick filters", () => {
       await act(async () => { host.querySelector<HTMLButtonElement>('.list-head button[aria-label="Sort by title"]')!.click(); }); await tick();
       expect(mini.updateSettings).toHaveBeenCalledWith({ sort: "title" });
       expect(titles()).toEqual(["Apple", "Zebra"]);
+      // The order in use is said over the rows, not only in the button's tooltip.
+      expect(host.querySelector(".sec-order")?.textContent).toBe("Sorted by title");
       await act(async () => { host.querySelector<HTMLButtonElement>('.list-head button[aria-label="Sort by most recent"]')!.click(); }); await tick();
       expect(titles()).toEqual(["Zebra", "Apple"]);
+      expect(host.querySelector(".sec-order")).toBeNull();
     } finally { delete (mini.settings as Record<string, unknown>).sort; }
   });
 });

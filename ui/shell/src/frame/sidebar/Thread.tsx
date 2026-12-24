@@ -781,12 +781,14 @@ export function ThreadList({ onMenu, tabScope, search }: {
     return (
       <div class="th-group" key={g.id} style={{ "--c": g.color }}
         data-open={open ? "" : undefined} data-live={g.live ? "" : undefined} data-back={g.forward ? undefined : ""}>
-        <button type="button" class="th-ghead" aria-expanded={open} aria-label={`${g.pile.title}, ${pileSubtitle(g.pile)}${g.live ? ", agent working" : ""}`} onClick={() => flip(id, g.active)} {...pileDrop(g.pile)}>
-          <Icon name="right" size={10} stroke={2} />
-          <i class="th-dot" aria-hidden="true" />
-          <span class="nm" data-cut-tip="">{g.pile.title}</span>
-          <span class="sb-meta num">{g.pile.entries.length}</span>
-        </button>
+        <GroupMenuHost rows={g.pile.entries} fold={{ key: g.active ? id : `open:${id}`, open }}>{(menu) => (
+          <button type="button" class="th-ghead" aria-expanded={open} aria-label={`${g.pile.title}, ${pileSubtitle(g.pile)}${g.live ? ", agent working" : ""}`} onClick={() => flip(id, g.active)} {...menu} {...pileDrop(g.pile)}>
+            <Icon name="right" size={10} stroke={2} />
+            <i class="th-dot" aria-hidden="true" />
+            <span class="nm" data-cut-tip="">{g.pile.title}</span>
+            <span class="sb-meta num">{g.pile.entries.length}</span>
+          </button>
+        )}</GroupMenuHost>
         {open && pileRows(g.pile, `thread:${g.id}`)}
       </div>
     );

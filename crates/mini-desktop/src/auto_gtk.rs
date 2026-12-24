@@ -353,6 +353,18 @@ pub fn apply_policy(view: &wry::WebView, policy: CookiePolicy) {
     });
 }
 
+/// `clearStore`: delete everything the view's store keeps, cookies and caches included.
+pub fn clear_store(view: &wry::WebView, done: Box<dyn FnOnce(Result<(), String>)>) {
+    use webkit2gtk::{WebsiteDataManagerExtManual as _, WebsiteDataTypes};
+    let Some(m) = view.webview().website_data_manager() else { return done(Err("This profile has no data manager to clear.".into())) };
+    // The binding asks for `Send`; WebKit answers on this thread, and the guard panics if that ever changes.
+    let done = gtk::glib::thread_guard::ThreadGuard::new(done);
+    // A time span of 0 means all of it, whatever its age.
+    m.clear(WebsiteDataTypes::ALL, gtk::glib::TimeSpan(0), None::<&gtk::gio::Cancellable>, move |r| {
+        (done.into_inner())(r.map_err(|e| format!("The engine could not clear this profile: {}", e.message())))
+    });
+}
+
 /// `siteData` (X-ray): which other kinds of site data the page's store keeps per domain, from its website data manager.
 /// WebKitGTK knows only the HTTP cache's size, so the other kinds come with no size. Names are never read.
 pub fn site_data(view: &wry::WebView, done: Box<dyn FnOnce(MiniResult<Value>)>) {

@@ -328,9 +328,12 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     // The brief's worked example is run on the first launch of each candidate of a new app.
     if (!app && brief) triesOf.set(request, tryLines(brief));
     if (plan) request.onPlan?.(plan);
+    // What a change may read from other apps, told only when its words name some of it.
+    const others = app ? catalogText(request.actions, ask, true) : "";
     let sent = app
       ? editMessages({ header: app.header, turns: app.turns.slice(0, app.head + 1) }, current, ask, request.appNotes, {
           ...(brief ? { brief } : {}),
+          ...(others ? { others } : {}),
           ...(changePlan ? { change: changePlan } : {}),
           ...(newPage && style ? { page: pageText(style) } : {}),
         })
@@ -430,7 +433,9 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     const declared = effectiveUses(candidate.html, candidate.header.uses);
     const newUses = addedDeclaredUses(declared, app ? effectiveUses(app.html, app.header.uses) : []);
     const reachAsks = usesCapabilities(declared.filter((use) => newUses.includes(use.id)));
-    const asks = [...approvalAsks(caps, Boolean(app)), ...reachAsks.map((c) => c.id)];
+    // A site or the model that the header also declares is asked about once, with the declaration's own reason.
+    const told = new Set(reachAsks.flatMap((c) => (c.id === "net.fetch" ? (c.hosts ?? []).map((host) => `net.fetch:${host}`) : [c.id])));
+    const asks = [...approvalAsks(caps, Boolean(app)).filter((ask) => !told.has(ask)), ...reachAsks.map((c) => c.id)];
     if (asks.length > 0 && request.approve && !(await request.approve(asks, reachAsks))) return unchanged("stopped");
     const uses = addedCrossApp(app?.html, candidate.html, request.actions);
     if (uses.length > 0 && request.approveUses && !(await request.approveUses(uses))) return unchanged("stopped");
@@ -498,7 +503,7 @@ async function planBrief(request: TurnRequest): Promise<{ brief?: string; questi
 async function planChange(request: TurnRequest, brief: string): Promise<string | undefined> {
   request.emit(PROGRESS.planningChange);
   try {
-    const reply = await stream(request, changePlanMessages(brief, request.ask, request.appNotes), "", false, CHANGE_PLAN_MAX_TOKENS, PLANNING_THINKING);
+    const reply = await stream(request, changePlanMessages(brief, request.ask, request.appNotes, catalogText(request.actions, request.ask, true)), "", false, CHANGE_PLAN_MAX_TOKENS, PLANNING_THINKING);
     return cleanChangePlan(reply) ?? undefined;
   } catch (e) {
     if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted) throw e;

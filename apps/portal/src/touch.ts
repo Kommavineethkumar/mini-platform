@@ -8,45 +8,18 @@
 // shell's install review reads (`capabilityInfo`). When an earlier version of the same app was approved for the same scope,
 // tiles that version did not ask for are marked New, ones that reach further Wider, and ones it asked for and this one does
 // not No longer asks. It only shows: no tile can be pressed, and approving or sending back stays where it was.
-import { useEffect, useState } from "preact/hooks";
+import { createLabSwitch } from "@mini/kit";
 import { capabilityInfo, type CapInfo } from "@mini/types";
 import { TOUCH_AREAS } from "@mini/types/touchAreas";
 
 /** The command the shell sends (the same name as `TOUCH_COMMAND` in the shell). */
 export const TOUCH_COMMAND = "labs.touch";
 
-let on = false;
-const subs = new Set<(v: boolean) => void>();
-
-/** Whether the shell said What it can touch is on. */
-export const touchOn = (): boolean => on;
-
-/** Set the lab's state (the shell's word; tests). */
-export function setTouch(v: boolean): void {
-  if (v === on) return;
-  on = v;
-  for (const f of subs) f(v);
-}
-
-/** Listen for the shell's word on the lab. Returns the unsubscribe. Safe to call before the handshake. */
-export function watchTouch(m: { on(ev: "command", fn: (cmd: { name: string; args?: unknown }) => void): () => void }): () => void {
-  return m.on("command", (cmd) => {
-    if (cmd?.name !== TOUCH_COMMAND) return;
-    const args = cmd.args as { on?: unknown } | undefined;
-    setTouch(args?.on === true);
-  });
-}
-
-/** The lab's state in a component, redrawn when the shell changes it. */
-export function useTouch(): boolean {
-  const [v, set] = useState(on);
-  useEffect(() => {
-    set(on);
-    subs.add(set);
-    return () => { subs.delete(set); };
-  }, []);
-  return v;
-}
+const touchLab = createLabSwitch(TOUCH_COMMAND);
+export const touchOn = touchLab.isOn;
+export const setTouch = touchLab.set;
+export const watchTouch = touchLab.watch;
+export const useTouch = touchLab.use;
 
 // ---------------------------------------------------------------- the map's model
 
