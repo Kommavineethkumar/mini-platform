@@ -563,7 +563,9 @@ describe("5 · Command palette and shortcuts", () => {
     expect(labels()).toEqual([]);
     expect(dlg.textContent).toContain("Nothing matches “zzzz”.");
     await type(box, "switch");
-    expect(labels().slice(0, 3)).toEqual(["Switch to Act", "Switch to Plan", "Switch to Review"]);
+    expect(labels().slice(0, 6)).toEqual(["Switch to Chat", "Switch to Work", "Switch to Vibe", "Switch to Act", "Switch to Plan", "Switch to Review"]);
+    await type(box, "interaction");
+    expect(labels()).toEqual(["Switch to Act", "Switch to Plan", "Switch to Review"]);
     await key(box, "ArrowDown");
     expect(dlg.querySelector('[aria-selected="true"] .t')!.textContent).toBe("Switch to Plan");
     await key(box, "Enter");
@@ -590,7 +592,7 @@ describe("5 · Command palette and shortcuts", () => {
     });
     expect(chooseMode).not.toHaveBeenCalled();
     expect(c.state.paletteOpen).toBe(true);
-    await type(box, "switch");
+    await type(box, "interaction");
     const review = [...root.querySelectorAll<HTMLButtonElement>(".ag-palette-item")].find(b => b.textContent?.includes("Switch to Review")) as HTMLButtonElement;
     await act(() => {
       fire("ArrowDown");
