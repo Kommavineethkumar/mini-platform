@@ -868,8 +868,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         model: model.complete,
         // Plan first: a new app is written from a full brief the model works out from the person's sentence.
         plan: true,
-        // Mini draws the app's pictures itself, and the icon when it is asked for one, and looks at them, while the app is written.
+        // Mini draws the app's icon and pictures itself, and looks at them, while the app is written.
         draw: true,
+        drawIcon: true,
         // One question when the request cannot be built sensibly without it; never a second one once it is answered or skipped.
         // Never for a session's turn: the group is watching the stage, so Builder chooses.
         clarify: !answered && !tgRun,
