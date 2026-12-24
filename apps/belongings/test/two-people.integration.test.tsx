@@ -9,7 +9,8 @@ import type { Value } from "../src/equipment";
 
 const APP = "dev.mini.belongings";
 const THUMB = `data:image/jpeg;base64,/9j/${"A".repeat(40)}`;
-const words = (e: Element | null) => (e?.textContent ?? "").replace(/\u00a0/g, " ");
+/** A screen reader hears a comma where a dot is drawn. */
+const words = (e: Element | null) => (e?.textContent ?? "").replace(/\u00a0/g, " ").replaceAll(" · , ", " · ");
 
 /** Belongings' own page, on this person's `mini`. Every page has its own copy of the app. */
 async function openApp(mini: Mini) {
