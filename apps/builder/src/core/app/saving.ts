@@ -458,7 +458,7 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
       head.textContent = n.head;
       const more = doc.createElement("span");
       more.textContent = n.more;
-      text.append(head, more);
+      text.append(head, ...(n.more ? [more] : []));
       const row = doc.createElement("p");
       if (n.again) {
         const b = button(busy ? "Trying…" : "Try again", () => {
@@ -475,7 +475,7 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
       const { copy, got } = n;
       if (copy) row.append(button(copied === copy ? "Copied" : "Copy it", () => void copyOut(copy)));
       if (!n.calm) row.append(got ? button("Got it", () => { got(); draw(); }) : button("Hide", () => { hidden = n.head; draw(); }, "data-hide"));
-      box.append(text, row);
+      box.append(text, ...(n.calm ? [] : [row]));
     }
     root.replaceChildren(style, box);
     // The pressed button is another one now: a person on the keyboard goes on from the same place.
