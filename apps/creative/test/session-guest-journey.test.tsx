@@ -278,6 +278,7 @@ describe("raised hands, said where they are needed and no more", () => {
     await flush();
     expect(root.querySelector(".bar")!.textContent).not.toMatch(/hands? up/i);
     expect(root.querySelector(".live-bar .live-hands")?.getAttribute("aria-label")).toBe("Amy has a hand up. Show people");
+    await click(root.querySelector(".live-bar .live-hands"));
     expect([...root.querySelectorAll(".people li")].some((li) => li.textContent?.includes("Amy") && li.textContent.includes("Hand up"))).toBe(true);
     expect(status()).toContain("Amy raised a hand");
   });
