@@ -39959,8 +39959,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.28.0",
-    "sha256": "c365b1f4e836608c6b4d2ca6f82fd816efa361b9c562129a662536bebb82c1c1",
-    "size": 617934,
+    "sha256": "5ea2b19c622d868258cc994cf008d308e6808906c908493f391246a7a3f387ad",
+    "size": 617962,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -44855,8 +44855,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.11.0",
-    "sha256": "d1470beea1107232f96bcb6c2402c0b78f2eed7c453fcd4f1db9572d3e437855",
-    "size": 765081,
+    "sha256": "b84a0c8a839d9c35b2db4f42812f47661b12df523c12c60ba97e3daaed6a728c",
+    "size": 765164,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
