@@ -11,6 +11,7 @@ import { bookingEvent, TYPE_NAMES, type TripEvent } from "./plan";
 import { names, type Someone } from "./people";
 import { useSchedule } from "./schedule";
 import { Ways } from "./Ways";
+import { seatsText } from "./seats";
 import { attempt, trips, under, type Desk } from "./shared";
 import { StillToBook } from "./StillToBook";
 import { typeOf } from "./paste";
@@ -33,7 +34,7 @@ function BookingCard({ b, people = [], desk, page, pages, onEdit, onMenu }: { b:
       {b.code && <div class="tr-copy"><span class="tr-code tr-pick">{b.code}</span><CopyButton text={b.code} what={`the code of ${b.title}`} onFail={desk.fail} /></div>}
       {line(b.place, "address")}{line(b.phone, "phone number")}
       {by && <p class="tr-who"><Avatar name={by.name} size={20} /><span>{`${by.you ? "You" : by.name} booked it${hasCode ? " and has the code" : ""}`}</span></p>}
-      {!!its?.length && <p class="tr-who"><span class="tr-faces" aria-hidden="true">{its.slice(0, FACES).map((p) => <span key={p.id}><Avatar name={p.name} size={20} /></span>)}</span><span>{`For ${names(its.map((p) => (p.you ? "you" : p.name)))}`}</span></p>}
+      {!!its?.length && <p class="tr-who"><span class="tr-faces" aria-hidden="true">{its.slice(0, FACES).map((p) => <span key={p.id}><Avatar name={p.name} size={20} /></span>)}</span><span>{dots(`For ${names(its.map((p) => (p.you ? "you" : p.name)))}`, b.freeSeats !== undefined && seatsText(b.freeSeats))}</span></p>}
       {(b.onlyYou || (b.codeWith && !hasCode)) && <p class="muted tr-small tr-shared"><Icon name="lock" size={13} /><span>{b.onlyYou ? `Only you see the ${b.onlyYours === "code" ? "code" : b.onlyYours === "phone" ? "phone number" : "code and phone number"}` : `${b.codeWith} has the code`}</span></p>}
       {b.note && <p class="tr-note">{b.note}</p>}
     </li>
@@ -94,6 +95,12 @@ export function BookingsTab({ data, desk, pages, costs, show: asked, onShown }: 
     await desk.reload();
     desk.tell(`Deleted: ${b.title}`, r.undo);
   });
+  const ride = (id: string, driver?: string) => attempt(desk, async () => {
+    try {
+      const r = await trips.call("trips.booking.update.v1", { trip: trip.id, item: id, forMe: true });
+      desk.tell(`You ride ${driver ? `with ${driver}` : "along"}: ${r.booking.title}`, r.undo);
+    } finally { await desk.reload(); }
+  });
   const forMe = (b: BookingOut, on: boolean) => attempt(desk, async () => {
     try {
       const r = await trips.call("trips.booking.update.v1", { trip: trip.id, item: b.id, forMe: on });
@@ -120,7 +127,7 @@ export function BookingsTab({ data, desk, pages, costs, show: asked, onShown }: 
           <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setOpen({ kind: "add" })}>Add booking</Button></>}
         </div>
         {section}
-        {data.coming && <Ways coming={data.coming} people={people} onPick={setPicked} onAdd={fixed ? undefined : () => setOpen({ kind: "add", mine: true })} />}
+        {data.coming && <Ways coming={data.coming} people={people} onPick={setPicked} {...(fixed ? {} : { onAdd: () => setOpen({ kind: "add", mine: true }), onRide: (b: string, driver?: string) => void ride(b, driver) })} />}
         {over.length > 0 && <Disclosure title={`Already past (${over.length})`} open={past} onToggle={setPast}>{cards(over)}</Disclosure>}
         {rest.length > 0 ? cards(rest) : bookings.length === 0 && <p class="tr-tip">None of the bookings is for you.</p>}
       </>}
@@ -138,7 +145,7 @@ export function BookingsTab({ data, desk, pages, costs, show: asked, onShown }: 
         {page.state !== "ended" && !at.over && <MenuItem icon="eyeoff" onClick={() => { setMenu(null); pages.stop(at); }}>Stop watching its page</MenuItem>}
       </> : pages.can && at.from && !at.over && !at.open && <MenuItem icon="eye" onClick={() => { setMenu(null); setLinking(at); }}>Watch its page…</MenuItem>}
       {costs && !at.open && <MenuItem icon="plus" onClick={() => { setMenu(null); costs.add(at); }}>Add its cost…</MenuItem>}
-      {(!isMine(at) || (at.for ? at.for.length > 1 : !!trip.shared?.going.length)) && <MenuItem icon={isMine(at) ? "x" : "check"} onClick={() => { setMenu(null); void forMe(at, !isMine(at)); }}>{isMine(at) ? "It is not for me" : "It is for me too"}</MenuItem>}
+      {(!isMine(at) ? at.freeSeats !== 0 : (at.for ? at.for.length > 1 : !!trip.shared?.going.length)) && <MenuItem icon={isMine(at) ? "x" : "check"} onClick={() => { setMenu(null); void forMe(at, !isMine(at)); }}>{isMine(at) ? "It is not for me" : at.freeSeats ? "Take a free seat" : "It is for me too"}</MenuItem>}
       <MenuItem icon="trash" danger onClick={() => { setMenu(null); void remove(at); }}>Delete</MenuItem>
     </Popover>}
     {event && <ToSchedule event={event} onClose={() => setEvent(null)} onAdded={() => { setEvent(null); desk.tell(`Added to Schedule: ${event.title}`); }} />}

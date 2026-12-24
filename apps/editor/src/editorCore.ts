@@ -6,9 +6,12 @@ export { EditorSelection, EditorState, Text, Transaction } from "@codemirror/sta
 export { EditorView } from "@codemirror/view";
 export { baseExtensions, langCompartment, readExtensions, replaceDocOnce, tabLeaves, toggleTabOut, wrapCompartment, wrapExtension } from "./cm";
 export { changesNow, linesBefore, markChangesFrom, putChangeBack } from "./changes/changesField";
+export { fillCodeSlot } from "./code/codeSlot";
 export { colored, nameSpan, namesCardUp, namesIn, showNamesCard, treeOf } from "./names/namesField";
-export { goToProblem, openProblem, problemsNow, showProblems } from "./problems/problemsField";
-export { openRunError, putCardsAway, runNow, showRun } from "./run/runField";
+export { goToProblem, problemsShown, showProblems } from "./problems/problemsField";
+export { clearRunMarks } from "./run/marksSlot";
+export { openRunError, runNow, showRun } from "./run/runField";
+export { nextStop, putCardsAway, stopsNow } from "./run/stops";
 export { goToRunError, runPlace, runShown, showRunErrors } from "./runerrors/runErrorsField";
 export { endPlaceLitIn, placeLitEffect } from "./placeLitField";
 export { rewindGhostEffect, rewindGhostShows } from "./rewindGhostField";

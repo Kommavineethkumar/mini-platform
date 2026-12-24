@@ -404,6 +404,19 @@ function useModelArrived(host: Pick<Host, "speech">, setup: boolean): boolean {
   return arrived;
 }
 
+/** A session that is only starting is back within this. After it the page offers what works without one. */
+const DOWN_LONG_MS = 3000;
+function useStays(on: boolean, ms: number): boolean {
+  const [stays, setStays] = useState(false);
+  useEffect(() => {
+    setStays(false);
+    if (!on) return;
+    const t = setTimeout(() => setStays(true), ms);
+    return () => clearTimeout(t);
+  }, [on, ms]);
+  return on && stays;
+}
+
 export function TargetSelector({ bots, target, onTarget, pictures }: { bots: BotTarget[]; target: string; onTarget: (id: string) => void; pictures?: Record<string, string> }) {
   // The default Agent is no bot, so its row has no face. A bot row has only its name: it has no tagline or state to show.
   const options: ListboxOption[] = [
@@ -456,9 +469,16 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, showMes
     return () => { live = false; };
   }, [unsent, s.heard]);
 
+  const downLong = useStays(down, DOWN_LONG_MS);
   if (down) {
     const why: Record<string, string> = { no_provider: "Voice is starting.", timeout: "Voice is not answering. Trying again.", crashed: "Voice stopped. Trying again.", stopped: "Voice stopped. Trying again.", disabled: "Voice is turned off.", incompatible: "This view needs a newer version of Voice.", refused: "Voice did not accept this view." };
-    return <div class="vbody"><div class="note" role="status"><Spinner size={14} /><span>{why[v.status.reason ?? "no_provider"] ?? "Voice is not available."}</span></div></div>;
+    return <div class="vbody"><div class="note" role="status"><Spinner size={14} /><span>{why[v.status.reason ?? "no_provider"] ?? "Voice is not available."}</span></div>
+      {downLong && <>
+        <p class="lead">Talking has to wait. Typing still works.</p>
+        <WriteDown draft={typed} setDraft={setTyped} agent={false} who="the Agent" first ask={ask} />
+        <Starters setup onPage={onPage} canRead={canRead} />
+      </>}
+    </div>;
   }
 
   return (
@@ -687,8 +707,8 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
         <SettingRow title={`Keep my last ${cfg.keepCount} transcripts`} sub={`The words of your last ${cfg.keepCount} requests, when you said them and which bot they went to, for Recent and the Voice widget. They stay in Mini and no recording is kept. Turning this off deletes them.`} control={<Toggle on={cfg.keepRecent} label={`Keep my last ${cfg.keepCount} transcripts`} onChange={(x) => save({ keepRecent: x })} />} />
         <Disclosure class="vmore" title="More voice options" sub="Listening, speaking and speech on this device" open={moreOpen} onToggle={setMoreOpen}>
           <h3 class="packs-h vgroup-h">Listening</h3>
-          <SettingRow first title="When a session starts" sub="Listen at once, or wait until you tap the microphone." control={<Select label="When a session starts" width={150} value={cfg.wake} options={[{ value: "listen", label: "Listen at once" }, { value: "tap", label: "Wait for a tap" }]} onChange={(x) => save({ wake: x as VoiceSettings["wake"] })} />} />
-          <SettingRow title="After Mini answers" sub="Close, or keep listening for more." control={<Select label="After Mini answers" width={150} value={cfg.afterReply} options={[{ value: "close", label: "Close" }, { value: "listen", label: "Keep listening" }]} onChange={(x) => save({ afterReply: x as VoiceSettings["afterReply"] })} />} />
+          <div class="vwide"><SettingRow first title="When a session starts" sub="Listen at once, or wait until you tap the microphone." control={<Select label="When a session starts" width={150} value={cfg.wake} options={[{ value: "listen", label: "Listen at once" }, { value: "tap", label: "Wait for a tap" }]} onChange={(x) => save({ wake: x as VoiceSettings["wake"] })} />} /></div>
+          <div class="vwide"><SettingRow title="After Mini answers" sub="Close, or keep listening for more." control={<Select label="After Mini answers" width={150} value={cfg.afterReply} options={[{ value: "close", label: "Close" }, { value: "listen", label: "Keep listening" }]} onChange={(x) => save({ afterReply: x as VoiceSettings["afterReply"] })} />} /></div>
           <SettingRow title="Send after I stop talking" sub="Send what you said after two seconds of silence." control={<Toggle on={cfg.autoSend} label="Send after I stop talking" onChange={(x) => save({ autoSend: x })} />} />
           <SettingRow title="Ignore noise and echo" sub="Learn the room's noise and skip Mini's own voice, so a fan or the speakers do not count as you talking." control={<Toggle on={cfg.noiseGate} label="Ignore noise and echo" onChange={(x) => save({ noiseGate: x })} />} />
           {cfg.keepRecent && <SettingRow title="How many transcripts to keep" sub="More lets you find something you said days ago. Fewer deletes the older ones." control={<Select label="How many transcripts to keep" width={150} value={String(cfg.keepCount)} options={KEEP_COUNTS.map((n) => ({ value: String(n), label: `The last ${n}` }))} onChange={(x) => save({ keepCount: Number(x) as VoiceSettings["keepCount"] })} />} />}
@@ -712,8 +732,8 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
                 </div>} />
               <SettingRow title="Say what it is doing" sub="A short “On it.” while the agent works." control={<Toggle on={canSpeak && cfg.speakReplies && cfg.narrate} label="Say what it is doing" disabled={!canSpeak || !cfg.speakReplies} onChange={(x) => save({ narrate: x })} />} />
               {cfg.labsNarrateSteps && (
-                <SettingRow title="How much to say" sub={ownVoice ? <>Each step's title is sent as text to {speaker.label} to be spoken.</> : "One line when your words go to the Agent, or a short line for each step it takes."}
-                  control={<Select label="How much to say" width={150} value={cfg.narration} disabled={!canSpeak || !cfg.speakReplies || !cfg.narrate} options={[{ value: "line", label: "One line" }, { value: "steps", label: "Each step" }]} onChange={(x) => save({ narration: x === "steps" ? "steps" : "line" })} />} />
+                <div class="vwide"><SettingRow title="How much to say" sub={ownVoice ? <>Each step's title is sent as text to {speaker.label} to be spoken.</> : "One line when your words go to the Agent, or a short line for each step it takes."}
+                  control={<Select label="How much to say" width={150} value={cfg.narration} disabled={!canSpeak || !cfg.speakReplies || !cfg.narrate} options={[{ value: "line", label: "One line" }, { value: "steps", label: "Each step" }]} onChange={(x) => save({ narration: x === "steps" ? "steps" : "line" })} />} /></div>
               )}
             </>
           )}

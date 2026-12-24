@@ -7,7 +7,7 @@
 import "./rooms.css";
 import { Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon, MenuItem, MenuSep, Popover, ago } from "@mini/kit";
+import { Icon, MenuItem, MenuSep, Popover, agoInline } from "@mini/kit";
 import { CORE, type Mode } from "../../state/layout";
 import { pageTitle } from "../../state/pages";
 import { labKin, labLanes } from "../../state/labs";
@@ -23,7 +23,7 @@ import { placeInView } from "../../state/drift";
 import { driftSort } from "../../state/driftStore";
 import { DriftToggle, useDriftMotion, useDriftOrder } from "./DriftOrder";
 import { appName, folded, now as sidebarNow, toggleFold } from "../../state/sidebar";
-import { keyOf, laterOf, pilesOf, present, type SbEntry } from "../../state/sidebarModel";
+import { keyOf, laterOf, pilesOf, presentFlat, type SbEntry } from "../../state/sidebarModel";
 import type { PaneName } from "../../state/threadModel";
 import { focusedId, layout, maxPanes, peerWindows } from "../../state/store";
 import { sidebarCommand } from "./commands";
@@ -80,7 +80,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const now = Date.now();
   // What is snoozed waits under Later, as in Classic and Day. Related tabs (Kin) still know every open row.
   const everyRow = roomLayoutEntries.value;
-  const live = present(everyRow, now);
+  const live = presentFlat(everyRow, now);
   const l = layout.value;
   const maxCols = maxPanes.value as Mode;
   const cols = l.items.filter((i) => i.slot === "pane").length;
@@ -267,7 +267,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
 
   const roomRow = (r: Room, k: number) => {
     const fork = forkLine(r);
-    const meta = `${fork ? `${fork}. ` : ""}${roomSummary(r)}. Last here ${ago(r.visitedAt).toLowerCase()}.`;
+    const meta = `${fork ? `${fork}. ` : ""}${roomSummary(r)}. Last here ${agoInline(r.visitedAt)}.`;
     const today = strips.stays[r.id] ?? [];
     return (
       <RoomRow key={r.id} r={r} meta={meta} today={today} todayWords={today.length ? `Here today ${staysWords(today, now, clock)}.` : ""} why={drift.why[r.id]} flip={flip} tab={curRow === r.id ? 0 : -1} editing={editing === r.id} onDone={() => setEditing(null)} onKey={rowKey(r, k)}
@@ -804,7 +804,7 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
  */
 function AllTabs({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   void sidebarNow.value;
-  const rows = allTabs(rooms.value, present(roomLayoutEntries.value, Date.now()), appName);
+  const rows = allTabs(rooms.value, presentFlat(roomLayoutEntries.value, Date.now()), appName);
   const back = () => {
     setRoomsFlat(false);
     requestAnimationFrame(() => document.querySelector<HTMLElement>(".rm-flat-tgl")?.focus());

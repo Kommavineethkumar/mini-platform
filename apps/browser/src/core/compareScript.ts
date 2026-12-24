@@ -5,7 +5,7 @@
 //
 // The page is not trusted. Every loop and every string has a limit, the whole look stops after `LOOK_MS`, and what comes back is
 // checked again (`readPage` in core/compareFacts.ts) and only ever drawn as text.
-import { PATH_FN } from "../elementView";
+import { PATH_FN } from "./elementPath";
 import { LIGHT_FN } from "./place";
 import { COMMON, FIND } from "./siteCardScript";
 import type { CardPart } from "./siteCards";

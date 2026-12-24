@@ -188,8 +188,9 @@ export interface AppPreviewOptions {
   fit?: { phone: boolean };
   /** The app's screens (screens.ts): add the script that says which screens there are and opens one when Builder asks. */
   views?: boolean;
-  /** A copy out of sight that sends back a picture of each screen (screens.ts, ui/ScreenPictures.tsx). */
-  shots?: boolean;
+  /** A copy out of sight that sends back a picture of each screen (screens.ts, ui/ScreenPictures.tsx). "first": the first screen
+   *  is all that is wanted, of an app that draws at once (ui/readyPictures.ts). */
+  shots?: boolean | "first";
   /**
    * Builder answers the app's `mini.ask` over the preview channel with its own model (app/reach.ts `previewAsker`). Absent,
    * and always in the smoke run: `mini.ask` rejects with a plain message, as `mini.fetch` always does here.
@@ -254,7 +255,7 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const fit = o.fit && !o.smoke ? `\n(${inScript(bootFit.toString())})(window, ${asJson({ channel, phone: o.fit.phone, minTap: MIN_TAP, maxWords: MAX_PART_WORDS })});` : "";
   const screens = { channel, max: MAX_SCREENS, nameMax: MAX_SCREEN_NAME };
   const views = o.views && !o.smoke ? `\n(${inScript(bootViews.toString())})(window, ${asJson(screens)}, ${inScript(screenTabs.toString())});` : "";
-  const shots = o.shots && !o.smoke ? `\n(${inScript(bootShots.toString())})(window, ${asJson({ ...screens, settle: SHOT_SETTLE_MS, wait: SHOT_WAIT_MS })}, ${inScript(screenTabs.toString())});` : "";
+  const shots = o.shots && !o.smoke ? `\n(${inScript(bootShots.toString())})(window, ${asJson({ ...screens, ...(o.shots === "first" ? { settle: 40, wait: 60 } : { settle: SHOT_SETTLE_MS, wait: SHOT_WAIT_MS }) })}, ${inScript(screenTabs.toString())});` : "";
   const boot = `${inScript(appBootSource(surfacesOf(page), page))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${spots}${watch}${pointAt}${fit}${views}${shots}`;
   const doc = appPage(page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page)}\n<script>${boot}</script>\n`);
   return real ? lockPage(doc, CSP_META) : doc;

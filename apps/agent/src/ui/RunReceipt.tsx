@@ -7,6 +7,7 @@ import { allUndone, runReceipt } from "../core/rewind-files";
 import type { Controller, RestoreFilesResult } from "./controller";
 import { planName } from "./GoBack";
 import { shownMasked } from "./numbersShown";
+import { pathName } from "@mini/kit/src/nativePath";
 
 const REWIND_OP: Record<string, [string, "agent" | "warn" | "neutral"]> = { restore: ["Goes back", "agent"], delete: ["Is removed", "warn"], skip: ["Stays", "neutral"] };
 
@@ -266,6 +267,8 @@ export function Rewind({ c, cp, locked, see, after }: { c: Controller; cp: RunCh
     setBusy(false);
     setNote(redoNote(r, words.noun));
   };
+  /** Some of it is back, the rest is as the run left it: which, by its last name when it is one (the Editor's review puts back one at a time). */
+  const some = !undone && !armed ? cp.undone?.files ?? [] : [];
   const redoLink = cp.undone && !armed ? (
     <>
       <span class="ag-receipt-dot" aria-hidden="true">·</span>
@@ -284,6 +287,7 @@ export function Rewind({ c, cp, locked, see, after }: { c: Controller; cp: RunCh
         {what}
         {receipt.lines && <> <span class="add">+{receipt.lines.added}</span> <span class="del">−{receipt.lines.removed}</span></>}
       </span>
+      {some.length > 0 && <><span class="ag-receipt-dot" aria-hidden="true">·</span><span title={shownMasked(some.join(", "))}>{some.length === 1 ? shownMasked(pathName(some[0] ?? "")) : some.length} put back</span></>}
       {undone ? <><span class="ag-receipt-dot" aria-hidden="true">·</span><span>Undone</span></> : armed ? (
         <span class="ag-receipt-confirm" ref={confirmation}>
           {checkError ? <span role="alert">{checkError}</span> : plan ? <span role={!doable ? "status" : undefined}>{question}</span> : <span role="status">Checking the files…</span>}

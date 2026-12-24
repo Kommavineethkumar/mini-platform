@@ -17,7 +17,7 @@ import { HighlightsLink, HighlightsPage } from "./HighlightsPage";
 import { Sun } from "./marks";
 import { useLabSwitch } from "./labSwitch";
 import { MoreMenu } from "./Menu";
-import { placeOfTitle, type From } from "./motion";
+import { placeOfTitle, usePageSettles, type From } from "./motion";
 import { Fewer } from "./Fewer";
 import { inOrder, NewTab } from "./NewTab";
 import { keyOf, placeOf, type Reading, type Tab } from "./params";
@@ -176,7 +176,7 @@ export function App() {
     wasPlace.current = state.place;
     if (was === state.place || !box) return;
     if (state.place) { if (!wide) setReading(null); box.scrollTop = 0; return; }
-    const to = [...(was?.at === "left" ? [".to-left"] : []), ".to-words", ".site-bar .btn", "[data-row]"].map((q) => box.querySelector<HTMLElement>(q)).find(Boolean);
+    const to = [...(was?.at === "left" ? [".to-left"] : []), ".to-words", ".site-bar .btn[aria-haspopup]", "[data-row]"].map((q) => box.querySelector<HTMLElement>(q)).find(Boolean);
     to?.focus();
   }, [state.place]);
   useEffect(() => { if (bare && state.place) store.go(null); }, [bare, state.place]);
@@ -287,6 +287,8 @@ export function App() {
 
   const unread = state.news.some((p) => !p.readAt);
   const under = !!reading && !wide;
+  const pageBox = useRef<HTMLDivElement>(null);
+  usePageSettles(pageBox, !state.ready || state.error || bare || state.place || inMarks || (tab === "sites" && site) ? "" : inSearch ? "search" : inShort ? "short" : tab);
   return (
     <main class="articles" ref={root} data-size={size} data-layout={bare ? "bare" : wide ? "beside" : "over"}>
       <div class="side" data-under={under ? "" : undefined} inert={under}>
@@ -311,7 +313,7 @@ export function App() {
         )}
         {bring && <BringLine bringer={bringer} bring={bring} />}
         <div class="scroll" ref={list} role="tabpanel" aria-label={inSearch ? "Search" : TABS.find((t) => t.value === tab)?.label}>
-          <div class="page">
+          <div class="page" ref={pageBox}>
             {!state.ready ? <RowSkeletons />
               : state.error ? <div class="trouble"><ErrorNote error={state.error} /><Button onClick={() => void store.load()}>Try again</Button></div>
               : bare ? <Welcome onAdd={() => setAdd({ url: "", page: false })} onBring={() => setBringing(true)} />

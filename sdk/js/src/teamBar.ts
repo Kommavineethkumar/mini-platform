@@ -2,13 +2,14 @@
 // Mini draws it, not the app, so every app says it the same way and no app can leave it out. Nothing is drawn where there is
 // nothing to share with. The app may say where it goes with an element marked `data-mini-team`; otherwise it is the first
 // thing on the page. Plain DOM: this runs inside a page that has no framework.
+import { namePicker, type NamePicker } from "./atNames";
 import { sameData } from "./protocol";
-import { COMMENT_CHARS, type TeamChange, type TeamRecords, type TeamState } from "./teamRecords";
+import { COMMENT_CHARS, newerVersion, type TeamChange, type TeamRecords, type TeamState } from "./teamRecords";
 
 type Panel = "none" | "share" | "manage" | "stop" | "news" | "talks" | "talk";
 /** Where the line is: the record whose comments are open and the list they were opened from, and what stands in the box now. */
 export interface BarAt { on?: { table: string; id: string }; from?: Panel; text?: () => string }
-interface Choice { label: string; run?: () => Promise<void>; go?: Panel; on?: BarAt["on"]; /** What the person wrote is sent: the box is empty after it. */ sends?: true; primary?: true; danger?: true; /** What is open stays open after it. */ stay?: true }
+interface Choice { label: string; run?: () => Promise<void>; go?: Panel; on?: BarAt["on"]; /** What the person wrote is sent: the box is empty after it. */ sends?: true; primary?: true; danger?: true; /** What is open stays open after it. */ stay?: true; /** The person goes on in the app: the line stays as it is and leaves the keyboard alone. */ leaves?: true }
 export interface BarView { icon: "mine" | "team"; text: string; more?: string; choices: Choice[]; /** What teammates changed, newest first, and how many more a press shows. */ rows?: NewsRow[]; rest?: number; /** The line at rest: it asks nothing, so it is drawn as a line also with more than one button. */ quiet?: true;
   /** What is not shown is older and stands above the rows. */ earlier?: true;
   /** A box to write in: `find` narrows the rows under it, `say` stands under them and holds what is to be sent. */ box?: { kind: "find" | "say"; key: string; label: string; most: number } }
@@ -17,7 +18,7 @@ export interface NewsRow { /** Which change it is, also when it is drawn again. 
 /** What the app calls the records of a table: one of them in words, the field that names a record, and its fields with their kinds. */
 export type TableWords = Record<string, { one: string; many?: string; title: string; fields?: readonly { name: string; type: string }[] }>;
 /** What the line knows of the app it is in: its words, and how to open one of its records. */
-export interface BarApp { words?: TableWords; open?(table: string, id: string): void; /** Opens the place where a change to the app is suggested to whoever made it. */ suggest?(): Promise<void>;
+export interface BarApp { words?: TableWords; /** The version of the app that is open. */ version?: string; open?(table: string, id: string): void; /** Opens the place where a change to the app is suggested to whoever made it. */ suggest?(): Promise<void>;
   /** Something was done from the line itself, for the team's "What changed". */ did?(what: DidWhat, table: string | null): void; /** Mini opened the app from there: `cb` opens the list of what is new. */ onNews?(cb: () => void): void }
 /** What a person did to shared records, in the words that go on from their name. */
 export type DidWhat = "added" | "changed" | "removed" | "put back" | "commented on" | "shared";
@@ -72,7 +73,7 @@ function fieldsNaming(c: TeamChange, w: TableWords[string] | undefined, me: stri
   return w.fields.filter((f) => f.name !== w.title && has(c.value[f.name]) && !has(c.was?.[f.name])).map((f) => f.name);
 }
 /** Whether a change gave this person something, by name. */
-export const namesMe = (c: TeamChange, words: TableWords | undefined, me: string): boolean => (c.said ? saysMe(c.said.text, me) : fieldsNaming(c, words?.[c.table], me).length > 0);
+export const namesMe = (c: TeamChange, words: TableWords | undefined, me: string, others: readonly string[] = []): boolean => (c.said ? saysMe(c.said.text, me, others) : fieldsNaming(c, words?.[c.table], me).length > 0);
 /** "added a deal", "added 12 deals": what was done and to how many, never to which. */
 export function didWords(what: DidWhat, table: string | null, words: TableWords | undefined, many = 1): string {
   if (what === "shared") return "shared these records";
@@ -99,12 +100,24 @@ function titleOf(table: string, value: TeamChange["value"], words: TableWords | 
   const w = words?.[table], v = w ? value[w.title] : undefined, one = w?.one || "record";
   return short(typeof v === "string" ? v : typeof v === "number" ? String(v) : "", 60) || `${/^[aeiou]/i.test(one) ? "an" : "a"} ${one}`;
 }
+const othersOf = (team: Pick<TeamRecords, "people" | "me">): string[] => team.people().filter((p) => p.id !== team.me().id).map((p) => p.name);
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? "";
-/** Whether a comment is put to this person: "@Kim", "@Kim Park" or their whole name, not a longer name that begins the same. */
-export function saysMe(text: string, me: string): boolean {
-  const t = text.toLowerCase(), full = plainName(me), letter = /[\p{L}\p{N}]/u;
-  const has = (what: string) => { for (let i = t.indexOf(what); i >= 0; i = t.indexOf(what, i + 1)) if (!letter.test(t[i - 1] ?? "") && !letter.test(t[i + what.length] ?? "")) return true; return false; };
-  return full !== "" && (has(`@${firstName(full)}`) || (full.includes(" ") && has(full)));
+/**
+ * Whether a comment is put to this person: "@Kim", "@Kim Park" or their whole name, not a longer name that begins the same. `others`
+ * are the names of the rest of the team: "@Kim Lee" is not for Kim Park where there is a Kim Lee.
+ */
+export function saysMe(text: string, me: string, others: readonly string[] = []): boolean {
+  let t = text.toLowerCase();
+  const full = plainName(me), letter = /[\p{L}\p{N}]/u;
+  const at = (what: string, from = 0) => { for (let i = t.indexOf(what, from); i >= 0; i = t.indexOf(what, i + 1)) if (!letter.test(t[i - 1] ?? "") && !letter.test(t[i + what.length] ?? "")) return i; return -1; };
+  const has = (what: string) => at(what) >= 0;
+  const without = (names: readonly string[]) => { for (const name of names) for (let i = at(name); i >= 0; i = at(name, i + 1)) t = `${t.slice(0, i)} ${t.slice(i + name.length)}`; };
+  if (full === "") return false;
+  const alike = others.map(plainName).filter((o) => o !== full && o.includes(" ") && firstName(o) === firstName(full));
+  without(alike.filter((o) => o.startsWith(`${full} `)));
+  if (full.includes(" ") && has(full)) return true;
+  without(alike.map((o) => `@${o}`));
+  return has(`@${firstName(full)}`);
 }
 /** One change in words: "Asha added Acme". A record with no name of its own is called what the app calls one. */
 export function newsRow(c: TeamChange, words: TableWords | undefined, now: number, me = ""): NewsRow {
@@ -114,6 +127,25 @@ export function newsRow(c: TeamChange, words: TableWords | undefined, now: numbe
   const also = c.also ?? [], who = c.by || "Someone";
   const text = c.gone ? `${who} removed ${title}` : c.back ? `${who} put back ${title}` : c.added ? `${who} added ${title}${also.length ? `, ${namesOf(also)} changed it` : ""}` : `${namesOf([who, ...also])} changed ${title}`;
   return { key: `${c.table}/${c.id}`, text, when: whenOf(c.at, now), ...(more ? { more } : {}) };
+}
+
+/**
+ * Who works on the same records with another version of the app. A maker often has the next one before anyone else, so the line by
+ * itself speaks of a newer one only once a second person has it, or where there is only one other person.
+ */
+function versionsOf(team: Pick<TeamRecords, "people" | "me">, version: string | undefined, readOnly: boolean): { line?: string; more: string } {
+  if (!version) return { more: "" };
+  const others = team.people().filter((p) => p.id !== team.me().id);
+  const newer = others.filter((p) => newerVersion(p.version, version)), older = others.filter((p) => newerVersion(version, p.version));
+  const have = (all: typeof others) => `${namesOf(all.map((p) => p.name))} ${all.length === 1 ? "has" : "have"}`;
+  if (newer.length) {
+    const best = newer.reduce((a, b) => (newerVersion(b.version, a.version) ? b : a)), first = newer.length === 1 ? firstName(best.name) : "one of them";
+    return {
+      ...(newer.length > 1 || others.length === 1 ? { line: `${have(newer)} a newer version of this app.` } : {}),
+      more: ` ${have(newer)} a newer version of this app: ${best.version}, and you have ${version}. Look for it in Mini's Library, or ask ${first} for it.`,
+    };
+  }
+  return { more: older.length && !readOnly ? ` ${have(older)} an older version of this app than you.` : "" };
 }
 
 /** What the line says and offers, as plain data. */
@@ -128,7 +160,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
   if (s.using === "team") {
     if (panel === "news" && s.news) {
       // What has one's own name in it stands first; the rest stays newest first.
-      const { open } = app, me = team.me().name, news = team.news(), yours = news.filter((c) => namesMe(c, app.words, me));
+      const { open } = app, me = team.me().name, news = team.news(), names = othersOf(team), yours = news.filter((c) => namesMe(c, app.words, me, names));
       const all = [...yours, ...news.filter((c) => !yours.includes(c))];
       return {
         icon: "team", text: "New since you were last here",
@@ -165,9 +197,9 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
       const back: Choice = { label: "Back", go: at.from ?? "talks" };
       if (!record) return { icon: "team", text: "Someone removed this record.", more: "Its comments come back with it if someone puts it back.", choices: [back] };
       const said = team.comments(on.table, on.id), { open } = app, title = titleOf(on.table, record.value, app.words);
-      const other = team.people().find((p) => p.id !== team.me().id && firstName(p.name)), ask = other ? firstName(other.name) : "";
+      const other = team.people().find((p) => p.id !== team.me().id && firstName(p.name));
       return {
-        icon: "team", text: `Comments on ${title}`, more: s.offline ? "You are offline. You can comment when you are back." : `${everyone}${ask && !s.readOnly ? ` Write @${ask} and it stands first for ${ask}.` : ""}`,
+        icon: "team", text: `Comments on ${title}`, more: s.offline ? "You are offline. You can comment when you are back." : `${everyone}${other && !s.readOnly ? ` Type @ to name someone, and it stands first for them.` : ""}`,
         rows: said.slice(-most).map((c) => ({
           key: c.key, text: c.text, more: c.mine ? "You" : c.by || "Someone", when: c.waiting ? "Not sent yet" : whenOf(c.at, now),
           ...(c.mine && !s.readOnly && !s.offline ? { act: { label: "Take back", about: short(c.text, 60), run: () => team.uncomment(c.key), puts: c.text } } : {}),
@@ -176,7 +208,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
         ...(s.readOnly ? {} : { box: { kind: "say" as const, key: `say ${on.table}/${on.id}`, label: `Your comment on ${title}`, most: COMMENT_CHARS } }),
         choices: [
           ...(s.readOnly || s.offline ? [] : [{ label: "Comment", primary: true as const, stay: true as const, sends: true as const, run: async () => { await team.comment(on.table, on.id, at.text?.() ?? ""); app.did?.("commented on", on.table); } }]),
-          ...(open ? [{ label: `Open ${title}`, stay: true as const, run: async () => open(on.table, on.id) }] : []),
+          ...(open ? [{ label: `Open ${title}`, leaves: true as const, run: async () => open(on.table, on.id) }] : []),
           back,
         ],
       };
@@ -193,7 +225,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
     };
     if (panel === "manage") return {
       icon: "team", text: `Everyone in ${s.workspace} can see these records.`,
-      more: `${s.sharedBy ? `${s.sharedBy} shared them. ` : ""}Guests and viewers can look but not change them. Everyone here can see your name when you have the app open or change something.`,
+      more: `${s.sharedBy ? `${s.sharedBy} shared them. ` : ""}Guests and viewers can look but not change them. Everyone here can see your name when you have the app open or change something.${versionsOf(team, app.version, s.readOnly).more}`,
       choices: [
         ...(app.suggest && !s.readOnly && !s.offline ? [{ label: "Suggest a change to this app…", run: app.suggest }] : []),
         { label: "Use only my own records", run: () => team.leave() },
@@ -203,8 +235,8 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
     };
     const said = s.talk ? team.comments().length : 0;
     const peers = s.here.length ? `${namesOf(s.here)} ${s.here.length === 1 ? "has" : "have"} it open too.` : "";
-    const named = s.news ? team.news().filter((c) => namesMe(c, app.words, team.me().name)).length : 0;
-    const tail = s.opening ? "Opening the records…" : s.unsent ? `${n(s.unsent, "change")} ${s.unsent === 1 ? "is" : "are"} waiting on this device.` : s.offline ? "You are offline. Changes are sent when you are back." : s.readOnly ? "You can look but not change them." : peers || undefined;
+    const named = s.news ? team.news().filter((c) => namesMe(c, app.words, team.me().name, othersOf(team))).length : 0;
+    const tail = s.opening ? "Opening the records…" : s.unsent ? `${n(s.unsent, "change")} ${s.unsent === 1 ? "is" : "are"} waiting on this device.` : s.offline ? "You are offline. Changes are sent when you are back." : s.readOnly ? "You can look but not change them." : [peers, versionsOf(team, app.version, s.readOnly).line].filter(Boolean).join(" ") || undefined;
     return { icon: "team", text: `Shared with ${s.workspace}`, ...(s.unsent ? {} : { quiet: true as const }), ...(tail ? { more: tail } : {}), choices: [...(s.offline ? [] : lost), ...(s.news ? [{ label: newOf(s.news, team.news().filter((c) => c.said).length) + (named ? `, ${s.news > 1 ? `${named} ` : ""}with your name` : ""), go: "news" as const }] : []), ...(s.talk && !s.opening && (!s.readOnly || said) ? [{ label: said ? n(said, "comment") : "Comment", go: "talks" as const }] : []), { label: "Manage", go: "manage" }] };
   }
   if (s.shared && s.undecided) return {
@@ -254,12 +286,17 @@ const CSS = [
   "[data-mini-team-bar] .mt-box{box-sizing:border-box;display:block;width:100%;margin:8px 0 0;padding:7px 10px;border:1px solid var(--border,#e4e4e7);border-radius:8px;background:transparent;color:var(--text,inherit);font:inherit;resize:vertical}",
   "[data-mini-team-bar] .mt-box::placeholder{color:var(--muted,#71717a);opacity:1}",
   "[data-mini-team-bar] .mt-box:focus-visible{outline:2px solid var(--accent,currentColor);outline-offset:1px}",
+  "[data-mini-team-bar] .mt-names{position:absolute;z-index:20;box-sizing:border-box;min-width:180px;max-width:min(320px,calc(100vw - 48px));margin-top:4px;padding:4px;border:1px solid var(--border,#e4e4e7);border-radius:10px;background:var(--card,Canvas);box-shadow:0 6px 20px rgb(0 0 0/.14)}",
+  "[data-mini-team-bar] .mt-names[hidden]{display:none}",
+  "[data-mini-team-bar] .mt-name{padding:5px 10px;border-radius:7px;color:var(--text,CanvasText);cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+  "[data-mini-team-bar] .mt-name:hover{text-decoration:underline}",
+  "[data-mini-team-bar] .mt-name[aria-selected=true]{background:var(--accent,Highlight);color:var(--on-accent,HighlightText)}",
   "[data-mini-team-bar] li .mt-field{color:var(--muted,#71717a)}",
   "[data-mini-team-bar] li button:not(.mt-act){min-height:0;padding:0;border:0;border-radius:4px;font-weight:400}",
   "[data-mini-team-bar] li button:not(.mt-act):hover{text-decoration:underline}",
   "[data-mini-team-bar] .mt-when{flex:none;font-variant-numeric:tabular-nums}",
   "[data-mini-team-bar] .mt-error{flex-basis:100%;margin:4px 0 0;color:var(--danger,inherit)}",
-  "@media (pointer:coarse){[data-mini-team-bar] .mt-box{min-height:44px;font-size:16px}[data-mini-team-bar] button{min-height:44px}[data-mini-team-bar] li{padding:0}[data-mini-team-bar] li button:not(.mt-act){min-height:44px}}",
+  "@media (pointer:coarse){[data-mini-team-bar] .mt-box{min-height:44px;font-size:16px}[data-mini-team-bar] button{min-height:44px}[data-mini-team-bar] .mt-name{padding:12px 10px}[data-mini-team-bar] li{padding:0}[data-mini-team-bar] li button:not(.mt-act){min-height:44px}}",
 ].join("\n");
 
 /**
@@ -288,7 +325,7 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
   doc.head.append(style);
   /** What was begun and not sent, by record: closing the comments does not lose it. */
   const drafts = new Map<string, string>();
-  let at: BarAt = {}, box: HTMLInputElement | HTMLTextAreaElement | null = null;
+  let at: BarAt = {}, box: HTMLInputElement | HTMLTextAreaElement | null = null, names: NamePicker | null = null;
   let panel: Panel = "none", most = ROWS, mine = 0, busy = false, error = "", gone = false, focusNext = false, asked = false, newsBy = 0, sends: Choice | undefined;
 
   const place = () => {
@@ -298,6 +335,7 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
   };
   const run = async (c: Choice) => {
     if (busy) return;
+    if (c.leaves) { await c.run?.(); await count(); draw(); return; }
     focusNext = true;
     error = "";
     // What is offered next names how many records there are now, not when the app opened.
@@ -340,7 +378,7 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
     // The box stays where it is while everything around it is drawn again: what someone is writing is not touched.
     const kept = v?.box && box?.getAttribute("data-box") === v.box.key ? box : null;
     for (const child of [...bar.childNodes]) if (child !== kept) child.remove();
-    if (!kept) box = null;
+    if (!kept) { box = null; names = null; }
     bar.hidden = !v;
     if (!v) { panel = "none"; return; }
     // Read, here or in another window of the app: the list does not open by itself when something else is new.
@@ -414,11 +452,14 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
       if (field.kind === "say") made.setAttribute("rows", "2"); else made.setAttribute("type", "search");
       made.setAttribute("placeholder", field.kind === "say" ? "Write a comment" : field.label);
       made.value = drafts.get(field.key) ?? "";
+      const naming = field.kind === "say" ? namePicker(made, () => ({ all: team.people(), me: team.me().id }), (text) => write(field.key, text), listen) : null;
+      names = naming;
+      if (naming) { for (const what of ["input", "click", "keyup"]) listen.call(made, what, (e) => { if ((e as KeyboardEvent).key !== "Escape") naming.look(); }); listen.call(made, "blur", () => naming.hide()); }
       listen.call(made, "input", () => { drafts.set(field.key, made.value); if (field.kind === "find") { most = ROWS; draw(); } });
       listen.call(made, "keydown", (e) => {
         const k = e as KeyboardEvent;
         // While a word is being composed these keys belong to that.
-        if (!k.isTrusted || k.isComposing) return;
+        if (!k.isTrusted || k.isComposing || naming?.key(k)) return;
         if (k.key === "Escape") { k.stopPropagation(); void run({ label: "", go: panel === "talk" ? at.from ?? "talks" : "none" }); }
         else if (k.key === "Enter" && (field.kind === "find" || k.metaKey || k.ctrlKey)) {
           k.preventDefault();
@@ -446,7 +487,7 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
       under.append(todo);
     }
     if (error) { const p = doc.createElement("p"); p.className = "mt-error"; p.setAttribute("role", "alert"); p.textContent = error; under.append(p); }
-    if (box && under !== row) { if (kept) { kept.before(row); kept.after(under); } else bar.append(row, box, under); } else bar.append(row);
+    if (box && under !== row) { if (kept) { kept.before(row); kept.after(under); } else bar.append(row, box, under); if (names) box.after(names.list); } else bar.append(row);
     if (focusNext && box && !busy) { box.focus(); focusNext = false; return; }
     if (box && doc.activeElement === box) return;
     if (busy || !(focusNext || hadFocus)) return;

@@ -53,7 +53,7 @@ describe("what is asked for", () => {
   it("is taken from plain words, beside any change", () => {
     for (const ask of ["when a time, gate or status changes", "tell me when the gate changes", "when the time or the platform changes", "opening hours change"]) expect(ruleOf(ask), ask).toEqual({ kind: "details" });
     expect(ruleOf("when anything changes")).toEqual({ kind: "change" });
-    expect(ruleOf("when the price changes")).toEqual({ kind: "meaning" });
+    expect(ruleOf("when the price changes")).toEqual({ kind: "price", any: true });
     expect(judge({ kind: "details" }, { url: "", title: "", lines: [], extra: [], data: [], password: false, via: "fetch" }, { added: ["Gate C2"], gone: ["Gate B12"], worth: true, quote: "Gate C2" })).toEqual({ met: true, fresh: true, quote: "Gate C2" });
   });
 });

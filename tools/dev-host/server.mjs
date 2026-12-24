@@ -17,7 +17,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { ALWAYS_ALLOWED, builtManifest, builtRoot, reaches, readScene, stamp, workbenchFiles, workbenchHtml } from "./workbench.mjs";
+import { ALWAYS_ALLOWED, builtManifest, builtRoot, inputProblem, reaches, readScene, stamp, workbenchFiles, workbenchHtml } from "./workbench.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -397,9 +397,9 @@ export async function startDevHost({ folder = arg("app"), noWorkspace = false, p
 
   const workerCache = new Map();
   /** One call, with a line in the page's log. */
-  async function invoke(actor, body) {
+  async function invoke(actor, body, needs) {
     const at = Date.now();
-    const [status, out] = await runAction(actor, body);
+    const [status, out] = await runAction(actor, body, needs);
     const appId = actor.appId ?? [...apps.values()].find((a) => a.manifest.actions.some((x) => x.id === body.action))?.manifest.id;
     if (appId) note(appId, `${body.action} ${status === 200 ? `answered in ${Date.now() - at} ms` : `failed: ${out.error.message}`}`, status === 200 ? undefined : "danger");
     return [status, out];
@@ -412,7 +412,11 @@ export async function startDevHost({ folder = arg("app"), noWorkspace = false, p
     if (!reaches(decl, action, readsOnly)) return ["forbidden", `${app.manifest.name} may only use some actions of other apps, and ${action} is not one of them.`];
     return null;
   }
-  async function runAction(actor, body) {
+  /** A widget's run may use only the capabilities in its `needs`, when it lists them (widgetrt.rs `SurfaceEnv`). */
+  const within = (needs, capability) => {
+    if (needs && !needs.includes(capability)) throw new CapError(403, "forbidden", `This widget did not ask for ${capability}. A widget can use only the capabilities in its "needs", fewer than its app has.`);
+  };
+  async function runAction(actor, body, needs) {
     const [appId, def] = [...apps.entries()].map(([id, a]) => [id, a.manifest.actions.find((x) => x.id === body.action)]).find(([, d]) => d) ?? [];
     const caller = actor.appId && actor.appId !== appId ? apps.get(actor.appId) : undefined;
     const answers = caller && scenes.get(actor.appId).answers;
@@ -421,6 +425,8 @@ export async function startDevHost({ folder = arg("app"), noWorkspace = false, p
       const no = reachProblem(caller, body.action, def ? def.sideEffect === "none" : true);
       if (no) return [403, { error: { code: no[0], message: no[1] } }];
     }
+    const wrong = def && inputProblem(def, body.input, !!actor.appId);
+    if (wrong) return [400, { error: { code: "invalid_input", message: wrong } }];
     if (made) {
       try { return [200, { status: "ok", output: written(answers[body.action]), invocation: `inv_${randomBytes(6).toString("hex")}` }]; } catch (e) { return [e.status, { error: { code: e.code, message: e.message } }]; }
     }
@@ -440,7 +446,8 @@ export async function startDevHost({ folder = arg("app"), noWorkspace = false, p
       const file = join(app.dir, "worker.js");
       let mod = workerCache.get(file);
       if (!mod) workerCache.set(file, (mod = await import(`${pathToFileURL(file).href}?v=${statSync(file).mtimeMs}`)));
-      const ctx = { actor, context: { workspace: "local:dev" }, task: body.task, settings: { ...Object.fromEntries((app.manifest.settings ?? []).map((d) => [d.key, d.default])), ...settings.get(appId) }, cap: (c, o, a) => cap(app, c, o, a ?? {}), invoke: async (action, input) => {
+      const ctx = { actor, context: { workspace: "local:dev" }, task: body.task, settings: { ...Object.fromEntries((app.manifest.settings ?? []).map((d) => [d.key, d.default])), ...settings.get(appId) }, cap: async (c, o, a) => { within(needs, c); return cap(app, c, o, a ?? {}); }, invoke: async (action, input) => {
+        within(needs, "actions.invoke");
         const [status, out] = await invoke({ kind: "app", appId }, { action, input });
         if (status === 200) return out.output;
         throw Object.assign(new Error(out.error.message), { code: out.error.code });
@@ -450,6 +457,29 @@ export async function startDevHost({ folder = arg("app"), noWorkspace = false, p
       const c = e instanceof CapError ? e : typeof e?.code === "string" ? new CapError(e.code === "forbidden" ? 403 : 409, e.code, e.message) : new CapError(500, "worker_error", e?.message ?? String(e));
       return [c.status, { error: { code: c.code, message: c.message } }];
     }
+  }
+
+  /** What a widget shows now, from its `source` or its own action, as crates/mini-host/src/widgetrt.rs `fetch` reads it. */
+  async function readWidget(app, w) {
+    const src = w.source ?? {};
+    if (src.kv !== undefined) {
+      const m = kv.get(app.manifest.id);
+      if (!m.has(src.kv)) throw new CapError(404, "not_found", "Nothing has been stored for this widget yet.");
+      return m.get(src.kv);
+    }
+    if (src.url !== undefined) {
+      const r = await cap(app, "net.fetch", "request", { url: src.url, method: "GET", headers: { accept: "application/json" } });
+      if (r.status !== undefined && !(r.status >= 200 && r.status < 300)) throw new CapError(502, "upstream_error", `${src.url} answered ${r.status}`);
+      try { return JSON.parse(r.body); } catch { throw new CapError(502, "upstream_error", "The address did not answer with widget data (JSON)."); }
+    }
+    const id = src.action ?? w.action, own = app.manifest.actions.find((a) => a.id === id);
+    if (!src.app) {
+      if (!own) throw new CapError(404, "not_found", `${id} is not an action of ${app.manifest.name}`);
+      if (own.sideEffect !== "none") throw invalid(`${id} is not a read-only action, so it cannot feed a widget`);
+    }
+    const [status, out] = await invoke({ kind: "app", appId: app.manifest.id }, { action: id, input: src.input ?? {} }, src.app ? undefined : w.needs);
+    if (status !== 200) throw new CapError(status, out.error.code, out.error.message);
+    return out.output;
   }
 
   const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2", ".wasm": "application/wasm", ".map": "application/json" };
@@ -504,6 +534,17 @@ export async function startDevHost({ folder = arg("app"), noWorkspace = false, p
       const isShell = auth === shellToken;
       const appId = tokens.get(auth);
       if (!isShell && !appId) return err(res, 401, "unauthenticated", "Missing or unknown token");
+      const widget = p.match(/^\/api\/v1\/dev\/apps\/([^/]+)\/widgets\/([^/]+)$/);
+      if (widget && req.method === "GET") {
+        if (!isShell) return err(res, 403, "forbidden", "only the dev host's page can read this");
+        const app = apps.get(widget[1]), w = app?.manifest.widgets?.find((x) => x.id === decodeURIComponent(widget[2]));
+        if (!w) return err(res, 404, "not_found", "no such widget");
+        try {
+          const data = await readWidget(app, w), size = Buffer.byteLength(JSON.stringify(data) ?? "");
+          if (size > 50 * 1024) throw invalid(`The widget sent ${Math.ceil(size / 1024)} KB; the most a widget may send is 50 KB.`);
+          return json(res, 200, { data });
+        } catch (e) { return err(res, e.status ?? 500, e.code ?? "internal", e.message); }
+      }
       const switches = p.match(/^\/api\/v1\/dev\/apps\/([^/]+)(\/reset)?$/);
       if (switches) {
         // The page's own switches. An app's token never reaches them.

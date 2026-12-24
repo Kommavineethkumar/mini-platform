@@ -1,10 +1,11 @@
 // Recipe editor: title, description, icon, category, mode, typed inputs, steps (actions with templated input),
 // the agent prompt, and the actions it may use (the apps follow from them).
-import { Button, Checkbox, Dialog, Field, Icon, Segmented, Select, Sheet, rovingNext, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, Icon, Segmented, Select, Sheet, rovingNext, useListMotion } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Category, type Mode, type OnFail, type Recipe, type RecipeInput, type RecipeStep, type SideEffect, AGENT_APP, BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, STEP_EVENT, allowed, stepAllowed, appInfo, mayRun, setAllowedAction, validateRecipe } from "../core";
 import { followersOf, goneWords, renamedWords } from "../chain";
+import { ActionPick } from "./ActionPick";
 import { EarlierVersions } from "./EarlierVersions";
 import { QUESTION, QuestionError, cleanQuestion } from "../question";
 import { UNDO } from "../recentlyDeleted";
@@ -20,8 +21,11 @@ import { type Next, type NewStep, canBeStep, choicesOf, forEachOne, nextAfter, s
 import { offersFor, readInput } from "../stepFields";
 import { type StepWhen, eachThing } from "../stepEach";
 import { useLab } from "./useLab";
+import { FILE_TEXT, TEXT_FIND } from "../readInside";
 import type { IdeaNote } from "../ideas";
 import { IdeaIntro } from "./IdeaIntro";
+import type { RunNote } from "../fromRun";
+import { RunIntro } from "./RunIntro";
 import { useFocusBack } from "./focus";
 import { runsWords } from "../routineWords";
 import { AskInputs } from "./AskInputs";
@@ -88,7 +92,7 @@ const NO_ROUTINES: RoutineRow[] = [], NO_RECIPES: readonly Recipe[] = [], NONE_H
  * `draft`: what the person had written before, over the recipe as saved. `onDraft` hears each change (null: as saved), and
  * `asking` shows the question whether to discard it.
  */
-export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes = NO_RECIPES, installed = NONE_HERE, onClose, onSaved, onDeleted, onDraft, onHeld, asking, onKeep, idea, starter, copyOf }: {
+export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes = NO_RECIPES, installed = NONE_HERE, onClose, onSaved, onDeleted, onDraft, onHeld, asking, onKeep, idea, did, starter, copyOf }: {
   /** "Make it my own": the recipe this new one starts as. */ copyOf?: Recipe | undefined;
   recipe?: Recipe; draft?: RecipeForm; actions: ActionInfo[]; routines?: RoutineRow[]; /** Every recipe there is, and the apps that are here: what a routine made here can wait for. */ recipes?: readonly Recipe[]; installed?: ReadonlySet<string>; onClose: () => void; /** `more`: what became of the routine made with it. */ onSaved: (r: Recipe, more?: SavedMore) => void; onDeleted?: () => void;
   onDraft?: (form: RecipeForm | null) => void; onHeld?: (held: boolean) => void; asking?: boolean; onKeep?: () => void;
@@ -96,11 +100,14 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
   starter?: boolean;
   /** `draft` is Mini's own suggestion (../ideas.ts), not the person's words: it is not kept as a draft until they change it. */
   idea?: IdeaNote;
+  /** `draft` is what the Agent did (../fromRun.ts). It is kept only once they change it, too. */
+  did?: RunNote;
 }) {
   const [base] = useState(() => recipe ?? (copyOf ? ownCopy(copyOf) : BLANK));
   const failLab = useLab("labsStepRetry");
+  const readsInside = useLab("labsReadInside");
   const [saved] = useState(() => formOf(base));
-  const [asSaved] = useState(() => JSON.stringify(idea || starter ? { ...formOf(base), ...draft } : formOf(base)));
+  const [asSaved] = useState(() => JSON.stringify(idea || did || starter ? { ...formOf(base), ...draft } : formOf(base)));
   const [start] = useState<RecipeForm>(() => ({ ...formOf(base), ...draft }));
   const [title, setTitle] = useState(start.title);
   const [description, setDescription] = useState(start.description);
@@ -109,9 +116,6 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
   const [mode, setMode] = useState<Mode>(start.mode);
   const currentMode = useRef(mode);
   const [inputs, setInputs] = useState(start.inputs);
-  // A pattern goes from the list when it is unticked.
-  const checks = useRef<HTMLDivElement>(null);
-  useKeepFocus(checks);
   const [prompt, setPrompt] = useState(start.prompt);
   const currentText = useRef({ title, description, prompt });
   const composingText = useRef(new Set<keyof typeof currentText.current>());
@@ -202,11 +206,13 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
   // The host's own entry of one of these, where it lists it, also says what the action takes.
   const own: readonly ActionInfo[] = useMemo(() => OWN_ACTIONS.map((o) => ({ ...o, ...actions.find((a) => a.id === o.id) })), [actions]);
   const known = useMemo(() => [...actions.filter((a) => !own.some((o) => o.id === a.id)), ...own], [actions, own]);
+  // The steps that read a document are offered with their switch in Labs on, and where a recipe has one already.
+  const offered = (a: ActionInfo) => readsInside || (a.id !== FILE_TEXT && a.id !== TEXT_FIND) || start.picked.includes(a.id);
   const byApp = useMemo(() => {
     const m = new Map<string, ActionInfo[]>();
-    for (const a of [...actions.filter((a) => a.appId !== "dev.mini.recipes" && a.appId !== AGENT_APP), ...own.filter((o) => o.id !== QUESTION)]) m.set(a.appId, [...(m.get(a.appId) ?? []), a]);
+    for (const a of [...actions.filter((a) => a.appId !== "dev.mini.recipes" && a.appId !== AGENT_APP), ...own.filter((o) => o.id !== QUESTION)].filter(offered)) m.set(a.appId, [...(m.get(a.appId) ?? []), a]);
     return [...m.entries()];
-  }, [actions]);
+  }, [actions, own, readsInside]);
   const actionSays = (id: string) => { const a = known.find((x) => x.id === id); return a ? sayOf(a) : id; };
   const outputOf = (id: string) => known.find((a) => a.id === id)?.output;
   // What the person puts in as a step, the recipe may do. One allowed only for that stops being so when its last step goes, so
@@ -224,7 +230,7 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
     for (const id of gone) forSteps.current.delete(id);
     setPicked((c) => c.filter((p) => !gone.includes(p)));
   }, [used]);
-  const choices = useMemo(() => choicesOf([...known.filter((a) => canBeStep(a, own) && a.id !== BOT_TRIGGER), { ...known.find((a) => a.id === BOT_TRIGGER), id: BOT_TRIGGER, appId: AGENT_APP, appName: "Mini’s agent", title: "Start a Bot", sideEffect: "external" as const }]), [known]);
+  const choices = useMemo(() => choicesOf([...known.filter((a) => canBeStep(a, own) && offered(a) && a.id !== BOT_TRIGGER), { ...known.find((a) => a.id === BOT_TRIGGER), id: BOT_TRIGGER, appId: AGENT_APP, appName: "Mini’s agent", title: "Start a Bot", sideEffect: "external" as const }]), [known, readsInside]);
   const [picking, setPicking] = useState<{ each?: string; change?: (action: string) => void } | null>(null);
   /** The person added a step here: from now on the steps show what they find (StepFinds.tsx). */
   const [live, setLive] = useState(false);
@@ -354,6 +360,7 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
     <Sheet title={recipe ? `Edit “${recipe.title}”` : copyOf ? "Make it your own" : "New recipe"} sub={recipe?.builtin ? "Built-in recipe: your changes apply to this workspace." : copyOf ? `A copy of “${copyOf.title}”, which stays as it is. Change what you like.` : "Something Mini does for you, step by step, whenever you want it."} width={540} onClose={close} label="Recipe editor"
       footer={<><span style={{ flex: 1 }} /><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy || isComposing}>{busy ? "Saving…" : "Save"}</Button></>}>
       {idea && <IdeaIntro note={idea} />}
+      {did && <RunIntro note={did} />}
       {older && (
         <div ref={noteRef} class="rc-older" role="status" tabIndex={-1}>
           <span><b>Earlier version: {older.name.charAt(0).toLowerCase() + older.name.slice(1)}.</b> Save to use it from now on.</span>
@@ -406,15 +413,9 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
         <div class="rc-group">
           <span class="cap">Actions it may use</span>
           <div class="rc-sub">Tick what it may do. It can do nothing else.{patterns.some((p) => p.endsWith(".*")) ? " A line that says “All” also covers what the app learns later. Untick one action it covers, and only the ones ticked now stay." : ""}</div>
-          <div ref={checks} class="rc-checks">
-            {byApp.map(([app, list]) => (
-              <div key={app} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
-                <div class="rc-sub" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><Icon name={appInfo(app).icon} size={12} />{list[0]?.appName ?? appInfo(app).name}</div>
-                {list.map((a) => <div key={a.id} title={a.id}><Checkbox checked={allowed(picked, a.id)} label={a.title} sub={SIDE_EFFECT_WORDS[a.sideEffect] ?? a.sideEffect} onChange={(v) => { forSteps.current.delete(a.id); setPicked((c) => setAllowedAction(c, a.id, v, [...known.map((x) => x.id), ...steps.map((x) => x.action)])); }} /></div>)}
-              </div>
-            ))}
-            {patterns.map((p) => <div key={p} title={p}><Checkbox checked label={patternLabel(p)} sub={actions.some((a) => allowed([p], a.id)) ? undefined : "Not installed"} onChange={() => setPicked((c) => c.filter((x) => x !== p))} /></div>)}
-          </div>
+          <ActionPick byApp={byApp} picked={picked} on={(id) => allowed(picked, id)} effect={(a) => SIDE_EFFECT_WORDS[a.sideEffect] ?? a.sideEffect}
+            onToggle={(id, v) => { forSteps.current.delete(id); setPicked((c) => setAllowedAction(c, id, v, [...known.map((x) => x.id), ...steps.map((x) => x.action)])); }}
+            patterns={patterns.map((p) => <div key={p} title={p}><Checkbox checked label={patternLabel(p)} sub={actions.some((a) => allowed([p], a.id)) ? undefined : "Not installed"} onChange={() => setPicked((c) => c.filter((x) => x !== p))} /></div>)} />
         </div>
         </div>
       </details>

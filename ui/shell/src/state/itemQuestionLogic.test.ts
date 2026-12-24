@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Message } from "@mini/types";
 import {
-  OPEN_MS, ROOM_KEEP, ROOM_MAX, answerIn, answerWords, askId, askValue, askedElsewhere, decidedLine, goneOps, myPicks, namesOf, parsePickSlot, parseQuestion, pickId, pickValue, pressed,
+  OPEN_MS, ROOM_KEEP, ROOM_MAX, answerIn, answerWords, askId, askValue, askedElsewhere, decidedLine, goneOps, myPicks, namesOf, openQuestionWords, parsePickSlot, parseQuestion, pickId, pickValue, pressed,
   questionBody, questionLine, readyQuestion, resultWords, tallyOf, tidyOps, waiting, winnerOf, withMine, type Question, type Slot,
 } from "./itemQuestionLogic";
 import { lineOf, shownDecisions } from "./itemThreadLogic";
@@ -148,6 +148,18 @@ describe("what waits, and looking for it", () => {
     expect(askedElsewhere("cnv_1", slots, (id) => id === "msg_2", AT)).toEqual([{ id: "msg_1", seq: 7 }]);
     expect(askedElsewhere("cnv_1", [asked("priya", 3)], () => false, AT)).toEqual([]);
     expect(goneOps({ id: "msg_1", seq: 7 }, slots).map((o) => o.id)).toEqual(["ask:msg_1", "pick:msg_1:leo"]);
+  });
+});
+
+describe("what the list says of open questions", () => {
+  it("counts the answers of one, only counts several, and is quiet about closed and old ones", () => {
+    const b = message(colour, { id: "msg_2", conversation: "cnv_2" }), c = message(colour, { id: "msg_3", conversation: "cnv_2" }), d = message(colour, { id: "msg_4", conversation: "cnv_4" });
+    const words = (slots: Slot[], now = AT + 1) => Object.fromEntries(openQuestionWords(slots, now));
+    expect(words([asked(), asked("priya", undefined, b), asked("priya", undefined, c), asked("priya", 2, d), picked("leo", [0], { m: d })])).toEqual({ cnv_1: "1 open question, no answer yet", cnv_2: "2 open questions" });
+    // An answer that was taken back is none, and neither is one to an earlier question.
+    expect(words([asked(), picked("leo", [0]), picked("me", [])])).toEqual({ cnv_1: "1 open question, 1 answer" });
+    expect(words([asked(), picked("leo", [0]), picked("me", [1]), picked("ana", [1], { m: { ...ask, id: "msg_0" } })])).toEqual({ cnv_1: "1 open question, 2 answers" });
+    expect(words([asked()], AT + OPEN_MS)).toEqual({});
   });
 });
 

@@ -3,7 +3,7 @@ import { snippet } from "../search";
 import { mask } from "./mask";
 import { type Family, type Place, familyOf } from "./model";
 
-export interface UseLine { line: number; col: number; text: string; ranges: [number, number][]; /** Only said here: in a comment or a string. */ said?: boolean }
+export interface UseLine { line: number; col: number; text: string; ranges: [number, number][]; /** Only said here: in a comment or a string. */ said?: boolean; /** It is given a value here, as a language program says. */ set?: boolean }
 export interface UseFile { path: string; lines: UseLine[]; /** There are more lines than are listed. */ more?: boolean }
 export const MAX_LINES_PER_FILE = 200;
 export const MAX_LINES = 2_000;
@@ -37,7 +37,7 @@ function isComment(text: string, masked: string, at: number): boolean {
 }
 
 /** The lines that hold those places, each once. */
-export function linesOf(text: string, places: readonly { from: number; said?: boolean }[], length: number, max = MAX_LINES_PER_FILE): { lines: UseLine[]; more: boolean } {
+export function linesOf(text: string, places: readonly { from: number; to?: number; said?: boolean }[], length: number, max = MAX_LINES_PER_FILE): { lines: UseLine[]; more: boolean } {
   const lines: UseLine[] = [];
   let line = 1, start = 0;
   for (let i = 0; i < places.length;) {
@@ -45,7 +45,7 @@ export function linesOf(text: string, places: readonly { from: number; said?: bo
     for (let nl = text.indexOf("\n", start); nl >= 0 && nl < at; nl = text.indexOf("\n", start)) { line++; start = nl + 1; }
     const nl = text.indexOf("\n", at), end = nl < 0 ? text.length : nl, own: [number, number][] = [];
     let said = true;
-    for (; i < places.length && (places[i]?.from ?? 0) < end; i++) { const p = places[i]; if (p) { own.push([p.from - start, p.from - start + length]); if (!p.said) said = false; } }
+    for (; i < places.length && (places[i]?.from ?? 0) < end; i++) { const p = places[i]; if (p) { own.push([p.from - start, (p.to ?? p.from + length) - start]); if (!p.said) said = false; } }
     if (!own.length) { i++; continue; }
     if (lines.length >= max) return { lines, more: true };
     lines.push({ line, col: (own[0]?.[0] ?? 0) + 1, ...snippet(text.slice(start, end), own), ...(said ? { said } : {}) });

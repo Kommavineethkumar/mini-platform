@@ -84,6 +84,42 @@ describe("a comment becomes a task", () => {
     expect(portal.tasks.map((t) => t.title)).toEqual(["Later"]);
   });
 
+  it("keeps a half-written task while the panel is closed or another revision opens", async () => {
+    const a = reviewMini(space, portal, "Asha"), asha = await open(a);
+    const field = () => asha.root.querySelector<HTMLInputElement>('input[aria-label="Task"]');
+    await asha.press(MAKE);
+    await asha.says("No one yet");
+    await asha.type(field(), "Ask for this year's totals");
+    portal.revise();
+    await asha.press("Refresh comments");
+    await asha.press("Open revision 2");
+    await asha.says("Revision 2 of 2");
+    await settle();
+    expect(field()?.value).toBe("Ask for this year's totals");
+    // It was not asked for just now: the keyboard stays where it is.
+    expect(document.activeElement).not.toBe(field());
+    await asha.press("Cancel");
+    expect(field()).toBeNull();
+    expect(asha.root.textContent).toContain("Make a task…");
+  });
+
+  it("still says that no task was made when the panel was closed on the way", async () => {
+    const a = reviewMini(space, portal, "Asha"), toastError = vi.fn(), ask = a.request;
+    Object.assign(a.ui, { toastError });
+    const asha = await open(a);
+    await asha.press(MAKE);
+    await asha.says("No one yet");
+    let fail = () => {};
+    a.request = (method, path, body) => (path.includes("/board?q=") ? new Promise((_, no) => { fail = () => no(new Error("away")); }) : ask(method, path, body));
+    await asha.press("Make task");
+    await settle();
+    await asha.press("Close review");
+    expect(asha.root.querySelector(".note-task")).toBeNull();
+    await act(async () => { fail(); }); await settle();
+    expect(toastError.mock.calls).toEqual([["Reader could not look at the board, so no task was made. Try again."]]);
+    expect(portal.tasks).toEqual([]);
+  });
+
   it("can be made without a person when the board does not say who there is, but not when the board cannot be asked", async () => {
     const asha = await open(reviewMini(space, portal, "Asha"));
     await asha.says("figures says");

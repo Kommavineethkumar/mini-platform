@@ -2,7 +2,7 @@
 // selected row, with a field to find one. The first is what Return does on the row itself.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon, Kbd, formatShortcut } from "@mini/kit";
-import { scoreItem } from "../../state/rank";
+import { findActions } from "./findIn";
 import { composing, keyIs, moveBy, useLayer } from "./keys";
 
 export interface RowAction { id: string; title: string; icon?: string; key?: string; danger?: boolean; section?: string; /** Other words that find it. */ keywords?: string[]; /** One of a list of values: whether it is the one in use now. */ on?: boolean; run: () => void }
@@ -13,10 +13,7 @@ export function ActionsMenu({ title, find, top, actions, onClose }: { title: str
   const [sel, setSel] = useState(() => Math.max(0, actions.findIndex((a) => a.on)));
   const list = useRef<HTMLDivElement>(null);
   useLayer(onClose);
-  const found = useMemo(() => {
-    const score = (a: RowAction) => scoreItem({ id: a.id, kind: "view", title: a.title, keywords: a.keywords }, q);
-    return q.trim() ? actions.map((a) => ({ a, s: score(a) })).filter((x) => x.s > 0).sort((x, y) => y.s - x.s).map((x) => x.a) : [...actions];
-  }, [actions, q]);
+  const found = useMemo(() => (q.trim() ? findActions(actions, q) : [...actions]), [actions, q]);
   const cur = found[Math.min(sel, found.length - 1)];
   const pick = (a: RowAction | undefined) => { if (!a) return; onClose(); a.run(); };
   const show = (i: number) => list.current?.querySelectorAll('[role="option"]')[i]?.scrollIntoView?.({ block: "nearest" });
@@ -47,7 +44,7 @@ export function ActionsMenu({ title, find, top, actions, onClose }: { title: str
               class={`lp-act${a.danger ? " danger" : ""}${!q && i > 0 && a.section !== found[i - 1]!.section ? " apart" : ""}`}
               onMouseMove={() => { if (i !== sel) setSel(i); }} onClick={() => pick(a)}>
               {a.on === undefined ? <Icon name={a.icon ?? "zap"} size={14} /> : <span class="lp-act-on" aria-hidden="true">{a.on && <Icon name="check" size={14} />}</span>}<span class="t">{a.title}{a.on && <span class="sr-only">, in use now</span>}</span>
-              {i === 0 && !q && !a.key && a.on === undefined ? <Kbd>↵</Kbd> : a.key && <Kbd>{formatShortcut(a.key)}</Kbd>}
+              {i === 0 && !q && !a.key && a.on === undefined ? <Kbd>{formatShortcut("Enter")}</Kbd> : a.key && <Kbd>{formatShortcut(a.key)}</Kbd>}
             </button>
           ))}
           {!found.length && <div class="lp-actions-none">{find ? "Nothing matches." : "No action matches."}</div>}

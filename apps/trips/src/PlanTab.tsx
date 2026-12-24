@@ -16,7 +16,7 @@ import { useSteady, useWants, Wants } from "./Wants";
 import { TodoPart } from "./TodoPart";
 import type { TripOut } from "./worker";
 
-const MENU = 230;
+const MENU = 260;
 type Menu = { x: number; y: number; id: string; days: boolean };
 
 /** A stay stands on the plan twice, when it starts and when it ends; anything else keeps its name when it goes to another day. */

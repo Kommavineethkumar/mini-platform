@@ -76,6 +76,26 @@ describe("a flight's page, from the link to the landing", () => {
     expect(told.map((t) => t.text)).toEqual(["The page of a booking changed", "The page of a booking changed"]);
     expect(told[0]).toMatchObject({ action: "Open", view: { viewId: "main", params: { trip, tab: "bookings" } } });
   });
+  it("tells of a new gate in the night only when they ticked it, and else after the quiet hours of the Browser", async () => {
+    await run("trips.booking.update.v1", { trip, item, fromTime: "06:15", toTime: "07:20" });
+    await link(); await until(at(13, 23)); web.body = flight({ gate: "C2" }); await until(at(14, 3)); web.body = flight({ gate: "C9" });
+    await until(at(14, 7, 50));
+    expect((await linked())?.news?.lines).toEqual([{ was: "Gate B12", now: "Gate C9" }]);
+    expect(told).toEqual([]);
+    await until(at(14, 9, 1));
+    expect(told.map((t) => t.text)).toEqual(["The page of a booking changed"]);
+  });
+  it("tells of it in the last 4 hours when they ticked it, once for each change", async () => {
+    await run("trips.booking.update.v1", { trip, item, fromTime: "06:15", toTime: "07:20" });
+    await run("trips.page.set.v1", { trip, item, url: URL, anyHour: true });
+    await until(at(13, 23)); web.body = flight({ gate: "C2" }); await until(at(14, 2, 10));
+    expect(told).toEqual([]);
+    await until(at(14, 3, 20)); expect(told).toMatchObject([{ op: "start", priority: "urgent" }]);
+    web.body = flight({ gate: "C9" }); await until(at(14, 3, 50));
+    expect(told).toHaveLength(2);
+    await until(at(14, 12)); expect(told).toHaveLength(2);
+    expect(JSON.stringify(told)).not.toMatch(/Pisa|Gate|airport|HX7K2P/);
+  });
   it("is looked at most on its last hours, never sooner than 15 minutes, and not at all after it", async () => {
     await link();
     const looks: number[] = [], count = () => { while (looks.length < fetched) looks.push(Date.now()); };

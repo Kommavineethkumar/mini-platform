@@ -31,6 +31,10 @@ export interface FoundPerson {
   at?: string;
   /** Their card among the person's own contacts, and what it holds. */
   card?: Card;
+  /** A teammate: the same person in Keep in touch, by id. */
+  kept?: string;
+  /** Someone from Keep in touch: the asked address that is theirs. */
+  is?: string;
 }
 export interface Card { id: string; phone: boolean; email: boolean }
 /** A contact as People names it. `is`: the asked address that is on the card. */
@@ -68,9 +72,19 @@ export function teamPeople(board: unknown, here: readonly HerePerson[] | null, m
 /** People from Keep in touch, found by their name alone: a word in a note or a gift idea never brings one up here. */
 export function keptPeople(out: unknown): FoundPerson[] {
   return rows((out as Row | null | undefined)?.people).flatMap((p) => {
-    const id = str(p.id), name = line(p.name, 80), said = line(p.lastText, 80);
-    return id && name ? [{ key: `kept:${id}`, id, from: "kept" as const, name, here: false, state: said ? said.charAt(0).toUpperCase() + said.slice(1) : "In Keep in touch" }] : [];
+    const id = str(p.id), name = line(p.name, 80), said = line(p.lastText, 80), is = line(p.is, 200).toLowerCase();
+    return id && name ? [{ key: `kept:${id}`, id, from: "kept" as const, name, here: false, state: said ? said.charAt(0).toUpperCase() + said.slice(1) : "In Keep in touch", ...(is ? { is } : {}) }] : [];
   });
+}
+
+/** Teammates and people from Keep in touch, with nobody twice: one who has a teammate's whole name and address is that teammate. */
+export function withKept(team: readonly FoundPerson[], kept: readonly FoundPerson[]): FoundPerson[] {
+  const mates = [...team], others: FoundPerson[] = [];
+  for (const k of kept) {
+    const i = k.is ? mates.findIndex((p) => !p.kept && p.email?.toLowerCase() === k.is && fold(p.name) === fold(k.name)) : -1, mate = mates[i];
+    if (mate) mates[i] = { ...mate, kept: k.id }; else others.push(k);
+  }
+  return [...mates, ...others];
 }
 
 /** Contacts as People answers them: a name and which details exist. Anything else in the answer is left where it was. */

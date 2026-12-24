@@ -20,7 +20,7 @@ export interface Watcher {
   quietUntil(): Promise<number | null>;
 }
 
-const CREATE = "browser.watch.create.v1", EDIT = "browser.watch.edit.v1", PAUSE = "browser.watch.pause.v1", REMOVE = "browser.watch.remove.v1", LIST = "browser.watch.list.v1", RESULTS = "browser.watch.results.v1";
+const CREATE = "browser.watch.create.v1", EDIT = "browser.watch.edit.v1", PAUSE = "browser.watch.pause.v1", REMOVE = "browser.watch.remove.v1", LIST = "browser.watch.list.v1", RESULTS = "browser.watch.results.v1", PLAN = "browser.watch.plan.v1";
 /** The Browser's words for the details a booking hangs on, so a new time counts, which it leaves out of "any change". */
 export const ASK = "when a time, gate or status changes";
 /** Run by the Browser when it found something. */
@@ -59,7 +59,6 @@ export async function watcherOf(ctx: WorkerCtx): Promise<Watcher | null> {
       }
       return out;
     },
-    // A Browser that knows no quiet hours does not answer with them.
-    quietUntil: async () => (await ctx.invoke<{ quietUntil?: number | null }>(LIST, {})).quietUntil ?? null,
+    quietUntil: async () => (await ctx.invoke<{ quietUntil?: number | null }>(PLAN, { ask: ASK })).quietUntil ?? null,
   };
 }

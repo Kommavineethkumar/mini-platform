@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { andList, missingNote, setAddLabel, setMatches, setNote, setOrder, setsFound, SETS_FIRST, setState, WIDGET_SETS, type SetState, type WidgetSet } from "./widgetSets";
+import { andList, missingNote, setAddLabel, setMatches, setNote, setOrder, setForApps, setsFound, SETS_FIRST, setState, WIDGET_SETS, type SetState, type WidgetSet } from "./widgetSets";
 import type { Availability, GalleryWidget, SidebarWidget } from "./widgetsModel";
 import { must } from "../testSupport";
 
@@ -79,5 +79,17 @@ describe("the sets Mini ships", () => {
     const all = known.map((k) => w(k.key, { availability: ["dev.mini.spending", "dev.mini.bills", "dev.mini.sharedcosts"].includes(k.key.split("/")[0] ?? "") ? "catalog" : "installed" }));
     expect(setOrder(all, [])).toEqual(["day", "team", "home", "reading", "coding", "people", "money"]);
     expect(setOrder(all, side(...must(WIDGET_SETS.find((s) => s.id === "day")).widgets))).toEqual(["team", "home", "reading", "coding", "people", "money", "day"]);
+  });
+});
+
+describe("the one set for somebody with no widgets", () => {
+  const has = new Map(WIDGET_SETS.flatMap((s) => s.widgets).map((k) => [k, { id: k.split("/")[1] ?? "", title: k, defaultSize: "m" }]));
+  it("fits the apps they open, else is the first; fewer than two of its widgets here is no set", () => {
+    expect(setForApps(has, new Map())?.id).toBe("day");
+    expect(setForApps(has, new Map([["dev.mini.terminal", 9], ["dev.mini.editor", 4]]))?.id).toBe("coding");
+    // Two apps of a set count for more than one opened often.
+    expect(setForApps(has, new Map([["dev.mini.habits", 1], ["dev.mini.chores", 1], ["dev.mini.terminal", 50]]))?.id).toBe("home");
+    expect(setForApps(new Map([...has].slice(0, 1)), new Map())).toBeNull();
+    expect(setForApps(has, new Map())?.widgets[0]).toEqual({ app: "dev.mini.schedule", widget: "next", title: "dev.mini.schedule/next", size: "m" });
   });
 });

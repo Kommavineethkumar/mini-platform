@@ -224,7 +224,7 @@ function RolloutCard({ rollout: r, canManage, canReport, reload }: { rollout: ap
     if (await run({ done: "Pilot report saved" }, () => api.reportRolloutCheck(r.id, { workspaceId, ok, ...(note ? { note } : {}) }), reload)) editNote("");
   });
   return <Section title={`${r.subject.id} · ${r.toVersion}`}>
-    <Pill kind={r.stage === "broad" ? "ok" : r.stage === "paused" ? "warn" : "neutral"}>{r.stage === "rolledBack" ? "Rolled back" : r.stage}</Pill>
+    <div><Pill kind={r.stage === "broad" ? "ok" : r.stage === "paused" ? "warn" : "neutral"}>{r.stage === "rolledBack" ? "Rolled back" : r.stage}</Pill></div>
     <p>Earlier version: {r.fromVersion || "None"}. {r.stage === "pilot" ? (r.readyToPromote ? "All pilots passed." : "Waiting for passing reports from all pilots.") : ""}</p>
     <h3>Pilot workspaces</h3>
     {r.pilots.map((p) => <div key={p.workspaceId} style={{ marginBottom: "var(--sp-3)" }}>

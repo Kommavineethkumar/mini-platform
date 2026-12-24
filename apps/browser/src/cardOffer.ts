@@ -12,7 +12,7 @@ import { signal } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
 import { MAX_LABEL, SITE_CARD_SCHEMA, answerFor, cardHost, cardOf, exactPath, line, ownCardFor, readyKindFor, type SiteCard } from "./core/siteCards";
 import {
-  NO_OFFERS, OFFER_ACTION, OFFER_CHANGE, OFFER_KEEP, OFFER_NO, OFFER_OFF, WATCH_FROM, asked, bestPicks, chooseAsk, chosenPaths, daysOf, mayAsk, mayAskAgent, offerName, parseOffers, saidNo, saidYes,
+  EVERY, NO_OFFERS, OFFER_ACTION, OFFER_CHANGE, OFFER_KEEP, OFFER_NO, OFFER_OFF, WATCH_FROM, asked, bestPicks, chooseAsk, chosenPaths, daysOf, mayAsk, mayAskAgent, offerName, parseOffers, saidNo, saidYes,
   skipped, whyOffer, whyWords, withAgent, withLook, withOffersOn, withPicks, type Looks, type OfferAnswer, type OfferState, type Watched,
 } from "./core/cardOffer";
 import { cardPicksScript, parsePicks } from "./core/cardPicksScript";
@@ -117,6 +117,8 @@ async function left(tabId: string, ms: number, may: boolean, now: number): Promi
   if (was.looks.at.length < WATCH_FROM) return null;
   const state = await loadOffers();
   if (!mayAsk(state, now) || skipped(state, mark, now)) return null;
+  // One offer a day, whatever it is about: an offer to watch a page (watchOffer.ts) has used it up.
+  if (now - parseOffers(await mini.kv.get<unknown>(KV.watchOffers).catch(() => null)).last < EVERY) return null;
   await loadSiteCards();
   if (ownCardFor(siteCards.peek().cards, url)) return null;
   const still = () => siteCardsOn.peek() && tabOf(tabId)?.url === url;

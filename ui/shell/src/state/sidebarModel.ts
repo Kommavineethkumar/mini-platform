@@ -13,7 +13,7 @@
 // Times are local (Date), like the clock the person sees.
 
 import type { KinLink as PublishedKin } from "@mini/types";
-import { floatWaiting, floatWaitingEntries, waitsOnYou } from "./agentRow";
+import { floatWaiting, floatWaitingEntries, waitsOnYou, withoutCarriedRuns } from "./agentRow";
 
 export type SidebarLayout = "thread" | "rooms" | "browser" | "day" | "stacks" | "zero" | "journal" | "tape";
 /** `aka`: the words a layout was called before, kept so a search for the old name still finds it. */
@@ -71,6 +71,8 @@ export interface SbEntry {
   selected?: boolean;
   /** Kin (CONTRACT § 3.4 `from`): where the entry came from, as the app published it. Drawn only by Rooms with the Kin lab on. */
   from?: PublishedKin[];
+  /** Set by the shell on an event a project is given: the team's project whose schedule it is on (state/projects.ts `ProjectItem.place`). */
+  place?: string;
 }
 
 /** A stable key across apps. */
@@ -218,6 +220,9 @@ export function present(entries: readonly SbEntry[], now: number): SbEntry[] {
   if (needSort) out.sort(compareOrder);
   return hasWaiting ? floatWaitingEntries(out) : out;
 }
+
+/** `present` for a list that does not nest: a run whose chat is listed is that chat's mark (state/agentRow.ts), not one more row. */
+export const presentFlat = (entries: readonly SbEntry[], now: number): SbEntry[] => withoutCarriedRuns(present(entries, now));
 
 export interface Node { entry: SbEntry; children: Node[] }
 
@@ -638,7 +643,7 @@ export function laterOf(entries: readonly SbEntry[], now: number): { entry: SbEn
 export function buildDay(entries: readonly SbEntry[], now: number): DayModel {
   const later = laterOf(entries, now);
   // Pinned tabs stay in the favourites (they are kept every day); everything else sits on the spine.
-  const { shown: live, more } = splitMixed(present(entries, now));
+  const { shown: live, more } = splitMixed(presentFlat(entries, now));
   const cutoff = foldCutoff(now);
   const dNow = new Date(now);
   dNow.setMinutes(0, 0, 0);
@@ -834,7 +839,7 @@ export function foldPile(p: Pile, now: number): { fresh: readonly SbEntry[]; ear
  * The active pile is the one the person picked (`chosen`), else the one holding the active tab, else the first.
  */
 export function buildStacks(entries: readonly SbEntry[], now: number, chosen?: string | null, appName: (appId: string) => string = (a) => a): StacksModel {
-  const live = present(entries, now).filter((e) => !(e.pinned && e.kind === "tab"));
+  const live = presentFlat(entries, now).filter((e) => !(e.pinned && e.kind === "tab"));
   const { piles, loose } = pilesOf(live, appName);
   let active = (chosen && piles.find((p) => p.id === chosen)) || piles.find((p) => p.id.startsWith("g:") && p.entries.some((e) => e.state?.active)) || null;
   if (!active && !loose.some((e) => e.state?.active)) active = piles[0] ?? null;
@@ -861,7 +866,7 @@ export function tidyPrompt(loose: readonly SbEntry[], piles: readonly Pile[]): s
 }
 
 export function buildInbox(entries: readonly SbEntry[], now: number) {
-  const { shown, more } = splitMixed(present(entries, now));
+  const { shown, more } = splitMixed(presentFlat(entries, now));
   return { open: shown, more, later: entries.filter((e) => isSnoozed(e, now)).sort((a, b) => eTime(a) - eTime(b)) };
 }
 const eTime = (e: SbEntry) => e.snoozedUntil ?? 0;

@@ -12,12 +12,15 @@ import { wakeEntries, type SidebarEntry } from "./core/sidebar";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
 import { readAcross, readReceipt, receiveTabs, takeBack } from "./core/across";
 import { dissolveConflict, planGroupEdits, type GroupEdit } from "./core/groupEdit";
-import { profileNameOf, readProfiles, type ProjectProfile } from "./core/identity";
+import { STORE_PREFIX, profileNameOf, readProfiles, type ProjectProfile } from "./core/identity";
 import { emptyTabs, tabsReducer } from "./core/tabs";
 import { EXPORT_CHARS_AGENT, EXPORT_CHARS_PERSON, tabsMarkdown } from "./core/tabsMarkdown";
 import { duplicateOf } from "./core/sameTabs";
 import { KV, type BookmarksState, type HistoryEntry, type TabsState } from "./core/types";
-import { hostOf, normalizeWebUrl } from "./core/url";
+import { hostOf, isWebUrl, normalizeWebUrl } from "./core/url";
+import { snoozeLink, unsnoozeLink } from "./core/snoozeLink";
+import { validSnoozeUntil } from "./core/snooze";
+import { carriesSignIn } from "@mini/types/pageAddress";
 import { readClosed } from "./core/closed";
 import { readBookmarks, type BookmarksAsk } from "./bookmarksRead";
 import { recentPagesWidget, tabsWidget } from "./widgets";
@@ -25,10 +28,15 @@ import { pagesScreen, tabsScreen } from "./launcherScreen";
 import { GROUP_COLORS } from "./core/types";
 import { listPageChecks } from "./pagecheck/workerList";
 import { teamAnswer } from "./core/teamAnswer";
-import { TEAM_PAGES_ROOM } from "./core/teamPages";
+import { teamWidget } from "./core/teamWidget";
+import { TEAM_PAGES_ROOM, teamUrl } from "./core/teamPages";
 import { teamRoomProblem } from "./core/teamRoom";
 import { readTeamCopy } from "./teamCopy";
+import { cleanAsk } from "./core/teamWatches";
+import { firstLook, teamLooker } from "./teamWatchLook";
+import { runTeamWatches } from "./teamWatchRun";
 import { tellRoutines } from "@mini/sdk/routineEvents";
+import { watchChoices } from "./watch/recipes";
 import { watchActions } from "./watch/worker";
 
 interface Ctx {
@@ -83,6 +91,24 @@ async function updateSharedTabs<T>(ctx: Ctx, plan: (current: TabsState) => { sta
   throw new Error("The tab list kept changing while saving.");
 }
 
+/** The Browser's own view, and the schedule it set. */
+function onlyBrowser(ctx: Ctx): void {
+  if (ctx.actor?.kind === "app" && ctx.actor.appId === "dev.mini.browser") return;
+  throw Object.assign(new Error("Only the Browser checks the pages a team watches."), { code: "forbidden" });
+}
+
+/** A longer address carries its page's data in it, and would slow down every read of the tab list. */
+const SNOOZE_URL_MAX = 2_000;
+const keepWakeSchedule = (ctx: Ctx) => ctx.cap("schedule", "set", { id: "snooze.wake", action: "browser.snooze.wake.v1", every: "1m", label: "Bring snoozed tabs back" });
+/** One tab's row in Mini's sidebar, with no Browser view open to draw it. */
+async function showInSidebar(ctx: Ctx, state: TabsState, tabId: string, now: number): Promise<void> {
+  try {
+    const held = ((await ctx.cap("shell.sidebar", "list"))?.entries ?? []) as SidebarEntry[];
+    const entries = wakeEntries(state, held, [tabId], now);
+    if (entries.length) await ctx.cap("shell.sidebar", "upsert", { entries });
+  } catch { /* the sidebar catches up when a Browser view opens */ }
+}
+
 class InvalidInput extends Error { code = "invalid_input"; }
 
 /**
@@ -116,6 +142,14 @@ async function readProfileList(ctx: Ctx): Promise<ProjectProfile[] | null> {
   } catch {
     return null;
   }
+}
+
+/** The profile a new tab opens in, as `Tab.profile` (profiles.ts `loadProfiles`): undefined is the personal one, also when its project profile is gone. */
+async function newTabProfile(ctx: Ctx): Promise<string | undefined> {
+  const stored = await get<unknown>(ctx, KV.newTabProfile);
+  if (typeof stored !== "string" || !stored.startsWith(STORE_PREFIX)) return undefined;
+  const key = stored.slice(STORE_PREFIX.length);
+  return readProfiles(await get<unknown>(ctx, KV.profiles)).some((p) => p.key === key) ? stored : undefined;
 }
 
 /** Whether any tab the caller may see is in a project profile (so the profile list is worth reading). */
@@ -220,6 +254,7 @@ function historyWindowOf(input: { since?: unknown; until?: unknown } | undefined
 export default {
   /** Page watches ("Tell me when"): src/watch/, documented in docs/design/page-watch.md. */
   ...watchActions,
+  ...watchChoices,
   "browser.checks.list.v1": (_input: unknown, ctx: Ctx) => listPageChecks(ctx),
   /**
    * Each open tab the person may share (never a private one). A tab in a project profile also carries `profile`: the project's
@@ -405,12 +440,48 @@ export default {
           await ctx.cap("schedule", "remove", { id: "snooze.wake" });
           // A pane may have added a snooze (and renewed this same schedule) while the remove was in flight.
           if (hasSnoozed(await get<TabsState>(ctx, KV.tabs))) {
-            await ctx.cap("schedule", "set", { id: "snooze.wake", action: "browser.snooze.wake.v1", every: "1m", label: "Bring snoozed tabs back" });
+            await keepWakeSchedule(ctx);
           }
         }
       } catch { /* the Browser also manages this schedule while its view is open */ }
     }
     return { woken: due.length };
+  },
+
+  /**
+   * Puts a page away until a time, from its address alone: nothing is loaded, and no Browser view has to be open. It comes back as
+   * one of the person's own tabs, by the same schedule as any snoozed tab. Mini's launcher asks this for a pasted link.
+   */
+  async "browser.page.snooze.v1"(input: { url?: unknown; until?: unknown } | undefined, ctx: Ctx) {
+    const raw = typeof input?.url === "string" ? input.url.trim() : "";
+    const url = raw.length <= SNOOZE_URL_MAX && isWebUrl(raw) ? normalizeWebUrl(raw) : null;
+    if (!url) throw new InvalidInput("url must be a web address that starts with http or https.");
+    if (carriesSignIn(raw) || carriesSignIn(url)) throw new InvalidInput("This link may hold a sign-in code, so Mini does not keep it. Open it instead.");
+    const now = Date.now(), until = validSnoozeUntil(typeof input?.until === "string" ? Date.parse(input.until) : undefined, now);
+    if (until === null) throw new InvalidInput("until must be a time ahead, within a year, such as 2026-12-25T09:00:00+01:00.");
+    const profile = await newTabProfile(ctx);
+    const { state, result } = await updateSharedTabs(ctx, (current) => snoozeLink(current, { id: id("t"), url, until, now, ...(profile ? { profile } : {}) }));
+    // Set first: should the sidebar fail, the page still comes back.
+    await keepWakeSchedule(ctx);
+    await showInSidebar(ctx, state, result.tabId, now);
+    return {
+      tabId: result.tabId, url, until: new Date(until).toISOString(), created: result.was === null,
+      undo: { action: "browser.page.snooze.undo.v1", title: result.was === null ? "Take the page out of Snoozed" : "Put the earlier time back", input: { tabId: result.tabId, until: new Date(until).toISOString(), ...(result.was === null ? {} : { was: new Date(result.was).toISOString() }) } },
+    };
+  },
+
+  /** Takes back what `browser.page.snooze.v1` did, while the page is still away until the time it was given. Only for the person. */
+  async "browser.page.snooze.undo.v1"(input: { tabId?: unknown; until?: unknown; was?: unknown } | undefined, ctx: Ctx) {
+    if (ctx.task || ctx.actor?.kind !== "user") throw new InvalidInput("Only the person can take a snoozed page back.");
+    const tabId = typeof input?.tabId === "string" ? input.tabId : "", until = typeof input?.until === "string" ? Date.parse(input.until) : Number.NaN;
+    const now = Date.now(), was = input?.was === undefined ? null : validSnoozeUntil(Date.parse(String(input.was)), now);
+    // The earlier time has passed by now: the page was due, so it stays where it is rather than go missing.
+    if (input?.was !== undefined && was === null) return { undone: false, message: "The earlier time has passed, so the page keeps its new one." };
+    const { state, result: undone } = await updateSharedTabs(ctx, (current) => unsnoozeLink(current, { tabId, until, was, now }));
+    if (!undone) return { undone, message: "That page has already come back or was changed." };
+    if (was !== null) await showInSidebar(ctx, state, tabId, now);
+    else await ctx.cap("shell.sidebar", "remove", { ids: [tabId] }).catch(() => {});
+    return { undone, message: was === null ? "The page is no longer snoozed." : "The earlier time is back." };
   },
 
   /** The "Open tabs" widget: the same tab list the UI keeps (never private tabs), and whether a closed tab can come back. */
@@ -423,6 +494,11 @@ export default {
   async "browser.widget.recent.v1"(_input: unknown, ctx: Ctx) {
     const [history, bookmarks] = await Promise.all([get<HistoryEntry[]>(ctx, KV.history), get<BookmarksState>(ctx, KV.bookmarks)]);
     return recentPagesWidget(history, bookmarks);
+  },
+
+  /** The "Team pages" widget: what the person is still to read of the team's pages, from the copy this device keeps. */
+  async "browser.widget.team.v1"(_input: unknown, ctx: Ctx) {
+    return teamWidget(await readTeamCopy(ctx, TEAM_PAGES_ROOM, teamRoomProblem), Date.now());
   },
 
   /** "Switch to a tab" in Mini's launcher: every shared tab, or the main list alone when a part of a long one cannot be read. */
@@ -479,6 +555,25 @@ export default {
   /** The pages of the team in front, from the copy this device keeps of what the team shares. Nothing here says which pages anybody has open. */
   async "browser.team.pages.v1"(_input: unknown, ctx: Ctx) {
     return teamAnswer(await readTeamCopy(ctx, TEAM_PAGES_ROOM, teamRoomProblem), Date.now());
+  },
+
+  /**
+   * The round over the pages the team in front watches together: what is due here is looked at, news is told, and a change that was to be
+   * a task becomes one (teamWatchRun.ts). Runs by itself every five minutes on the computer of somebody who is told; `id` is "Check now".
+   * Only the Browser itself asks: a page is looked at for a team on a person's press or by the schedule it set, never for an agent.
+   */
+  async "browser.team.watch.run.v1"(input: { id?: unknown } | undefined, ctx: Ctx) {
+    onlyBrowser(ctx);
+    const id = typeof input?.id === "string" ? input.id : undefined;
+    return runTeamWatches(ctx, teamLooker(ctx, id !== undefined), id);
+  },
+
+  /** One page as anybody would see it, signed in nowhere: what the dialog shows before a page is watched for a team. Nothing is kept. */
+  async "browser.team.watch.look.v1"(input: { url?: unknown; ask?: unknown } | undefined, ctx: Ctx) {
+    onlyBrowser(ctx);
+    const url = typeof input?.url === "string" ? teamUrl(input.url) : null;
+    if (!url) throw new InvalidInput("url must be the address of a page the team can open.");
+    return firstLook(ctx, url, typeof input?.ask === "string" ? cleanAsk(input.ask) : "");
   },
 
   async "browser.kept.list.v1"(input: { source?: unknown; query?: unknown; limit?: unknown; cursor?: unknown } | undefined, ctx: Ctx) {
