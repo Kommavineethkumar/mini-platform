@@ -5,20 +5,25 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, EmptyPanel, IconButton, Listbox, useFieldId, useFocusScope } from "@mini/kit";
 import { userAddress, type Address } from "@mini/types";
 import type { ComponentChildren } from "preact";
-import type { Column, Person, Task } from "./core";
+import type { Column, Ctx, MyTask, Person, Task } from "./core";
 import { AssigneeMark } from "./parts";
 import { LabCard } from "./LabCard";
 import { RoomDayOpen, RoomHead, RoomStrip, moveDays } from "./RoomDays";
+import type { BoardApi } from "./portal";
 import { SLICES, loadWords, roomOf, sliceWords } from "./room";
 import type { RoomRow, Slice } from "./room";
 import { awayLine, awayWhenDue, daysShown } from "./roomAhead";
 import type { Ahead, RoomDay } from "./roomAhead";
+import { elsewhereWords, whereOf } from "./roomElsewhere";
+import { openElsewhere } from "./openElsewhere";
+import { useElsewhere } from "./useElsewhere";
 import { useRoomAhead } from "./useRoomAhead";
 
 /** Unassigned tasks shown before "Show n more". */
 const LIST_CAP = 6;
 
 export interface WhoHasRoomProps {
+  api: Pick<BoardApi, "orgTasks">; ctx: Ctx;
   tasks: Task[]; columns: Column[]; doneColumn: string | undefined; people: Person[]; meId: string; today: string;
   where: string; filtering: boolean; stale: boolean; canWrite: boolean;
   /** Saves who has a task. Null when it was not saved; the board has then said why and read itself again. */
@@ -37,7 +42,9 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
   const columnNames = useMemo(() => new Map(p.columns.map((c) => [c.id, c.name])), [p.columns]);
   const [shown, setShown] = useState<Shown | null>(null);
   const { ahead, asking } = useRoomAhead(p.people, p.meId, p.today);
-  const days = useMemo(() => daysShown(p.today, room.people.flatMap((r) => r.open), ahead), [p.today, room, ahead]);
+  const elsewhere = useElsewhere(p.api, p.ctx, p.people, p.tasks);
+  const othersOf = (r: RoomRow): readonly MyTask[] => (r.here ? elsewhere?.by.get(r.key.replace(/^user:/, "")) : undefined) ?? NONE;
+  const days = useMemo(() => daysShown(p.today, [...room.people.flatMap((r) => r.open), ...[...(elsewhere?.by.values() ?? [])].flat()], ahead), [p.today, room, ahead, elsewhere]);
   /** The day Tab comes to: the one last used, else the first of the first person. */
   const [stop, setStop] = useState<{ key: string; day: string } | null>(null);
   const at = stop && days.some((d) => d.day === stop.day) && room.people.some((r) => r.key === stop.key) ? stop : { key: room.people[0]?.key ?? "", day: p.today };
@@ -77,8 +84,8 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
   const options = useMemo(() => room.people.flatMap((r) => {
     const person = r.here ? p.people.find((x) => `user:${x.id}` === r.key) : undefined;
     const to = person && userAddress(person.id);
-    return person && to ? [{ value: to as string, label: r.name, id: person.id, load: r.open.length ? loadWords(r) : "Nothing open here" }] : [];
-  }), [room, p.people]);
+    return person && to ? [{ value: to as string, label: r.name, id: person.id, load: [r.open.length ? loadWords(r) : "Nothing open here", ...(othersOf(r).length ? [elsewhereWords(othersOf(r).length)] : [])].join(", ") }] : [];
+  }), [room, p.people, elsewhere]);
   /** The choice of who gets a task, beside it: how much each has open, and whether they are away when it is due. */
   const handTo = (t: Task) => {
     const list = p.canWrite ? options.filter((o) => o.value !== t.assignee) : [];
@@ -89,7 +96,11 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
     );
   };
   const list = all || room.unassigned.length <= LIST_CAP + 1 ? room.unassigned : room.unassigned.slice(0, LIST_CAP);
-  const rowProps = { columnNames, today: p.today, onOpen: p.onOpen, handTo, onShow: (next: Shown) => setShown((cur) => (cur && sameShown(cur, next) ? null : next)) };
+  /** A task in a list under a person. One on another board says which, and opens there: it is handed on where it lives. */
+  const card = (t: Task) => ("scope" in t
+    ? <LabCard plain task={t} columnName={whereOf(t as MyTask)} today={p.today} onOpen={() => { openElsewhere(p.ctx, t as MyTask); }} />
+    : <><LabCard plain task={t} columnName={columnNames.get(t.column) ?? ""} today={p.today} onOpen={p.onOpen} />{handTo(t)}</>);
+  const rowProps = { today: p.today, card, onShow: (next: Shown) => setShown((cur) => (cur && sameShown(cur, next) ? null : next)) };
 
   return (
     <section ref={root} class="tb-lab whr" role="dialog" aria-modal="true" aria-label="Who has room" tabIndex={-1}>
@@ -103,7 +114,8 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
       </div>
       <div class="wb-body">
         <div class="whr-in">
-          <p class="whr-note muted">This counts tasks on this board only{ahead ? ", beside what people share in Schedule" : ""}. It does not know how big they are, or what anyone is doing elsewhere.
+          <p class="whr-note muted">This counts tasks on {elsewhere ? "this board and on the others you can open" : "this board only"}{ahead ? ", beside what people share in Schedule" : ""}. It does not know how big they are, or what {elsewhere ? "else anyone has on" : "anyone is doing elsewhere"}.
+            {elsewhere && elsewhere.missed.size > 0 && ` Other boards could not be read for ${elsewhere.missed.size === 1 ? "one person" : `${elsewhere.missed.size} people`}.`}
             {p.filtering && " It shows every task: the board's filters do not apply here."}
             {p.stale && " The board could not refresh, so this is the last confirmed board."}</p>
 
@@ -132,7 +144,7 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
                 {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys of the days inside it */}
                 <div class="whr-people" onKeyDown={(e) => moveDays(e, days.length)}>
                   <RoomHead days={days} />
-                  <ul class="whr-rows">{room.people.map((r) => <Row key={r.key} row={r} shown={shown?.key === r.key ? shown : null} {...rowProps}
+                  <ul class="whr-rows">{room.people.map((r) => <Row key={r.key} row={r} others={othersOf(r)} shown={shown?.key === r.key ? shown : null} {...rowProps}
                     plan={{ days, ahead, stop: at.key === r.key ? at.day : null, onStop: (day) => { if (at.key !== r.key || at.day !== day) setStop({ key: r.key, day }); } }} />)}</ul>
                 </div>
               </>}
@@ -151,17 +163,19 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
 /** A hand-over that can be taken back: who has it now, and who had it before (nobody: null), by address and in words. */
 interface Handed { id: string; to: Address; from: Address | null; was: string }
 /** What is open under a row: the tasks behind a number, or one day. */
-type Shown = { key: string; slice: Slice } | { key: string; day: string };
+type Shown = { key: string; slice: Slice | "others" } | { key: string; day: string };
+const NONE: readonly MyTask[] = [];
 const sameShown = (a: Shown, b: Shown): boolean => a.key === b.key && ("day" in a ? "day" in b && a.day === b.day : "slice" in b && a.slice === b.slice);
 interface RowPlan { days: readonly RoomDay[]; ahead: Ahead | null; stop: string | null; onStop: (day: string) => void }
 
-function Row({ row, shown, plan, columnNames, today, handTo, onShow, onOpen }: {
-  row: RoomRow; shown: Shown | null; /** Left out for a bot, which has no days. */ plan?: RowPlan; columnNames: Map<string, string>; today: string; handTo: (t: Task) => ComponentChildren; onShow: (next: Shown) => void; onOpen: (t: Task) => void;
+function Row({ row, others = NONE, shown, plan, today, card, onShow }: {
+  row: RoomRow; /** What they have open on other boards. */ others?: readonly MyTask[]; shown: Shown | null; /** Left out for a bot, which has no days. */ plan?: RowPlan; today: string; card: (t: Task) => ComponentChildren; onShow: (next: Shown) => void;
 }) {
   const id = useFieldId("whr");
-  const slices = SLICES.filter((s) => row[s].length > 0);
+  const nums = [...SLICES.map((s) => ({ slice: s as Slice | "others", tasks: row[s] as readonly Task[], words: sliceWords(s, row[s].length) })), { slice: "others" as const, tasks: others, words: elsewhereWords(others.length) }].filter((n) => n.tasks.length > 0);
+  const open = others.length ? [...row.open, ...others] : row.open;
   const slice = shown && "slice" in shown ? shown.slice : null, day = shown && "day" in shown ? shown.day : null;
-  const list = slice ? row[slice] : [];
+  const list = nums.find((n) => n.slice === slice);
   const person = row.here ? row.key.replace(/^user:/, "") : null;
   const away = plan && person ? awayLine(person, plan.ahead, today) : "";
   return (
@@ -170,16 +184,16 @@ function Row({ row, shown, plan, columnNames, today, handTo, onShow, onOpen }: {
       <div class="whr-main">
         <div class="whr-name">{row.name}</div>
         {away && <div class="whr-away">{away}</div>}
-        {slices.length === 0 ? <div class="whr-none muted">Nothing open on this board</div>
-          : <div class="whr-nums">{slices.map((s) => (
-              <button key={s} type="button" class="whr-num" aria-label={`${row.name}: ${sliceWords(s, row[s].length)}`} aria-expanded={slice === s} aria-controls={slice === s ? id : undefined} onClick={() => onShow({ key: row.key, slice: s })}>{sliceWords(s, row[s].length)}</button>
-            ))}</div>}
+        {row.open.length === 0 && <div class="whr-none muted">Nothing open on this board</div>}
+        {nums.length > 0 && <div class="whr-nums">{nums.map((n) => (
+          <button key={n.slice} type="button" class="whr-num" aria-label={`${row.name}: ${n.words}`} aria-expanded={slice === n.slice} aria-controls={slice === n.slice ? id : undefined} onClick={() => onShow({ key: row.key, slice: n.slice })}>{n.words}</button>
+        ))}</div>}
       </div>
-      {plan && <RoomStrip name={row.name} id={person} open={row.open} days={plan.days} ahead={plan.ahead} shown={day} stop={plan.stop} panel={id} onStop={plan.onStop} onDay={(d) => onShow({ key: row.key, day: d })} />}
-      {list.length > 0 && slice && <ul id={id} class="whr-tasks" aria-label={`${row.name}: ${sliceWords(slice, list.length)}`}>
-        {list.map((t) => <li key={t.id} class="whr-free"><LabCard plain task={t} columnName={columnNames.get(t.column) ?? ""} today={today} onOpen={onOpen} />{handTo(t)}</li>)}
+      {plan && <RoomStrip name={row.name} id={person} open={open} days={plan.days} ahead={plan.ahead} shown={day} stop={plan.stop} panel={id} onStop={plan.onStop} onDay={(d) => onShow({ key: row.key, day: d })} />}
+      {list && <ul id={id} class="whr-tasks" aria-label={`${row.name}: ${list.words}`}>
+        {list.tasks.map((t) => <li key={t.id} class="whr-free">{card(t)}</li>)}
       </ul>}
-      {plan && day && plan.days.some((d) => d.day === day) && <RoomDayOpen panel={id} name={row.name} id={person} day={day} today={today} open={row.open} ahead={plan.ahead} columnNames={columnNames} handTo={handTo} onOpen={onOpen} />}
+      {plan && day && plan.days.some((d) => d.day === day) && <RoomDayOpen panel={id} name={row.name} id={person} day={day} today={today} open={open} ahead={plan.ahead} card={card} />}
     </li>
   );
 }

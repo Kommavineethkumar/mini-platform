@@ -659,3 +659,24 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent adds a goal its person said ye
     expect((await allowed(t.of("Vic"), "platform.team.goal.add.v1", { title: "Mine" })).done.status).toBe("failed");
   } finally { await t.end(); }
 }, 120_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("an agent asks everyone a poll its person said yes to, and a teammate's agent answers it for them", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: ["dev.mini.platform"], project: "Launch" });
+  const asha = t.of("Asha"), ben = t.of("Ben");
+  try {
+    const asked = await allowed(asha, "platform.team.poll.ask.v1", { text: "Which day for the demo?", answers: ["Monday", "Tuesday"] });
+    expect(asked).toMatchObject({ card: { title: expect.stringMatching(/^Ask everyone a poll/), preview: { text: expect.stringMatching(/Which day for the demo\?[\s\S]*Monday[\s\S]*Tuesday/) } }, done: { status: "ok", output: { asked: true } } });
+    const seen = (await ben.asAgent("Codex", "platform.team.polls.v1")).output;
+    expect(seen.open).toMatchObject([{ from: "Asha", via: "Claude", text: "Which day for the demo?", people: 0, answers: [{ by: [] }, { by: [] }] }]);
+    const pick = await allowed(ben, "platform.team.poll.answer.v1", { poll: seen.open[0].poll, text: seen.open[0].text, pick: ["Tuesday"] });
+    expect(pick).toMatchObject({ card: { preview: { text: expect.stringMatching(/Which day for the demo\?[\s\S]*Tuesday/) } }, done: { status: "ok", output: { changed: true } } });
+    expect((await asha.asAgent("Claude", "platform.team.polls.v1")).output.open[0]).toMatchObject({ people: 1, answers: [{ by: [] }, { by: [expect.stringMatching(/^Ben via /)] }] });
+    // Somebody who only looks reads it and picks nothing.
+    const vic = t.of("Vic");
+    expect((await vic.asAgent("Claude", "platform.team.polls.v1")).output.open).toHaveLength(1);
+    expect((await allowed(vic, "platform.team.poll.answer.v1", { poll: seen.open[0].poll, text: seen.open[0].text, pick: ["Monday"] })).done.status).toBe("failed");
+
+    expect((await asha.asAgent("Claude", "platform.team.lookbacks.v1")).output.looks).toEqual([]);
+    expect((await allowed(ben, "platform.team.lookback.note.v1", { look: "none", about: "The launch", part: "change", text: "Test sooner" })).done).toMatchObject({ status: "failed", why: expect.stringMatching(/not here any more/) });
+  } finally { await t.end(); }
+}, 120_000);

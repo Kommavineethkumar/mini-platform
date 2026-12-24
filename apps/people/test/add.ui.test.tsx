@@ -61,6 +61,9 @@ it("says when the person is here already, and adds only what is new to their car
   await type(BOX, "Asha Rao, asha@example.com, +91 98400 12345");
   await flush(200);
   expect(says()).toContain("Asha Rao is here already.");
+  // A second card for the same person is not the main way on.
+  expect([...root.querySelectorAll("main .btn.primary")].map((b) => b.textContent)).toEqual(["Add to their card"]);
+  expect(says()).toContain("Save as someone else");
   await press("Add to their card");
   expect(store.people).toHaveLength(1);
   expect(store.people[0]?.phones.map((p) => p.value)).toEqual(["+91 98400 12345"]);

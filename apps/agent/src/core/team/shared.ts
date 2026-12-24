@@ -134,10 +134,13 @@ export function choicesOf(conv: Conversation, runs: ReadonlyMap<string, Run>, ch
 }
 
 const STATE = { done: "done", in_progress: "now", pending: "left", blocked: "stuck" } as const;
+const standLine = (raw: unknown) => { const { text, count } = redactSecrets(cleanLine(typeof raw === "string" ? raw : "", STAND_CHARS * 4)); return { text: cleanLine(text, STAND_CHARS), count }; };
+/** A checklist line's words as teammates have them, to tell which line of the person's own chat a part is about. */
+export const standText = (raw: string): string => standLine(raw).text;
 /** The checklist as it would go. One with nothing left says nothing the answers don't, so it is not offered. */
 function standingOf(todo: Conversation["todo"]): Standing | undefined {
   let hidden = 0;
-  const line = (raw: unknown) => { const { text, count } = redactSecrets(cleanLine(typeof raw === "string" ? raw : "", STAND_CHARS * 4)); hidden += count; return cleanLine(text, STAND_CHARS); };
+  const line = (raw: unknown) => { const { text, count } = standLine(raw); hidden += count; return text; };
   const items: StandItem[] = [];
   for (const item of (todo ?? []).slice(0, MAX_STANDS)) {
     const text = line(item.text), why = item.status === "blocked" ? line(item.blockedReason) : "";

@@ -54,6 +54,15 @@ it("finds by any word, opens the first with Enter, and says so when there is no 
   expect(rows()).toHaveLength(4);
 });
 
+it("begins a card with the name that was looked for and not found", async () => {
+  await mount(App, some());
+  await type("Search people", "Nadia Haddad");
+  await press("Add “Nadia Haddad”");
+  expect(root.querySelector("main h1")?.textContent).toBe("Add someone");
+  expect(field("Type what you know, or paste an email signature").value).toBe("Nadia Haddad");
+  expect(rows()).toHaveLength(4);
+});
+
 it("moves with the arrows, Home, End and a typed name, with one Tab stop", async () => {
   await mount(App, some());
   await key("f", { ctrlKey: true }, document.body);

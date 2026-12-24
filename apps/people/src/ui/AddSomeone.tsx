@@ -90,12 +90,12 @@ export function AddSomeone({ adding, onAdding, people, today, tags, onSave, onOp
             <Face name={here.name} size={24} photo={people.find((c) => c.id === here.id)?.photo} />
             <span class="pp-here-said">{here.next ? <><bdi>{here.name}</bdi> is here already. This has something new.</> : <><bdi>{here.name}</bdi> is here already.</>}</span>
             <Button size="sm" onClick={() => onOpen(here.id)}>Open</Button>
-            {here.next && <Button size="sm" onClick={() => void fill()} disabled={busy}>Add to their card</Button>}
+            {here.next && <Button size="sm" kind="primary" onClick={() => void fill()} disabled={busy}>Add to their card</Button>}
           </div>
         )}
         {error && <ErrorNote id={WRONG_ID} error={error} />}
         <div class="pp-add-acts">
-          <Button kind="primary" onClick={() => void save()} disabled={!something || busy || picture.busy} title={`Save (${formatShortcut("Mod+Enter")})`}>{busy ? "Saving…" : "Save"}</Button>
+          <Button kind={here?.next ? undefined : "primary"} onClick={() => void save()} disabled={!something || busy || picture.busy} title={`Save (${formatShortcut("Mod+Enter")})`}>{busy ? "Saving…" : here ? "Save as someone else" : "Save"}</Button>
           {form
             ? <Button kind="ghost" onClick={() => onAdding({ ...adding, form: null })}>Type a line instead</Button>
             : <Button kind="ghost" onClick={() => onAdding({ ...adding, form: formOf(something ? draft : emptyDraft()) })}>Fill in a form instead</Button>}

@@ -5,6 +5,7 @@
 import type { ComponentChildren, Ref } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { formatShortcut, Icon, listStep, RollingNumber, useListMotion, useSettle, useMakesRoom } from "@mini/kit";
+import { BY_KEY } from "@mini/kit/src/rowStops";
 import {
   DAY_MINUTES, KIND_ICON, KIND_LABEL, MINUTE, addDays, atMinute, clock, dayKey, daysBetween, layoutDay, minuteOfDay, moved, rangeLabel, repeatSaid, resized, snap,
   spanInDay, startOfDay, statusOf, type Block, type Entry, type Occurrence, type ScheduleEvent, type Span,
@@ -102,6 +103,8 @@ export interface WeekGridProps {
   rootRef?: Ref<HTMLDivElement>;
   /** The search in the header: what it leaves is another set of events, not a changed one. */
   search?: string;
+  /** Raised each time the person asks for today: the hours go back to now. */
+  toNow?: number;
   /** "Fit my tasks" (Labs): proposed blocks, drawn dashed. They move like events, open where they were proposed, and are not events yet. */
   ghosts?: Occurrence[] | undefined;
   /** "Move the rest of the day" (Labs): of those, the events that are here already and would only move, and where each is now. */
@@ -132,7 +135,7 @@ function Load({ of: load }: { of: DayLoad | undefined }) {
   );
 }
 
-export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, away, onOpenAway, clash, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads, hours, turnout, leads, whoIsAway, kept = [], rootRef, search = "", ghosts, moving, planned, onLeaveOut, taskSaid }: WeekGridProps) {
+export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpenMark, away, onOpenAway, clash, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads, hours, turnout, leads, whoIsAway, kept = [], rootRef, search = "", ghosts, moving, planned, onLeaveOut, taskSaid }: WeekGridProps) {
   const entries = useMemo(() => (ghosts?.length ? [...events, ...ghosts] : events), [events, ghosts]);
   const proposed = useMemo(() => new Set(ghosts?.map((g) => g.id)), [ghosts]);
   /** How many events a day's column holds: what is only proposed is not one. */
@@ -160,8 +163,19 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
     if (!el) return;
     const minute = days.includes(today) ? Math.max(0, minuteOfDay(now) - 90) : hours ? Math.min(...days.map((d) => hours.days[new Date(d).getDay()]?.from ?? DAY_MINUTES), usualOf(hours).from) : 8 * 60;
     el.scrollTop = px(minute);
-    // Only when the days shown change: scrolling back while someone reads would be rude.
-  }, [firstDay, days.length]);
+    // Only when the days shown change, or today is asked for: scrolling back while someone reads would be rude.
+  }, [firstDay, days.length, toNow]);
+
+  // A search leaves only what matches. When none of that is in the hours on screen, they go to the first of it, so that it does not
+  // look as if nothing was found.
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el || !search) return;
+    const box = el.getBoundingClientRect(), found = [...el.querySelectorAll(".ev-body[data-event]")].map((b) => b.getBoundingClientRect()), [to] = found;
+    if (!to || box.height <= 0 || found.some((r) => r.bottom > box.top && r.top < box.bottom)) return;
+    el.scrollTop += to.top - box.top - px(30);
+    // Also when the days change while the search is on.
+  }, [search, firstDay, days.length]);
 
   // Blocks to choose from start in the morning, wherever the grid was: from the first one's half hour on.
   const firstPlanned = planned?.length ? Math.min(...planned.map((g) => minuteOfDay(g.start))) : null;
@@ -327,7 +341,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
       to = day[next];
     }
     e.preventDefault(); // at an edge too: the arrow must not scroll the hours away from the event
-    if (to) columns.current?.querySelector<HTMLElement>(`[data-cell="${CSS.escape(to.key)}"]`)?.focus();
+    if (to) columns.current?.querySelector<HTMLElement>(`[data-cell="${CSS.escape(to.key)}"]`)?.focus(BY_KEY);
   };
   const stopProps = (v: Cell, day: number) => {
     const key = cellKey(v, day);

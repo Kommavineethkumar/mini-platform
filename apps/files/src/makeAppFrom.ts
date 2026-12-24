@@ -24,11 +24,10 @@ function columnOf(name: string, kind: "number" | "date" | "text", cells: readonl
   return repeats ? { name, type: "choice", choices } : { name, type: "text" };
 }
 
-const ROWS = 5;
-/** `count` is the rows that were read: Files knows of no others. */
+/** Every row: Builder keeps them for the app it makes on this device, and a model is shown the first few at most. `count` is the rows that were read: Files knows of no others. */
 const seedTable = (t: ReadTable): SeedTable => ({
   columns: t.columns.map((c, i) => columnOf(c.name, c.kind, t.rows.map((r) => r[i] ?? ""))),
-  rows: t.rows.slice(0, ROWS).map((r) => t.columns.map((_, i) => r[i] ?? "")),
+  rows: t.rows.map((r) => t.columns.map((_, i) => r[i] ?? "")),
   count: t.rows.length,
 });
 

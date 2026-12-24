@@ -17,7 +17,7 @@ monthly, and notifies on a match ([Apple's guide](https://support.apple.com/guid
 | --- | --- |
 | Every sentence goes to Apple Intelligence: some languages, some regions, daily limits | "When it says “Sold out”" and "when anything changes" are checked on the computer, with no model, in any language. Only words that need a reader go to one, the person's own, and only after a yes |
 | The alert says that an update was found | The alert quotes the line that made it true and opens the page at it |
-| No history of what changed | The last 40 checks are kept, with the lines that were new and gone |
+| No history of what changed | A timeline of up to 100 versions, any two compared ([watch-history.md](watch-history.md)), and the last 40 checks |
 | Apple's guide does not say what happens when a page needs a sign-in or stops answering | Every failure has a reason in plain words and one thing to do; one notice, however many pages it hit; and every watch says when its page was last really read |
 | No published end for a forgotten watch | Every watch has a last day (90 days unless chosen), and says when it ends |
 | Once an hour at most | Every 15 minutes at most |
@@ -36,11 +36,12 @@ what Mini will do (`means`).
 | `change` | nothing, "when this page changes", "any updates" | Comparing the page's lines with the check before. Dates, times, counters and a paragraph that moved do not count (the filter of [Look again](../../apps/browser/src/core/lookAgain.ts)) |
 | `details` | "when a time, gate or status changes", "when the opening hours change" | Comparing each line that holds a time, or says where or how things stand (`core/pageDetails.ts`), with the same line before: with the same words around the value, or under the same label. It finds what `change` leaves out: "Departure 10:15" to "11:05", "Gate" with "B12" under it. A clock, a countdown and "updated 3 minutes ago" do not count. Times are found in any language, the words for a gate or a status in English |
 | `says` | `when it says "Sold out"`, `"Sold out" is gone`, "when it mentions Priya Nair" | Looking for the words as whole words, whatever the case, accents, quotes or line breaks. Menus and the foot of the page are searched too |
+| `posts` | "when there are new posts", "new jobs", "a new episode" | The site's own feed, or the list of headlines on the page, against the posts that are known ([new-posts.md](new-posts.md)) |
 | `price` | "when it costs ₹1,000 or less", "when the price drops", "when it drops by 10%", "when the price changes" | The shop reader, with no model ([shop-prices.md](shop-prices.md)) |
 | `stock` | "when it’s back in stock", "when size M is back in stock" | The same |
-| `meaning` | everything else: "when tickets go on sale", and every sentence without quotes in another language than English | The person's model, only when the page is different from the last time it was asked |
+| `meaning` | everything else: "when tickets go on sale", and what the words of 16 more languages do not cover ([watch-languages.md](watch-languages.md)) | The person's model, only when the page is different from the last time it was asked |
 
-A watch tells when a rule **becomes** true. After a match it is done, unless `once` is false (the default for `change` and `details`): then it goes on,
+A watch tells when a rule **becomes** true. After a match it is done, unless `once` is false (the default for `change`, `details` and `posts`): then it goes on,
 and tells again when it was false in between, or when a new line makes it true again.
 
 When the person hears of a match is decided apart from the watch, in [page-updates.md](page-updates.md): in one summary a day, or right
@@ -109,7 +110,7 @@ time of day follows the clock where the person is.
 * **Private tabs are never watched.** `private: true` or a `tabId` the worker cannot see is refused.
 * **Sites whose pages Mini never keeps** (mail, sign-in, bank, health, and the person's own "Never keep this site") are refused.
 * **Addresses on the person's own network** are refused, by the watcher and again by the host.
-  A page whose own script leads there, or to a site the organisation blocks, is closed at once and nothing of it is read. A redirect to
+  A page's own script cannot lead there either, nor to a site the organisation blocks: the engine does not ask for the address. A redirect to
   either is not followed. A page that ends up at a site Mini never keeps gives nothing of itself either (`never_kept`).
 * **Links that may let somebody in** (a one-time part, a token in the query) are refused: a check would use them up.
 * The page's text stays on the device. It goes to a model only for a `meaning` watch with `allowModel`, at most 24 times a day, at most
@@ -128,7 +129,7 @@ another app sees and changes **only the watches it made**. The owner is the host
 | `browser.watch.create.v1` | `{url, part?, ask?, title?, every?, at?, once?, days?, tell?, allowModel?, ref?, call?, tabId?, private?, check?}` | `{watch, created, check?, alreadyTrue}`. Looks once right away (`check: false` leaves that to the schedule). The same page and words from the same maker are one watch (`created: false`) |
 | `browser.watch.edit.v1` | `{id, …the same}` | `{watch}`. Other words or another page start from a first look; one that was done goes on |
 | `browser.watch.pause.v1` | `{id, paused?}` | `{watch}`. `paused: false` goes on |
-| `browser.watch.remove.v1` | `{id}` | `{removed}`. What was kept of the page goes too |
+| `browser.watch.remove.v1` | `{id}` | `{removed}`. What was kept of the page goes too, its history included |
 | `browser.watch.restore.v1` | `{watch, checks?}` | `{restored}`. Undo of a removal. The person's alone |
 | `browser.watch.list.v1` | `{id?, url?, ref?}` | `{watches}`, those with a problem first |
 | `browser.watch.state.v1` | `{ref?}` | `{watches}`: id, ref, status, every, lastAt, lastOkAt, matchedAt and the problem's code, with nothing of the page. For an app that follows its own watches in the background: `list`, `results` and `events` hold the person's private content, so Mini asks them each time another app calls one (`reads: "sealed"`). What changed comes with `call` |
@@ -226,12 +227,14 @@ other words beside them.
 | `gone` | 404, 410, a short page whose title says so, a page sent on to the site's front page | yes |
 | `moved` | A redirect to another address with less than half of the page as it was. The same page at a new address is no trouble, and an address that always led on ("latest post") cannot move | yes |
 | `part_gone` | For watches of one part of a page: the rest is there, the part is not | yes |
+| `table_gone` | For watches of a table: the page is there, the table is not, or two fit equally well | yes |
 | `refused` | 403, 451 and the other 4xx | yes |
 | `unsafe` | The host could not trust the site's certificate | yes |
 | `too_large`, `not_a_page`, `not_public` | The host's limit, the content type, the address | yes |
 | `never_kept` | The list of sites whose pages Mini never keeps, asked of the watch's own address before anything is loaded, and of the address the page ends up at. A sign-in address there is `sign_in` | yes |
 | `blocked` | The organisation's policy (`core/orgRules.ts`), asked before the page is, and again before each address a redirect leads to | yes |
 | `not_allowed`, `no_model` | The person or a rule took a permission away; no model is set up | yes |
+| `no_posts` | For watches of new posts: no feed and no list of posts on the page | no |
 | `offline`, `no_site`, `slow`, `site_error`, `slow_down` | No answer, no such name, no answer in time, 5xx or a page "down for maintenance", 429 | no |
 | `empty`, `looks_wrong`, `mini_error`, `model_failed` | Nothing on the page, a check that broke in Mini or at the model | no |
 | `no_connection` | A check pressed while the computer has no way out (by themselves checks then wait); or two or more sites were asked in one go and not one answered. It counts against none of the pages; after three such sites the rest are not asked | no |
@@ -281,10 +284,12 @@ Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.seen`, `.t
 | Setup and managing screens | [The screens](#the-screens) |
 | Watching one part of a page | Done: [One part of a page](#one-part-of-a-page) |
 | Prices and stock | Done: `core/shop.ts`. With one part of a page watched, the reader gets that part's lines alone |
+| New posts of a site | Done: `posts/`, [new-posts.md](new-posts.md) |
 | Dates | A kind in `Rule`, a pattern in `core/rule.ts` and a case in `judge` |
 | What is said about failures | `trouble`, `checkedSays` and `note` on every watch; the `trouble` and `recovered` events; `core/trouble.ts` for the words. A feature that finds a new way to fail adds a code there and in `core/types.ts` |
 | A daily summary | Built: [page-updates.md](page-updates.md) |
 | A log in Tables or Notes | [A log](#a-log): `log/`, and `<WatchLog watch={watch} />` (`ui/WatchLog.tsx`) as a row of a screen that shows one watch |
+| A table kept up to date in Tables | `table/`, [page-tables.md](page-tables.md). `table` on a watch says which table; only `browser.table.keep.v1` from the Browser's own window makes one. Its pace can be changed with `edit`, its page and words cannot |
 | A recipe | Done: `startRecipes` in `recipes.ts` ([recipes-page-change.md](recipes-page-change.md)). A watch's own screen can open Recipes with the page chosen |
 | A snoozed tab that comes back when its page changes | [snooze-until-change.md](snooze-until-change.md): a watch with `tell: "off"`, which only the Browser itself can make. It tells nobody, keeps no events and is in no list unless it is asked for by `id` or `ref` |
 | Trips | `apps/trips/src/browserWatch.ts`: a quiet `details` watch for the page of a booking, closer together as its day comes near |
@@ -320,6 +325,9 @@ is waited for and how often, and how it goes; the page's own words stand in quot
 about it: Pause, Resume, Keep watching (in its last week), Watch again, or the way out of a trouble (Open page, Change address, Watch the new page). The rest is in the row's menu. Removing can be undone.
 A check never moves a row. A search comes with more than eight.
 
+**Changes over time**, in each row's menu, is how that page has changed: a timeline in words, any two versions compared, and what is kept
+of it ([watch-history.md](watch-history.md), `ui/WatchHistory.tsx`).
+
 **Pages you visit.** The last part of the page is one switch, **Show what changed since your last visit** (`ui/VisitedChanges.tsx`, the
 setting `labsLookAgain`; before that it was What changed on a page in Labs). A watched page is one Mini checks by itself; this is for
 the pages a person opens themselves: when they come back, the address bar says what is new, and the changes open under it, with
@@ -339,6 +347,8 @@ that it can tell the person only inside its own window, with the way to turn the
 | What is said about a page that can't be checked | `trouble` from `core/trouble.ts`: its words in the row (`lineOf`), its one `fix` on the row's button (`fixOf` in `ui/WatchedPages.tsx`) |
 | One summary a day, or at once | "When Mini tells you" in More options, in the line under that heading before it is opened, and "Tell me right away" in the row's menu. Certain words, a price or stock are one moment the person waits for, so the form starts with right away; "anything new" starts with the summary |
 | A log in Tables or Notes | The row's own menu, after Edit: Keep a log, which opens `ui/WatchLog.tsx` in a dialog. Undo of a removal brings the log back too |
+| A table kept up to date | Its row opens `ui/WatchTable.tsx` where another opens the form |
+| A page behind a sign-in | "Use my sign-in…", where the form says that the page needs one, and in More options for a page in a tab. It opens a form of its own, and its rows stand last in the list, under "With your sign-in" ([watch-signed-in.md](watch-signed-in.md)) |
 | Offers to watch, on or off | The menu for all pages, beside "Watch a page": Offer to watch pages ([watch-offers.md](watch-offers.md)) |
 | Another way into the form | `askWatch({url, title, tabId, ask})`, filled in as far as is known. Nothing is watched until the person presses the button |
 
@@ -380,18 +390,20 @@ once before it takes this version.
 
 ## Not done, and known
 
-* A page behind a sign-in cannot be watched: it is read as a visitor sees it. Reading it in the person's own tab while they have it open
-  would be a way.
-* The sentences are read in English. In other languages words in quotes are not enough by themselves unless they stand alone; the rest is `meaning`.
+* A page behind a sign-in cannot be watched this way: it is read as a visitor sees it. Reading it in the person's own open tab, after a yes
+  for the site, is a feature apart from this one: [watch-signed-in.md](watch-signed-in.md). Nothing in this file applies to it.
+* Sentences are read in English and in the languages of [watch-languages.md](watch-languages.md), whose words no native speaker has checked yet.
 * The built-in engine on macOS and Windows does not hold downloads, so a page that starts one by itself while it is opened out of sight
   would put a file in Downloads.
 
 From a review of every way Mini opens or passes on a page by itself:
 
-* **The hidden page makes one request before it is closed** when its own script leads to a site the organisation blocks or to an address on
-  the person's own network. A redirect of the plain request does not: Mini takes those itself, one at a time. Stopping the other needs a
-  guard in the host: `host.webview create {stayOut: {ownNetwork, sites}}`, held to in the built-in engine's navigation handler
-  (`crates/mini-desktop/src/native/pages.rs`) and where the Chromium packs already pause a page's documents (`Fetch.requestPaused`).
+* **What keeps the hidden page from a blocked site and the person's own network** is the engine: `host.webview create {stayOut}` (CONTRACT
+  § 3.1), which only this page asks for. The address is refused before it is asked for, in the page and in a frame of it, and `list` says why
+  (`stayedOut`). It was tried on Linux in the built-in engine and in the Chromium pack; macOS and Windows share that code and were not tried. CEF never opens this
+  page, which is private, and refuses a `create` with `stayOut`. A page of a watch
+  that an agent set up is also held to the sites where the organisation lets an agent act, frames in it included. Still open: a public name
+  that resolves to a private address, and what a page loads into itself.
 * The same review found nothing to change in these: a recipe that a page started may not put the page's words into a command, and a Bot gets
   them marked as somebody else's; a notice's words are kept nowhere; `web.pdf` asks the organisation's rules again at each redirect; saving
   a page's files and page checks ask them of every address they open.

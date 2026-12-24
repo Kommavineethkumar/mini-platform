@@ -140,7 +140,7 @@ export interface Person { id: string; name: string }
  * the app came from", reviewFollows.ts): Builder's own way back to the app, exactly `{ project }` (its random project id), and
  * nothing else, so any device that lists the session knows which app it became the review of. Read strictly (`listedMadeOf`).
  */
-export interface SessionInfo { title: string; kind: Kind; starts?: number; ends?: number; by: Person; at: number; talk?: string; review?: string; made?: { project: string }; from?: RemixFrom }
+export interface SessionInfo { title: string; kind: Kind; starts?: number; ends?: number; by: Starter; at: number; talk?: string; review?: string; made?: { project: string }; from?: RemixFrom }
 
 /**
  * Remix (Labs; remix.ts): where a remixed session came from, kept so its makers stay credited. The source's id, title
@@ -148,6 +148,11 @@ export interface SessionInfo { title: string; kind: Kind; starts?: number; ends?
  * how many people wrote cards in all, and how many cards came along. Nothing else of the source is copied here.
  */
 export interface RemixFrom { session: string; title: string; kind: Kind; makers: Person[]; people: number; cards: number }
+/**
+ * Who a listing says started it. A remix keeps its credit line here too: versions before remixes write a listing afresh when the
+ * session is opened with another title or time, from the fields they know, and pass only `by` on as they found it.
+ */
+export type Starter = Person & { from?: RemixFrom };
 export const REMIX_MAKERS = 8;
 /** The most cards a remix carries over. */
 export const REMIX_CARDS = 400;
@@ -352,6 +357,10 @@ export function isRemixFrom(x: unknown): x is RemixFrom {
   if (!Array.isArray(x.makers) || x.makers.length > REMIX_MAKERS || !x.makers.every(isPerson)) return false;
   return isCount(x.people, 10_000) && x.people >= x.makers.length && isCount(x.cards, REMIX_CARDS);
 }
+
+/** Which session a listing was remixed from: its credit line, or the copy with who started it when an older version dropped the line. */
+export const remixedFrom = (info: Pick<SessionInfo, "by" | "from"> | undefined): RemixFrom | undefined =>
+  info?.from ?? (isRemixFrom(info?.by.from) ? info.by.from : undefined);
 
 /** Why a value cannot be stored in a session's room; null when it can. */
 export function itemProblem(x: unknown): string | null {
@@ -687,7 +696,9 @@ export function listSessions(entries: Iterable<Entry<SessionInfo>>, now: number)
   const out: SessionList = { now: [], next: [], earlier: [] };
   for (const e of entries) {
     if (!SESSION_ID.test(e.id) || sessionProblem(e.value) !== null) continue;
-    const { title, kind, starts, ends, by, at, from } = e.value;
+    const { title, kind, starts, ends, at } = e.value, from = remixedFrom(e.value);
+    // The copy of a remix's credit line stays in the list: everyone who reads a row gets the person alone.
+    const by: Person = "from" in e.value.by ? { id: e.value.by.id, name: e.value.by.name } : e.value.by;
     const row: Listed = { session: e.id, title, kind, by, at, ...(starts !== undefined && ends !== undefined ? { starts, ends } : {}), ...(from ? { from } : {}) };
     if (starts !== undefined && ends !== undefined && starts <= now && now < ends) out.now.push(row);
     else if (starts !== undefined && starts > now) out.next.push(row);

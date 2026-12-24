@@ -309,8 +309,15 @@ describe("the week", () => {
     await press("Add the rest: 1 dish");
     await press("Show list");
     expect(items()).toEqual(["Onions, 5", "Dal, 1 cup"]);
-    await press("This week"); await press("Add this week to shopping");
-    expect(text()).toContain("Everything planned here was added to your list already.");
+    // With all of it there the button goes to the list; adding it again is in the menu.
+    await press("This week"); expect(has("Add this week to shopping")).toBe(false);
+    await press("More"); await press("Add to shopping again");
+    expect(text()).toContain("Everything planned here was added to your list already."); await press("Close");
+    await press("Show shopping list");
+    expect(items()).toEqual(["Onions, 5", "Dal, 1 cup"]);
+    // A dinner for more people needs more, so there is something to add.
+    await press("This week"); await press("More for Pie"); await press(/^Change servings/); await write("For how many", "8"); await press("Save");
+    expect(has("Show shopping list")).toBe(false); expect(has("Add this week to shopping")).toBe(true);
   });
 });
 
@@ -338,7 +345,11 @@ describe("shopping", () => {
     await open({ tab: "shopping" });
     for (const t of ["2 onions", "carrots", "milk"]) { await write("Add something to buy", t); await key("Enter"); expect(focused()).toBe("Add something to buy"); }
     expect(items()).toEqual(["Onions, 2", "Carrots", "Milk"]);
+    // The line under the heading is there before the first tick, so that nothing moves with it.
+    const line = () => document.querySelector(".head-text p")?.textContent;
+    expect(line()).toBe("Tick what you have.");
     await press(/^Onions2$/);
+    expect(line()).toBe("1 tickedClear ticked");
     expect(items()).toEqual(["Carrots", "x Onions, 2", "Milk"]); expect(focused()).toBe("Carrots");
     expect(h.title).toBe("2 things to buy");
     await key("ArrowDown"); expect(focused()).toBe("Onions2"); await key("End"); expect(focused()).toBe("Milk");

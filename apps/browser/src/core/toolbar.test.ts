@@ -457,7 +457,11 @@ it.each(["tab-one", null] as const)("preserves the optional address scope %s thr
 describe("toolbarMenu, its groups", () => {
   it("says which rows are about the page and which need words selected on it", () => {
     for (const id of ["menu:openSystem", "page:askPage"]) expect(groupOf(base, id)).toBeDefined();
-    expect(toolbarMenu(base).filter((e) => groupOf(base, e.id) === MENU_GROUPS.selected.label && !e.kind).map((e) => e.id)).toEqual(["page:askSelection", "page:noteSelection", "page:sendSelection", "page:editor", "page:speak"]);
+    expect(toolbarMenu(base).filter((e) => groupOf(base, e.id) === MENU_GROUPS.selected.label && !e.kind).map((e) => e.id)).toEqual(["page:askSelection", "page:noteSelection", "page:sendSelection", "menu:copySource", "menu:copyPassage", "page:editor", "page:speak"]);
+  });
+  it("points selected words out to the team only where there is a team", () => {
+    expect(groupOf({ ...base, teamPage: true }, "menu:teamPassage")).toBe(MENU_GROUPS.selected.label);
+    for (const none of [base, { ...base, teamPage: true, standalone: true }]) expect(toolbarMenu(none).some((e) => e.id === "menu:teamPassage")).toBe(false);
   });
   it("has no group about a page where there is no web page", () => {
     const labels = toolbarMenu({ ...base, web: false, agentStorage: false }).filter((e) => e.fold).map((e) => e.label);

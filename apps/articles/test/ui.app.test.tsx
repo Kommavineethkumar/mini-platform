@@ -269,3 +269,16 @@ it("Try again leaves the keyboard on the page once the sites are here", async ()
   expect(text()).not.toContain("Mini was busy.");
   expect(document.activeElement?.closest(".scroll")).not.toBeNull();
 });
+
+it("asks nobody to pick from an empty list", async () => {
+  await start({ width: 1400, change: (s) => { s.saved = []; } });
+  const cover = () => document.querySelector(".front .cover-sub")?.textContent;
+  await press("Saved");
+  expect(cover()).toBe("What you save opens here, with or without a connection.");
+  await press("Sites");
+  expect(cover()).toBe("Pick one to see all of its posts.");
+  stop();
+  await start({ width: 1400, change: (s) => { s.sites = []; s.posts = []; } });
+  await press("Sites");
+  expect(cover()).toBe("The posts of each site you follow open here.");
+});

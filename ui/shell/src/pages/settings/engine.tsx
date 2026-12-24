@@ -9,7 +9,7 @@ import type { PageProps } from "../common/shell";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import { labEngineSites } from "../../state/labSignals";
 import { appById } from "../../state/store";
-import { offerFor, recentUpdates, refreshUpdates, startUpdate, updateFailureFor, updateOffers, updatingApps } from "../../state/updates";
+import { offerFor, recentUpdates, refreshUpdatesIfStale, startUpdate, updateFailureFor, updateOffers, updatingApps } from "../../state/updates";
 import { UPDATED_FOR_MS, parseOffers, type UpdateOffer } from "../../state/updatesModel";
 import { useCoreSettings } from "./core";
 import { engineBus, switchWatcher } from "./engineLive";
@@ -76,7 +76,7 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
   const [checking, setChecking] = useState<string | undefined>();
   const [notes, setNotes] = useState<Record<string, string>>({});
   const setNote = (id: string, text: string | undefined) => setNotes((n) => { const { [id]: _gone, ...rest } = n; return text ? { ...rest, [id]: text } : rest; });
-  useEffect(() => { void refreshUpdates(); }, []);
+  useEffect(() => { void refreshUpdatesIfStale(); }, []);
 
   const download = (e: EngineInfo) => act.run(async () => {
     setProgress((p) => ({ ...p, [e.id]: { id: e.id, phase: "downloading", received: 0, total: e.downloadBytes } }));

@@ -5,6 +5,7 @@ import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, ListRow, Skeleton } 
 import type { CollabScope } from "@mini/types";
 import { GOALS_MAX, GOAL_TITLE, LINKS_MAX, cleanGoal, dueWords, farOf, farWords, inside, isLate, sameGoal, type Far, type Goal, type GoalWords, type Piece } from "../state/goals";
 import { closeGoals, dropGoal, goalsRead, goalsSheet, keepGoal, markReached, readGoals, undoGoal, type Goals, type Kept } from "../state/goalsStore";
+import { openLooks } from "../state/lookBackStore";
 import { openItemOf } from "../state/itemDiscussions";
 import { viaWords } from "../state/itemThreadLogic";
 import { STARTER_APPS } from "../state/starterApps";
@@ -100,6 +101,7 @@ function Sheet({ scope, at }: { scope: CollabScope; at?: string }) {
             <h3 id="goals-reached">Reached lately</h3>
             <ul>{read.reached.map((g) => (
               <li key={g.id}><div>{g.title}<small>{dueWords(g, now)}</small></div>
+                {may && <Button size="sm" kind="ghost" label={`Look back on “${g.title}”`} disabled={busy} onClick={() => { closeGoals(); openLooks(scope, { start: g.title }); }}>Look back</Button>}
                 {may && <Button size="sm" kind="ghost" label={`Open “${g.title}” again`} disabled={busy || full} onClick={() => void act(() => markReached(scope, g, false), "This goal is open again", `[data-goal="$"] h3`)}>Open again</Button>}</li>
             ))}</ul>
           </section>

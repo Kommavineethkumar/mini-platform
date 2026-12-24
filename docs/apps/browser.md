@@ -34,6 +34,17 @@ Those need no AI service. Other sentences, such as `tickets go on sale`, need yo
 
 When Mini can't read a page, its row says why and what to do. That is never told as a change.
 
+## Pages you sign in to
+
+Mini checks pages as a visitor. For an order, a booking or an application in your account, open the page, choose `Watch this page…`, then `Use my sign-in…`. `Allow and watch` is your yes for that site.
+
+- **Where it reads:** only your own open tab, on this computer. Close the tab, and Mini waits until you open the page again.
+- **What it looks for:** words in quotes, or anything new. No AI service reads these pages.
+- **`Refresh the tab every hour`:** off unless you tick it. It works while the tab is behind another one, for a day after you last looked.
+- **What it keeps:** none of the page's words, so it tells you that something changed, not what.
+
+Mini never does this for mail, banks, payments or health pages, in private tabs, or for a team. If the site signs you out, the row says so, and Mini goes on once you are back. `Stop watching` takes your yes back and forgets the page. These pages are in `Watched pages`, under `With your sign-in`.
+
 ## When Mini tells you
 
 - **Daily summary:** one notice at 9:00 AM with every page that changed. A day without changes has none.
@@ -65,6 +76,14 @@ Choose `Snooze this tab`. The page goes away and comes back when you said:
 In a tab group's menu choose `Open at a set time…`, or `Open pages at a set time…` in the Browser's menu. Pick the time and the pages. They load quietly a few minutes before and wait as one tab group, with one notice. The page you are on stays in front.
 
 `Skip this time`, `Open now` and `Stop opening these` are in the same window. Private tabs can't be in a set.
+
+## Have a few saved pages ready to read
+
+Open `Read later` in the Browser's menu and press `Have a few ready each morning…`. Pick the time and how many pages. Mini then chooses them from Read later and keeps their words on this computer, so they open at once, also without the internet.
+
+`Ready to read` says how long each page takes, what it is about in its own words, and why it is there. `Swap` shows another one and `Not today` takes one off. Nothing leaves Read later until you read or remove it. In quiet hours the list is there, and the notice comes when they end.
+
+Mini reads the pages without your sign-in. A page it can't read stays on Read later, and another one takes its place.
 
 ## Give Mini a job on the web
 
@@ -99,7 +118,7 @@ Mini has to be open on the computer of someone who is told, or nobody looks. A t
 
 ## What it can't do
 
-- **Pages behind a sign-in:** Mini looks as a visitor who isn't signed in, so it can't watch your account, your mail or your bank. `When it changes` has the same limit. Private tabs are never watched.
+- **Pages behind a sign-in, with the tab closed:** Mini looks as a visitor who isn't signed in. It reads a page of your account only [in your own open tab](#pages-you-sign-in-to). `When it changes` looks as a visitor too. Private tabs are never watched.
 - **Checks for people:** Mini doesn't get past "prove you are human".
 - **Between two looks:** something that comes and goes in between is missed. Mini looks every 15 minutes at the most.
 - **While Mini is closed or the computer sleeps:** nothing is checked. Mini looks again when it is back.

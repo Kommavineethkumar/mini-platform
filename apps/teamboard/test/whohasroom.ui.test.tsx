@@ -6,11 +6,11 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Task } from "../src/core";
 
-const h = vi.hoisted(() => ({ request: vi.fn(), toast: vi.fn(), toastError: vi.fn(), settings: {} as Record<string, unknown>, schedule: null as object | null, call: vi.fn(), on: new Map<string, Set<(v: unknown) => void>>(), sidebar: vi.fn(async () => {}) }));
+const h = vi.hoisted(() => ({ request: vi.fn(), toast: vi.fn(), toastError: vi.fn(), openView: vi.fn(), settings: {} as Record<string, unknown>, params: {} as object, schedule: null as object | null, call: vi.fn(), on: new Map<string, Set<(v: unknown) => void>>(), sidebar: vi.fn(async () => {}) }));
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
-  view: { id: "main" }, context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" },
+  view: { id: "main", get params() { return h.params; } }, context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" },
   get settings() { return h.settings; },
-  kv: { get: async () => undefined, set: async () => {} }, ui: { toast: h.toast, toastError: h.toastError, openView() {} },
+  kv: { get: async () => undefined, set: async () => {} }, ui: { toast: h.toast, toastError: h.toastError, openView: h.openView },
   on: (type: string, fn: (v: unknown) => void) => { const s = h.on.get(type) ?? new Set(); s.add(fn); h.on.set(type, s); return () => { s.delete(fn); }; },
   onActive: () => () => {}, activeInterval: () => () => {}, portal: { request: h.request }, request: async () => ({ comments: [] }),
   cap: async () => ({ actions: [{ id: "schedule.events.list.v1" }] }), call: h.call,
@@ -28,14 +28,16 @@ const task = (id: string, who: string | null, o: Partial<Task> = {}): Task => ({
 const people = [{ id: "zoe", name: "Zoe", email: "z@x.test", role: "member" }, { id: "ana", name: "Ana", email: "a@x.test", role: "member" }];
 let tasks: Task[] = [];
 let write = true;
+let others: (() => object[]) | null = null;
 let patch: (id: string, body: { assignee: string | null; base: Task }) => Promise<unknown> = async () => ({});
 const patches: { id: string; assignee: string | null; base: Task }[] = [];
 const root = document.createElement("div");
 document.body.append(root);
 
 beforeEach(() => {
+  h.params = {};
   h.schedule = null; h.call.mockReset(); h.call.mockImplementation(async () => { if (!h.schedule) throw new Error("refused"); return h.schedule; });
-  h.settings = { labsWhoHasRoom: true }; write = true; patches.length = 0;
+  h.settings = { labsWhoHasRoom: true }; write = true; others = null; patches.length = 0;
   tasks = [task("free", null), task("free2", null, { order: 1 }), task("z1", "zoe", { column: "doing", labels: ["blocked"], due: "2020-01-01" }), task("z2", "zoe")];
   patch = async (id, body) => {
     const t = tasks.find((x) => x.id === id);
@@ -49,6 +51,7 @@ beforeEach(() => {
         columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }], fields: [] },
       tasks: structuredClone(tasks), people, can: { write, columns: true },
     };
+    if (method === "GET" && /^\/?orgs\/org_1\/tasks/.test(path)) { if (!others) throw Object.assign(new Error("no"), { code: "forbidden" }); return { tasks: others() }; }
     if (method === "GET" && path.includes("/milestones")) return { milestones: [] };
     if (method === "GET" && path.replace(/^\//, "") === "me") return { user: { id: "ana", name: "Ana" } };
     if (method === "PATCH" && body) { const id = path.split("/").pop() ?? ""; patches.push({ id, ...body }); return patch(id, body); }
@@ -225,4 +228,36 @@ it("says that Schedule could not answer, and still shows the tasks due", async (
   await mount(); await openView();
   await vi.waitFor(() => expect(view()?.textContent).toContain("Schedule could not say who is away or busy."));
   expect(cells("Zoe")[0]?.getAttribute("aria-label")).toMatch(/: nothing due$/);
+});
+
+it("counts what people have on the other boards the reader can open, on their days too, and opens one there", async () => {
+  const far = (id: string, o: object = {}) => ({ ...task(id, "ana", { projectId: "prj_2", boardId: "b2", ...o }), columnName: "Doing", done: false, scope: { workspace: { id: "ws_1", name: "Team" }, project: { id: "prj_2", name: "Website" } } });
+  others = () => [far("w1", { due: day(1) }), far("w2"), far("w3", { done: true })].map((t, i) => (i === 2 ? { ...t, done: true } : t));
+  await mount(); expect(h.request.mock.calls.some((c) => /orgs\/org_1\/tasks/.test(String(c[2])))).toBe(false); // asked only while it is open
+  await openView(); await vi.waitFor(() => expect(rows()[0]).toEqual(["Ana (you)", "Nothing open on this board", "2 on other boards"]));
+  expect(view()?.textContent).toContain("This counts tasks on this board and on the others you can open.");
+  expect(cells("Ana (you)").filter((c) => c.getAttribute("aria-label")?.includes("1 task due"))).toHaveLength(1);
+  await press(view()?.querySelector('[aria-label="Ana (you): 2 on other boards"]'));
+  const list = view()?.querySelector(".whr-tasks");
+  expect([...(list?.querySelectorAll(".lab-card-m > span:first-child") ?? [])].map((x) => x.textContent)).toEqual(["Website · Doing", "Website · Doing"]);
+  expect(list?.querySelector(".mini-listbox")).toBeNull(); // it is handed on where it lives
+  await press(list?.querySelector("button"));
+  expect(h.openView).toHaveBeenCalledWith(expect.objectContaining({ params: { task: "w1" }, context: expect.objectContaining({ project: "prj_2" }), beside: true }));
+});
+
+const asked = async (args: object) => { await act(async () => { for (const fn of h.on.get("command") ?? []) fn({ args }); }); await settle(); };
+it("opens when it is asked for from outside, as the board opens and while it is open, and says why when it cannot", async () => {
+  h.params = { show: "room" };
+  await mount(); await vi.waitFor(() => expect(view()).toBeTruthy());
+  await act(() => render(null, root)); h.params = {};
+  await mount(); expect(view()).toBeNull();
+  await asked({ show: "room" }); await vi.waitFor(() => expect(view()).toBeTruthy());
+  await act(() => render(null, root)); h.settings = { labsWhoHasRoom: false };
+  await mount(); await asked({ show: "room" });
+  expect(view()).toBeNull();
+  expect(root.textContent).toContain("Who has room is off");
+  await press(byText("Open Labs"));
+  expect(h.openView).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "labs", row: "lab-whohasroom" } });
+  await setSettings({ labsWhoHasRoom: true }); await vi.waitFor(() => expect(view()).toBeTruthy());
+  expect(root.textContent).not.toContain("Who has room is off");
 });

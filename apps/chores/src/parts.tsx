@@ -36,8 +36,8 @@ export function useMessages() {
     setToasts((all) => all.filter((t) => t.id !== id));
   }
   const failed = (e: unknown) => setToasts((all) => [...all, { id: ++last.current, text: explain(e), kind: "warn", duration: TOAST_MS }]);
-  /** `holds`: the row that keeps its old place until this message goes. */
-  function say(text: string, sub?: string, back?: () => Promise<unknown>, holds?: string) {
+  /** `holds`: the row that keeps its old place until this message goes. Gives back the message's id. */
+  function say(text: string, sub?: string, back?: () => Promise<unknown>, holds?: string): number {
     const id = ++last.current;
     const run = back && (async () => {
       try { await back(); } catch (e) { failed(e); }
@@ -45,10 +45,11 @@ export function useMessages() {
       setToasts((all) => all.filter((t) => t.id !== id));
     });
     setToasts((all) => [...all, { id, text, duration: TOAST_MS, ...(sub ? { sub } : {}), ...(holds ? { holds } : {}), ...(run ? { actions: [{ label: "Undo", run }] } : {}) }]);
+    return id;
   }
   /** Runs a change made outside a dialog, where a problem has no form to show in. */
   const attempt = async (work: () => Promise<void>) => { try { await work(); } catch (e) { failed(e); } };
-  return { held, hold, say, failed, attempt, stack: <ToastStack items={toasts} label="Messages" center pauseOnHover pauseWhenHidden onDismiss={drop} /> };
+  return { held, hold, say, drop, failed, attempt, stack: <ToastStack items={toasts} label="Messages" center pauseOnHover pauseWhenHidden onDismiss={drop} /> };
 }
 
 /** The line over the list, and what comes next when nothing is due. */

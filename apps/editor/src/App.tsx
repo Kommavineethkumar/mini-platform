@@ -42,11 +42,19 @@ import { type LeftAt, LeftStore } from "./leftAt";
 import { askMark, LastWorkStore } from "./lastWork";
 import { spotNow, spotOf } from "./sameLine";
 import { WelcomeFiles } from "./WelcomeFiles";
+import { DeskRow, nothingOpenIn, TabTile, TabWords, withProject } from "./desk/DeskViews";
+import { useDesks } from "./desk/useDesks";
+import { useFinding } from "./desk/useFinding";
+import { TwinActs, twinChoices, TwinMenuView, TwinPlace, TwinRow, TwinSides } from "./desk/TwinViews";
+import { type TwinBase, twinBase, useTwins } from "./desk/useTwins";
+import { useSetup } from "./desk/useSetup";
+import { newFileIn } from "./desk/treeHome";
+import { TreeHomeGone, TreeHomeHead } from "./desk/TreeHomeViews";
+import { useTreeHome } from "./desk/useTreeHome";
 import { useCodeHelp } from "./code/useCodeHelp";
 import { CodingOffer } from "./coding/CodingOffer";
 import { COMMENT_KEY, useComments } from "./comments/useComments";
 import type { Base, Change } from "./looks/model";
-import { folderFiles } from "./folderFiles";
 import { useTogether } from "./together/useTogether";
 import type { FindMemory } from "./findMemory";
 import { pathWithLine, useNeighbours } from "./handOff";
@@ -75,7 +83,7 @@ import { frontNow, useFrontLink } from "./frontLink";
 import { CameInPane, MissingSettings, useCameIn } from "./camein/useCameIn";
 import { openSiteBeside, useLocalSite } from "./localSite";
 import { kinMoves, madeMoved, movedPath, placesMoved, type KinMove } from "./kinMoves";
-import { moveKeys, moveSet, renameProblem } from "./rename";
+import { moveKeys, renameProblem } from "./rename";
 import { RenameDialog } from "./RenameDialog";
 import { type ClosedFile, ClosedFiles, putAt } from "./closed";
 import { CLOSE_FILE, fileRows } from "./openRows";
@@ -142,6 +150,10 @@ import { NEAR_KEY, nearWords, useNearTests } from "./neartests/useNearTests";
 import { afterComeBack, cameBack, FOLDER_CAP, folderTakenBanner, folderTakenLine, type AccessWord, type Held, libraryTarget, nextTaken, STORAGE_CAP, storageTakenLine } from "./accessTaken";
 
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
+/** The same file in another project (Labs, ./desk): loads the first time the two are compared. */
+const LazyTwinDiff = lazyModule(() => import("./desk/TwinDiff").then((m) => m.TwinDiff));
+/** How the projects are set up, side by side (Labs, ./desk). */
+const LazySetupGrid = lazyModule(() => import("./desk/SetupGrid").then((m) => m.SetupGrid));
 const LazyFindInFiles = lazyModule(() => import("./FindInFiles").then((m) => m.FindInFiles));
 const LazyQuickOpen = lazyModule(() => import("./QuickOpen").then((m) => m.QuickOpen));
 const LazyPlacesPanel = lazyModule(() => import("./pasted/PlacesPanel").then((m) => m.PlacesPanel));
@@ -294,8 +306,6 @@ export function App() {
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [dirs, setDirs] = useState<Record<string, DirState>>({});
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [selectedDir, setSelectedDir] = useState("");
   const [noWorkspace, setNoWorkspace] = useState(false);
   const [fatal, setFatal] = useState<string | null>(null);
   const [savedSaid, setSavedSaid] = useState({ name: "", n: 0 });
@@ -343,7 +353,7 @@ export function App() {
   const [compact, setCompact] = useState(false);
   const [showTree, setShowTree] = useState(true);
   const [mode, setMode] = useState<Mode>("edit");
-  const [diffAgainst, setDiffBase] = useState<"saved" | "checkpoint" | "commit">("saved");
+  const [diffAgainst, setDiffBase] = useState<"saved" | "checkpoint" | "commit" | TwinBase>("saved");
   const [commitRows, setCommitRows] = useState<DiffRow[]>([]), [commitHere, setCommitHere] = useState(false);
   const [checkpoint, setCheckpoint] = useState<CheckpointDiff | null>(null);
   const [checkpointAttempt, setCheckpointAttempt] = useState(0);
@@ -389,7 +399,6 @@ export function App() {
 
   const host = useRef<HTMLDivElement>(null);
   const tabStrip = useRef<HTMLUListElement>(null);
-  useListMotion(tabStrip, tabs.map((t) => t.path));
   const rootRef = useRef<HTMLDivElement>(null);
   // Mini's own notices rest above the status bar, not on it.
   useKeepClear(mini.ui, () => rootRef.current?.querySelector<HTMLElement>(".status") ?? null);
@@ -435,7 +444,7 @@ export function App() {
   const contextSeq = useRef(0);
   const lastQuery = useRef("");
   const findPlace = useRef<FindMemory | null>(null);
-  const walked = useRef<{ at: number; ws: string; data: Awaited<ReturnType<typeof walkFiles>> } | null>(null);
+  const walked = useRef<{ at: number; ws: string; within?: string; data: Awaited<ReturnType<typeof walkFiles>> } | null>(null);
   const askSeq = useRef(0);
   const mounted = useRef(true);
   /** Counts the times a tab was asked for (a click, an open, a hand-off), so a result that lands late can tell whether it is still the newest wish. */
@@ -520,13 +529,26 @@ export function App() {
   const [restored, setRestored] = useState(0);
   /** True until this workspace's remembered tabs are back: the empty tab list in between must not overwrite them. */
   const restoring = useRef(true);
+  /** A project keeps its files (Labs, ./desk): the tabs on screen are those of the project the person is in, the others are aside with their texts still here. */
+  const desks = useDesks<Tab>({
+    workspace: wsRef, tabs: tabsRef, front: activeRef, restoring, store: openTabs, reopen: () => mini.settings?.["general.reopenWindowsAndTabs"] !== false,
+    cursor: () => ({ line: cursor.current.line, column: cursor.current.col }), edited: (p) => isEdited(p), saving: (p) => saves.current.has(p),
+    leave: () => { keepPlace(); stash(); }, put: (next) => { tabsRef.current = next; setTabs(next); },
+    show: (path) => {
+      restoreOwed.current = false; activeRef.current = null;
+      setConfirmClose(null); if (!savingCopy.current) setSaveAs(null);
+      if (path === null) { setActive(null); setSel(null); setParts(null); } else activate(path, undefined, true);
+    },
+    restore: (keepFront) => act.current.restoreTabs(keepFront), look: () => { void checkExternal(true); }, drop: (p) => forget(p),
+  });
+  useListMotion(tabStrip, tabs.map((t) => t.path), { view: desks.id ?? "", still: desks.coming });
 
-  const patchTab = useCallback((path: string, patch: Partial<Tab>) => setTabs((ts) => ts.map((t) => (t.path === path ? { ...t, ...patch } : t))), []);
+  const patchTab = useCallback((path: string, patch: Partial<Tab>) => { desks.patch(path, patch); setTabs((ts) => ts.map((t) => (t.path === path ? { ...t, ...patch } : t))); }, []);
   const stateOf = (path: string): EditorState | undefined => (activeRef.current === path && view.current ? view.current.state : states.current.get(path));
 
   /** What to keep as the draft of `path` right now, or null when it is clean, closed, or belongs to another workspace. */
   const draftSource = (ws: string, path: string) => {
-    const st = stateOf(path), base = saved.current.get(path), t = tabsRef.current.find((x) => x.path === path);
+    const st = stateOf(path), base = saved.current.get(path), t = desks.tab(path);
     if (!st || !t || wsRef.current !== ws) return null;
     if (t.unavailable) return { text: st.doc.toString(), mtime: t.mtime, external: true };
     // Undo during a pending save can match the old baseline while a different
@@ -584,7 +606,7 @@ export function App() {
       // A very large selection is only measured, not read word by word, so the status bar never slows typing.
       cursor.select(m.empty ? null : m.to - m.from > SELECTION_COUNT_MAX ? { words: 0, chars: m.to - m.from } : countSelection(v.state.sliceDoc(m.from, m.to)));
       if (changed && !restoring.current) {
-        openTabs.save(wsRef.current, toSession(tabsRef.current.map((t) => t.path), activeRef.current, { line: cursor.current.line, column: cursor.current.col }));
+        openTabs.save(wsRef.current, toSession(tabsRef.current.map((t) => t.path), activeRef.current, { line: cursor.current.line, column: cursor.current.col }), desks.idNow());
       }
       const s = m.empty || !activeRef.current ? null : selectionOf(v.state, activeRef.current);
       setSel((old) => (s ? (old && old.from === s.startLine && old.to === s.endLine ? old : { from: s.startLine, to: s.endLine }) : (old === null ? old : null)));
@@ -602,7 +624,7 @@ export function App() {
   });
 
   /** Keep a second file in view (Labs, ./twofiles): a file beside the one being edited, read only. */
-  const two = useTwoFiles({ area: bodyRef, tabs, taken: folderGone, view, active: activeRef, docOf: (p) => stateOf(p)?.doc });
+  const two = useTwoFiles({ area: bodyRef, tabs: desks.every(), taken: folderGone, view, active: activeRef, docOf: (p) => stateOf(p)?.doc });
   const neighbours = useNeighbours();
   /** The scripts a package.json, a Makefile or a file like them names, and a test file's tests, each one press from running (./scripts). */
   const runCommand = useRef<Run | null>(null);
@@ -628,7 +650,7 @@ export function App() {
   };
   /** Another language for an open file: chosen in the status bar, or the one its new name says. */
   const speak = (path: string, lang: Lang) => {
-    const core = loadedEditorCore(), t = tabsRef.current.find((x) => x.path === path);
+    const core = loadedEditorCore(), t = desks.tab(path);
     if (!core || !t || t.lang === lang) return;
     patchTab(path, { lang });
     indents.now()?.again(path, stateOf(path)?.doc.toString() ?? "", lang);
@@ -672,7 +694,7 @@ export function App() {
   // "Save automatically" changed: turned on, files with unsaved edits are saved after the usual pause; turned off, nothing waits.
   useEffect(() => mini.on("settings", (next) => {
     if (!autosaveOn(next)) { autosaver.clear(); return; }
-    for (const t of tabsRef.current) if (!autosaveHold(true, { ...t, dirty: t.dirty || isEdited(t.path) }, autoFailed.current.has(t.path))) autosaver.touch(t.path);
+    for (const t of desks.every()) if (!autosaveHold(true, { ...t, dirty: t.dirty || isEdited(t.path) }, autoFailed.current.has(t.path))) autosaver.touch(t.path);
   }), []);
 
   // The view is made with the first buffer (activate), not at mount: an Editor with no file open never loads CodeMirror.
@@ -688,7 +710,7 @@ export function App() {
     keep.observe(strip);
     return () => keep.disconnect();
   }, [active, tabs.length]);
-  useScrollEdges(tabStrip, tabs.length, "x");
+  useScrollEdges(tabStrip, `${tabs.length}${desks.word?.projects.length ? " with projects" : ""}`, "x");
   useEffect(() => () => { mounted.current = false; clearTimeout(ghostTimer.current); clearTimeout(placeTimer.current); keepPlace(); void left.flush(); lastWork.flush(); stash(); view.current?.destroy(); view.current = null; }, []);
 
   /** Review and commit (Labs, ./commit): asking for a file puts the Changes view away. Set where the feature is, below. */
@@ -709,7 +731,7 @@ export function App() {
       view.current = new core.EditorView({ parent: host.current, state: st });
       view.current.scrollDOM.addEventListener("scroll", moved, { passive: true });
     }
-    const v = view.current;
+    const v = view.current, focus = !late || desks.mayFocus();
     if (v) {
       settling.current = Date.now() + 150;
       // The lines that were on screen when it was left; a file not opened before starts at its top.
@@ -724,12 +746,12 @@ export function App() {
           const head = Math.min(ln.to, ln.from + Math.max(0, (column ?? 1) - 1));
           const first = at.top ? v.state.doc.line(Math.min(at.top, v.state.doc.lines)).from : null;
           trail.quietly(() => v.dispatch({ selection: core.EditorSelection.cursor(head), effects: first === null ? core.EditorView.scrollIntoView(head, { y: "center" }) : core.EditorView.scrollIntoView(first, { y: "start", yMargin: 0 }) }));
-          v.focus();
+          if (focus) v.focus();
         };
         // A jump to a line always lands in the editor; when another mode was showing, wait until the editor is laid out again.
         if (modeRef.current === "edit") jump(); else { outline.leave(path); logs.leave(path); setMode("edit"); requestAnimationFrame(jump); }
       }
-      requestAnimationFrame(() => { if (modeRef.current === "edit") focusOrFirstKey(v.contentDOM, () => v.focus()); else if (modeRef.current === "table") gridLink.focus(true); });
+      requestAnimationFrame(() => { if (!focus) return; if (modeRef.current === "edit") focusOrFirstKey(v.contentDOM, () => v.focus()); else if (modeRef.current === "table") gridLink.focus(true); });
     }
   }, []);
 
@@ -752,6 +774,7 @@ export function App() {
       if (!live(seq)) return; // sent to a workspace that has been left, or to an Editor that has closed
       owed();
       states.current.set(path, newState(core, text, lang, path));
+      desks.asked(path);
       tabsRef.current = [...tabsRef.current, tab]; setTabs(tabsRef.current);
       activate(path); setQuick(false); setError(null);
     };
@@ -787,21 +810,28 @@ export function App() {
     }, { fresh, stale: () => seq !== contextSeq.current });
   }, [flights]);
 
+  /** The file list on the left: the workspace's, or the one of the project shown (Labs, ./desk), each with what is open in it. */
+  const fileList = useTreeHome({ desks, workspace: wsRef, front: activeRef, dirs, read: loadDir });
+  const { expanded } = fileList;
   const toggle = useCallback((path: string) => {
-    setExpanded((s) => { const n = new Set(s); n.has(path) ? n.delete(path) : n.add(path); return n; });
+    fileList.toggle(path);
     setDirs((d) => { if (!d[path]?.entries) void loadDir(path); return d; });
   }, [loadDir]);
 
   /** List the folder and every expanded one again. `fresh`: a change just happened here, so a listing already running is not enough. */
-  const reloadTree = useCallback((fresh: boolean) => { void loadDir("", fresh); expandedRef.current.forEach((p) => void loadDir(p, fresh)); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; }, [loadDir]);
+  const reloadTree = useCallback((fresh: boolean) => { void loadDir("", fresh); for (const p of fileList.open()) void loadDir(p, fresh); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; }, [loadDir]);
   const refreshTree = useCallback(() => reloadTree(true), [reloadTree]);
   // No folder yet: the tree comes as soon as there is one, without a reload.
   useEffect(() => (noWorkspace ? lookForFolder(mini, () => void loadDir("")) : undefined), [noWorkspace, loadDir]);
-  const expandedRef = useRef(expanded); expandedRef.current = expanded;
 
   /** Read a tab from disk, preserving a recovery draft even when the disk version is no longer readable. */
   const loadTabRecord = useCallback(async (path: string, seq: number, silent = false): Promise<Tab | null> => {
     const checkContext = () => { if (!live(seq)) throw new Error("Workspace changed while opening the file."); };
+    /** Open already: null on screen, and its tab when it is open in a project that is aside, where the text to go on with is. */
+    const already = (): Tab | null | undefined => (tabsRef.current.some((t) => t.path === path) ? null : desks.copy(path));
+    const held = desks.copy(path);
+    if (held) return held;
+    let twice: Tab | null | undefined;
     const name = basename(path);
     let lang = langOf(name);
     const places = left.ready(wsRef.current);
@@ -814,7 +844,8 @@ export function App() {
     // disk baseline (even an empty document can be an intentional edit).
     const unavailable = async (fallback: Tab | null, error?: unknown): Promise<Tab | null> => {
       checkContext();
-      if (tabsRef.current.some((t) => t.path === path)) return null;
+      twice = already();
+      if (twice !== undefined) return twice;
       const draft = await store.load(wsRef.current, path);
       checkContext();
       if (!draft) {
@@ -823,7 +854,8 @@ export function App() {
       }
       const core = loadedEditorCore() ?? await coreLoad;
       checkContext();
-      if (tabsRef.current.some((t) => t.path === path)) return null;
+      twice = already();
+      if (twice !== undefined) return twice;
       lang = langOf(name, draft.text);
       states.current.set(path, newState(core, draft.text, lang, path));
       saved.current.delete(path);
@@ -839,24 +871,28 @@ export function App() {
     let text: string | null;
     try { text = await fsx.read(path); } catch (e) { if (!isNotText(e)) return unavailable(null, e); text = null; }
     checkContext();
-    if (tabsRef.current.some((t) => t.path === path)) return null; // opened twice at once
+    twice = already();
+    if (twice !== undefined) return twice; // opened twice at once
     if (text === null || looksBinary(text)) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "binary", note: text?.startsWith("%PDF-") ? "This is a PDF, and the Editor shows only text." : "This looks like a binary file, so it is not shown." });
     const core = loadedEditorCore() ?? await coreLoad;
     // The wait may have outlasted the workspace, the Editor, or another open of this same file: nothing below may run for a stale one.
     checkContext();
-    if (tabsRef.current.some((t) => t.path === path)) return null;
+    twice = already();
+    if (twice !== undefined) return twice;
     // Preserve both versions after a disk change. The existing compare/copy UI blocks
     // an ordinary save until the user decides what to do with the conflicting draft.
     const ws = wsRef.current, draft = await store.load(ws, path);
     checkContext();
-    if (tabsRef.current.some((t) => t.path === path)) return null;
+    twice = already();
+    if (twice !== undefined) return twice;
     const restore = draft && draft.text !== text ? draft : null;
     const changed = restore && (restore.external || toMs(restore.mtime) !== toMs(st.mtime) || (restore.base !== undefined && restore.base !== baseRevision(text)));
     if (draft && !restore) store.clear(ws, path);
     lang = langOf(name, text);
     await places;
     checkContext();
-    if (tabsRef.current.some((t) => t.path === path)) return null;
+    twice = already();
+    if (twice !== undefined) return twice;
     const made = newState(core, restore ? restore.text : text, lang, path), was = left.of(path), at = was && spotNow(was, made.doc);
     // The file changed since: its place goes with the line it was at (sameLine.ts).
     if (was && at && at.line !== was.line) { shifted.current.set(path, { was: was.line, now: at.line }); left.keep(ws, path, at, !takenRef.current.includes(STORAGE_CAP)); } else shifted.current.delete(path);
@@ -868,14 +904,7 @@ export function App() {
   }, [store]);
 
   const revealInTree = useCallback((path: string) => {
-    const parts = dirname(path).split("/").filter(Boolean);
-    let acc = "";
-    for (const p of parts) {
-      acc = join(acc, p);
-      const a = acc;
-      setExpanded((s) => (s.has(a) ? s : new Set(s).add(a)));
-      setDirs((d) => { if (!d[a]?.entries) void loadDir(a); return d; });
-    }
+    for (const a of fileList.reveal(path)) setDirs((d) => { if (!d[a]?.entries) void loadDir(a); return d; });
   }, [loadDir]);
 
   // The welcome screen offers the last files opened here, read again whenever it comes back (no tab open, folder listed).
@@ -889,14 +918,15 @@ export function App() {
   }, [tabs.length, storageTaken, rootEntries, recentFiles]);
 
   // ------------------------------------------------------------------ files
-  const openFile = useCallback(async (input: string, at?: Pos): Promise<string> => {
+  const openFile = useCallback(async (input: string, at?: Pos, fromOutside = false): Promise<string> => {
     const seq = contextSeq.current;
     let path: string;
     try { path = isFullPath(input) ? await openPath(input, (p) => mini.fs.stat(p)) : relPath(input); if (!live(seq)) throw new Error("Workspace changed while opening the file."); if (!path) throw new Error("That is the workspace folder, not a file."); } catch (e) { setError((e as Error).message); throw e; }
     setQuick(false); setFind(null); setVersions(null); leaveReview();
     // Recent files (recent.ts): only the path, and not while the person has taken the Editor's storage back on Mini's map.
     const noteOpened = () => { if (!takenRef.current.includes(STORAGE_CAP)) void recentFiles.opened(wsRef.current, path); };
-    if (tabsRef.current.some((t) => t.path === path)) { activate(path, at); noteOpened(); return path; }
+    if (fromOutside) desks.asked(path);
+    if (desks.bring(path) || tabsRef.current.some((t) => t.path === path)) { activate(path, at); noteOpened(); return path; }
     if (folderTaken()) { setHeld({ kind: "open", name: basename(path) }); throw new Error(`${basename(path)} can't be opened until access comes back.`); }
     const pick = ++picks.current;
     try {
@@ -919,6 +949,9 @@ export function App() {
     } catch (e) { if (live(seq)) setError(explain(e)); throw e; }
   }, [activate, loadTabRecord, owed, recentFiles, revealInTree]);
 
+  /** What the panels that find things know of the workspace's projects (Labs, ./desk). */
+  const finding = useFinding(desks, openFile);
+
   /**
    * Reopen the tabs remembered for the current workspace (a newer unsaved draft still comes back as a draft). A file
    * deleted or turned into a folder since is skipped quietly if it has no draft. Loads the active tab immediately and the
@@ -926,17 +959,19 @@ export function App() {
    */
   const restoreTabs = useCallback(async (keepFront: boolean) => {
     const seq = contextSeq.current;
-    const pick = picks.current;
+    const pick = picks.current, turn = desks.turn();
+    /** Not after another project was gone to: that one's files come instead, and these when it is gone back to. */
+    const still = () => live(seq) && turn === desks.turn();
     const canActivate = () => !activeRef.current || picks.current === pick;
     // A file that cannot be read is skipped; an editor that cannot be loaded is not a reason to forget the file.
     /** The front file's cursor as the tabs remember it, with the lines that were on screen when they were kept for that same line. */
     const frontAt = (path: string, s: Pos): Pos => { const kept = left.of(path), moved = shifted.current.get(path), line = moved && moved.was === s.line ? moved.now : s.line; return { line, column: s.column, top: kept?.line === line ? kept?.top : undefined }; };
     const skip = (e: unknown): null => { if (e instanceof EditorCoreError) throw e; return null; };
     try {
-      const kept = openTabs.load(wsRef.current, mini.settings?.["general.reopenWindowsAndTabs"] !== false);
+      const kept = desks.remembered();
       void lastWork.open(wsRef.current, kept);
       const s = await kept; // host kv: async, may fail (then nothing is restored)
-      if (!s || !live(seq)) return;
+      if (!s || !still()) return;
       const seen = new Set<string>();
       const orderedPaths = s.paths.map((p) => { try { return relPath(p); } catch { return ""; } }).filter((p) => { if (!p || seen.has(p)) return false; seen.add(p); return true; });
       const activeTarget = !keepFront && s.active ? (() => { try { return relPath(s.active); } catch { return ""; } })() : "";
@@ -946,7 +981,7 @@ export function App() {
       // Load the active tab first so it becomes interactive immediately without waiting on background tabs.
       if (wantActive && !tabsRef.current.some((t) => t.path === wantActive)) {
         const activeTab = await loadTabRecord(wantActive, seq, true).catch(skip);
-        if (!live(seq)) return;
+        if (!still()) return;
         if (activeTab && !tabsRef.current.some((t) => t.path === wantActive)) {
           loadedByPath.set(wantActive, activeTab);
           tabsRef.current = [...tabsRef.current, activeTab];
@@ -960,7 +995,7 @@ export function App() {
       const remaining = orderedPaths.filter((p) => p !== wantActive && !tabsRef.current.some((t) => t.path === p));
       if (remaining.length) {
         const results = await Promise.all(remaining.map(async (p) => [p, await loadTabRecord(p, seq, true).catch(skip)] as const));
-        if (!live(seq)) return;
+        if (!still()) return;
         for (const [p, t] of results) if (t) loadedByPath.set(p, t);
         if (loadedByPath.size > 0) {
           const order = new Map(orderedPaths.map((p, i) => [p, i]));
@@ -973,14 +1008,15 @@ export function App() {
             const restoredSet = new Set(orderedPaths);
             const restoredOrdered = merged.filter((t) => restoredSet.has(t.path)).sort((a, b) => (order.get(a.path) ?? 0) - (order.get(b.path) ?? 0));
             const others = merged.filter((t) => !restoredSet.has(t.path));
-            tabsRef.current = [...others, ...restoredOrdered];
+            // In a project a file opened meanwhile is most often the one its press asked for: it goes last, as any newly opened one.
+            tabsRef.current = desks.idNow() === null ? [...others, ...restoredOrdered] : [...restoredOrdered, ...others];
             setTabs(tabsRef.current);
             for (const t of additions) revealInTree(t.path);
           }
         }
       }
 
-      if (!live(seq) || !canActivate()) return;
+      if (!still() || !canActivate()) return;
       if (wantActive && tabsRef.current.some((t) => t.path === wantActive) && activeRef.current !== wantActive) {
         activate(wantActive, frontAt(wantActive, s), true);
       } else if (!activeRef.current && tabsRef.current.length) {
@@ -990,8 +1026,8 @@ export function App() {
       if (!(e instanceof EditorCoreError)) throw e;
       // The remembered files are all still there; only the editor is missing. They stay owed, and the stored list is not
       // written over with the empty strip (`restoring` stays set) until a later load brings them back.
-      if (live(seq)) { restoreOwed.current = true; setError(explain(e)); }
-    } finally { if (live(seq) && !restoreOwed.current) { restoring.current = false; setRestored((n) => n + 1); } }
+      if (still()) { restoreOwed.current = true; setError(explain(e)); }
+    } finally { if (still()) { if (!restoreOwed.current) { restoring.current = false; setRestored((n) => n + 1); } desks.arrived(); } }
   }, [activate, loadTabRecord, openTabs, revealInTree]);
 
   /** Where you left off in the code (Labs, ./leftoff): after a break, where the person stopped, once. */
@@ -1009,9 +1045,9 @@ export function App() {
   // `restored` re-runs this once the restore is over, so tabs opened while the read was out are remembered too.
   const openPaths = tabs.map((t) => t.path).join("\n");
   useEffect(() => {
-    if (restoring.current) return;
-    openTabs.save(wsRef.current, toSession(openPaths ? openPaths.split("\n") : [], active, { line: cursor.current.line, column: cursor.current.col }));
-  }, [openPaths, active, openTabs, restored, cursor]);
+    if (restoring.current || desks.id !== desks.idNow()) return; // drawn before a switch to another project: that one's tabs are kept already
+    openTabs.save(wsRef.current, toSession(openPaths ? openPaths.split("\n") : [], active, { line: cursor.current.line, column: cursor.current.col }), desks.id);
+  }, [openPaths, active, openTabs, restored, cursor, desks.id]);
 
   // The open files' rows in Mini's sidebar follow the tabs: which are open, which is in front, and which has edits not saved yet.
   const tabRows = tabs.map((t) => `${t.dirty ? "*" : ""}${t.path}`).join("\n");
@@ -1086,8 +1122,8 @@ export function App() {
     if (!auto) gridLink.commit();
     const p = auto ? autoPath : activeRef.current, v = view.current;
     // An edited file is first made what its project asks for (./indent): spaces at line ends, a last line that ends.
-    if (p && isEdited(p) && !folderTaken() && !tabsRef.current.find((x) => x.path === p)?.external) indents.now()?.tidy(p, auto);
-    const t = tabsRef.current.find((x) => x.path === p);
+    if (p && isEdited(p) && !folderTaken() && !desks.tab(p)?.external) indents.now()?.tidy(p, auto);
+    const t = desks.tab(p);
     // What is saved: the text in front as the view holds it, or for an autosave the file's own buffer, in front or not.
     const doc = auto ? (p ? stateOf(p) : undefined)?.doc : v?.state.doc;
     if (!p || !t || t.kind !== "text" || !doc) return false;
@@ -1110,7 +1146,7 @@ export function App() {
     pending = (async () => {
       if (previous) await previous;
       if (seq !== contextSeq.current) return false;
-      const currentTab = () => tabsRef.current.find(tab => tab.path === p);
+      const currentTab = () => desks.tab(p);
       const keepDraft = () => {
         patchTab(p, { external: true });
         // An autosave the person did not ask for: the changed-on-disk banner alone says it, with the ways out.
@@ -1135,10 +1171,10 @@ export function App() {
         await fsx.write(p, out);
         noteEnding(p, out);
         if (t.name === ".editorconfig") indents.now()?.check();
-        if (seq !== contextSeq.current || !tabsRef.current.some((tab) => tab.path === p)) return false;
+        if (seq !== contextSeq.current || !currentTab()) return false;
         saved.current.set(p, doc);
         const st = await fsx.stat(p).catch(() => null);
-        if (seq !== contextSeq.current || !tabsRef.current.some((tab) => tab.path === p)) return false;
+        if (seq !== contextSeq.current || !currentTab()) return false;
         const current = stateOf(p);
         const clean = (current?.doc.eq(doc) ?? false) && saves.current.get(p) === pending;
         if (clean) saver.discard(ws, p);
@@ -1180,21 +1216,28 @@ export function App() {
     }
   }, [patchTab, saver]);
 
-  const doClose = useCallback((path: string): ClosedFile | undefined => {
-    const list = tabsRef.current; const i = list.findIndex((t) => t.path === path), t = list[i];
-    if (!t) return undefined;
-    if (activeRef.current === path) keepPlace();
-    const st = stateOf(path), base = saved.current.get(path), head = st?.doc.lineAt(st.selection.main.head);
-    together.now.current?.tabClosed(path);
-    const file = t.live ? undefined : closed.current.add({
-      path, name: t.name, lang: t.lang, index: i, sourceUrl: t.sourceUrl,
-      ...(st && head ? { line: head.number, column: st.selection.main.head - head.from + 1 } : {}),
-      ...(st && !base?.eq(st.doc) ? { edits: { text: st.doc.toString(), base: base?.toString() } } : {}),
-    });
-    const next = list.filter((t) => t.path !== path);
+  /** Let go of the text of a file that is open nowhere any more, with the draft of it. */
+  const forget = (path: string) => {
     states.current.delete(path); saved.current.delete(path); changes.end(path); indents.now()?.end(path);
     saver.discard(wsRef.current, path); // closed without saving: the edits were given up
     autosaver.cancel(path); autoFailed.current.delete(path); grid.forget(path); outline.forget(path); logs.forget(path); database.forget(path);
+  };
+
+  const doClose = useCallback((path: string): ClosedFile | undefined => {
+    const list = tabsRef.current; const i = list.findIndex((t) => t.path === path), t = list[i];
+    if (!t) return undefined;
+    // Still open in another project (./desk): only this tab goes, and its text stays there with any edits.
+    const elsewhere = desks.holds(path);
+    if (activeRef.current === path) { keepPlace(); if (elsewhere) stash(); }
+    const st = stateOf(path), base = saved.current.get(path), head = st?.doc.lineAt(st.selection.main.head);
+    if (!elsewhere) together.now.current?.tabClosed(path);
+    const file = t.live ? undefined : closed.current.add({
+      path, name: t.name, lang: t.lang, index: i, sourceUrl: t.sourceUrl,
+      ...(st && head ? { line: head.number, column: st.selection.main.head - head.from + 1 } : {}),
+      ...(st && !elsewhere && !base?.eq(st.doc) ? { edits: { text: st.doc.toString(), base: base?.toString() } } : {}),
+    });
+    const next = list.filter((t) => t.path !== path);
+    if (!elsewhere) forget(path);
     if (activeRef.current === path) { activeRef.current = null; stash(); }
     setTabs(next); tabsRef.current = next;
     if (activeRef.current === null && next.length) activate((next[i] ?? next[i - 1])!.path); else if (!next.length) { activeRef.current = null; setActive(null); setSel(null); }
@@ -1207,7 +1250,7 @@ export function App() {
     if (!t) return;
     const buffer = stateOf(path), baseline = saved.current.get(path);
     const dirty = buffer && baseline ? !buffer.doc.eq(baseline) : t.dirty;
-    if (dirty || together.now.current?.losing(path)) setConfirmClose({ path });
+    if (!desks.holds(path) && (dirty || together.now.current?.losing(path))) setConfirmClose({ path });
     else doClose(path);
   };
 
@@ -1306,6 +1349,22 @@ export function App() {
   /** Whether the buffer of `path` differs from what was last saved or loaded, as of this instant (the tab's flag can lag a keystroke behind). */
   const isEdited = (path: string): boolean => { const st = stateOf(path), base = saved.current.get(path); return !!st && (!base || !st.doc.eq(base)); };
 
+  /** The same file in the workspace's other projects (Labs, ./desk): which have it, and the one it is compared with. */
+  const twins = useTwins({
+    word: desks.word, workspace: wsRef, front: frontFile, against: mode === "diff" ? diffAgainst : null, taken: folderGone,
+    docOf: (p) => stateOf(p)?.doc, takeIn: () => gridLink.commit(), edited: isEdited, crlf: (p) => crlf.current.has(p),
+    change: (p, spec) => changeBuffer(p, spec), undo: () => { const v = view.current; if (v && loadedEditorCore()?.undo(v)) setRev((r) => r + 1); },
+    compare: (base) => { gridLink.commit(); setDiffBase(base); setMode("diff"); }, openThere: (project, p) => { setMode("edit"); finding?.openThere(project, p); },
+    made: (p) => { void forgetMakers(new Set([p])); refreshTree(); },
+  });
+  /** How the workspace's projects are set up, side by side (Labs, ./desk). */
+  const setup = useSetup({
+    word: desks.word, here: desks.here, taken: folderGone, empty: !tabs.length && !desks.coming,
+    docOf: (p) => stateOf(p)?.doc, takeIn: () => gridLink.commit(), edited: isEdited, crlf: (p) => crlf.current.has(p),
+    compare: (p, project, there) => { void openFile(p).then(() => { twins.seen(there); setDiffBase(twinBase(project.id)); setMode("diff"); }, () => {}); },
+    made: (list) => { void forgetMakers(new Set(list)); list.forEach(twins.seen); refreshTree(); },
+  });
+
   /** Replace the buffer with the file on disk (also how a restored draft is discarded). `unlessEdited`: an automatic reload gives way to a keystroke that landed while the file was being read. */
   const reload = useCallback(async (path: string, unlessEdited = false) => {
     const seq = contextSeq.current;
@@ -1327,7 +1386,7 @@ export function App() {
       saved.current.set(path, tr.state.doc);
       if (isActive) view.current!.dispatch(tr); else states.current.set(path, tr.state);
       changes.begin(path, tr.state.doc); // what came from the disk is the new starting point
-      indents.now()?.again(path, tr.state.doc.toString(), tabsRef.current.find((t) => t.path === path)?.lang ?? null);
+      indents.now()?.again(path, tr.state.doc.toString(), desks.tab(path)?.lang ?? null);
       saver.discard(wsRef.current, path);
       patchTab(path, { dirty: false, mtime: st.mtime, external: false, restored: undefined });
       setRev((r) => r + 1);
@@ -1335,11 +1394,11 @@ export function App() {
     } catch (e) { if (live(seq)) setError(explain(e)); }
   }, [patchTab, saver]);
 
-  /** Pick up edits made outside the editor (agent, terminal): reload clean tabs, flag dirty ones. Asking while a pass is running shares it: one return to the app can raise several events. */
-  const checkExternal = useCallback((): Promise<void> => {
+  /** Pick up edits made outside the editor (agent, terminal): reload clean tabs, flag dirty ones. Asking while a pass is running shares it: one return to the app can raise several events. `fresh`: other tabs are on screen now, so it runs once more. */
+  const checkExternal = useCallback((fresh = false): Promise<void> => {
     if (takenRef.current.includes(FOLDER_CAP)) return Promise.resolve(); // nothing is read from a folder taken back on the map
     const seq = contextSeq.current;
-    two.check();
+    two.check(); twins.check(); setup.check();
     indents.now()?.check();
     return flights.run("external", async () => {
       const targets = tabsRef.current.filter((t) => t.kind === "text" && !t.draft);
@@ -1347,12 +1406,12 @@ export function App() {
         try {
           const st = await fsx.stat(t.path);
           if (seq !== contextSeq.current) return;
-          const now = tabsRef.current.find((x) => x.path === t.path); // as it is after the wait: saved, edited or closed meanwhile
+          const now = desks.tab(t.path); // as it is after the wait: saved, edited or closed meanwhile
           if (!now || st.exists === false || st.mtime === now.mtime) return; // deleted: the tab stays as it is
           if (now.dirty || isEdited(now.path)) patchTab(now.path, { external: true, mtime: st.mtime }); else await reload(now.path, true);
         } catch { /* deleted or unreadable: leave the tab as is */ }
       }));
-    });
+    }, { fresh, stale: () => seq !== contextSeq.current });
   }, [flights, patchTab, reload]);
 
   useEffect(() => {
@@ -1394,7 +1453,7 @@ export function App() {
   // Quick Open left open while the folder was taken reads it once it is put back.
   useEffect(() => { if (quick && !folderGone && !indexed.current) void openQuick(); }, [quick, folderGone, openQuick]);
 
-  const openNewFile = (dir = selectedDir) => {
+  const openNewFile = (dir = fileList.into) => {
     if (newFileJob.current) return;
     setNewFileError(null);
     setNewFile({ name: "", dir });
@@ -1432,7 +1491,7 @@ export function App() {
 
   /** Start renaming a file (open or not) or a folder. A snippet with no file yet is named by saving it. */
   const openRename = (path: string, folder = false, fromList = false) => {
-    if (renameBusy.current || path.startsWith("draft:") || tabsRef.current.some((t) => t.path === path && t.unavailable)) return;
+    if (renameBusy.current || path.startsWith("draft:") || desks.tab(path)?.unavailable) return;
     if (folderTaken()) { mini.ui.toast(`${basename(path)} can't be renamed until access comes back`); return; }
     setRenaming({ path, folder, fromList });
   };
@@ -1441,8 +1500,9 @@ export function App() {
   const moveOpen = (from: string, to: string) => {
     stash();
     const ws = wsRef.current, core = loadedEditorCore();
-    const before = tabsRef.current;
-    const next = before.map((t): Tab => { const path = t.draft ? null : movedPath(t.path, from, to); return path === null ? t : { ...t, path, name: basename(path), lang: langOf(basename(path)) }; });
+    const here = tabsRef.current.length, before = desks.every(); // those of other projects too, after the ones on screen
+    const move = (t: Tab): Tab => { const path = t.draft ? null : movedPath(t.path, from, to); return path === null ? t : { ...t, path, name: basename(path), lang: langOf(basename(path)) }; };
+    const next = before.map(move);
     before.forEach((t, i) => {
       const now = next[i];
       if (!now || now === t) return;
@@ -1456,7 +1516,8 @@ export function App() {
     closed.current.moved(from, to);
     trail.renamed((p) => movedPath(p, from, to) ?? p);
     together.now.current?.renamed((p) => movedPath(p, from, to));
-    tabsRef.current = next; setTabs(next);
+    tabsRef.current = next.slice(0, here); setTabs(tabsRef.current);
+    desks.moved(move); desks.movedStored(from, to);
     const front = activeRef.current === null ? null : movedPath(activeRef.current, from, to);
     if (front !== null) {
       activeRef.current = front; setActive(front); setParts(null); setError(null); setSaveFail(null);
@@ -1476,8 +1537,7 @@ export function App() {
       });
       if (isEdited(now.path)) { saver.schedule(ws, now.path, () => draftSource(ws, now.path)); if (autosaveOn()) autosaver.touch(now.path); }
     });
-    expandedRef.current = moveSet(expandedRef.current, from, to); setExpanded(expandedRef.current);
-    setSelectedDir((dir) => movedPath(dir, from, to) ?? dir);
+    fileList.moved(from, to);
     setDirs((all) => Object.fromEntries(Object.entries(all).filter(([dir]) => movedPath(dir, from, to) === null)));
     refreshTree();
     void recentFiles.moved(ws, from, to);
@@ -1493,9 +1553,10 @@ export function App() {
     if (refused) return refused;
     if (to === from) return null;
     gridLink.commit();
-    const within = tabsRef.current.filter((t) => movedPath(t.path, from, to) !== null);
+    const within = desks.every().filter((t) => movedPath(t.path, from, to) !== null);
     if (renameBusy.current || savingCopy.current || within.some((t) => saves.current.has(t.path))) return "The Editor is still saving. Try again in a moment.";
     if (tabsRef.current.some((t) => movedPath(t.path, to, "") !== null)) return `${name} is open in another tab. Close that one first.`;
+    if (desks.every().some((t) => movedPath(t.path, to, "") !== null)) return `${name} is open in another project. Close it there first.`;
     renameBusy.current = true;
     for (const t of within) autosaver.cancel(t.path);
     try {
@@ -1543,8 +1604,8 @@ export function App() {
   const lastTrashed = useRef<Trashed | null>(null);
   const trashView = (seq: number): TrashView => ({
     call: (action, input) => mini.call(action, input), live: () => live(seq), explain, problem: setError, say: (text, action) => mini.ui.toast(text, action),
-    open: (at) => tabsRef.current.filter((t) => !t.draft && inside(t.path, at)).map((t) => t.path),
-    unsaved: (p) => isEdited(p) || !!tabsRef.current.find((t) => t.path === p)?.unavailable || !!together.now.current?.losing(p),
+    open: (at) => desks.every().filter((t) => !t.draft && inside(t.path, at)).map((t) => t.path), // those of other projects too: their edits count
+    unsaved: (p) => isEdited(p) || !!desks.tab(p)?.unavailable || !!together.now.current?.losing(p),
     busy: () => saves.current.size > 0 || savingCopy.current || renameBusy.current,
     close: (p) => { const file = doClose(p); if (file) closed.current.take(file.id); return file; },
     reopen: (file) => reopenClosed(closed.current.add(file).id),
@@ -1552,8 +1613,7 @@ export function App() {
     changed: (at, gone) => {
       if (gone) {
         rowAfter.current = rowBeside(at, dirs[dirname(at)]?.entries?.map((e) => e.name) ?? []);
-        expandedRef.current = new Set([...expandedRef.current].filter((dir) => !inside(dir, at))); setExpanded(expandedRef.current);
-        setSelectedDir((dir) => (inside(dir, at) ? dirname(at) : dir));
+        fileList.deleted(at);
         setDirs((all) => Object.fromEntries(Object.entries(all).filter(([dir]) => !inside(dir, at))));
       }
       refreshTree();
@@ -1602,15 +1662,16 @@ export function App() {
         return;
       }
       const current = activeRef.current === draftPath ? view.current?.state : states.current.get(draftPath);
-      if (current && tabsRef.current.some((t) => t.path === draftPath)) {
+      if (current && desks.tab(draftPath)) {
         const clean = current.doc.eq(state.doc);
         store.created(wsRef.current, path);
         states.current.delete(draftPath); states.current.set(path, current); saved.current.set(path, state.doc); changes.begin(path, state.doc);
         seamFollow.current.rename(draftPath, path); two.renamed(draftPath, path); trail.renamed((p) => (p === draftPath ? path : p));
-        tabsRef.current = tabsRef.current.map((t) => t.path === draftPath ? { ...t, path, name: basename(path), draft: false, dirty: !clean } : t);
-        setTabs(tabsRef.current);
+        const named = (t: Tab): Tab => t.path === draftPath ? { ...t, path, name: basename(path), draft: false, dirty: !clean } : t;
+        tabsRef.current = tabsRef.current.map(named);
+        setTabs(tabsRef.current); desks.moved(named);
         if (activeRef.current === draftPath) { activeRef.current = path; setActive(path); }
-        indents.now()?.renamed(draftPath, path); speak(path, langOf(basename(path), current.doc.toString()) ?? tabsRef.current.find((t) => t.path === path)?.lang ?? null);
+        indents.now()?.renamed(draftPath, path); speak(path, langOf(basename(path), current.doc.toString()) ?? desks.tab(path)?.lang ?? null);
         if (!clean) { const ws = wsRef.current; saver.schedule(ws, path, () => draftSource(ws, path)); }
         if (closeAfter && clean) doClose(path);
       }
@@ -1624,7 +1685,7 @@ export function App() {
   const openFileUrl = async (url: unknown) => {
     const abs = fileUrlPath(url);
     if (!abs) { setError("Editor opens files on this computer (file: links) only."); return; }
-    await openFile(abs).catch(() => {}); // it says itself what went wrong
+    await openFile(abs, undefined, true).catch(() => {}); // it says itself what went wrong
   };
 
   /** `{ path, line, column }` as view params (at open and on later hand-offs): open the file there. */
@@ -1632,7 +1693,7 @@ export function App() {
     // Living seams (labs): "Go to where it came from" hands back the place a copy here was lifted from, `{ fileRef, line? }`.
     const back = seamTarget(params, fileRefs.current);
     if (back === "gone") { mini.ui.toast("The Editor no longer knows which file that came from. Open it from the files."); return; }
-    if (back) { void openFile(back.path, { line: back.line, column: back.column }).catch(() => {}); return; }
+    if (back) { void openFile(back.path, { line: back.line, column: back.column }, true).catch(() => {}); return; }
     const p = params as { path?: unknown; line?: unknown; column?: unknown; draft?: unknown; review?: unknown } | null | undefined;
     if (p?.draft) { openDraft(p.draft); return; }
     if ((p as { changes?: unknown } | null | undefined)?.changes === true) { commits.show(); return; }
@@ -1647,7 +1708,7 @@ export function App() {
     if (typeof p?.path !== "string" || !p.path) return;
     // Kin: a hand-off that names the row it came from (stamped with its sender by Mini) is remembered for the file it opened.
     const source = kinSourceOf(params), seq = contextSeq.current;
-    void openFile(p.path, { line: wholeNumber(p.line), column: wholeNumber(p.column) })
+    void openFile(p.path, { line: wholeNumber(p.line), column: wholeNumber(p.column) }, true)
       .then((path) => { if (live(seq)) cameIn.now.current.offer(path, (params as { data?: unknown }).data); if (source && live(seq) && openedFrom.current.note(path, source) && pinsRef.current.has(path)) void act.current.refreshPlaces(); })
       .catch(() => {});
   };
@@ -1688,7 +1749,7 @@ export function App() {
     shownReview.current = { review: r, workspace: mini.context?.workspace, project };
     if (ghostRef.current && ghostRef.current.reviewId !== r.id) { clearGhost(); setGhost(null); }
     setReview(r); // a duplicate shows the same single panel again (it may have been closed)
-    void openFile(r.path).catch(() => {}); // a new file has nothing to open; the diff still shows
+    void openFile(r.path, undefined, true).catch(() => {}); // a new file has nothing to open; the diff still shows
     return { opened: true, path: r.path, review: duplicate ? "duplicate" : "shown" };
   };
 
@@ -1768,11 +1829,11 @@ export function App() {
   };
 
   /** Every file of the workspace, walked once in a while. */
-  const walkOnce = async (stale: () => boolean) => {
+  const walkOnce = async (stale: () => boolean, within?: string) => {
     const w = walked.current, ws = wsRef.current;
-    if (w && w.ws === ws && Date.now() - w.at < WALK_TTL_MS) return w.data;
-    const data = await walkFiles(undefined, undefined, () => !stale());
-    if (!stale()) walked.current = { at: Date.now(), ws, data };
+    if (w && w.ws === ws && w.within === within && Date.now() - w.at < WALK_TTL_MS) return w.data;
+    const data = await walkFiles(undefined, undefined, () => !stale(), within);
+    if (!stale()) walked.current = { at: Date.now(), ws, within, data };
     return data;
   };
   const runSearch = async (query: string, opts: SearchOptions, cancelled: () => boolean) => {
@@ -1783,16 +1844,18 @@ export function App() {
     const { searchWorkspace } = await import("./search");
     return searchWorkspace(query, opts, {
       // The Files app narrows the search to the files that contain the text; anything but a plain answer falls back to scanning here.
-      remote: async (q) => {
-        const r = await mini.invoke("files.search.v1", { query: q, maxDepth: 8, byteBudget: 5_000_000 });
+      remote: async (q, within) => {
+        const r = await mini.invoke("files.search.v1", { query: q, ...(within === undefined ? {} : { path: within }), maxDepth: 8, byteBudget: 5_000_000 });
         if (r.status !== "ok") return null;
         const out = r.output as { results?: { path?: unknown; kind?: unknown }[]; truncated?: unknown } | null;
         if (!Array.isArray(out?.results)) return null;
         return { paths: out.results.filter((x) => x.kind === "file" && typeof x.path === "string").map((x) => x.path as string), truncated: !!out.truncated };
       },
-      walk: () => walkOnce(stale),
+      walk: (within) => walkOnce(stale, within),
       read: (path) => (stale() ? Promise.reject(new Error("not read")) : fsx.read(path)),
-      buffers: new Map(tabsRef.current.filter((t) => t.kind === "text").flatMap((t) => { const st = stateOf(t.path); return st ? [[t.path, st.doc.toString()] as [string, string]] : []; })),
+      buffers: new Map(desks.every().filter((t) => t.kind === "text").flatMap((t) => { const st = stateOf(t.path); return st ? [[t.path, st.doc.toString()] as [string, string]] : []; })),
+      // A text with no file yet belongs to the project it is open in.
+      also: [...finding?.scope?.also() ?? [], ...tabsRef.current.filter((t) => t.draft).map((t) => t.path)],
     }, stale);
   };
 
@@ -1806,7 +1869,7 @@ export function App() {
   /** Replace in every file (Labs, ./replace): the open files' half of it, given to Find in files while the switch is on. */
   const namesRef = useRef<Names | null>(null);
   const { replace: replaceFiles, rename: renameHost, lines: linesHost } = useReplaceFiles({
-    view, front: activeRef, tabs: tabsRef, states, saved, saves, seq: contextSeq, folderTaken, patchTab,
+    view, front: activeRef, tabs: { get current() { return desks.every(); } }, states, saved, saves, seq: contextSeq, folderTaken, patchTab,
     keepDraft: (p) => { const ws = wsRef.current; saver.schedule(ws, p, () => draftSource(ws, p)); },
     dropDraft: (p) => saver.discard(wsRef.current, p),
     saving: () => setSaving(new Set(saves.current.keys())),
@@ -2070,7 +2133,7 @@ export function App() {
 
   /** `sidebar.activate` on a pinned file: open it. */
   const openPlace = async (id: string): Promise<boolean> => {
-    try { await openFile(id); return true; } catch { return false; }
+    try { await openFile(id, undefined, true); return true; } catch { return false; }
   };
 
   /** Refuse a press with `conflict` (the shell says why); the kept places are left as they are. */
@@ -2083,7 +2146,7 @@ export function App() {
       const t = tabsRef.current.find((x) => x.path === id);
       if (!t) return { done: false };
       // Closing from the sidebar never gives edits up, and the Editor may be out of sight, so its own question would not be seen.
-      if (t.dirty) refuse(`${name} has edits that are not saved. Save it in the Editor first, or close it there.`);
+      if (t.dirty && !desks.holds(id)) refuse(`${name} has edits that are not saved. Save it in the Editor first, or close it there.`);
       closeTab(id);
       return { done: true };
     }
@@ -2391,7 +2454,7 @@ export function App() {
     source: (input: unknown) => {
       const token = (input as { source?: unknown } | null | undefined)?.source;
       const s = seamFollow.current.sourceOf(token);
-      return seamFollow.current.take(token, s && tabsRef.current.some((t) => t.path === s.path) ? stateOf(s.path)?.doc : undefined);
+      return seamFollow.current.take(token, s && desks.tab(s.path) ? stateOf(s.path)?.doc : undefined);
     },
   });
   useEffect(() => {
@@ -2473,7 +2536,7 @@ export function App() {
     // So does a file from an intent (`tabsBack`): its listener below hears the one this view was opened with too.
     const draft = !!(launch as { draft?: unknown } | null | undefined)?.draft;
     if (draft) act.current.openParams(launch);
-    const tabsBack = loadDir("").then(() => act.current.restoreTabs(draft)).catch(() => {});
+    const tabsBack = loadDir("").then(() => desks.restore(draft)).catch(() => {});
     // Mini keeps what a view was opened for and says it again after a restart. The Editor went there then; now the person goes
     // back to where they were in the file since (leftAt.ts), unless tabs do not come back at all.
     const instance = () => { try { return mini.view.instance; } catch { return undefined; } }, mark = askMark(instance(), launch);
@@ -2505,14 +2568,14 @@ export function App() {
     const offCheckpoint = mini.handle("view.checkpoint.v1", async () => {
       gridLink.commit();
       const ws = wsRef.current, seq = contextSeq.current;
-      const dirty = () => tabsRef.current.filter((t) => t.draft || t.dirty || isEdited(t.path));
+      const dirty = () => desks.every().filter((t) => t.draft || t.dirty || isEdited(t.path));
       const before = dirty().map((t) => ({ path: t.path, doc: stateOf(t.path)?.doc, draft: t.draft }));
       onHide();
       if (saves.current.size || savingCopy.current || together.now.current?.busy) return { saved: false };
       if (!before.length) return { saved: true };
       if (mini.settings?.["general.reopenWindowsAndTabs"] === false) return { saved: false };
       if (!before.every((t): t is typeof t & { doc: Text } => !t.draft && !!t.doc)) return { saved: false };
-      const ok = await Promise.all([openTabs.confirmed(ws, before.map(t => t.path)), ...before.map((t) => store.confirmed(ws, t.path, t.doc.toString()))]);
+      const ok = await Promise.all([desks.confirmed(ws, before.map(t => t.path)), ...before.map((t) => store.confirmed(ws, t.path, t.doc.toString()))]);
       return { saved: live(seq) && !saves.current.size && !savingCopy.current && ok.every(Boolean) && dirty().length === before.length &&
         before.every((t) => stateOf(t.path)?.doc === t.doc) };
     });
@@ -2534,9 +2597,9 @@ export function App() {
       if (nextWs !== wsRef.current) { setTaken([]); setHeld(null); }
       wsRef.current = nextWs;
       askSeq.current++;
-      tabsRef.current.forEach((t) => { states.current.delete(t.path); }); saved.current.clear(); changes.clear(); indents.now()?.clear(); closed.current.clear(); trail.clear(); dropped.current = null; lastRename.current = null; rowAfter.current = null; setRenaming(null); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
+      desks.every().forEach((t) => { states.current.delete(t.path); }); desks.clear(); saved.current.clear(); changes.clear(); indents.now()?.clear(); closed.current.clear(); trail.clear(); dropped.current = null; lastRename.current = null; rowAfter.current = null; setRenaming(null); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
       flights.clear(); // work of the workspace being left must not be shared with the new one
-      setDirs({}); setExpanded(new Set()); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; lastQuery.current = ""; findPlace.current = null; namesRef.current?.clear();
+      setDirs({}); fileList.clear(); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; lastQuery.current = ""; findPlace.current = null; namesRef.current?.clear();
       pinKnown.current.clear(); // what pinned files were found to be belongs to the workspace being left
       setFind(null); setQuick(false); setParts(null); setVersions(null); setAskMenu(null); setMoreMenu(null); setAddOnMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit"); since.close();
       setSaveAs(null); setConfirmClose(null); setDiskReview(null);
@@ -2549,7 +2612,7 @@ export function App() {
       fileRefs.current.clear(); // a seam's place from the workspace being left names nothing here
       seamFollow.current.clear(); // nor do its landings and sources
       openedFrom.current.clear(); // so does where its files were opened from
-      void loadDir("").then(() => act.current.restoreTabs(false)).finally(() => void act.current.refreshPlaces());
+      void loadDir("").then(() => desks.restore(false)).finally(() => void act.current.refreshPlaces());
     });
     // open.file, and open.url with a file: URL (CONTRACT § 3.8): open it here when it is inside the workspace folder.
     let atLaunch = (launch as { intent?: unknown } | null | undefined)?.intent === "open.file";
@@ -2584,7 +2647,7 @@ export function App() {
     });
     const offOpen = mini.handle("editor.open.v1", async (input: { path: string; line?: number; column?: number; review?: unknown }) => {
       if (input.review !== undefined) return act.current.showReview(input.review);
-      const path = await openFile(input.path, { line: wholeNumber(input.line), column: wholeNumber(input.column) });
+      const path = await openFile(input.path, { line: wholeNumber(input.line), column: wholeNumber(input.column) }, true);
       return { opened: true, path };
     });
     // Pinned files in Mini's sidebar (Pins as places): a press opens the file, the menu goes back to the spot, keeps or forgets one, or unpins.
@@ -2628,7 +2691,7 @@ export function App() {
   // Edits made elsewhere (the agent, a terminal) show up as they happen: the host reports changes in the folders of the open
   // files, the workspace root and the expanded tree folders, and the same pass that runs on returning to the app reads them. The pass is the one the person would otherwise
   // have to trigger by switching away and back.
-  const followedFolders = useMemo(() => JSON.stringify([...new Set([...followSet([...tabs.filter((t) => t.kind === "text" && !t.draft).map((t) => dirname(t.path)), ...two.folder, ...(git.look.file ? [dirname(git.look.file.path)] : []), ...(since.path !== null ? [dirname(since.path)] : [])], expanded), ...commits.folders])]), [tabs, expanded, two.folder, commits.folders, git.look.file?.path, since.path]);
+  const followedFolders = useMemo(() => JSON.stringify([...new Set([...followSet([...tabs.filter((t) => t.kind === "text" && !t.draft).map((t) => dirname(t.path)), ...two.folder, ...twins.folder, ...setup.folder, ...(since.path !== null ? [dirname(since.path)] : []), ...(git.look.file ? [dirname(git.look.file.path)] : [])], fileList.followed), ...commits.folders])]), [tabs, fileList.followed, two.folder, twins.folder, setup.folder, commits.folders, git.look.file?.path, since.path]);
   const liveWatches = useRef<ReturnType<typeof watchFolders> | null>(null);
   /** `listingMoved`: a file appeared or went in a watched folder, so the tree and the file index are stale too. */
   const onWatched = useRef<(listingMoved: boolean) => void>(() => {});
@@ -2665,12 +2728,12 @@ export function App() {
   const recheckOpen = useCallback((): Promise<void> => {
     const seq = contextSeq.current;
     return flights.run("access-back", async () => {
-      const targets = tabsRef.current.filter((t) => t.kind === "text" && !t.draft && !t.unavailable);
+      const targets = desks.every().filter((t) => t.kind === "text" && !t.draft && !t.unavailable);
       await Promise.all(targets.map(async (t) => {
         try {
           const [text, st] = await Promise.all([fsx.read(t.path), fsx.stat(t.path)]);
           if (!live(seq) || takenRef.current.includes(FOLDER_CAP)) return;
-          const now = tabsRef.current.find((x) => x.path === t.path); // as it is after the wait: saved, edited or closed meanwhile
+          const now = desks.tab(t.path); // as it is after the wait: saved, edited or closed meanwhile
           if (!now) return;
           const what = afterComeBack(text, saved.current.get(now.path)?.toString(), now.dirty || isEdited(now.path));
           if (what === "same") { if (st.mtime !== now.mtime) patchTab(now.path, { mtime: st.mtime }); }
@@ -2699,7 +2762,7 @@ export function App() {
     if (cameBack(prev, c, STORAGE_CAP)) {
       // Recovery copies of unsaved text could not be kept while storage was taken: keep them now.
       const ws = wsRef.current;
-      for (const t of tabsRef.current) if (!t.draft && (t.dirty || isEdited(t.path))) saver.schedule(ws, t.path, () => draftSource(ws, t.path));
+      for (const t of desks.every()) if (!t.draft && (t.dirty || isEdited(t.path))) saver.schedule(ws, t.path, () => draftSource(ws, t.path));
     }
     if (!cameBack(prev, c, FOLDER_CAP)) return;
     setHeld(null);
@@ -2727,7 +2790,7 @@ export function App() {
       if (modeRef.current !== "edit" && view.current.state.doc !== was) setRev((r) => r + 1);
       return;
     }
-    const st = states.current.get(path), t = tabsRef.current.find((x) => x.path === path);
+    const st = states.current.get(path), t = desks.tab(path);
     if (!st || !t) return;
     const next = st.update(spec).state;
     states.current.set(path, next);
@@ -2750,14 +2813,14 @@ export function App() {
   const together = useTogether({
     view: () => view.current, front: () => activeRef.current, state: stateOf, change: changeBuffer, workspace: () => wsRef.current,
     tab: () => { const t = tabsRef.current.find((x) => x.path === activeRef.current); return t?.kind === "text" ? { path: t.path, name: t.name, file: !t.draft && !t.unavailable && saved.current.has(t.path) } : null; },
-    open: (path) => openFile(path), addTab: addLiveTab, show: (path) => activate(path), closeTab: (path, ask) => { if (ask) setConfirmClose({ path }); else doClose(path); },
+    open: (path) => openFile(path), addTab: addLiveTab, show: (path) => { desks.bring(path); activate(path); }, closeTab: (path, ask) => { desks.bring(path); if (ask) setConfirmClose({ path }); else doClose(path); },
     keepTab: (path) => { patchTab(path, { live: false, dirty: true }); tabsRef.current = tabsRef.current.map((t) => t.path === path ? { ...t, live: false, dirty: true } : t); },
-    saveCopy: (path) => setSaveAs({ token: Symbol(), path, name: tabsRef.current.find((t) => t.path === path)?.name ?? "", closeAfter: false, copy: true }),
+    saveCopy: (path) => setSaveAs({ token: Symbol(), path, name: desks.tab(path)?.name ?? "", closeAfter: false, copy: true }),
   }, active);
 
-  /** Files for each branch (Labs, ./branchfiles): what was open on each git branch, offered again when the folder is back on it. */
+  /** Files for each branch (Labs, ./branchfiles): what was open on each git branch, offered again when the folder is back on it. Of the files outside projects: a project keeps its own (./desk). */
   const branchFiles = useBranchFiles({
-    work: lastWork, workspace: () => wsRef.current, restored, taken: folderGone || storageTaken, shown: tabs, front: active, tabs: () => tabsRef.current, cursor,
+    work: lastWork, workspace: () => wsRef.current, restored, taken: folderGone || storageTaken || desks.id !== null, shown: tabs, front: active, tabs: () => tabsRef.current, cursor,
     at: (p) => { const st = stateOf(p); return st && { doc: st.doc, head: st.selection.main.head }; }, busy: (p) => isEdited(p) || saves.current.has(p) || !!together.now.current?.shares(p), close: doClose,
     reopen: async (files, front) => {
       const seq = contextSeq.current, ws = wsRef.current, had = new Set(tabsRef.current.map((t) => t.path));
@@ -2779,7 +2842,7 @@ export function App() {
     unsaved: () => tabsRef.current.filter((t) => t.kind === "text" && !t.draft && !t.unavailable && isEdited(t.path)).map((t) => t.path),
   });
   /** The last commit is a choice only where there is one. */
-  const diffBase = diffAgainst === "commit" && (!git.ready || !frontFile) ? "saved" : diffAgainst;
+  const diffBase = twins.diff ? diffAgainst : diffAgainst === "checkpoint" || (diffAgainst === "commit" && git.ready && frontFile) ? diffAgainst : "saved";
   const picked = view.current?.state.selection.main;
   const runnable = showEditor && (moreMenu || addOnMenu) ? rowsNow(addOnRows, !!picked && picked.to > picked.from) : [];
   const both = showEditor && isMd && beside.offered && beside.chosen && !two.second; // two sides at most: the kept file, or the page
@@ -2789,7 +2852,7 @@ export function App() {
     const near = (sel: string) => rootRef.current?.querySelector<HTMLElement>(sel);
     const row = near('.tabs .tab:not([data-exit]) .name[tabindex="0"]');
     if (gone.closest(".tab") && row) row.focus();
-    else if (gone.closest(".tree") && near(".tree")) (near('.trow[tabindex="0"]') ?? near(".tree-head button"))?.focus();
+    else if (gone.closest(".tree, .tree-other") && near(".tree")) (near('.trow[tabindex="0"]') ?? near(".tree-gone button") ?? near(".tree-head button"))?.focus();
     else if (showEditor && view.current) view.current.focus();
     else if (shown === "table") gridLink.focus(true);
     else (row ?? near(".welcome .btn.primary") ?? near('.phead button[aria-label="More"]'))?.focus();
@@ -2892,7 +2955,7 @@ export function App() {
   };
   const nextChanged = git.ready && frontFile ? nextFile(git.files, frontFile) : undefined;
 
-  const dirtyPaths = useMemo(() => new Set(tabs.filter((t) => t.dirty).map((t) => t.path)), [tabs]);
+  const everyTab = desks.every(), dirtyPaths = useMemo(() => new Set(everyTab.filter((t) => t.dirty).map((t) => t.path)), [everyTab.map((t) => (t.dirty ? t.path : "")).join("\n")]);
   const onTreeOpen = useCallback((p: string) => { void openFile(p).catch(() => {}); if (compactRef.current) setShowTree(false); }, [openFile]);
   const hints = useMemo(() => folderHints(tabs.filter((t) => !t.draft).map((t) => t.path)), [tabs]);
   const dirtyTab = tab?.dirty;
@@ -2909,7 +2972,7 @@ export function App() {
   const closingDir = closingTab && !closingTab.draft ? dirname(closingTab.path) : "";
   const crumbs = tab ? (tab.draft ? [tab.name] : tab.path.split("/")) : [];
   const cp = checkpoint && tab && checkpoint.path === tab.path ? checkpoint : null;
-  const diffRows = diffBase === "commit" ? commitRows : diffBase === "saved" ? unsaved : cp && "rows" in cp ? cp.rows : [];
+  const diffRows = twins.diff ? twins.diff.rows : diffBase === "commit" ? commitRows : diffBase === "saved" ? unsaved : cp && "rows" in cp ? cp.rows : [];
   // Round two hundred and eighty-seven: the checkpoint's added lines, what a write through Files brought in, are drawn with a
   // card or routing number masked (`checkpointShown`); the +/− counts are of the rows as Files gave them.
   const cpRows = cp && "rows" in cp ? cp.rows : undefined;
@@ -3050,11 +3113,11 @@ export function App() {
       {showTree && compact && <button type="button" class="tree-scrim" tabIndex={-1} aria-label="Close the file list" onClick={() => setShowTree(false)} />}
       {showTree && (
         <aside class="tree-col" onKeyDown={(e) => { if (compact && e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); setShowTree(false); } }} aria-label="File explorer" onContextMenu={fileMenu.onMenu} onKeyDownCapture={fileMenu.onMenuKey} data-mini-region="file-tree" data-mini-region-label="File explorer">
-          <div class="tree-head" data-mini-region="file-tree/header" data-mini-region-label="Explorer header"><span class="grow">Files</span>
+          <div class="tree-head" data-mini-region="file-tree/header" data-mini-region-label="Explorer header"><TreeHomeHead list={fileList} />
             <IconButton icon="plus" label="New file" onClick={() => openNewFile()} size={14} />
             <IconButton icon="refresh" label="Refresh files" onClick={refreshTree} size={14} />
           </div>
-          {dirs[""]?.entries ? <Tree dirs={dirs} expanded={expanded} active={active} dirty={dirtyPaths} selectedDir={selectedDir} onToggle={toggle} onRetry={loadDir} onOpen={onTreeOpen} onBeside={two.on ? two.keep : undefined} onSelectDir={setSelectedDir} marks={commits.marks ?? clash.marks} keep={rowAfter.current} /> : <div class="tree-note" style={{ padding: "var(--sp-3)" }}><Spinner color="var(--muted)" /> Loading files…</div>}
+          {fileList.gone !== null ? <TreeHomeGone list={fileList} onRetry={loadDir} /> : dirs[""]?.entries ? <Tree key={fileList.home.key} root={fileList.home.root} label={fileList.words.list} place={fileList.place} dirs={dirs} expanded={expanded} active={active} dirty={dirtyPaths} selectedDir={fileList.dir} onToggle={toggle} onRetry={loadDir} onOpen={onTreeOpen} onBeside={two.on ? two.keep : undefined} onSelectDir={fileList.pick} marks={commits.marks ?? clash.marks} keep={rowAfter.current} /> : <div class="tree-note" style={{ padding: "var(--sp-3)" }}><Spinner color="var(--muted)" /> Loading files…</div>}
         </aside>
       )}
 
@@ -3075,21 +3138,21 @@ export function App() {
             onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); if (moreMenu) setMoreMenu(null); else openMore({ x: Math.max(8, r.right - 272), y: r.bottom + 6 }); }} />
         </div>
 
-        {(tabs.length > 0 || dryTab?.ghost) && (
+        <DeskRow word={desks.word} openIn={desks.openIn}>{(tabs.length > 0 || dryTab?.ghost) && (
           <ul ref={tabStrip} class="tabs" aria-label="Open files" onContextMenu={fileMenu.onMenu} onKeyDownCapture={fileMenu.onMenuKey} {...tabRow.props} onWheel={(e) => {
             // The strip has no scrollbar, and an ordinary mouse wheel only turns up and down. On Windows the kit does this for every strip (windowsPointer.ts).
             if (platformKind() !== "windows" && e.deltaY && !e.deltaX && !e.shiftKey && !e.ctrlKey) e.currentTarget.scrollLeft += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-          }} data-mini-region="tabs" data-mini-region-label="Open files">
+          }} data-mini-region={desks.word?.projects.length ? undefined : "tabs"} data-mini-region-label="Open files">
             {tabs.map((t) => (
-              <li key={t.path} data-tab={t.path} data-flip-key={t.path} class={`tab${dryTab && !dryTab.ghost && !t.draft && dryTab.path === t.path ? " dry-mark" : ""}`} data-on={t.path === active} title={t.draft ? t.name : t.path}
+              <li key={t.path} data-tab={t.path} data-flip-key={t.path} class={`tab${dryTab && !dryTab.ghost && !t.draft && dryTab.path === t.path ? " dry-mark" : ""}`} data-on={t.path === active} title={withProject(t.draft ? t.name : t.path, desks.otherOf(t.path))}
                 onAuxClick={(e) => { if (e.button === 1 && platformKind() === "windows") { e.preventDefault(); closeTab(t.path); } }}>
-                <button type="button" class="name" aria-current={t.path === active ? "true" : undefined} tabIndex={tabRow.tabIndex(t.path)} title={t.live ? t.name : t.path} onClick={() => activate(t.path)}><Icon name={t.live ? "users" : fileIcon(t.name)} size={12} /><span class="tn"><FileName name={t.name} />{t.live && <span class="sr-only">, a teammate's, edited together</span>}</span>{hints.has(t.path) && <span class="td">{hints.get(t.path)}</span>}{t.dirty && <span class="dirty" role="img" aria-label="Unsaved changes" />}</button>
+                <button type="button" class="name" aria-current={t.path === active ? "true" : undefined} tabIndex={tabRow.tabIndex(t.path)} title={withProject(t.live ? t.name : t.path, desks.otherOf(t.path))} onClick={() => activate(t.path)}><TabTile of={desks.otherOf(t.path)} /><Icon name={t.live ? "users" : fileIcon(t.name)} size={12} /><span class="tn"><FileName name={t.name} />{t.live && <span class="sr-only">, a teammate's, edited together</span>}</span>{hints.has(t.path) && <span class="td">{hints.get(t.path)}</span>}<TabWords of={desks.otherOf(t.path)} />{t.dirty && <span class="dirty" role="img" aria-label="Unsaved changes" />}</button>
                 <button type="button" class="x" tabIndex={tabRow.tabIndex(t.path)} aria-label={`Close ${t.name}`} title={t.dirty ? "Close (has unsaved changes)" : "Close (or press Delete on the tab)"} onClick={() => closeTab(t.path)}><Icon name="x" size={10} /></button>
               </li>
             ))}
             {dryTab?.ghost && <li class="tab dry-ghost" aria-hidden="true"><span class="name"><Icon name="file" size={12} /><span class="tn">{basename(dryTab.path)}</span></span></li>}
           </ul>
-        )}
+        )}</DeskRow>
 
         {together.desk && (together.desk.snap.bar || together.desk.snap.offer) && <LazyTogetherBar desk={together.desk} />}
         {/* One notice at a time above the file (SIMPLE_FIRST), most urgent first; the rest wait behind a quiet "N more notices". */}
@@ -3128,10 +3191,10 @@ export function App() {
           {two.second && <LazySecondFile file={two.second} two={two} front={active} onSwap={() => void two.swap(openFile)} onClose={() => { two.close(); view.current?.focus(); gridLink.focus(); }} />}
           {tab && tab.kind !== "text" && shown !== "log" && shown !== "database" && <div class="center"><Empty icon={fileIcon(tab.name)} title={tab.name} sub={tab.kind === "binary" && fileIcon(tab.name) === "image" ? "This is a picture, and the Editor shows only text." : tab.note}
             action={<Button size="sm" icon="folder" onClick={() => void mini.intents.send({ intent: "show.file", data: { path: toHostPath(tab.path) } }).catch(() => {})}>Show in Files</Button>} /></div>}
-          {!tab && (
+          {!tab && !desks.coming && (
             <div class="center"><div class="welcome">
               <span class="welcome-icon" aria-hidden="true"><Icon name="code" size={20} /></span>
-              <h2 class="welcome-t">{tabs.length ? "Select a tab" : dirs[""]?.entries?.length === 0 ? "No files yet" : "Open a file"}</h2>
+              <h2 class="welcome-t">{tabs.length ? "Select a tab" : dirs[""]?.entries?.length === 0 ? "No files yet" : desks.here ? nothingOpenIn(desks.here) : "Open a file"}</h2>
               {/* An empty workspace folder has no file to pick or find, so the welcome offers to make the first one. */}
               {!tabs.length && dirs[""]?.entries?.length === 0 ? <>
                 <p class="welcome-s">This workspace folder is empty. Start with a new file.</p>
@@ -3145,8 +3208,9 @@ export function App() {
                   <Button kind={!tabs.length && leftOff.about?.edit ? undefined : "primary"} icon="search" onClick={() => void openQuick()}>Open a file <Kbd>{formatShortcut("Mod+P")}</Kbd></Button>
                 </div>
                 <Button kind="ghost" size="sm" onClick={places.ask}>Paste an error</Button>
+                {setup.bare && <Button kind="ghost" size="sm" icon="columns" onClick={setup.show}>Set up like another project…</Button>}
                 {!tabs.length && !storageTaken && recentShown?.ws === wsRef.current && (
-                  <WelcomeFiles recent={recentShown.files.map((f) => f.path)} folder={folderFiles(rootEntries)} onOpen={(path) => void openFile(path).catch(() => {})}
+                  <WelcomeFiles recent={recentShown.files.map((f) => f.path)} desk={finding} folder={fileList.files()} onOpen={(path) => void openFile(path).catch(() => {})}
                     onFolder={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "workspaces" } })} />
                 )}
                 {!tabs.length && !storageTaken && rootEntries && !together.desk && <CodingOffer entries={rootEntries} />}
@@ -3179,18 +3243,20 @@ export function App() {
             onFiles={() => void mini.intents.send({ intent: "show.file", data: { path: toHostPath(tab.path) } }).catch(() => {})} />}
 
           {tab && shown === "diff" && (
-            <div class="ed-pane">
+            // biome-ignore lint/a11y/noStaticElementInteractions: Mod+Z for the buttons inside it
+            <div class="ed-pane" onKeyDown={twins.onKey}>
               <div class="pane-bar diff-bar">
-                <Segmented kind="choice" label="Compare with" items={[{ value: "saved", label: "Unsaved changes" }, { value: "checkpoint", label: "Last checkpoint" }, ...(git.ready && frontFile ? [{ value: "commit" as const, label: "Last commit" }] : [])]} value={diffBase} onChange={setDiffBase} />
-                <span class="what" title={diffBase === "checkpoint" && cp && "rows" in cp ? `${cp.label} → file on disk` : undefined}>{diffBase === "commit" ? `Last commit → saved file${dirtyTab ? ", without your unsaved edits" : ""}` : diffBase === "saved" ? "Saved file → your edits" : cp && "rows" in cp ? `${cp.label} → file on disk` : ""}</span>
+                <Segmented kind="choice" label="Compare with" items={[{ value: "saved", label: "Unsaved changes" }, { value: "checkpoint", label: "Last checkpoint" }, ...(git.ready && frontFile ? [{ value: "commit" as const, label: "Last commit" }] : []), ...twinChoices(twins)]} value={diffBase} onChange={setDiffBase} />
+                {twins.diff ? <TwinSides twins={twins} /> : <span class="what" title={diffBase === "checkpoint" && cp && "rows" in cp ? `${cp.label} → file on disk` : undefined}>{diffBase === "commit" ? `Last commit → saved file${dirtyTab ? ", without your unsaved edits" : ""}` : diffBase === "saved" ? "Saved file → your edits" : cp && "rows" in cp ? `${cp.label} → file on disk` : ""}</span>}
                 <span class="grow" />
                 {diffRows.length > 0 && <span class="num"><span class="add">+{stats.added}</span> <span class="del">−{stats.removed}</span></span>}
-                {mayAskLook && diffRows.length > 0 && <Button size="sm" icon="users" haspopup="dialog" onClick={() => setAskLook(tab.path)}>Ask teammates to look…</Button>}
+                <TwinActs twins={twins} />
+                {mayAskLook && !twins.diff && diffRows.length > 0 && <Button size="sm" icon="users" haspopup="dialog" onClick={() => setAskLook(tab.path)}>Ask teammates to look…</Button>}
                 {/* A draft has nothing to go back to, and a file changed on disk or a recovered draft has its own line with the ways on. */}
                 {diffBase === "saved" && dirtyTab && unsaved.length > 0 && !tab.draft && !tab.live && !tab.unavailable && !tab.external && tab.restored === undefined && <Button size="sm" onClick={backToSaved} disabled={saving.has(tab.path)}>Go back to saved</Button>}
               </div>
               <div class="pane-body">
-                {diffBase === "commit" ? <LazyCommitDiff git={git} path={tab.path} from={git.files.find((f) => f.path === tab.path)?.from} name={tab.name} stamp={tab.mtime} onRows={setCommitRows} onShown={(now) => setCommitHere(!!now)} /> : diffBase === "saved" ? (
+                {twins.diff ? <LazyTwinDiff diff={twins.diff} name={tab.name} /> : diffBase === "commit" ? <LazyCommitDiff git={git} path={tab.path} from={git.files.find((f) => f.path === tab.path)?.from} name={tab.name} stamp={tab.mtime} onRows={setCommitRows} onShown={(now) => setCommitHere(!!now)} /> : diffBase === "saved" ? (
                   unsaved.length ? <LazyDiffView rows={unsaved} label={`Unsaved changes in ${tab.name}`} /> : <div class="center"><Empty icon="check" title="No unsaved changes" sub={`${tab.name} matches the saved file.`} /></div>
                 ) : !cp || "loading" in cp ? <div class="center"><Spinner color="var(--muted)" /></div>
                   : "error" in cp ? <div class="center"><Empty icon="warn" title="Can't compare with a checkpoint" sub={`Checkpoints are kept by the Files app. ${cp.error}`}
@@ -3223,12 +3289,12 @@ export function App() {
           {say.panels}
           {dryRun && <BarDryRunView run={dryRun} />}
           {!commits.open && asks}
-          {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} current={isText ? tab : undefined} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} onNames={names.on ? names.find : undefined} held={viewsHeld} onLibrary={openLibrary} onPlaces={(text) => places.read(text)} onPick={(p, at) => void openFile(p, at).catch(() => {})} onBeside={two.on ? (p) => { setQuick(false); two.keep(p); view.current?.focus(); } : undefined} onClose={() => { setQuick(false); view.current?.focus(); gridLink.focus(); }} />}
-          <NamesPanel names={names} front={active} held={viewsHeld} onFiles={() => { names.close(); void openQuick(); }} />
+          {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} current={isText ? tab : undefined} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} onNames={names.on ? names.find : undefined} held={viewsHeld} onLibrary={openLibrary} onPlaces={(text) => places.read(text)} onPick={(p, at) => void openFile(p, at).catch(() => {})} onBeside={two.on ? (p) => { setQuick(false); two.keep(p); view.current?.focus(); } : undefined} desk={finding} onClose={() => { setQuick(false); view.current?.focus(); gridLink.focus(); }} />}
+          <NamesPanel names={names} front={active} desk={finding} held={viewsHeld} onFiles={() => { names.close(); void openQuick(); }} />
           {git.shown && <LazyChangedFiles git={git} front={active} unsaved={dirtyPaths.size > 0} onLibrary={openLibrary} onCommit={goCommit} onOpen={(f) => void openChanged(f)} />}
           {versions !== null && versions === active && view.current && <LazyEarlierVersions key={versions} path={versions} view={view.current} unsaved={!!dirtyTab} onClose={() => setVersions(null)}
             onUsed={(when) => { setVersions(null); setMode("edit"); mini.ui.toast(`The version from ${when} is in the editor${autosaveOn() ? "" : ", not saved yet"}`); requestAnimationFrame(() => view.current?.focus()); }} />}
-          {find !== null && <LazyFindInFiles key={findTurn} initial={find} memory={findPlace} run={runSearch} replace={replaceFiles} held={viewsHeld} onLibrary={openLibrary} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); gridLink.focus(); }} />}
+          {find !== null && <LazyFindInFiles key={findTurn} initial={find} memory={findPlace} run={runSearch} replace={replaceFiles} desk={finding} held={viewsHeld} onLibrary={openLibrary} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); gridLink.focus(); }} />}
         </div>
 
         {commits.open && <LazyChangesView git={git.one ? git : undefined} aside={aside} host={commits.host} memory={commits.memory} unsaved={tabs.filter((t) => t.dirty && t.kind === "text" && !t.draft && !t.unavailable).map((t) => t.path)} taken={folderGone} places={{ index, loadIndex, take: places.take }} tests={run.on ? { near, run: run.pick } : undefined}
@@ -3239,7 +3305,7 @@ export function App() {
         <div class="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
           {commits.on && !folderGone && <BranchCount view={commits} />}
           <BranchMenu work={branchFiles} beside={commits.on} />
-          {showEditor ? <><CursorPos tracker={cursor} />{KindItems && <KindItems key={tab.path} tab={tab} now={indents.now()?.now(tab.path) ?? null} view={() => view.current} crlf={crlf.current.has(tab.path)} onIndent={(to) => indents.now()?.choose(tab.path, to)} onLang={(lang) => { speak(tab.path, lang); }} />}<ConflictStatus conflicts={conflicts} onFile={(p) => void openFile(p).then(() => conflicts.arrive(p), () => {})} onMark={commits.on && clash.files.includes(tab.path) ? () => { commits.memory.at = tab.path; commits.memory.read = true; commits.show(); } : undefined} /><ProblemCount problems={problems} onGo={() => problems.step(1)} /><ChangeCount changes={changes} /><NamesBack names={names} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : shown === "log" || shown === "database" ? <span class="sb">{shown === "log" ? "Log" : "Database"} · read-only</span> : isText ? <span class="sb">{shown === "diff" ? "Diff · read-only" : shown === "outline" ? "Outline · read-only" : "Preview"}</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
+          {showEditor ? <><CursorPos tracker={cursor} />{KindItems && <KindItems key={tab.path} tab={tab} now={indents.now()?.now(tab.path) ?? null} view={() => view.current} crlf={crlf.current.has(tab.path)} onIndent={(to) => indents.now()?.choose(tab.path, to)} onLang={(lang) => { speak(tab.path, lang); }} />}<ConflictStatus conflicts={conflicts} onFile={(p) => void openFile(p).then(() => conflicts.arrive(p), () => {})} onMark={commits.on && clash.files.includes(tab.path) ? () => { commits.memory.at = tab.path; commits.memory.read = true; commits.show(); } : undefined} /><ProblemCount problems={problems} onGo={() => problems.step(1)} /><ChangeCount changes={changes} /><TwinPlace twins={twins} /><NamesBack names={names} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : shown === "log" || shown === "database" ? <span class="sb">{shown === "log" ? "Log" : "Database"} · read-only</span> : isText ? <span class="sb">{twins.diff ? "Diff" : shown === "diff" ? "Diff · read-only" : shown === "outline" ? "Outline · read-only" : "Preview"}</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
           <LastRunStatus runs={runErrors} onPick={run.on ? run.openPicker : undefined} />
           {seen && showEditor && <seen.Views desk={seen.desk} view={view} />}
           <PlacesStatus places={places} />
@@ -3261,7 +3327,7 @@ export function App() {
         {git.look.on && <LazyReviewPane git={git} unsaved={dirtyPaths} onCommit={goCommit} onEdit={(f, line) => { git.look.pause(); void openChanged(f, line); }} />}
       </main>
       {comments && commentsOpen && <LazyCommentsPanel desk={comments} compact={compact} looks={looks} />}
-      {looks && comments && askLook !== null && askLook === tab?.path && shown === "diff" && <LazyAskToLook key={askLook} looks={looks} people={comments} path={askLook} from={diffBase} unsaved={!!dirtyTab && diffBase !== "saved"} saved={() => saved.current.get(askLook)?.toString() ?? ""}
+      {looks && comments && askLook !== null && askLook === tab?.path && shown === "diff" && <LazyAskToLook key={askLook} looks={looks} people={comments} path={askLook} from={twins.diff ? "saved" : diffBase as Base} unsaved={!!dirtyTab && diffBase !== "saved" && !twins.diff} saved={() => saved.current.get(askLook)?.toString() ?? ""}
         rows={diffBase === "checkpoint" ? cpShown : diffRows} ready={diffBase === "saved" || (diffBase === "commit" ? commitHere : !!cp && ("rows" in cp || "none" in cp))} none={diffBase === "checkpoint" && !!cp && "none" in cp} onClose={() => setAskLook(null)} onShared={() => setAskLook(null)} />}
 
       {showEditor && <ChangesCard changes={changes} next={nextChanged && { name: basename(nextChanged.path), path: nextChanged.path, go: () => void openChanged(nextChanged) }} />}
@@ -3313,6 +3379,7 @@ export function App() {
           <Rare n={2}>{together.desk?.row && <MenuItem icon="users" onClick={() => { setMoreMenu(null); together.desk?.pressRow(); }}>{together.desk.row.words}</MenuItem>}</Rare>
           <Rare n={6}>{two.on && tab && two.path !== tab.path && <MenuItem icon="beside" onClick={() => { setMoreMenu(null); two.keep(tab.path); view.current?.focus(); }}>Keep this file beside</MenuItem>}</Rare>
           <Rare n={1}>{two.path && (!two.wide || two.path === tab?.path) && <MenuItem icon="x" onClick={() => { setMoreMenu(null); two.close(); }}>Close {two.name} beside</MenuItem>}</Rare>
+          <Rare n={8}>{twins.list.length + twins.lacking.length > 0 && <TwinRow twins={twins} at={moreMenu} onClose={() => setMoreMenu(null)} />}</Rare>
           <Rare n={18}><MenuItem icon="plus" onClick={() => { setMoreMenu(null); openNewFile(); }}>New file</MenuItem></Rare>
           <Rare n={7}>{lastClosed && <MenuItem icon="undo" shortcut={formatShortcut("Mod+Shift+T")} onClick={() => { setMoreMenu(null); void reopenClosed(lastClosed.id); }}>Reopen {lastClosed.name}</MenuItem>}</Rare>
           <Rare n={12}>{tab && !tab.draft && !tab.unavailable && <MenuItem icon="edit" shortcut="F2" onClick={() => { setMoreMenu(null); openRename(tab.path); }}>Rename file</MenuItem>}</Rare>
@@ -3324,6 +3391,7 @@ export function App() {
             <MenuSep />
             <MenuItem icon="pin" check={pinnedNow} onClick={() => { setMoreMenu(null); void togglePin(); }}>{pinnedNow ? "Unpin this file" : "Pin this file"}</MenuItem>
           </>}
+          <Rare n={15}>{setup.offered && <MenuItem icon="columns" onClick={() => { setMoreMenu(null); setup.show(); }}>Compare how projects are set up</MenuItem>}</Rare>
           <Rare n={19}><MenuItem icon="keyboard" onClick={() => { setMoreMenu(null); setKeysOpen(true); }}>Keyboard shortcuts</MenuItem></Rare>
           {runnable.length > 0 && <MenuSep />}
           {runnable.length > ROWS_INLINE
@@ -3332,6 +3400,8 @@ export function App() {
           </FoldedRows>
         </Popover>
       )}
+      <TwinMenuView twins={twins} />
+      {setup.showing && <LazySetupGrid setup={setup} />}
       {addOnMenu && (
         <Popover x={addOnMenu.x} y={addOnMenu.y} width={288} label="Commands from add-ons" onClose={() => setAddOnMenu(null)}>
           {runnable.map((r) => <MenuItem key={r.id} sub={r.from} onClick={() => { setAddOnMenu(null); void runAddOn(r); }}>{r.title}</MenuItem>)}
@@ -3346,7 +3416,7 @@ export function App() {
       )}
       {renaming && <RenameDialog key={renaming.path} path={renaming.path} folder={renaming.folder} onRename={(name) => finishRename(renaming.path, name)} onClose={() => setRenaming(null)} />}
       {newFile !== null && (
-        <Dialog title="New file" sub={newFile.dir ? `in ${newFile.dir}/` : "in the workspace folder"} width={400} onClose={closeNewFile}
+        <Dialog title="New file" sub={newFileIn(newFile.dir, fileList.gone !== null && newFile.dir === fileList.home.root)} width={400} onClose={closeNewFile}
           footer={<><Button disabled={creatingFile} onClick={closeNewFile}>Cancel</Button><Button kind="primary" onClick={() => void createFile()} disabled={creatingFile || !newFile.name.trim()}>{creatingFile ? "Creating…" : "Create"}</Button></>}>
           <Field label="File name" disabled={creatingFile} value={newFile.name} onInput={(name) => setNewFile({ ...newFile, name })} placeholder="notes.md or plans/launch.md" onEnter={() => void createFile()} />
           {newFileError && <ErrorNote error={newFileError} />}
