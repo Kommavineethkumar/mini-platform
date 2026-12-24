@@ -400,6 +400,7 @@ fn tasks_of(uid: u32) -> u64 {
 
 impl Walls {
     /// Runs in the child, after `fork` and before `exec`.
+    #[allow(clippy::unnecessary_cast)] // the C library in use decides the type of a limit's name
     pub(super) fn raise(&self) -> io::Result<()> {
         // SAFETY: every pointer below is to memory this struct or the stack owns, made before the fork; only system calls
         // are made, which is all a forked child of a threaded program may do.
