@@ -15,7 +15,7 @@ import { glanceAudience } from "./glanceSafeStore";
 import { labProjects } from "./labSignals";
 import { openUrl } from "./openUrl";
 import {
-  addItems, addProject, addRows, briefOf, canHold, cleanName, deleteProject, emptyProjects, followLive, freeName, holds, itemKey, keysFor, listProjects, looseOf, MAX_PROJECTS, newProjectId, nextColor,
+  addItems, addProject, addRows, briefOf, byId, canHold, cleanName, deleteProject, emptyProjects, followLive, freeName, holds, itemKey, keysFor, listProjects, looseOf, MAX_PROJECTS, newProjectId, nextColor, noteShare,
   outside, parseProjects, removeItems, restoreItems, serializeProjects, toggleApp, updateProject,
   type Project, type ProjectItem, type ProjectsState, type TeamProject,
 } from "./projects";
@@ -194,7 +194,7 @@ effect(() => {
 
 // ---------------------------------------------------------------- actions
 
-const find = (id: string) => projects.peek().find((p) => p.id === id);
+const find = (id: string) => byId(projects.peek(), id);
 const things = (n: number) => (n === 1 ? "1 thing" : `${n} things`);
 const named = (rows: readonly SbEntry[]) => (rows.length === 1 ? rows[0]?.title : things(rows.length));
 
@@ -202,7 +202,7 @@ const named = (rows: readonly SbEntry[]) => (rows.length === 1 ? rows[0]?.title 
 function own(id: string): string | null {
   const p = find(id);
   if (!p) return null;
-  if (!p.team || projectsState.peek().projects.some((x) => x.id === id)) return id;
+  if (!p.team || projectsState.peek().projects.some((x) => x.id === p.id)) return p.id;
   if (projectsState.peek().projects.length >= MAX_PROJECTS) { full(); return null; }
   const mine: Project = { ...p, id: newProjectId(), createdAt: Date.now() };
   if (!commit(addProject(projectsState.peek(), mine))) return null;
@@ -274,13 +274,19 @@ export function addFound(id: string, found: readonly ProjectItem[]): boolean {
 /** The project in words for the Agent, or null while someone else may be looking. */
 export const projectBrief = (p: Project): string | null => (onlyYou.peek() ? briefOf(p, appName) : null);
 
+/** Things of the open project the team can open, by key (state/projectShareStore.ts keeps it). */
+export const sharedKeys = signal<ReadonlySet<string>>(new Set());
+/** Note which copy of a thing the team has. */
+export const setShareOf = (id: string, key: string, shareId: string | undefined) => { commit(noteShare(projectsState.peek(), id, key, shareId)); };
+
 /** Take things out of a project. They stay open, and stay in their app. */
 export function removeFromProject(id: string, keys: ReadonlySet<string>) {
   const p = find(id);
   const was = p?.items.filter((i) => keys.has(itemKey(i))) ?? [];
-  if (!p || !was.length || !commit(removeItems(projectsState.peek(), id, keys))) return;
+  const still = p?.id === currentId.peek() && was.some((i) => sharedKeys.peek().has(itemKey(i)));
+  if (!p || !was.length || !commit(removeItems(projectsState.peek(), p.id, keys))) return;
   announce(`Taken out of ${p.name}`);
-  toast(`Taken out of ${p.name}. Nothing was closed.`, { icon: "folder", ttl: UNDO_MS, action: "Undo", undo: true, onAction: () => { commit(restoreItems(projectsState.peek(), id, was)); } });
+  toast(still ? `Taken out of ${p.name}. Your team can still open it, until you stop sharing it.` : `Taken out of ${p.name}. Nothing was closed.`, { icon: "folder", ttl: UNDO_MS, action: "Undo", undo: true, onAction: () => { commit(restoreItems(projectsState.peek(), p.id, was)); } });
 }
 export const removeRow = (id: string, e: SbEntry) => { const p = find(id); if (p) removeFromProject(id, keysFor(p, e)); };
 export const inProject = (p: Project, e: SbEntry): boolean => holds(p, e);
@@ -321,10 +327,10 @@ export function deleteProjectWithUndo(id: string) {
   const was = s.projects[at];
   if (!was) return;
   const name = find(id)?.name ?? was.name;
-  const inside = currentId.peek() === id;
+  const inside = currentId.peek() === id, shares = inside && sharedKeys.peek().size > 0;
   if (!commit(deleteProject(s, id))) return;
   if (inside) setCurrent(null);
-  const text = was.team ? `Emptied ${name}. Its things are still open.` : `Deleted ${name}. Its things were not deleted.`;
+  const text = was.team ? (shares ? `Emptied ${name}. What you shared is still shared.` : `Emptied ${name}. Its things are still open.`) : `Deleted ${name}. Its things were not deleted.`;
   announce(`${text} Undo available`);
   toast(text, { icon: "trash", ttl: UNDO_MS, action: "Undo", undo: true, onAction: () => {
     const now = projectsState.peek();

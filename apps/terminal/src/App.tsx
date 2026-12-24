@@ -1536,12 +1536,12 @@ export function App() {
 
   useEffect(() => {
     if (sessions === null || !mini.sidebar) return;
-    const entries = sidebarEntries(sessions, activeId, unseen, (id) => startedLinkOf(started, id));
+    const entries = sidebarEntries(sessions, activeId, unseen, (id) => startedLinkOf(started, id), (id) => placeOf.get(id));
     const json = JSON.stringify(entries);
     if (json === published.current) return;
     published.current = json;
     mini.sidebar.set(entries).catch(() => { published.current = ""; });
-  }, [sessions, activeId, unseen, started]);
+  }, [sessions, tabs, activeId, unseen, started]);
   useEffect(() => {
     if (!mini.sidebar) return;
     const offs = [
