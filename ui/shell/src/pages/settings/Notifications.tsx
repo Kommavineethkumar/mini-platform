@@ -54,8 +54,7 @@ export function Notifications(props: PageProps) {
           control={<Toggle label="Follow Do Not Disturb" on={!!info?.dndMirror} disabled={!info || off || act.busy} onChange={(on) => void save(patchFor(DND_MIRROR_KEY, on))} />} />}
       </DoNotDisturb>
       {/* STA-14: settings Mini could not read are not drawn as "Off". */}
-      {!info && load.error ? <ErrorState error={load.error} cause={load.cause} onRetry={load.reload} title="Mini cannot read its notification settings" safe="Your notification settings were not changed." /> : <>
-      <SettingGroup id="notifications">
+      {!info && load.error ? <ErrorState error={load.error} cause={load.cause} onRetry={load.reload} title="Mini cannot read its notification settings" safe="Your notification settings were not changed." /> : <SettingGroup id="notifications">
         <Setting id="show-notifications" title="Show notifications on this computer"
           sub={off && info ? NOT_DESKTOP : info?.enabled ? "On: requests and finished tasks reach you outside Mini." : "Off: nothing shows outside Mini's window."}
           help="Mini tells you when a request is waiting, an app needs you, or a long task finishes, and only when no Mini window has your attention."
@@ -82,8 +81,7 @@ export function Notifications(props: PageProps) {
           <summary>What a notification can say</summary>
           <ul class="ntf-what">{WHAT_IS_SENT.map((t) => <li key={t}>{t}</li>)}</ul>
         </details>
-      </SettingGroup>
-      </>}
+      </SettingGroup>}
       <NotificationApps info={info} reload={load.reload} toast={props.toast} />
       <InboxBell />
       <AgentSound />

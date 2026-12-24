@@ -3,6 +3,8 @@
 .ntf-ctl { display: flex; flex: none; align-items: center; gap: var(--sp-5); }
 .ntf-sw { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--ink2); }
 .ntf-sw[data-off] > span { opacity: var(--op-disabled); }
+/* The way to more of an app: it turns over while that is open. */
+.ntf-open svg { transition: transform var(--dur-layout) var(--ease); }
 /* What this computer says about notifications: an icon in the tone, the sentence in ink, the computer's own words one press away. */
 .ntf-note { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-3) 0; border-top: 1px solid var(--hair); font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink2); }
 .ntf-note > svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }
@@ -17,10 +19,6 @@
 .set-long + .set-long-rows > .ntf-app:first-child { border-top: 1px solid var(--hair); }
 .ntf-app > .set-app-row { border-top: 0; }
 .ntf-app-more { padding: 0 0 var(--sp-2) calc(28px + var(--sp-3)); } /* style-ok: the app icon's drawn width, so the rows start under the app's name */
-.ntf-open svg { transition: transform var(--dur-layout) var(--ease); }
-.ntf-open[data-open] svg { transform: rotate(180deg); }
-:root[data-motion="reduced"] .ntf-open svg { transition: none; }
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .ntf-open svg { transition: none; } }
 /* What a notification looks like: a drawing, not a control, so it is flat and has nothing to press. */
 .ntf-ex { margin: 0; padding: 0 0 var(--sp-35); }
 .ntf-ex > figcaption { margin-bottom: var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
@@ -29,3 +27,6 @@
 .ntf-ex-tx > b { font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
 .ntf-ex-at { align-self: flex-start; font-size: var(--fs-meta); color: var(--muted); }
 @media (forced-colors: active) { .ntf-ex-card { border: 1px solid CanvasText; } }
+.ntf-open[data-open] svg { transform: rotate(180deg); }
+:root[data-motion="reduced"] .ntf-open svg { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .ntf-open svg { transition: none; } }
