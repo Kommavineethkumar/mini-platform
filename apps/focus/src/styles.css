@@ -544,14 +544,14 @@ body {
 .focus.dry { position: relative; }
 .stage-card.dry-mark { outline: 2px dashed var(--accent); outline-offset: var(--sp-2); border-radius: var(--r-lg); }
 .focus > .bar-dry {
-  position: absolute; z-index: 3; /* style-ok: above the timer card, below kit dialogs and popovers */
-  left: 0; right: 0; bottom: var(--sp-3); margin: 0 auto; width: auto; max-width: 380px; /* style-ok: the same column width as the timer card */
+  position: fixed; z-index: 3; /* style-ok: above the timer card, below kit dialogs and popovers. Fixed: at the end of a long page nobody saw it. */
+  left: var(--sp-4); right: var(--sp-4); bottom: calc(var(--sp-3) + var(--safe-bottom, 0px)); margin: 0 auto; width: auto; max-width: 380px; /* style-ok: the same column width as the timer card */
   display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25);
   border: 2px dashed var(--accent); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); color: var(--ink); pointer-events: none;
 }
-.bar-dry-cap { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
+.bar-dry-cap { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
 .bar-dry-tag { flex: none; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
-.bar-dry-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-dry-what { min-width: 0; overflow-wrap: anywhere; line-height: var(--lh-tight); }
 .bar-dry-sub { font-size: var(--fs-meta); color: var(--muted); }
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-motion="reduced"]) .bar-dry { animation: mini-fade var(--dur-base) var(--ease); }
