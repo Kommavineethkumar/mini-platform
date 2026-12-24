@@ -940,6 +940,7 @@ export function App() {
     else if (s === "undo") undoLast.current?.();
     else stepBy(s === "previous" ? -1 : 1);
   };
+  const clearSearch = () => { setQuery(""); searchRegion.current?.querySelector("input")?.focus(); };
   const goToFound = (o: Occurrence) => {
     portfolio.close();
     goingTo.current = o;
@@ -1700,8 +1701,9 @@ export function App() {
         {view === "week" && days.length > 3 && <Pill>Week {isoWeek(days[3]!)}</Pill>}
         <span class="grow" />
         {/* River needs the full timeline to show actual free time, so typing a search there shows the results in Agenda. */}
-        <div ref={searchRegion} class="bar-search"><Field ariaLabel="Search events" value={query} placeholder="Search" icon="search" width="100%"
-          trailing={query ? undefined : <Kbd>/</Kbd>} onEnter={() => { const to = elsewhereFound[0]; if (to && shown.length === 0) goToFound(to); }} onInput={(value) => {
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: hears the search box's own Escape; the button in the box does the same */}
+        <div ref={searchRegion} class="bar-search" onKeyDown={(e) => { if (e.key === "Escape" && query && !e.isComposing) { e.preventDefault(); clearSearch(); } }}><Field ariaLabel="Search events" value={query} placeholder="Search" icon="search" width="100%"
+          trailing={query ? <IconButton icon="x" label="Clear search" size={13} onClick={clearSearch} /> : <Kbd>/</Kbd>} onEnter={() => { const to = elsewhereFound[0]; if (to && shown.length === 0) goToFound(to); }} onInput={(value) => {
           setQuery(value);
           if (view === "river" && value.trim()) { focusAgendaSearch.current = true; chooseView("agenda"); }
         }} /></div>
