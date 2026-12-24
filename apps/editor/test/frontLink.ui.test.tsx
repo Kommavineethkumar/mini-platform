@@ -47,7 +47,7 @@ it("tells Terminal too, while its menu asks", () => {
   draw(TAB);
   expect(link().onOpen?.({ appId: "dev.mini.terminal", version: "1" })).toBe(true);
   expect(last()?.path).toBe("src/cart.ts");
-  link().onClose?.({ appId: "dev.mini.terminal", version: "1" });
+  link().onClose?.({ appId: "dev.mini.terminal" });
   expect(last()).toBeNull();
 });
 
