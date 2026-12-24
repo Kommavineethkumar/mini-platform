@@ -274,7 +274,7 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, pi
     "data-current": current ? "" : undefined,
     "data-use": used?.state,
     "data-picked": picked ? "" : undefined,
-    title: t.state === "dim" ? `${t.name}: out of reach${t.dropped ? ". This version no longer asks for it" : ""}` : [hereWords(t.info.sentence), t.reason ? `Why: ${t.reason}` : "", used?.tip ?? ""].filter(Boolean).join(". "),
+    title: t.state === "dim" ? `${t.name}: out of reach${t.dropped ? ". This version no longer asks for it" : ""}` : [hereWords(t.info.sentence), t.actions?.join(", ") ?? "", t.reason ? `Why: ${t.reason}` : "", used?.tip ?? ""].filter(Boolean).join(". "),
   };
   const toggles = mode === "review" && onToggle && t.asked && !t.autoGranted;
   const revokes = mode === "installed" && onRevoke && t.state === "lit" && !t.autoGranted;

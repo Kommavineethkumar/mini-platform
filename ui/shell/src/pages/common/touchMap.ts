@@ -5,6 +5,7 @@ import { capabilityInfo, constraintsOf, type CapInfo } from "./capabilities";
 import { clock, dayHeading } from "./format";
 import { mini } from "../../state/mini";
 import { CONSENT_ID } from "@mini/types/topbarActivities";
+import { appNameFromId } from "@mini/types/appNames";
 
 // The tile table is shared with the Portal's listing review (sdk/types/touchAreas.ts), so both draw the same map.
 import { TOUCH_AREAS, type TouchTileDef } from "@mini/types/touchAreas";
@@ -49,6 +50,8 @@ export interface TouchTile extends TouchTileDef {
   autoGranted: boolean;
   perUse: boolean;
   reason?: string;
+  /** The exact action ids behind the words, for the tip. */
+  actions?: string[];
   info: CapInfo;
   /** The asked-for line, when there is one. */
   asked: boolean;
@@ -71,8 +74,35 @@ export function deviceWords(info: CapInfo, platform: string | undefined): CapInf
 /** The consent line of an app that shows top bar alerts is not in the catalogue, so its raw id was drawn as a name. */
 const named = (info: CapInfo): CapInfo => (info.id === CONSENT_ID ? { ...info, title: "Top bar alerts", sentence: "Show alerts in the top bar when something happens", sensitive: false } : info);
 
+/** The actions of other apps a line is held to, or none when it may use any. */
+export const namedActions = (l: Pick<TouchLine, "id" | "constraints"> | undefined): string[] => {
+  const only = l?.id === "actions.invoke" ? (l.constraints as { actions?: unknown } | null | undefined)?.actions : undefined;
+  return Array.isArray(only) ? only.filter((a): a is string => typeof a === "string" && a.length > 0) : [];
+};
+
+/**
+ * The same actions by the app each belongs to: "Use only some actions of Spending (add, linked)". Every app is named, however many
+ * there are; with more than a few actions they are counted. The exact ids stay in the tile's tip.
+ */
+export function actionWords(ids: readonly string[]): string {
+  const byApp = new Map<string, string[]>();
+  for (const id of ids) {
+    const [app = "", ...rest] = id.replace(/\.v\d+$/, "").split(".");
+    const name = app.includes("*") ? "any app" : appNameFromId(`dev.mini.${app}`);
+    byApp.set(name, [...(byApp.get(name) ?? []), rest.join(" ").replace(/[-_*]+/g, " ").replace(/\s+/g, " ").trim() || "any"]);
+  }
+  const few = ids.length <= 6;
+  const each = [...byApp].map(([name, acts]) => `${name} (${few ? acts.join(", ") : acts.length})`);
+  return `Use only ${ids.length === 1 ? "this action" : few ? "these actions" : `${ids.length} actions`} of other apps: ${andList(each)}`;
+}
+
+const narrowed = (info: CapInfo, l: TouchLine | undefined): CapInfo => {
+  const ids = namedActions(l);
+  return ids.length ? { ...info, sentence: actionWords(ids) } : info;
+};
+
 const infoFor = (l: TouchLine | undefined, id: string): CapInfo =>
-  deviceWords(named(capabilityInfo(id, l ? ({ ...((l.constraints as object) ?? {}), reason: l.reason } as Partial<CapabilityRequest>) : {})), mini()?.platform);
+  deviceWords(narrowed(named(capabilityInfo(id, l ? ({ ...((l.constraints as object) ?? {}), reason: l.reason } as Partial<CapabilityRequest>) : {})), l), mini()?.platform);
 
 /** Every fixed tile, each lit, off or dim for these lines; asked-for capabilities with no tile go under "Other". */
 export function touchAreas(lines: readonly TouchLine[]): TouchArea[] {
@@ -84,7 +114,7 @@ export function touchAreas(lines: readonly TouchLine[]): TouchArea[] {
     const info = infoFor(l, d.id);
     const state: TileState = !l ? "dim" : l.on ? "lit" : "off";
     const isNew = Boolean(l?.isNew);
-    return { ...d, state, amber: state === "lit" && info.sensitive, isNew, wider: isNew && l?.change === "wider", dropped: Boolean(raw?.dropped), autoGranted: Boolean(l?.autoGranted), perUse: Boolean(l?.perUse), reason: l?.reason || undefined, info, asked: Boolean(l), since: state === "lit" && !isNew && l?.since ? l.since : undefined };
+    return { ...d, state, amber: state === "lit" && info.sensitive, isNew, wider: isNew && l?.change === "wider", dropped: Boolean(raw?.dropped), autoGranted: Boolean(l?.autoGranted), perUse: Boolean(l?.perUse), reason: l?.reason || undefined, ...(namedActions(l).length ? { actions: namedActions(l) } : {}), info, asked: Boolean(l), since: state === "lit" && !isNew && l?.since ? l.since : undefined };
   };
   const areas: TouchArea[] = TOUCH_AREAS.map((a) => ({ id: a.id, name: a.name, tiles: a.tiles.map(tile) }));
   const other = lines.filter((l) => !KNOWN.has(l.id) && !l.dropped);
