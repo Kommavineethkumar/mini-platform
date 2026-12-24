@@ -146,7 +146,7 @@ describe("with a Platform tools that keeps timers", () => {
 
   it("a notice read before the list came is told to the app, and a notice goes when its reminder is done elsewhere", async () => {
     const notices = signal<{ id: number }[]>([{ id: 7 }]), away = vi.fn();
-    noteWentOff("Call mum", 7, notices, T0, away);
+    noteWentOff({ text: "Call mum" }, 7, notices, T0, away);
     notices.value = [];
     await wait(0);
     kept.a = { reminders: [], came: [{ id: "mum", text: "Call mum", at: T0 }] };
@@ -154,7 +154,7 @@ describe("with a Platform tools that keeps timers", () => {
     expect([last("platform.reminder.done.v1")?.input, wentOff.value]).toEqual([{ id: "mum" }, []]);
     kept.a = { reminders: [], came: [{ id: "tea", text: "Tea", at: T0 }] };
     const second = signal<{ id: number }[]>([{ id: 8 }]);
-    noteWentOff("Tea", 8, second, T0, away);
+    noteWentOff({ text: "Tea" }, 8, second, T0, away);
     await readReminderTimers();
     expect(away).not.toHaveBeenCalled();
     kept.a = { reminders: [] };
