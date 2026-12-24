@@ -82,6 +82,7 @@ pub mod portal;
 mod people_here;
 pub mod portal_reads; // a short, opt-in memory of `portal.api` GET answers (CHANGE_REQUESTS portal-kept-PK1)
 pub mod portal_gateway; // the org model gateway summary cached per org, lent to `ModelCap` through `org_policy`
+mod project_downloads; // Labs "Projects": the person's downloads moved into a project's folder, with Undo
 pub mod proactive; // AK18: proactive top-bar activities, the trigger engine
 pub mod launcher; // the core setting `launcher` and the capability `shell.launcher`: aliases, pins, own commands
 pub mod quicklinks; // the core setting `palette.quicklinks`: the palette's own links, checked on write

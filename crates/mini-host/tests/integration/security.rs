@@ -1219,6 +1219,36 @@ async fn only_the_shell_gives_a_team_workspace_a_folder_and_only_for_the_persons
     t.host.stop().await.unwrap();
 }
 
+/// Labs, Projects: moving a person's downloads into a folder of the workspace is for Mini's own window alone (docs/design/projects.md,
+/// "Its downloads"). The checks on the files and the folder are in `src/project_downloads_tests.rs`.
+#[tokio::test]
+async fn only_the_shell_moves_downloads_and_only_with_the_lab_on() {
+    let t = start().await;
+    t.install(&tools_pkg(&t.pkgs), &[]).await;
+    let app = t.app_token("dev.test.tools").await;
+    let ext = t.external_token("Agent").await;
+    let (_, tree) = t.get("/api/v1/contexts", &t.shell).await;
+    let body = json!({ "context": { "workspace": tree["active"]["workspace"] }, "ids": ["d_1"], "folder": "Lisbon" });
+    let (move_it, undo) = ("/api/v1/project-downloads", "/api/v1/project-downloads/undo");
+    t.put("/api/v1/settings/core", &t.shell, json!({ "labs.projects": true })).await;
+    for token in [&app, &ext, &t.host.cli_token] {
+        for (path, body) in [(move_it, body.clone()), (undo, json!({ "undo": "pd_1" }))] {
+            let (st, r) = t.post(path, token, body).await;
+            assert_eq!((st, r["error"]["code"].as_str()), (403, Some("forbidden")), "{path}: {r}");
+        }
+    }
+    let (st, r) = t.post(undo, &t.shell, json!({ "undo": "pd_1" })).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (404, Some("over")), "{r}");
+    for ids in [json!([]), json!(vec!["d"; 31])] {
+        let (st, r) = t.post(move_it, &t.shell, json!({ "context": body["context"], "ids": ids, "folder": "Lisbon" })).await;
+        assert_eq!(st, 400, "{r}");
+    }
+    t.put("/api/v1/settings/core", &t.shell, json!({ "labs.projects": false })).await;
+    let (st, r) = t.post(move_it, &t.shell, body).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (403, Some("lab_off")), "{r}");
+    t.host.stop().await.unwrap();
+}
+
 // ---------------------------------------------------------------- everyday basics: review findings
 
 fn seed_account(profile: &Path) {

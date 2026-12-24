@@ -15,6 +15,8 @@ Who may call: **S** shell token, **A** app token (own app only), **X** external 
 | POST | `/api/v1/local/workspaces` | S | `{name, folder?}` → workspace |
 | PATCH/DELETE | `/api/v1/local/workspaces/{id}` | S | rename / set folder / delete. A folder may start with `~` |
 | PUT | `/api/v1/team/workspace-folder` | S | `{context: {account, org?, workspace}, folder: string \| null}` → `{workspace, folder}`. The folder a team workspace has on this computer (D104), kept only here; its projects use it too. 404 when the workspace is not the person's |
+| POST | `/api/v1/project-downloads` | S | `{context, ids, folder}` → `{moved: [{id, name, path, item}], left: [{id, reason}], undo?}`. Labs, Projects: moves files from the Downloads folder into `folder` of the workspace, made when missing. `ids` (1 to 30) are rows of the Browser's saved Downloads list, and the path is read there: only the person's own finished ones, and only a plain file directly in Downloads. `folder` is a path inside the workspace; one that leaves it, through a link too, is refused. A taken name gets a number. `item` is the path in the workspace. `reason`: `unknown`, `refused`, `elsewhere`, `gone`, `long`, `failed` |
+| POST | `/api/v1/project-downloads/undo` | S | `{undo}` → `{moved: [{id, name, path}], left}`. Puts back what one call moved, each file only while it is as it was (`changed` otherwise), and takes away folders it made if they are empty. Once, and only until Mini restarts: 404 after that |
 
 Personal workspace ids look like `local:ws_…`; team ones `acct_…/ws_…` ([design/workspaces.md](design/workspaces.md)). A name is 1 to 80 characters. Removing the last personal workspace is refused with `conflict`, also when an account is connected.
 
