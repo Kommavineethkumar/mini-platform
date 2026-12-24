@@ -293,11 +293,11 @@ describe("choosing between the pages", () => {
     await press("Open Ferries as a tab group");
     const tab = need(at());
     expect(tab.group).toBe("gben1");
-    expect(pickLabel(tab)).toBe("Pick this page in Ferries");
+    expect(pickLabel(tab)).toBe("Pick this page for the team");
     expect(pickLabel({ ...tab, private: true })).toBeUndefined();
     await act(async () => { await pickTab(tab); await wait(); });
     expect(entries.get("k:u_asha")).toMatchObject({ value: { picks: ["gben1:one1"] } });
-    expect(pickLabel(tab)).toBe("Take back your pick in Ferries");
+    expect(pickLabel(tab)).toBe("Take back your pick");
     expect(toast).toHaveBeenLastCalledWith("Picked for the team in Ferries.");
   });
 

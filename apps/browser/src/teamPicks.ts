@@ -40,7 +40,7 @@ function groupPageOf(t: Tab | null | undefined) {
 /** What the page's menu offers on such a tab. Undefined on any other. */
 export const pickLabel = (t: Tab | null | undefined): string | undefined => {
   const at = groupPageOf(t);
-  return at && (at.mine ? `Take back your pick in ${at.row.name}` : `Pick this page in ${at.row.name}`);
+  return at && (at.mine ? "Take back your pick" : "Pick this page for the team");
 };
 export async function pickTab(t: Tab): Promise<void> {
   const at = groupPageOf(t);
