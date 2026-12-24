@@ -251,7 +251,7 @@ let sdk = null;
 async function loadSdk() {
   const req = createRequire(createRequire(join(root, "package.json")).resolve("vite"));
   const esbuild = req("esbuild");
-  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { readKvPrefix } from "./src/collabOutbox.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts";`;
+  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { readKvPrefix } from "./src/collabOutbox.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion"; export { firstPos, moved, parseShelfEntry, shelfOrder, shelfValue } from "../../ui/shell/src/state/teamShelfLogic.ts"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts";`;
   const built = await esbuild.build({ stdin: { contents: entry, resolveDir: join(root, "sdk/js"), loader: "ts", sourcefile: "collab-e2e-entry.ts" }, bundle: true, format: "esm", platform: "node", write: false, logLevel: "silent" });
   const file = join(tmpRoot, "sdk-collab.mjs");
   writeFileSync(file, built.outputFiles[0].text);
@@ -3562,6 +3562,61 @@ async function sharedItems() {
   return m;
 }
 
+/**
+ * The team shelf (collaboration-framework.md, "Team shelf"; core room `core/shelf`): what one person keeps reaches the other's
+ * shell, two people keeping one item make one entry, a move and a line made at once both stay, taking off and Undo, and a viewer
+ * who reads the shelf and cannot change it. Entries are written and read with the shell's own module (state/teamShelfLogic.ts).
+ */
+async function teamShelf() {
+  const m = {};
+  metrics.scenarios["team-shelf"] = m;
+  const core = (h, tail = "", extra = "") => `/api/v1/collab/workspace/${enc(h.wsId)}/shelf${tail}?account=${enc(h.acct)}&org=${enc(h.org)}&app_id=core${extra}`;
+  const write = async (h, ops, o) => (await h.call("POST", core(h, "/ops"), { session: `e2e-shelf-${h.acct}`.slice(0, 60), ops }, o)).json;
+  const put = (e) => ({ op: "set", id: e.id, value: sdk.shelfValue(e), ifSeq: e.seq });
+  const read = async (h) => sdk.shelfOrder(Object.entries((await h.call("GET", core(h))).json.entries ?? {}).filter(([, e]) => !e.tomb).map(([id, e]) => sdk.parseShelfEntry({ id, value: e.value, seq: e.seq })).filter(Boolean));
+  const mine = (l) => l.filter((e) => e.key.startsWith(run)).map((e) => e.title).join();
+  const people = { [A.acct]: { id: await userOf(A), name: "Alice" }, [B.acct]: { id: await userOf(B), name: "Bob" } };
+  const entry = (h, title, order) => ({ id: sdk.discussionEntryId(APP, `${run}/${title}`), app: APP, key: `${run}/${title}`, title, by: people[h.acct], at: Date.now(), pos: sdk.firstPos(order), seq: 0 });
+  m.feedLiveMs = await feedsLive(roomName("team-shelf"));
+
+  // Alice keeps two things; Bob's shell hears of it, and no app does.
+  const t = now();
+  const plan = entry(A, "Plan", await read(A));
+  must((await write(A, [put(plan)])).applied?.length === 1, "the shelf refused an entry");
+  const heard = await B.shellRec.wait("B's shell to hear of the shelf", (ev) => ev.type === "portal.collab.ops" && ev.target?.id === "core/shelf" && JSON.stringify(ev.data).includes(plan.id), 10000, t);
+  m.shelfMs = r1(heard.at - t);
+  must(!B.rec.since(t).some((f) => f.ev.target?.id === "core/shelf"), "an app's socket carried the shelf");
+  await write(A, [put(entry(A, "Budget", await read(A)))]);
+  must(mine(await read(B)) === "Budget,Plan", "B does not see both, the newest first", await read(B));
+
+  // Bob keeps what Alice already did: one entry, still hers.
+  const twice = await write(B, [put({ ...plan, by: people[B.acct] })]);
+  must(twice.rejected?.[0]?.code === "conflict" && twice.rejected[0].current?.value?.byName === "Alice", "a second keep of one item was not told of the first", twice);
+
+  // Bob moves Plan up while Alice adds its line: her write comes back, and on top of his both stay.
+  const seen = (await read(A)).find((e) => e.id === plan.id);
+  must((await write(B, sdk.moved(await read(B), plan.id, -1).map(put))).rejected?.length === 0, "the move was refused");
+  must((await write(A, [put({ ...seen, note: "For Friday" })])).rejected?.[0]?.code === "conflict", "a line written on an older entry went over the move");
+  await write(A, [put({ ...(await read(A)).find((e) => e.id === plan.id), note: "For Friday" })]);
+  const both = await read(B);
+  must(mine(both) === "Plan,Budget" && both.find((e) => e.id === plan.id)?.note === "For Friday", "the move and the line are not both there", both);
+
+  // Taken off for everyone, and put back with Undo as it was.
+  const was = both.find((e) => e.id === plan.id);
+  await write(B, [{ op: "del", id: was.id, ifSeq: was.seq }]);
+  must(mine(await read(A)) === "Budget", "A still sees what B took off");
+  must((await write(B, [put({ ...was, seq: 0 })])).applied?.length === 1, "Undo was refused");
+  must(mine(await read(A)) === "Plan,Budget" && (await read(A)).find((e) => e.id === was.id)?.note === "For Friday", "Undo did not put back what was there");
+
+  // Someone who may only look reads the shelf; a change is refused with the status the shell's sentence goes by.
+  await ensureViewer(roomName("team-shelf"), m);
+  must(mine(await read(VW)) === "Plan,Budget", "the viewer cannot read the shelf");
+  const refused = await VW.call("POST", core(VW, "/ops"), { session: "e2e-shelf-v", ops: [{ op: "del", id: was.id }] }, { allow: ["*"] });
+  must(refused.status === 403 && refused.json?.error?.detail?.code === "collab_forbidden", "a viewer could change the shelf", [refused.status, refused.json]);
+  must(mine(await read(A)) === "Plan,Budget", "the refused change left a mark");
+  return m;
+}
+
 const SCENARIOS = [
   { name: "board-review-workflow", run: boardReviewWorkflow },
   { name: "board-review-worker", run: () => boardReviewWorkflow({ workerOnly: true }) },
@@ -3591,8 +3646,9 @@ const SCENARIOS = [
   { name: "messages-own-bots", run: messagesOwnBots },
   { name: "messages-nonmember", run: messagesNonmember },
   { name: "messages-grant", run: messagesGrant },
-  // Mini's own: who is here and discussions, over any app
+  // Mini's own: who is here, discussions and the team shelf, over any app
   { name: "shared-items", run: sharedItems },
+  { name: "team-shelf", run: teamShelf },
   // Portal's Messages view in the real shell (Chrome): installs Portal itself, so it runs with any --app.
   { name: "portal-messages-ui", run: portalMessagesUi },
   // ---- company
