@@ -119,11 +119,11 @@
 .pin-avatar.sm { width: 20px; height: 20px; }
 .pin-writing { margin: 0; display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); }
 .pin-compose { display: grid; gap: var(--sp-1); position: relative; }
-.pin-compose > textarea { width: 100%; resize: none; min-height: var(--field-h); field-sizing: content; max-height: 140px; }
+.pin-compose > textarea { width: 100%; height: auto; padding-block: var(--sp-1); resize: none; min-height: var(--field-h); field-sizing: content; max-height: 140px; }
 .pin-compose-foot, .pin-thread-foot { display: flex; align-items: center; gap: var(--sp-1); }
 .pin-thread-foot { justify-content: space-between; }
 .pin-compose-foot > .grow { flex: 1; }
-.pin-problem { color: var(--danger); font-size: var(--fs-sm); margin: 0; }
+.pin-problem { color: var(--danger-ink); font-size: var(--fs-sm); margin: 0; }
 .pin-delete { color: var(--muted); }
 .pin-people { position: absolute; inset-inline: 0; bottom: calc(100% + var(--sp-05)); margin: 0; padding: var(--sp-05); list-style: none; border-radius: var(--r-md); background: var(--pop); box-shadow: var(--menu-shadow); }
 .pin-people > [role="option"] { padding: var(--sp-05) var(--sp-15); border-radius: var(--r-sm); font-size: var(--fs-body); cursor: pointer; }
