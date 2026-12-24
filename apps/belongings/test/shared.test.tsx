@@ -439,8 +439,10 @@ describe("somebody else to look after it", () => {
     expect(team.values()).not.toHaveProperty("o:1");
     expect(text()).toContain("Studio sees that 2 things need someone");
     expect(shell.did).toEqual(["asked for someone else to look after 2 things"]);
+    // Asked for again by its new owner, it is no longer this person's to take back.
+    await does(() => { team.put("u1", "o:2", offer(asha)); });
     await press("Undo");
-    expect(Object.keys(team.values()).filter((k) => k.startsWith("o:"))).toEqual([]);
+    expect(Object.keys(team.values()).filter((k) => k.startsWith("o:"))).toEqual(["o:2"]);
   });
   it("is one press for a teammate, who is asked from then on", async () => {
     team.put("u1", "i:1", { ...drill, ask: true });

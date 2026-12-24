@@ -17,6 +17,7 @@ import { assertiveText, politeText } from "../state/announce";
 import { discussionSheet, wireDiscussions } from "../state/itemDiscussions";
 import { helpSheet } from "../state/firstDayStore";
 import { stepsSheet } from "../state/firstStepsStore";
+import { missingSheet } from "../state/stepsMissingStore";
 import { handSheet } from "../state/handWorkStore";
 import { teamSheet, wireAbout } from "../state/aboutStore";
 import { wireWords, wordsSheet } from "../state/teamWordsStore";
@@ -99,6 +100,7 @@ const HandWorkDialog = lazyComponent(() => import("./HandWorkDialog").then((m) =
 const MeetTeamDialog = lazyComponent(() => import("./MeetTeamDialog").then((m) => m.MeetTeamDialog));
 const TeamWordsDialog = lazyComponent(() => import("./TeamWordsDialog").then((m) => m.TeamWordsDialog));
 const WhoToAskDialog = lazyComponent(() => import("./WhoToAskDialog").then((m) => m.WhoToAskDialog));
+const MissingStepDialog = lazyComponent(() => import("./MissingStepDialog").then((m) => m.MissingStepDialog));
 const FirstStepsDialog = lazyComponent(() => import("./FirstStepsDialog").then((m) => m.FirstStepsDialog));
 const ComingDialog = lazyComponent(() => import("./ComingDialog").then((m) => m.ComingDialog));
 const AwayDialog = lazyComponent(() => import("./AwayDialog").then((m) => m.AwayDialog));
@@ -163,6 +165,7 @@ export function Overlays() {
       {shapeSheet.value && <KeepShapeDialog />}
       {storySheet.value && <StoryDialog />}
       {stepsSheet.value && <FirstStepsDialog />}
+      {missingSheet.value && <MissingStepDialog />}
       {askSheet.value && <WhoToAskDialog />}
       {teamSheet.value && <MeetTeamDialog />}
       {wordsSheet.value && <TeamWordsDialog />}
