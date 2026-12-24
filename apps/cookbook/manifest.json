@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.cookbook",
   "name": "Cookbook",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3043,7 +3043,7 @@
     {
       "id": "cookbook.dates.list.v1",
       "title": "Give Schedule its dates",
-      "description": "For the person's Schedule: the planned dinners. Schedule asks only when the person picked Cookbook there; other apps and assistants are refused. To answer a question, use cookbook.week.get.v1 instead.",
+      "description": "For the person's Schedule: the planned dinners, and the shared ones they cook or are in for. Schedule asks only when the person picked Cookbook there; other apps and assistants are refused. To answer a question, use cookbook.week.get.v1 instead.",
       "input": {
         "type": "object",
         "properties": {
