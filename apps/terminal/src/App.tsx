@@ -422,6 +422,7 @@ export function App() {
     onLogChange: () => commandLabs.current?.changed(),
     onRunAgain: (id) => { void runAgain(id); },
     onAskLast: (id) => { last.ask(id); },
+    onListErrors: () => commandLabs.current?.toggleErrors(),
     onCwd: () => metaRefresh(),
     onTitle: () => metaRefresh(),
     onCommandStart: (id) => { cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); },

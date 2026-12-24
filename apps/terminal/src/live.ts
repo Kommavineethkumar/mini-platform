@@ -89,6 +89,8 @@ export interface LiveHooks {
   /** Labs, What to do after a command fails: its Run again and Ask the Agent were pressed in this session. */
   onRunAgain?(id: string): void;
   onAskLast?(id: string): void;
+  /** Open (or close) the list of the errors of the last command. */
+  onListErrors?(): void;
   /** Living seams (labs): a paste from the clipboard (not a drop, a snippet or a history entry) reached this session's shell. */
   onPasted?(text: string, id: string): void;
 }
@@ -481,9 +483,14 @@ export class LiveSession {
       open: (link, cwd) => h.onFileLink?.(link, cwd, this.id),
       ask: () => h.onAskLast?.(this.id),
       again: () => h.onRunAgain?.(this.id),
+      list: () => (this.settings.labsOpenErrors && h.onListErrors ? () => h.onListErrors?.() : null),
       moved: () => { this.refreshCopilot(); this.refreshAskPill(); },
+      shown: () => h.onLogChange?.(),
     });
+    this.afterFail.schedule();
   }
+  /** The line after a failure offers its errors, so the tab bar does not count them a second time. */
+  get errorsInLine(): boolean { return this.afterFail?.offersErrors ?? false; }
 
   private syncCovers(): void {
     if (!this.settings.labsCoverSecrets) this.uncovered = false; // turned on again, it covers again

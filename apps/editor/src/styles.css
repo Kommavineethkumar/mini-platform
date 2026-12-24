@@ -460,7 +460,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .pane-bar .grow { flex: 1; }
 .ed .pane-bar .what { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ed .pane-bar .what:empty { display: none; }
-/* No room beside the switch: what is compared gets a line of its own instead of three letters. */
+/* No room beside the switch: what is compared gets a line of its own instead of three letters. The Diff view's switch is long, so
+   it asks for its own room and not for the window's. */
+.ed .diff-bar { flex-wrap: wrap; }
 @media (max-width: 560px) { .ed .pane-bar { flex-wrap: wrap; } .ed .pane-bar .what { order: 1; flex: 1 0 100%; } }
 .ed .pane-bar .num { flex: none; font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); }
 .ed .pane-bar .add { color: var(--ok-ink); }
