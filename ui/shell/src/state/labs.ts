@@ -1376,8 +1376,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "findnote",
     name: "Find and replace in a note",
-    sentence: "Press ⌘F or Ctrl+F in an open note for a bar that marks and counts every match. Enter goes to the next one, and Replace changes one or all of them, each with one Undo.",
-    where: "Open note: ⌘F, or More, \"Find in this note\"",
+    get sentence() { return `Press ${formatShortcut("Mod+F")} in an open note for a bar that marks and counts every match. Enter goes to the next one, and Replace changes one or all of them, each with one Undo.`; },
+    get where() { return `Open note: ${formatShortcut("Mod+F")}, or More, "Find in this note"`; },
     switch: { kind: "app", app: NOTES_APP, key: "labsFindInNote" },
   },
   {
@@ -1503,7 +1503,7 @@ export const LABS: readonly Lab[] = [
     id: "replacefiles",
     name: "Replace in every file",
     sentence: "Find in files gains Replace. Each match shows as it is and as it will be, and you leave out the ones you don't want. One button changes the rest, files that changed meanwhile are left alone and named, and Undo puts everything back.",
-    where: "Editor: Find in files (⌘⇧F), \"Replace\"",
+    get where() { return `Editor: Find in files (${formatShortcut("Mod+Shift+F")}), "Replace"`; },
     switch: { kind: "app", app: EDITOR_APP, key: "labsReplaceFiles" },
   },
   {
