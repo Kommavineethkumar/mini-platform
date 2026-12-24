@@ -28,6 +28,7 @@ import {
   kvRecordStore, RECORD_LIMITS, recordActions, recordBootSource, recordManifestActions, recordNotes, recordTools, recordWorkerConfig, sharedManifestActions,
   type RecordWorkerConfig, TABLE_USE, type TableSpec, tablesOf,
 } from "./records";
+import { rowTaker } from "./bring";
 import { teamKeyFor } from "./team";
 
 /** The kv prefix the storage shim keeps localStorage under (runtime.ts `KV_PREFIX`; a test pins that they agree). */
@@ -316,8 +317,8 @@ type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void) => R
  * The source the generated page runs after the runtime (`bootRuntime`) and before the app's script, or "" for an app that
  * uses no tables, no inbox and no reminders. runtime.ts `appBootSource` appends it.
  */
-export function surfaceBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables">): string {
-  const records = recordBootSource(surfaces?.tables ?? []);
+export function surfaceBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables">, panel = ""): string {
+  const records = recordBootSource(surfaces?.tables ?? [], panel);
   if (!surfaces || (!surfaces.inbox && !surfaces.reminders)) return records;
   const config: SurfaceBootConfig = {
     inbox: surfaces.inbox,
@@ -602,7 +603,7 @@ export function appWorkerSource(d: Pick<Draft, "id" | "name">, app: Pick<AppDraf
       : null,
     ...(uses.tables ? { tables: recordWorkerConfig(namespaceOf(d.id), uses.tables, d.name.trim() || "App") } : {}),
   };
-  const records = uses.tables ? `,(${recordActions.toString()}),(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}),(${kvRecordStore.toString()})` : "";
+  const records = uses.tables ? `,(${recordActions.toString()}),(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}),(${kvRecordStore.toString()}),(${rowTaker.toString()})` : "";
   // The config is data inside a script: `<` is escaped only so the text reads the same wherever it is shown.
   const json = JSON.stringify(config).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
   const table = `(${appWorkerTable.toString()})(${json},(${reminderTools.toString()}),(${widgetDataOf.toString()})${records})`;
@@ -621,6 +622,7 @@ export function appWorkerTable(
   recordTable?: typeof recordActions,
   checks?: ReturnType<typeof recordTools>,
   makeStore?: typeof kvRecordStore,
+  takeRows?: typeof rowTaker,
 ) {
   const { read, key, clean } = tools();
   const table: Record<string, (input: unknown, ctx: WorkerCtx) => Promise<unknown>> = {};
@@ -693,7 +695,7 @@ export function appWorkerTable(
     };
   }
 
-  if (cfg.tables && recordTable && checks && makeStore) Object.assign(table, recordTable(cfg.tables, checks, makeStore));
+  if (cfg.tables && recordTable && checks && makeStore && takeRows) Object.assign(table, recordTable(cfg.tables, checks, makeStore, takeRows));
 
   return table;
 }

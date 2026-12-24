@@ -60,7 +60,7 @@ another can take its place for a table without the app's code changing.
 
 ## For the Agent and other apps
 
-Per table the package gains four actions, answered by `worker.js` with no page open:
+Per table the package gains five actions, answered by `worker.js` with no page open:
 
 | Action | Side effect | Does |
 | --- | --- | --- |
@@ -68,6 +68,7 @@ Per table the package gains four actions, answered by `worker.js` with no page o
 | `<app>.<table>.add.v1` | `local` | Keeps a new record. |
 | `<app>.<table>.update.v1` | `local` | Changes the given fields of one record. |
 | `<app>.<table>.remove.v1` | `destructive` | Deletes one record and answers with it. |
+| `<app>.<table>.import.v1` | `local` | Keeps up to 500 records in one call (`builder-app-import.md`). |
 
 No code the model wrote runs in them. The worker holds the declaration and the same checks as the page. Side effects are the
 contract's (`developer/actions-and-agents.md`): the Agent looks things up freely and asks before it adds, changes or removes;
@@ -75,6 +76,8 @@ another app reads a list only when its manifest names that action and the person
 storage installs without a permission review, so Builder says what the Agent can do with its records before "Add to my Mini".
 
 Because records change from outside the page, an app works out totals from the records and never stores one beside them.
+
+Spreadsheets in and out, and a copy of everything: `builder-app-import.md`.
 
 ## Not here yet
 
