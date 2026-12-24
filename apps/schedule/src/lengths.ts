@@ -1,4 +1,6 @@
 // Short, plain words for how long an event lasts and how long until it starts, for the Agenda's quiet lines and chips.
+import { COMMON, workSpans, type WorkHours } from "./workHours";
+
 const MINUTE = 60_000;
 
 /** "15 min", "1 hr", "1 hr 30 min". Rounds to the nearest minute, never below one. */
@@ -22,16 +24,22 @@ export function timeLeft(ms: number): string {
   return `${shortLength(Math.max(MINUTE, Math.ceil(ms / MINUTE) * MINUTE))} left`;
 }
 
-/** The working day the Agenda counts free time in: 8 AM to 6 PM on the clock (so it holds on a daylight-saving day), like the River. */
-export function workDay(dayStart: number): { from: number; to: number } {
-  const at = (h: number) => new Date(dayStart).setHours(h, 0, 0, 0);
-  return { from: at(8), to: at(18) };
+/**
+ * The working day free time is counted in, from its first working minute to its last, on the clock (so it holds on a
+ * daylight-saving day): 8 AM to 6 PM, or `hours` where they are the person's own (workHours.ts). A day off has the usual hours of
+ * the others; whether a day is worked is `worksOn`'s to say.
+ */
+export function workDay(dayStart: number, hours: WorkHours = COMMON): { from: number; to: number } {
+  const spans = workSpans(dayStart, hours, true), first = spans[0], last = spans[spans.length - 1];
+  return first && last ? { from: first.start, to: last.end } : { from: dayStart, to: dayStart };
 }
 
-/** Free time left in today's working day, from now on: the working hours not covered by any of the spans. */
-export function freeLeft(spans: { start: number; end: number }[], dayStart: number, now: number): number {
-  const day = workDay(dayStart);
-  const from = Math.max(day.from, now), to = day.to;
+/** Free time left in today's working day, from now on: the working hours not covered by any of the spans, without lunch. */
+export function freeLeft(spans: { start: number; end: number }[], dayStart: number, now: number, hours: WorkHours = COMMON): number {
+  return workSpans(dayStart, hours, true).reduce((n, s) => n + openIn(spans, Math.max(s.start, now), s.end), 0);
+}
+
+function openIn(spans: { start: number; end: number }[], from: number, to: number): number {
   if (to <= from) return 0;
   const busy = spans
     .map((s) => ({ start: Math.max(s.start, from), end: Math.min(s.end, to) }))

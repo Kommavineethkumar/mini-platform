@@ -3,12 +3,13 @@
 // changes nothing on its own: `settle` and `undo` run only from the person's press. The Dashboard has no action for either, so
 // no agent and no other app can start them.
 import { signal } from "@preact/signals";
+import { NO_WORKING_DAYS, readWorkingDays, type WorkingDays } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { DashError, asDashError } from "./client";
 import { CHECKIN_APP, PLANNED_TODAY, plannedOf } from "./core/closeDay";
 import { AGENT_APP, BRIEFING_SOURCES, FOCUS_APP, SCHEDULE_APP, TEAMBOARD_APP } from "./core/briefing";
 import {
-  CARRY_KEY, PICK_TASKS, UPDATE_TASK, addMoved, boardOf, morningOf, parseCarried, undoable, withDay, dayIn,
+  CARRY_AHEAD, CARRY_KEY, PICK_TASKS, UPDATE_TASK, addMoved, boardOf, morningOf, parseCarried, undoable, withDay, dayIn,
   type Board, type CarriedDay, type Step,
 } from "./core/settle";
 import { runSettle, runUndo, type SettleBoard, type SettleEnd } from "./core/settleRun";
@@ -39,6 +40,8 @@ export class WrapUp {
   /** What was settled, today and on the days before, as kept on this device. */
   readonly carried = signal<readonly CarriedDay[]>([]);
   readonly input = signal<WrapInput | null>(null);
+  /** The days the person works, when they set their own hours in Schedule (Labs); empty when nothing is known. */
+  readonly working = signal<WorkingDays>(NO_WORKING_DAYS);
   /** The board as the morning line needs it: null until it was read. */
   readonly morningBoard = signal<Board | null>(null);
   readonly busy = signal(false);
@@ -157,6 +160,11 @@ export class WrapUp {
     ]);
     return { dated, picks, passed: plannedOf(passed, this.now()), canPick: ids.has(PICK_TASKS), fixed: !!all?.length && !ids.has(UPDATE_TASK) };
   }
+  /** The days the person works, where they set their own hours in Schedule (Labs): what is carried goes to the next of them. */
+  private workingDays(now: number): Promise<WorkingDays> {
+    const d = new Date(now), last = new Date(d.getFullYear(), d.getMonth(), d.getDate() + CARRY_AHEAD, 12);
+    return this.store.readHours({ from: dayOf(now), to: dayOf(last.getTime()) }).then(readWorkingDays);
+  }
   /** The person went to another app, or the Dashboard was off screen: what is shown may be over, so the next read comes sooner. */
   stale(now = false): void { this.readAt = now ? -Infinity : Math.min(this.readAt, this.now() - READ_AGAIN_MS + SOON_MS); }
 
@@ -208,6 +216,7 @@ export class WrapUp {
       ask(NOTES_APP, "todos", () => store.readOther("notes.todos.ticked.v1", { since: midnight.getTime() })).then(keep("notes")),
       Promise.all([this.plan(), ask(TEAMBOARD_APP, BRIEFING_SOURCES.due.widget, () => this.tasks())]).then(([p, b]) => { Object.assign(got, p); keep("board")(b); }),
       schedule(),
+      this.workingDays(now).then((days) => { if (!this.gone && seq === this.seq && JSON.stringify([...days]) !== JSON.stringify([...this.working.peek()])) this.working.value = days; }),
     ]);
     if (this.gone || seq !== this.seq) return;
     if (this.slow) { clearTimeout(this.slow); this.slow = null; }
