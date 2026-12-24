@@ -6,7 +6,7 @@ import { runTurn } from "../src/core/loop";
 import { doubts } from "../src/core/plan-check";
 import { withReadyHook } from "../src/core/ready-hooks";
 import type { Step } from "../src/core/types";
-import { claimsChange, ownsUp, unresolvedLabels, unresolvedNotice, withNotice } from "../src/core/unresolved";
+import { claimsChange, ownsUp, unresolvedLabels, unresolvedNotice, unresolvedSteps, withNotice } from "../src/core/unresolved";
 import { FakePlatform, action, done, opts, text, tool, type Script } from "./fake";
 
 describe("an app's answer to a change", () => {
@@ -17,6 +17,10 @@ describe("an app's answer to a change", () => {
     expect(state("chores.delete.v1", { ids: ["a"] }, { deleted: [] })).toBe("nothing");
     expect(state("files.trash.empty.v1", {}, { removed: 0 })).toBe("nothing");
     expect(state("browser.click.v1", { ref: "e1" }, { ok: false })).toBe("nothing");
+  });
+  it("takes an outside tool's error inside an ok for a no", () => {
+    expect(checkChange("mcp.tracker.create", { title: "A" }, { isError: true, text: "No such project." }).check).toEqual({ state: "nothing", why: "No such project." });
+    expect(state("mcp.tracker.create", { title: "A" }, { isError: false, text: "Made it." })).toBeUndefined();
   });
   it("leaves alone a no that is a yes, and one that only describes", () => {
     expect(state("reader.dates.done.v1", { id: "d", done: false }, { done: false })).toBeUndefined();
@@ -134,6 +138,35 @@ describe("in a run", () => {
     expect(last(sure.p, 2)).toContain("every change was saved: do not read them back");
     const unsure = await run([call("a", "notes.delete.v1", { id: "n" }), say("Not sure it is gone."), say("Not sure it is gone.")], () => "ok", hooks);
     expect(last(unsure.p, 2)).toContain("Read back what no answer has shown yet: notes.delete.v1.");
+  });
+});
+
+describe("a call that was refused for its input and then put right", () => {
+  const made = (status: Step["status"], input: unknown, extra: Partial<Step> = {}): Step => ({ id: "s", kind: "tool", title: "Add an event", status, action: "schedule.event.create.v1", startedAt: 0, input, risk: "write_local", ...extra });
+  const turn: Step = { id: "m", kind: "model", title: "Model", status: "ok", startedAt: 0 };
+  /** Each step in a turn of its own. */
+  const open = (...steps: Step[]) => unresolvedSteps(steps.flatMap((s) => [turn, s]), () => false).length;
+  const bad = (input: unknown) => made("error", input, { malformed: true });
+  it("is not called undone once the same thing went through", () => {
+    expect(open(bad({ title: "Dentist", date: "tomorrow" }), made("ok", { title: "Dentist", date: "2026-03-13" }))).toBe(0);
+    expect(open(bad({ title: "Dentist", date: "tomorrow" }), bad({ title: "Dentist", date: "13 March" }), made("ok", { title: "dentist", date: "2026-03-13" }))).toBe(0);
+  });
+  it("still is when it was for something else, came after, or may have run", () => {
+    expect(open(bad({ title: "Dentist" }), made("ok", { title: "Lunch" }))).toBe(1);
+    expect(open(made("ok", { title: "Dentist", date: "2026-03-13" }), bad({ title: "Dentist", date: "the 20th" }))).toBe(1);
+    expect(open(made("error", { title: "Dentist", date: "x" }), made("ok", { title: "Dentist", date: "2026-03-13" }))).toBe(1);
+    expect(open(made("denied", { title: "Dentist", date: "2026-03-12" }), made("ok", { title: "Dentist", date: "2026-03-13" }))).toBe(1);
+    expect(open(bad({ title: "Dentist", date: "x" }), made("ok", { title: "Dentist", date: "2026-03-13" }, { check: { state: "nothing" } }))).toBe(2);
+    expect(open(bad({ minutes: "x" }), made("ok", { minutes: 30 }))).toBe(1);
+  });
+  it("still is when the other was asked for in the same turn", () => {
+    expect(unresolvedSteps([turn, bad({ title: "Dentist", date: "the 20th" }), made("ok", { title: "Dentist", date: "2026-03-13" })], () => false)).toHaveLength(1);
+  });
+  it("leaves no line under a right answer", async () => {
+    const p = new FakePlatform({ actions: [action("schedule.event.create.v1", "local")], script: [call("a", "schedule.event.create.v1", { title: "Dentist", date: "tomorrow" }), call("b", "schedule.event.create.v1", { title: "Dentist", date: "2026-03-13" }), say("The dentist is on your calendar.")],
+      invoke: (_a, _i, n) => { if (n === 1) throw Object.assign(new Error("date must be YYYY-MM-DD"), { code: "invalid_input" }); return { status: "ok", output: { created: true, id: "e", title: "Dentist" } }; } });
+    const r = await runTurn(p, { text: "go", options: opts({ mode: "full" }) });
+    expect([notices(r), r.run.unresolved]).toEqual([[], undefined]);
   });
 });
 

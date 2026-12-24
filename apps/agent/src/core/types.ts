@@ -214,6 +214,8 @@ export interface Step {
   unsettled?: boolean;
   /** What speaks against a change its app answered with "ok" (core/change-held.ts). Taken off once it was put right. */
   check?: import("./change-held").ChangeCheck;
+  /** The call was refused for its input (a wrong date, a missing field), so it never ran. */
+  malformed?: true;
   /** The app's answer, or the file read back, shows what this change saved. */
   shown?: true;
   /** For an ask step: what it waits for (sign-in, MFA, captcha) and the question. `questions` carries several at once. */
