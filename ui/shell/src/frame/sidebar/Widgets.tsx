@@ -133,7 +133,7 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
         ) : (
           <div class="wv wv-empty">Loading</div>
         )}
-        {app && interactive && !(data?.footer?.open && !def?.detail && !def?.detailAction) && <button type="button" class="sw-open" onClick={click}>{def?.detail || def?.detailAction ? "Details" : `Open ${app.manifest.name}`}</button>}
+        {app && interactive && (def?.detail || def?.detailAction || (!data?.footer?.open && !!app.manifest.views?.length)) && <button type="button" class="sw-open" onClick={click}>{def?.detail || def?.detailAction ? "Details" : `Open ${app.manifest.name}`}</button>}
       </div>}
       {line && !inline && (
         <div class={`sw-status ${line.tone}${taken ? " sw-status-wrap" : ""}`} role="status" data-widget-taken={taken ? "" : undefined}>
