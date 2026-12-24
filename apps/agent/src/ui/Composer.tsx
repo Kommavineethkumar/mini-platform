@@ -6,7 +6,7 @@ import { swapOnce } from "../core/seam-box";
 // The composer: the message box with its pickers (context and images, mode, model and effort, Research, Double-check), the
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
-import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, useListMotion, type EffortLevel, type ModelOption, textPx } from "@mini/kit";
+import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, useKeepClear, useListMotion, type EffortLevel, type ModelOption, textPx } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -49,7 +49,6 @@ import { SteerAsk } from "./SteerAsk";
 import { followUpChoiceOf, needsHow, runningWords, sendWhileRunning } from "./steerAskModel";
 import { previewRun, usePorthole } from "./Porthole";
 import { BoardStrip } from "./BoardStrip";
-import { useKeepClear } from "./keepClear";
 import { stainFlavourOf } from "./copy";
 import { useCustomsPaste } from "./CustomsPaste";
 import { queuedShown } from "./numbersShown";

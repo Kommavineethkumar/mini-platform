@@ -35,6 +35,14 @@ describe("other host data", () => {
     const r = parseRequests([{ id: "r1", kind: "action", summary: "Run it", risk: "high", status: "pending", actor: { kind: "agent" }, createdAt: 5 }, { id: "r2", status: "allowed" }, { nope: 1 }]);
     expect(r).toEqual([{ id: "r1", kind: "action", summary: "Run it", risk: "high", appId: undefined, actorName: "Agent", createdAt: 5 }]);
   });
+  it("names an app that asks by its name, never by its id", () => {
+    const [mine, theirs] = parseRequests([
+      { id: "r1", summary: "dev.mini.checkin wants to create a team board task (Board)", actor: { kind: "app", appId: "dev.mini.checkin" }, createdAt: 5 },
+      { id: "r2", summary: "com.acme.notes wants to create a note (Notes)", actor: { kind: "app", appId: "com.acme.notes" }, createdAt: 5 },
+    ]);
+    expect([mine?.summary, mine?.actorName]).toEqual(["Check-ins wants to create a team board task (Board)", "Check-ins"]);
+    expect(theirs?.summary).toBe("Notes (not from Mini) wants to create a note (Notes)");
+  });
   it("reads the host card's Agent ID (Labs) and drops a malformed one", () => {
     const SIGNS_IN = "Signs in to tickets with its own agent ID (agent/dev.mini.agent)";
     const row = (agentId?: unknown) => ({ id: "r1", kind: "action", summary: "Create a ticket", risk: "medium", status: "pending", actor: { kind: "agent" }, createdAt: 5,

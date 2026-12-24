@@ -3,6 +3,7 @@
 import type { ActionDef, JsonSchema, Size, WidgetDecl } from "./core/types";
 import { MIN_REFRESH, SIZES } from "./core/types";
 import { normalizeWidgetData } from "./core/data";
+import { appNameFromId } from "@mini/types/appNames";
 
 export class DashError extends Error {
   constructor(public code: string, message: string, public pending?: boolean) { super(message); }
@@ -140,6 +141,12 @@ export function parseAgentId(v: unknown): RequestAgentId | undefined {
   return { short, text, ...(outside ? { outside: true as const } : {}) };
 }
 
+/** A request's summary: the host writes an app that asks by its id ("dev.mini.checkin wants to …"), which is said by its name here. */
+function askedBy(summary: unknown, actor: Record<string, unknown>): string | undefined {
+  const s = str(summary, 300), id = actor.kind === "app" ? str(actor.appId, 200) : undefined;
+  return s && id && s.startsWith(`${id} `) ? `${appNameFromId(id)}${s.slice(id.length)}` : s;
+}
+
 export function parseRequests(json: unknown): PendingRequest[] {
   const list = Array.isArray(json) ? json : isObj(json) && Array.isArray(json.requests) ? json.requests : [];
   const out: PendingRequest[] = [];
@@ -150,7 +157,7 @@ export function parseRequests(json: unknown): PendingRequest[] {
     const card = isObj(r.detail) && isObj(r.detail.card) ? r.detail.card : {};
     const risk = [r.risk, card.risk].includes("high") ? "high" : [r.risk, card.risk].includes("medium") ? "medium" : "low";
     const agentId = parseAgentId(card.agentId);
-    out.push({ id: r.id, kind: str(r.kind, 30) ?? "action", summary: str(r.summary, 300) ?? "A request needs your decision", risk, appId: str(r.appId, 200), actorName: str(actor.name, 100) ?? (actor.kind === "agent" ? "Agent" : undefined), createdAt: typeof r.createdAt === "number" ? r.createdAt : Date.now(), ...(agentId ? { agentId } : {}) });
+    out.push({ id: r.id, kind: str(r.kind, 30) ?? "action", summary: askedBy(r.summary, actor) ?? "A request needs your decision", risk, appId: str(r.appId, 200), actorName: str(actor.name, 100) ?? (actor.kind === "agent" ? "Agent" : actor.kind === "app" && str(actor.appId, 200) ? appNameFromId(String(actor.appId)) : undefined), createdAt: typeof r.createdAt === "number" ? r.createdAt : Date.now(), ...(agentId ? { agentId } : {}) });
   }
   return out;
 }
