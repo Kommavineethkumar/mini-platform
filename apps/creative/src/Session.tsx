@@ -90,6 +90,7 @@ import { focusLost, useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
 import { RecapSent } from "./RecapSent";
 import { RecapRow } from "./RecapGo";
+import { mayPass } from "./tryAgain";
 import { appOfHandler, keepCame, readCame, type Came } from "./cameOf";
 import { ADD_TO_TASK, TASK_ICON, toTask } from "./addToTask";
 import { APP_ID, APP_NAME, cardPrefill, handoffId, pickedToCanvas, sendTo, sessionPrefill, toBuilder, toCanvas, type AppKey, type Back, type SendApp, type SendHost } from "./handoff";
@@ -334,7 +335,11 @@ const rowKeys = (e: KeyboardEvent) => {
 };
 
 /** For a failed change to a card, the change (`what`) and the card (`of`): doing it again to that card puts the line away. */
-interface Notice { text: string; tone: "ok" | "error"; what?: string; of?: string }
+interface Notice {
+  text: string; tone: "ok" | "error"; what?: string; of?: string;
+  /** Makes the same change once more (tryAgain.ts): the line then has a Try again button. */
+  again?: () => void;
+}
 
 /** How long a card that moved to another lane stays marked, so the eye can find where it went. */
 export const LANDED_MS = 1600;
@@ -2245,12 +2250,12 @@ const RecapPanel = memo(function RecapPanel({ recap, groups, canCopy, onCopy, on
   canVote?: boolean;
   /** How it went, for the host (Labs; hostNotes.ts): opens the host's notes once the session has ended. */
   onNotes?: () => void;
+  /** Brings a card of the recap into sight on the board, lit for a moment. */
+  onCard?: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [arriving, setArriving] = useState(() => arrive && motionLevel() === "full");
   const [said, setSaid] = useState<{ ok: boolean; text: string; copy: boolean; lane?: string } | null>(null);
-  /** Brings a card of the recap into sight on the board, lit for a moment. */
-  onCard?: (id: string) => void;
   const [copiedWidth, setCopiedWidth] = useState<number | null>(null);
   /** Lanes whose cards are all shown, past the first RECAP_LANE_CARDS. */
   const [whole, setWhole] = useState<ReadonlySet<string>>(NONE);
@@ -3132,9 +3137,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Such a card whose edit was just closed: the keyboard stays in the lane shown rather than waiting for the card's.
   const letGone = useRef(new Set<string>());
   // A change that could not reach the room says so and that it can simply be done again; the board already shows
-  // what is really there.
-  const failed = useCallback((what: string, of?: string) => (e: unknown) => (steadyOnRef.current && of !== undefined && e instanceof CollabConflictError && clashQuiet.current.has(of) ? undefined : setNotice({
-    text: `${what}: ${explain(e)}${e instanceof CollabError && e.collabCode === "collab_offline" ? " Try again." : ""}`, tone: "error", what, of,
+  // what is really there. `again`, where doing it once more is safe, is offered in the line itself.
+  const failed = useCallback((what: string, of?: string, again?: () => void) => (e: unknown) => (steadyOnRef.current && of !== undefined && e instanceof CollabConflictError && clashQuiet.current.has(of) ? undefined : setNotice({
+    text: `${what}: ${explain(e)}${e instanceof CollabError && e.collabCode === "collab_offline" && !again ? " Try again." : ""}`, tone: "error", what, of, ...(again && mayPass(e) ? { again } : {}),
   })), []);
   // The same change made again to the same card (for a vote, either way) puts away the line about its earlier failure.
   const retried = useCallback((of: string, ...what: string[]) => setNotice((n) => (n?.of === of && n.what !== undefined && what.includes(n.what) ? null : n)), []);
@@ -3188,7 +3193,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const heldEdits = useRef(new Map<string, string>());
   /** The edit whose Undo was offered last: nothing is left to take back once the portal refused that edit. */
   const editOffer = useRef<{ id: string; offered: () => boolean } | null>(null);
-  const patchCard = useCallback((c: CardView, change: Partial<Pick<Card, "lane" | "text" | "label">>, failure: string) => {
+  const patchCard = useCallback((c: CardView, change: Partial<Pick<Card, "lane" | "text" | "label">>, failure: string, again?: () => void) => {
     const r = ctxRef.current.room;
     if (!r) return Promise.resolve(false);
     heldEdits.current.delete(c.id);
@@ -3196,7 +3201,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       if (change.text !== undefined && ctxRef.current.room === r && r.get(c.id)?.pending) heldEdits.current.set(c.id, change.text);
       if (ctxRef.current.room === r) sessionDid(change.lane !== undefined ? "moved cards" : "edited cards");
       retried(c.id, failure); return true;
-    }, (e: unknown) => { failed(failure, c.id)(e); return false; }).finally(() => {
+    }, (e: unknown) => { failed(failure, c.id, again)(e); return false; }).finally(() => {
       // An unchanged merge receipt clears pending without emitting a card change.
       if (ctxRef.current.room === r && ctxRef.current.spot === c.id) repaintSpotlight(n => n + 1);
     });
@@ -3392,6 +3397,19 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Kudos (Labs, Kudos.tsx): Creative's own `labsKudos` setting; on, the header has the kudos chip and a card can thank its writer.
   const kudosOn = useKudosSwitch();
   const kudosOpen = useRef<KudosOpener | null>(null);
+  const actNow = useRef<CardActions | null>(null);
+  // Keep the room calm (Labs): a lane the host has locked meanwhile takes and gives no card, by Try again either.
+  const locksNow = useRef(laneLocks);
+  locksNow.current = laneLocks;
+  /** Try again on a card: `run` with the card as it is now, while `still` says that the change is not there yet. */
+  const onceMore = useCallback((id: string, still: (now: CardView) => boolean, run: (act: CardActions, now: CardView) => void) => () => {
+    const now = cardsNow.current.get(id), doing = actNow.current;
+    setNotice(now ? null : { text: CARD_GONE, tone: "ok" });
+    if (!now || !doing || ctxRef.current.room?.readOnly) return;
+    // The button goes with the line: the keyboard goes to the card it was about.
+    followFocus.current = { id, sure: true };
+    if (still(now)) run(doing, now);
+  }, []);
   const act = useMemo<CardActions>(() => ({
     canKudos(c) { const by = c.card.by; return kudosOpen.current !== null && !!by && by.id !== ctxRef.current.me.id; },
     kudos(c) { const by = c.card.by; if (by) kudosOpen.current?.({ card: c.id, text: c.card.text, to: by }); },
@@ -3413,6 +3431,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       if (!c.mine && before !== null) ctxRef.current.left = before - 1;
       sayVote.current = say ? { id: c.id, mine: c.mine } : null;
       const voted = () => retried(c.id, VOTE_FAILED, UNVOTE_FAILED);
+      const again = onceMore(c.id, (now) => mineOn(now) === mineOn(c), (a, now) => a.vote(now));
       // Several votes on a card (Labs): pressing the vote takes one back at a time, keeping when the first was given.
       const n = mineOn(c);
       if (ctxRef.current.coins && n > 1) {
@@ -3423,13 +3442,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         const short = oneLine(c.card.text, 40);
         setSaid("");
         track(r.update(voteId(c.id, self.id), n - 1 > 1 ? { t: "vote", card: c.id, by: self, at, n: n - 1 } : { t: "vote", card: c.id, by: self, at }))
-          .then(() => { voted(); setSaid(coinsSaid(n - 1, short)); }, failed(UNVOTE_FAILED, c.id));
+          .then(() => { voted(); setSaid(coinsSaid(n - 1, short)); }, failed(UNVOTE_FAILED, c.id, again));
         return;
       }
-      if (!c.mine) { track(r.update(voteId(c.id, self.id), { t: "vote", card: c.id, by: self, at: Date.now() })).then(voted, failed(VOTE_FAILED, c.id)); return; }
+      if (!c.mine) { track(r.update(voteId(c.id, self.id), { t: "vote", card: c.id, by: self, at: Date.now() })).then(voted, failed(VOTE_FAILED, c.id, again)); return; }
       // Every vote of mine for the card, in case another client stored one under a different id.
       const mine = entries.filter((e) => e.value.t === "vote" && e.value.card === c.id && e.value.by.id === self.id);
-      track(r.batch(mine.map((e) => ({ op: "del" as const, id: e.id })))).then(voted, failed(UNVOTE_FAILED, c.id));
+      track(r.batch(mine.map((e) => ({ op: "del" as const, id: e.id })))).then(voted, failed(UNVOTE_FAILED, c.id, again));
     },
     addVote(c) {
       const { room: r, entries, me: self, left: before, rules: now } = ctxRef.current;
@@ -3448,7 +3467,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       const short = oneLine(c.card.text, 40);
       setSaid("");
       track(r.update(voteId(c.id, self.id), { t: "vote", card: c.id, by: self, at, n }))
-        .then(() => { retried(c.id, VOTE_FAILED, UNVOTE_FAILED); setSaid(coinsSaid(n, short)); }, failed(VOTE_FAILED, c.id));
+        .then(() => { retried(c.id, VOTE_FAILED, UNVOTE_FAILED); setSaid(coinsSaid(n, short)); },
+          failed(VOTE_FAILED, c.id, onceMore(c.id, (now) => mineOn(now) === n - 1, (a, now) => a.addVote(now))));
     },
     label(c, label) {
       if ((c.card.label ?? null) === label) return;
@@ -3478,7 +3498,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         labelRun.current = { id: c.id, from, to: label, offered };
         setNotice((n) => (n?.tone === "ok" || (n?.what === LABEL_FAILED && n.of === c.id) ? null : n));
       }
-      void patchCard(c, { label }, LABEL_FAILED).then((ok) => {
+      void patchCard(c, { label }, LABEL_FAILED, onceMore(c.id, (now) => (now.card.label ?? null) === had, (a, now) => a.label(now, label))).then((ok) => {
         if (ok) setSaid(label ? `Labelled ${short} as ${LABEL_TEXT[label]}` : `Took the label off ${short}`);
         else if (offered?.()) dropUndo();
       });
@@ -3488,15 +3508,17 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       if (!r || r.readOnly) return;
       const short = oneLine(c.card.text, 40);
       // Every one of mine of this kind on the card, in case another client stored one under a different id.
-      const mine = entries.filter((e) => e.value.t === "react" && e.value.card === c.id && e.value.kind === kind && e.value.by.id === self.id);
+      const has = (e: Entry<Item>) => e.value.t === "react" && e.value.card === c.id && e.value.kind === kind && e.value.by.id === self.id;
+      const mine = entries.filter(has);
       setSaid("");
+      const again = onceMore(c.id, () => ctxRef.current.entries.some(has) === mine.length > 0, (a, now) => a.react(now, kind));
       if (mine.length === 0) {
         track(r.update(reactId(c.id, self.id, kind), { t: "react", card: c.id, kind, by: self, at: Date.now() }))
-          .then(() => { retried(c.id, REACT_FAILED); setSaid(`Reacted ${REACTION_NAME[kind]} to ${short}`); }, failed(REACT_FAILED, c.id));
+          .then(() => { retried(c.id, REACT_FAILED); setSaid(`Reacted ${REACTION_NAME[kind]} to ${short}`); }, failed(REACT_FAILED, c.id, again));
         return;
       }
       track(r.batch(mine.map((e) => ({ op: "del" as const, id: e.id }))))
-        .then(() => { retried(c.id, REACT_FAILED); setSaid(`Took back your ${REACTION_NAME[kind]} on ${short}`); }, failed(REACT_FAILED, c.id));
+        .then(() => { retried(c.id, REACT_FAILED); setSaid(`Took back your ${REACTION_NAME[kind]} on ${short}`); }, failed(REACT_FAILED, c.id, again));
     },
     sticker(c, kind, how) {
       const { room: r, entries, me: self } = ctxRef.current;
@@ -3545,7 +3567,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         },
       }) : null;
       if (offered) setNotice((n) => (n?.tone === "ok" || (n?.what === MOVE_FAILED && n.of === c.id) ? null : n));
-      void patchCard(c, { lane }, MOVE_FAILED).then((ok) => {
+      void patchCard(c, { lane }, MOVE_FAILED, pile.length > 0 ? undefined : onceMore(c.id, (now) => now.card.lane === c.card.lane && [lane, now.card.lane].every((l) => locksNow.current.get(l)?.free !== false), (a, now) => a.move(now, lane))).then((ok) => {
         if (ok && to) setSaid(`Moved to ${to}.`);
         else if (!ok && offered?.()) dropUndo();
       });
@@ -3786,8 +3808,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       edits.current.delete(id);
       if (held.current.has(id)) { letGone.current.add(id); letGo((n) => n + 1); }
     },
-  }), [failed, retried, host, patchCard, changeMany, putAfter, sortedIn, track, offerUndo, dropUndo, keepUnsaved, unsaved, opening.session, linksOn]);
+  }), [failed, retried, onceMore, host, patchCard, changeMany, putAfter, sortedIn, track, offerUndo, dropUndo, keepUnsaved, unsaved, opening.session, linksOn]);
   // The host's "Hide from everyone" joins a card's menu only while the host has the tools (Keep the room calm).
+  actNow.current = act;
   const cardAct = useMemo<CardActions>(() => (calm.hide ? { ...act, hide: calm.hide } : act), [act, calm.hide]);
 
   // Find groups: the group in view is shown to the room in this person's colour (PeerGathers.tsx).
@@ -4726,6 +4749,17 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       el?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
     }, 0);
   }, [board, narrow, showLane]);
+  // From the recap (RecapGo.tsx): the same, found again behind a search or in a closed stack. One function for as long as the
+  // session is open, so the recap is not drawn again for a change on the board it does not tell of.
+  const recapCard = useRef((_id: string) => {});
+  recapCard.current = (id) => {
+    if (!cards.has(id)) { setNotice({ text: CARD_GONE, tone: "ok" }); return; }
+    const top = stacks?.under.get(id);
+    if (found && !found.has(id)) setFind(NO_FIND);
+    if (top) setOpenStacks((was) => new Set(was).add(top));
+    showCard(id);
+  };
+  const onRecapCard = useCallback((id: string) => recapCard.current(id), []);
   const hasCard = useCallback((id: string) => cards.has(id), [cards]);
   // Follow the host: bring a card into sight, its lane first on a narrow window; the keyboard stays where it was.
   const leadShowCard = useCallback((id: string) => {
@@ -4748,17 +4782,6 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const [laneUid] = useState(() => `creative-lanes-${++laneSeq}`);
   // On a phone, a card being edited here that someone else moves to a lane not shown stays in the lane shown, so the
   // person keeps the draft, the keyboard and their place; one quiet line in the edit says where the card went. Closing
-  // From the recap (RecapGo.tsx): the same, found again behind a search or in a closed stack. One function for as long as the
-  // session is open, so the recap is not drawn again for a change on the board it does not tell of.
-  const recapCard = useRef((_id: string) => {});
-  recapCard.current = (id) => {
-    if (!cards.has(id)) { setNotice({ text: CARD_GONE, tone: "ok" }); return; }
-    const top = stacks?.under.get(id);
-    if (found && !found.has(id)) setFind(NO_FIND);
-    if (top) setOpenStacks((was) => new Set(was).add(top));
-    showCard(id);
-  };
-  const onRecapCard = useCallback((id: string) => recapCard.current(id), []);
   // the edit lets it go there. Following it would switch the lane under someone typing; a wide screen shows every lane.
   const shownLane = narrow ? board.lanes[at]?.lane.id : undefined;
   const prevLanes = useRef<Map<string, string>>(new Map());
@@ -5590,7 +5613,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             <Banner key="offline" class="creative-notice creative-offline" tone="info" icon="cloudoff" toneLabel="" role="status">{rs.readOnly ? OFFLINE_VIEW_TEXT : OFFLINE_TEXT}</Banner>
           ) : (above === "failed" || above === "notice") && notice ? (
             <Banner key={above} class="creative-notice" tone={above === "failed" ? "danger" : "ok"} role={above === "failed" ? "alert" : "status"} onDismiss={() => setNotice(null)}
-              action={startLine && notice.text === START_FAILED ? <Button size="sm" busy={startingAgain} disabled={startingAgain} onClick={startAgain}>Start session</Button> : undefined}>{notice.text}</Banner>
+              action={startLine && notice.text === START_FAILED ? <Button size="sm" busy={startingAgain} disabled={startingAgain} onClick={startAgain}>Start session</Button> : notice.again ? <Button size="sm" onClick={notice.again}>Try again</Button> : undefined}>{notice.text}</Banner>
           ) : above === "catchUp" && caught ? (
             <CatchUpLine caught={caught} steps={total} walked={walked.size} hues={hues} onStep={stepCatchUp} onClose={() => { closeCatchUp(); setSaid(""); }} />
           ) : above === "lastTime" && last.offer ? (
