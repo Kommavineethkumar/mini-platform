@@ -28,9 +28,10 @@ describe("which runs are live", () => {
     expect(isStoppedRun(going("r", "c")) || isStoppedRun(waiting("r", "c"))).toBe(false);
     expect(isStoppedRun({ kind: "chat", state: { unread: true } })).toBe(false);
   });
-  it("puts what waits on the person first, then what stopped, then what goes", () => {
+  it("puts what waits on the person first, then what goes, then what stopped", () => {
     expect(topPhase([chat("c"), going("1", "c")])).toBe("working");
-    expect(topPhase([going("1", "c"), stopped("2", "d")])).toBe("stopped");
+    expect(topPhase([stopped("2", "d"), going("1", "c"), stopped("3", "e")])).toBe("working");
+    expect(topPhase([chat("c"), stopped("2", "d")])).toBe("stopped");
     expect(topPhase([stopped("2", "d"), going("1", "c"), waiting("3", "e")])).toBe("needs");
     expect(topPhase([chat("c")])).toBeNull();
   });

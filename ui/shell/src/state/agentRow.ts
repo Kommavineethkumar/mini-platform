@@ -19,13 +19,13 @@ export type RunPhase = "working" | "needs" | "stopped";
 export const runPhase = (e: Pick<SbEntry, "kind" | "state">): RunPhase | null =>
   isLiveRun(e) ? "working" : isWaitingRun(e) ? "needs" : isStoppedRun(e) ? "stopped" : null;
 
-/** The most pressing of several: what waits on the person, then what stopped, then what is going. */
+/** The one to show of several: what waits on the person, then what is going, then what stopped, which stays until it is dealt with. */
 export const topPhase = (list: Iterable<Pick<SbEntry, "kind" | "state">>): RunPhase | null => {
   let top: RunPhase | null = null;
   for (const e of list) {
     const p = runPhase(e);
     if (p === "needs") return p;
-    if (p === "stopped" || (p && !top)) top = p;
+    if (p === "working" || (p && !top)) top = p;
   }
   return top;
 };
