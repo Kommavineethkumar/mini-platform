@@ -778,3 +778,14 @@ it("puts the contact picked in Mini's own list after the names typed, and offers
     off();
   }
 });
+
+it("saves with Enter from the date, the times and the link, and leaves People alone", async () => {
+  for (const [field, saves] of [["date", 1], ["start", 1], ["end", 1], ["link", 1], ["people", 0]] as const) {
+    const onSave = vi.fn(async () => {});
+    await show({ mode: "edit", initial: { ...newDraft(new Date(2030, 2, 9, 10).getTime()), title: "Review", people: "Asha", link: "https://example.test/room" }, onSave }, field);
+    const input = root.querySelector<HTMLInputElement>(`input[name="schedule-${field}"]`);
+    if (!input) throw new Error(`Missing ${field}`);
+    await act(() => { input.focus(); input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    expect(onSave, field).toHaveBeenCalledTimes(saves);
+  }
+});
