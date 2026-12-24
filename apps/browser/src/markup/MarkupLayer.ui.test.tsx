@@ -41,7 +41,7 @@ const drag = async (x0: number, y0: number, x1: number, y1: number, on: Element 
   for (const [type, x, y] of [["pointerdown", x0, y0], ["pointermove", (x0 + x1) / 2, (y0 + y1) / 2], ["pointermove", x1, y1], ["pointerup", x1, y1]] as const) await act(async () => { (type === "pointerdown" ? on : svg()).dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0, pointerId: 1 })); });
   await settle();
 };
-const marks = () => L.markupOf("t1")?.history.now.marks;
+const marks = () => must(L.markupOf("t1")).history.now.marks;
 const notes = () => [...root.querySelectorAll<HTMLTextAreaElement>("textarea")];
 const write = async (el: HTMLTextAreaElement, text: string) => { await act(async () => { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
 

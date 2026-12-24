@@ -25,7 +25,7 @@ const page = { mediaType: "image/png", data: "UEFHRQ==" };
 let root: HTMLDivElement;
 beforeEach(() => { root = document.createElement("div"); document.body.append(root); for (const f of [finishRegion, askAboutRegion, copyRegion, saveRegionText, cancelRegionLasso, dropStaleRegion, occlude]) f.mockClear(); activeTab.value = { id: "t1" }; });
 afterEach(() => { render(null, root); root.remove(); regionLasso.value = null; });
-const show = async () => { await act(async () => { render(h(RegionLasso, {}), root); }); };
+const show = async () => { await act(async () => { render(h(RegionLasso, { onMarkUp: undefined }), root); }); };
 const pointer = (type: string, x: number, y: number) => new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0, pointerId: 1 });
 
 describe("Lasso a region layer (BRW-22)", () => {

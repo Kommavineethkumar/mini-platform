@@ -45,7 +45,7 @@ const must = <T,>(v: T | null | undefined): T => { if (v === null || v === undef
 const m = () => L.markupOf("t1");
 const box = (id: string, x: number, y: number, w: number, h: number, note = "") => ({ id, kind: "box" as const, rect: { x, y, w, h }, note });
 const coverMail = { id: "c", kind: "cover" as const, rect: { x: 90, y: 296, w: 220, h: 24 } };
-const start = async (...marks: Parameters<typeof addMarks>[1][]) => { await L.startMarkup("t1", undefined, d); if (marks.length) L.editDoc("t1", addMarks(m()?.history.now, ...marks)); };
+const start = async (...marks: Parameters<typeof addMarks>[1][]) => { await L.startMarkup("t1", undefined, d); if (marks.length) L.editDoc("t1", addMarks(must(m()).history.now, ...marks)); };
 beforeEach(() => { L.closeMarkup("t1"); setTab(); pages.value = { t1: { wvId: "wv1", loadCompletion: 1 } } as never; d = deps(); });
 
 describe("taking the picture", () => {
@@ -138,7 +138,7 @@ describe("what travels", () => {
     await L.saveToFiles("t1", d); await L.saveToNotes("t1", true, d);
     expect(d.keep).toHaveBeenCalledTimes(1);
     expect(d.keep).toHaveBeenCalledWith({ name: "Harbour prices, marked up 2026-12-24 14.05.png", mediaType: "image/png", data: "UElD", source: { url: URL1, title: "Harbour prices" } });
-    L.editDoc("t1", addMarks(m()?.history.now, coverMail));
+    L.editDoc("t1", addMarks(must(m()).history.now, coverMail));
     await L.saveToNotes("t1", true, d);
     expect(d.keep).toHaveBeenCalledTimes(2);
   });
@@ -177,7 +177,7 @@ describe("nothing is lost", () => {
     d.ask.mockImplementationOnce(() => new Promise((r) => { ok = r; }));
     const going = L.sendToAgent("t1", d);
     await vi.waitFor(() => expect(d.ask).toHaveBeenCalled());
-    L.editDoc("t1", addMarks(m()?.history.now, coverMail)); L.closeMarkup("t1"); await L.addTask("t1", true, d);
+    L.editDoc("t1", addMarks(must(m()).history.now, coverMail)); L.closeMarkup("t1"); await L.addTask("t1", true, d);
     here(); expect(d.task).not.toHaveBeenCalled();
     ok({ ok: false }); await going; here();
   });
