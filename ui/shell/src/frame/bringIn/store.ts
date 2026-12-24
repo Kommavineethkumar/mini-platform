@@ -118,9 +118,9 @@ async function lookInside(r: Row, kind: FileKind, alone: FileWords): Promise<Row
   const known = things.map((t) => ({ t, words: wordsForThing(t) }));
   if (!known.some((k) => k.words?.places.length) || (r.inside && !worthBringing(things))) return null;
   const out = known.map(({ t, words }) => row(t, words ?? leftWords(t)));
-  // A folder can always be a workspace instead.
-  const [first] = out;
-  if (r.inside && !r.pile && first?.words) first.words = { ...first.words, places: [...first.words.places, { ...WORKSPACE, instead: "Make the folder a workspace" }] };
+  // A folder can be a workspace instead: said on the first row that stands for the folder. One file in it goes to its own app and says so.
+  const first = r.inside && !r.pile ? out[known.findIndex(({ t, words }) => t.count > 1 && words?.places.length)] : undefined;
+  if (first?.words) first.words = { ...first.words, places: [...first.words.places, { ...WORKSPACE, instead: "Make the folder a workspace" }] };
   return [...out, ...left.map((l): Row => ({ id: ++seq, name: l.name, words: { icon: "warn", what: l.why, places: [] }, pick: 0, state: "ready" }))];
 }
 const WORKSPACE: Place = { id: "workspace", will: "A folder becomes a workspace: you type where it is, and Files, Editor and Terminal start there.", verb: "Make a workspace" };

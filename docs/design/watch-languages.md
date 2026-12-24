@@ -30,11 +30,18 @@ Hindi, Tamil, Telugu, Bengali, Marathi, Gujarati, Kannada, Malayalam, Punjabi an
 
 * **Letters** (`core/letters.ts`). Accents are left out when words are compared, as before. The vowel signs of Indian scripts no longer are:
   without them कम and काम were one word. Digits, the dot of ज़, and the letters Malayalam and Urdu have two codes for are one.
+* **Stock** (`shop/core/stockWords.ts`, and `stock.ts` for the European languages): sold out, a few left, in stock, buttons that buy, that
+  order ahead or that ask to be told, and "never again". "2 दिन बाकी" is about an offer and not about two pieces. A line that names a
+  shop, a coupon, returns or paying at the door says nothing of the thing. Words both ways on one page stay "can't tell".
+* **Prices** (`shop/core/moneyWords.ts`): the price, the old one, MRP, a saving, an instalment, delivery, "from", per month and per kilo,
+  with रुपये, ரூ., টাকা or ₹ on either side of a number in any of these scripts' digits. "Rs", টাকা and روپے are the money of the country
+  the page's address or language names. A page only in Hindi, Marathi, Gujarati, Telugu, Kannada, Malayalam or Punjabi is taken for one
+  from India.
 * **Whole words.** Tamil, Malayalam, Kannada and Telugu join endings to a word. Words in quotes are still found only as they stand.
 
 ## How sure each language is
 
-Nobody who speaks these languages has read the lists. The samples in `test-support/watchAsks.ts` were written apart from them, which
+Nobody who speaks these languages has read the lists. The samples in `test-support/watchAsks.ts` and `stockLines.ts` were written apart from them, which
 catches gaps, not odd wording.
 
 | | Languages |
