@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.81.0",
+    "version": "1.82.0",
     "sha256": "c2ac1c7bb8d101eaa1922c1594608155cf9b9d9c1bf5754d3e8eff0aef3eca95",
     "size": 2492159,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.81.0",
+      "version": "1.82.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -48953,14 +48953,14 @@
   },
   {
     "packageId": "dev.mini.habits",
-    "version": "0.15.0",
+    "version": "0.16.1",
     "sha256": "31de8d66050c39acfcaf8899bcf5dc3057f759f712d1da7fb565c459b0f525e9",
     "size": 310224,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
       "name": "Habits",
-      "version": "0.15.0",
+      "version": "0.16.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -62988,14 +62988,14 @@
   },
   {
     "packageId": "dev.mini.platform",
-    "version": "1.41.0",
+    "version": "1.41.1",
     "sha256": "ab69625db0d933c29c4eb7257f70ce22847e6acdf4c2a9fa45adff926053626c",
     "size": 118266,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.platform",
       "name": "Platform tools",
-      "version": "1.41.0",
+      "version": "1.41.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -88026,14 +88026,14 @@
   },
   {
     "packageId": "dev.mini.spending",
-    "version": "0.6.0",
+    "version": "0.6.1",
     "sha256": "bc0f779a30a8c176ae54daaac28657001726589b9cf2d363502bc074af093fd5",
     "size": 306636,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
       "name": "Spending",
-      "version": "0.6.0",
+      "version": "0.6.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
