@@ -216,6 +216,7 @@ fn build_app_descriptor(state: &HostState, app: &InstalledApp) -> Option<Value> 
                 "sideEffect": a.side_effect,
                 "handler": a.handler,
                 "input": a.input,
+                "previewed": a.preview.is_some(),
             })
         })
         .collect();

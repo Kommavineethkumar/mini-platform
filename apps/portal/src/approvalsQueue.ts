@@ -1,7 +1,8 @@
 // PTL-37: the Approvals queue gathers what this approver can decide from sources they can already read, and
 // counts each kind. A kind whose source fails or is not theirs to decide counts 0 rather than blanking the queue.
 import { actionsFor, type JointRun } from "./jointRun";
-import type { Device, Listing } from "./types";
+import { decidedWords } from "./approvalCard";
+import type { AgentRequest, Device, Listing } from "./types";
 
 export type QueueKind = "listings" | "agent" | "devices" | "joint" | "project";
 export const QUEUE_KINDS: readonly QueueKind[] = ["listings", "agent", "devices", "joint", "project"];
@@ -44,4 +45,18 @@ export function listingSub(l: Pick<Listing, "requestedByName" | "requestedBy" | 
 
 export function jointTitle(r: Pick<JointRun, "requestingWorkspace" | "producingWorkspace">): string {
   return `${r.requestingWorkspace?.name ?? "A workspace"} → ${r.producingWorkspace?.name ?? "a workspace"}`;
+}
+
+/** The longest waiting first, so nobody is passed over by newer requests; what has no date keeps its place at the end. */
+export const oldestFirst = <T>(list: readonly T[], since: (row: T) => number | null | undefined): T[] =>
+  [...list].sort((a, b) => { const x = since(a) || Infinity, y = since(b) || Infinity; return x === y ? 0 : x - y; });
+
+/** Decided requests that hold every word of `query`, in what was asked, by whom, who decided, what they decided or why. */
+export function findDecided(list: readonly AgentRequest[], query: string, nameOf: (id: string) => string): AgentRequest[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [...list];
+  return list.filter((r) => {
+    const said = [r.summary, r.user?.name ?? nameOf(r.userId), r.user?.email, r.decidedBy ? nameOf(r.decidedBy) : "", decidedWords(r), r.status, r.note].join(" ").toLowerCase();
+    return words.every((w) => said.includes(w));
+  });
 }

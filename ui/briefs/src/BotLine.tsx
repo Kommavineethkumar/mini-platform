@@ -44,7 +44,7 @@ export function BotForm({ at, words, job, m, who, names, bots, onDone, first }: 
   );
   const change = (part: Partial<BotAsk>) => setAsk({ ...ask, ...part });
   const bot = list.find((b) => b.address === ask.bot) ?? list[0]!;
-  const task = { title: titleFor(ask), notes: notesFor(ask, m, who, names) };
+  const task = { title: titleFor(ask), notes: notesFor(ask, m, at, who, names) };
   const send = () => { bots.give(at, { ...ask, bot: bot.address }, task); onDone(); };
   const more = m.body.trim() !== ask.words.trim();
   return (
@@ -78,7 +78,7 @@ export function GiveChip({ at, words, job, could, m, who, names, bots, quiet }: 
   const { usual } = bots;
   const press = (e: MouseEvent) => {
     const ask = usual && !bots.typed.has(at) ? askFor(at, words, job, bots) : null;
-    if (ask) { bots.give(at, ask, { title: titleFor(ask), notes: notesFor(ask, m, who, names) }); return; }
+    if (ask) { bots.give(at, ask, { title: titleFor(ask), notes: notesFor(ask, m, at, who, names) }); return; }
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setForm(form ? null : { x: Math.max(8, r.right - WIDTH), y: r.bottom + 4 });
   };

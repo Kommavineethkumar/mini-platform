@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addBookmark, BOOKMARK_TABS_MAX, defaultFolderName, emptyBookmarks, FOLDER_NAME_MAX, folderUrls, OPEN_ALL_CAP, planTabBookmarks, readBookmarkOrder, removeBookmark, restoreBookmark, sortBookmarks, undoTabBookmarks, uniqueFolderName } from "./bookmarks";
+import { addBookmark, addFolder, BOOKMARK_TABS_MAX, defaultFolderName, emptyBookmarks, FOLDER_NAME_MAX, folderUrls, moveBookmark, OPEN_ALL_CAP, planTabBookmarks, readBookmarkOrder, removeBookmark, removeFolder, restoreBookmark, restoreFolder, sortBookmarks, undoTabBookmarks, uniqueFolderName } from "./bookmarks";
 import type { Bookmark, BookmarksState } from "./types";
 
 const mark = (id: string, url: string, folder: string | null): Bookmark => ({ id, url, title: id, folder, addedAt: 1 });
@@ -89,6 +89,24 @@ describe("restoreBookmark", () => {
     const s = three();
     const gone: BookmarksState = { folders: [{ id: "g", name: "Other" }], items: [] };
     expect(restoreBookmark(gone, s.items[0], 0).items[0].folder).toBeNull();
+  });
+});
+
+describe("restoreFolder", () => {
+  const folders = [{ id: "f", name: "Reading" }, { id: "g", name: "Home" }, { id: "h", name: "Work" }];
+  const s: BookmarksState = { folders, items: [mark("a", "https://a.test/", "g"), mark("b", "https://b.test/", null), mark("c", "https://c.test/", "g")] };
+  const receipt = { folder: { id: "g", name: "Home" }, index: 1, ids: ["a", "c"] };
+  it("puts a deleted folder back in its place with the bookmarks that were in it", () => {
+    expect(restoreFolder(removeFolder(s, "g"), receipt)).toEqual(s);
+  });
+  it("leaves a bookmark where the person has filed it since", () => {
+    const back = restoreFolder(moveBookmark(removeFolder(s, "g"), "a", "h"), receipt);
+    expect(back.items.map((b) => b.folder)).toEqual(["h", null, "g"]);
+  });
+  it("changes nothing when the folder is back already or another one has its name", () => {
+    expect(restoreFolder(s, receipt)).toBe(s);
+    const taken = addFolder(removeFolder(s, "g"), "new", "home");
+    expect(restoreFolder(taken, receipt)).toBe(taken);
   });
 });
 

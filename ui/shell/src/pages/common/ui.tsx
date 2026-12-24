@@ -15,6 +15,7 @@ import { DenialCard } from "./DenialCard";
 import { useKeepPlace } from "./keepPlace";
 import { fallbackIcon, iconSource, svgDataUrl } from "./svg";
 import "./pages.css";
+import "./techDetails.css";
 
 /** Root of a page: fills the pane, positions sheets, and keeps the keyboard's place when the control that had it goes (keepPlace.ts). */
 export function Page({ children, ownFocus }: { children?: ComponentChildren; /** The page moves focus itself on every change. */ ownFocus?: boolean }) {
@@ -503,7 +504,7 @@ export function ErrorState({ error, cause, onRetry, title = "Mini cannot load th
       {safe && <div class="muted" style={{ fontSize: "var(--fs-sm)", maxWidth: 380 }}>{safe}</div>}
       {todo && <div style={{ fontSize: "var(--fs-sm)", maxWidth: 380 }}>{todo}</div>}
       {details && (
-        <details class="muted" style={{ fontSize: "var(--fs-sm)", maxWidth: 380 }}>
+        <details class="muted tech-disc" style={{ fontSize: "var(--fs-sm)", maxWidth: 380, textAlign: "start" }}>
           <summary>Technical details</summary>
           <div class="mono" style={{ overflowWrap: "anywhere" }}>{details}</div>
         </details>
@@ -642,5 +643,5 @@ export function ListRow({ lead, title, sub, right, onClick, selected }: { lead?:
 }
 
 export function BackLink({ label, onClick }: { label: string; onClick: () => void }) {
-  return <button type="button" onClick={onClick} style={{ border: 0, background: "transparent", color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: "var(--sp-1)", padding: 0, minHeight: "var(--hit-sm)", fontSize: "var(--fs-sm)", alignSelf: "flex-start" }}><Icon name="left" size={13} />{label}</button>;
+  return <button type="button" onClick={onClick} class="pg-back" style={{ border: 0, background: "transparent", display: "inline-flex", alignItems: "center", gap: "var(--sp-1)", padding: 0, minHeight: "var(--hit-sm)", fontSize: "var(--fs-sm)", alignSelf: "flex-start" }}><Icon name="left" size={13} />{label}</button>;
 }

@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, Popover, Toast, Toolbar as KitToolbar, ToolbarButton, inShell, Waiting } from "@mini/kit";
 import { signal } from "@preact/signals";
+import { historyKey } from "../core/history";
 import { StoreCtx, catalogDrag, editing as editSignal, modal, wrapOpen } from "./ctx";
 import { Grid } from "./Grid";
 import { Suggested, cards } from "./Suggested";
@@ -23,6 +24,8 @@ const loadDialogs = () => import("./Dialogs");
 const loadCalm = () => import("./CalmToggle");
 const loadLook = () => import("./LookDialog");
 const loadWrapUp = () => import("./WrapUpCard");
+const loadTeam = () => import("./TeamToday");
+const loadTeamLinks = () => import("./TeamLinksEditor");
 const loadParts = () => import("./DayPartsLine");
 
 /** The catalog panel in edit mode (open by default; "Add widget" shows or hides it). */
@@ -52,9 +55,10 @@ function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
       {calmOn && calmMod && <calmMod.CalmToggle store={store} />}
       {editing && !fixed ? (
         <KitToolbar roving={false} role="toolbar" label="Edit dashboard" class="bar-btns">
+          {store.canUndo.value && <ToolbarButton kind="ghost" icon="history" title="Undo your last change" keyshortcuts="Meta+Z Control+Z" onClick={() => { store.undo(); if (!store.canUndo.value) toBar(); }}>Undo</ToolbarButton>}
           <ToolbarButton kind="primary" icon="plus" pressed={catalogOpen.value} onClick={() => (catalogOpen.value = !catalogOpen.value)}>Add widget</ToolbarButton>
           <ToolbarButton kind="plain" title="Done (E)" keyshortcuts="E" onClick={() => { store.editing.value = false; void store.flush(); }}>Done</ToolbarButton>
-          <EditMore />
+          <EditMore store={store} />
         </KitToolbar>
       ) : (
         <KitToolbar roving={false} label="Dashboard actions" class="bar-btns">
@@ -66,10 +70,36 @@ function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
   );
 }
 
+/** Put the keyboard on the bar's Done or Edit, when the button it was on goes away. */
+const toBar = () => document.querySelector<HTMLElement>('.bar [aria-keyshortcuts="E"]')?.focus();
+
+/** How long a toast stays: longer when it offers Undo, and as long as the pointer or the keyboard is on it. */
+const TOAST_MS = 4200, OFFER_MS = 8000;
+
+function ToastLine({ store }: { store: Store }) {
+  const offer = store.toastOffer.value, undo = store.toastUndo.value;
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (held) return;
+    const h = setTimeout(() => { store.toastText.value = undefined; }, offer || undo ? OFFER_MS : TOAST_MS);
+    return () => clearTimeout(h);
+  }, [held, offer, undo]);
+  const act = () => { const tile = store.history.value[offer ?? "undo"].at(-1)?.tile; if (offer === "redo") store.redo(true); else store.undo(true); if (!tile) toBar(); };
+  const own = undo && (() => { store.toastText.value = undefined; toBar(); undo(); });
+  return (
+    <div class="toast-pos" onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)} onFocusIn={() => setHeld(true)} onFocusOut={() => setHeld(false)}>
+      <Toast text={store.toastText.value} icon={store.toastIcon.value} {...(own ? { action: "Undo", onAction: own } : offer ? { action: offer === "undo" ? "Undo" : "Redo", onAction: act } : {})} />
+    </div>
+  );
+}
+
 const MORE_WIDTH = 240;
 
+/** Team today belongs to a team workspace, on a dashboard that is the person's own to arrange. */
+const teamHere = (store: Store): boolean => Boolean(store.doc.value && !store.fixed.value && store.orgWorkspace());
+
 /** The Editing bar's ⋯ menu: the dialogs that are not needed on every edit. It lives only while Editing, so leaving closes it. */
-function EditMore() {
+function EditMore({ store }: { store: Store }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const pick = (m: NonNullable<typeof modal.value>) => () => { setMenu(null); modal.value = m; };
   return (
@@ -84,6 +114,7 @@ function EditMore() {
           <MenuItem icon="wand" onClick={pick({ t: "builder" })}>Build widget…</MenuItem>
           <MenuItem icon="layers" onClick={pick({ t: "presets" })}>Layouts…</MenuItem>
           <MenuItem icon="download" onClick={pick({ t: "io" })}>Export or import…</MenuItem>
+          {teamHere(store) && store.teamHidden.value && <MenuItem icon="users" onClick={() => { setMenu(null); store.showTeam(true); store.say("Team today is back at the top of your Dashboard."); }}>Show Team today</MenuItem>}
           <MenuSep />
           <MenuItem icon="history" danger onClick={pick({ t: "reset" })}>Reset…</MenuItem>
         </Popover>
@@ -100,10 +131,13 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   const galleryMod = useLazy(loadGallery, m?.t === "gallery");
   const builderMod = useLazy(loadBuilder, m?.t === "builder");
   const dialogsMod = useLazy(loadDialogs, m?.t === "io" || m?.t === "reset" || m?.t === "presets" || m?.t === "settings");
+  const teamLinksMod = useLazy(loadTeamLinks, m?.t === "team-links");
   // Look closer (Labs): switched off, or the layout being edited, the large view closes with it.
   const lookOn = m?.t === "look" && labOn(store.mine.value, "labsLookcloser") && !store.editing.value;
   const lookMod = useLazy(loadLook, lookOn);
   useEffect(() => { if (m?.t === "look" && !lookOn) modal.value = null; }, [m, lookOn]);
+  // A sheet opened over an offered Undo has its own buttons where the toast would be: the toast goes, Undo stays in the bar.
+  useEffect(() => { if (m && (store.toastOffer.value || store.toastUndo.value)) store.toastText.value = undefined; }, [m, store]);
   // Escape leaves edit mode when nothing else is open.
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && store.editing.value && !modal.value && !editSignal.value && !catalogDrag.value && !(e.target as HTMLElement)?.closest?.("input,textarea,select")) store.editing.value = false; };
@@ -113,9 +147,17 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
       e.preventDefault();
       if (store.editing.value) { store.editing.value = false; void store.flush(); } else store.editing.value = true;
     };
+    // ⌘Z or Ctrl+Z takes the last change back: while editing, or while the toast offers it.
+    const un = (e: KeyboardEvent) => {
+      const way = historyKey(e), own = store.toastText.value ? store.toastUndo.value : undefined;
+      if (way === "undo" && own && !modal.value && !catalogDrag.value) { e.preventDefault(); store.toastText.value = undefined; own(); return; }
+      if (!way || modal.value || catalogDrag.value || !(store.editing.value || (store.toastText.value && store.toastOffer.value === way))) return;
+      if (way === "undo" ? store.undo() : store.redo()) e.preventDefault();
+    };
     window.addEventListener("keydown", k);
     window.addEventListener("keydown", ed);
-    return () => { window.removeEventListener("keydown", k); window.removeEventListener("keydown", ed); };
+    window.addEventListener("keydown", un);
+    return () => { window.removeEventListener("keydown", k); window.removeEventListener("keydown", ed); window.removeEventListener("keydown", un); };
   }, [store]);
   useSetupAndPulse(store);
   // While the first-run checklist shows, the suggestion shelves wait behind one quiet button: one block at a time.
@@ -125,6 +167,13 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   // Wrap up the day (Labs): never on a dashboard the organization fixed. While its card is open the shelves wait the same way.
   const wrapOn = Boolean(doc && !store.editing.value && !store.fixed.value && labOn(store.mine.value, "labsWrapup"));
   const wrapMod = useLazy(loadWrapUp, wrapOn);
+  // Team today: in a team workspace, unless the person hid it. While the checklist shows it waits behind one button, too.
+  const teamOn = teamHere(store);
+  useEffect(() => { if (teamOn) void store.loadTeam(); }, [store, teamOn]);
+  const [teamAnyway, setTeamAnyway] = useState(false);
+  const teamShown = teamOn && store.teamHidden.value === false && store.setup.value !== null;
+  const teamWaits = teamShown && setupOn && !teamAnyway;
+  const teamMod = useLazy(loadTeam, teamShown && !teamWaits);
   // A dashboard for each part of the day (Labs): the line under the tiles, and the clock behind it (so it stays while editing).
   const partsOn = Boolean(doc && store.dayParts.on);
   const partsMod = useLazy(loadParts, partsOn);
@@ -134,9 +183,8 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   // The shell names the app; the title reports the mode or the open sheet.
   const embedded = inShell();
   const activeTitle = m?.t === "gallery" ? "Add widget" : m?.t === "builder" ? (m.edit ? "Edit widget" : "Build widget") : m?.t === "io" ? "Export or import"
-    : m?.t === "reset" ? "Reset" : m?.t === "settings" ? "Widget settings" : store.editing.value ? "Editing" : "Overview";
+    : m?.t === "reset" ? "Reset" : m?.t === "settings" ? "Widget settings" : m?.t === "team-links" ? "Team links" : store.editing.value ? "Editing" : "Overview";
   useEffect(() => { try { mini.ui?.setTitle?.(activeTitle, "Dashboard"); } catch { /* not hosted */ } }, [activeTitle]);
-  useEffect(() => { const t = store.toastText.value; if (!t) return; const h = setTimeout(() => { if (store.toastText.value === t) store.toastText.value = undefined; }, 4200); return () => clearTimeout(h); }, [store.toastText.value]);
 
   return (
     <StoreCtx.Provider value={store}>
@@ -149,6 +197,8 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
           {doc && <PulseStrip store={store} />}
           {doc && <SetupChecklist store={store} />}
           {wrapOn && wrapMod && <wrapMod.WrapUpCard store={store} setupOn={setupOn} />}
+          {teamWaits && <div class="setup-wrap"><Button size="sm" kind="ghost" onClick={() => setTeamAnyway(true)}>Show Team today</Button></div>}
+          {teamShown && !teamWaits && teamMod && <teamMod.TeamTodayCard store={store} pressed={teamAnyway} />}
           {writtenWaits && <div class="setup-wrap"><Button size="sm" kind="ghost" onClick={() => setShowShelves(true)}>Show suggestions</Button></div>}
           {doc && holdShelves && <div class="setup-wrap"><Button size="sm" kind="ghost" onClick={() => setShowShelves(true)}>{`Show ${nSug} suggestion${nSug === 1 ? "" : "s"}`}</Button></div>}
           {doc && !holdShelves && <Suggested store={store} />}
@@ -166,7 +216,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
         </div>
         </div>
         <div class="sr" aria-live="polite" role="status">{store.announce.value}</div>
-        {store.toastText.value && <div class="toast-pos"><Toast text={store.toastText.value} icon={store.toastIcon.value} {...(store.presetUndo.value ? { action: "Undo", onAction: () => store.undoPreset() } : {})} /></div>}
+        {store.toastText.value && <ToastLine key={store.toastN.value} store={store} />}
         <ConfirmTile />
         {lookOn && lookMod && <lookMod.LookDialog store={store} id={m.id} />}
         {m?.t === "gallery" && galleryMod && <galleryMod.Gallery />}
@@ -174,7 +224,8 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
         {m?.t === "io" && dialogsMod && <dialogsMod.IODialog />}
         {m?.t === "reset" && dialogsMod && <dialogsMod.ResetDialog />}
         {m?.t === "presets" && dialogsMod && <dialogsMod.PresetsDialog />}
-        {m?.t === "settings" && dialogsMod && <dialogsMod.SettingsDialog instance={m.instance} />}
+        {m?.t === "team-links" && teamLinksMod && <teamLinksMod.TeamLinksEditor add={m.add} />}
+        {m?.t === "settings" && dialogsMod && <dialogsMod.SettingsDialog instance={m.instance} add={m.add} />}
       </div>
     </StoreCtx.Provider>
   );

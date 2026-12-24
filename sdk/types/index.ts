@@ -57,8 +57,10 @@ export * from "./bot";
 import type { CollabRole, CollabScope, WireLocal } from "./collab";
 import type { LayoutEditFromApp, LayoutEditToApp, SiteLayoutFromBrowser, SiteLayoutToBrowser } from "./layoutEdit";
 export * from "./shellKeys"; // the shell's reserved global shortcuts, forwarded by an app frame as `shell.key`
+import type { ProjectEnv } from "./projectEnv";
 import type { ChromeAct, DismissBy, GlideAct, RecentAct, RunChord, RunKey, ShellKey, LabKey } from "./shellKeys";
 import type { SwipeDir } from "./swipes";
+import type { SharedAsk, SharedInfo, SharedItem } from "./sharedItem";
 // `view.params` hand-offs to an open view (CONTRACT § 5).
 import type { ViewParamsCommand } from "./viewParams";
 export * from "./viewParams";
@@ -1018,6 +1020,11 @@ export type BridgeMessage =
   // personal one. `init` carries `team` when there is one. `mini.team` and `mini.on("team")`.
   | { mini: 1; type: "team"; team: TeamLook | null }
   | { mini: 1; type: "visibility"; visible: boolean }
+  // Shared items (CONTRACT § 5, "Shared items"): app → shell, which item this view shows (`null`: none) and "open its discussion" or
+  // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. An older shell ignores the first two.
+  | { mini: 1; type: "shared.show"; item: SharedItem | null }
+  | { mini: 1; type: "shared.ask"; act: SharedAsk }
+  | ({ mini: 1; type: "shared.info"; key: string } & SharedInfo)
   | { mini: 1; type: "rect"; x: number; y: number; w: number; h: number; re?: string }
   | { mini: 1; type: "settings"; settings: Record<string, unknown> }
   // shell → app. A frame that is hidden is `lifecycle: hidden`; `discarding` gives it about 300 ms to save.
@@ -1048,6 +1055,9 @@ export type BridgeMessage =
   // token the shell gave that Browser frame for it with `command labs.kin.page {tabId, rows}`, never a row id; the shell opens
   // the row as pressing it in the sidebar does, only from that Browser frame, for its tab still in front, with the lab on.
   | { mini: 1; type: "kin.open"; tabId: string; ref: string }
+  // Projects (labs, core setting `labs.projects`): the person pressed on an environment the Agent proposed in its answer. The shell reads
+  // it only from an Agent frame with the lab on, and only opens that project's environment filled in with it: saving is the person's.
+  | ({ mini: 1; type: "project.environment"; project: string } & ProjectEnv)
   // Stain (labs, the Agent's `labsStain`): a press on a mark in a Notes or Editor Preview. The value and site exactly as the shell
   // told that frame with `command labs.stain {on, values}`; the shell only opens its "What Stain kept" sheet focused on that value,
   // only from Notes or the Editor, with the lab on, for a value it told that frame. The press itself forgets nothing.

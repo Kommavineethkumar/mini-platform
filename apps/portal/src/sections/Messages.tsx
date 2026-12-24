@@ -334,7 +334,7 @@ export function Messages() {
   const keep = useKeep(brief && !!openId, `${s.account}/${org}/${me}`, mini.context?.workspace ?? "", openId ?? "", (words) => toast(words));
   // Labs: lines given to a bot, as tasks on Board; Board keeps the work.
   const desk = useMemo(() => (brief ? messageDesk(s) : null), [brief, s.account, s.org.id, s.org.workspaces, mini.context?.workspace]);
-  const bots = useBots({ on: brief, desk, scope: `${s.account}/${org}/${me}`, workspace: mini.context?.workspace ?? "", say: (words) => toast(words) });
+  const bots = useBots({ on: brief, desk, wroteAt: triage.wroteAt, scope: `${s.account}/${org}/${me}`, workspace: mini.context?.workspace ?? "", say: (words) => toast(words) });
   const part = useMemo(() => (!brief ? convs : attention === "unread" && triage.place === "in" ? triage.inside.filter(c => unreadOf(c, me) > 0) : triageRows(triage, convs, attention, !!q.trim())),
     [brief, convs, attention, q, me, triage.standings, triage.place, triage.inside, triage.away]);
   const shown = useMemo(() => {

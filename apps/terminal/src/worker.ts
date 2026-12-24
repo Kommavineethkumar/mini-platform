@@ -12,7 +12,7 @@ import type { LauncherAnswer } from "@mini/types";
 type RunLook = PtySession & { commandRunning?: boolean; shellIntegration?: boolean; commandsEnded?: number; lastExitCode?: number };
 
 export type TerminalActions = {
-  "terminal.sessions.v1": { input: Record<string, never>; output: { sessions: { id: string; title: string; cwd: string; pid?: number; status: "running" | "ended"; exitCode: number | null; agent?: ReturnType<typeof agentSummary> }[] } };
+  "terminal.sessions.v1": { input: Record<string, never>; output: { sessions: { id: string; title: string; cwd: string; pid?: number; status: "running" | "ended"; exitCode: number | null; lastExitCode?: number | null; busy?: boolean; agent?: ReturnType<typeof agentSummary> }[] } };
   "terminal.input.v1": { input: { sessionId: string; data: string; appendNewline?: boolean }; output: { ok: boolean; sessionId: string; bytes: number } };
   "terminal.run.v1": { input: { sessionId: string; command: string; waitSeconds?: number }; output: { ok: boolean; sessionId: string; finished: boolean; exitCode: number | null; output: string; truncated: boolean; shellIntegration: boolean; note?: string } };
   "terminal.widget.sessions.v1": { input: Record<string, never>; output: ReturnType<typeof sessionsWidget> };
@@ -22,12 +22,22 @@ export type TerminalActions = {
 /** Whether to report coding agents: on unless the person turned recognition off. A host that hands over no settings counts as on. */
 const detects = (ctx: { settings?: Record<string, unknown> }) => ctx.settings?.agentDetect !== false;
 
+/**
+ * Whether a command runs in a session now, and how its last one ended, only as far as the shell says: with no shell integration
+ * both are left out, so a session that cannot tell is never taken for an idle one. The command's text is not given: it is terminal
+ * text, which the host hands to the app that owns the session only (pty.rs), and any app or agent may call this list.
+ */
+function stands(s: RunLook, ended: boolean): { busy?: boolean; lastExitCode?: number | null } {
+  if (ended || (s.shellIntegration !== true && s.commandRunning !== true)) return {};
+  return { busy: s.commandRunning === true, lastExitCode: typeof s.lastExitCode === "number" ? s.lastExitCode : null };
+}
+
 export default defineWorker<TerminalActions>({
   async "terminal.sessions.v1"(_input, ctx) {
     const r = await ctx.cap<any>("host.pty", "list", {});
     const list: any[] = Array.isArray(r) ? r : r?.sessions ?? [];
     const agents = detects(ctx);
-    return { sessions: list.map((s) => { const v = toView(s, { agents }); return { id: v.id, title: v.title, cwd: v.cwd, pid: v.pid, status: v.ended ? ("ended" as const) : ("running" as const), exitCode: v.exitCode, ...(v.agent ? { agent: agentSummary(v.agent) } : {}) }; }) };
+    return { sessions: list.map((s) => { const v = toView(s, { agents }); return { id: v.id, title: v.title, cwd: v.cwd, pid: v.pid, status: v.ended ? ("ended" as const) : ("running" as const), exitCode: v.exitCode, ...stands(s, v.ended), ...(v.agent ? { agent: agentSummary(v.agent) } : {}) }; }) };
   },
 
   async "terminal.widget.sessions.v1"(_input, ctx) {

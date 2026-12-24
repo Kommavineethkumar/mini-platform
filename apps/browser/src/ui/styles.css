@@ -252,6 +252,9 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .dl-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2) var(--sp-2); font-size: var(--fs-body); }
 /* A real heading, drawn as the line of text it always was. */
 .dl-head h2 { flex: 1; margin: 0; font: inherit; font-weight: 650; }
+/* What Remove or Clear took off the list, with Undo. */
+.dl-undo { display: flex; align-items: center; gap: var(--sp-15); margin: 0; padding: 0 var(--sp-2) var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
+.dl-undo-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 /* Each download is a named group (a fieldset), drawn as a plain row: no frame, and free to shrink so long names truncate. */
 .dl-row { position: relative; display: flex; align-items: flex-start; gap: var(--sp-25); min-width: 0; margin: 0; border: 0; padding: var(--sp-15) var(--sp-1) var(--sp-15) var(--sp-2); border-radius: var(--c-row-r, 7px); }
 .dl-row:hover { background: var(--c-row-hov-c, var(--hover)); }
@@ -585,9 +588,10 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .starter-pin-ic[data-on="0"] { opacity: 0; transform: scale(.25); filter: blur(4px); }
 @media (hover: none) { .starter-pin { opacity: 1; } }
 
-.imp { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.imp { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .imp-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.imp-status { font-size: var(--fs-sm); color: var(--ok-ink); font-variant-numeric: tabular-nums; }
+.imp-status { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.imp-status.done { color: var(--ok-ink); }
 .imp-status:empty { display: none; }
 /* ONB-18: the import preview's folder tree (ImportPreview.tsx). */
 .imp-line { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -631,7 +635,8 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
   .agent-bar .sub { white-space: normal; }
   .agent-bar .err { max-width: 100%; }
   .agent-bar .ab-actions { flex-basis: 100%; justify-content: flex-end; }
-  .omni-warn,   /* The question keeps the first line to itself; its answers sit under it at the end, not squeezed beside a thin column of words. */
+  .omni-warn { display: none; }
+  /* The question keeps the first line to itself; its answers sit under it at the end, not squeezed beside a thin column of words. */
   .prompt-bar { flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-15) var(--sp-2); padding-block: var(--sp-2); }
   .prompt-bar > .prompt-t { flex: 1 1 calc(100% - var(--sp-10)); }
   .prompt-bar > .prompt-rem { margin-right: auto; }
@@ -990,6 +995,8 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .br-recent-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (forced-colors: active) { .br-recent-row[aria-selected="true"] { border: 1px solid CanvasText; } }
 
+/* X-ray counts change while it watches: digits of one width, so the rows do not shift. */
+:is(.xray, .xray-quick) { font-variant-numeric: tabular-nums; }
 /* Site information: the whole site name, however long (the start of a cut name can pass for another site), and what the connection is. */
 .site-host { font-weight: var(--fw-semibold); overflow-wrap: anywhere; line-height: var(--lh-tight, 1.25); }
 .site-state { display: flex; align-items: center; gap: var(--sp-1); margin-top: var(--sp-05); font-size: var(--fs-sm); }
@@ -1036,6 +1043,7 @@ p.err { color: var(--danger-ink); }
 .start-hint .kbd { margin-right: var(--sp-1); }
 @media (pointer: coarse) { .start-hint { display: none; } }
 /* Bookmark sheet: a suggested folder, one press to take it. */
+.bm-site { margin-top: var(--sp-1); font-size: var(--fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bm-suggest { display: flex; align-items: center; gap: var(--sp-15); margin-top: var(--sp-15); font-size: var(--fs-meta); }
 .bm-suggest-chip { height: 24px; padding: 0 var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-pill); background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
 .bm-suggest-chip:hover { background: var(--hover); }

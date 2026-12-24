@@ -45,14 +45,30 @@ export function revealedFields(r: Record<string, unknown>): [string, string][] {
 
 export const mask = (n = 12) => "•".repeat(n);
 
+/** The words that name how many of a kind there are, inside a sentence. */
+const COUNTED: Record<VaultKind, [one: string, many: string]> = { login: ["login", "logins"], api_key: ["API key", "API keys"], note: ["note", "notes"] };
+
+const matches = (i: VaultItemMeta, s: string) => [i.title, i.site, i.username, i.provider].some((x) => x?.toLowerCase().includes(s));
+
 export function filterItems(items: VaultItemMeta[], kind: VaultKind, q: string): VaultItemMeta[] {
   const s = q.trim().toLowerCase();
-  return items.filter((i) => i.kind === kind && (!s || [i.title, i.site, i.username, i.provider].some((x) => x?.toLowerCase().includes(s))));
+  return items.filter((i) => i.kind === kind && (!s || matches(i, s)));
 }
 
-/** When a search finds nothing in the kind on screen: the other kinds it does find something in, with how many, most first. */
-export function matchesElsewhere(items: VaultItemMeta[], kind: VaultKind, q: string): { kind: VaultKind; plural: string; count: number }[] {
-  if (!q.trim()) return [];
-  return KINDS.filter((k) => k.value !== kind).map((k) => ({ kind: k.value, plural: k.plural, count: filterItems(items, k.value, q).length }))
-    .filter((k) => k.count > 0).sort((a, b) => b.count - a.count);
+/** What a search finds: items of every kind, in the order of the switch. Nothing for an empty search. */
+export function searchItems(items: VaultItemMeta[], q: string): VaultItemMeta[] {
+  return q.trim() ? KINDS.flatMap((k) => filterItems(items, k.value, q)) : [];
 }
+
+/** The line over a search's results: "Found 1 login and 2 notes." Empty when there are none (the empty list says so itself). */
+export function foundLine(found: VaultItemMeta[]): string {
+  const parts = KINDS.flatMap(({ value }) => {
+    const n = found.filter((i) => i.kind === value).length;
+    return n ? [`${n} ${COUNTED[value][n === 1 ? 0 : 1]}`] : [];
+  });
+  const last = parts.pop();
+  return last ? `Found ${parts.length ? `${parts.join(", ")} and ${last}` : last}.` : "";
+}
+
+export const kindOf = (value: string) => KINDS.find((k) => k.value === value);
+export const countedPlural = (kind: VaultKind): string => COUNTED[kind][1];
