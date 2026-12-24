@@ -1317,6 +1317,19 @@ export function restoreDefaultArrangement(): { changed: boolean; kept: number } 
   commit(next, [], columns(next)[0]?.id);
   return { changed: true, kept: hiddenAfterRestore(next) };
 }
+/**
+ * Show the home page (docs/design/home.md): the panes and the dock go out of sight, as when another app opens over them, so every
+ * app stays open and its row brings it back as it was left. Undoable. False when the page is already all there is.
+ */
+export function goHome(): boolean {
+  const l = layout.value;
+  const stays = (i: ViewItem) => i.slot === "sidebar-panel";
+  const away = l.items.filter((i) => !stays(i));
+  if (isRuntimeWindow || !away.length) return false;
+  recordLayout();
+  commit({ ...l, mode: 1, items: l.items.filter(stays) }, away, null);
+  return true;
+}
 /** True when "Restore default layout" would change nothing: the arrangement is already the default. */
 export const layoutIsDefault = (): boolean => sameLayout(restoreDefaultLayout(layout.value, focusedId.value), layout.value);
 /**

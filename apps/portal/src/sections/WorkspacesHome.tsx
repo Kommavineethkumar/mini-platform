@@ -10,6 +10,7 @@ import { bare, plural } from "../util";
 import type { Workspace } from "../types";
 import { approverWords, checkWorkspaceRequest, pendingWords, requestWorkspaceAccess, sentWords, workspaceAccess, type AccessOption, type WorkspaceAccess } from "../workspaceAccess";
 import { Workspaces } from "./Workspaces";
+import { Rows } from "../moves";
 
 /** One workspace as the member's list shows it. Counts are `undefined` when the server would not say. */
 export interface WorkspaceRow { ws: Workspace; people?: number; projects?: number }
@@ -290,7 +291,7 @@ function MemberWorkspaces() {
     };
   };
   const rows = (items: WorkspaceRow[], label: string, labels?: Map<string, string>) => (
-    <ul class="portal-list gap" role="list" aria-label={label}>
+    <Rows keys={items.map((r) => r.ws.id)} class="portal-list gap" role="list" aria-label={label}>
       {items.map((r) => {
         const facts = workspaceFacts(r, leadOf(r.ws));
         if (r.ws.role) {
@@ -316,10 +317,10 @@ function MemberWorkspaces() {
           </li>
         );
       })}
-    </ul>
+    </Rows>
   );
   const askRows = (items: AccessOption[], label: string) => (
-    <ul class="portal-list gap" role="list" aria-label={label}>
+    <Rows keys={items.map((o) => o.workspaceId)} class="portal-list gap" role="list" aria-label={label}>
       {items.map((o) => {
         const parts = askParts(o, "");
         return (
@@ -328,7 +329,7 @@ function MemberWorkspaces() {
           </li>
         );
       })}
-    </ul>
+    </Rows>
   );
   const askable = options.filter((o) => !res.data?.some((r) => bare(r.ws.id) === bare(o.workspaceId)));
   // Access options can confirm a pending request even when the separate directory cannot load.

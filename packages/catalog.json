@@ -12481,14 +12481,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.6.0",
-    "sha256": "b7475a228c4311ee9a3656849cc6c4ebe856c4ca0962b408519d15e6a1c2903c",
-    "size": 443487,
+    "version": "1.7.0",
+    "sha256": "dc9814913ec1e3a8b9ac14eaaea67045b93f8ffcdca39054d7efa75a58f44a47",
+    "size": 445557,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.6.0",
+      "version": "1.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -12878,7 +12878,7 @@
           "key": "labsWrapup",
           "type": "boolean",
           "title": "Labs: Wrap up the day",
-          "description": "From 4 PM until midnight, a card at the top of the Dashboard shows what your apps recorded as finished today, what is still open, and what is first tomorrow, with one line you can write for tomorrow. You can change the hour on the card. Not shown on a dashboard your organization sets. Off by default; also in Settings › Labs.",
+          "description": "From 4 PM until midnight, a card at the top of the Dashboard shows what your apps recorded as finished today, what is still open, and what comes first on Schedule tomorrow, with one line you can write for tomorrow. You can change the hour on the card. In a team workspace, focus blocks are left out, and the first event can be one you are not on. Not shown on a dashboard your organization sets. Off by default; also in Settings › Labs.",
           "default": false
         },
         {

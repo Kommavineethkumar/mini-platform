@@ -825,7 +825,7 @@ export type HostEvent<K extends keyof HostEventMap = keyof HostEventMap> = MiniE
 
 // Contexts tree (GET /api/v1/contexts)
 export interface ProjectNode { id: string; name: string; role: string }
-export interface WorkspaceNode { id: string; /** Raw Portal ID from the Host; never inferred from a display name or slug. */ portalId?: string; name: string; slug?: string; role: string; projects: ProjectNode[] }
+export interface WorkspaceNode { id: string; /** Raw Portal ID from the Host; never inferred from a display name or slug. */ portalId?: string; name: string; slug?: string; role: string; projects: ProjectNode[]; /** The folder it has on this computer (D104). Only this host knows it. */ folder?: string }
 export interface OrgNode {
   id: string; name: string; slug?: string; role: string; workspaces: WorkspaceNode[];
   /** The organisation's own look, when it chose one: `#rrggbb`, and an SVG to show as a picture only (never put into a page as markup). */

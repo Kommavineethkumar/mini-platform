@@ -9,6 +9,7 @@ import type { ComponentChildren } from "preact";
 import { OrgAtAGlance, useFloorSwitch, useGlanceView, type GlanceView } from "./Floor";
 import { healthRow, waitingRow } from "../overviewRows";
 import "./admin.css";
+import { Panel } from "../moves";
 
 function StatCard({ onClick, label, children }: { onClick?: () => void; label: string; children?: ComponentChildren }) {
   const card = <Card style={{ padding: "var(--sp-25) var(--sp-3)", borderRadius: "var(--r-lg)", boxShadow: "inset 0 0 0 var(--bw) var(--hair)", height: "100%", boxSizing: "border-box" }}>{children}</Card>;
@@ -59,7 +60,7 @@ export function Overview() {
           {floor && <Segmented<GlanceView> label="Show as" value={shown} onChange={choose} items={[{ value: "plan", label: "Floor plan" }, { value: "list", label: "List" }, { value: "numbers", label: "Numbers" }]} />}
           {isAdminRole(s.role) && <Button kind="primary" icon="plus" onClick={() => s.go("members", { invite: "1" })}>Invite people</Button>}
         </div> : undefined} />
-      {shown === "numbers" ? <OverviewNumbers /> : <OrgAtAGlance view={shown} />}
+      <Panel shows={shown}>{shown === "numbers" ? <OverviewNumbers /> : <OrgAtAGlance view={shown} />}</Panel>
     </Page>
   );
 }
