@@ -4,7 +4,7 @@
 //
 // "Looked at" is one time per watch, kept here for all of Mini: a change seen on any screen is seen on every one.
 import { DND_AGAIN_MS, noticeText as summaryText, plan, quietUntil, readPrefs, readTold, type Dnd, type PageChange } from "../core/updateSummary";
-import type { Watch, WatchEvent } from "./core/types";
+import { tellsPerson, type Watch, type WatchEvent } from "./core/types";
 import { get, readEvents, readWatches } from "./store";
 import { noticeText, type TellCtx } from "./tell";
 
@@ -45,7 +45,7 @@ const seenOf = (raw: unknown): Seen => {
 interface News { watch: Watch; first: WatchEvent; last: WatchEvent; times: number; seenAt: number }
 /** The matches of each watch since the person looked. Those of a watch that is gone, or that another feature tells of, are left out. */
 function newsOf(watches: readonly Watch[], events: readonly WatchEvent[], seen: Seen): News[] {
-  const byId = new Map(watches.filter((w) => w.tell !== "quiet").map((w) => [w.id, w])), out = new Map<string, News>();
+  const byId = new Map(watches.filter(tellsPerson).map((w) => [w.id, w])), out = new Map<string, News>();
   for (const e of events) {
     const watch = byId.get(e.watch.id), seenAt = seen[e.watch.id] ?? watch?.createdAt ?? 0;
     if (e.kind !== "match" || !watch || e.at <= seenAt) continue;
@@ -107,7 +107,7 @@ export async function tellPerson(ctx: UpdatesCtx, also: number | null = null): P
   const dnd = await dndNow(ctx);
   for (let i = 0; i < TRIES; i++) {
     const { watches, news } = await readNews(ctx), raw = await get<unknown>(ctx, UPDATES_KV.told), now = Date.now();
-    const watching = news.length > 0 || watches.some((w) => w.status === "on" && w.tell !== "quiet");
+    const watching = news.length > 0 || watches.some((w) => w.status === "on" && tellsPerson(w));
     const p = plan(news.map(changeOf), readTold(raw, now), readPrefs(ctx.settings), now, dnd, watching);
     if (JSON.stringify(p.told) !== JSON.stringify(raw) && !(await swap(ctx, UPDATES_KV.told, raw, p.told))) continue;
     if (p.send) {

@@ -33,7 +33,7 @@ export function failed(w: Watch, code: ProblemCode, o: { now: number; ms: number
     ...w, fails, lastAt: o.now, nextAt: due(w, nextAfterFail(w, fails, code, o.now, o.retryAfter, n)),
     problem: { code, since: same?.since ?? o.now, n, first: w.problem?.first ?? o.now, at: o.now, ...(o.to ? { to: o.to } : {}), ...(tell || w.problem?.told ? { told: true as const } : {}) },
   };
-  return { watch, check: { at: o.now, result: "failed", problem: code, ms: o.ms }, events: tell ? [{ kind: "trouble", at: o.now, watch: about(w), problem: code }] : [] };
+  return { watch, check: { at: o.now, result: "failed", problem: code, ms: o.ms }, events: tell && w.tell !== "off" ? [{ kind: "trouble", at: o.now, watch: about(w), problem: code }] : [] };
 }
 
 export interface Look {
@@ -117,7 +117,7 @@ export function settle(w: Watch, seen: Look, now: Reading, verdict: Verdict | nu
   return {
     watch, check: { at: o.now, result, via: now.via, ms: o.ms, ...lines, ...(verdict.met && verdict.quote ? { quote: verdict.quote } : {}), ...costs },
     ...(seen.shop ? { point: pointOf(seen.shop, o.now) } : {}),
-    memory: { lines: now.lines, at: o.now, via: now.via, url: seen.home ?? now.url }, events,
+    memory: { lines: now.lines, at: o.now, via: now.via, url: seen.home ?? now.url }, events: w.tell === "off" ? [] : events,
   };
 }
 
