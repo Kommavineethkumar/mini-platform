@@ -2,7 +2,7 @@
 import { isEvidenceKind, type EvidenceKind } from "./evidence";
 import { hostOf, isWebUrl } from "./url";
 
-/** "Share page…": the `share.url` data for a tab, or null for pages that are not on the web (start page, history …). */
+/** "Send to…" on a page: the `share.url` data for a tab, or null for pages that are not on the web (start page, history …). */
 export function shareData(tab: { url: string; title?: string; private?: boolean } | null | undefined, excerpt?: string): { url: string; title?: string; excerpt?: string } | null {
   // A private tab's page never leaves the Browser: no address, title or text goes to another app.
   if (!tab || tab.private || !isWebUrl(tab.url)) return null;

@@ -4,6 +4,7 @@
 // reading" brings back passages kept on other pages that this article touches, and either opens that page in Reader at the
 // passage. "Ask the agent" hands the highlights to the Agent through Reader's existing hand-off. The rules are in
 // core/highlights.ts and the store in ../highlights.ts; Reader.tsx draws the marks in the article.
+import { SEND_TO } from "@mini/sdk/sendTo";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useRowMotion, useStepSettle } from "./rowMotion";
 import { Button, Chip, ChipGroup, IconButton, reducedMotion, Segmented } from "@mini/kit";
@@ -127,7 +128,7 @@ export interface RailItem { id: string; color: HighlightColor; parts: HighlightP
 
 async function send(intent: "share.text", data: { text: string; title?: string } & Record<string, unknown>) {
   try {
-    const r = await mini.intents.send({ intent, data });
+    const r = await mini.intents.send({ intent, choose: true, data });
     // "none" (no app handles it, e.g. Notes is not installed) and "denied" are refusals too; "cancelled" is the person's own choice.
     if (!r.ok && (r.status === "error" || r.status === "none" || r.status === "denied")) quietToast(r.error?.message ?? "No app is available for this right now.");
   } catch (e) { quietToast((e as Error).message); }
@@ -430,7 +431,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
     const ok = await copyText(text, currentRail);
     if (currentRail()) quietToast(ok ? `${what} copied` : "Couldn't copy. Select the text and copy it instead.");
   };
-  const share = (text: string) => send("share.text", { title: page.title, text, url: page.url, sourceTitle: page.title, app: "Browser" });
+  const share = (text: string) => send("share.text", { title: page.title, text, url: page.url, sourceTitle: page.title, app: "Browser", ...(page.url.length <= 2000 ? { back: { view: "main", params: { url: page.url } } } : {}) });
   const visible = useRef(true);
   useLayoutEffect(() => () => { visible.current = false; }, []);
   // Kin: a note of this page's highlights cites the tab in front (`kinFrom`) and its page (`kinPage`), the same fields "Save
@@ -574,7 +575,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
                 }} /></span>
                 <IconButton icon="copy" size={13} label="Copy" onClick={() => void copy(highlightMarkdown(h), "Highlight")} />
                 <IconButton icon="note" size={13} label="Save to Notes" onClick={() => toNotes([h])} />
-                <IconButton icon="send" size={13} label="Share…" onClick={() => void share(quoteOf(h))} />
+                <IconButton icon="send" size={13} label={SEND_TO} onClick={() => void share(quoteOf(h))} />
                 <IconButton icon="trash" size={13} label="Remove" onClick={() => { removedAt.current = index; void forgetHighlight(page, h.id).catch(fail); }} />
               </div>}
             </li>
