@@ -2096,7 +2096,7 @@ it("continues Reader Reading view Find from the chosen sidebar result", async ()
 it("discloses the limit when Reader Find can only step through the first matches in reflow", async () => {
   const model = buildModel(Array.from({ length: 201 }, (_, i) => ({
     pageNumber: i + 1, width: 612, height: 792, items: [
-      { str: "Distinct fixture passage", width: 180, transform: [12, 0, 0, 12, 20, 700] },
+      { str: Array(10).fill("fixture").join(" "), width: 480, transform: [12, 0, 0, 12, 20, 700] },
     ],
   })));
   await act(() => {
@@ -2112,18 +2112,37 @@ it("discloses the limit when Reader Find can only step through the first matches
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
   const count = () => host.querySelector(".findbar .count")?.textContent;
-  await vi.waitFor(() => expect(count()).toBe("1 of 200 shown"));
+  await vi.waitFor(() => expect(count()).toBe("1 of 2000 shown"));
   // The count shows a moment before the effect that starts a new search at its first match; a step must come after both.
   await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
   const step = (shiftKey: boolean) => field.dispatchEvent(new KeyboardEvent("keydown", {
     key: "Enter", bubbles: true, cancelable: true, shiftKey,
   }));
   await act(() => { step(true); });
-  expect(count()).toBe("200 of 200 shown");
+  expect(count()).toBe("2000 of 2000 shown");
   expect(session().state.page).toBe(200);
   await act(() => { step(false); });
-  expect(count()).toBe("1 of 200 shown");
+  expect(count()).toBe("1 of 2000 shown");
   expect(session().state.page).toBe(1);
+});
+
+it("starts Find in the reading view at the page being read, and goes round to the start from the last match", async () => {
+  const model = buildModel(Array.from({ length: 6 }, (_, i) => ({
+    pageNumber: i + 1, width: 612, height: 792, items: [{ str: i === 3 ? "Nothing of it here" : "A fixture passage", width: 110, transform: [12, 0, 0, 12, 20, 700] }],
+  })));
+  const reader = session(), before = reader.state;
+  try {
+    await act(() => { reader.state = { ...reader.state, model }; reader.goto(4); key("r"); key("f", { ctrlKey: true }); });
+    const field = must(host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]')), count = () => host.querySelector(".findbar .count")?.textContent;
+    const type = (text: string) => act(() => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await type("fixture");
+    await vi.waitFor(() => expect(count()).toBe("4 of 5"));
+    await vi.waitFor(() => expect(reader.state.page).toBe(5));
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    const enter = () => act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    await enter(); expect([count(), reader.state.page]).toEqual(["5 of 5", 6]);
+    await enter(); expect([count(), reader.state.page]).toEqual(["1 of 5", 1]);
+  } finally { await act(() => { reader.state = before; reader.observe(149); }); }
 });
 
 it("shows how far through the document the reader is, in words and as a bar", async () => {

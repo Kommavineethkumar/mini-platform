@@ -1774,8 +1774,8 @@
     },
     {
       "id": "spending.import.preview.v1",
-      "title": "Check a file before importing",
-      "description": "Says what importing a file from a bank or another money app would add (CSV, OFX, QFX or QIF), which rows are already here and which are left out and why. Changes nothing.",
+      "title": "Check a file of payments before importing",
+      "description": "Says what importing a file from a bank or another money app would add (CSV, OFX, QFX or QIF), which rows are already here and which are left out and why. Use this when the person has such a file, before spending.import.v1. Changes nothing.",
       "input": {
         "type": "object",
         "properties": {
@@ -2044,8 +2044,8 @@
     },
     {
       "id": "spending.import.v1",
-      "title": "Import a file",
-      "description": "Adds the entries of a file: one that Spending made, a bank's CSV, OFX, QFX or QIF file, or what YNAB, Mint, Monarch, Copilot, Quicken and other money apps export. Rows that are already here are not added again. Check it first with spending.import.preview.v1.",
+      "title": "Import payments from a file",
+      "description": "Adds the entries of a file: one that Spending made, a bank's CSV, OFX, QFX or QIF file, or what YNAB, Mint, Monarch, Copilot, Quicken and other money apps export. Rows that are already here are not added again. Use this when the person wants to bring such a file in, after spending.import.preview.v1. For one payment, use spending.add.v1.",
       "input": {
         "type": "object",
         "properties": {

@@ -1386,7 +1386,7 @@ describe("One of my own notes, asked for in a team workspace (a meeting's notes,
     expect(byText("Project brief")).toBeUndefined();
     expect(asha.presence().flatMap((p) => p.selection ?? [])).toEqual([]);
     await type("Only mine, with more");
-    await vi.waitFor(() => expect(mocks.api.update).toHaveBeenCalledWith("n_local", { text: "Only mine, with more" }, "ws_1"));
+    await vi.waitFor(() => expect(mocks.api.update).toHaveBeenCalledWith("n_local", { text: "Only mine, with more" }, "ws_1", expect.any(Number)));
     expect(asha.entries().map((e) => e.id)).toEqual(["n_a"]);
     await click(byText("Back to the team's notes"));
     expect(bar()).toBeNull();
@@ -1804,11 +1804,11 @@ describe("Add to a task… from a team note", () => {
     expect(mocks.toastError).toHaveBeenCalledExactlyOnceWith("This note is not saved yet, so it was not added to a task. Save it, then try again.");
   });
 
-  it("a viewer can: Board says what they may do there", async () => {
+  it("a viewer is not offered it, since Board would refuse the link", async () => {
     await open("viewer");
     await click(more());
-    await click(moreRow(ADD));
-    expect(sent()).toHaveLength(1);
+    expect(moreRow("Copy with formatting")).toBeTruthy();
+    expect(moreRow(ADD)).toBeUndefined();
   });
 
   it("is not offered in my personal copy, nor for a new note: nobody else could open those", async () => {
