@@ -172,7 +172,7 @@ export function Tools(p: SurfaceProps) {
         {sharedKey && !view && <ViewMissing key={sharedKey} team={team} onClose={() => setSelectedId(undefined)} />}
         {view && team && (
           <SharedView key={view.key} view={view} team={team.name} copyOf={copyState} talk={talk} onAdd={(read) => void add(read)} onUpdate={(read) => void update(read)}
-            onOpenCopy={() => setSelectedId(ownOf(view)?.id)} onStop={book?.canWrite ? () => setStopping({ view, book }) : undefined} />
+            onOpenCopy={() => setSelectedId(ownOf(view)?.id)} onStop={book && (view.mine ? book.canWrite : book.manages) ? () => setStopping({ view, book }) : undefined} />
         )}
         {!sharedKey && !tool && <div class="sf-tool-start">{start}</div>}
         {tool && (

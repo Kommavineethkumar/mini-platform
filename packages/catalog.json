@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.40.0",
-    "sha256": "85145154c5b0745c3814c72030a5fdc9f013f829ef48a56e20fb7d352051ba99",
-    "size": 1990967,
+    "version": "1.41.0",
+    "sha256": "f95c23ffdeecb6f51583bfd0e826daf39065b0bdbfce7a48c222b3d8e0f37aed",
+    "size": 1964575,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.40.0",
+      "version": "1.41.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5798,8 +5798,8 @@
   {
     "packageId": "dev.mini.articles",
     "version": "0.2.0",
-    "sha256": "868a492867e350a3a886491370eebe40fa52f3ecf0fbcb453b8a24d298b95628",
-    "size": 312147,
+    "sha256": "1eefcb899daeb812e7f4f4e0c4e68434b770fa2333db970fa757d30dc6a05607",
+    "size": 309260,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.articles",
@@ -7536,7 +7536,6 @@
           "preview": {
             "kind": "list",
             "title": "New to read",
-            "unit": "to read",
             "items": [
               {
                 "id": "a",
@@ -7627,8 +7626,8 @@
   {
     "packageId": "dev.mini.belongings",
     "version": "0.8.0",
-    "sha256": "8b673b299e379c10978df878e26b35bcac1e5d3842a3c4117bac3848675824e8",
-    "size": 257710,
+    "sha256": "88e4192e3b6ce992dd914d242befcdc8e995087cc8b23d906de4359ff47b1866",
+    "size": 251919,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
@@ -10478,8 +10477,8 @@
   {
     "packageId": "dev.mini.bills",
     "version": "0.9.0",
-    "sha256": "680cac8a82e5d58b6692d88815ad8d730214926c2b53a8abc6a10c812626d43d",
-    "size": 265366,
+    "sha256": "abee095dd840bc26b5b06d4ca312fefddedd7989d203090cdcf0410cc876d633",
+    "size": 256711,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
@@ -13867,8 +13866,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.38.0",
-    "sha256": "63860998509ba5ac29c87b93dedc6452da117ba971999bd27a0f06d69380d9fd",
-    "size": 1123909,
+    "sha256": "b4fb6921a78e73dffca6d611c208956ad6f71b14c9fdd8414d742a009d809792",
+    "size": 1065244,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -18072,7 +18071,7 @@
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, say on a task in Board that a page check passes again when you press Say so on the task, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
+          "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
         },
         {
           "id": "host.webview",
@@ -18396,14 +18395,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.10.0",
-    "sha256": "eff021d6b44c8fd4bb1d8102592b44c39f5bd934c8ef77b86da70831a276ac75",
-    "size": 1098422,
+    "version": "1.11.0",
+    "sha256": "a83ff85b7878ea8a29e2d3c3858a196119e171e5fdefd79d4ff63483d6004d7b",
+    "size": 1134161,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.10.0",
+      "version": "1.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19313,8 +19312,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.17.1",
-    "sha256": "93c7d11f771f4c3cc35155f016b1345136f86aac824ff408b495a75e053f7532",
-    "size": 760879,
+    "sha256": "c20277de15a9987a565d6ac252016a472e075d2b00c06091a83cc66390232ef9",
+    "size": 744071,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -20997,8 +20996,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.8.0",
-    "sha256": "35ba916eb397352c702faad46a32d166358c80b74f8e9c885ea112bdea77e8b6",
-    "size": 241132,
+    "sha256": "a3b83ddb0e71eb760cc1a27e4cfbc1448d0059f398d292372e8162da937b700c",
+    "size": 235799,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -21852,7 +21851,7 @@
               {
                 "id": "h1",
                 "title": "Draft the launch note",
-                "subtitle": "Now, until 15:00",
+                "subtitle": "Now · 25 min left",
                 "tint": "accent",
                 "action": {
                   "id": "capital.hour.done.v1",
@@ -21880,7 +21879,7 @@
               {
                 "id": "h2",
                 "title": "Read the pricing research",
-                "subtitle": "15:00 · in 25 min",
+                "subtitle": "15:00 · in 40 min",
                 "icon": "clock",
                 "open": {
                   "app": "dev.mini.capital",
@@ -22030,14 +22029,14 @@
   },
   {
     "packageId": "dev.mini.checkin",
-    "version": "0.16.0",
-    "sha256": "e6f81f736267131ad1eb666d2ccfcea02c4041cce137bd382b1ffdb0535951e5",
-    "size": 293552,
+    "version": "0.17.0",
+    "sha256": "ac3960c12de248ff361f14fbd49789649c5d48eb1a207c993c1a2126e5517e76",
+    "size": 284607,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
       "name": "Check-ins",
-      "version": "0.16.0",
+      "version": "0.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22531,8 +22530,8 @@
   {
     "packageId": "dev.mini.chores",
     "version": "0.9.0",
-    "sha256": "754c16e0eaeb4eef273f86fe1e575d59750e0cdf4f53231866a4f44998317f91",
-    "size": 239894,
+    "sha256": "90e25d17f1a7302f6e8a5c1378bd383c01d6177d3c0092af9f1de8eaebabfaa2",
+    "size": 232543,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
@@ -24856,8 +24855,8 @@
   {
     "packageId": "dev.mini.cookbook",
     "version": "0.11.0",
-    "sha256": "217d99de1acac98fee36844ee05b8f0c35c590c0c7f049cfebfdf9dea0727831",
-    "size": 289031,
+    "sha256": "f8afa39ecbbb5ad08a46af61d15c6052f85210aa698298eb4ce5c57b9473fb08",
+    "size": 273353,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
@@ -27883,8 +27882,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.23.0",
-    "sha256": "816f9a6ae6c3ebfe7eff46024bd6e1bfd85e7969fe64096ee82c885277575d18",
-    "size": 430595,
+    "sha256": "a32de1f659ee71f586d04c4b0b3b85e894e18d801ed494af4d79cadcb9161873",
+    "size": 430252,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -28097,6 +28096,13 @@
           "title": "Labs: Live sessions from the Schedule",
           "description": "Live sessions planned in Schedule show at the top of Creative's home as tickets that warm up as the start nears. Say I'm in, Maybe or Can't make it and see who else is going; a quiet note comes five minutes before, and Starting now takes you straight in. Plan a live session opens Schedule with Live in Mini on. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsElsewhere",
+          "type": "boolean",
+          "title": "Labs: Sessions in your other projects",
+          "description": "Under the list of sessions, Look in your other projects reads the lists of sessions in your other projects and workspaces, once, when you press. They show grouped by project, on now first, and opening one takes you to its project. Nothing is kept or changed, and nothing shows while you are presenting. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [
@@ -28160,19 +28166,19 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.20.0",
-    "sha256": "290c0201a115f3151cf04ddad556a733f4924afdb5448a8da571e2d4757c45db",
-    "size": 427840,
+    "version": "1.21.0",
+    "sha256": "c6a36d7fe8313552589312b9a6e849899c69917291492836b0cbde50450636a7",
+    "size": 392967,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.20.0",
+      "version": "1.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what everyone is on today, keep a list of links together, count down to shared dates, move a few goals on together, put up a notice for everyone and ask a quick question with answers to choose from.",
+      "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what everyone is on today, keep a list of links together, count down to shared dates, move a few goals on together or let one count itself from tasks on Board, put up a notice for everyone and ask a quick question with answers to choose from.",
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
@@ -28545,7 +28551,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Read what your apps' widgets show by running their read-only actions, and do what you press on them, like marking a task done or moving it to another day"
+          "reason": "Read what your apps' widgets show by running their read-only actions, count the tasks on Board that a team goal follows, and do what you press on them, like marking a task done or moving it to another day"
         },
         {
           "id": "activity.read",
@@ -28680,14 +28686,14 @@
   },
   {
     "packageId": "dev.mini.editor",
-    "version": "1.14.0",
-    "sha256": "3455ed2b84d48c46fdd502239ea2888d0e1cff031bc8f50a1f99c67d5cbd35c2",
-    "size": 1095120,
+    "version": "1.15.0",
+    "sha256": "8e86a660ff466274bd290ad2072bfde25d221af19d86012928c6b35af145c317",
+    "size": 1067072,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
       "name": "Editor",
-      "version": "1.14.0",
+      "version": "1.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -29200,6 +29206,11 @@
           "view": "main"
         },
         {
+          "intent": "find.text",
+          "title": "Find in files",
+          "view": "main"
+        },
+        {
           "intent": "share.text",
           "title": "Edit as a draft",
           "view": "main"
@@ -29590,7 +29601,7 @@
           "key": "labsRunErrors",
           "type": "boolean",
           "title": "Labs: Errors from your last run, in the code",
-          "description": "When a command in Terminal fails and names lines in your files, those lines are marked here, and the status bar says how many errors there are. Press it, or F8, to go from one to the next, also in other files. Point at a mark to read what is wrong. The list behind it puts the command back at its prompt in Terminal, or takes the errors to the Agent. Off by default; also in Settings › Labs.",
+          "description": "When a command in Terminal fails and names lines in your files, those lines are marked here, and the status bar says how many errors there are. Press it, or F8, to go from one to the next, also in other files. Point at a mark to read what is wrong. The list behind it puts the command back at its prompt in Terminal, or takes the errors to the Agent. After a run of tests, each test in a file shows a check or a cross for how it went. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -29633,6 +29644,13 @@
           "type": "boolean",
           "title": "Labs: Where you left off in the code",
           "description": "When you come back to the Editor after a few hours or on a new day, a small card says where you stopped: the line you edited last, files not committed or not saved, and your pins. Carry on takes you to that line, and one button puts your changes in the Agent's box so it can catch you up. At most once a day. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsBranchWork",
+          "type": "boolean",
+          "title": "Labs: Files for each branch",
+          "description": "When you change branch, the Editor offers the files you had open on it, with the cursor where it was. Files that are not on the branch are left out, and files with unsaved changes always stay open. The branch in the status bar lists your other branches: choose one and the command that changes to it waits in Terminal, for you to start. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -29715,8 +29733,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.3.0",
-    "sha256": "2acb43556a152d9f59cde82e09bf4c9cd2f39afa75e70a26ef5547d94faebda8",
-    "size": 173533,
+    "sha256": "7f6f07d1a2fe29bc18d7e3390787ad9d0fc0c8c87c0a0e95941708c167bb64b5",
+    "size": 170731,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -29807,14 +29825,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.15.1",
-    "sha256": "0b35c9938525428637fceb9de5670a6231c0b3980d8f36a133e3a186a27bda58",
-    "size": 545359,
+    "version": "1.16.0",
+    "sha256": "1587fb87896c626a7cfa83b81dc938471183354c3a41dc8b273a1d904849f031",
+    "size": 540817,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.15.1",
+      "version": "1.16.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -30294,6 +30312,87 @@
               "text": {
                 "type": "string",
                 "description": "A short summary in plain words, ready to save as a note."
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Files' own actions and its input, with what it does in a line.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "files.page.keep.v1",
+          "title": "Save files from a web page",
+          "description": "Keeps the files a person picked on a page in the Browser (Labs, Save what's on this page) in one folder of the workspace, one call for each file or part of one. Only the Browser may call it: to write a file yourself, use files.write.v1 or files.write.many.v1. Never replaces anything: a taken name gets a number. files.write.many.undo.v1 moves all of one save to Trash.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The save this file belongs to, as the first call answered it"
+              },
+              "folder": {
+                "type": "string",
+                "description": "First call: the folder's name, at the top of the workspace"
+              },
+              "fresh": {
+                "type": "boolean",
+                "description": "First call: make a new folder, numbered when the name is taken"
+              },
+              "name": {
+                "type": "string"
+              },
+              "data": {
+                "type": "string",
+                "description": "The file, or a part of it, as plain base64: 8 MB at most"
+              },
+              "part": {
+                "type": "string",
+                "description": "The unfinished file this part belongs to"
+              },
+              "more": {
+                "type": "boolean",
+                "description": "More of this file follows"
+              },
+              "drop": {
+                "type": "boolean",
+                "description": "Forget the unfinished file"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "folder": {
+                "type": "string"
+              },
+              "part": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "bytes": {
+                "type": "number"
               },
               "undo": {
                 "type": "object",
@@ -30964,6 +31063,58 @@
           "preview": {
             "kind": "text",
             "template": "Keeps the picture “{name}” in the Pictures folder"
+          }
+        },
+        {
+          "id": "files.pdf.keep.v1",
+          "title": "Keep a copy of a PDF beside it",
+          "description": "Saves a PDF (at most 10 MB) that an app made from one in the workspace, such as a form filled in, into the same folder. Never replaces anything: a taken name gets a number. Answers the path it was kept at. The PDF travels in the call, so an app's screen sends it with mini.cap(\"actions.invoke\", \"invoke\", { action, input }), which takes more than mini.call (2 MB in all).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "beside": {
+                "type": "string",
+                "description": "The path of the PDF it was made from. The copy goes into its folder"
+              },
+              "name": {
+                "type": "string",
+                "description": "What to call the file. Characters a file name cannot hold are taken out, and it always ends in .pdf"
+              },
+              "data": {
+                "type": "string",
+                "description": "The PDF as plain base64, with no data: in front"
+              }
+            },
+            "required": [
+              "beside",
+              "name",
+              "data"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "bytes": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path",
+              "name",
+              "bytes"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Keeps “{name}” in the folder of {beside}"
           }
         },
         {
@@ -32111,6 +32262,20 @@
           "default": false
         },
         {
+          "key": "labsPhotos",
+          "type": "boolean",
+          "title": "Labs: Go through photos",
+          "description": "Adds “Look through photos” to a folder that is mostly photos. They stand in rows in their own shapes, day by day. Press one to see it large, and say Keep, Leave or Not sure with one key each. Shots of the same moment are shown side by side, with a hint about which is sharpest. Your choices stay on this device, so you can stop and go on another day. At the end you copy or move the kept ones to a folder, or move the others to Trash, and one Undo takes it back. No file is touched before that. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsPdfPages",
+          "type": "boolean",
+          "title": "Labs: Arrange PDF pages",
+          "description": "Adds “Arrange pages…” to a PDF's More menu, and “Put into one PDF…” to picked PDFs and pictures. You see every page, drag them into order, turn them, leave some out, add another file, or split a PDF into several. Everything happens on this device. The pages are copied as they are, so nothing gets blurred and text can still be searched. It always makes a new file, your own stay as they are, and one Undo takes the new one away. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsAskFolder",
           "type": "boolean",
           "title": "Labs: Ask this folder",
@@ -32165,8 +32330,8 @@
   {
     "packageId": "dev.mini.flashcards",
     "version": "0.11.0",
-    "sha256": "c33030fe99c3848427a348e6bad44c5fb0bf8c632af9a090296a2d37e1c1b639",
-    "size": 244306,
+    "sha256": "fd455bc8ddb4264cf945925788c0ab202055f8aebd5db0f9477abf7af51ddd85",
+    "size": 237148,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
@@ -34785,8 +34950,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.18.0",
-    "sha256": "be933291154ca76de157f670128582417bb0fa48331a593985a9b1ddca4ab1f3",
-    "size": 270317,
+    "sha256": "ab7fca094d9cb73a74bd0a03dc79c54a73f603ff3d3f60a7457993c9bbe3bfa2",
+    "size": 261658,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -35688,8 +35853,8 @@
   {
     "packageId": "dev.mini.habits",
     "version": "0.6.0",
-    "sha256": "250c5ce6b26548c08fe42928fe574bcebbed6d529df62a1c3a3c012687cb06b1",
-    "size": 231532,
+    "sha256": "ce81a482a396181cb903754c337ddb9ef1f139fa1d0e9a7dfd93b33727b74551",
+    "size": 223610,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
@@ -39009,8 +39174,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.3.0",
-    "sha256": "1960aa3e76b0c776e59c659a48a838e27b0a777e8436c504c8a5f9858e04ed72",
-    "size": 190805,
+    "sha256": "a1d4e3291166109ffeaa4e2395647e53497b2905d1e71b4b77977c6447984e8b",
+    "size": 187677,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -39020,7 +39185,7 @@
         "id": "mini",
         "name": "Mini"
       },
-      "description": "The island in the middle of the top bar. It shows what is happening in your apps: runs, timers, downloads, calls, a voice session. Click it to see every entry, press its buttons or dismiss it. With nothing running, click it to start a timer. With Voice installed, a voice session turns the whole bar into an orb that moves with your voice, and opens into a full-window stage.",
+      "description": "The island in the middle of the top bar. It shows what is happening in your apps: runs, timers, downloads, calls, a voice session. Click it to see every entry, press its buttons or dismiss it. With Voice installed, a voice session turns the whole bar into an orb that moves with your voice, and opens into a full-window stage.",
       "icon": "icon.svg",
       "category": "agent",
       "entry": {
@@ -39101,8 +39266,8 @@
   {
     "packageId": "dev.mini.keepintouch",
     "version": "0.4.0",
-    "sha256": "55b0af88e5101876da5991ffccff5f6431e207b451673deb4667a64e714008d1",
-    "size": 237822,
+    "sha256": "e690d667a5121e9da4aef5b11725b003fb3189074c4e43147d1c0aaf61df8af9",
+    "size": 230254,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
@@ -42249,8 +42414,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.18.0",
-    "sha256": "b6210ab423a0634525c39adaa4b651fee1a45b776175e749a70d49009e9d4ec6",
-    "size": 342807,
+    "sha256": "38362985db78152df71ad3bf0f088f940fc112a640df5135fa4397e088b00569",
+    "size": 326992,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -42884,14 +43049,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.36.1",
-    "sha256": "b42397251a894369a258ae75922f06e9ee9b04d5dac59c159d3b8f72b1718d19",
-    "size": 763207,
+    "version": "1.37.0",
+    "sha256": "65c5ed04f23fc976ced81ebbe8b2191a901c78bb0143590547a87d505afa7562",
+    "size": 715619,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.36.1",
+      "version": "1.37.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -45881,8 +46046,8 @@
   {
     "packageId": "dev.mini.people",
     "version": "0.4.0",
-    "sha256": "5422a2a81c60745df55bcf5f8041a1b46fe6b3f9a49ca485c5876bb04870acbe",
-    "size": 296462,
+    "sha256": "13ac42c166bcb70d83eea4a11d8fa2d4944e8da7cdc7a88281a82420fd804dbd",
+    "size": 293710,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
@@ -46518,8 +46683,8 @@
   {
     "packageId": "dev.mini.platform",
     "version": "1.15.0",
-    "sha256": "cb832c4ab2d9729f4f1a99a55f1dd1d8e33fc6df99eb6ceaa6ca80148b294039",
-    "size": 47158,
+    "sha256": "e6e55de05deadbeadf38d6312e908cd54d32cd20aa7c4b2bfa8d4514d317462a",
+    "size": 38594,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.platform",
@@ -49691,8 +49856,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.15.0",
-    "sha256": "8faa590230970a9b6beab0ff1a9cee8e45d2980540d60b86c3f0b7221a77c7b9",
-    "size": 799803,
+    "sha256": "a98da02f4a9a1d41678c0f48a9b781d0a83f417d326eb973509ba7a756b4dfbc",
+    "size": 781049,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -50308,14 +50473,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.10.0",
-    "sha256": "40fa6b70bbeba906a405f11a7c2539402782d176ebf79faa55a25ed9cf50080b",
-    "size": 984228,
+    "version": "1.11.0",
+    "sha256": "158c1795954afdb3c5139d86491ce6b8cb078efd97df1f11a3831dc7a4d4f3c3",
+    "size": 939917,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.10.0",
+      "version": "1.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -51147,7 +51312,7 @@
           "key": "labsFormBlanks",
           "type": "boolean",
           "title": "Labs: Blanks in a form",
-          "description": "Use More › Blanks in this form to list the fields of a PDF form that are still empty, the required ones first, each with its name and page. Press one to go to it. The list goes by what is saved in the file; Reader does not fill in forms, and nothing you wrote in one is kept. Read on this device. Off by default; also in Settings › Labs.",
+          "description": "Use More › Blanks in this form to list the fields of a PDF form that are still empty, the required ones first, each with its name and page. Press one to go to it. The list goes by what is saved in the file. To type in a form, use Fill in and sign (Labs). Read on this device. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -51179,6 +51344,13 @@
           "default": false
         },
         {
+          "key": "labsFillSign",
+          "type": "boolean",
+          "title": "Labs: Fill in and sign",
+          "description": "Fill in a form or a contract on its own pages: type in its boxes, or on the lines and in the squares a page only draws, tick, put today's date, and add your signature, drawn, typed or taken from a picture. A filled copy is saved beside the original, which is never changed. What you have filled in so far is kept on this device, your signature only when you ask, and your name, email, phone and address when you choose to be offered them again; no app and no agent can read them. The signature is a picture, not a certified digital signature. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsReadAloud",
           "type": "boolean",
           "title": "Labs: Read a PDF aloud",
@@ -51197,7 +51369,14 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Remember your recent PDFs, where on the web each came from, reading position, the PDFs you pin and where you were in them, and reading preferences on this device"
+          "reason": "Remember your recent PDFs, where on the web each came from, reading position, the PDFs you pin and where you were in them, reading preferences, forms you are filling in, and the details and signature you ask it to keep, on this device"
+        },
+        {
+          "id": "actions.invoke",
+          "actions": [
+            "files.pdf.keep.v1"
+          ],
+          "reason": "Save a filled copy of a form beside the original, through the Files app, when you press Save a filled copy (Labs)"
         },
         {
           "id": "portal.api",
@@ -51219,8 +51398,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.18.0",
-    "sha256": "755cbd9c6fc401018cec75e37fb77a192f8edcde2edf44f1f5ac41fc7a11273f",
-    "size": 426115,
+    "sha256": "0bf05f3c5dddbb7c8818a309c1a04b304ad80a9788f7928d302c968ba2e1a24b",
+    "size": 396057,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -53382,14 +53561,14 @@
   },
   {
     "packageId": "dev.mini.remote",
-    "version": "1.9.0",
-    "sha256": "0da9e34112d8a6bb53f982252d31b8a9fe6e97136b5c88b2b62f95bc6ffb612f",
-    "size": 361949,
+    "version": "1.10.0",
+    "sha256": "74b42234f5c4f8a4521b1c87c80344f168587cfd92b815279ce2ebdf4a31aa5e",
+    "size": 348341,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
       "name": "Remote",
-      "version": "1.9.0",
+      "version": "1.10.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -53615,8 +53794,6 @@
           "preview": {
             "kind": "list",
             "title": "Remote shortcuts",
-            "value": 3,
-            "unit": "shortcuts",
             "items": [
               {
                 "title": "New note",
@@ -53636,18 +53813,6 @@
               }
             ]
           }
-        }
-      ],
-      "intents": [
-        {
-          "intent": "share.url",
-          "title": "Send to my phone",
-          "view": "main"
-        },
-        {
-          "intent": "share.text",
-          "title": "Send to my phone",
-          "view": "main"
         }
       ],
       "surfaces": [
@@ -53699,7 +53864,7 @@
         {
           "key": "labsPocket",
           "type": "boolean",
-          "title": "Labs: Phone button for commands",
+          "title": "Labs: one-thumb commands on a phone",
           "description": "On a phone, one button under your thumb fans out the commands you most likely want next for the app Remote follows, on an arc; the last stop searches every command the bar offers. It mirrors for a left hand and can dock to the bar. It runs only what the bar already offers. Off by default; also in Settings › Labs.",
           "default": false
         }
@@ -53727,14 +53892,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.26.0",
-    "sha256": "63b258c8f15d51d4838b23cac30e23a982409389cc78d4b6892cf218bacce14d",
-    "size": 413895,
+    "version": "0.27.0",
+    "sha256": "f4e9541442f35e27c11fa8f2fb1b3f63692f23a45d5a1869d1111c24f2ea9fcd",
+    "size": 399993,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.26.0",
+      "version": "0.27.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -55167,6 +55332,13 @@
           "default": false
         },
         {
+          "key": "labsEarlier",
+          "type": "boolean",
+          "title": "Labs: Earlier times of a meeting",
+          "description": "Adds “Earlier” to a repeating event of a shared schedule: what was decided on earlier dates, the next steps and whose they were, and what nobody got to, the latest date first, for the last 90 days. A step that became a task opens it on the Board, and one press puts a step or a point on the list for this time. Everyone here can read those dates already; nothing is added until you press. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "meetingReminders",
           "type": "boolean",
           "title": "Remind me before my events",
@@ -55242,8 +55414,8 @@
   {
     "packageId": "dev.mini.sharedcosts",
     "version": "0.9.0",
-    "sha256": "845596a21ee2a060c9cc6fb45232483987fd5aa7f397da4716030eb2fc09b939",
-    "size": 275214,
+    "sha256": "fcb69ac40300739df9339cce018a3a1e295ab25c4f859ac659966b14bb20e03f",
+    "size": 264195,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
@@ -61023,8 +61195,8 @@
   {
     "packageId": "dev.mini.spending",
     "version": "0.3.0",
-    "sha256": "371e43e74bb8a9c0d31ab3fb9ed9fb46f46298cd535634fd9ce5278d831d6999",
-    "size": 241709,
+    "sha256": "d5194be2ae87eee0e1eef362ffb1da3aba37bb0cd4627bce55396cbb49ce0d28",
+    "size": 238625,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
@@ -62723,8 +62895,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.4.0",
-    "sha256": "410af3ac36b754a1f7ab2f6cf2b25e4667245ff1e9e0cc785224e43e3ec5b640",
-    "size": 252182,
+    "sha256": "ba0f9295a33bbbf789730bd636dc21f8aa48e68470aefdf5ae9363aef86794ac",
+    "size": 249147,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -63102,26 +63274,22 @@
           "preview": {
             "kind": "list",
             "title": "Memory use",
-            "value": "612",
-            "unit": "MB in use",
+            "subtitle": "612 MB of memory in all",
             "items": [
               {
                 "title": "Agent",
                 "subtitle": "3% processor",
-                "badge": "210 MB",
-                "icon": "cpu"
+                "badge": "210 MB"
               },
               {
                 "title": "Browser",
                 "subtitle": "1% processor",
-                "badge": "180 MB",
-                "icon": "cpu"
+                "badge": "180 MB"
               },
               {
                 "title": "Mini",
                 "subtitle": "0% processor",
-                "badge": "95 MB",
-                "icon": "cpu"
+                "badge": "95 MB"
               }
             ]
           }
@@ -63165,7 +63333,7 @@
         {
           "key": "labsPond",
           "type": "boolean",
-          "title": "Labs: See what is heavy in Mini",
+          "title": "Labs: System Monitor as a pond",
           "description": "Diagnostics opens on a pond: each part of Mini is a creature whose size is its memory and whose ripples are its processor use; a part using more than Mini expects sinks and glows warm, and a plain sentence says what it is using and why. List shows the same as text, and Numbers is the usual page. It only reads. Off by default; also in Settings › Labs.",
           "default": false
         }
@@ -63195,8 +63363,8 @@
   {
     "packageId": "dev.mini.tables",
     "version": "0.5.0",
-    "sha256": "bca83f81804dab57f309566592586e1d93db3121ffe362edbb2b5c97c552717f",
-    "size": 337939,
+    "sha256": "11a041865543f2173c2ae6b61286d32db72b824742b78c65c09143a118b07e2a",
+    "size": 319425,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
@@ -63473,14 +63641,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.17.0",
-    "sha256": "c7a85ca3c630bb02fc2cc7b792e404c7071029f9edbe51249ea81f398c73fa11",
-    "size": 631215,
+    "version": "1.18.0",
+    "sha256": "3b3fcae1c4b2510f2df9a0290d4fd2d49ab312c958b418050aae5a9713d84bf8",
+    "size": 611963,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.17.0",
+      "version": "1.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -63569,23 +63737,7 @@
             "properties": {
               "board": {
                 "type": "object",
-                "description": "{workspace, project, columns:[{id,name}], doneColumn?, readOnly?}; doneColumn only on a board with a review, readOnly when you may not change it",
-                "properties": {
-                  "columns": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "id": {
-                          "type": "string"
-                        },
-                        "name": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
+                "description": "{workspace, project, columns:[{id,name}], doneColumn?, readOnly?}; doneColumn only on a board with a review, readOnly when you may not change it"
               },
               "tasks": {
                 "type": "array",
@@ -63772,88 +63924,28 @@
               "done": {
                 "type": "array",
                 "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "assignee": {
-                      "type": "string"
-                    },
-                    "at": {
-                      "type": "number",
-                      "description": "last change, ms time"
-                    }
-                  }
+                  "type": "object"
                 },
                 "description": "{id, title, assignee?, at}, last changed first; at is its last change in ms"
               },
               "overdue": {
                 "type": "array",
                 "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "assignee": {
-                      "type": "string"
-                    },
-                    "due": {
-                      "type": "string",
-                      "description": "YYYY-MM-DD"
-                    }
-                  }
+                  "type": "object"
                 },
                 "description": "{id, title, assignee?, due}, the oldest date first"
               },
               "soon": {
                 "type": "array",
                 "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "assignee": {
-                      "type": "string"
-                    },
-                    "due": {
-                      "type": "string",
-                      "description": "YYYY-MM-DD"
-                    }
-                  }
+                  "type": "object"
                 },
                 "description": "{id, title, assignee?, due}, the nearest date first"
               },
               "stuck": {
                 "type": "array",
                 "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "assignee": {
-                      "type": "string"
-                    },
-                    "days": {
-                      "type": "number",
-                      "description": "since the last change"
-                    }
-                  }
+                  "type": "object"
                 },
                 "description": "{id, title, assignee?, days}, the longest without a change first"
               },
@@ -65315,13 +65407,6 @@
           "default": false
         },
         {
-          "key": "labsWeekBoard",
-          "type": "boolean",
-          "title": "Labs: The week on the board",
-          "description": "Adds Week to the board's views, beside Board, Table and Timeline: your tasks by the day they are due, Monday to Friday, with Saturday and Sunday when they hold something or when you ask for them. Tasks past their date stand first, under Slipped, and tasks with no date or a later one wait in a drawer at the end. Drag a card to a day to give it that date, press Alt with the left or right arrow to move it by a day, or press the calendar on the card and pick a day. Every move has an undo, goes through the board's own save, and leaves a change a teammate just made as it is. Each day says how many tasks it has, how long they take when Plan today knows it, and which day is clearly fuller than the others. With Schedule installed it also says how much of the working day, 8 AM to 6 PM, your events take; it reads only their times. Spread over this week shows a day for each task that slipped, the soonest and lightest days first and never a day that is over: change any of them, then move them all with one press and one undo. On a team's board it spreads only your tasks and those nobody has. The search and the filters work as on the board. The comma and full stop keys go a week back and on. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
           "key": "labsInboxBrief",
           "type": "boolean",
           "title": "Labs: Conversations as briefs",
@@ -65460,14 +65545,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.24.0",
-    "sha256": "f16f98860834f8ad3096532b868bf3568d536c76a96f9d501d7d3c4672644de2",
-    "size": 593736,
+    "version": "1.25.0",
+    "sha256": "3df3e5c7297b863033eaf85339eed32907329f6d645257db8ef98b35f80b7998",
+    "size": 579042,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.24.0",
+      "version": "1.25.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -66919,7 +67004,7 @@
           "key": "labsAfterFail",
           "type": "boolean",
           "title": "Labs: What to do after a command fails",
-          "description": "When a command fails, one line at the foot of its terminal says how long it ran and offers what comes next: open the errors it named one after the other in the Editor, ask the Agent, or run it again. Run the same command again and it says how many errors are left, or that it passes now. The line goes when the next command starts. Nothing runs or is sent until you press it, and what it remembers stays in memory only. Needs shell integration. Off by default; also in Settings › Labs.",
+          "description": "When a command fails, one line at the foot of its terminal says how long it ran and offers what comes next: open the errors it named one after the other in the Editor, ask the Agent, or run it again. Run the same command again and it says how many errors are left, or that it passes now. After a run of tests it says how many failed, lists them, and can run only those again. The line goes when the next command starts. Nothing runs or is sent until you press it, and what it remembers stays in memory only. Needs shell integration. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -67010,7 +67095,7 @@
       "provides": [
         {
           "id": "coding.lastrun",
-          "version": "1.1.0"
+          "version": "1.2.0"
         },
         {
           "id": "coding.checks",
@@ -67020,6 +67105,11 @@
       "consumes": [
         {
           "id": "editor.saved",
+          "range": "^1.0.0",
+          "optional": true
+        },
+        {
+          "id": "editor.front",
           "range": "^1.0.0",
           "optional": true
         }
@@ -67052,8 +67142,8 @@
   {
     "packageId": "dev.mini.testing",
     "version": "1.2.0",
-    "sha256": "c6e6063af8bb313f5a3eed01276c14acbc9279dab7954e3da52d64d2ba5f6216",
-    "size": 285368,
+    "sha256": "699b0e0cb5d1cd069376b3c4b7689ca498b645ddf4f4c805677595c64da346d9",
+    "size": 259655,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.testing",
@@ -67633,8 +67723,8 @@
   {
     "packageId": "dev.mini.trips",
     "version": "0.10.0",
-    "sha256": "11fb64200c0b29fb4eae5729c9e9a2eb406c2e9d3f08fb291328bbd6c5a376b9",
-    "size": 283366,
+    "sha256": "6ecbacc90e758b7173556fb63afeae621bf3f9b1e2a594e1d77f24c7865ba101",
+    "size": 266264,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
@@ -71158,8 +71248,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.9.0",
-    "sha256": "f0a2f1ef8eb801420540f65bd90b7b8abd7b71ba2941571118721954063e7e1f",
-    "size": 222128,
+    "sha256": "9f57b29dc664ffbc18fe190013160393019c64aeb0d2c33cb279e65fe9ea1a55",
+    "size": 217809,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -71329,8 +71419,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.11.0",
-    "sha256": "51a7c1b38d9938cf7e44c1124960ee9d88e247642e0185619e76fb00601271ec",
-    "size": 306815,
+    "sha256": "4cec9bdb7a43b4eaf212e9acd270275d090abe180ee823979f26815a4c7acc1e",
+    "size": 289173,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",

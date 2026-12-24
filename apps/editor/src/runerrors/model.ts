@@ -82,6 +82,7 @@ export type RunTone = "danger" | "ok" | "quiet";
 export function runWords(run: LastRun): { words: string; tone: RunTone } {
   if (run.running) return { words: run.watching ? "Checking again" : "Running again", tone: "quiet" };
   if (run.exit === 0 && !run.errors) return { words: "Last run passed", tone: "ok" };
+  if (run.tests?.failed) return { words: `Last run: ${many(run.tests.failed, "test")} failed`, tone: "danger" };
   if (run.left) return { words: `${run.left.now} of ${run.left.of} errors left`, tone: "danger" };
   if (run.errors) return { words: `Last run: ${many(run.errors, "error", run.more)}`, tone: "danger" };
   if (run.warnings) return { words: `Last run: ${many(run.warnings, "warning", run.more)}`, tone: "quiet" };
