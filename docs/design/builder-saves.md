@@ -63,6 +63,9 @@ change is saved. Its frame is not dropped to save memory, and an update of the a
   for its answer in the Records window, so it ends at the first part that does not arrive and is not tried again.
 - **Leaving.** When Mini closes the view, or the page goes away, what is left goes out in calls that outlive the page. A browser
   takes 64 KB for those.
+- **A lot at once.** More than 200 changes on their way (an import) count as unsaved for the shell and for closing the window, without a line
+  in the app, until they are stored.
+- **Opening.** When what was saved takes longer than 0.7 s to read, the app says "Opening what you saved…" until its script runs.
 - **The shell** hears `unsaved {on}` from the page (`docs/CONTRACT.md` § 5) and keeps the view (`ui/shell/src/state/unsaved.ts`).
 - **The desktop** is told by the shell which windows hold such a page (`{"type":"window","op":"unsaved","value":true}`). The close button of
   such a window, and Quit, go to the shell first (`crates/mini-desktop/src/unsaved.rs`). Every other window closes as it always did. A second press

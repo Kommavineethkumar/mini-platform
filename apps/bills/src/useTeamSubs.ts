@@ -2,7 +2,7 @@
 //
 // Changes are made only while the Portal answers. A decision to cancel is one other people act on: made offline it could reach them
 // after the day it was about.
-import type { CollabOp, CollabRoom, CollabScope } from "@mini/sdk";
+import { mini, type CollabOp, type CollabRoom, type CollabScope } from "@mini/sdk";
 import { COLLAB_LIMITS } from "@mini/types";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem } from "./core";
@@ -62,6 +62,10 @@ async function both(r: Room, key: string, value: Sub, ifSeq: number, past: Past[
   return seq;
 }
 
+/** Puts a change in the team's "What changed" list, under the name of the subscription. Everybody there reads it: what was done, never an amount or a note. */
+const did = (key: string, sub: Sub, words: string): void => { mini.shared?.did?.(words, { key, title: sub.name }); };
+const UNDID = "undid that";
+
 /** `onLost`: a change that was on its way when the connection dropped, and was then refused. */
 export function useTeamSubs(workspace: string | undefined, today: string, onLost: () => void): TeamSubs {
   const scope = useTeam(workspace);
@@ -108,10 +112,11 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
   /** The number of the version the person saw: a change of their own that has been answered since has another one than the page was drawn with. */
   const seqOf = (r: NonNullable<typeof room>, row: Pick<Row, "key" | "seq" | "sub">): number => { const e = r.get(row.key); return e?.value.kind === "sub" && sameSub(e.value, row.sub) ? e.seq : row.seq; };
   /** Writes the subscription over the version the person saw, and says how to put that one back. */
-  const put = (row: Pick<Row, "key" | "seq" | "sub">, next: Sub): Promise<Back> => run(async (r) => {
+  const put = (row: Pick<Row, "key" | "seq" | "sub">, next: Sub, words: string): Promise<Back> => run(async (r) => {
     if (sameSub(row.sub, next)) return async () => {};
     const { seq } = await r.update(row.key, next, { ifSeq: seqOf(r, row) });
-    return () => run(async (q) => { await q.update(row.key, row.sub, { ifSeq: seq }); });
+    did(row.key, next, words);
+    return () => run(async (q) => { await q.update(row.key, row.sub, { ifSeq: seq }); did(row.key, row.sub, UNDID); });
   });
 
   return {
@@ -121,29 +126,33 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
     rowOf: (key) => rows.find((r) => r.key === key),
     share: (told, bill) => run(async (r) => {
       if (entries.length >= COLLAB_LIMITS.roomEntries) throw Object.assign(new Error(), { collabCode: "collab_too_large" });
-      const key = subKey(bill ?? newId()), { seq } = await r.update(key, tell({ owner: { id: me.id, name: me.name } }, told, today), { ifSeq: r.get(key)?.seq ?? 0 });
-      return { key, back: () => run((q) => q.remove(key, { ifSeq: seq })) };
+      const key = subKey(bill ?? newId()), value = tell({ owner: { id: me.id, name: me.name } }, told, today), { seq } = await r.update(key, value, { ifSeq: r.get(key)?.seq ?? 0 });
+      did(key, value, "shared it");
+      return { key, back: () => run(async (q) => { await q.remove(key, { ifSeq: seq }); did(key, value, UNDID); }) };
     }),
     // Someone may have decided about it while its words were being typed: that is no reason to type them again.
     change: (row, told) => {
       const now = room?.get(row.key), on = now?.value.kind === "sub" && sameWords(now.value, row.sub) ? { key: row.key, seq: now.seq, sub: now.value } : row;
       const next = tell(on.sub, told, today), past = pastAfter(row, told, today);
-      if (past === row.past) return put(on, next);
+      if (past === row.past) return put(on, next, "changed what it says");
       return run(async (r) => {
         const seq = await both(r, row.key, next, seqOf(r, on), past);
-        return () => run(async (q) => { await both(q, row.key, on.sub, seq, row.past); });
+        did(row.key, next, "changed the price");
+        return () => run(async (q) => { await both(q, row.key, on.sub, seq, row.past); did(row.key, on.sub, UNDID); });
       });
     },
-    keep: (row) => put(row, planned(row, "keep", me)),
-    planCancel: (row) => put(row, planned(row, "cancel", me)),
-    cancelled: (row) => put(row, ended(row.sub, today)),
-    resume: (row) => put(row, runsOn(row.sub)),
-    lookAfter: (row) => put(row, { ...row.sub, owner: { id: me.id, name: me.name } }),
+    keep: (row) => put(row, planned(row, "keep", me), "decided to keep it"),
+    planCancel: (row) => put(row, planned(row, "cancel", me), "plans to cancel it"),
+    cancelled: (row) => put(row, ended(row.sub, today), "said it is cancelled"),
+    resume: (row) => put(row, runsOn(row.sub), "said it is in use again"),
+    lookAfter: (row) => put(row, { ...row.sub, owner: { id: me.id, name: me.name } }, "looks after it now"),
     stop: (row) => run(async (r) => {
       await r.remove(row.key, { ifSeq: seqOf(r, row) });
       if (r.get(pricesKey(row.key))) await r.remove(pricesKey(row.key)).catch(() => { /* whoever wrote it clears it away */ });
-      return () => run(async (q) => { await both(q, row.key, row.sub, q.get(row.key)?.seq ?? 0, row.past); });
+      did(row.key, row.sub, "took it off the list");
+      return () => run(async (q) => { await both(q, row.key, row.sub, q.get(row.key)?.seq ?? 0, row.past); did(row.key, row.sub, UNDID); });
     }),
+    // Not told in "What changed": twelve people answering is no news, and whoever decides sees the count on the row.
     use: (row, uses) => run(async (r) => { const id = useKey(row.key, me.id); if (uses === undefined) await r.remove(id); else await r.update(id, { kind: "use", name: me.name, uses }); }),
   };
 }

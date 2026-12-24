@@ -140,7 +140,9 @@ export function ThingForm({ row, name: named = "", places, today, currency, onSa
             <TextArea label="Notes" value={text.notes} onInput={set("notes")} rows={3} placeholder="Colour, size, where the manual is" />
             {!row && <fieldset ref={picked} class="bl-field">
               <legend class="lbl">Photos</legend>
-              {pictures.length > 0 && <ul class="bl-photos">{pictures.map((p, i) => <li key={p.thumb} class="bl-picked"><img src={p.thumb} alt="" /><IconButton icon="x" size={14} label={`Leave out photo ${i + 1}`} onClick={() => setPictures((all) => all.filter((x) => x !== p))} /></li>)}</ul>}
+              <span class="sr-only" role="status">{pictures.length ? `${pictures.length} ${pictures.length === 1 ? "photo" : "photos"} chosen` : ""}</span>
+              {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+              {pictures.length > 0 && <ul role="list" class="bl-photos">{pictures.map((p, i) => <li key={p.thumb} class="bl-picked"><img src={p.thumb} alt="" /><IconButton icon="x" size={14} label={`Leave out photo ${i + 1}`} onClick={() => setPictures((all) => all.filter((x) => x !== p))} /></li>)}</ul>}
               <PictureAdder have={pictures.length} busy={reading} onFiles={(f) => void addPictures(f)} />
               <p class="hint">Of the thing, its receipt or its label. Photos stay on this device.</p>
             </fieldset>}

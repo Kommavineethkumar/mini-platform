@@ -1,6 +1,6 @@
 // The sheet at the window's right edge for a shared item's discussion (docs/design/collaboration-framework.md, "Discussions"): its
 // messages, writing one, resolving it, handing the item to a teammate, and the list of a workspace's discussions. What comes of a
-// comment (a decision, a task) is ItemOutcomes.tsx. Loaded when
+// comment (a decision, a task) is ItemOutcomes.tsx, a question with answers is ItemQuestion.tsx. Loaded when
 // first opened. It is no modal: the app beside it stays in view and in use, and Escape closes it. Message text is drawn as
 // text, with mentions, links to items and web addresses picked out of it; nothing in a message is ever markup.
 import type { ComponentChildren } from "preact";
@@ -13,8 +13,10 @@ import { itemLinkParts } from "@mini/types/itemLink";
 import { announce } from "../state/announce";
 import { closeDiscussions, discussionSheet, entryOf, indexOf, loadIndex, openDiscussion, openItemOf, readSeq, titleOf, type DiscussionSheet } from "../state/itemDiscussions";
 import { listRows, unreadIn, withWords, type Decision, type DiscussedItem, type DiscussionEntry, type ListFilter, resolvedWords } from "../state/itemDiscussionsLogic";
+import { parseQuestion } from "../state/itemQuestionLogic";
+import { askDraft, followPicks, keepAsk } from "../state/itemQuestions";
 import { draftOf, followThread, handOver, keepDraft, loadOlder, mark, nameFor, newClientId, openThread, reach, refOf, sendComment, thread, type Draft, type Thread } from "../state/itemThread";
-import { HANDOVER_SUBJECT, continuesRun, linkParts, saidAt, viaWords } from "../state/itemThreadLogic";
+import { HANDOVER_SUBJECT, continuesRun, linkParts, saidAt, viaWords, withMention } from "../state/itemThreadLogic";
 import { openUrl } from "../state/openUrl";
 import { findPeople } from "../state/sharedLayouts";
 import { viewsOnShow } from "../state/sharedItems";
@@ -22,6 +24,7 @@ import { appById, connection, toast } from "../state/store";
 import "./teamSheet.css";
 import { ItemLinkChip } from "./ItemLinkChip";
 import { CommentMenu, DecidedRows, Decisions, TaskForm, TaskMade } from "./ItemOutcomes";
+import { AskForm, QuestionCard, WaitingQuestion } from "./ItemQuestion";
 import { StatusHint } from "./StatusHint";
 import "./itemDiscussion.css";
 
@@ -40,7 +43,7 @@ function SheetFrame({ s }: { s: DiscussionSheet }) {
   const box = useRef<HTMLElement>(null);
   const id = useId();
   const label = s.mode === "list" ? "Discussions" : titleOf(s.item) || "Discussion";
-  // The mention list answers Escape first (Composer), and so does the form for a task.
+  // The mention list answers Escape first (Composer), and so do the forms for a task and a question.
   useFocusScope(box, { onEscape: closeDiscussions, canEscape: () => !box.current?.querySelector('[role="combobox"][aria-expanded="true"]') && !document.activeElement?.closest(".idisc-task"), trap: false, first: FIRST });
   useOverlayHold("sheet");
   useExit(box);
@@ -73,14 +76,24 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [task, setTask] = useState<Message | null>(null);
+  const [asking, setAsking] = useState(false);
   // The comment a decision was pressed for: a new object each time, so pressing it again goes there again.
   const [lit, setLit] = useState<{ id: string } | null>(null);
   /** The box to write in comes back after a task's form, and the keyboard goes to the comment instead. */
   const toComment = useRef(false);
   const handButton = useRef<HTMLDivElement>(null);
   useEffect(() => { const stop = followThread(); void openThread(item); return stop; }, [ref]);
+  useEffect(() => followPicks(item.scope), [item.scope.key]);
   // Asked again for the same item, from its menu or its app: go to the hand-over, or back to writing.
-  useEffect(() => { setHand(!!s.hand); if (s.hand) setTask(null); }, [s]);
+  // Somebody to mention goes into the comment being written, once for each time it was asked.
+  const [put, setPut] = useState(0);
+  useEffect(() => {
+    setHand(!!s.hand);
+    if (s.hand || s.mention) { setTask(null); setAsking(false); }
+    if (!s.mention) return;
+    keepDraft(ref, withMention(draftOf(ref), { address: `user:${s.mention.id}`, name: s.mention.name }));
+    setPut((n) => n + 1);
+  }, [s]);
 
   const t = thread.value?.ref === ref ? thread.value : null;
   const entry = entryOf(item), me = item.scope.self?.id;
@@ -94,7 +107,7 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
     setBusy(false);
     if (why) setFailed(why); else announce(kind === "resolve" ? "Resolved." : kind === "reopen" ? "Open again." : "Done.");
   };
-  const goTo = async (d: Decision) => {
+  const goTo = async (d: Pick<Message, "id" | "seq">) => {
     setFailed(null);
     if (await reach(ref, d)) setLit({ id: d.id }); else setFailed("Mini could not go back to that comment. Check the connection and press it again.");
   };
@@ -112,17 +125,19 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
         {entry?.with && <div class="idisc-with"><Icon name="users" size={13} /><span>{withWords(entry.with, me)}</span></div>}
         {entry?.resolved && <div class="idisc-with"><Icon name="check" size={13} /><span>{resolvedWords(entry.resolved, me)}</span></div>}
         <div class="idisc-acts" ref={handButton}>
-          {canWrite && !hand && <Button size="sm" icon="users" onClick={() => { setTask(null); setHand(true); }}>Hand over…</Button>}
+          {canWrite && !hand && <Button size="sm" icon="users" onClick={() => { setTask(null); setAsking(false); setHand(true); }}>Hand over…</Button>}
           {canWrite && entry?.with && (entry.with.to.id === me || entry.with.by.id === me) && <Button size="sm" disabled={busy} onClick={() => void act("done")} label={entry.with.to.id === me ? "Done, it is no longer with you" : `Take back from ${entry.with.to.name}`}>{entry.with.to.id === me ? "Done" : "Take back"}</Button>}
           {canWrite && t.conversation && entry && <Button size="sm" disabled={busy} onClick={() => void act(entry.resolved ? "reopen" : "resolve")}>{entry.resolved ? "Reopen" : "Resolve"}</Button>}
           {!onShow && appById.value.get(item.appId)?.enabled && <Button size="sm" onClick={() => { openItemOf(item, item.scope); }}>{`Open in ${app}`}</Button>}
         </div>
       </Head>
       {failed && <div class="idisc-note"><ErrorNote error={failed} /></div>}
+      {t?.status === "ready" && <WaitingQuestion t={t} nameOf={(a) => nameOf(t, a)} onGo={(m) => void goTo(m)} />}
       {t && entry?.decided && <Decisions t={t} decided={entry.decided} nameOf={(a) => nameOf(t, a)} onGo={(d) => void goTo(d)} />}
-      <Body t={t} item={item} decided={entry?.decided} lit={lit} onLeft={() => setLit(null)} onTask={(m) => { setHand(false); setTask(m); }} />
+      <Body t={t} item={item} decided={entry?.decided} lit={lit} onLeft={() => setLit(null)} onTask={(m) => { setHand(false); setAsking(false); setTask(m); }} />
       {t?.status === "ready" && (t.canWrite
-        ? task ? <TaskForm key={task.id} t={t} item={item} title={title} m={task} nameOf={(a) => nameOf(t, a)} onDone={closeTask} /> : hand ? <Hand t={t} item={item} onDone={closeHand} /> : <Composer key={ref} t={t} item={item} still={toComment.current} />
+        ? task ? <TaskForm key={task.id} t={t} item={item} title={title} m={task} nameOf={(a) => nameOf(t, a)} onDone={closeTask} /> : hand ? <Hand t={t} item={item} onDone={closeHand} />
+          : asking ? <AskForm key={ref} t={t} title={titleOf(item) || item.title} onDone={() => { toComment.current = false; setAsking(false); }} /> : <Composer key={ref} t={t} item={item} still={toComment.current} put={put} onAsk={() => setAsking(true)} />
         : <p class="idisc-foot idisc-quiet">You can read this discussion but not write in it.</p>)}
     </>
   );
@@ -218,14 +233,14 @@ const nameOf = (t: Thread, address: string): string => (address === `user:${t.it
 function Comment({ m, run, t, now, decided, lit, stop, onStop, onLeft, onTask }: {
   m: Message; run: boolean; t: Thread; now: number; decided: Decision | undefined; lit: boolean; stop: boolean; onStop: (id: string) => void; onLeft: () => void; onTask: (m: Message) => void;
 }) {
-  const who = nameOf(t, m.from), via = viaWords(m.via);
+  const who = nameOf(t, m.from), via = viaWords(m.via), q = parseQuestion(m);
   return (
     <li class="idisc-msg" data-id={m.id} data-run={run ? "" : undefined} data-lit={lit ? "" : undefined} tabIndex={lit ? -1 : undefined}
       onBlur={lit ? (e) => { if (e.target === e.currentTarget) onLeft(); } : undefined} onFocusCapture={(e) => { if ((e.target as HTMLElement).classList.contains("idisc-more")) onStop(m.id); }}>
       <span class="idisc-face">{!run && <Avatar name={who} size={24} />}</span>
       <div class="idisc-said">
-        {run ? <span class="sr-only">{who}</span> : <div class="idisc-meta"><span class="idisc-who">{who}</span>{via && <span class="idisc-via">via {via}</span>}<time dateTime={new Date(m.at).toISOString()}>{saidAt(m.at, now)}</time>{m.subject === HANDOVER_SUBJECT && <span>handed this over</span>}</div>}
-        <p class="idisc-text"><Words body={m.body} t={t} /></p>
+        {run ? <span class="sr-only">{who}</span> : <div class="idisc-meta"><span class="idisc-who">{who}</span>{via && <span class="idisc-via">via {via}</span>}<time dateTime={new Date(m.at).toISOString()}>{saidAt(m.at, now)}</time>{m.subject === HANDOVER_SUBJECT && <span>handed this over</span>}{q && <span>asks</span>}</div>}
+        {q ? <QuestionCard m={m} q={q} t={t} decided={!!decided} nameOf={(a) => nameOf(t, a)}><Words body={q.text} t={t} /></QuestionCard> : <p class="idisc-text"><Words body={m.body} t={t} /></p>}
         {decided && <div class="idisc-made"><Icon name="check" size={13} /><span>Decided</span></div>}
         <TaskMade m={m} t={t} />
       </div>
@@ -272,7 +287,7 @@ function usePeople(item: DiscussedItem, q: string | null): { people: Person[]; s
 
 // ---------------------------------------------------------------- writing
 
-function Composer({ t, item, still }: { t: Thread; item: DiscussedItem; still: boolean }) {
+function Composer({ t, item, still, put, onAsk }: { t: Thread; item: DiscussedItem; still: boolean; /** Counts up when the draft was changed from outside. */ put: number; onAsk: () => void }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(t.ref));
   const [at, setAt] = useState<{ start: number; query: string } | null>(null);
   const [active, setActive] = useState(0);
@@ -297,6 +312,15 @@ function Composer({ t, item, still }: { t: Thread; item: DiscussedItem; still: b
     if (still) return;
     if (!on || on === document.body || (on.closest(".idisc") && !on.matches("input, textarea"))) field.current?.focus({ preventScroll: true });
   }, []);
+  const drawn = useRef(put);
+  useEffect(() => {
+    if (drawn.current === put) return;
+    drawn.current = put;
+    const d = draftOf(t.ref);
+    caret.current = d.text.length;
+    setDraft(d);
+    field.current?.focus({ preventScroll: true });
+  }, [put]);
   const change = (d: Draft) => { setDraft(d); keepDraft(t.ref, d); };
   const look = (el: HTMLTextAreaElement) => { const q = mentionQuery(el.value, el.selectionStart); setAt(q); if (q?.query !== at?.query) setActive(0); };
   useLayoutEffect(() => {
@@ -320,6 +344,11 @@ function Composer({ t, item, still }: { t: Thread; item: DiscussedItem; still: b
     if (!r.ok) { setDraft(draftOf(t.ref)); setFailed(r.message); } else setDraft({ text: "", picked: [] });
     if (r.ok && r.warning) toast(r.warning, { icon: "warn" });
     field.current?.focus();
+  };
+  // What is written already is the question. One begun before is kept, and so is the comment then.
+  const toQuestion = () => {
+    if (!askDraft(t.ref) && draft.text.trim()) { keepAsk(t.ref, { text: draft.text, people: draft.picked, answers: ["", ""], several: false }); keepDraft(t.ref, { text: "", picked: [] }); }
+    onAsk();
   };
   const onKey = (e: KeyboardEvent) => {
     // Enter that ends a composition writes the word, it does not send.
@@ -349,7 +378,10 @@ function Composer({ t, item, still }: { t: Thread; item: DiscussedItem; still: b
           onKeyDown={onKey} onClick={(e) => { if (at) look(e.currentTarget); }} onBlur={() => setAt(null)} />
       </div>
       <StatusHint scope={item.scope} people={draft.picked.filter((p) => draft.text.includes(`@${p.name}`)).map((p) => ({ id: p.address.slice(5), name: p.name }))} />
-      <div class="idisc-send"><Button type="submit" kind="primary" size="sm" busy={sending} disabled={sending || !draft.text.trim()}>Send</Button></div>
+      <div class="idisc-send">
+        <Button class="idisc-ask" size="sm" kind="ghost" disabled={sending} onClick={toQuestion}>Ask with answers</Button>
+        <Button type="submit" kind="primary" size="sm" busy={sending} disabled={sending || !draft.text.trim()}>Send</Button>
+      </div>
     </form>
   );
 }

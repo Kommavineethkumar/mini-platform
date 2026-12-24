@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.flashcards",
   "name": "Flashcards",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2433,6 +2433,254 @@
         ]
       },
       "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "flashcards.import.v1",
+      "title": "Import flashcards",
+      "description": "Adds up to 200 cards from a file to a deck, and makes the deck when there is none with that name. A card whose front the deck already has is not added again. A deck shared with a team is refused, since its cards go to everyone there. Flashcards uses it for its Import window, part by part, so that the whole import can be taken back at once. To add cards you wrote yourself, use Add flashcards.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string",
+            "description": "The import this part belongs to, from the answer to the first part. Leave it out for the first part."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The file's name, to show the person."
+          },
+          "deck": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The deck, by its name or its id. A new name makes a new deck."
+          },
+          "cards": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "properties": {
+                "front": {
+                  "type": "string",
+                  "maxLength": 1000
+                },
+                "back": {
+                  "type": "string",
+                  "maxLength": 1000
+                },
+                "paused": {
+                  "type": "boolean"
+                },
+                "plan": {
+                  "type": "object",
+                  "properties": {
+                    "k": {
+                      "type": "string",
+                      "enum": [
+                        "new",
+                        "learn",
+                        "review"
+                      ]
+                    },
+                    "step": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "due": {
+                      "type": "number"
+                    },
+                    "ivl": {
+                      "type": "number"
+                    },
+                    "ease": {
+                      "type": "number"
+                    },
+                    "reps": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "lapses": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "k",
+                    "step",
+                    "due",
+                    "ivl",
+                    "ease",
+                    "reps",
+                    "lapses"
+                  ],
+                  "description": "How far the card is learned, from a file Flashcards made. Only the person can bring this."
+                }
+              },
+              "required": [
+                "front",
+                "back"
+              ]
+            }
+          }
+        },
+        "required": [
+          "deck",
+          "cards"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string"
+          },
+          "deck": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "created": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "created"
+            ]
+          },
+          "added": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "alreadyHere": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "deck",
+          "added",
+          "alreadyHere"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Adds cards from {name} to {deck}; Undo takes them back"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "flashcards.import.last.v1",
+      "title": "See the last import of flashcards",
+      "description": "Tells which file was imported last and how many cards it added, or that there is none to take back.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "last": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "at": {
+                "type": "integer"
+              },
+              "cards": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "at",
+              "cards"
+            ]
+          }
+        },
+        "required": [
+          "last"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "flashcards.import.undo.v1",
+      "title": "Take back an import of flashcards",
+      "description": "Takes out the cards one import added. Cards the person changed, practised or moved since then stay, and so do cards in a deck they shared since.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string",
+            "description": "The import's id, from Import flashcards or See the last import."
+          }
+        },
+        "required": [
+          "import"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "removed",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Takes out the cards that import added, except the ones changed or shared since"
+      },
       "handler": "worker"
     },
     {
