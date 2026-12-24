@@ -776,6 +776,11 @@
         "title": "$.title",
         "notes": "{$.url}\n\n{$.excerpt}"
       }
+    },
+    {
+      "intent": "share.text",
+      "title": "Add as a task",
+      "view": "main"
     }
   ],
   "settings": [

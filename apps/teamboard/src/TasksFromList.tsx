@@ -1,7 +1,7 @@
 // Tasks from a list (Labs): a box to paste lines into, then the lines as tasks to check, then adding them one after another
 // through the board's own create. It stops at the first one that fails and keeps the rest. Before a task that failed is sent
 // again, the board is read to see whether it got there after all, so trying again never adds it twice.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Chip, Dialog, ErrorNote, Icon, Select } from "@mini/kit";
 import { explain, missingRequired } from "./core";
 import type { Column, FieldDef, FieldValues, Person, Task } from "./core";
@@ -24,6 +24,8 @@ export interface TasksFromListProps {
   tasks: Task[];
   /** What is still in the box, kept while the board is open. */
   draft: { current: string };
+  /** Opens on the lines as tasks: the text was already seen (it came from another app). */
+  checked?: boolean;
   /** Kept as long as the draft, so closing the box and opening it again still never adds a task twice. */
   unsure: { current: UnsureItem | null };
   /** Adds one task and shows it on the board. Throws when the board did not confirm it. */
@@ -86,6 +88,7 @@ export function TasksFromList(p: TasksFromListProps) {
     if (u && again && p.columns.some((c) => c.id === u.item.column)) setColumn(u.item.column);
     setNote(""); setError(null); setAdded(new Set()); setRest({ text: list.rest, count: list.restCount }); setRows(list.rows);
   };
+  useLayoutEffect(() => { if (p.checked) check(); }, []);
   /** What is not on the board yet, as text. */
   const left = (done: ReadonlySet<number>) => [...(rows ?? []).filter((r) => !done.has(r.key)).map((r) => rowLine(r, parsed.current.get(r.key))), ...(rest.text ? [rest.text] : [])].join("\n");
   const back = () => { write(left(added)); setRows(null); setError(null); };

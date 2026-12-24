@@ -1,0 +1,218 @@
+// @vitest-environment happy-dom
+// "Add as a task": text another app sent opens the new-task form, filled in, over the board. Nothing is made before Add task;
+// a personal task keeps a way back on this device and a team's never does; what cannot be added says why.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import type { Ctx, Task } from "../src/core";
+import { personalKey } from "../src/personal";
+
+const h = vi.hoisted(() => ({
+  request: vi.fn(), toast: vi.fn(), openView: vi.fn(), send: vi.fn(async (_r: unknown) => ({ ok: true })), settings: {} as Record<string, unknown>, on: new Map<string, Set<(v: unknown) => void>>(), kv: new Map<string, unknown>(),
+  view: { id: "main", instance: "i1", params: undefined as unknown },
+}));
+vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
+  view: h.view, context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" }, get settings() { return h.settings; },
+  kv: { get: async (k: string) => structuredClone(h.kv.get(k)), set: async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); }, delete: async () => {} },
+  call: async () => ({}), intents: { send: h.send }, ui: { toast: h.toast, toastError: h.toast, openView: h.openView },
+  on: (type: string, fn: (v: unknown) => void) => { const s = h.on.get(type) ?? new Set(); s.add(fn); h.on.set(type, s); return () => { s.delete(fn); }; },
+  onActive: () => () => {}, activeInterval: () => () => {}, portal: { request: h.request }, request: async () => ({ comments: [] }),
+} }));
+vi.mock("../src/live", async (original) => ({ ...(await original<object>()), useLiveSync: () => false }));
+vi.mock("../src/sidebar", () => ({ syncSidebar: async () => {}, onSidebarActivate: () => () => {} }));
+
+import { Board } from "../src/Board";
+
+const WS = "local:w";
+const TEAM: Ctx = { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" } as Ctx;
+const task = (id: string, o: Partial<Task> = {}): Task => ({
+  id, title: `Task ${id}`, order: 0, boardId: "b1", workspaceId: "ws_1", projectId: "prj_1", column: "todo", notes: "", assignee: null, assigneeLabel: null, due: null, labels: [], fields: {},
+  createdBy: { id: "ana", name: "Ana" }, via: null, createdAt: 1, updatedAt: 1, commentCount: 0, ...o,
+});
+let tasks: Task[] = [], write = true, reads = true, answers: ("refused" | "lost")[] = [];
+const sent: Record<string, unknown>[] = [];
+const root = document.createElement("div");
+document.body.append(root);
+
+// The parts the board loads when they are first shown.
+beforeAll(async () => { await Promise.all([import("../src/AddArrived"), import("../src/TaskSheet"), import("../src/TasksFromList")]); });
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 2, 11, 10) }); // a Wednesday
+  h.settings = {}; h.kv.clear(); h.kv.set(personalKey(WS), { v: 1, seq: 9, createdAt: 1, tasks: [], comments: [], deps: [] }); h.view.params = undefined; h.view.instance = "i1"; tasks = [task("one")]; write = true; reads = true; answers = []; sent.length = 0;
+  h.request.mockImplementation(async (_a: string, method: string, path: string, body: Record<string, unknown>) => {
+    if (method === "POST" && path.endsWith("/tasks")) {
+      sent.push(body);
+      const answer = answers.shift();
+      if (answer === "refused") throw Object.assign(new Error("That title is not allowed."), { code: "invalid_input" });
+      const made = task(`new${sent.length}`, { title: String(body.title), column: String(body.column), due: (body.due as string | undefined) ?? null, notes: String(body.notes ?? "") });
+      tasks = [...tasks, made];
+      if (answer === "lost") throw Object.assign(new Error("The portal did not answer."), { code: "timeout" });
+      return { task: structuredClone(made) };
+    }
+    if (method === "GET" && path.endsWith("/board")) {
+      if (!reads) throw Object.assign(new Error("The portal is out of reach."), { code: "network_error" });
+      return { board: { id: "b1", orgId: "org_1", workspaceId: "ws_1", projectId: "prj_1", workspace: { id: "ws_1", name: "Team" }, project: { id: "prj_1", name: "Launch" }, onboarded: true, fields: [],
+        columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }] }, tasks: structuredClone(tasks), people: [{ id: "ana", name: "Ana" }], can: { write, columns: false } };
+    }
+    if (method === "GET" && path.includes("/milestones")) return { milestones: [] };
+    if (method === "GET" && path.replace(/^\//, "") === "me") return { user: { id: "ana", name: "Ana" } };
+    return {};
+  });
+});
+const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const byText = (text: string, inside: ParentNode = document) => [...inside.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === text);
+const press = async (el: HTMLElement | null | undefined) => { if (!el) throw new Error("nothing to press"); await act(async () => { el.focus(); el.click(); }); await settle(); };
+const form = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Add as a task"]');
+const field = <T extends HTMLElement = HTMLInputElement>(label: string): T => {
+  const l = [...(form()?.querySelectorAll("label") ?? [])].find((x) => x.textContent === label);
+  const el = l ? document.getElementById(l.htmlFor) : form()?.querySelector(`[aria-label="${label}"]`);
+  if (!el) throw new Error(`no ${label}`);
+  return el as T;
+};
+const type = async (el: HTMLInputElement | HTMLTextAreaElement, value: string) => { await act(async () => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
+afterEach(async () => { while (form()) await press(byText("Cancel", form() ?? document) ?? byText("Close", form() ?? document)); await act(() => render(null, root)); vi.clearAllMocks(); h.on.clear(); vi.useRealTimers(); });
+const mount = async (ctx: Ctx = { workspace: WS } as Ctx) => { await act(async () => render(<Board key={ctx.workspace} ctx={ctx} />, root)); await settle(); };
+const back = { view: "main", params: { noteId: "n1" } };
+const NOTE = { title: "Launch plan", text: "Launch plan\nBook the room.\nCall Ana.", back };
+const arrive = async (data: unknown, from = "dev.mini.notes") => { await act(async () => { for (const fn of h.on.get("intent") ?? []) fn({ intent: "share.text", data, from }); }); await settle(); };
+const mine = () => (h.kv.get(personalKey(WS)) as { tasks: Task[] } | undefined)?.tasks ?? [];
+
+it("shows the task before anything is made, says where it came from, and adds it on a personal board", async () => {
+  await mount(); await arrive(NOTE);
+  expect([field("Title").value, field<HTMLTextAreaElement>("Notes").value, field("Due date").value]).toEqual(["Launch plan", "Book the room.\nCall Ana.", ""]);
+  expect(document.activeElement).toBe(field("Title"));
+  expect(form()?.textContent).toContain("This task stays on your personal board, on this device.");
+  expect(byText("Make 2 tasks")).toBeUndefined();
+  expect(mine()).toEqual([]);
+  await press(byText("From Notes: Launch plan"));
+  expect(h.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.notes", view: "main", params: { noteId: "n1" } });
+  await type(field("Title"), "Plan the launch");
+  await press(byText("Add task", form() ?? document));
+  expect(form()).toBeNull();
+  expect(mine().map((t) => [t.title, t.notes, t.column])).toEqual([["Plan the launch", "Book the room.\nCall Ana.", "todo"]]);
+  expect(h.toast).toHaveBeenCalledWith("Added to To do");
+  expect((document.activeElement as HTMLElement | null)?.dataset.task).toBe(mine()[0]?.id);
+});
+
+it("keeps the way back beside a personal task on this device, not on it, until the task is gone", async () => {
+  await mount(); await arrive(NOTE); await press(byText("Add task", form() ?? document));
+  const made = mine()[0];
+  expect(JSON.stringify(made)).not.toMatch(/noteId|dev\.mini\.notes/);
+  // Another visit: read from this device again.
+  await act(() => render(null, root)); await mount();
+  await press(root.querySelector<HTMLElement>(`[data-task="${made?.id}"]`));
+  await press(byText("From Notes: Launch plan"));
+  expect(h.openView).toHaveBeenLastCalledWith({ app: "dev.mini.notes", view: "main", params: { noteId: "n1" } });
+  await press([...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Delete"));
+  await press([...document.querySelectorAll<HTMLButtonElement>("button")].filter((b) => /^Delete/.test(b.textContent?.trim() ?? "")).at(-1));
+  expect(mine()).toEqual([]);
+  expect(h.kv.get("teamboard.from")).toEqual([]);
+});
+
+it("says who can read a team's board, and stores no link to a private note there or here", async () => {
+  await mount(TEAM); await arrive({ ...NOTE, text: "Send the slides, due Fri" });
+  expect([field("Title").value, field("Due date").value]).toEqual(["Send the slides", "2026-03-13"]);
+  expect(form()?.textContent).toContain("Everyone on Team · Launch can read this task.");
+  await act(async () => { const s = field<HTMLSelectElement>("Column"); s.value = "doing"; s.dispatchEvent(new Event("change", { bubbles: true })); });
+  await press(byText("Add task", form() ?? document));
+  expect(sent).toEqual([expect.objectContaining({ title: "Send the slides", column: "doing", due: "2026-03-13" })]);
+  expect(JSON.stringify([sent, [...h.kv]])).not.toMatch(/n1|Launch plan|dev\.mini\.notes/);
+  await press(root.querySelector<HTMLElement>('[data-task="new1"]'));
+  expect(byText("From Notes: Launch plan")).toBeUndefined();
+});
+
+it("gives a cleared date its words back in the title, unless the title was changed", async () => {
+  await mount(TEAM); await arrive({ text: "Send the slides, due Fri" });
+  await press(form()?.querySelector<HTMLElement>('[aria-label="Clear the due date"]'));
+  expect([field("Title").value, field("Due date").value]).toEqual(["Send the slides, due Fri", ""]);
+});
+
+it("keeps the form when it is refused, and looks for a task that went unanswered before sending it again", async () => {
+  answers = ["refused", "lost"];
+  await mount(TEAM); await arrive(NOTE);
+  await press(byText("Add task", form() ?? document));
+  expect(form()?.querySelector('[role="alert"]')?.textContent).toContain("That title is not allowed.");
+  await type(field("Title"), "Plan it");
+  await press(byText("Try again", form() ?? document));
+  expect(form()?.textContent).toContain("This task may not have been added.");
+  await press(byText("Try again", form() ?? document));
+  expect(sent.map((s) => s.title)).toEqual(["Launch plan", "Plan it"]); // found on the board, not sent a third time
+  expect(form()).toBeNull();
+  expect(tasks.filter((t) => t.title === "Plan it")).toHaveLength(1);
+});
+
+it("says plainly why it cannot be added, and keeps it for a board that can take it", async () => {
+  write = false;
+  await mount(TEAM); await arrive(NOTE);
+  expect(form()?.textContent).toContain("You can view this board but not add tasks to it.");
+  expect(form()?.querySelector("textarea")?.value).toBe("Launch plan\n\nBook the room.\nCall Ana.");
+  expect(byText("Add task", form() ?? document)).toBeUndefined();
+  await mount(); // switched to a personal workspace
+  expect(field("Title").value).toBe("Launch plan");
+  await press(byText("Cancel", form() ?? document));
+  expect([mine(), sent]).toEqual([[], []]);
+});
+
+it("offers to try again when the board cannot be opened", async () => {
+  reads = false;
+  await mount(TEAM); await arrive(NOTE);
+  expect(form()?.textContent).toContain("This board could not be opened, so the task was not added.");
+  reads = true;
+  await press(byText("Try again", form() ?? document));
+  expect(field("Title").value).toBe("Launch plan");
+});
+
+it("makes several tasks through Tasks from a list, only while that switch is on", async () => {
+  const todos = { title: "Launch plan", text: "- a thought\n- [ ] Book the room\n- [x] Old\n- [ ] Call Ana, due Fri", back };
+  await mount(TEAM); await arrive(todos);
+  expect(byText("Make 2 tasks")).toBeUndefined();
+  await press(byText("Cancel", form() ?? document));
+  await act(() => render(null, root));
+  h.settings = { labsTasksFromList: true };
+  await mount(TEAM); await arrive(todos);
+  await press(byText("Make 2 tasks"));
+  const list = await vi.waitFor(() => { const d = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Add from a list"]'); if (!d?.querySelector(".lst-row")) throw new Error("no list yet"); return d; });
+  expect(form()).toBeNull();
+  expect([...(list.querySelectorAll<HTMLElement>(".lst-row") ?? [])].map((r) => [r.querySelector<HTMLInputElement>("input.inp")?.value, r.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked])).toEqual([["Book the room", true], ["Old", false], ["Call Ana", true]]);
+  await press(byText("Add 2 tasks"));
+  expect(sent.map((s) => [s.title, s.due])).toEqual([["Book the room", undefined], ["Call Ana", "2026-03-13"]]);
+});
+
+it("puts the newest first until something is typed, then lets it wait its turn", async () => {
+  await mount(); await arrive({ text: "First" }); await arrive({ text: "Second" });
+  expect(field("Title").value).toBe("Second");
+  await type(field("Title"), "Second, changed");
+  await arrive({ text: "Third" });
+  expect(field("Title").value).toBe("Second, changed");
+  expect(form()?.textContent).toContain("1 more is waiting after this one.");
+  await press(byText("Add task", form() ?? document));
+  expect(field("Title").value).toBe("Third");
+});
+
+it("does not offer a finished hand-off again when the view is restored with it, but takes the same text sent anew", async () => {
+  const opened = async () => { const p = { intent: "share.text", data: { text: "Call Ana" }, from: "dev.mini.notes" }; h.view.params = p; await mount(); await act(async () => { for (const fn of h.on.get("intent") ?? []) fn(p); }); await settle(); };
+  await opened();
+  expect(field("Title").value).toBe("Call Ana");
+  await press(byText("Cancel", form() ?? document));
+  await act(() => render(null, root)); await opened();
+  expect(form()).toBeNull();
+  await arrive({ text: "Call Ana" });
+  expect(form()).not.toBeNull();
+  await press(byText("Cancel", form() ?? document));
+  await act(() => render(null, root)); h.view.instance = "i2"; await opened(); // a view of its own
+  expect(form()).not.toBeNull();
+});
+
+it("sends a task on, and starts a focus block from it, from the task's More menu", async () => {
+  tasks = [task("one", { due: "2026-03-13", notes: "Page 3", assigneeLabel: "Zoe" }), task("two", { column: "done" })];
+  await mount(TEAM);
+  await press(root.querySelector<HTMLElement>('[data-task="one"]'));
+  const more = () => press(document.querySelector<HTMLElement>('[aria-label="More task actions"]'));
+  await more(); await press(byText("Send to…"));
+  expect(h.send).toHaveBeenLastCalledWith({ intent: "share.text", choose: true, data: { title: "Task one", text: "To do · Due Fri, Mar 13 · Launch\n\nPage 3", back: { view: "main", params: { task: "one" } } } });
+  await more(); await press(byText("Start a focus block"));
+  expect(h.send).toHaveBeenLastCalledWith({ intent: "focus.start", data: { title: "Task one", back: { view: "main", params: { task: "one" } } } });
+  await press(byText("Close"));
+  await press(root.querySelector<HTMLElement>('[data-task="two"]')); await more();
+  expect([byText("Send to…") !== undefined, byText("Start a focus block")]).toEqual([true, undefined]);
+});

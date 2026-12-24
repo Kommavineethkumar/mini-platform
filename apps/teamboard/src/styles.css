@@ -898,6 +898,17 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .lst-t { font-size: var(--fs-body); overflow-wrap: anywhere; }
 .lst-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); min-width: 0; }
 
+/* Add as a task: what another app sent, as a task to check (AddArrived.tsx). Where it came from is also said on a personal task. */
+.arr-from { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.arr-from > .mini-icon, .arr-from > svg { flex: none; }
+.arr-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arr { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.arr-say { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.arr-row { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+.arr-row > * { flex: 1 1 180px; min-width: 0; }
+.arr-date { display: flex; align-items: center; gap: var(--sp-15); }
+.arr-date > :first-child { flex: 1; min-width: 0; }
+
 /* Room in a column (Labs): the count is a button, and a column that holds too many says so in words, with an icon and a soft tint. */
 .col-room { flex: none; display: inline-flex; align-items: center; gap: var(--sp-15); min-width: var(--hit-sm); min-height: var(--hit-sm); padding: 0 var(--sp-15); margin-left: calc(-1 * var(--sp-15)); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); white-space: nowrap; cursor: pointer; }
 .col-room:hover, .col-room[aria-expanded="true"] { background: var(--hover); color: var(--ink); }

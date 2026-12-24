@@ -42,6 +42,8 @@ import { applyKind, isDecision, reviewOverdue } from "./decisions";
 import type { KindFilter } from "./decisions";
 import { ShareDialog, ShortcutsDialog } from "./Overlays";
 import { useBoardLabs } from "./useBoardLabs";
+import { parseList } from "./listTasks";
+import { useArrivals, useTaskOrigins } from "./useArrivals";
 import { handOver } from "./room";
 import { QuietChip, QuietChoice, QuietLine, useQuietCards } from "./QuietCards";
 import { applyQuiet } from "./quiet";
@@ -84,6 +86,9 @@ const MilestoneManager = lazyPanel(() => import("./Milestones").then((m) => m.Mi
 const WalkBoard = lazyPanel(() => import("./WalkBoard").then((m) => m.WalkBoard)); // Labs
 const WhoHasRoom = lazyPanel(() => import("./WhoHasRoom").then((m) => m.WhoHasRoom)); // Labs
 const TasksFromList = lazyPanel(() => import("./TasksFromList").then((m) => m.TasksFromList)); // Labs
+const AddArrived = lazyPanel(() => import("./AddArrived").then((m) => m.AddArrived));
+const ArrivedNowhere = lazyPanel(() => import("./AddArrived").then((m) => m.ArrivedNowhere));
+const OriginLine = lazyPanel(() => import("./AddArrived").then((m) => m.OriginLine));
 
 type ReviewedTaskView = { title: string; notes: string; fields: FieldValues;
   dependencies: Pick<BlockedBy, "id" | "done">[]; referenceRevision?: string | undefined };
@@ -275,6 +280,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [allNotices, setAllNotices] = useState(false);
   const labs = useBoardLabs();
   const listDraft = useRef(""), listUnsure = useRef<UnsureItem | null>(null); // Tasks from a list (Labs): what is still in its box, and what may have been added
+  const arrivals = useArrivals(); // text another app sent here (share.text)
+  const [arrivedList, setArrivedList] = useState<{ draft: { current: string }; unsure: { current: UnsureItem | null } } | null>(null); // its lines, as Tasks from a list (Labs)
   const [milestones, setMilestones] = useState<Milestone[]>([]);
   const [milestoneError, setMilestoneError] = useState<string | null>(null);
   const [retryingMilestones, setRetryingMilestones] = useState(false);
@@ -530,6 +537,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // the view and sort are remembered for this workspace or project
   const prefs = useMemo(() => viewStore(ctx.workspace), [ctx.workspace]);
   const prefKey = prefsKey(ctx);
+  const origins = useTaskOrigins(personal ? prefs : null);
   const prefsRead = useMemo(() => ({ pending: {} as Partial<ViewPrefs> | undefined }), [prefs, prefKey]);
   const savePrefs = (value: ViewPrefs) => { void prefs.set(prefKey, value).catch(() => {}); };
   const showPrefs = (value: ViewPrefs) => {
@@ -716,7 +724,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const today = dayString(new Date());
   const doneColumn = boardDoneColumn(data?.board);
   const reviewWorkflow = data?.board.reviewWorkflow;
-  const firstAddColumn = columns.find((c) => c.id !== reviewWorkflow?.doneColumn)?.id ?? "todo";
+  const addColumns = columns.filter((c) => c.id !== reviewWorkflow?.doneColumn);
+  const firstAddColumn = addColumns[0]?.id ?? "todo";
   // Debounce search query on large boards so typing stays responsive; small boards filter immediately.
   const taskCount = data?.tasks.length ?? 0;
   useEffect(() => {
@@ -1085,7 +1094,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
     since.own(undefined, made);
     setData((d) => d && !d.tasks.some(task => task.id === made.id) ? { ...d, tasks: [...d.tasks, made] } : d);
   };
-  /** Tasks from a list (Labs): makes one task as the quick add does, and throws when it is not confirmed, so the list stops there. */
+  const listAdded = (n: number, column: string) => {
+    void sync(true);
+    const words = `${n} ${n === 1 ? "task" : "tasks"} added to ${columns.find((c) => c.id === column)?.name ?? "the board"}`;
+    mini.ui.toast(words);
+    say(words);
+  };
+  /** Tasks from a list (Labs), and text from another app: makes one task as the quick add does, and throws when it is not confirmed, so the list stops there. */
   const addListed = async (item: ListItem): Promise<Task> => {
     const now = latestBoard.current;
     if (!now || quickAddFlight.current || liveBoardApi.current !== api) throw notReady("The board is not ready. Try again in a moment.");
@@ -1311,6 +1326,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
     labs.show(null);
     window.setTimeout(() => { if (document.activeElement === document.body) document.querySelector<HTMLElement>('[data-mini-region="toolbar"] [aria-label="More"]')?.focus({ preventScroll: true }); }, 0);
   };
+  /** A card made in a dialog: into view, and the keyboard with it, unless a task's sheet is open over the board. */
+  const showCard = (id: string) => window.setTimeout(() => {
+    const card = [...document.querySelectorAll<HTMLElement>("[data-task]")].find((n) => n.dataset.task === id);
+    if (!card || openIdNow.current) return;
+    card.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    card.focus({ preventScroll: true });
+  }, 0);
   /** A deleted card takes the keyboard's place with it: the card after it (or before it) in its list gets the focus. */
   const focusBeside = (id: string) => {
     const gone = [...document.querySelectorAll<HTMLElement>("[data-task]")].find((n) => n.dataset.task === id);
@@ -1427,7 +1449,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   // ---- keyboard: single keys while you are not typing (`keyIntent`), j and k through the tasks on screen
   const kb = useRef({ canWrite: false, canUndo: false, canSelect: false, selecting: false, blocked: false, view: "board" as ViewMode });
-  kb.current = { canWrite: can.write, canUndo: !!undo || !!several.result?.undo, canSelect: several.on && view !== "timeline", selecting: several.picking || !!several.run || several.selected.length > 0, blocked: !!several.menu || !!openId || settingsOpen || helpOpen || shareOpen || !!moreMenu || !!msManager || !!held || !!labs.view || !!roomColumn || completion?.request.api === api, view };
+  kb.current = { canWrite: can.write, canUndo: !!undo || !!several.result?.undo, canSelect: several.on && view !== "timeline", selecting: several.picking || !!several.run || several.selected.length > 0, blocked: !!several.menu || !!openId || settingsOpen || helpOpen || shareOpen || !!moreMenu || !!msManager || !!held || !!labs.view || !!arrivals.now || !!arrivedList || !!roomColumn || completion?.request.api === api, view };
   const act = useRef<(i: string) => void>(() => {});
   act.current = (intent) => {
     if (intent === "search") { searchRef.current?.focus(); searchRef.current?.select(); }
@@ -1554,6 +1576,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const closeMore = () => setMoreMenu(null);
   // Room in a column (Labs): the undo bar says when the card went into a column that now holds too many.
   const undoOver = undo && undo.fromColumn !== undo.toColumn ? overBy((totalByColumn[undo.toColumn] ?? []).length, room.of(undo.toColumn)) : 0;
+  const arrived = arrivals.now;
+  // Tasks from a list (Labs) owns making several at once: the lines it would tick, when it is on.
+  const arrivedLines = labs.list && arrived?.arrival.list ? parseList(arrived.arrival.list, { today, people, meId }).rows.filter((r) => r.include).length : 0;
   // a task sheet or a dialog above a Labs view has the keyboard
   const labCovered = !!open || !!held || !!completion || !!recoveredTaskDraft;
 
@@ -1743,20 +1768,34 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
       {roomAt && roomColumn && view === "board" && <RoomPanel key={roomColumn.id} name={roomColumn.name} room={room.of(roomColumn.id)} opener={roomAt.opener} onChoose={(n) => room.choose(roomColumn.id, n)} onClose={() => setRoomAt(null)} />}
       {data && can.write && labs.view === "list" && (
-        <TasksFromList columns={columns.filter((c) => c.id !== reviewWorkflow?.doneColumn)} column={firstAddColumn} people={people} meId={meId} agents={allAgents} today={today} personal={personal}
+        <TasksFromList columns={addColumns} column={firstAddColumn} people={people} meId={meId} agents={allAgents} today={today} personal={personal}
           filtering={filtering} required={requiredDefs} tasks={tasks} draft={listDraft} unsure={listUnsure} onAdd={addListed} onRead={async () => (await api.board()).tasks} onFound={addCard}
-          onAdded={(n, column) => {
-            void sync(true);
-            const words = `${n} ${n === 1 ? "task" : "tasks"} added to ${columns.find((c) => c.id === column)?.name ?? "the board"}`;
-            mini.ui.toast(words);
-            say(words);
-          }} onClose={() => labs.show(null)} />
+          onAdded={listAdded} onClose={() => labs.show(null)} />
+      )}
+      {arrived && data && can.write && !arrivedList && (
+        <AddArrived key={arrived.id} arrival={arrived.arrival} more={arrivals.more} columns={addColumns} column={firstAddColumn} required={requiredDefs} people={people} agents={allAgents} meId={meId}
+          shared={personal ? "" : subtitle || "this board"} tasks={tasks} onTouch={arrivals.touch} onAdd={addListed} onRead={async () => (await api.board()).tasks}
+          onMade={(t) => {
+            addCard(t); origins.keep(t.id, arrived.arrival.from); arrivals.finish(arrived);
+            const words = `Added to ${columns.find((c) => c.id === t.column)?.name ?? "the board"}`;
+            mini.ui.toast(filtering ? `${words}. The board is filtered, so it may not show.` : words);
+            say(`${t.title}. ${words}`); void sync(true); showCard(t.id);
+          }}
+          list={arrivedLines > 1 ? { count: arrivedLines, open: () => { setArrivedList({ draft: { current: arrived.arrival.list ?? "" }, unsure: { current: null } }); arrivals.finish(arrived); } } : null}
+          onClose={() => arrivals.finish(arrived)} />
+      )}
+      {arrived && data && !can.write && <ArrivedNowhere key={arrived.id} arrival={arrived.arrival} why="You can view this board but not add tasks to it. Switch to a board you can change to add it there." onClose={() => arrivals.finish(arrived)} />}
+      {arrived && !data && error && <ArrivedNowhere key={arrived.id} arrival={arrived.arrival} why={`This board could not be opened, so the task was not added. ${error}`} onRetry={() => { setError(null); void load(); }} onClose={() => arrivals.finish(arrived)} />}
+      {data && can.write && arrivedList && (
+        <TasksFromList columns={addColumns} column={firstAddColumn} people={people} meId={meId} agents={allAgents} today={today} personal={personal} checked
+          filtering={filtering} required={requiredDefs} tasks={tasks} draft={arrivedList.draft} unsure={arrivedList.unsure} onAdd={addListed} onRead={async () => (await api.board()).tasks} onFound={addCard}
+          onAdded={listAdded} onClose={() => setArrivedList(null)} />
       )}
       {data && open && (
         <TaskSheet presenceRoom={presenceRoom} blockFollowing={blockFollowing} closeSheet={closeSheet} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}
           confirmedBlockerColumns={inspectionRead && inspectionRead.scope === inspectionScope && inspectionRead.epoch === openEpoch.current &&
             inspectionRead.data === data && activeInspectionScope(inspectionRead.scope.ctx) && open.boardId === data.board.id &&
-            open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} linked={surface.strip(open.id)} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}
+            open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} linked={<>{origins.of(open.id) && <OriginLine from={origins.of(open.id)!} />}{surface.strip(open.id)}</>} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}
           onClose={() => setOpenId(null)} onSaved={afterSave} onReviewCompletion={(column) => {
             if (reviewWorkflow?.doneColumn !== column || open.column === column) {
               mini.ui.toast("The task or its review workflow changed. Open the current task again.");
@@ -1769,7 +1808,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             setOpenId(null);
             void applyMove(open.id, column, undefined);
           }} onOpenTask={setOpenId} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: (t: Task) => local.work.held(t.id), onPostReport: (t: Task, text: string, reviewed: PersonalHeld) => void postReport(t, text, reviewed), onDeclineWork: (t: Task, reviewed?: PersonalHeld) => void declineWork(t, reviewed) } : {})} onCommented={afterComment}
-          onDeleted={(id) => { focusBeside(id); setOpenId(null); since.ownGone(id); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast(surface.deleted(id)); void sync(true); }} />
+          onDeleted={(id) => { focusBeside(id); setOpenId(null); origins.forget(id); since.ownGone(id); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast(surface.deleted(id)); void sync(true); }} />
       )}
       {recoveredTaskDraft?.api === api && <Dialog title={recoveredTaskDraft.draft.notes ? "Recover task draft" : "Recover comment draft"}
         footer={<Button onClick={() => setRecoveredTaskDraft(value => value === recoveredTaskDraft ? undefined : value)}>Discard draft</Button>}>
