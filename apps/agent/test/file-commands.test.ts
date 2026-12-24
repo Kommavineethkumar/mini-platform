@@ -34,4 +34,10 @@ describe("file commands", () => {
     expect(out.commands).toEqual([]);
     expect(out.warnings).toHaveLength(2);
   });
+  it("says nothing when the workspace has no folder, and still says why a read was refused", async () => {
+    const load = (message: string) => loadFileCommands(new FakePlatform({ actions: [action("files.list.v1"), action("files.read.v1")],
+      invoke: () => ({ status: "denied", invocation: "inv_1", error: { code: "forbidden", message } }) }), { mode: "read", task: "load", scope: { workspace: "local:ws_1" } });
+    expect((await load("no folder is available for this app (the workspace has no folder, or the granted folders do not exist)")).warnings).toEqual([]);
+    expect((await load("That path is protected.")).warnings).toEqual(["Project commands: Error: That path is protected."]);
+  });
 });

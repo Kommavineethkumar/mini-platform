@@ -135,11 +135,11 @@ try {
     for (let i = 1; i <= 6; i++) await invoke("notes.create.v1", { text: `Gravity note ${i}`, pinned: true });
     const sort = page.locator('[role=radiogroup][aria-label="Sort tabs"]');
     const tabsLens = async () => { await openApp("Notes"); await page.getByRole("radiogroup", { name: "Sidebar view" }).getByRole("radio", { name: /Tabs/ }).click(); await settle(); };
-    await check("gravity on: the Tabs lens has a sort, and By weight can be chosen", async () => {
+    await check("gravity on: the Tabs lens has a sort, and Most used can be chosen", async () => {
       await tabsLens();
       await sort.waitFor();
-      await sort.getByRole("radio", { name: "By weight" }).click();
-      assert.equal(await sort.getByRole("radio", { name: "By weight" }).getAttribute("aria-checked"), "true");
+      await sort.getByRole("radio", { name: "Most used" }).click();
+      assert.equal(await sort.getByRole("radio", { name: "Most used" }).getAttribute("aria-checked"), "true");
       await snap(page, "labs-core-1-gravity-on");
     });
     await check("gravity off: no sort, the plain Tabs list, and it stays off over a reload", async () => {
@@ -156,7 +156,7 @@ try {
       await setLab("gravity", true);
       await tabsLens();
       await sort.waitFor();
-      assert.equal(await sort.getByRole("radio", { name: "By weight" }).getAttribute("aria-checked"), "true");
+      assert.equal(await sort.getByRole("radio", { name: "Most used" }).getAttribute("aria-checked"), "true");
       await sort.getByRole("radio", { name: "Recent" }).click();
     });
   }

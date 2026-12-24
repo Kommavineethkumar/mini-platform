@@ -45,7 +45,7 @@ beforeEach(() => {
     { id: "notes-view", appId: NOTES, viewId: "main", slot: "pane" },
   ] };
   focusedId.value = "editor-view";
-  // Today is open now; Bulk API and Weather were left alone for days, so both sink in By weight.
+  // Today is open now; Bulk API and Weather were left alone for days, so both sink in Most used.
   sidebarEntries.value = [
     tab("Today", { lastActiveAt: at(14, 40), state: { active: true } }),
     tab("Bulk", { title: "Elasticsearch bulk API", url: "https://www.elastic.co/guide/bulk", lastActiveAt: at(10) - 4 * DAY }),
@@ -64,15 +64,15 @@ const later = () => root.querySelector<HTMLButtonElement>(".th-later .th-pill");
 const design = { id: "docs/audit design.md", title: "audit design.md", pages: ["https://elastic.co/guide/bulk"], tabs: [] };
 const reading = { id: "n_1", title: "Weather reading", pages: ["https://weather.example/today"], tabs: [] };
 
-describe("a file open in the Editor makes a sunk tab relevant (lab on, By weight)", () => {
+describe("a file open in the Editor makes a sunk tab relevant (lab on, Most used)", () => {
   it("offers the tab the focused file cites, named by the file, and moves nothing until pressed", () => {
     act(() => noteFront("editor-view", design, EDITOR));
     act(() => render(h(Both, {}), root));
     const g = offer();
     expect(g?.getAttribute("aria-label")).toBe("Sunk tabs related to audit design.md");
-    expect(g?.querySelector(".th-rs-t")?.textContent).toBe("“Elasticsearch bulk API” sank to Later and is related to audit design.md.");
+    expect(g?.querySelector(".th-rs-t")?.textContent).toBe("“Elasticsearch bulk API” moved to Later and is related to audit design.md.");
     expect([...(g?.querySelectorAll("li") ?? [])].map((li) => li.textContent)).toEqual(["Elasticsearch bulk APIcited in audit design.md"]);
-    expect(later()?.getAttribute("aria-label")).toBe("Later, 2 sunk tabs");
+    expect(later()?.getAttribute("aria-label")).toBe("Later, 2 tabs not opened lately");
     expect(localStorage.getItem(STORE)).toBeNull();
     act(() => button("Bring back")?.click());
     const key = keyOf({ appId: BROWSER, id: "Bulk" });
@@ -81,14 +81,14 @@ describe("a file open in the Editor makes a sunk tab relevant (lab on, By weight
     expect(t?.text).toBe("Brought “Elasticsearch bulk API” back from Later.");
     act(() => t?.onAction?.());
     expect(gravityWeights.value[key]).toBeUndefined();
-    expect(later()?.getAttribute("aria-label")).toBe("Later, 2 sunk tabs");
+    expect(later()?.getAttribute("aria-label")).toBe("Later, 2 tabs not opened lately");
   });
 
   it("offers it beside you, as open in another pane, when the Browser has the focus", () => {
     act(() => { focusedId.value = "browser-view"; });
     act(() => noteFront("editor-view", design, EDITOR));
     act(() => render(h(Both, {}), root));
-    expect(offer()?.querySelector(".th-rs-t")?.textContent).toBe("“Elasticsearch bulk API” sank to Later and is related to audit design.md, which is open in another pane.");
+    expect(offer()?.querySelector(".th-rs-t")?.textContent).toBe("“Elasticsearch bulk API” moved to Later and is related to audit design.md, which is open in another pane.");
   });
 
   it("offers nothing once the file is closed, or with the lab off", () => {
@@ -103,16 +103,16 @@ describe("a file open in the Editor makes a sunk tab relevant (lab on, By weight
   });
 });
 
-describe("Not now lets the next reason speak (lab on, By weight)", () => {
+describe("Not now lets the next reason speak (lab on, Most used)", () => {
   it("after Not now on the file in front, offers the note beside it, and after that nothing", () => {
     act(() => noteFront("editor-view", design, EDITOR));
     act(() => noteFront("notes-view", reading));
     act(() => render(h(Both, {}), root));
     expect(offer()?.getAttribute("aria-label")).toBe("Sunk tabs related to audit design.md");
     act(() => button("Not now")?.click());
-    expect(offer()?.querySelector(".th-rs-t")?.textContent).toBe("“Weather” sank to Later and is related to Weather reading, which is open in another pane.");
+    expect(offer()?.querySelector(".th-rs-t")?.textContent).toBe("“Weather” moved to Later and is related to Weather reading, which is open in another pane.");
     // Nothing moved: both tabs are still in Later until a press.
-    expect(later()?.getAttribute("aria-label")).toBe("Later, 2 sunk tabs");
+    expect(later()?.getAttribute("aria-label")).toBe("Later, 2 tabs not opened lately");
     expect(localStorage.getItem(STORE)).toBeNull();
     act(() => button("Not now")?.click());
     expect(offer()).toBeNull();

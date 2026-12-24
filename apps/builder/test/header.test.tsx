@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Working screen header and More menu (build plan §2, phase U4): five controls with Publish the only filled one, a More menu
+// Working screen header and More menu (build plan §2, phase U4): six controls with Publish the only filled one, a More menu
 // that leaves out rows that do not apply, every row opening its pane, and the developer rows under "For developers".
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -80,11 +80,26 @@ describe("Working screen header", () => {
     expect(control("App name")?.textContent?.trim()).toBe("Tally");
   });
 
-  it("has exactly five controls: the app name, Undo, Redo, More and Publish", async () => {
+  it("has exactly six controls: Apps, the app name, Undo, Redo, More and Publish, and says the version", async () => {
     await mount();
     const controls = [...(head()?.querySelectorAll("button, input") ?? [])];
-    expect(controls.map((c) => c.getAttribute("aria-label") ?? c.textContent?.trim())).toEqual(["App name", "Undo", "Redo", "More", "Publish"]);
+    expect(controls.map((c) => c.getAttribute("aria-label") ?? c.textContent?.trim())).toEqual(["Apps", "App name", "Undo", "Redo", "More", "Publish"]);
     expect(control("App name")?.textContent?.trim()).toBe("Tally");
+    expect(head()?.querySelector(".bd-work-version")?.textContent).toBe("Version 2");
+    await act(async () => { control("Undo")?.click(); });
+    expect(head()?.querySelector(".bd-work-version")?.textContent).toBe("Version 1");
+  });
+
+  it("offers nothing to undo, publish or open before there is an app", async () => {
+    await mount({ model: { ...model, complete: async function* () { await new Promise(() => {}); yield { type: "done" as const }; } } }, draftOf("focus"));
+    const ask = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Describe your app"]');
+    await act(async () => { if (ask) { ask.value = "A tally counter"; ask.dispatchEvent(new Event("input", { bubbles: true })); } });
+    await act(async () => { [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Make it")?.click(); });
+    await settle();
+    const controls = [...(head()?.querySelectorAll("button, input") ?? [])];
+    expect(controls.map((c) => c.getAttribute("aria-label") ?? c.textContent?.trim())).toEqual(["Apps", "App name", "More"]);
+    await openMore();
+    expect(menuRows()).toEqual(["Keyboard shortcuts"]);
   });
 
   it("Publish is the only filled button on the screen", async () => {
@@ -160,7 +175,7 @@ describe("More menu", () => {
     expect(rows).not.toContain("Share with my team");
     expect(rows).not.toContain("Edit the page");
     expect(rows).not.toContain("Try the bot");
-    expect(rows).toEqual(["Home widget", "Check before sharing", "What it can access", "Export a copy", "Start another app", "Keyboard shortcuts", "Code"]);
+    expect(rows).toEqual(["About this app", "Keyboard shortcuts", "Code", "Export the project"]);
   });
 
   it("puts the developer rows under a \"For developers\" separator", async () => {
@@ -168,7 +183,7 @@ describe("More menu", () => {
     await openMore();
     const dev = menu()?.querySelector<HTMLElement>('[role="group"][aria-label="For developers"]');
     expect(dev?.textContent).toContain("For developers");
-    expect([...(dev?.querySelectorAll('[role="menuitem"]') ?? [])].map((b) => b.textContent?.trim())).toEqual(["Code"]);
+    expect([...(dev?.querySelectorAll('[role="menuitem"]') ?? [])].map((b) => b.textContent?.trim())).toEqual(["Code", "Export the project"]);
     expect(dev?.previousElementSibling?.getAttribute("role")).toBe("separator");
   });
 
@@ -176,15 +191,21 @@ describe("More menu", () => {
     const all = moreRows({ visual: true, bot: true, org: true });
     expect(all.length).toBeLessThanOrEqual(10);
     expect(all.map((r) => r.label)).toEqual(expect.arrayContaining(["Share with my team", "Edit the page", "Try the bot"]));
-    expect(moreRows({ visual: false, bot: false, org: false })).toHaveLength(7);
+    expect(moreRows({ visual: false, bot: false, org: false })).toHaveLength(6);
+  });
+
+  it("the studio's panes an app no longer lists in More are one press away from Code", async () => {
+    await mount();
+    await openMore();
+    await pickRow("Code");
+    await settle();
+    const side = [...root.querySelectorAll(".bd-side button")].map((b) => b.textContent ?? "");
+    for (const pane of ["Widget", "Readiness", "Problems", "Ship"]) expect(side.some((t) => t.includes(pane)), pane).toBe(true);
   });
 
   const paneRows: [string, string][] = [
-    ["Home widget", "Widget"],
-    ["Check before sharing", "Readiness"],
-    ["What it can access", "Problems"],
-    ["Export a copy", "Ship"],
     ["Code", "Code"],
+    ["Export the project", "Ship"],
   ];
   it.each(paneRows)("%s opens its pane, marked current, and Back to chat returns", async (row, pane) => {
     await mount();
@@ -210,7 +231,7 @@ describe("More menu", () => {
     expect(root.querySelector('.bd-side [aria-current="page"]')?.textContent).toContain("Workshop");
   });
 
-  it("shows Start another app before Undo with No-code enabled", async () => {
+  it("opens on Start with No-code enabled, and Apps comes back to it", async () => {
     await mount({ settings: () => ({ labsNoCode: true }) });
     expect(root.querySelector(".bd-start")).toBeTruthy();
     expect(head()).toBeNull();
@@ -218,16 +239,13 @@ describe("More menu", () => {
     expect(resume?.textContent).toContain("Tally");
     await act(async () => { resume!.click(); });
     expect(control("App name")?.textContent?.trim()).toBe("Tally");
-    const start = [...root.querySelectorAll<HTMLButtonElement>(".bd-work-head button")].find((b) => b.textContent?.trim() === "Start another app");
-    expect(start?.nextElementSibling?.textContent?.trim()).toBe("Undo");
-    await act(async () => { start!.click(); });
+    await act(async () => { control("Apps")?.click(); });
     expect(root.querySelector(".bd-start")).toBeTruthy();
   });
 
-  it("Start another app goes to the Start screen", async () => {
+  it("Apps goes to the Start screen, where the other apps and a new one are", async () => {
     await mount();
-    await openMore();
-    await pickRow("Start another app");
+    await act(async () => { control("Apps")?.click(); });
     expect(root.querySelector(".bd-start")).toBeTruthy();
     expect(head()).toBeNull();
   });

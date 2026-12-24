@@ -105,7 +105,7 @@ export function looseThreads(loose: readonly SbEntry[], graph: KinGraph, max = L
 export function kinTidyLines(threads: readonly LooseThread[]): string[] {
   if (!threads.length) return [];
   return [
-    "Some of these tabs came from one another (opened from each other, or found or cited together). Keep each of these sets in one pile:",
+    "Some of these tabs came from one another (opened from each other, or found or cited together). Keep each of these sets in one group:",
     ...threads.map((t) => `- tab ids ${t.tabs.map((x) => x.id).join(", ")}`),
   ];
 }

@@ -2444,6 +2444,7 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
             "listing.decided"
         }
         "snapshot.create" => "snapshot.created",
+        "snapshot.update" => "snapshot.updated",
         "snapshot.revoke" => "snapshot.revoked",
         "snapshot.pin" | "snapshot.unpin" => "snapshot.pinned",
         "knowledge.update" => "knowledge.updated",
@@ -2532,6 +2533,11 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         }
         "gateway.updated" | "policy.published" | "snapshot.created" | "snapshot.revoked" => {
             one(org, kind, Audience::Org, None, None, detail.clone())
+        }
+        // a page for one workspace is news to the people who can see that workspace, and to nobody else
+        "snapshot.updated" => {
+            let audience = scoped_audience(&ws, &project).unwrap_or(Audience::Org);
+            one(org, kind, audience, ws, project, detail.clone())
         }
         "snapshot.pinned" => {
             // a pin only ever lands on a project-scoped snapshot, so only that project's people hear about it
@@ -2710,12 +2716,12 @@ fn hide_bot(draft: Draft) -> Vec<Draft> {
 
 /// May `user` see `ev` right now? A check the database could not answer counts as "no" for this one call; callers
 /// that remember the answer use [`try_visible_to`], so a failed read is never stored as "not visible".
-pub fn visible_to(tx: &mut dyn Tx, user: &User, ev: &Event) -> bool {
+pub fn visible_to(tx: &mut Tx<'_>, user: &User, ev: &Event) -> bool {
     try_visible_to(tx, user, ev).unwrap_or(false)
 }
 
 /// [`visible_to`], with a failed read reported as an error instead of as "no".
-pub fn try_visible_to(tx: &mut dyn Tx, user: &User, ev: &Event) -> MiniResult<bool> {
+pub fn try_visible_to(tx: &mut Tx<'_>, user: &User, ev: &Event) -> MiniResult<bool> {
     let org = Target::Org(ev.org_id.clone());
     match &ev.audience {
         Audience::Org => perm::can(tx, user, Perm::ReadOrg, &org),
@@ -2759,7 +2765,7 @@ pub fn try_visible_to(tx: &mut dyn Tx, user: &User, ev: &Event) -> MiniResult<bo
 }
 
 /// [`try_visible_to`] for the event as if its audience were `scope`.
-fn visible_in(tx: &mut dyn Tx, user: &User, ev: &Event, scope: &Audience) -> MiniResult<bool> {
+fn visible_in(tx: &mut Tx<'_>, user: &User, ev: &Event, scope: &Audience) -> MiniResult<bool> {
     let mut inner = ev.clone();
     inner.audience = scope.clone();
     try_visible_to(tx, user, &inner)
@@ -2781,7 +2787,7 @@ async fn cached_visibility<F>(
     check: F,
 ) -> MiniResult<bool>
 where
-    F: FnOnce(&mut dyn Tx) -> MiniResult<bool> + Send + Clone + 'static,
+    F: FnOnce(&mut Tx<'_>) -> MiniResult<bool> + Send + Clone + 'static,
 {
     if cacheable {
         if let Some(vis) = store.get_vis_cached(org_id, user_id, audience) {
@@ -2801,7 +2807,7 @@ where
 async fn read_patiently<T, F>(store: &Store, f: F) -> MiniResult<T>
 where
     T: Send + 'static,
-    F: FnOnce(&mut dyn Tx) -> MiniResult<T> + Send + Clone + 'static,
+    F: FnOnce(&mut Tx<'_>) -> MiniResult<T> + Send + Clone + 'static,
 {
     retry_busy_read(|| store.read(f.clone())).await
 }
@@ -2824,7 +2830,7 @@ async fn retry_busy_read<T, F: std::future::Future<Output = MiniResult<T>>>(read
 
 /// The readers of message `seq` of `conversation`: `None` when the conversation is gone.
 #[cfg(test)]
-fn message_readers(tx: &mut dyn Tx, conversation: &str) -> MiniResult<Option<Arc<MessageReaders>>> {
+fn message_readers(tx: &mut Tx<'_>, conversation: &str) -> MiniResult<Option<Arc<MessageReaders>>> {
     let Some(c) = tx.conversation_by_id(conversation)? else {
         return Ok(None);
     };
@@ -2863,7 +2869,7 @@ pub(crate) fn message_event_for_test(conversation: &str, seq: i64) -> Event {
 
 /// What the stream's snapshot path answers for `ev` (a message event), all reads in `tx` (tests).
 #[cfg(test)]
-pub(crate) fn snapshot_visible_for_test(tx: &mut dyn Tx, user: &User, ev: &Event) -> MiniResult<bool> {
+pub(crate) fn snapshot_visible_for_test(tx: &mut Tx<'_>, user: &User, ev: &Event) -> MiniResult<bool> {
     let Audience::Message(conversation, seq) = &ev.audience else { unreachable!() };
     let Some(r) = message_readers(tx, conversation)? else {
         return Ok(false);
@@ -2872,7 +2878,7 @@ pub(crate) fn snapshot_visible_for_test(tx: &mut dyn Tx, user: &User, ev: &Event
 }
 
 /// Keeps the events `user` may see. A failed check must not advance the caller's cursor.
-pub fn filter_visible(tx: &mut dyn Tx, user: &User, events: &[Arc<Event>]) -> MiniResult<Vec<Arc<Event>>> {
+pub fn filter_visible(tx: &mut Tx<'_>, user: &User, events: &[Arc<Event>]) -> MiniResult<Vec<Arc<Event>>> {
     let mut cache: HashMap<(&str, &Audience), bool> = HashMap::new();
     let mut out = Vec::new();
     for e in events {
@@ -3652,6 +3658,9 @@ mod tests {
         .pop()
         .unwrap();
         assert_eq!((pinned.kind, pinned.audience), ("snapshot.pinned", Audience::Project("prj_1".into())));
+        // a page for one workspace is announced there; one for the whole organisation, to everyone
+        assert_eq!(a(row(Some("o"), "snapshot.update", json!({"workspaceId": "ws_1", "title": "Handbook"}))), Audience::Workspace("ws_1".into()));
+        assert_eq!(a(row(Some("o"), "snapshot.update", json!({"title": "Handbook"}))), Audience::Org);
         assert_eq!(pinned.data["pinned"], false);
         assert!(translate(&row(Some("o"), "snapshot.pin", json!({"title": "No scope"}))).is_empty());
         let pending = translate(&row(
@@ -3881,11 +3890,11 @@ mod tests {
         // What `StreamState::deliverable` and `StreamState::still_authorized` each run.
         let event_check = |user: &User, ev: &Arc<Event>| {
             let (user, ev) = (user.clone(), ev.clone());
-            move |tx: &mut dyn Tx| try_visible_to(tx, &user, &ev)
+            move |tx: &mut Tx<'_>| try_visible_to(tx, &user, &ev)
         };
         let org_check = |user: &User| {
             let user = user.clone();
-            move |tx: &mut dyn Tx| perm::can(tx, &user, Perm::ReadOrg, &Target::Org("o".into()))
+            move |tx: &mut Tx<'_>| perm::can(tx, &user, Perm::ReadOrg, &Target::Org("o".into()))
         };
         let rename = |from: &str, to: &str| {
             let c = rusqlite::Connection::open(&path).unwrap();

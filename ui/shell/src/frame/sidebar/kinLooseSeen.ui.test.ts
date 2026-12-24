@@ -83,9 +83,9 @@ describe("a loose set whose thread starts at a row that has gone, Kin on", () =>
     expect(words()).toEqual(["2 tabs from the Ring buffers thread"]);
     const li = must(lines()[0], "line");
     expect(li.querySelector(".t")?.getAttribute("aria-label")).toBe("2 tabs from the Ring buffers thread: Durable queues, Back pressure. Show the thread");
-    expect(li.querySelector(".kin-loose-stack")?.getAttribute("aria-label")).toBe("Stack 2 tabs from the Ring buffers thread");
+    expect(li.querySelector(".kin-loose-stack")?.getAttribute("aria-label")).toBe("Group 2 tabs from the Ring buffers thread");
     expect(li.querySelector(".kin-loose-not")?.getAttribute("aria-label")).toBe("Not now, keep 2 tabs from the Ring buffers thread loose");
-    expect(titles()).toEqual(["Stack 2 tabs from the Ring buffers thread"]);
+    expect(titles()).toEqual(["Group 2 tabs from the Ring buffers thread"]);
   });
 
   it("is named by an ended shell's title, and in the Rooms hallway too", () => {
@@ -95,14 +95,14 @@ describe("a loose set whose thread starts at a row that has gone, Kin on", () =>
     expect(words()).toEqual(["2 tabs from the zsh · mini thread"]);
     show([...FROM_SHELL, LUNCH]); // The session ended: no row, and no room kept a copy.
     expect(words()).toEqual(["2 tabs from the zsh · mini thread"]);
-    expect(titles()).toEqual(["Stack 2 tabs from the zsh · mini thread"]);
+    expect(titles()).toEqual(["Group 2 tabs from the zsh · mini thread"]);
   });
 
   it("reads \"from one thread\" for a row the sidebar never showed, as before", () => {
     show([...KIDS, LUNCH]);
     drawTray();
     expect(words()).toEqual(["2 tabs from one thread"]);
-    expect(titles()).toEqual(["Stack 2 tabs from one thread"]);
+    expect(titles()).toEqual(["Group 2 tabs from one thread"]);
   });
 
   it("never names a row of an app whose rows are private", () => {
@@ -111,7 +111,7 @@ describe("a loose set whose thread starts at a row that has gone, Kin on", () =>
     drawTray();
     show([...FROM_SHELL, LUNCH]);
     expect(words()).toEqual(["2 tabs from one thread"]);
-    expect(titles()).toEqual(["Stack 2 tabs from one thread"]);
+    expect(titles()).toEqual(["Group 2 tabs from one thread"]);
     expect([...kinSeen.value.values()]).not.toContain("zsh · mini");
   });
 
@@ -121,7 +121,7 @@ describe("a loose set whose thread starts at a row that has gone, Kin on", () =>
     show([...KIDS, LUNCH]);
     act(() => { presenting.value = true; });
     expect(words()).toEqual(["2 tabs from one thread"]);
-    expect(titles()).toEqual(["Stack 2 tabs from one thread"]);
+    expect(titles()).toEqual(["Group 2 tabs from one thread"]);
     act(() => { presenting.value = false; });
     expect(words()).toEqual(["2 tabs from the Ring buffers thread"]);
   });
@@ -134,7 +134,7 @@ describe("a loose set whose thread starts at a row that has gone, Kin on", () =>
     vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true, groupId: "g1", ids: ["r2", "r3"] });
     act(() => must(lines()[0], "line").querySelector<HTMLButtonElement>(".kin-loose-stack")?.click());
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-    const call = must(vi.mocked(sidebarCommand).mock.calls[0], "stack call");
+    const call = must(vi.mocked(sidebarCommand).mock.calls[0], "group call");
     expect(JSON.stringify(call)).not.toContain("Ring buffers");
     expect(toasts.value.map((t) => t.text).join(" ")).not.toContain("Ring buffers");
   });

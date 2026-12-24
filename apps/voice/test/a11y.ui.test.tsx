@@ -49,4 +49,11 @@ describe("Voice", () => {
     await show({ phase: "answering", status: "Mini", text: "It is noon." });
     expect(live()).toEqual(["Mini: It is noon."]);
   });
+
+  it("says a missing speech model once when a talk stops at it, and leaves the clocks and set-up card out of what is read", async () => {
+    await show({ phase: "error", status: "Needs attention", text: "Set up a voice model.", error: { kind: "setup", message: "Set up a voice model." } });
+    expect(live()).toEqual(["Voice needs a speech model"]);
+    await show({ phase: "listening", status: "Listening", call: { title: "Scout", kind: "bot", since: Date.now() - 65_000 } });
+    expect(live()).toEqual(["Listening"]);
+  });
 });

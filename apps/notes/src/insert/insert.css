@@ -1,0 +1,11 @@
+/* "Type / to add" (labs): the menu at the caret is the kit's menu; the keyboard stays in the note, so the row it is on is
+   lit by its state and not by focus. */
+.insert-menu .mi[aria-selected="true"], .insert-menu .mi[aria-selected="true"] :is(.t, .mi-ic, .mi-k, .mi-sub) { color: var(--on-accent, var(--ground)); }
+.insert-menu .mi[aria-selected="true"] { background: var(--accent-fill); }
+.insert-menu .mi { cursor: pointer; }
+.insert-menu .mi-k { font-family: var(--mono); font-size: var(--fs-meta); letter-spacing: 0; }
+.insert-menu .insert-glyph { font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: 1; }
+@media (forced-colors: active) {
+  .insert-menu .mi[aria-selected="true"] { background: Highlight; forced-color-adjust: none; }
+  .insert-menu .mi[aria-selected="true"], .insert-menu .mi[aria-selected="true"] :is(.t, .mi-ic, .mi-k, .mi-sub) { color: HighlightText; }
+}

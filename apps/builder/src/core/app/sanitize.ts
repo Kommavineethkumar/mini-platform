@@ -15,6 +15,7 @@
 // The kit's tokens.css is injected before the model's <style> by the preview/package step, not here.
 // Running `sanitize` on its own output changes nothing. Pure: no DOM, no Preact.
 
+import { isPagelessType } from "./jobs";
 import { helpersFor } from "./kit";
 import { applyStyle, attrsOf, editStyles, readStyle, styleElement } from "./look";
 
@@ -60,12 +61,12 @@ export function sanitize(input: string): Sanitized {
 }
 
 /**
- * A runnable inline script with the kit helpers it calls and does not declare (kit.ts `helpersFor`), added at
+ * A runnable inline script, or a scheduled job (jobs.ts), with the kit helpers it calls and does not declare (kit.ts `helpersFor`), added at
  * its end so the model's line numbers stay as they were. Once added they are declared, so a second pass adds nothing.
  */
 function withHelpers(script: string): string {
   const m = /^<script\b([^>]*)>([\s\S]*?)(<\/script\s*>)$/i.exec(script);
-  if (!m || hasAttr(m[1] ?? "", "src") || !JS_TYPES.has(scriptType(m[1] ?? ""))) return script;
+  if (!m || hasAttr(m[1] ?? "", "src") || !(JS_TYPES.has(scriptType(m[1] ?? "")) || isPagelessType(scriptType(m[1] ?? "")))) return script;
   const helpers = helpersFor(m[2] ?? "");
   if (helpers === "") return script;
   return `<script${m[1]}>${(m[2] ?? "").replace(/\s*$/, "")}\n${helpers}\n${m[3]}`;

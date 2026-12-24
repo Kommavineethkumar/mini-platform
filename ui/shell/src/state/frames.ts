@@ -7,8 +7,10 @@ import { api, type ShellApp } from "../api/client";
 import { allFrames, callFrame, frameById, post } from "../frame/bridge";
 import { CORE, type ViewItem } from "./layout";
 import { DISCARD_GRACE_MS, DEFAULT_KEEP_ALIVE, checkpointDecision, clampLimit, park, planDiscard, removedItems, reusable, touch, type Parked } from "./frameLru";
-import { activeContext, appById, eventTaps, hiddenFrames, hooks, layout, readSetting, titles, toast, windowMode } from "./store";
-import { sameContext } from "./contextSwitch";
+import { activeContext, appById, contexts, eventTaps, hiddenFrames, hooks, layout, readSetting, titles, toast, windowMode } from "./store";
+import { resolveContext, sameContext } from "./contextSwitch";
+import { connectOtherWorkspace, otherFrames, type OtherFrame } from "./otherWorkspace";
+import { innerIdOf, isOtherItem } from "./otherWorkspaceModel";
 import { postDesktop } from "./occlusion";
 import { bandDock, bandDockItem, type BandDock } from "./bandDock";
 
@@ -61,6 +63,8 @@ let lastMounted: ReadonlyMap<string, Mounted> = new Map();
 export const mountedFrames = computed<ReadonlyMap<string, Mounted>>(() => {
   const out = new Map<string, Mounted>();
   for (const i of layout.value.items) if (i.appId !== CORE) out.set(i.id, { item: i, kind: "layout" });
+  // An app of another workspace in a pane of this one (D103): its frame is bound to that workspace.
+  for (const [id, f] of otherFrames.value) out.set(id, { item: f.item, kind: "layout", app: f.app, context: f.context });
   const top = windowMode.kind === "main" ? bandDock.value : null;
   if (top) { const item = dockedItem(top); out.set(item.id, { item, kind: "layout" }); }
   for (const p of parked.value) if (!out.has(p.item.id)) out.set(p.item.id, { item: p.item, kind: "parked", app: p.app, context: p.context });
@@ -74,8 +78,17 @@ export const mountedFrames = computed<ReadonlyMap<string, Mounted>>(() => {
 const lastTitles = new Map<string, { title: string; subtitle?: string }>();
 export function rememberTitle(id: string, t: { title: string; subtitle?: string }) { lastTitles.set(id, t); }
 
+/** The title a view that waits hidden last said, or undefined. */
+export const parkedTitle = (id: string): { title: string; subtitle?: string } | undefined => lastTitles.get(id);
+
 const isKeepAlive = (item: ViewItem, app?: ShellApp) =>
   (app ?? appById.value.get(item.appId))?.manifest.views.find((v) => v.id === item.viewId)?.keepAlive === true;
+
+/**
+ * Hidden views that are at work, by their own sidebar row (`state.loading` with `ownerInstance`): an app being built, say. They are
+ * not let go to save memory, or leaving a build for another app would end it. State/sidebar.ts fills it.
+ */
+export const busyViews = signal<ReadonlySet<string>>(new Set());
 
 /** Views the person closed (⌘W, Close view, Close and stop): their frames go at once. */
 const closing = new Set<string>();
@@ -141,7 +154,7 @@ function enforce() {
   const ids = new Set(parkedNow.map((p) => p.item.id));
   for (const id of [...retained, ...checks.keys()]) if (!ids.has(id)) forgetCheck(id);
   const byId = new Map(parkedNow.map((p) => [p.item.id, p.app]));
-  discard(planDiscard(parkedNow, keepAliveLimit.value, (item) => isKeepAlive(item, byId.get(item.id)), new Set([...discarding.value, ...retained])));
+  discard(planDiscard(parkedNow, keepAliveLimit.value, (item) => busyViews.peek().has(item.id) || isKeepAlive(item, byId.get(item.id)), new Set([...discarding.value, ...retained])));
 }
 
 /**
@@ -159,6 +172,18 @@ export function quitPrep(): Promise<void> {
   return new Promise((resolve) => { setTimeout(resolve, DISCARD_GRACE_MS); });
 }
 
+/**
+ * The person closed an app from the sidebar while its views wait hidden: each is told to save and then goes, as a view that is
+ * let go to save memory does (an Editor that cannot save stays, and says so). Views in the layout are the store's to close.
+ * Returns the ones told to go.
+ */
+export function closeParked(appId: string): string[] {
+  const ctx = activeContext.peek();
+  const ids = parked.peek().filter((p) => p.item.appId === appId && (!p.context || sameContext(p.context, ctx))).map((p) => p.item.id);
+  discard(ids);
+  return ids;
+}
+
 /** Note that a frame was on screen (LRU order). */
 export function markShown(id: string, now = Date.now()) {
   if (parked.value.some((p) => p.item.id === id)) parked.value = touch(parked.value, id, now);
@@ -169,10 +194,12 @@ let started = false;
 export function startFrameLifecycle() {
   if (started) return;
   started = true;
+  connectOtherWorkspace();
   hooks.framesClosed = (items, appId) => {
     for (const i of items) {
-      closing.add(i.id);
-      postDesktop({ type: "view.closed", viewInstance: i.id });
+      const id = isOtherItem(i) ? innerIdOf(i.id) : i.id;
+      closing.add(id);
+      postDesktop({ type: "view.closed", viewInstance: id });
     }
     if (appId) {
       closingApps.add(appId);
@@ -183,13 +210,19 @@ export function startFrameLifecycle() {
       }
     }
   };
-  hooks.reuseFrame = (appId, viewId) => reusable(parked.value, appId, viewId, discarding.value);
+  hooks.reuseFrame = (appId, viewId, want) => reusable(parked.value, appId, viewId, discarding.value, want);
 
-  let prev: readonly ViewItem[] = layout.peek().items;
+  // The frames in the layout: its app panes, and the app inside each pane from another workspace.
+  const framed = (items: readonly ViewItem[], others: ReadonlyMap<string, OtherFrame>) => (others.size ? [...items, ...[...others.values()].map((f) => f.item)] : items);
+  let prevOthers = otherFrames.peek();
+  let prev: readonly ViewItem[] = framed(layout.peek().items, prevOthers);
   let prevApps: ReadonlyMap<string, ShellApp> = appById.peek();
   let prevContext: Context | undefined = activeContext.peek();
   effect(() => {
-    const next = layout.value.items;
+    const others = otherFrames.value;
+    const leftOthers = prevOthers;
+    prevOthers = others;
+    const next = framed(layout.value.items, others);
     const left = removedItems(prev, next, CORE);
     const leftApps = prevApps;
     const leftContext = prevContext;
@@ -198,12 +231,14 @@ export function startFrameLifecycle() {
     prevContext = activeContext.peek();
     const inLayout = new Set(next.map((i) => i.id));
     const cur = parked.peek();
-    const closedNow = new Set(closing);
+    // A workspace that is no longer the person's is not kept warm behind their back.
+    const lost = (id: string) => { const f = leftOthers.get(id); return !!f && !resolveContext(contexts.peek(), f.context); };
+    const closedNow = new Set([...closing, ...left.filter((i) => lost(i.id)).map((i) => i.id)]);
     for (const p of cur) if (closingApps.has(p.item.appId)) closedNow.add(p.item.id);
     closing.clear(); closingApps.clear();
     if (!left.length && !cur.some((p) => inLayout.has(p.item.id) || closedNow.has(p.item.id))) return;
     batch(() => {
-      parked.value = park(cur, left, inLayout, closedNow, Date.now(), (it) => ({ app: leftApps.get(it.appId), context: leftContext }));
+      parked.value = park(cur, left, inLayout, closedNow, Date.now(), (it) => leftOthers.get(it.id) ?? { app: leftApps.get(it.appId), context: leftContext });
       // A view that came back gets its live title again (the store dropped it when the view left).
       const back = cur.filter((p) => inLayout.has(p.item.id) && lastTitles.has(p.item.id) && !titles.peek()[p.item.id]);
       if (back.length) titles.value = { ...titles.peek(), ...Object.fromEntries(back.map((p) => [p.item.id, lastTitles.get(p.item.id)!])) };
@@ -221,7 +256,7 @@ export function startFrameLifecycle() {
     for (const p of gone) postDesktop({ type: "view.closed", viewInstance: p.item.id });
     parked.value = parked.peek().filter((p) => !gone.includes(p));
   });
-  effect(() => { keepAliveLimit.value; enforce(); });
+  effect(() => { keepAliveLimit.value; busyViews.value; enforce(); });
 
   const loadLimit = () => api.coreSettings().then((s) => {
     const v = readSetting<unknown>(s as Record<string, unknown>, "frames.keepAlive", readSetting<unknown>(s as Record<string, unknown>, "core.frames.keepAlive", DEFAULT_KEEP_ALIVE));

@@ -142,11 +142,12 @@ it("hosts a solo pane's tabs only while the focused sidebar shows them", async (
     publish("b1");
     await tick();
     const toggle = () => must(q<HTMLButtonElement>(".th-workspace button"));
-    expect(toggle().textContent).toContain("Workspace");
+    expect(toggle().textContent).toBe("Show everything");
     expect(calls("toolbar.hosted").at(-1)?.args.tabs).toBe(true);
     publish("b1", state({ hosted: true, hostedTabs: true }));
     act(() => toggle().click());
     await tick();
+    expect(toggle().textContent).toBe("Show only tabs");
     expect(calls("toolbar.hosted").at(-1)?.args.tabs).toBe(false);
     act(() => toggle().click());
     publish("b1", state({ hosted: true, hostedTabs: true }));

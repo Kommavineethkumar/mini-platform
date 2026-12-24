@@ -126,12 +126,14 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `retention?` | `RetentionDecl[]` | How long the app's own `storage.kv` data may be kept, per data class (CONTRACT § 2 "Retention"). |
 | `kind?` | `AppKind` | Optional declared kind. The kind is derived from the rest of the manifest (`deriveKind`); a kind that disagrees is an install error. Old hosts ignore it. |
 | `extends?` | `Extends[]` | Plugins and packs: the host app extension points this package attaches to. |
-| `contributes?` | `Record<string, unknown>` | Plugins: what the package adds to each extension point, keyed by point id (validated against the point by AK2). |
+| `extensionPoints?` | `ExtensionPoint[]` | Apps: where add-ons may add something (`./extensionPoints`). An add-on names one of these points in its own `extends`. |
+| `contributes?` | `Record<string, unknown>` | Plugins: what the package adds to each extension point, keyed by point id. The shell checks it against the point. |
 | `webExtension?` | `Record<string, unknown>` | Extensions: the WebExtension that runs inside a browser engine (shape settled by AK12). |
 | `pack?` | `PackBlock` | Packs: `{type, engine \| languagePack \| theme}`. A pack never has `entry.worker`. |
 | `background?` | `BackgroundBlock` | Services and background work: triggers, budgets, consent (AK11; `./background`). |
 | `surfaces?` | `SurfaceDef[]` | Where the app shows up (status line, settings page, ...) and what each place may use (AK7; `./surfaces`). |
 | `topbar?` | `TopbarBlock` | Fixed top-bar actions shown while the app is focused (AK17; `./topbar`). |
+| `launcher?` | `LauncherBlock` | Commands this package adds to the launcher (CONTRACT § 2 "Launcher commands"; `./launcher`). |
 | `intro?` | `IntroBlock` | A short note shown once to each person the first time they open this version (Labs: First look; plain text only). |
 | `devKeys?` | `string[]` | Public Ed25519 keys allowed to patch this install, or ["*"] for everyone. |
 | `engine?` | `EngineBlock` | Engine packs, the older way: the engine block at the top level (CONTRACT § 3.6). New packs use `pack.engine`; read it with `engineBlock(manifest)`. |
@@ -396,6 +398,10 @@ A value of the wrong type, or a key you did not declare, is refused. See [Storag
 **New** (CONTRACT § 2 "Top-bar actions", § 3.7 "Presentation levels"; the guide is [Top-bar actions and widget privacy](top-bar-and-privacy.md)). `topbar.actions` lists up to 12 of your own actions to show as buttons in the top band while your app is focused (five at a time, the rest behind More). `widgets[].privacy` is `public`, `private` (the default) or `secret` and decides how much of a widget Presenting mode, the lock screen and team views draw.
 
 `topbar.activities` (AK18) declares up to 8 alerts that Mini starts from a trigger (your app's own event, one of its schedules, or an allowed host event) under the person's consent, Do Not Disturb, mute and rate limits. The guide is [Alerts in the top bar](activities.md).
+
+## launcher
+
+**New** (CONTRACT § 2 "Launcher commands", § 5 "Launcher screens"; the guide is [Commands and screens in the launcher](launcher.md)). `launcher.commands` adds up to 20 rows to Mini's launcher. Each runs one of your actions (`mode: "run"`), opens one of your views (`"open"`), or asks one of your actions for a list or a detail that Mini draws in the launcher (`"screen"`).
 
 ## intro (Labs: First look)
 

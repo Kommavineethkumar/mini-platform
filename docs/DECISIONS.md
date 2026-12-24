@@ -2,6 +2,64 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-23: Building and extending apps
+
+Eight ideas about how apps are built and extended, taken as refinements of what Mini has. D25, D28 and D31 stand as they are. Nothing here is published outside this repository.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D110 | What an app needs from the computer | An app names, in `requires`, the capabilities of its own it can't work without. The Library says so before an install, with the reason, on a Mini that lacks them ("Not on this computer"), and "Install anyway" stays. Everything else an app declares stays optional, and is said only where it is missing. Two more tags say that an app works in the background, or uses this computer. | One list instead of a native and a web version of each app. An app with nothing in `requires` installs everywhere, as before. |
+| D111 | The web kit outside this repository | `@mini/types`, `@mini/sdk` and `@mini/kit` are packed as plain JavaScript with types by `tools/pack-sdk.mjs`, and an app in its own folder is scaffolded against those files. The packages stay private: no public registry. | Someone can build an app without a copy of this repository. Putting the packages on a registry is the owner's step. |
+| D112 | The first place an app opens to add-ons | A menu, and only a menu: `extensionPoints` with the slot `context-menu`. The Editor is first, with its More menu. A row runs an action of the add-on that changes nothing itself, and the app decides what to do with the answer. No add-on draws inside an app, and nothing patches an app's code. | Add-ons fill only what an app offers (D25). The other slots of `docs/design/app-kinds.md` § 4.5 wait until an app needs one. |
+| D113 | Trying an action for a website | On a practice copy: an outline of the page's fields and buttons, with the site's answer written by the person as an example. Not a copy of the page itself, which would have to load the site's files, and no record of what a site really sends. The result is an ordinary recipe that asks before a press that could change something. Labs, off by default. | "Nothing reaches the site" is true by construction. There is one place to run, edit and schedule actions: Recipes. |
+| D114 | A new version of an app that is open | The open page gets the same 300 ms to save as a hidden one, then the new version opens in its place. Mini does not restart, and an update still waits for a click (D28). A failed update, and Mini going back to the earlier version, are said in words. | One rule in the pane covers every way a version changes. An app keeps unsaved work by saving on `discarding`. |
+| D115 | Background work from outside Mini | It stays off until the person turns it on, and the ready screen and the app's page say so, with the one press that does it. | No change to what may run. The offer is not shown where the organization blocks such services. |
+| D116 | Building an app together | Builder keeps an app for each session, known by its title, and never changes another session's app. A build that was cut short is told to the session as stopped. The feature stays in Labs. | A renamed session gets a new app at its next change, because the link says nothing else about a session. |
+
+## 2026-12-23: Portal setup, servers, the company's look and slides
+
+Ideas 15, 17 and 35 of the owner's list of 2026-12-23. The owner asked for the existing features to be refined and finished without step-by-step approval; these are the builder's calls, for the owner to change.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D121 | Setting a portal up from a browser | The portal serves its own `/setup` page and prints a link to it. The page is two steps (your account; your team and who may join), then invitations. What the operator chose is stored in the portal and changed there or in the Portal app; a flag or variable given at start wins and shows as fixed. The one-time code stays the only way to become the operator. | A server needs no config file and no restart to be set up, and a configured one keeps doing what its file says. The page selects "People you invite", while a portal nobody set up in a browser keeps today's default (anyone may sign up), so existing servers do not change. The address comes from the browser that opened the page, unless that is only this computer. |
+| D122 | The portal's front page | `/` says what the address is and links to Mini's downloads; it leads to `/setup` while there is no operator. It showed the help for using Mini from another device, which stays at `/remote`. | Someone who is sent a team's address sees what to do with it. |
+| D123 | What an export to slides is | A PowerPoint file of shapes and text that can be edited, not pictures of them; Keynote, Google Slides and LibreOffice open the same file. A frame is a slide, because Present already shows frames as slides, so a board needs no second way to say what its slides are. PDF is left to the program the slides are opened in. | `ui/deck` (`@mini/deck`) writes the file without a dependency; Canvas is its first user. |
+| D150 | Whose look it is | A name, a colour and a logo belong to the **organisation**. Every team workspace and project of it shows them; a personal workspace has none (the workspace model, D86). They mark things that are the team's: its invitation page, its row in Mini, its slides. They never replace the person's own accent, which stays one choice on the root (CONVENTIONS, "The accent is set on the root only"). | One place to set it (Portal > Organisation), from a picture file or pasted SVG. No separate look per workspace: two looks for one team would have to be kept in step. The invitation page shows it only while the invitation can still be used, so a spent link does not say whose it was. |
+
+## 2026-12-24: Reaching the menu bar window (see "Opening it" in `docs/superpowers/specs/2026-12-24-menubar-ask-see-start-design.md`)
+
+The owner asked for the window to be useful from anywhere. The details are the builder's calls.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D130 | A key opens the menu bar window from any app | ⌃⌘M on a Mac, Ctrl+Alt+J on Windows and Linux. It is one of the person's shortcuts (Settings › Shortcuts, also shown in Settings › Menu bar): changed, removed and reset like any other. The same key closes it. | Mini registers a second system-wide key beside search. When another app holds the key, it works only inside Mini and Settings says so. On a Mac the window takes the keyboard without bringing Mini forward, as the palette does, so closing it leaves the person in the app they were in. |
+
+## 2026-12-24: Open apps in the sidebar (see `docs/design/open-apps.md`)
+
+Builder's calls, made while making open apps easy to switch between.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D127 | Moving between open apps | (1) Every open app has one row in the sidebar, in the order the apps were opened. The apps on screen are opened out with their items; each of the others is one line, and a triangle looks inside without leaving the app in front. (2) A press on a row, or Ctrl+` for the last app, brings the app back as it was left. (3) An app may have several views at work: asked for another document while it is busy, it can say so and Mini opens another view, and the first goes on hidden. | Showing only the front app's items was turned down: another app's item would take two trips. The other layouts show the same rows above their list. An app is never closed because another was opened over it. |
+
+## 2026-12-24: The menu bar window (see `docs/superpowers/specs/2026-12-24-menubar-ask-see-start-design.md`)
+
+The owner chose the layout from a clickable design: "Ask, see, start", the control panel with it, "Ask" named "Chat", and the conversation as its own view.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D120 | The menu bar window asks, shows and starts | One box sends a chat message to Mini's agent, a sentence to the Builder or a note to Notes, through the actions those apps already offer, run as the person: the same rules, approvals and default mode as in Mini. A message turns the window into its conversation. A control panel, one press away, holds switches (Pause work, Do Not Disturb, Presenting) and the pinned actions. The window is as tall as its content, 200 to 600 points. | The main shell still owns everything (D27's glance model): the window keeps only unsent words, and a lock forgets what was asked there. The notch island can neither ask nor switch. Linux still has the tray menu only. |
+| D131 | An answer shows in the menu bar window as it is written | A worker can read a capability stream as it comes (`ctx.capStream`), the same call as `ctx.cap` with the same checks and limits. The Agent uses it only for an ask its owner makes with `live`: it then saves the run at most every 0.6 s while it writes, and `agent.run.get.v1` with `live` gives the owner's own window the words so far. | Every worker call has its own context, so the words have to go through storage. Another app, an agent or a phone card gets the answer only when it is finished, as before, and a run nobody watches still takes each reply whole and writes nothing extra. |
+
+## 2026-12-23: A pane from another workspace (see the workspace model, pull request 565)
+
+Builder's calls, made while letting two workspaces share one window. Waiting for the owner's review in the pull request.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D103 | Two workspaces side by side | (1) One pane can show an app of another workspace of the person's. The window stays in its own workspace: the sidebar, the palette, agents and the layout keep working in the one in front. (2) The pane is a page of the shell that hosts the app's frame, not an app pane with a mark on it. So a row, an open or an agent's action that looks for "the Notes pane" can only find this workspace's. (3) The app's token is bound to the other workspace's address, as in its own window, and the host checks each call against it. Nothing is carried across: what the person copies or drags by hand is what moves. (4) A line above the app always says whose workspace it is, and has the way there. (5) What the app opens stays in its workspace, in the same pane or one beside it. (6) A workspace the person loses shows as gone and its app stops. (7) It opens from the workspace menu ("Show another workspace beside this") and the palette ("Show beside this: …"). | `state/otherWorkspaceModel.ts`, `state/otherWorkspace.ts` (`openOtherWorkspace`), `frame/OtherWorkspacePane.tsx`. Saved with the layout as an address (account, organisation, workspace, project). A shared layout carries no address, so the pane asks which workspace. The learning pane can call `openOtherWorkspace({context, app, view, params})`. The pane is not offered in a separate window or where only one pane fits. |
+
 ## 2026-12-23: Tabs, chats and sessions share the same actions (see `docs/dev/SIMPLE_FIRST.md`)
 
 Builder's calls, made while making the sidebar's rows work together. Waiting for the owner's review in the pull request.

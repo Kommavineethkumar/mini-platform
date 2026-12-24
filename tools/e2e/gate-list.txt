@@ -13,6 +13,12 @@
 # MINI_SHOTS (screenshot and output directory; set it to keep output out of /tmp).
 
 app-release.e2e.mjs
+# Added 2026-12-24 with records a workspace shares (docs/design/builder-team-data.md): a built app, two people and one Portal, in 9
+# checks. Needs node_modules (Vite) and the built sdk (`pnpm build`).
+team-records.e2e.mjs
+# Added 2026-12-24 with the menu bar window (D120): chat, approve in place, note, app draft, switches and lock, in 9 checks. Needs packed
+# Agent, Builder and Notes (`pnpm build`).
+menubar.e2e.mjs
 # Added 2026-11-24 with the bot experience: the Agent's own script (apps/agent/test/e2e/bot.e2e.mjs), run from here.
 # Passed three runs in a row on the real host with a scripted model. Needs the built Agent, Recipes and Notes
 # (`pnpm build`, an earlier gate step).

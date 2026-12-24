@@ -108,7 +108,7 @@ fn refused(p: &TestPortal, id: &str, token: &str) -> String {
 }
 
 /// Calls the service as the token's user, so a test can say what time it is.
-fn as_user<T: Send + 'static>(p: &TestPortal, token: &str, f: impl FnOnce(&mut dyn Tx, &User) -> MiniResult<T> + Send + 'static) -> MiniResult<T> {
+fn as_user<T: Send + 'static>(p: &TestPortal, token: &str, f: impl FnOnce(&mut Tx<'_>, &User) -> MiniResult<T> + Send + 'static) -> MiniResult<T> {
     let me = p.ok(p.get("/me", token))["user"]["id"].as_str().unwrap().to_string();
     p.rt.block_on(p.portal.as_ref().unwrap().state().store.write(move |tx| {
         let u = tx.user_by_id(&me)?.unwrap();
@@ -145,6 +145,9 @@ fn store_snapshot(p: &TestPortal, t: &Teams, token: &str, content: &str) -> Stri
             revoked_by: None,
             pinned_at: None,
             pinned_by: None,
+            revision: 1,
+            updated_at: None,
+            updated_by: None,
         })
     })
     .unwrap();

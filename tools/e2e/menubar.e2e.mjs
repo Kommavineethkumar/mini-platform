@@ -1,0 +1,261 @@
+// The menu bar window, end to end on the real host with the real Agent, Builder and Notes and a scripted model: chat and follow up,
+// allow a step in place, start an app, save a note, the control panel's switches, and what a lock leaves. The desktop's part (carrying
+// messages between the main window and the menu bar window, crates/mini-desktop/src/app.rs) is played by `relay` below.
+// Run: node tools/e2e/menubar.e2e.mjs --binary target/debug/mini
+import assert from "node:assert/strict";
+import { startMockModel } from "../../apps/agent/test/e2e/mock-model.mjs";
+import { check, done, setup, snap } from "./lib.mjs";
+
+const t = await setup();
+const { host, browser } = t;
+const model = await startMockModel(0);
+const call = async (method, path, body) => {
+  const r = await fetch(`${host.url}/api/v1${path}`, { method, headers: { Authorization: `Bearer ${host.shellToken}`, "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
+  const json = await r.json().catch(() => ({}));
+  assert.ok(r.ok, `${method} ${path}: ${r.status} ${JSON.stringify(json).slice(0, 300)}`);
+  return json;
+};
+const until = async (fn, what, ms = 20000) => {
+  const end = Date.now() + ms;
+  for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(`timed out: ${what}`); await new Promise((r) => setTimeout(r, 100)); }
+};
+
+const errors = [];
+let main, menu, shown = true, latest = null, pausedUntil = null, locked = false;
+const said = [], sizes = [], sent = [], keys = [];
+const run = (page, hook, msg) => page.evaluate(([h, m]) => window.__MINI_SHELL__?.[h]?.(m), [hook, msg]);
+const push = () => run(menu, "menubarShown", { shown, snapshot: { locked, pausedUntil, services: 0, routines: 0, pendingApprovals: 0 } });
+/** What app.rs does with each message. */
+async function relay(from, raw) {
+  const m = JSON.parse(raw);
+  if (from === "main" && m.type === "glance") { latest = m.model; if (menu) await run(menu, "glance", latest); }
+  if (from === "main" && m.name === "menubar") { keys.push(m); if (m.type === "shortcut.register") await run(main, "shortcutResult", { name: "menubar", ok: !m.accelerator.includes("KeyY"), reason: "Another application already uses that shortcut." }); }
+  if (from === "main" && m.type === "glance.result") await run(menu, "glanceResult", { id: m.id, ok: m.ok, message: m.message });
+  if (from !== "menubar") return;
+  sent.push(m);
+  if (m.type === "menubar.ready") { await push(); if (latest) await run(menu, "glance", latest); else await run(main, "glanceWatch", { open: true, resend: true }); }
+  if (m.type === "menubar.size") sizes.push(m.height);
+  if (m.type === "menubar.action") {
+    said.push(m.op);
+    if (m.op === "pause" || m.op === "resume") { pausedUntil = m.op === "pause" ? Date.now() + 3_600_000 : null; await push(); }
+  }
+  if (m.type === "glance.act") await run(main, "glanceDispatch", { from: "menubar", id: m.id, act: m.act });
+}
+const open = async (name, path, viewport) => {
+  const ctx = await browser.newContext({ viewport, colorScheme: "dark" });
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => errors.push(`[${name}] ${e.message}`));
+  await page.exposeFunction("__toDesktop", (raw) => relay(name, raw).catch((e) => { if (!/closed|navigat/.test(e.message)) errors.push(`[relay ${name}] ${e.message}`); }));
+  await page.addInitScript(() => { window.__MINI__ = { ...(window.__MINI__ ?? {}), desktop: true, platform: "macos" }; window.ipc = { postMessage: (raw) => { window.__toDesktop(raw); } }; });
+  await page.goto(host.url + path);
+  return page;
+};
+/** The popover at the size the desktop would give it. */
+const shot = async (name) => { await menu.waitForTimeout(300); await menu.setViewportSize({ width: 360, height: Math.min(600, Math.max(200, Math.round(sizes.at(-1) ?? 380))) }); await snap(menu, name); };
+const box = () => menu.locator("textarea");
+const answers = () => menu.locator(".mb-answer");
+const view = () => menu.locator(".mb-pop").getAttribute("data-view");
+
+try {
+  for (const app of ["dev.mini.agent", "dev.mini.builder", "dev.mini.notes"]) await host.install(app);
+  await call("POST", "/models/providers", { id: "mock", kind: "openai_compatible", baseUrl: `http://127.0.0.1:${model.port}/v1`, models: ["mock-agent-1"], default: true });
+  main = await open("main", "/", { width: 1200, height: 800 });
+  await main.getByRole("complementary", { name: "Sidebar" }).waitFor({ timeout: 30000 });
+  menu = await open("menubar", "/?menubar=1", { width: 360, height: 380 });
+
+  await check("home: the box offers Chat, Build and Note, and all is quiet", async () => {
+    await menu.locator(".mb-mode").first().waitFor({ timeout: 20000 });
+    assert.deepEqual(await menu.locator(".mb-mode").allTextContents(), ["Chat", "Build", "Note"]);
+    assert.equal(await menu.locator(".mb-line").textContent(), "All quiet");
+    await shot("menubar-home");
+  });
+
+  await check("chat: a message opens the conversation and the agent answers in it", async () => {
+    await box().fill("Hello there");
+    await box().press("Enter");
+    await menu.locator(".mb-head.is-chat").waitFor();
+    await answers().first().waitFor({ timeout: 30000 });
+    assert.match(await answers().first().textContent(), /I'm Mini's agent/);
+    await until(async () => (await menu.locator(".mb-line").textContent()) === "Your conversation", "an answered chat is not called running");
+    await shot("menubar-chat");
+  });
+
+  await check("chat: the chat is kept in the Agent, and a follow-up goes on in it", async () => {
+    const before = await call("POST", "/actions/invoke", { action: "agent.conversations.list.v1", input: {} }).catch(() => null);
+    await box().fill("And once more");
+    await box().press("Enter");
+    // Written while Mini works, it is held and goes by itself.
+    await menu.locator(".mb-going").waitFor();
+    await box().fill("One last thing");
+    await box().press("Enter");
+    await menu.getByText("Sends when Mini is done").waitFor({ timeout: 3000 });
+    await until(async () => (await answers().count()) === 3, "the held message was sent and answered", 40000);
+    assert.equal(await box().inputValue(), "");
+    const after = await call("POST", "/actions/invoke", { action: "agent.conversations.list.v1", input: {} }).catch(() => null);
+    if (before && after) assert.equal(JSON.stringify(after.output).split("\"id\"").length, JSON.stringify(before.output).split("\"id\"").length, "no second chat was made");
+    const asks = model.calls.filter((c) => c.messages?.some((m) => m.role === "user" && String(m.content).includes("And once more")));
+    assert.ok(asks.some((c) => c.messages.some((m) => String(m.content).includes("Hello there"))), "the follow-up was sent with the first message before it");
+  });
+
+  await check("chat: an answer shows as it is written", async () => {
+    const before = await menu.locator(".mb-mini").count();
+    await box().fill("Tell me slowly");
+    await box().press("Enter");
+    const part = menu.locator('.mb-mini[data-state="working"] .mb-answer');
+    await part.waitFor({ timeout: 10000 });
+    const early = await part.textContent();
+    assert.match(early, /^First words\. word1 /);
+    assert.doesNotMatch(early, /last words/);
+    await shot("menubar-writing");
+    await until(async () => (await menu.locator('.mb-mini[data-state="done"]').count()) === before + 1, "the whole answer", 20000);
+    assert.match(await answers().last().textContent(), /last words\.$/);
+  });
+
+  await check("chat: a step that needs a yes is answered in the window, and the run goes on", async () => {
+    await box().fill("Make a note: buy oat milk");
+    await box().press("Enter");
+    const allow = menu.locator(".mb-req .btn.primary").first();
+    await allow.waitFor({ timeout: 30000 });
+    await shot("menubar-needs-you");
+    assert.equal(await menu.locator(".mb-line").textContent(), "Your conversation");
+    assert.equal(await menu.locator(".mb-face").getAttribute("data-mood"), "needs-you");
+    if ((await allow.textContent())?.trim() === "Allow once") {
+      await until(async () => allow.isEnabled(), "Allow once wakes");
+      await allow.click();
+      await until(async () => (await menu.locator('.mb-mini[data-state="done"]').count()) === 5, "the answer after the yes", 30000);
+      assert.match(await answers().last().textContent(), /Saved it as a new note/);
+    } else {
+      await menu.getByRole("button", { name: "Stop", exact: true }).first().click();
+      await until(async () => (await menu.locator(".mb-going").count()) === 0, "stopped");
+    }
+  });
+
+  await check("note: saved to Notes without leaving home", async () => {
+    await menu.getByRole("button", { name: "Back", exact: true }).click();
+    await menu.getByRole("radio", { name: "Note" }).click();
+    await box().fill("Call the printer");
+    await box().press("Enter");
+    await menu.getByText("Saved to Notes").waitFor({ timeout: 15000 });
+    assert.equal(await view(), "home");
+    const notes = await call("POST", "/actions/invoke", { action: "notes.list.v1", input: {} });
+    assert.match(JSON.stringify(notes.output), /Call the printer/);
+  });
+
+  await check("build: one sentence makes a draft in Builder", async () => {
+    await menu.getByRole("radio", { name: "Build" }).click();
+    await box().fill("A habit tracker with a name and a done date");
+    await box().press("Enter");
+    await menu.locator(".mb-made", { hasText: /Draft ready/ }).waitFor({ timeout: 30000 });
+    await shot("menubar-build");
+    await menu.locator(".mb-made").getByRole("button", { name: "Open" }).click();
+    await until(() => main.frames().some((f) => f.url().includes("/apps/dev.mini.builder/")), "Builder opens in Mini");
+  });
+
+  await check("control panel: Do Not Disturb and Presenting are set in Mini, Pause in place", async () => {
+    await menu.getByRole("button", { name: "Control panel" }).click();
+    const dnd = menu.locator(".mb-tile", { hasText: "Do Not Disturb" }), presenting = menu.locator(".mb-tile", { hasText: "Presenting" });
+    await dnd.click();
+    await until(async () => (await dnd.getAttribute("aria-pressed")) === "true", "Do Not Disturb on");
+    await shot("menubar-panel");
+    await presenting.click();
+    await until(async () => (await presenting.getAttribute("aria-pressed")) === "true", "Presenting on");
+    assert.equal(latest.audience, "presenting");
+    assert.equal(latest.chat, undefined);
+    assert.doesNotMatch(JSON.stringify(latest), /Hello there|oat milk|printer/);
+    await presenting.click();
+    await until(async () => (await presenting.getAttribute("aria-pressed")) === "false", "Presenting off");
+    await dnd.click();
+    await until(async () => (await dnd.getAttribute("aria-pressed")) === "false", "Do Not Disturb off");
+    await menu.locator(".mb-tile", { hasText: "Pause work" }).click();
+    await until(async () => /^Paused/.test((await menu.locator(".mb-line").textContent()) ?? ""), "paused");
+    assert.equal(await view(), "panel");
+    await menu.locator(".mb-tile", { hasText: "Pause work" }).click();
+  });
+
+  await check("pick up: a recent chat goes on in the window, in the same chat", async () => {
+    await menu.getByRole("button", { name: "Back", exact: true }).click();
+    if (await menu.locator(".mb-row.is-held").count()) {
+      await menu.locator(".mb-row.is-held").click();
+      await menu.getByRole("button", { name: "New chat" }).click();
+    }
+    const row = menu.locator('[aria-label="Pick up where you left off"] .mb-row').first();
+    await row.waitFor({ timeout: 10000 });
+    await row.click();
+    await menu.locator(".mb-head.is-chat").waitFor({ timeout: 10000 });
+    assert.match(await menu.locator(".mb-chat").textContent(), /Hello there/);
+    await shot("menubar-pick-up");
+    const before = await answers().count();
+    await box().fill("Still with me?");
+    await box().press("Enter");
+    await until(async () => (await answers().count()) === before + 1, "an answer in the chat that was picked up", 30000);
+    const asks = model.calls.filter((c) => c.messages?.some((m) => m.role === "user" && String(m.content).includes("Still with me?")));
+    assert.ok(asks.some((c) => c.messages.some((m) => String(m.content).includes("Hello there"))), "it was sent to the chat it was picked up from");
+  });
+
+  await check("bots: one of the person's bots is picked from the name and answers in its own chat", async () => {
+    const made = await call("POST", "/actions/invoke", { action: "agent.bot.create.v1", input: { title: "Invoices", role: "Watches what is overdue", mode: "read" } });
+    const id = made.output?.id ?? made.output?.conversationId ?? made.output?.botId;
+    assert.ok(id, JSON.stringify(made).slice(0, 300));
+    await run(main, "glanceWatch", { open: false });
+    await run(main, "glanceWatch", { open: true });
+    await menu.locator(".mb-who").click({ timeout: 10000 });
+    await menu.getByRole("menuitem", { name: /Invoices/ }).or(menu.getByRole("menuitemcheckbox", { name: /Invoices/ })).first().click();
+    await box().fill("Anything overdue?");
+    await shot("menubar-bot-hello");
+    await box().press("Enter");
+    await until(async () => (await answers().count()) === 1, "the bot answers", 30000);
+    assert.equal(latest.chat.with.id, id);
+    await shot("menubar-bot");
+    const asks = model.calls.filter((c) => c.messages?.some((m) => m.role === "user" && String(m.content).includes("Anything overdue?")));
+    assert.ok(asks.length && asks.every((c) => !c.messages.some((m) => String(m.content).includes("Hello there"))), "it went to the bot's chat, not Mini's");
+  });
+
+  await check("closing: unsent words are still there in a new window", async () => {
+    await menu.getByRole("button", { name: "Back", exact: true }).click();
+    await menu.getByRole("radio", { name: "Note" }).click();
+    await box().fill("Half a thought");
+    shown = false; await push();
+    await until(() => latest.keep?.text === "Half a thought", "Mini keeps the words");
+    await menu.reload(); // what the desktop does a minute after the window was hidden, on a Mac
+    shown = true; await push();
+    await until(async () => (await box().count()) && (await box().inputValue()) === "Half a thought", "the words are back");
+    assert.equal(await menu.getByRole("radio", { name: "Note" }).getAttribute("aria-checked"), "true");
+    await box().fill("");
+  });
+
+  await check("key: the desktop is asked for the default, follows a changed key and lets go of a removed one", async () => {
+    // The shell reads the platform from the browser, so the keys are this computer's.
+    const mac = process.platform === "darwin";
+    const [first, moved, refused] = mac ? ["Control+Super+KeyM", "Shift+Super+KeyJ", "⇧⌘Y"] : ["Control+Alt+KeyJ", "Control+Shift+KeyJ", "Ctrl+Shift+Y"];
+    await until(() => keys.length, "a key is asked for");
+    assert.deepEqual(keys, [{ type: "shortcut.register", name: "menubar", accelerator: first }]);
+    const bind = (key) => call("PUT", "/settings", { shortcuts: { bindings: { openMenubar: { key } }, capsHyper: false } });
+    await bind("Mod+Shift+J");
+    await until(() => keys.at(-1).accelerator === moved, "the changed key");
+    await bind("Mod+Shift+Y");
+    await main.getByText(`${refused} opens the menu bar window only inside Mini.`).first().waitFor({ timeout: 10000 });
+    await until(() => keys.at(-1).type === "shortcut.unregister", "a refused key leaves none behind");
+    await call("PUT", "/settings", { shortcuts: null });
+    await until(() => keys.at(-1).accelerator === first, "the default again");
+  });
+
+  await check("size: the window asks to be as tall as each view", async () => {
+    assert.ok(new Set(sizes.map(Math.round)).size > 3, `sizes: ${sizes}`);
+    assert.ok(sizes.every((s) => s > 100 && Number.isFinite(s)));
+    assert.ok(sent.some((m) => m.type === "menubar.size"));
+  });
+
+  await check("lock: the window shows counts only and nothing that was asked", async () => {
+    locked = true;
+    await push();
+    await menu.getByText("Mini is locked").waitFor();
+    assert.equal(await menu.locator("textarea").count(), 0);
+    // biome-ignore lint/performance/useDomNodeTextContent: asserts on the text a person can see, not hidden nodes
+    assert.doesNotMatch(await menu.evaluate(() => document.body.innerText), /Hello there|printer|habit/i);
+    await shot("menubar-locked");
+  });
+} finally {
+  model.server.close();
+  await t.close();
+}
+done(errors);

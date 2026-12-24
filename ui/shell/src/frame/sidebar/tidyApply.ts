@@ -18,7 +18,7 @@ const AGENT = "dev.mini.agent";
 
 /** Hand the loose tabs to the Agent app to sort into piles (the review card's second way, and Tidy before TAB-07). */
 export function tidyLoose(loose: readonly SbEntry[], piles: readonly Pile[]) {
-  if (!appById.value.get(AGENT)?.enabled) { toast("Install the Agent app to tidy tabs into piles.", { icon: "agent" }); return; }
+  if (!appById.value.get(AGENT)?.enabled) { toast("Install the Agent app to tidy tabs into groups.", { icon: "agent" }); return; }
   // Kin (lab): the sets of loose tabs that came from one another go with the prompt, by tab id, so they stay together.
   const prompt = [tidyPrompt(loose, piles), ...kinTidyHint(loose)].join("\n");
   openView({ appId: AGENT, viewId: "panel", params: { prompt, send: true, source: "sidebar" } });
@@ -48,7 +48,7 @@ export function openTidy(loose: readonly SbEntry[], piles: readonly Pile[]) {
   const proposal = proposeTidy(loose);
   tidyReview.value = { proposal, edits: NO_EDITS, loose, piles, existing, busy: false };
   const n = proposal.stacks.length;
-  announce(n ? `Tidy proposes ${n} ${n === 1 ? "stack" : "stacks"}. Review them before grouping.` : "No loose tabs share a site or words in their titles.");
+  announce(n ? `Tidy proposes ${n} ${n === 1 ? "group" : "groups"}. Review them before grouping.` : "No loose tabs share a site or words in their titles.");
 }
 
 export function closeTidy() { tidyReview.value = null; }

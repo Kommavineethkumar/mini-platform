@@ -7,7 +7,7 @@ import { folded, now, sidebarEntries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { ArcList } from "./Arc";
 import { sidebarCommand } from "./commands";
-import { liftArgs, liftDrop, liftList, liftRow, liftTo, planGroupMove, planMove, sbAnnounce, sbDrag, sbKeyLift, stepMove, dropPos } from "./dnd";
+import { groupWords, liftArgs, liftDrop, liftList, liftRow, liftTo, planGroupMove, planMove, sbAnnounce, sbDrag, sbKeyLift, stepMove, dropPos } from "./dnd";
 
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn(async () => null) }));
 
@@ -31,6 +31,17 @@ describe("planMove", () => {
   it("moves into or out of the target's group", () => {
     expect(planMove(a, tab("G", 1, { group: { id: "g1", title: "Work" } }), "before")).toEqual({ order: 0, groupId: "g1" });
     expect(planMove(tab("G", 1, { group: { id: "g1", title: "Work" } }), a, "before")).toEqual({ order: 0, groupId: null });
+  });
+  it("changes the place only when the list keeps groups, and says when a move did change the group", () => {
+    const g = tab("G", 1, { group: { id: "g1", title: "Work" } });
+    expect(planMove(c, g, "before", undefined, true)).toEqual({ order: 1 });
+    expect(planMove(g, a, "before", undefined, true)).toEqual({ order: 0 });
+    expect(planMove(a, g, "before", undefined, true)).toBeNull();
+    expect(stepMove([a, g, c], g, 1)).toMatchObject({ args: { order: 2 } });
+    expect(stepMove([a, g, c], g, 1)?.args).not.toHaveProperty("groupId");
+    expect(groupWords(a, g, { order: 1, groupId: "g1" })).toBe(", into Work");
+    expect(groupWords(g, a, { order: 0, groupId: null })).toBe(", out of Work");
+    expect(groupWords(g, a, { order: 0 })).toBe("");
   });
   it("falls back to visible positions without order", () => {
     const x = { ...a, order: undefined }, y = { ...c, order: undefined };
@@ -129,6 +140,15 @@ describe("sidebar rows", () => {
     expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "A" }), "move", { order: 2 });
     expect(dragging.value).toBeNull();
     expect(row("C").dataset.drop).toBeUndefined();
+  });
+
+  it("leave a group when dropped among the loose tabs under the headings, and say so", async () => {
+    drag("dragstart", row("D"));
+    drag("dragover", row("A"));
+    drag("drop", row("A"));
+    expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "D" }), "move", { order: 1, groupId: null });
+    await Promise.resolve();
+    expect(sbAnnounce.value).toBe("Moved D below A, out of Work.");
   });
 
   it("refuse a drop on another app's row", () => {
