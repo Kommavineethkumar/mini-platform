@@ -4,7 +4,7 @@ import type { EditorState, Text, TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { type FsEntry, mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
-import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, fileNameProblem, formatShortcut, usesCrlf, platformKind, inShell, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useKeepClear, useListMotion, useScrollEdges } from "@mini/kit";
+import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, focusOrFirstKey, Icon, IconButton, fileNameProblem, formatShortcut, usesCrlf, platformKind, inShell, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useKeepClear, useListMotion, useScrollEdges } from "@mini/kit";
 import { answerSelection, SEND_TO, selectedMarkdown, sendTo } from "@mini/sdk/sendTo";
 import { fileRequest } from "./sendTo";
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
@@ -100,6 +100,7 @@ import { useScripts } from "./scripts/useScripts";
 import { LastRunStatus } from "./runerrors/LastRunStatus";
 import { useRunErrors } from "./runerrors/useRunErrors";
 import { PlacesStatus } from "./pasted/PlacesStatus";
+import { useCheckDone } from "./pasted/useCheckDone";
 import { placesToOpen, usePlaces } from "./pasted/usePlaces";
 import { useReplaceFiles } from "./replace/useReplaceFiles";
 import { backKey, forwardKey, useTrail } from "./trail/useTrail";
@@ -262,6 +263,7 @@ export function App() {
   const [selectedDir, setSelectedDir] = useState("");
   const [noWorkspace, setNoWorkspace] = useState(false);
   const [fatal, setFatal] = useState<string | null>(null);
+  const [savedSaid, setSavedSaid] = useState({ name: "", n: 0 });
   const [error, setError] = useState<string | null>(null);
   /** Pre-mended (STA-17): the last failed save as the three-part card, drawn in place of `error` while that line is the one
    *  showing, the lab is on and the file's tab is the one in front (saveFailure.ts). */
@@ -675,7 +677,7 @@ export function App() {
         // A jump to a line always lands in the editor; when another mode was showing, wait until the editor is laid out again.
         if (modeRef.current === "edit") jump(); else { outline.leave(path); logs.leave(path); setMode("edit"); requestAnimationFrame(jump); }
       }
-      requestAnimationFrame(() => { if (modeRef.current === "edit") v.focus(); else if (modeRef.current === "table") gridLink.focus(true); });
+      requestAnimationFrame(() => { if (modeRef.current === "edit") focusOrFirstKey(v.contentDOM, () => v.focus()); else if (modeRef.current === "table") gridLink.focus(true); });
     }
   }, []);
 
@@ -1089,7 +1091,8 @@ export function App() {
         patchTab(p, { dirty: !clean, mtime: st?.mtime ?? t.mtime, external: false, restored: undefined });
         setRev((r) => r + 1);
         autoFailed.current.delete(p);
-        if (!auto) mini.ui.toast(`Saved ${t.name}`);
+        // For the file in front the status bar goes from Unsaved to Saved; a notice as well lay over the buttons above it (Commit, a run's errors).
+        if (!auto) { if (clean && activeRef.current === p) setSavedSaid((s) => ({ name: t.name, n: s.n + 1 })); else mini.ui.toast(`Saved ${t.name}`); }
         if (!asked) runSaved.current();
         if (pinsRef.current.has(p)) void act.current.refreshPlaces(); // a saved edit may have taken the kept spot with it
         return clean;
@@ -2081,6 +2084,9 @@ export function App() {
   runCommand.current = run.pick;
   /** The places a pasted error or a selection in Terminal names (./pasted). */
   const places = usePlaces({ index, loadIndex, held: folderGone, other: quick || find !== null || parts !== null || versions !== null || git.shown, taken: runErrors.errors.length > 0 || (problems.on && problems.told.now().count > 0), open: openFile, lines: (p) => stateOf(p)?.doc.lines, clearWay: () => { setQuick(false); setFind(null); setParts(null); setAskMenu(null); setMoreMenu(null); git.close(); } });
+  useCheckDone(commits.on, commits.host, places);
+  // What is open at a line (an error's words and its button) is drawn over everything: it goes when Changes comes over the text.
+  useEffect(() => { if (commits.open && view.current) loadedEditorCore()?.putCardsAway(view.current); }, [commits.open]);
 
   /** What the window-level handlers call: always the functions of the latest render. */
   const act = useRef({ readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, selectedRequest });
@@ -2368,9 +2374,15 @@ export function App() {
       void loadDir("").then(() => act.current.restoreTabs(false)).finally(() => void act.current.refreshPlaces());
     });
     // open.file, and open.url with a file: URL (CONTRACT § 3.8): open it here when it is inside the workspace folder.
+    let atLaunch = (launch as { intent?: unknown } | null | undefined)?.intent === "open.file";
     const offIntent = mini.on("intent", (i) => {
       if (i.intent === "open.url") void tabsBack.then(() => act.current.openFileUrl((i.data as { url?: unknown }).url));
-      else if (i.intent === "open.file") void tabsBack.then(() => act.current.openParams({ ...i, ...fileToOpen(i.data) })); // `i` itself says who sent it (Kin)
+      else if (i.intent === "open.file") {
+        // The one the view was opened with comes first, and again after a restart: then the person stays where they were (`launched`).
+        const first = atLaunch;
+        atLaunch = false;
+        void (first ? launched.current : tabsBack.then(() => true)).then((go) => { if (go) act.current.openParams({ ...i, ...fileToOpen(i.data) }); }); // `i` itself says who sent it (Kin)
+      }
       else if (i.intent === "show.changes") void tabsBack.then(() => act.current.showChanges(i.data));
       else if (i.intent === "open.places") void tabsBack.then(() => { const p = placesToOpen(i.data); if (p) act.current.readPlaces(p.text, "Terminal", p.cwd); });
       else if (i.intent === "find.text") void tabsBack.then(() => { const t = findAsked(i.data); if (t) act.current.openFind(t); });
@@ -2982,7 +2994,7 @@ export function App() {
         <div class="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
           {commits.on && !folderGone && <BranchCount view={commits} />}
           <BranchMenu work={branchFiles} beside={commits.on} />
-          {showEditor ? <><CursorPos tracker={cursor} />{KindItems && <KindItems key={tab.path} tab={tab} now={indents.now()?.now(tab.path) ?? null} view={() => view.current} crlf={crlf.current.has(tab.path)} onIndent={(to) => indents.now()?.choose(tab.path, to)} onLang={(lang) => { speak(tab.path, lang); }} />}<ConflictStatus conflicts={conflicts} onFile={(p) => void openFile(p).then(() => conflicts.arrive(p), () => {})} onMark={commits.on && clash.files.includes(tab.path) ? () => { commits.memory.at = tab.path; commits.show(); } : undefined} /><ProblemCount problems={problems} onGo={() => problems.step(1)} /><ChangeCount changes={changes} /><NamesBack names={names} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : shown === "log" ? <span class="sb">Log · read-only</span> : isText ? <span class="sb">{shown === "diff" ? "Diff · read-only" : shown === "outline" ? "Outline · read-only" : "Preview"}</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
+          {showEditor ? <><CursorPos tracker={cursor} />{KindItems && <KindItems key={tab.path} tab={tab} now={indents.now()?.now(tab.path) ?? null} view={() => view.current} crlf={crlf.current.has(tab.path)} onIndent={(to) => indents.now()?.choose(tab.path, to)} onLang={(lang) => { speak(tab.path, lang); }} />}<ConflictStatus conflicts={conflicts} onFile={(p) => void openFile(p).then(() => conflicts.arrive(p), () => {})} onMark={commits.on && clash.files.includes(tab.path) ? () => { commits.memory.at = tab.path; commits.memory.read = true; commits.show(); } : undefined} /><ProblemCount problems={problems} onGo={() => problems.step(1)} /><ChangeCount changes={changes} /><NamesBack names={names} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : shown === "log" ? <span class="sb">Log · read-only</span> : isText ? <span class="sb">{shown === "diff" ? "Diff · read-only" : shown === "outline" ? "Outline · read-only" : "Preview"}</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
           <LastRunStatus runs={runErrors} onPick={run.on ? run.openPicker : undefined} />
           <PlacesStatus places={places} />
           {comments && <LazyCommentCount desk={comments} />}
@@ -2990,6 +3002,8 @@ export function App() {
           {git.look.paused !== null && !git.look.on && !git.shown && !commits.open && <button type="button" class="sb ed-changes-count" onClick={git.look.resume}>Back to review</button>}
           <RunStatus run={run} held={runErrors.shown} />
           {tab && isText && shown !== "log" && (tab.live ? <span class="sb">Not in your files</span> : dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
+          {/* Said to a screen reader only; one unseen space tells the second save of a file from the first. */}
+          <span class="ed-problem-said" role="status">{savedSaid.n ? `Saved ${savedSaid.name}${savedSaid.n % 2 ? "" : "\u00a0"}` : ""}</span>
         </div>
         {git.look.on && <LazyReviewPane git={git} unsaved={dirtyPaths} onCommit={goCommit} onEdit={(f, line) => { git.look.pause(); void openChanged(f, line); }} />}
       </main>

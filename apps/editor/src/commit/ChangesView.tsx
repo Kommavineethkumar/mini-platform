@@ -146,7 +146,7 @@ export function ChangesView({ git, host, memory, unsaved, taken, places, onOpen,
   const [at, paintAt] = useState<string | null>(memory.at);
   const [wide, setWide] = useState(true);
   /** In a narrow pane: the change shows, in the list's place. */
-  const [reading, setReading] = useState(false);
+  const [reading, setReading] = useState(() => { const file = !!memory.read; memory.read = false; return file; });
   const [confirm, setConfirm] = useState<{ c: Change; undoable: boolean } | null>(null);
   const root = useRef<HTMLElement>(null), list = useRef<HTMLDivElement>(null), body = useRef<HTMLElement>(null), box = useRef<HTMLTextAreaElement>(null), go = useRef<() => void>(() => {});
   const id = useId();
@@ -282,7 +282,7 @@ export function ChangesView({ git, host, memory, unsaved, taken, places, onOpen,
         <span class="gc-acts">
           <IconButton icon="up" label="Previous file" shortcut="Alt+ArrowUp" size={14} disabled={i <= 0} onClick={() => step(-1)} />
           <IconButton icon="down" label="Next file" shortcut="Alt+ArrowDown" size={14} disabled={i >= rows.length - 1} onClick={() => step(1)} />
-          {here.kind === "conflict" ? <Button size="sm" disabled={!!s.busy} onClick={() => void host.markFixed(here)}>Mark as fixed</Button>
+          {here.kind === "conflict" ? <Button size="sm" disabled={!!s.busy} onClick={() => void host.markFixed(here).then(() => { if (!wide) back(); })}>Mark as fixed</Button>
             : canPutBack(here) && <Button size="sm" kind="ghost" onClick={() => void askBack(here)}>{here.kind === "new" ? "Delete…" : here.kind === "deleted" ? "Bring back" : "Put back…"}</Button>}
           {here.kind !== "deleted" && here.kind !== "repo" && <Button size="sm" onClick={openIt}>Open the file</Button>}
         </span>

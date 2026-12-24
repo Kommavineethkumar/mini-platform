@@ -86,6 +86,7 @@ it("a check of the files: the places it names open at their line, F8 goes on, an
   await soon(() => expect([view(), caretLine()]).toEqual([null, 11]));
   await key(window, { key: "F8" });
   await soon(() => expect(caretLine()).toBe(17));
+  expect(root.querySelector(".status")?.textContent).toContain("2 of 2");
 
   // Back in the view everything is as it was; the fix is saved, and the box says so.
   await chord();
@@ -98,6 +99,8 @@ it("a check of the files: the places it names open at their line, F8 goes on, an
   await says("Committed 1 file to main.");
   expect(log()[0]).toBe("Count the cart");
   expect(root.querySelector(".gc-stop")).toBeNull();
+  // The check has had its answer: its places leave the status bar too.
+  await soon(() => expect(root.querySelector(".status")?.textContent).not.toContain("2 of 2"));
 });
 
 it("Ask the Agent: what it said, the files' names and the message, never a file or a line that may hold a key", async () => {
