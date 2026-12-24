@@ -516,6 +516,12 @@ Under the empty box stand the last three notes and tasks written down today (`co
 day, cleared with one press); a question or an event is not listed. The greeting's "Back to …" (`core/resume.ts`) reads the widgets Focus, Reader, Notes and Editor already offer and
 names one thing: a focus block that is on, else what was touched last within a week. It keeps nothing. The Labs card "The next thing" is another place (an empty pane) with other facts (rooms, drafts, desks), which no app can read.
 
+**Recent activity** (`apps/dashboard/src/core/recent.ts`, `recentState.ts`) says what the person did, what an agent changed for them and what came of it. From the host's log it takes the hand-offs
+(`intent.delivered`, with the ids in `back` and `made`), installs, answers to requests and what agents changed; reads, and what an app does by itself, stay on the Activity page. The names are read each
+time from the apps' own read-only answers and never kept: `teamboard.tasks.list.v1`, Notes' `recent` and Reader's `continue` widgets, `focus.digest.list.v1`, `agent.runs.list.v1`, and for at most six things only
+an id says, `notes.get.v1` or `schedule.event.when.v1`. In a team workspace the board only gives names, since teammates add to it too. Hidden while presenting. The widget other apps may ask for
+(`dashboard.widget.activity.v1`, and the card kept for the Browser's new tab page) has the same rows from the log alone, so it names no note, task or event: `recent.test.ts`, `startPublisher.test.ts`.
+
 Two views of the Dashboard can be open at once. Each reads the layout again when the other wrote it (`storage.changed`, `Store.adopt`), when it
 comes back in sight and before something sent here is added, so neither writes an old copy over the other's tiles.
 

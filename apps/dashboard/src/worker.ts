@@ -54,7 +54,7 @@ export default defineWorker<Actions>({
   },
 
   async "dashboard.widget.activity.v1"(input, ctx) {
-    const r = await ctx.cap<unknown>("activity.read", "list", { limit: 30 });
+    const r = await ctx.cap<unknown>("activity.read", "list", { limit: 200 });
     return activityWidget(r, typeof input?.limit === "number" ? input.limit : 5);
   },
 
@@ -85,7 +85,7 @@ export default defineWorker<Actions>({
       const inst = layoutDoc.items.find((i) => i.ref.t === "builtin" && i.ref.id === "activity");
       if (inst) {
         // A refused or failed read (the person took the area back) leaves the card out; the note's old copy is never used instead.
-        const rows = await ctx.cap<unknown>("activity.read", "list", { limit: 30 }).catch(() => null);
+        const rows = await ctx.cap<unknown>("activity.read", "list", { limit: 200 }).catch(() => null);
         layout.activity = { id: inst.id, card: activityCard(inst, rows, now) };
       }
     }
