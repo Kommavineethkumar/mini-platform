@@ -62,6 +62,7 @@ export * from "./shellKeys"; // the shell's reserved global shortcuts, forwarded
 import type { ProjectEnv } from "./projectEnv";
 import type { ChromeAct, DismissBy, GlideAct, RecentAct, RunChord, RunKey, ShellKey, LabKey } from "./shellKeys";
 import type { SwipeDir } from "./swipes";
+import type { PhonePad } from "./phonePad";
 import type { SharedAsk, SharedInfo, SharedItem } from "./sharedItem";
 // `view.params` hand-offs to an open view (CONTRACT § 5).
 import type { ViewParamsCommand } from "./viewParams";
@@ -1054,6 +1055,10 @@ export type BridgeMessage =
   | { mini: 1; type: "shared.ask"; act: SharedAsk }
   | { mini: 1; type: "shared.open"; app: string; key: string; context?: Context }
   | ({ mini: 1; type: "shared.info"; key: string } & SharedInfo)
+  // A pad on the paired phone (CONTRACT § 5, "A pad on the phone"): app → shell, what the phone shows while this view presents (`null`:
+  // nothing); shell → app, the button that was pressed. `mini.phone`. An older shell ignores the first.
+  | { mini: 1; type: "phone.show"; pad: PhonePad | null }
+  | { mini: 1; type: "phone.press"; press: string }
   | { mini: 1; type: "rect"; x: number; y: number; w: number; h: number; re?: string }
   | { mini: 1; type: "settings"; settings: Record<string, unknown> }
   // shell → app. A frame that is hidden is `lifecycle: hidden`; `discarding` gives it about 300 ms to save.

@@ -1,17 +1,17 @@
 // The Shopping tab. In a team workspace there are two lists: the person's own, and one that everyone there adds to and ticks off.
 // What is on one's own list stays on this device until it is moved.
 import { mini } from "@mini/sdk";
-import { Badge, BusyButton, Button, Dialog, EmptyPanel, ErrorNote, Segmented, Skeleton, Waiting } from "@mini/kit";
+import { BusyButton, Button, Dialog, EmptyPanel, ErrorNote, Skeleton, Waiting } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { toBuyText } from "./answers";
 import { call, type Desk, type ShopList, words } from "./api";
+import type { Side } from "./PlanDialog";
 import { counted } from "./sentences";
 import { isLeft, linesOf, readShopping } from "./shopping";
 import { ShoppingPage, withTick } from "./ShoppingPage";
+import { SideSwitch } from "./SideSwitch";
 import type { SharedShopping } from "./useSharedList";
 import type { ListOut } from "./worker";
-
-export type Side = "yours" | "shared";
 
 const notice = (s: SharedShopping): string => (s.offline ? "You are offline. What you change is sent when you are back." : s.shop && !s.shop.mayWrite ? "You can look at this list but not change it." : "");
 
@@ -49,8 +49,7 @@ export function ShoppingTab({ list, shared, side, onSide, desk, onList, hasPlan,
   const note = onShared ? notice(shared) : "";
   return (
     <>
-      {shared && <Segmented label="Whose list" value={side} onChange={onSide} items={[
-        { value: "yours", label: "Yours" }, { value: "shared", label: there ? <>Shared<span class="to-buy"><Badge>{there}</Badge><span class="sr-only"> to buy</span></span></> : "Shared" }]} />}
+      {shared && <SideSwitch label="Whose list" side={side} onSide={onSide} toBuy={there} />}
       {!onShared ? <ShoppingPage key="yours" shop={own} desk={desk} basics empty={planned} more={movable ? [{ label: "Move to the shared list", icon: "users", onSelect: () => setMoving(true) }] : []} />
         : !shared.shop ? (shared.unreachable
           ? <EmptyPanel size="compact" icon="users" announce title="Mini cannot reach your team just now" body="The shared list shows here once it can. Your own is under Yours." />
