@@ -7923,14 +7923,14 @@
   },
   {
     "packageId": "dev.mini.belongings",
-    "version": "0.17.0",
-    "sha256": "ee74e7ef2a6f69224aeb152cdc4570cab523454ef0bc49f610254727b068c985",
-    "size": 336701,
+    "version": "0.18.0",
+    "sha256": "298c12a79a769130e599bb4c8fb42e1ef165f1a278a7d4701784854474e07372",
+    "size": 341855,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
       "name": "Belongings",
-      "version": "0.17.0",
+      "version": "0.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -11233,14 +11233,14 @@
   },
   {
     "packageId": "dev.mini.bills",
-    "version": "0.21.0",
-    "sha256": "b0bd5cc3abadb62bd14eae22dafb24ae51eab3a6ab40028b3b9de19456223cca",
-    "size": 354703,
+    "version": "0.22.0",
+    "sha256": "9b2d3a409dc772a204d0244aab471c4e9c3cdc5365444ac4854788f30871ef8d",
+    "size": 359571,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-      "version": "0.21.0",
+      "version": "0.22.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -23870,8 +23870,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.14.0",
-    "sha256": "eadef1de44f7be1c447884b92c67c6334f7a4542380b0960db84758ebb0b5d05",
-    "size": 1278773,
+    "sha256": "7622c8f0b1cbef7ccbe2a3b8b1c17f6a273cf7b5438d6805a50ae2ca4e2f707b",
+    "size": 1223918,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -27267,14 +27267,14 @@
   },
   {
     "packageId": "dev.mini.capital",
-    "version": "0.13.0",
+    "version": "0.14.0",
     "sha256": "23655d9563dd43c03b9f3d77ffacbe47161f4f6508b3e6ce2f57e3d70aa05004",
     "size": 267832,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
       "name": "Capital",
-      "version": "0.13.0",
+      "version": "0.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27361,7 +27361,7 @@
               },
               "category": {
                 "type": "string",
-                "description": "The category for this action."
+                "description": "What the time is for, exactly one of: Learning, Artifact Creation (shown to the person as Making things), Opportunity Development (Finding new work), Automation & Leverage (Saving time later), Work & Domain Depth (Main work), Reflection & Optimization (Thinking and improving)."
               },
               "workMode": {
                 "type": "string",
@@ -27555,8 +27555,8 @@
         },
         {
           "id": "capital.backlog.add.v1",
-          "title": "Add an opportunity",
-          "description": "Save an opportunity with its category, energy, and estimated time.",
+          "title": "Add a backlog item",
+          "description": "Save something to do later on the backlog, with its category, energy, and estimated time.",
           "input": {
             "type": "object",
             "properties": {
@@ -27566,7 +27566,7 @@
               },
               "category": {
                 "type": "string",
-                "description": "The category for this action."
+                "description": "What the time is for, exactly one of: Learning, Artifact Creation (shown to the person as Making things), Opportunity Development (Finding new work), Automation & Leverage (Saving time later), Work & Domain Depth (Main work), Reflection & Optimization (Thinking and improving)."
               },
               "energy": {
                 "type": "string",
@@ -27598,15 +27598,15 @@
           },
           "preview": {
             "kind": "text",
-            "template": "Adds {title} to the backlog as a {minutes}-minute opportunity"
+            "template": "Adds {title} to the backlog as a {minutes}-minute item"
           },
           "sideEffect": "local",
           "handler": "worker"
         },
         {
           "id": "capital.backlog.list.v1",
-          "title": "List opportunities",
-          "description": "List opportunities in the backlog.",
+          "title": "List backlog items",
+          "description": "List the items on the backlog.",
           "input": {
             "type": "object",
             "properties": {
@@ -27625,8 +27625,8 @@
         },
         {
           "id": "capital.backlog.complete.v1",
-          "title": "Complete an opportunity",
-          "description": "Mark a backlog opportunity as completed.",
+          "title": "Complete a backlog item",
+          "description": "Mark a backlog item as completed.",
           "input": {
             "type": "object",
             "properties": {
@@ -27649,7 +27649,7 @@
           },
           "preview": {
             "kind": "text",
-            "template": "Marks the opportunity {id} completed and takes it off the open backlog"
+            "template": "Marks the backlog item {id} completed and takes it off the open backlog"
           },
           "sideEffect": "local",
           "handler": "worker"
@@ -27999,7 +27999,7 @@
         },
         {
           "id": "capital.backlog.delete.v1",
-          "title": "Delete an opportunity",
+          "title": "Delete a backlog item",
           "description": "Delete the selected record.",
           "input": {
             "type": "object",
@@ -28027,21 +28027,21 @@
           },
           "preview": {
             "kind": "text",
-            "template": "Deletes the opportunity {id} from the backlog; for 10 minutes Undo in the bar can put it back"
+            "template": "Deletes the item {id} from the backlog; for 10 minutes Undo in the bar can put it back"
           },
           "sideEffect": "local",
           "handler": "worker"
         },
         {
           "id": "capital.backlog.restore.v1",
-          "title": "Put an opportunity back",
-          "description": "Put back a backlog opportunity as an earlier change or delete left it. Refused when it changed since.",
+          "title": "Put a backlog item back",
+          "description": "Put back a backlog item as an earlier change or delete left it. Refused when it changed since.",
           "input": {
             "type": "object",
             "properties": {
               "item": {
                 "type": "object",
-                "description": "The opportunity as it was, with its id, from an earlier answer's way back."
+                "description": "The backlog item as it was, with its id, from an earlier answer's way back."
               },
               "expectedUpdatedAt": {
                 "type": "string",
@@ -28065,8 +28065,8 @@
         },
         {
           "id": "capital.backlog.update.v1",
-          "title": "Update an opportunity",
-          "description": "Update selected fields on a backlog opportunity.",
+          "title": "Update a backlog item",
+          "description": "Update selected fields on a backlog item.",
           "input": {
             "type": "object",
             "properties": {
@@ -28084,7 +28084,7 @@
               },
               "category": {
                 "type": "string",
-                "description": "The updated category."
+                "description": "The updated category. What the time is for, exactly one of: Learning, Artifact Creation (shown to the person as Making things), Opportunity Development (Finding new work), Automation & Leverage (Saving time later), Work & Domain Depth (Main work), Reflection & Optimization (Thinking and improving)."
               },
               "energy": {
                 "type": "string",
@@ -28113,7 +28113,7 @@
           },
           "preview": {
             "kind": "text",
-            "template": "Changes only the fields you give on the opportunity {id}"
+            "template": "Changes only the fields you give on the backlog item {id}"
           },
           "sideEffect": "local",
           "handler": "worker"
@@ -28185,7 +28185,7 @@
               {
                 "id": "h1",
                 "title": "Draft the launch note",
-                "subtitle": "Now, until 15:00",
+                "subtitle": "Now to 15:00",
                 "tint": "accent",
                 "action": {
                   "id": "capital.hour.done.v1",
@@ -28217,13 +28217,16 @@
                 "icon": "clock",
                 "open": {
                   "app": "dev.mini.capital",
-                  "view": "main"
+                  "view": "main",
+                  "params": {
+                    "hourId": "h2"
+                  }
                 }
               },
               {
                 "id": "h3",
                 "title": "Review the test plan",
-                "subtitle": "09:00 · Over, not closed yet",
+                "subtitle": "09:00 · Not closed",
                 "tint": "warn",
                 "action": {
                   "id": "capital.hour.done.v1",
@@ -28266,7 +28269,10 @@
               "text": "Open Capital",
               "open": {
                 "app": "dev.mini.capital",
-                "view": "main"
+                "view": "main",
+                "params": {
+                  "section": "Today"
+                }
               }
             },
             "glance": {
@@ -28343,7 +28349,10 @@
               "text": "Open Capital",
               "open": {
                 "app": "dev.mini.capital",
-                "view": "main"
+                "view": "main",
+                "params": {
+                  "section": "7-day patterns"
+                }
               }
             },
             "glance": {
@@ -28863,14 +28872,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.20.0",
-    "sha256": "4a694623c630d6ffb0464e237a9e92c68065400a0633d2793ee81dde32b69364",
-    "size": 312142,
+    "version": "0.21.0",
+    "sha256": "60e3fd6605745d7730b502a2f0c9fe718983db0e43773ed3216e052cf03ae286",
+    "size": 317643,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.20.0",
+      "version": "0.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -30819,7 +30828,7 @@
         {
           "id": "chores.dates.list.v1",
           "title": "Give Schedule its dates",
-          "description": "For the person's Schedule: the day each chore is next due. Schedule asks only when the person picked Chores there; other apps and assistants are refused. To answer a question, use chores.list.v1 instead.",
+          "description": "For the person's Schedule: the day each chore is next due, and the next day it is their turn on each shared chore. Schedule asks only when the person picked Chores there; other apps and assistants are refused. To answer a question, use chores.list.v1 instead.",
           "input": {
             "type": "object",
             "properties": {
@@ -31683,14 +31692,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.19.0",
-    "sha256": "d815dc36f1c9ae2a50cef4edaad54bfa83fd980f693a736f24192939b7d8e717",
-    "size": 368573,
+    "version": "0.21.0",
+    "sha256": "b2b9f04f6f313beddfdbb8683130023b87ce489fbde9305833327eb7cc7bab48",
+    "size": 373740,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.19.0",
+      "version": "0.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -32763,6 +32772,10 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "whoGets": {
+                      "type": "string",
+                      "description": "Who said they get it, if anyone"
                     }
                   },
                   "required": [
@@ -35995,14 +36008,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.28.0",
-    "sha256": "16b868080d22f06b8cbe324de3610ff762905f1d019c692ad21eb6610cac314a",
-    "size": 616897,
+    "version": "1.27.0",
+    "sha256": "d6fe27fd1b9cb7ce75732905724f3bac212a1b0a28f1473ccd472ccda8fe505e",
+    "size": 501106,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.28.0",
+      "version": "1.27.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -41234,14 +41247,14 @@
   },
   {
     "packageId": "dev.mini.flashcards",
-    "version": "0.19.0",
-    "sha256": "9e92d5e1238e690fcc5501ad4b39480ae2481ceb676d43273ea582dbfb33e590",
-    "size": 320618,
+    "version": "0.20.0",
+    "sha256": "7674b6f27a77b9ede63116adb77187761bd1184bd65feeaa9effa6f3ba0010dd",
+    "size": 323039,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
       "name": "Flashcards",
-      "version": "0.19.0",
+      "version": "0.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -45291,14 +45304,14 @@
   },
   {
     "packageId": "dev.mini.habits",
-    "version": "0.13.0",
-    "sha256": "8d9c6644e3206afc1d98e3ede1aa29616c389f1c368b81ffd6de689e603f3328",
-    "size": 299714,
+    "version": "0.14.0",
+    "sha256": "16e69a130173c2f72417b4449cedb9188814e3ff9ac9fe4887952756226bdc17",
+    "size": 304339,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
       "name": "Habits",
-      "version": "0.13.0",
+      "version": "0.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -49069,14 +49082,14 @@
   },
   {
     "packageId": "dev.mini.keepintouch",
-    "version": "0.7.0",
-    "sha256": "def6673d1a1a0eb33b4b4427c90efce768fb433e923ba1e9f80d4822573c7357",
-    "size": 288205,
+    "version": "0.8.0",
+    "sha256": "1827a62dd222e231ee795ca5bef20e0228d55b4fc3a7494d8098d8ea7f5a9459",
+    "size": 291883,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
       "name": "Keep in touch",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -72130,14 +72143,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.17.0",
-    "sha256": "9a87a6ca8cf662fbd1a70f814171f6cf69768d578e4b6e582bd832ab7aac06ee",
-    "size": 372958,
+    "version": "0.18.0",
+    "sha256": "4f416ced8859eac05e404a2d468eb2f8585855558acc6ea70f55f61fbea48381",
+    "size": 375167,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.17.0",
+      "version": "0.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -79342,14 +79355,14 @@
   },
   {
     "packageId": "dev.mini.spending",
-    "version": "0.4.0",
-    "sha256": "31d0bddb59bddd61acb2fee95191773e01009e1c2b3bc7489dab840a0d82d5af",
-    "size": 296797,
+    "version": "0.5.0",
+    "sha256": "dcc49e11a4e810f2903661afa074e15142d2c9878de9d04d561e574da131a881",
+    "size": 298708,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
       "name": "Spending",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -87123,14 +87136,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.17.0",
-    "sha256": "52eb3edeb6a14f2f0a07e4ade46e8d206dc19068d72af9f8d2f8b3a982a0236c",
-    "size": 377598,
+    "version": "0.19.0",
+    "sha256": "d4a49aed781baef90ac7e33d74f8c0d5dfa2513ec387a588c9c272ee71e3ca03",
+    "size": 384186,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.17.0",
+      "version": "0.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -88726,14 +88739,14 @@
               },
               "movePlan": {
                 "type": "boolean",
-                "description": "True to move everything on the plan by as many days as the first day moves. Bookings keep their dates"
+                "description": "True to move everything on the plan, and the days of what is still to do before the trip, by as many days as the first day moves. Bookings keep their dates"
               },
               "moveOnly": {
                 "type": "array",
                 "items": {
                   "type": "string"
                 },
-                "description": "With movePlan, the ids of the only things on the plan to move. Left out: everything"
+                "description": "With movePlan, the ids of the only things on the plan or to do before to move. Left out: everything"
               }
             },
             "required": [
