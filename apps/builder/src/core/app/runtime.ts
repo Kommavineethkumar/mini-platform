@@ -362,7 +362,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
 
   // Records (records.ts) are kept beside localStorage, under their own keys: a seed and a dump name them as they are.
   const own = (key: string) => key.startsWith(config.records);
-  const memory = (seed?: Record<string, unknown>, sampleUse?: (action: string) => string | undefined) => {
+  const memory = (seed?: Record<string, unknown>, sampleUse?: (action: string, input?: unknown) => string | undefined | Promise<string>) => {
     const data = new Map<string, unknown>();
     for (const [k, v] of Object.entries(seed ?? {})) data.set(own(k) ? k : config.prefix + k, v);
     return Object.freeze({
@@ -370,7 +370,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
         // Nothing leaves the frame: what would reach the internet, files, a model or the activity log is refused in words
         // (`PREVIEW_NOTES` for the declared uses); another app's data is refused with its own sentence.
         if (capability === "actions.invoke") {
-          const sample = sampleUse?.(String(args.action));
+          const sample = await sampleUse?.(String(args.action), args.input);
           if (sample !== undefined) return { output: JSON.parse(sample) as unknown };
           throw new Error("Other apps' data shows once this app is installed in Mini.");
         }

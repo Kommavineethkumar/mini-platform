@@ -51,11 +51,11 @@ export function useDayEvents(from: string, to: string, lookedAt: number): DayEve
 }
 
 /** The hours the person works on `day`, when they set their own in Schedule (Labs); nothing until read, or when Schedule cannot say. */
-export function useWorkingDay(day: string, lookedAt: number): WorkingDays {
+export function useWorkingDay(day: string, lookedAt: number, last = day): WorkingDays {
   const [read, setRead] = useState<{ day: string; known: WorkingDays } | null>(null);
   useEffect(() => {
     let live = true;
-    void ask(miniSources, WORKING_HOURS, { from: day, to: day }).then((out) => { if (live) setRead({ day, known: readWorkingDays(out) }); });
+    void ask(miniSources, WORKING_HOURS, { from: day, to: last }).then((out) => { if (live) setRead({ day, known: readWorkingDays(out) }); });
     return () => { live = false; };
   }, [day, lookedAt]);
   return read?.day === day ? read.known : NO_WORKING_DAYS;
