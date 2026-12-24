@@ -59,7 +59,8 @@ import { labChromeOnDemand, labCircleIt, labGlide, labPremended } from "../state
 import { tailWatched } from "../state/pointerTailStore";
 import { pastedHandUp } from "./PastedHand";
 import { ErrorState } from "../pages/common/ui";
-import { reportStarted, sayRolledBack } from "../state/probation";
+import { reportStarted } from "../state/probation";
+import { sayRolledBack } from "../state/updates";
 import { faultNote, stoppedAgain, stoppedCard, type LastStop } from "./appStopped";
 import { appCollabMode, forgetCollabStatus, recordCollabStatus, relayCollabLocal, frameCollabScopes, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
 

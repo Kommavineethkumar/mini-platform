@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildOf, mustSaveFirst, type PaneBuild } from "./updateHold";
-import { notUpdatedLine, updatedLine } from "./updatesModel";
-import { rolledBackLine } from "./probation";
+import { notUpdatedLine, rolledBackLine, updatedLine } from "./updatesModel";
 
 const at = (id: string, build: string) => ({ id, build });
 const pane = (over: Partial<PaneBuild>): PaneBuild => ({ shown: at("notes", "1.0.0~a"), next: at("notes", "1.1.0~b"), held: false, ...over });

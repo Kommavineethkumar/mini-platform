@@ -145,3 +145,7 @@ export function historyText(h: HistoryRow): string {
     }
   }
 }
+
+/** What the person reads when Mini put the version before back by itself. */
+export const rolledBackLine = (name: string, failed: string, back: string | undefined): string =>
+  `${name} ${failed} did not start, so Mini put ${back ? `version ${back}` : "the version before it"} back.`;

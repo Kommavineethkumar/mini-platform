@@ -4,7 +4,6 @@
 // earlier version itself when a start fails (frame/AppFrame.tsx reports that one). Roll back by hand is behind labs.librollback.
 import { signal } from "@preact/signals";
 import { api, type ShellApp, type UpdatesPayload } from "../api/client";
-import { toast } from "./store";
 
 /** One app on probation, as GET /updates lists it. `at` is when the new version went in. */
 export interface ProbationRow { appId: string; version: string; scope?: { kind: string; id?: string | null }; at?: number }
@@ -70,16 +69,6 @@ export function reportStarted(a: ShellApp, now = Date.now()): void {
       if (r?.probation && !probationOf(a, probation.peek())) probation.value = [...probation.peek(), { appId: a.id, version: a.version, scope: a.scope }];
     }, again);
   } catch { again(); } // never let the report break the frame that just started
-}
-
-/** What the person reads when Mini put the version before back by itself. */
-export const rolledBackLine = (name: string, failed: string, back: string | undefined): string =>
-  `${name} ${failed} did not start, so Mini put ${back ? `version ${back}` : "the version before it"} back.`;
-
-/** After a start that failed: say so when the host put the earlier version back, which otherwise only looks like a reload. Never throws. */
-export async function sayRolledBack(a: Pick<ShellApp, "version" | "manifest">, report: Promise<{ rolledBack?: boolean; version?: string }>): Promise<void> {
-  const r = await report.catch(() => undefined);
-  if (r?.rolledBack) toast(rolledBackLine(a.manifest.name, a.version, r.version), { icon: "warn" });
 }
 
 /**

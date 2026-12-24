@@ -1,8 +1,8 @@
 // App updates in the shell (AK6, AK23): the offers the host lists, the one-click update, and the review when it adds permissions.
 import { signal } from "@preact/signals";
-import { api, explain, type InstallReview } from "../api/client";
+import { api, explain, type InstallReview, type ShellApp } from "../api/client";
 import { activeContext, claimInstallReview, eventTaps, toast } from "./store";
-import { notUpdatedLine, parseOffers, updatedLine, type RecentUpdate, type UpdateOffer } from "./updatesModel";
+import { notUpdatedLine, parseOffers, rolledBackLine, updatedLine, type RecentUpdate, type UpdateOffer } from "./updatesModel";
 import { visibleInterval } from "./visibleInterval";
 import { wireAppUpdate } from "./appUpdate";
 import { parseProbation, probation } from "./probation";
@@ -108,4 +108,10 @@ export function finishUpdateReview(done: boolean, name?: string, moved?: { appId
   if (done && name) toast(updatedLine(name, moved?.to), { icon: "check" });
   if (done && moved) noteUpdated(moved.appId, moved.to, moved.from);
   void refreshUpdates();
+}
+
+/** After a start that failed: say so when the host put the earlier version back, which otherwise only looks like a reload. Never throws. */
+export async function sayRolledBack(a: Pick<ShellApp, "version" | "manifest">, report: Promise<{ rolledBack?: boolean; version?: string }>): Promise<void> {
+  const r = await report.catch(() => undefined);
+  if (r?.rolledBack) toast(rolledBackLine(a.manifest.name, a.version, r.version), { icon: "warn" });
 }

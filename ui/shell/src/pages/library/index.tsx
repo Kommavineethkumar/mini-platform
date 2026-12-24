@@ -438,7 +438,7 @@ export function LibraryPage(props: PageProps) {
     }
     if (tab === "updates") {
       const batchContext = !checkingContext && !catalog.loading && !catalog.error ? ctxKey : undefined;
-      return <UpdatesList key={ctxKey} entries={shown} tree={tree.data} onDetails={(e) => setSelected(catalogKey(e))}
+      return <UpdatesList key={ctxKey} entries={shown} tree={tree.data} onUpdate={update} onDetails={(e) => setSelected(catalogKey(e))}
         onDone={refresh} toast={props.toast} batchContext={batchContext} mayStartUpdate={mayStartUpdate} />;
     }
     // LIB-16: the Themes chip shows the theme packs as a shelf with previews in their own colours.
