@@ -4,8 +4,8 @@ import { signal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import { Button, IconButton } from "@mini/kit";
-import { inboxItems } from "../state/inbox";
-import { sameWork, type InboxItem } from "../state/inboxLogic";
+import { inboxItems, openInboxItem } from "../state/inbox";
+import { leadsTo, sameWork, type InboxItem } from "../state/inboxLogic";
 import { muteKey, placeOf, thingOf, thingWords, type Mute } from "../state/inboxMuteLogic";
 import { isMuted, mute, unmute } from "../state/inboxMutes";
 import { untilChoices, type Until } from "../state/inboxSnoozeLogic";
@@ -59,6 +59,9 @@ export function MoreChoices({ it, title, follow, back }: { it: InboxItem; title:
       </Line>
       {mutes.length > 0 && <Line name="Mute">
         {mutes.map((c) => <Button key={c.words} size="sm" label={`${c.on ? "Unmute" : "Mute"} ${c.words}`} onClick={() => done(() => { void (c.on ? unmute(muteKey(c.m)) : mute(c.m)); })}>{c.on ? `Unmute ${c.words}` : `${c.words[0].toUpperCase()}${c.words.slice(1)}`}</Button>)}
+      </Line>}
+      {leadsTo(it.note, noteWords) && <Line name="Open">
+        <Button size="sm" label={`Open the conversation: ${title}`} onClick={() => { closeMore(); openInboxItem(it.key, { conversation: true }); }}>The conversation</Button>
       </Line>}
     </fieldset>
   );

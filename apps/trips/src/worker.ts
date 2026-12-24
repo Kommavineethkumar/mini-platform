@@ -8,6 +8,7 @@ import {
   bringsOf, FOR_MAX, forSelf, isFor, type Booking, type BookingFields, type Contents, type PackFields, type PackItem, type PlanFields, type PlanItem, type Teammate, type Trip, type TripFields, type TripRow,
 } from "./core";
 import { addDays, dateText, daysBetween, dayTitle, localDay, localTime } from "./days";
+import { type FileActions, fileActions } from "./fileActions";
 import { comingOf, type Coming } from "./coming";
 import { datesOut, type DatesOut } from "./dates";
 import { tripDates } from "./forSchedule";
@@ -50,7 +51,7 @@ export interface Lists { lists: { id: string; name: string; count: number }[]; t
 export type StartFrom = { from: "questions"; nights?: number; weather?: Answers["weather"]; plane?: boolean; extras?: string[] } | { from: "trip" | "list"; source: string };
 interface Added { id: string; name: string; amount: number; group: string }
 
-export type Actions = {
+export type Actions = FileActions & {
   "trips.list.v1": { input: { filter?: "ahead" | "past" | "all" }; output: TripList };
   "trips.get.v1": { input: Which & { bookings?: boolean }; output: TripOut };
   "trips.next.v1": { input: Record<string, never>; output: NextOut };
@@ -401,6 +402,7 @@ export default defineWorker<Actions>({
     return change(ctx, id, (_trip, c) => ({ contents: putBack(c, input.key), out: { trip: id } }));
   },
 
+  ...fileActions(which),
   async "trips.kept.list.v1"(input, ctx) {
     const day = today();
     return keptTrips((await readTrips(ctx)).map((t) => rowOf(t, day)).sort(compareTrips), input);

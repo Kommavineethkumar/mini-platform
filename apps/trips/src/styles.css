@@ -51,6 +51,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-sec { padding: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .trips .tr-sec { padding-bottom: var(--sp-15); }
 .tr-starters { justify-content: center; }
+.tr-starters + p { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- lists */
 .tr-card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }

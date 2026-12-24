@@ -17,13 +17,14 @@ import { boardCommands, frameCommands, registerAll, type BoardActions, type Pane
 import { CommandMenu } from "./CommandMenu";
 import { commands, pushRecent, readRecents, type Command, type CommandContext } from "./commands";
 import { boundsOfAll, fitViewport, type BoundsSource } from "./fit";
-import { LINK_ELSEWHERE, LINK_GONE, LINK_HELD, LINK_NO_BOARD, encodeLink, linkIsHere, linkOfParams, linkTooMany, planLink, resolveLink, wholeBoardOf, type LinkPlace, type LinkTarget } from "./links";
+import { LINK_ELSEWHERE, LINK_GONE, LINK_HELD, LINK_NO_BOARD, LINK_NO_TEAM_BOARD, encodeLink, linkIsHere, linkOfParams, linkTooMany, planLink, resolveLink, wholeBoardOf, type LinkPlace, type LinkTarget } from "./links";
 import { frameOf } from "./review";
 import { easeInOutCubic, SLIDE_EASE_MS } from "./motion";
 import { selectable } from "./layerFlags";
 import { drawnOrder, textOf, type Doc, type DocOp, type ShapeId, type Tree } from "./model";
 import { PresentMode, type PresentModeProps } from "./PresentMode";
 import { slideOrder, slidesSkipped, toggleSkip, type PresentState } from "./slides";
+import { isTeamBoard } from "./teamBoards";
 import type { Tool, Viewport } from "./tools";
 import type { EaseHow } from "./useViewport";
 import "./navigation.css";
@@ -68,7 +69,7 @@ export interface NavigationHost {
   commitConfirmed(ops: DocOp[]): Promise<EditConfirmation>;
   skipStillPending(id: ShapeId): boolean;
   zoom: { min: number; max: number };
-  /** The copy board this view shows, or null for the shared board. */
+  /** The copy or team board this view shows, or null for the shared board. */
   board: string | null;
   /** Where this Canvas is open (the workspace, and the project of a project's board): written into a link, and checked on one that arrives. */
   place: () => LinkPlace | null;
@@ -435,11 +436,12 @@ export function useNavigation(host: NavigationHost): Navigation {
     h.settle();
     if (presenting) leave();
     if (arrived.board === h.board) { if (arrived.ids.length) setPending(arrived); return; }
+    const noBoard = isTeamBoard(arrived.board) ? LINK_NO_TEAM_BOARD : LINK_NO_BOARD;
     void h.boardOnDevice(arrived.board).then((ok) => {
       if (!currentLink(arrived)) return;
-      if (!ok) { live.current.toast(LINK_NO_BOARD); return; }
+      if (!ok) { live.current.toast(noBoard); return; }
       setChecked(arrived);
-    }, () => { if (currentLink(arrived)) live.current.toast(LINK_NO_BOARD); });
+    }, () => { if (currentLink(arrived)) live.current.toast(noBoard); });
   }, [arrived, dialogs]);
   // A slow copy check can finish after another editor opens. Keep the checked link, not a second device lookup.
   useEffect(() => {

@@ -1,0 +1,79 @@
+/* "Read to here" (Labs: labsReadTo; src/sitting/): the ribbon, its ruler, the slip beside it and the line on the page. Tokens only.
+   Two numbers come from the component: --sit-right (the room a scrollbar takes) and --sit-end (how far down the ribbon reaches). */
+.sit { position: absolute; inset: 0; z-index: 14; overflow: hidden; pointer-events: none; --sit-wide: max(12px, calc(var(--fs-micro) + 2px)); /* style-ok: over the pages and the strip that shows the toolbar (14), under the panels (15) and the toolbar (20) */ }
+
+/* The ribbon hangs from above the view. Only its end takes a press, so a scrollbar drawn over the page stays usable under the rest. */
+.sit-ribbon { position: absolute; top: 0; right: var(--sit-right); width: var(--sit-wide); height: 100%; transform: translateY(calc(var(--sit-end) - 100%)); outline: none; color: var(--on-accent); }
+.sit-silk { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; transform-origin: 50% calc(100% - 60px); background: linear-gradient(90deg, color-mix(in srgb, var(--accent-fill) 88%, var(--ink-read)), var(--accent-fill) 28%, var(--accent-fill) 72%, color-mix(in srgb, var(--accent-fill) 88%, var(--ink-read))); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 7px), 0 100%); }
+.sit-sewn { padding-bottom: var(--sp-3); writing-mode: vertical-rl; white-space: nowrap; font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+.sit-grip { position: absolute; right: 0; bottom: -8px; width: var(--sit-wide); height: 72px; pointer-events: auto; touch-action: none; cursor: grab; }
+.sit[data-hung] .sit-grip { height: 104px; }
+.sit[data-held] .sit-grip { cursor: grabbing; }
+.sit-ribbon:focus-visible .sit-silk { clip-path: none; }
+.sit-ribbon:focus-visible::after { content: ""; position: absolute; inset: 0 1px 1px; border: 2px solid var(--focus-ring); }
+.sit:not([data-hung])[data-phase="rest"] .sit-silk { opacity: .72; }
+.sit:not([data-hung])[data-phase="rest"] .sit-ribbon:is(:hover, :focus-visible) .sit-silk { opacity: 1; }
+/* A finger needs more than the strip beside the page. Where that lies on a button of the page, the button has the press (Sitting.tsx). */
+@media (pointer: coarse) { .sit-grip { width: 36px; } }
+
+/* While the person chooses, the paper comes forward behind the ruler so its names can be read over the page. */
+.sit-ruler { position: absolute; right: calc(var(--sit-right) + var(--sit-wide)); width: min(230px, 62%); pointer-events: auto; touch-action: none; cursor: grab; }
+.sit-ruler::before { content: ""; position: absolute; inset: calc(-1 * var(--sp-3)) 0; background: linear-gradient(to left, var(--page-bg) 45%, transparent); }
+.sit[data-held] .sit-ruler { cursor: grabbing; }
+.sit[data-phase="ask"] .sit-ruler, .sit[data-phase="times"] .sit-ruler { width: 44px; }
+.sit-ticks { position: absolute; top: 0; right: 0; overflow: visible; fill: none; stroke: var(--ink-soft); stroke-width: 1px; }
+.sit-begins { stroke: var(--ink-read); stroke-width: 1.5px; }
+.sit-name { position: absolute; right: 38px; max-width: calc(100% - 60px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-read); font-size: var(--fs-sm); line-height: 1.4; pointer-events: none; }
+
+/* The slip by the ribbon's end: how much, up to where, and then what to do. */
+.sit-card { position: absolute; right: calc(var(--sit-right) + var(--sit-wide) + var(--sp-8)); top: clamp(56px, calc(var(--sit-end) - 22px), max(56px, calc(100% - 210px))); box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); width: max-content; max-width: min(300px, calc(100% - 64px)); max-height: calc(100% - 72px); overflow: auto; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); pointer-events: auto; }
+.sit[data-phase="pull"] .sit-card { top: clamp(56px, calc(var(--sit-end) - 22px), max(56px, calc(100% - 110px))); }
+.sit[data-held] .sit-card { pointer-events: none; }
+.sit-card p { margin: 0; }
+.sit-card:focus { outline: none; }
+.sit-amount { color: var(--muted); font-size: var(--fs-sm); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.sit-amount b { color: var(--ink); font-size: var(--fs-head); font-weight: var(--fw-semibold); }
+.sit-where { font-size: var(--fs-body); overflow-wrap: anywhere; }
+.sit-planned { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.sit-do, .sit-times { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.sit-times { flex-direction: column; align-items: flex-start; }
+.sit-fine, .sit-note { color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; overflow-wrap: anywhere; }
+.sit-note:empty { display: none; }
+.sit-reached { flex-direction: row; flex-wrap: wrap; align-items: center; top: calc(56px + env(safe-area-inset-top)); right: calc(var(--sit-right) + var(--sp-3)); max-width: min(420px, calc(100% - 24px)); }
+.sit-reached .tool { color: var(--muted); }
+.sit-reached .sit-where { font-weight: var(--fw-medium); }
+/* The time left in the whole PDF waits while the ruler or the slip stands where it does. */
+.reader:has(> .sit:not([data-phase="rest"])) .readleft { opacity: 0; }
+
+/* The line to stop at. On the pages it lies in the 12 px between them; the words on it are as small as that gap. */
+.sit-under { position: absolute; height: 12px; pointer-events: none; }
+.sit-stop { position: relative; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-15); height: 100%; box-sizing: border-box; color: var(--lg-ink); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 12px; white-space: nowrap; pointer-events: none; }
+.sit-stop::before { content: ""; flex: 1; border-top: 1px solid var(--accent); }
+.sit-stop > span { padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--stage); }
+.sit-end { width: 12px; height: 18px; margin-top: 18px; background: var(--accent-fill); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 6px), 0 100%); /* style-ok: the ribbon's end hangs its own length under the line */ }
+.reflow .sit-stop { height: 18px; margin: var(--sp-6) 0 var(--sp-2); font-family: var(--sans); }
+.reflow .sit-stop > span { background: var(--page-bg); color: var(--ink-soft); }
+.sit-bow { flex: none; width: 28px; height: 18px; fill: none; stroke: var(--accent); stroke-width: 1.6px; stroke-linejoin: round; stroke-linecap: round; }
+.sit-bow circle { fill: var(--accent); }
+.sit-loop { transform-origin: 14px 8px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .sit:not([data-held]) .sit-ribbon { transition: transform var(--dur-slow) var(--ease); }
+  :root:not([data-motion="reduced"]) .sit[data-hung]:not([data-held]) .sit-silk { animation: sit-sway var(--dur-loop-fast) var(--ease-in-out) both; }
+  :root:not([data-motion="reduced"]) :is(.sit-card, .sit-ruler) { animation: sit-in var(--dur-base) var(--ease) both; }
+  :root:not([data-motion="reduced"]) .sit-loop { animation: sit-tie var(--dur-slow) var(--ease) both; }
+}
+@keyframes sit-in { from { opacity: 0; } }
+@keyframes sit-tie { from { transform: scale(0); } }
+/* Let go, the end of the ribbon swings to rest. */
+@keyframes sit-sway { 0% { transform: skewX(0); } 25% { transform: skewX(4deg); } 55% { transform: skewX(-2deg); } 80% { transform: skewX(.8deg); } 100% { transform: skewX(0); } }
+
+@media (forced-colors: active) {
+  .sit-silk, .sit-end { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .sit-ruler::before { background: Canvas; }
+  .sit-ticks, .sit-begins { stroke: CanvasText; }
+  .sit-bow { stroke: CanvasText; }
+  .sit-bow circle { fill: CanvasText; }
+  .sit-card { border: 1px solid CanvasText; }
+}
+@media print { .sit, .sit-under, .reflow .sit-stop { display: none; } }

@@ -2,6 +2,7 @@
 // in and the version the change left behind: an undo writes only over exactly that version, so it never undoes someone else's
 // change, and an event that is already back is left alone.
 import { clock, dayKey, rangeLabel, type ScheduleEvent, type Span } from "./model";
+import { daysOf, isWholeDays, lastDayOf } from "./wholeDays";
 
 interface Written { seq: number; pending?: boolean }
 /** The part of a room an undo uses. */
@@ -122,7 +123,8 @@ export const leftSaid = (n: number, of: number, noun = "block"): string =>
 
 /** The message after a drag or its keys: where the event is now. A series says that every time of it changed. No title: it is on screen. */
 export function movedSaid(from: Span, to: Span, series: boolean, now: number, hour12: boolean): string {
-  const times = rangeLabel(to.start, to.end, hour12);
+  if (isWholeDays(to) && !series) return daysOf(to) === 1 ? `Moved to ${dayWords(to.start, now)}, all day` : `Moved to ${dayWords(to.start, now)} to ${dayWords(lastDayOf(to), now)}`;
+  const times = isWholeDays(to) ? "all day" : rangeLabel(to.start, to.end, hour12);
   if (series) return `Changed every time it repeats: ${times}`;
   if (from.start === to.start) return `Now ends at ${clock(to.end, hour12)}`;
   return dayKey(from.start) === dayKey(to.start) ? `Moved to ${times}` : `Moved to ${dayWords(to.start, now)}, ${times}`;
