@@ -93,8 +93,8 @@ it("names a lone view once, in the band, and gives the band its controls", () =>
   // right after it on the left, before the band's drag space, so the right side keeps one ⋯.
   expect(crumb.querySelector("button")).toBeNull();
   const actions = root.querySelector<HTMLElement>(".topband .tb-view")!;
-  // Simple first: the band shows View options alone; Pop out lives in that menu as Open in new window.
-  expect(root.querySelectorAll('.topband [aria-label="Pop out"]')).toHaveLength(0);
+  // Simple first: the band shows View options alone; Open in new window is in that menu.
+  expect(root.querySelectorAll('.topband [aria-label="Open in new window"]')).toHaveLength(0);
   expect(root.querySelectorAll('.topband [aria-label="View options"]')).toHaveLength(1);
   expect(crumb.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(actions.compareDocumentPosition(root.querySelector(".topband .window-drag-space")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

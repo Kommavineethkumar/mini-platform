@@ -5,18 +5,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { mini } from "@mini/sdk";
 import type { Context } from "@mini/types";
 import { read } from "../neighbours/client";
-import { seekPassage, type Placed } from "../passageSeek";
+import type { Placed } from "../passageSeek";
 import type { DocState, ReaderSession } from "../session";
 import { ACTIONS, boardHere, eventStatuses, eventsToAsk, READER_APP, taskStatuses, TASKS_MAX, type Status } from "./apps";
 import { passKey, readMarks, withMark, writeMarks, type Mark } from "./model";
 import { PASS_TASK } from "./switch";
+import { usePlaced } from "./usePlaced";
 
 /** How long the other app may take to say where things stand. Board may have to ask the team's server first. */
 export const STATUS_MS = 6000;
 /** Coming back is heard more than once: one look is enough. */
 const AGAIN_MS = 1000;
-/** Passages found are drawn together, not one at a time. */
-const DRAW_MS = 30;
 
 export const contextNow = (): Context | undefined => { try { return mini.context; } catch { return undefined; } };
 const placeWords = (c: Context | undefined): string => JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]);
@@ -27,7 +26,7 @@ export interface Shelf { key: string; workspace: string }
 /** Marks made for a workspace that was left before the other app answered: kept when the person is back there. */
 const late = new Map<string, Mark[]>();
 
-const NONE: readonly Mark[] = [], NO_WORD: ReadonlyMap<string, Status> = new Map(), NOWHERE: ReadonlyMap<string, Placed | null> = new Map();
+const NONE: readonly Mark[] = [], NO_WORD: ReadonlyMap<string, Status> = new Map();
 
 export interface Marks {
   shelf: Shelf | null;
@@ -42,7 +41,8 @@ export interface Marks {
   change(shelf: Shelf, fn: (m: readonly Mark[]) => readonly Mark[]): Promise<void>;
 }
 
-export function useMarks({ session, s, here, problem }: { session: ReaderSession; s: DocState; here: ReadonlySet<string>; problem(text: string): void }): Marks {
+/** `moves` goes up when what is kept for a PDF was moved in storage (home/): it is read again. */
+export function useMarks({ session, s, here, moves, problem }: { session: ReaderSession; s: DocState; here: ReadonlySet<string>; moves: number; problem(text: string): void }): Marks {
   const context = contextNow(), workspace = context?.workspace ?? "", generation = s.generation;
   const key = s.status === "ready" && s.path && workspace ? passKey(workspace, s.path) : null;
   const shelf = useMemo(() => (key ? { key, workspace } : null), [key, workspace]);
@@ -81,7 +81,7 @@ export function useMarks({ session, s, here, problem }: { session: ReaderSession
     void writes.current.then(() => mini.kv.get(shelf.key, shelf.workspace)).then((raw) => { if (on) setHeld({ key: shelf.key, marks: readMarks(raw) }); })
       .catch(() => { if (on) now.current.problem("Couldn’t read what you made from this PDF. Try opening it again."); });
     return () => { on = false; };
-  }, [shelf, generation, seen, change]);
+  }, [shelf, generation, seen, change, moves]);
 
   // ---- where things stand now ------------------------------------------------------------------------------------------
   const where = placeWords(context), board = boardHere(context);
@@ -112,34 +112,7 @@ export function useMarks({ session, s, here, problem }: { session: ReaderSession
     setTold((was) => ({ where: w, map: new Map(was.where === w ? was.map : NO_WORD).set(id, status) }));
   }, []);
 
-  // ---- where the words are now -----------------------------------------------------------------------------------------
-  const [found, setFound] = useState<{ generation: number; map: ReadonlyMap<string, Placed | null> }>({ generation, map: NOWHERE });
-  const at = found.generation === generation ? found.map : NOWHERE;
-  const atNow = useRef({ generation, map: new Map<string, Placed | null>() });
-  useEffect(() => {
-    if (!marks.length) return;
-    let on = true, timer: ReturnType<typeof setTimeout> | undefined;
-    if (atNow.current.generation !== generation) atNow.current = { generation, map: new Map() };
-    const { map } = atNow.current;
-    const live = () => on && session.state.generation === generation && session.state.status === "ready";
-    const draw = () => { timer ??= setTimeout(() => { timer = undefined; if (live()) setFound({ generation, map: new Map(map) }); }, DRAW_MS); };
-    void (async () => {
-      for (const m of marks) {
-        if (map.has(m.id)) continue;
-        const to = await seekPassage({
-          pages: () => session.state.pages, items: (p) => session.itemsOf(p), done: () => !!session.state.model || session.state.textless, live,
-          changed: () => new Promise<void>((done) => { const off = session.subscribe(() => { off(); done(); }); }),
-        }, m.quote, Math.min(m.page, session.state.pages));
-        if (to === "stopped" || !live()) return;
-        map.set(m.id, typeof to === "string" ? null : to);
-        draw();
-      }
-      // Also what an earlier run found and had no time to draw.
-      if (live()) draw();
-    })();
-    return () => { on = false; clearTimeout(timer); };
-  }, [marks, generation, session]);
-
+  const at = usePlaced(session, generation, marks);
   return { shelf, loaded, marks, statuses: told.where === where ? told.map : NO_WORD, setStatus, at, change };
 }
 

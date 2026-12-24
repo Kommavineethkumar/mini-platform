@@ -30,6 +30,13 @@ describe("the morning reminder", () => {
     await fire();
     expect(mini.told.map((t) => t.text)).toEqual(["Your trip starts tomorrow, 2 things are not packed yet and 1 thing is not booked yet"]);
   });
+  it("says the day before what is not done yet too", async () => {
+    const id = await add("Tuscany", "2027-05-14", "2027-05-16");
+    for (const text of ["Get a visa", "Change money", "Tell the neighbour"]) await into(id, "todo.add", { text });
+    await into(id, "todo.update", { item: "visa", done: true });
+    await fire();
+    expect(mini.told.map((t) => t.text)).toEqual(["Your trip starts tomorrow, 2 things are not done yet"]);
+  });
   it("says on the days of the trip how much is planned, and nothing on an empty one or any other day", async () => {
     const id = await add("Tuscany", "2027-05-14", "2027-05-16");
     await into(id, "plan.add", { text: "10:00 Uffizi", day: "2027-05-15" }); await into(id, "plan.add", { text: "Dinner", day: "2027-05-15" });

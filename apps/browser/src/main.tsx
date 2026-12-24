@@ -11,7 +11,7 @@ import { quietToast } from "./live";
 import { boot, refreshTabs, tabs } from "./state";
 import { anchorIn, evalIn, owners, pages } from "./pages";
 import { ownerOf } from "./core/ownership";
-import { Button, ErrorNote, watchProjectHere } from "@mini/kit";
+import { Button, ErrorNote, watchMakeApp, watchProjectHere } from "@mini/kit";
 import { Main, mainMounted } from "./ui/Main";
 import { laterPageOf } from "./readLater";
 import { loadAlways, loadEngines, loadRules } from "./engines/registry";
@@ -40,6 +40,7 @@ import { startTellingRecipes } from "./tellRecipes";
 import { startLoginOffer } from "./loginOffer";
 import { startLoginSave } from "./loginSave";
 import { startArticles } from "./articles";
+import { startPageLinks } from "./pageLinks";
 import { watchPremended } from "./premended";
 import { watchClosedTabs } from "./closedTabsLab";
 import { watchSiteCards } from "./siteCards";
@@ -73,6 +74,8 @@ const linkNotice = createLinkNotice({ toast: (text, action) => mini.ui.toast(tex
 watchKinPage(mini);
 // Projects (@mini/kit projectHere.ts): the project the person is in, for its pages on the new tab page and in the Browser's lists.
 watchProjectHere(mini);
+// Make an app from this (Labs, @mini/kit makeApp.ts): whether the page menus offer it.
+watchMakeApp(mini);
 // And which tabs are in any project, so what is kept of one that closes outlasts recently closed tabs (projectTabs.ts).
 watchProjectTabs(mini);
 
@@ -163,6 +166,7 @@ async function start() {
     startArticles();
     // Labs, Say no to cookie notices: loads and watches the page in front only while its switch is on.
     watchNotices();
+    startPageLinks();
   } catch (e) {
     startup.abort();
     render(<div style={{ padding: "var(--sp-4)" }}><ErrorNote error={e instanceof MiniApiError ? e : { message: (e as Error).message }} /></div>, root);
