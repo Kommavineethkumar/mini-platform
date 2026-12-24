@@ -19,7 +19,7 @@ interface Deps {
   deliver: (token: string) => void;
 }
 
-/** After "no" from the host the next look is this far off; an app that was turned off is not asked about every half minute. */
+/** After "no" from the host the next look is this far off; an app that was turned off is not asked about over and over. */
 export const REFUSED_WAIT_MS = 5 * 60_000;
 /** The host did not answer (the network is still coming back after a sleep): soon. */
 export const AWAY_WAIT_MS = 10_000;
@@ -98,7 +98,7 @@ export class FrameToken {
 }
 
 /** How often the open frames' tokens are looked at while nothing else happens: a comparison of two numbers each, no request. */
-export const LOOK_EVERY_MS = 30_000;
+export const LOOK_EVERY_MS = 10_000;
 const looks = new Set<() => void>();
 const lookNow = () => { for (const fn of [...looks]) fn(); };
 const shown = () => { if (document.visibilityState === "visible") lookNow(); };

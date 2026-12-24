@@ -50,7 +50,7 @@ describe("FrameToken", () => {
     expect(deliver.mock.calls).toEqual([["t2"]]);
   });
 
-  it("renews at once when the window is shown again, and within half a minute when nothing at all says the computer woke", async () => {
+  it("renews at once when the window is shown again, and within seconds when nothing at all says the computer woke", async () => {
     sleep(2 * DAY);
     document.dispatchEvent(new Event("visibilitychange"));
     await settle();
