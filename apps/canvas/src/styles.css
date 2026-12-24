@@ -427,7 +427,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .annot-sent[data-state="answered"] { border-color: var(--agent); background: var(--agent-wash); }
 .canvas-app .annot-sent[data-state="stopped"] { color: var(--warn-ink); }
 .canvas-app .annot-sent:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.canvas-app .annot-answer { position: absolute; z-index: 3; box-sizing: border-box; display: flex; flex-direction: column; max-height: calc(100% - 16px); overflow: hidden; border-radius: var(--c-pop-r, var(--r-md)); background: var(--mat-thin, var(--pop)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); } /* style-ok: stacks above .fb-pins (2), below .toast-wrap (10) */
+.canvas-app .annot-answer { position: absolute; z-index: 4; box-sizing: border-box; display: flex; flex-direction: column; max-height: calc(100% - 16px); overflow: hidden; border-radius: var(--c-pop-r, var(--r-md)); background: var(--mat-thin, var(--pop)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); } /* style-ok: stacks above .fb-pins (2) and the selection's own bar (3), below .toast-wrap (10) */
 .canvas-app .annot-answers { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: var(--sp-1) var(--sp-3); list-style: none; }
 .canvas-app .annot-sent-item { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-1) 0; }
 .canvas-app .annot-sent-item + .annot-sent-item { border-top: 1px solid var(--hair); }
@@ -437,7 +437,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .annot-sent-item[data-state="waiting"] .annot-state { color: var(--warn-ink); }
 .canvas-app .annot-reply { margin: 0; padding: var(--sp-1) var(--sp-15); border-left: 2px solid var(--agent); background: var(--agent-wash); border-radius: var(--r-sm); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Above the frame comment markers (.fb-pins), under the notices. */
-.canvas-app .annot-dock { position: absolute; left: var(--sp-25); top: var(--sp-25); z-index: 3; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); max-height: calc(100% - 24px); } /* style-ok: stacks above .fb-pins (2), below .toast-wrap (10) */
+.canvas-app .annot-dock { position: absolute; left: var(--sp-25); top: var(--sp-25); z-index: 4; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); max-height: calc(100% - 24px); } /* style-ok: stacks above .fb-pins (2) and the selection's own bar (3), below .toast-wrap (10) */
 .canvas-app .annot-tray { display: flex; flex-direction: column; width: 300px; max-width: calc(100vw - 32px); min-height: 0; overflow: hidden; border-radius: var(--c-pop-r, var(--r-md)); background: var(--mat-thin, var(--pop)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); }
 .canvas-app .annot-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--hair); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .canvas-app .annot-list { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: var(--sp-1) 0; list-style: none; }
@@ -448,7 +448,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .annot-row > .ib { opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .canvas-app .annot-row:hover > .ib, .canvas-app .annot-row:focus-within > .ib { opacity: 1; }
 @media (hover: none) { .canvas-app .annot-row > .ib { opacity: 1; } }
-.canvas-app .annot-composer { position: absolute; z-index: 3; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--c-pop-r, var(--r-md)); background: var(--mat-thin, var(--pop)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); } /* style-ok: stacks above .fb-pins (2), below .toast-wrap (10) */
+.canvas-app .annot-composer { position: absolute; z-index: 4; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--c-pop-r, var(--r-md)); background: var(--mat-thin, var(--pop)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); } /* style-ok: stacks above .fb-pins (2) and the selection's own bar (3), below .toast-wrap (10) */
 .canvas-app .annot-composer textarea { width: 100%; height: auto; min-height: 64px; box-sizing: border-box; padding: var(--sp-15) var(--sp-2); resize: vertical; font: inherit; font-size: var(--field-fs); }
 .canvas-app .annot-hint { margin: 0; color: var(--muted); font-size: var(--fs-meta); }
 .canvas-app .annot-hint > span { white-space: nowrap; }
