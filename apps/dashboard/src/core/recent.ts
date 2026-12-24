@@ -76,13 +76,15 @@ const sentTo = (r: ActivityRow): { from: string; to: string } => {
   return { from: m?.[1] ?? (r.byApp ? appNameFromId(r.byApp) : "another app"), to: m?.[2] ?? (r.appId ? appNameFromId(r.appId) : "another app") };
 };
 const HOST = new Set(["heartbeat", "worker.log", "retention.sweep", "request.created", "capability.call"]);
+/** What an app sets up underneath while the person does something in it: the timer of a focus block, a stored value. */
+const UNDERNEATH = /^(?:schedule|storage)\./;
 
 /**
  * Whether a row of the log is something the person did or had done for them: what they sent, what they changed, what an agent changed.
  * Not a read, not what an app does by itself, and not what Mini does to keep itself in order.
  */
 export function isDone(r: ActivityRow): boolean {
-  if (r.actorKind === "system" || HOST.has(r.kind)) return false;
+  if (r.actorKind === "system" || HOST.has(r.kind) || UNDERNEATH.test(r.kind)) return false;
   if (r.kind === "intent.delivered") return !OPENS.test(r.intent ?? "") && r.result !== "pending";
   if (r.actorKind === "app") return false;
   if (r.kind !== "action.invoke") return true;

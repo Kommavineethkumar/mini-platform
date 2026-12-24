@@ -86,5 +86,8 @@ describe("what the apps list", () => {
     expect(out).toHaveLength(30);
     expect(out[0]!.title).toBe("Note 0");
   });
+  it("leaves out the timer an app sets while the person starts something in it", () => {
+    for (const kind of ["schedule.set", "schedule.removed", "storage.changed"]) expect(isDone({ id: "x", at: 1, kind, summary: "Focus removed a schedule (focus.session.end)", result: "ok", actorKind: "user" })).toBe(false);
+  });
   it("isDone reads a row the host no longer explains as something done", () => expect(isDone({ id: "x", at: 1, kind: "rule.changed", summary: "You changed a rule", result: "ok", actorKind: "user" })).toBe(true));
 });
