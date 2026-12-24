@@ -123,17 +123,17 @@ describe("the board without a pointer", () => {
 
   it("Mod+Shift+arrows resize the one selected shape, and nothing else", async () => {
     await mount();
-    await key("s");
+    await key("r");
     await key("Enter");
     const size = async () => { const s = must([...(await shapes()).entries()].find(([id]) => !id.startsWith("me1:")))[1]; return [s.x, s.y, s.w, s.h]; };
     const [x, y] = await size();
     await key("ArrowRight", { ctrlKey: true, shiftKey: true });
     await key("ArrowRight", { ctrlKey: true, shiftKey: true });
     await key("ArrowUp", { ctrlKey: true, shiftKey: true });
-    expect(await size()).toEqual([x, y, 176, 152]);
+    expect(await size()).toEqual([x, y, 136, 82]);
     await key("a", { ctrlKey: true });
     await key("ArrowRight", { ctrlKey: true, shiftKey: true });
-    expect(await size()).toEqual([x, y, 176, 152]);
+    expect(await size()).toEqual([x, y, 136, 82]);
   });
 });
 
