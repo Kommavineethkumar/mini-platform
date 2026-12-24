@@ -213,16 +213,26 @@ export function parseTime(v: unknown, what: string): string {
 /** What was typed quickly, with a capital like the lines around it; "iPad" and "eBike" stay as they are. */
 export const written = (words: string): string => (/^\p{Ll}(?!\p{Lu})/u.test(words) ? capital(words) : words);
 
+/** Words before a number that say which one it is: "Room 9 - 11 am" is room 9 at eleven. */
+export const WHICH_ONE = "(?:gate|room|platform|terminal|pier|hall|track|bus|tram|line|seat|coach|carriage|stop|flight|floor|no\\.?)";
 /** A clear time: "13:00", "9:30 pm", "9pm". A bare number, "9.50" and "5h" are something else as often as not. */
 const CLEAR = "\\d{1,2}:[0-5]\\d(?:\\s*[ap]\\.?m\\b\\.?)?|\\d{1,2}\\s*[ap]\\.?m\\b\\.?";
-const INSIDE = new RegExp(`\\s(?:(?:at|from)\\s+|@\\s*)?(${CLEAR})(?:\\s*(?:-|–|—|to|until)\\s*(${CLEAR}))?(?=[\\s,;]|$)`, "gi");
+const TO = "\\s*(?:-|–|—|to|until)\\s*";
+/** The 9 of "9 - 11 am", unless it says which room or gate. */
+const BARE = `(?<!\\b${WHICH_ONE}\\s+)\\d{1,2}(?=${TO}\\d{1,2}(?:[:.][0-5]\\d)?\\s*[ap]\\.?m\\b)`;
+const INSIDE = new RegExp(`\\s(?:(?:at|from)\\s+|@\\s*)?(${CLEAR}|${BARE})(?:${TO}(${CLEAR}|\\d{1,2}\\.[0-5]\\d\\s*[ap]\\.?m\\b\\.?))?(?=[\\s,;]|$)`, "gi");
 /** After these a time is no start ("check out by 11:00"), and before those it is a length ("2:30 hours"). */
 const NO_START = /\b(?:by|before|until|till|after|to|around|about|and|or)\s*$/i, LENGTH = /^\s*(?:h|hrs?|hours?|min(?:ute)?s?)\b/i;
-/** The start in "1:00-3pm" is in the afternoon as well: an "am" or "pm" at the end is meant for both, unless the start would then come after the end. */
-function startBefore(start: string, end: string): { time: string; rest: string } | null {
-  const own = leadingTime(start), last = leadingTime(end), half = /^\d{1,2}(?::\d\d)?\s*([ap])\.?m\b/i.exec(end)?.[1];
-  const both = half && /^[1-9]\d?:\d\d(?!\s*[ap]\.?m)/i.test(start) ? leadingTime(start.replace(/^\d{1,2}:\d\d/, `$&${half}m`)) : null;
-  return both && last && both.time < last.time ? both : own;
+/** The start in "1:00-3pm" is in the afternoon as well: an "am" or "pm" at the end is meant for both, unless the start would then come
+ *  after the end. "11 - 1 pm" is from eleven in the morning. */
+export function startBefore(start: string, end: string): { time: string; rest: string } | null {
+  const last = leadingTime(end), half = /^\d{1,2}(?:[:.]\d\d)?\s*([ap])\.?m\b/i.exec(end)?.[1]?.toLowerCase();
+  const bare = half ? /^(\d{1,2})(?![\d:.h]|\s*[ap]\.?m\b)/i.exec(start)?.[1] : undefined;
+  const halved = (h: string) => leadingTime(start.replace(/^\d{1,2}(?::\d\d)?/, `$&${h}m`));
+  const both = half && (bare || /^[1-9]\d?:\d\d(?!\s*[ap]\.?m)/i.test(start)) ? halved(half) : null;
+  if (both && last && both.time < last.time) return both;
+  if (!bare) return leadingTime(start);
+  return Number(bare) > 12 ? leadingTime(start.replace(/^\d{1,2}/, "$&:00")) : halved(half === "a" ? "p" : "a");
 }
 /** The one time among the words: "lunch 13:00 at Mario", "Uffizi, 9:00 to 11:00". Null when there is none, or more than one. */
 function timeInside(s: string): { time: string; end?: string; words: string } | null {
@@ -237,7 +247,8 @@ function timeInside(s: string): { time: string; end?: string; words: string } | 
 /** One typed line as a plan item: "09:30 train to Pisa", "lunch at 13:00", "9am-11am Uffizi" (the end is kept in the words). */
 export function parsePlanLine(typed: string): { text: string; time?: string } {
   const s = line(typed, LINE_MAX, "A plan item");
-  const start = leadingTime(s);
+  const from = new RegExp(`^\\d{1,2}(?=${TO}\\d{1,2}(?:[:.][0-5]\\d)?\\s*[ap]\\.?m\\b)`, "i").exec(s);
+  const start = from ? { time: "", rest: s.slice(from[0].length) } : leadingTime(s);
   if (!start) {
     const inside = timeInside(s);
     return inside ? { time: inside.time, text: `${written(inside.words)}${inside.end ? `, until ${inside.end}` : ""}` } : { text: written(s) };
@@ -245,7 +256,7 @@ export function parsePlanLine(typed: string): { text: string; time?: string } {
   const dash = /^\s*(?:-|–|—|to\b|until\b)\s*/i.exec(start.rest);
   const end = dash ? leadingTime(start.rest.slice(dash[0].length)) : null;
   const words = (end ?? start).rest.replace(/^[\s,:;–—-]+/, "");
-  if (!words) return { text: s };
+  if (!words || (from && !end)) return { text: s };
   return { time: end && dash ? startBefore(s, start.rest.slice(dash[0].length))?.time ?? start.time : start.time, text: end ? `${written(words)}, until ${end.time}` : written(words) };
 }
 

@@ -25,14 +25,14 @@ A rule runs **in the Mini of the person who did what starts it, as them**. The P
 
 The words of a comment are the team's, not theirs, so it starts with "Team rule:" on the board and in every inbox (`saidBody`). It answers nothing for them: a rule that writes "Looks good." is no review, and what a teammate asked them there stays unread. In the discussion of a note or a page it is the same, and a hand-over says that a team rule passed it on.
 
-What this costs: when that person did it from somewhere Mini is not running, the rule waits until their Mini is open again, up to a day. After that it is left.
+**When Mini closes first, or cannot reach the team.** What a rule might still see to is kept on this device (`teamRulesOwed.ts`) from the moment it happens until it was looked at. It is looked at again a few times over the next minutes, then when the Portal is back or Mini opens again, up to a day later. After that it is left. What this costs: Mini has to have heard of it, so something they did on a phone while Mini was closed on their computer starts no rule there.
 
 **A task that is late** is nobody's doing, so the Mini of whoever has it sees to it: soon after it opens and once an hour, as them. A task is late from the first moment of the day after the one it was due, on that person's clock. What was late before the rule was set, or for more than a week, is left alone, and so is a task nobody has. One rule sees to one due day of a task once, whoever has it by then: with another date it can be late again. The history says who had it, not that they set it off. Ten are seen to at a time, the rest an hour later.
 
 - **Not in a chain.** What a rule writes carries `via: "Team rule"`. An event with that in its detail starts nothing.
 - **Not one task after another.** A task that a rule added gets no further task from a rule when it is finished, moved, given to somebody or late, or "Check it" would have to be checked itself, and that again. The other steps still run for it.
 - **Once.** The first Mini to write the run's entry goes on (`ifSeq: 0`; the id is a hash of the rule and the event), so two computers do it once. The same rule leaves the same task alone for ten minutes after it ran, so moving it back and forth does not repeat it.
-- **After the task has come to rest.** The rule looks 2.5 seconds after the last change and goes by where the task is then. One that was moved on is not in the column it passed.
+- **After the task has come to rest.** The rule looks 2.5 seconds after the last change and goes by where the task is then. One that was moved on is not in the column it passed, and what a teammate has done to it since is for their Mini.
 - **Not for what was done before.** A rule sees to what is done after it was set, changed or switched on.
 - **By the last word.** Somebody who presses "Looks good" and then "Needs changes" said the second. One who takes the answer back said neither. An item that left the shelf again was not put there.
 - **Not about private things.** What is done in Vault, Capital, Spending, Keep in touch and Sysmon starts no rule.
@@ -41,9 +41,9 @@ What this costs: when that person did it from somewhere Mini is not running, the
 ## Seeing it, and stopping it
 
 - The person who set it off reads a notice with **Undo** and **Show rules**.
-- **What they did** lists the last 100 runs of a month: the item, each step and whether it went through, who set it off, and when. Everybody in the place can read it. Your own can be taken back there.
-- Undo deletes the task, note or event it added unless somebody has touched it, gives the task back to the person or bot that had it, moves it back, and takes it off the shelf if the rule put it there. What was written and who an item was handed to stay, because they were read.
-- Each rule has a switch, for everybody. **Run these rules for what I do** is a person's own switch, and only their own word counts for it.
+- **What they did** lists the last 100 runs of a month (more are remembered for a day, so that nothing is done twice): the item, each step and whether it went through, who set it off, and when. Everybody in the place can read it. Your own can be taken back there.
+- Undo deletes the task, note or event it added unless somebody has touched it, gives the task back to the person or bot that had it, moves it back, takes off the label, and takes it off the shelf if the rule put it there and nobody wrote a line on it. What was written and who an item was handed to stay, because they were read. So does a move out of the finished column: that a task is finished is for a person to say. When Mini cannot reach the team, what is left can be taken back later.
+- Each rule has a switch, for everybody. **Run these rules for what I do** is a person's own switch. Only their own word counts for it, the Portal lets nobody else change it, and this device remembers it too.
 - Each rule says who added it, and who changed or switched it last by the Portal's word.
 - Whoever may only look, and guests, read the rules and what they did, and have no controls.
 
@@ -63,4 +63,4 @@ Two core rooms (`sdk/types/coreRoom.ts`), with the Portal's rules for who may wr
 
 A rule from a newer Mini that says something this one does not know is shown, can be switched off, and does not run here: a rule with a part left out would do something else than the team said.
 
-Code: `sdk/types/teamRules.ts` (what a rule may say, whether it fits, what is kept), `ui/shell/src/state/teamRulesOpen.ts` (in every window, small: hears the Portal's task events, and `itemMoment` of `sharedItems.ts` for the rest), `teamRulesRun.ts` (runs them), `teamRulesLate.ts` (late tasks), `teamRulesMake.ts` (notes and events), `teamRulesStore.ts` (reads and keeps them), `ruleDraft.ts` `frame/RulesDialog.tsx` (the dialog), and `ruleElsewhere.ts` with `frame/RulesTake.tsx` (rules from another place). Tests: `teamRules.test.ts`, `teamRulesRun.test.ts`, `Rules.ui.test.ts`, and `teamRules.e2e.test.ts` with four people on a real Portal.
+Code: `sdk/types/teamRules.ts` (what a rule may say, whether it fits, what is kept), `ui/shell/src/state/teamRulesOpen.ts` (in every window, small: hears the Portal's task events, and `itemMoment` of `sharedItems.ts` for the rest), `teamRulesRun.ts` (runs them), `teamRulesOwed.ts` (what is still to be looked at), `teamRulesLate.ts` (late tasks), `teamRulesMake.ts` (notes and events), `teamRulesStore.ts` (reads and keeps them), `ruleDraft.ts` `frame/RulesDialog.tsx` (the dialog), and `ruleElsewhere.ts` with `frame/RulesTake.tsx` (rules from another place). Tests: `teamRules.test.ts`, `teamRulesRun.test.ts`, `Rules.ui.test.ts`, and `teamRules.e2e.test.ts` with four people on a real Portal.

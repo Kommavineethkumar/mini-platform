@@ -132,7 +132,7 @@ function item(t: Task, data: BoardData, today: string, o: { who?: string; tick: 
   const tint = tintOf(d?.tone);
   const at = data.board.columns.findIndex((c) => c.id === t.column), column = at === 0 ? "" : data.board.columns[at]?.name ?? t.column;
   // The board says "Due Jan 8"; here the day comes first, as in the other widgets.
-  const due = d?.label.replace(/^Due ([A-Z][a-z]{2}) (\d+)$/, "Due $2 $1");
+  const due = d?.label.replace(/^Due ([A-Z][a-z]{2}) (\d+)(?:,( \d{4}))?$/, "Due $2 $1$3");
   const sub = [due, o.who || column].filter(Boolean).join(" · ");
   const action = o.tick ? tick(t, data, o) : undefined, more = o.tick ? moreFor(t, data, today, o) : [];
   return {
