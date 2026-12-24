@@ -91,6 +91,8 @@ it("answers a poll of a place that is not in front, and sends several answers to
   await click(button("Wed", rows()[0])); await click(button("Mon", rows()[0])); await click(button("Send", rows()[0]));
   expect(rows()).toHaveLength(0);
   expect(toasts.value.at(-1)?.text).toBe("You picked Mon and Wed.");
+  await act(async () => { toasts.value.at(-1)?.onAction?.(); }); await flush();
+  expect(rows()).toHaveLength(1);
 });
 
 it("says why an answer was not taken, and keeps the row", async () => {
@@ -108,7 +110,7 @@ it("does not count an answer to a poll that closed meanwhile", async () => {
   poll("two", "a", "Which day?", { closed: { people: 0 } });
   await click(button("Tuesday", rows()[0]));
   expect(rows()).toHaveLength(0);
-  expect(toasts.value.at(-1)?.text).toBe("The poll was changed or closed before your answer, so it does not count.");
+  expect(toasts.value.at(-1)?.text).toBe("This poll is closed, so it takes no more answers.");
 });
 
 it("opens a look back to write in, and leaves it out once this person wrote", async () => {

@@ -14,7 +14,6 @@ import { scopeFor } from "./collabScope";
 import { readCoreRoom, roomClosed } from "./coreRooms";
 import { inboxOpen, inboxTeam } from "./inbox";
 import { activeTeamScope, eventIn } from "./itemDiscussions";
-import { myPicks } from "./itemQuestionLogic";
 import { CORE } from "./layout";
 import { openLooks, waitsForWords } from "./lookBackStore";
 import { answerPoll, openPolls, waitsForMe } from "./pollsStore";
@@ -106,19 +105,19 @@ const list = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
 /** Answers a poll where it is listed. True once the Portal has it; else `askState` says why not. */
 export async function answerAsk(a: EveryoneAsk, picked: readonly number[]): Promise<boolean> {
   if (a.kind !== "poll" || !picked.length || sending.peek().has(a.key)) return false;
-  const { scope, key } = a, { poll } = a.poll, me = scope.self?.id;
+  const { scope, key } = a, { poll } = a.poll;
   stopped.value = having(stopped, key, undefined);
   sending.value = having(sending, key, picked);
-  const why = await answerPoll(scope, poll, picked), entries = why ? null : await entriesNow(scope);
+  const why = await answerPoll(scope, poll, picked), entries = await entriesNow(scope);
   if (entries && !isFront(scope)) keep(scope.key, entries);
   // Taken, but the place cannot be read again just now.
   if (!why && !entries) sent.value = new Set(sent.peek()).add(key);
   sending.value = having(sending, key, undefined);
+  // Not taken, because it closed or went meanwhile: there is nothing left to answer.
+  if (why && entries && !pollsOf(entries.values(), Date.now()).open.some((c) => c.poll.key === poll.key)) { toast(why, { icon: "warn", private: true }); return true; }
   if (why) { stopped.value = having(stopped, key, `Not sent. ${why}`); return false; }
-  const all = entries && pollsOf(entries.values(), Date.now()), is = all && [...all.open, ...all.over].find((c) => c.poll.key === poll.key);
-  if (all && !(is && myPicks(is.tally, me).length)) { toast(is ? "The poll was changed or closed before your answer, so it does not count." : "The poll is not there any more.", { icon: "warn", private: true }); return true; }
   const undo = async () => {
-    const no = await answerPoll(scope, poll, []);
+    const no = await answerPoll(scope, poll, [], picked);
     if (no) { toast(`Not taken back. ${no}`, { icon: "warn" }); return; }
     sent.value = new Set([...sent.peek()].filter((k) => k !== key));
     if (!isFront(scope)) await readPlace(scope);
