@@ -11,6 +11,7 @@
 
 .who-ask-write { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
 .who-ask-write > li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) minmax(0, 2fr) auto; gap: var(--sp-2); align-items: center; }
+.who-ask-write .inp { text-overflow: ellipsis; }
 .who-ask-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
 /* Narrow: what it is about beside its button, then the rest, one under the other, and more room between two topics. */
 @media (max-width: 640px) {

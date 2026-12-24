@@ -4,8 +4,9 @@
 // Run there. Pure.
 import { type Recipe, type RoutineCreateInput, type ScheduleForm, allowed, hasSchedule, resolveInputs, scheduleDays, scheduleFromArgs, validateSchedule } from "./core";
 import { CALENDAR_KINDS, isCalendarKind } from "./calendar";
-import { fillFor, isAppEvent, knownEvent, startsItself, suggestedFill } from "./events";
+import { PAGE_EVENT, fillFor, isAppEvent, knownEvent, startsItself, suggestedFill } from "./events";
 import type { AfterRef } from "./chainWords";
+import { type WatchRef, readWatch } from "./pageChange";
 import { promiseOf } from "./gallery";
 import { scheduleWords, startWords } from "./routineWords";
 
@@ -32,7 +33,7 @@ export function whenArgs(f: ScheduleForm): OfferWhen {
 }
 
 /** What the new-routine sheet starts with, before the person changes or saves it. */
-export interface RoutineStart { label?: string; schedule?: ScheduleForm; event?: string; eventInputs?: Record<string, string>; /** The recipe to run after, from "Then do…" here; never from a link. */ after?: AfterRef; /** Open the routine that does this already, if there is one (onlyOne.ts). */ onlyOne?: true }
+export interface RoutineStart { label?: string; schedule?: ScheduleForm; event?: string; eventInputs?: Record<string, string>; /** With a page change: which of the pages the person watches. */ watch?: WatchRef; /** The recipe to run after, from "Then do…" here; never from a link. */ after?: AfterRef; /** Open the routine that does this already, if there is one (onlyOne.ts). */ onlyOne?: true }
 
 const KINDS: readonly ScheduleForm["kind"][] = ["minutes", "hours", "daily", "weekdays", "days", "cron", ...CALENDAR_KINDS];
 function scheduleOf(v: unknown): ScheduleForm | undefined {
@@ -48,8 +49,9 @@ export function readRoutineStart(raw: unknown): RoutineStart | undefined {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
   const o = rec(raw), label = line(o.label, LABEL_MAX), schedule = scheduleOf(o.schedule);
   const event = typeof o.event === "string" && isAppEvent(o.event) ? o.event : undefined;
+  const watch = event === PAGE_EVENT ? readWatch(o.watch) : undefined;
   const fill = Object.fromEntries(Object.entries(rec(o.eventInputs)).filter((e): e is [string, string] => typeof e[1] === "string"));
-  return { ...(label ? { label } : {}), ...(schedule ? { schedule } : {}), ...(event ? { event, eventInputs: fill } : {}), ...(o.onlyOne === true ? { onlyOne: true } : {}) };
+  return { ...(label ? { label } : {}), ...(schedule ? { schedule } : {}), ...(event ? { event, eventInputs: fill } : {}), ...(watch ? { watch } : {}), ...(o.onlyOne === true ? { onlyOne: true } : {}) };
 }
 
 /** `params.inputs` as the sheets may use them: text only. */
@@ -60,7 +62,7 @@ export function readInputs(raw: unknown): Record<string, string> | undefined {
 
 // ---------------------------------------------------------------- recipes.offer.v1
 
-export type OfferInput = OfferWhen & { recipeId: string; inputs?: Record<string, unknown>; label?: string; triggerOnEvent?: string; eventInputs?: Record<string, string> };
+export type OfferInput = OfferWhen & { recipeId: string; inputs?: Record<string, unknown>; label?: string; triggerOnEvent?: string; watch?: { id: string; title?: string }; eventInputs?: Record<string, string> };
 export interface OfferOutput {
   recipeId: string;
   title: string;
@@ -84,6 +86,8 @@ export function offerRecipe(recipe: Recipe, input: OfferInput): OfferOutput {
   if (event && !isAppEvent(event)) throw new Error(`There is no event “${line(event, 60)}”. recipes.find.v1 lists the ones a recipe can start on.`);
   const itself = startsItself(event, (a) => allowed(recipe.actions, a));
   if (itself) throw new Error(itself);
+  const watch = event === PAGE_EVENT ? readWatch(input.watch) : undefined;
+  if (input.watch !== undefined && !watch) throw new Error("watch: give the id of a page the person watches, with triggerOnEvent browser.page.changed.");
   const args = input as unknown as Record<string, unknown>;
   if (event && hasSchedule(args)) throw new Error("Give a schedule or triggerOnEvent, not both. The person can add the other one themselves.");
   const schedule = hasSchedule(args) ? scheduleFromArgs(args) : undefined;
@@ -106,8 +110,8 @@ export function offerRecipe(recipe: Recipe, input: OfferInput): OfferOutput {
   });
   const toFill = recipe.inputs.filter((i) => i.required && !i.default && !inputs[i.name] && !eventInputs[i.name]).map((i) => i.label);
   const label = line(input.label, LABEL_MAX);
-  const routine: RoutineStart | undefined = event ? { ...(label ? { label } : {}), event, eventInputs } : schedule ? { ...(label ? { label } : {}), schedule } : undefined;
-  const when = event ? startWords({ schedule: { kind: "event" }, triggerOnEvent: event }) : schedule ? scheduleWords(schedule) : undefined;
+  const routine: RoutineStart | undefined = event ? { ...(label ? { label } : {}), event, eventInputs, ...(watch ? { watch } : {}) } : schedule ? { ...(label ? { label } : {}), schedule } : undefined;
+  const when = event ? startWords({ schedule: { kind: "event" }, triggerOnEvent: event, ...(watch ? { watch } : {}) }) : schedule ? scheduleWords(schedule) : undefined;
   return {
     recipeId: recipe.id, title: recipe.title, does: promiseOf(recipe), ...(when ? { when } : {}), filled, toFill, leftOut,
     open: { app: "dev.mini.recipes", view: "main", params: { recipeId: recipe.id, inputs, ...(routine ? { routine } : {}) } },
