@@ -3127,6 +3127,29 @@
       "handler": "ui"
     },
     {
+      "id": "browser.tabs.pageSet.v1",
+      "title": "Open pages at a set time",
+      "description": "Opens the dialog that asks when the pages of the tab group in front, or tabs of your choice, should open by themselves, such as every weekday at 9:00. It changes nothing before you press Set time, and hands back nothing about any page. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Asks when these pages should open by themselves"
+      },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
       "id": "browser.widget.tabs.v1",
       "title": "Open tabs widget",
       "description": "The tabs that are open now (never private tabs), as a widget.",

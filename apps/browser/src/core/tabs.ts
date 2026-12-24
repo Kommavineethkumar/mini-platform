@@ -4,7 +4,8 @@
 import { addPlace, dropStaleGiven, forgetPlace, forgetSpot, givePlace, isGivenPlace, isGonePlace, isMorePlaces, isSpot, keepSpot, markMoved, markPlaceMoved, matchesPrimarySpot, rehome, restorePlace, settleHome, settleHomes, takeBackPlace, type PrimarySpotReview, type Spot } from "./place";
 import { momentOf, readRepeat, type SnoozeRepeat } from "@mini/types/snoozeRepeat";
 import { returnsAt, sameSnoozeState, snoozeStateFor, snoozeStateOf, type SnoozeState } from "./snooze";
-import { GROUP_COLORS, type Group, type Tab, type TabsState } from "./types";
+import { openSetNow, restoreSets, runSets, skipNext, SETS_MAX } from "./pageSets";
+import { GROUP_COLORS, type Group, type PageSet, type Tab, type TabsState } from "./types";
 import { historyTitle } from "./history";
 import { MAX_GROUP_NAME, suggestGroupNameFor } from "./groupName";
 import { isWebUrl } from "./url";
@@ -363,7 +364,8 @@ export function restoreTabs(raw: unknown, kind: "shared" | "private", rootGroupI
   }
   const activeId = str(raw.activeId) && seen.has(raw.activeId) ? raw.activeId : null;
   // A pinned tab saved before places existed takes the page it is on as its place.
-  const settled = settleHomes({ tabs, groups, activeId, rev: num(raw.rev) && raw.rev >= 0 ? raw.rev : 0 });
+  const sets = wantPrivate || rootGroupIds ? undefined : restoreSets(raw.sets);
+  const settled = settleHomes({ tabs, groups, activeId, rev: num(raw.rev) && raw.rev >= 0 ? raw.rev : 0, ...(sets ? { sets } : {}) });
   settledArrays.add(settled.tabs);
   return settled;
 }
@@ -423,7 +425,15 @@ export type TabAction =
   /** Undo of a snooze: the tab as it was, only while it is as that snooze left it. */
   | { type: "undoSnooze"; id: string; was: SnoozeState; expected: SnoozeState; now: number }
   | { type: "unsnooze"; id: string; now: number; expected?: SnoozeReview }
+  /** Brings back every tab whose time has come, and does what is due for the sets of pages that open by themselves (core/pageSets.ts). */
   | { type: "wakeDue"; now: number }
+  /** Keep a set, new or in place of the one it was. */
+  | { type: "saveSet"; set: PageSet }
+  /** The set no longer opens by itself. Its open tabs stay; the ones that were waiting for the time go. */
+  | { type: "dropSet"; id: string }
+  /** Leave out the next time a set opens, only while that is still `day`. */
+  | { type: "skipSet"; id: string; day: string; now: number }
+  | { type: "openSet"; id: string; now: number }
   /** Sidebar drag: `groupId` string = into that group (made when missing), null = out of any group, undefined = unchanged; `order` = index in the tab list. */
   | { type: "moveTo"; id: string; groupId?: string | null; order?: number; name?: string; autoNamed?: true; now?: number }
   | { type: "closePrivate" }
@@ -431,6 +441,17 @@ export type TabAction =
   | { type: "replace"; state: TabsState };
 
 const bump = (s: TabsState, patch: Partial<TabsState>): TabsState => ({ ...s, ...patch, rev: s.rev + 1 });
+
+/** A set of pages goes by the name and colour of its group. */
+const setLike = (s: TabsState, id: string, patch: { name?: string; color?: string }): Partial<TabsState> =>
+  s.sets?.some((x) => x.id === id) && (patch.name || patch.color) ? { sets: s.sets.map((x) => (x.id === id ? { ...x, ...patch } : x)) } : {};
+/** The tab list without the tabs of a set that were made ready for a time that will not come; undefined when there are none. */
+const notYetOpen = (s: TabsState, set: PageSet): Tab[] | undefined => {
+  if (set.ready !== set.day) return undefined;
+  const ids = new Set(set.pages.map((p) => p.id));
+  const tabs = s.tabs.filter((t) => !(ids.has(t.id) && t.group === set.id && t.snoozedUntil && !t.snoozeRepeat));
+  return tabs.length < s.tabs.length ? tabs : undefined;
+};
 
 interface MruEntry {
   tab: Tab;
@@ -989,10 +1010,10 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       return bump(s, { groups: s.groups.map((g) => { if (g.id !== a.groupId) return g; const { team: _, ...rest } = g; return rest; }) });
     case "renameGroup":
       // A name the person gives is theirs: the group stops following its tabs, even when the text is the same.
-      return bump(s, { groups: s.groups.map((g) => { if (g.id !== a.id) return g; const { autoNamed: _, ...rest } = g; return { ...rest, name: a.name.trim() || g.name }; }) });
+      return bump(s, { groups: s.groups.map((g) => { if (g.id !== a.id) return g; const { autoNamed: _, ...rest } = g; return { ...rest, name: a.name.trim() || g.name }; }), ...setLike(s, a.id, { name: a.name.trim() }) });
     case "setGroupColor": {
       const g = s.groups.find((x) => x.id === a.id);
-      return !g || g.color === a.color ? s : bump(s, { groups: s.groups.map((x) => (x.id === a.id ? { ...x, color: a.color } : x)) });
+      return !g || g.color === a.color ? s : bump(s, { groups: s.groups.map((x) => (x.id === a.id ? { ...x, color: a.color } : x)), ...setLike(s, a.id, { color: a.color }) });
     }
     case "toggleGroup":
       return bump(s, { groups: s.groups.map((g) => (g.id === a.id ? { ...g, collapsed: !g.collapsed } : g)) });
@@ -1066,7 +1087,26 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       if (!tab.snoozedUntil || (a.expected && !sameSnooze(tab, a.expected))) return s;
       return bump(s, { tabs: replaceTabAt(s.tabs, idx, { ...tab, snoozedUntil: null, ...(tab.snoozeDay ? { snoozeDay: undefined } : {}), lastActive: a.now }) });
     }
+    case "saveSet": {
+      const sets = s.sets ?? [], at = sets.findIndex((x) => x.id === a.set.id);
+      if (at < 0 && sets.length >= SETS_MAX) return s;
+      return bump(s, { sets: at < 0 ? [...sets, a.set] : sets.map((x) => (x.id === a.set.id ? a.set : x)) });
+    }
+    case "dropSet": {
+      const set = s.sets?.find((x) => x.id === a.id);
+      if (!set) return s;
+      const sets = s.sets?.filter((x) => x.id !== a.id), waiting = notYetOpen(s, set);
+      return bump(s, { sets: sets?.length ? sets : undefined, ...(waiting ? { tabs: waiting } : {}) });
+    }
+    case "skipSet": {
+      const set = s.sets?.find((x) => x.id === a.id);
+      if (!set || set.day !== a.day) return s;
+      const waiting = notYetOpen(s, set), next = skipNext(set, a.now);
+      return bump(s, { sets: s.sets?.map((x) => (x.id === a.id ? next : x)), ...(waiting ? { tabs: waiting } : {}) });
+    }
+    case "openSet": return openSetNow(s, a.id, a.now, reduce);
     case "wakeDue": {
+      if (s.sets) s = runSets(s, a.now, reduce);
       if (summaryCache.get(s.tabs)?.snoozedCount === 0) return s;
       let next: Tab[] | null = null;
       for (let i = 0; i < s.tabs.length; i++) {

@@ -13,6 +13,43 @@ export const SNOOZE_FORM_WIDTH = 288;
 /** The week as it is listed everywhere in Mini: Monday first, so a weekend stays together. */
 const WEEK = [[1, "Monday"], [2, "Tuesday"], [3, "Wednesday"], [4, "Thursday"], [5, "Friday"], [6, "Saturday"], [0, "Sunday"]] as const;
 
+/**
+ * The fields of a time to come back at: a date, a time, how it repeats, and the choice said back. `always`: it repeats, so "Never" is not
+ * offered. The caller holds the draft and has the buttons.
+ */
+export function WhenFields({ draft, onChange, now, tried, canRepeat, always }: {
+  draft: SnoozeDraft; onChange: (d: Partial<SnoozeDraft>) => void; now: number;
+  /** What is wrong is said only once the person has tried to go on. */ tried?: boolean; canRepeat?: boolean; always?: boolean;
+}) {
+  const check = checkDraft(draft, now);
+  const err = tried && !check.ok ? check : undefined;
+  const toggle = (day: number) => onChange({ days: draft.days.includes(day) ? draft.days.filter((d) => d !== day) : [...draft.days, day] });
+  const repeats = draft.kind !== "once";
+  const kinds = repeatOptions(draft.date, draft.monthDay).filter((o) => !always || o.value !== "once");
+  return (
+    <>
+      <div class="snz-fields">
+        {/* A date the person picks sets the day of the month again. */}
+        <DateField label={repeats ? "Starts" : "Date"} value={draft.date} min={dateValue(now)} onInput={(date) => onChange({ date, monthDay: undefined })} required invalid={!!err && err.why !== "days"} />
+        <TimeField label="Time" value={draft.time} step={60} onInput={(time) => onChange({ time })} required invalid={!!err && err.why !== "days"} />
+      </div>
+      {(canRepeat || always) && <Select<RepeatKind> label="Repeat" value={draft.kind} options={kinds} onChange={(kind) => onChange({ kind, ...(kind === "month" ? {} : { monthDay: undefined }) })} />}
+      {draft.kind === "days" && (
+        <div class="snz-days" role="group" aria-label="Days">
+          {WEEK.map(([day, name]) => (
+            <button key={day} type="button" aria-pressed={draft.days.includes(day)} aria-label={name} onClick={() => toggle(day)}>{name.slice(0, 3)}</button>
+          ))}
+        </div>
+      )}
+      {err
+        ? <div class="snz-line err" role="alert">{err.line}</div>
+        : check.ok && <div class="snz-line" aria-live="polite">
+            {check.repeat && <><strong>{repeatWords(check.repeat)}</strong><br />First: </>}{pickWords(check.until)}, {pickAhead(check.until, now)}
+          </div>}
+    </>
+  );
+}
+
 export function SnoozeForm({ from, canRepeat, now, onSnooze, onClose, onBack }: {
   /** The snooze the row has now, which the picker starts from. */ from?: { until?: number | null; repeat?: SnoozeRepeat | null };
   /** Whether what is snoozed can come back again and again. */ canRepeat?: boolean;
@@ -24,38 +61,18 @@ export function SnoozeForm({ from, canRepeat, now, onSnooze, onClose, onBack }: 
   // What is wrong waits for a Snooze press, so typing a time digit by digit never flashes it.
   const [tried, setTried] = useState(false);
   const t = Math.max(now ?? 0, Date.now());
-  const check = checkDraft(draft, t);
-  const err = tried && !check.ok ? check : undefined;
   const change = (d: Partial<SnoozeDraft>) => { setDraft((was) => ({ ...was, ...d })); setTried(false); };
   const submit = () => {
     const c = checkDraft(draft, Date.now());
     if (!c.ok) { setTried(true); return; }
     onSnooze(c.until, canRepeat ? c.repeat : undefined);
   };
-  const toggle = (day: number) => change({ days: draft.days.includes(day) ? draft.days.filter((d) => d !== day) : [...draft.days, day] });
   const repeats = draft.kind !== "once";
   const zone = zoneName();
   return (
     <form class="snz" noValidate onSubmit={(ev) => { ev.preventDefault(); submit(); }}>
       <div class="cap">{repeats ? "Come back" : "Snooze until"}</div>
-      <div class="snz-fields">
-        {/* A date the person picks sets the day of the month again. */}
-        <DateField label={repeats ? "Starts" : "Date"} value={draft.date} min={dateValue(t)} onInput={(date) => change({ date, monthDay: undefined })} required invalid={!!err && err.why !== "days"} />
-        <TimeField label="Time" value={draft.time} step={60} onInput={(time) => change({ time })} required invalid={!!err && err.why !== "days"} />
-      </div>
-      {canRepeat && <Select<RepeatKind> label="Repeat" value={draft.kind} options={repeatOptions(draft.date, draft.monthDay)} onChange={(kind) => change({ kind, ...(kind === "month" ? {} : { monthDay: undefined }) })} />}
-      {draft.kind === "days" && (
-        <div class="snz-days" role="group" aria-label="Days">
-          {WEEK.map(([day, name]) => (
-            <button key={day} type="button" aria-pressed={draft.days.includes(day)} aria-label={name} onClick={() => toggle(day)}>{name.slice(0, 3)}</button>
-          ))}
-        </div>
-      )}
-      {err
-        ? <div class="snz-line err" role="alert">{err.line}</div>
-        : check.ok && <div class="snz-line" aria-live="polite">
-            {check.repeat && <><strong>{repeatWords(check.repeat)}</strong><br />First: </>}{pickWords(check.until)}, {pickAhead(check.until, t)}
-          </div>}
+      <WhenFields draft={draft} onChange={change} now={t} tried={tried} canRepeat={canRepeat} />
       {repeats
         ? <div class="snz-note">Close the page when you’re done. It comes back next time.</div>
         : zone && <div class="snz-note">Your time zone: {zone}</div>}

@@ -14,15 +14,17 @@ export const READ_GROUP_LATER_ACTION = "readGroupLater";
 export const BOARD_GROUP_ACTION = "board:group";
 /** "Share group with the team…" or "Share 2 more with the team…": the Browser words it, and shows what would go before anything does. */
 export const SHARE_GROUP_ACTION = "shareGroup";
+/** "Open at a set time…": the Browser asks when the group's pages should open by themselves. */
+export const PAGE_SET_ACTION = "pageSet";
 /** Compare pages (the Browser's lab): on each tab it can compare, sent with the `ids` of all that are meant. */
 export const COMPARE_ACTION = "comparePages";
 
 /** Actions only a group's header menu shows (and the menu of picked tabs): a tab's own menu leaves them out. */
-export const GROUP_MENU_HEADER_ONLY: readonly string[] = [UNGROUP_ACTION, READ_GROUP_LATER_ACTION, BOARD_GROUP_ACTION, COMPARE_ACTION];
+export const GROUP_MENU_HEADER_ONLY: readonly string[] = [UNGROUP_ACTION, READ_GROUP_LATER_ACTION, BOARD_GROUP_ACTION, PAGE_SET_ACTION, COMPARE_ACTION];
 /** The ones of these tabs the Browser can set side by side; none unless there are two or more. */
 export const comparable = (rows: readonly SbEntry[]): SbEntry[] => { const some = rows.filter((e) => ownWebTab(e) && e.actions?.some((a) => a.id === COMPARE_ACTION)); return some.length >= 2 ? some : []; };
 
-export type GroupMenuKind = "rename" | "fold" | "copy" | "later" | "board" | "compare" | "share" | "ungroup" | "close";
+export type GroupMenuKind = "rename" | "fold" | "copy" | "later" | "time" | "board" | "compare" | "share" | "ungroup" | "close";
 
 export interface GroupMenuItem {
   kind: GroupMenuKind;
@@ -64,6 +66,7 @@ export function groupMenuOf(rows: readonly SbEntry[], opts: GroupMenuOpts = {}):
   const rename = members.find((e) => canRenameGroup(e));
   const copy = offering(members, COPY_LINKS_GROUP_ACTION);
   const later = offering(members, READ_GROUP_LATER_ACTION);
+  const time = offering(members, PAGE_SET_ACTION);
   const board = offering(members, BOARD_GROUP_ACTION);
   const share = offering(members, SHARE_GROUP_ACTION);
   const shareLabel = share?.actions?.find((a) => a.id === SHARE_GROUP_ACTION)?.label;
@@ -75,11 +78,12 @@ export function groupMenuOf(rows: readonly SbEntry[], opts: GroupMenuOpts = {}):
   add(opts.fold ? { kind: "fold", label: opts.fold.open ? "Collapse" : "Expand", entry: first } : null, false);
   add(copy ? { kind: "copy", label: "Copy links", entry: copy, action: COPY_LINKS_GROUP_ACTION } : null, true);
   add(later ? { kind: "later", label: "Read this group later", entry: later, action: READ_GROUP_LATER_ACTION } : null, !copy);
-  add(board ? { kind: "board", label: "Put on a board", entry: board, action: BOARD_GROUP_ACTION } : null, !copy && !later);
+  add(time ? { kind: "time", label: "Open at a set time…", entry: time, action: PAGE_SET_ACTION } : null, !copy && !later);
+  add(board ? { kind: "board", label: "Put on a board", entry: board, action: BOARD_GROUP_ACTION } : null, !copy && !later && !time);
   const same = comparable(members), one = same[0];
-  add(one ? { kind: "compare", label: "Compare these pages", entry: one, action: COMPARE_ACTION, rows: same } : null, !copy && !later && !board);
-  add(share && shareLabel ? { kind: "share", label: shareLabel, entry: share, action: SHARE_GROUP_ACTION } : null, !copy && !later && !board && !one);
-  add(ungroup ? { kind: "ungroup", label: "Ungroup", entry: ungroup, action: UNGROUP_ACTION } : null, !copy && !later && !board && !one && !share);
+  add(one ? { kind: "compare", label: "Compare these pages", entry: one, action: COMPARE_ACTION, rows: same } : null, !copy && !later && !time && !board);
+  add(share && shareLabel ? { kind: "share", label: shareLabel, entry: share, action: SHARE_GROUP_ACTION } : null, !copy && !later && !time && !board && !one);
+  add(ungroup ? { kind: "ungroup", label: "Ungroup", entry: ungroup, action: UNGROUP_ACTION } : null, !copy && !later && !time && !board && !one && !share);
   add(close ? { kind: "close", label: "Close group", entry: close, action: CLOSE_GROUP_ACTION, danger: true } : null, true);
   if (!items.length) return null;
   return { groupId, title: first.group?.title ?? "", items };

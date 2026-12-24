@@ -120,6 +120,8 @@ export interface ToolbarInput {
   /** When the tab in front comes back again and again: its rule in words ("every weekday at 9:00 AM"). */
   repeats?: string;
   snoozed: { id: string; title: string; until: string }[];
+  /** The sets of pages that open by themselves (core/pageSets.ts), and when each does next. */
+  sets?: { id: string; name: string; next: string }[];
   hasPrivateTabs: boolean;
   /** Two or more unpinned tabs would close (tabActions.ts `canCloseUnpinned`): the menu offers Close unpinned tabs. */
   canCloseUnpinned?: boolean;
@@ -214,6 +216,8 @@ const MENU_SNOOZE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "snooze:nextweek", label: "Next week", icon: "clock" },
   { id: SNOOZE_PICK, label: "Pick a time or repeat…", icon: "cal" },
 ];
+/** Ask for a time at which pages open by themselves; `pageSet:<id>` opens the same dialog for a set there is. */
+const MENU_PAGE_SET: ToolbarMenuEntry = { id: "pageSet:new", label: "Open pages at a set time…", icon: "cal" };
 const MENU_SEP_4: ToolbarMenuEntry = { id: "s4", kind: "sep" };
 const MENU_SEP_6: ToolbarMenuEntry = { id: "s6", kind: "sep" };
 const MENU_SEP_7: ToolbarMenuEntry = { id: "s7", kind: "sep" };
@@ -365,6 +369,11 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
       if (!t) continue;
       m.push({ id: `unsnooze:${t.id}`, label: t.title.slice(0, 26), icon: "clock", sub: t.until });
     }
+  }
+  if (i.canSnooze || i.sets?.length) {
+    if (i.sets?.length) m.push({ id: "s11", kind: "sep" }, { id: "t3", kind: "title", label: "Opens by itself" });
+    for (const set of i.sets ?? []) m.push({ id: `pageSet:${set.id}`, label: set.name.slice(0, 26), icon: "clock", sub: set.next });
+    m.push(MENU_PAGE_SET);
   }
   // The rows that close tabs sit together at the end, under one separator.
   if (i.canCloseUnpinned || i.canCloseDuplicates || i.hasPrivateTabs) m.push(MENU_SEP_6);

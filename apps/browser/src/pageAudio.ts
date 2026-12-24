@@ -4,6 +4,7 @@ import type { Tab } from "./core/types";
 import { CEF_ENGINE } from "./engines/model";
 import { quietToast } from "./live";
 import type { PageInfo } from "./pages";
+import { unseen } from "./unseen";
 import { wv, type MuteResult } from "./webview";
 
 export const audible = signal<ReadonlySet<string>>(new Set());
@@ -157,7 +158,9 @@ export function syncPageAudio(pages: Record<string, PageInfo>, tabs: Tab[]) {
     const id = pages[t.id]?.wvId;
     // Without a page there is nothing to hear; with one, audibility drops when its mute is confirmed, not before.
     if (t.muted && !id) setAudible(t.id, false);
-    if (id && t.muted !== undefined) void mutePage(id, t.muted, t.id, { ask: t.muteAsk ?? 0, ifChanged: true });
+    // A page nobody has looked at yet (unseen.ts) is silent, whatever the tab says, and sounds as the tab says from then on.
+    const hush = unseen.peek().has(t.id);
+    if (id && (hush || t.muted !== undefined || ops.get(id)?.muted)) void mutePage(id, hush || !!t.muted, t.id, { ask: t.muteAsk ?? 0, ifChanged: true });
   }
 }
 

@@ -17,7 +17,8 @@ import { paneBudget } from "./core/pageBudget";
 import { dueAt, parsePrompt, permissionKey, permissionPhrase, type Prompt } from "./core/prompts";
 import { restingForPlayer } from "./playerGate";
 import { cardInSight } from "./cardInSight";
-import { FORM_DIRTY_SCRIPT, createTabManager, pressureLevelOf, resourceSignalsOf, type LifeView } from "./tabManager";
+import { DEFAULT_MAX_LIVE_TABS, FORM_CHECK_MS, FORM_DIRTY_SCRIPT, createTabManager, effectiveMaxLiveTabs, pressureLevelOf, resourceSignalsOf, type LifeView } from "./tabManager";
+import { markUnseen, unseen } from "./unseen";
 import { hostOf, isInternal, isWebUrl } from "./core/url";
 import { pictureSize } from "./core/designPick";
 import { createLasso, cropBox, type LassoState, type PageRect } from "./lasso";
@@ -1264,11 +1265,14 @@ async function adoptPage(tabId: string, txn?: Transition) {
 
 // ---------------------------------------------------------------- lifecycle
 
+/** A snoozed tab has no page made for it, unless it is one of a set that is made ready for its time (`loadUnseen`). */
+const away = (t: Tab): boolean => !!t.snoozedUntil && !unseen.peek().has(t.id);
+
 /** Make sure `tab` has a live page (webview or iframe entry). Safe to call repeatedly. */
 export function ensurePage(tab: Tab): Promise<void> {
   const close = closing.get(tab.id);
   if (close) return close.then(() => { const fresh = tabs.value.tabs.find((t) => t.id === tab.id); return fresh ? ensurePage(fresh) : undefined; });
-  if (isInternal(tab.url) || !isWebUrl(tab.url) || tab.sleeping || tab.snoozedUntil) return Promise.resolve();
+  if (isInternal(tab.url) || !isWebUrl(tab.url) || tab.sleeping || away(tab)) return Promise.resolve();
   // The organization's policy decides before any page is opened (a new tab, a restored one, a pop-up): a blocked tab gets a card, not a page.
   if (stopTab(tab, orgPolicy.value, { before: !(pages.value[tab.id]?.wvId || iframeSrc.value[tab.id]) })) { if (pages.value[tab.id]?.wvId || iframeSrc.value[tab.id]) void closePage(tab.id); return Promise.resolve(); }
   // A tab whose project profile is gone (deleted, or never made on this computer) waits: it must not open with another profile.
@@ -1332,7 +1336,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
     wv.onEvent(onEvent);
     const made = await wv.create({ url: tab.url, bounds: b, ...(startVisible ? { visible: true } : {}), private: tab.private, agent: tab.agent, ...projectArg(tab), engine: target.id, scale: off ? dpr() : undefined, thirdPartyCookies: cookiePolicy(), ...darkStart(tab) });
     const { id } = made;
-    if ((pageEpoch.get(tab.id) ?? 0) !== epoch || !tabs.value.tabs.some((t) => t.id === tab.id && !t.sleeping && !t.snoozedUntil)) {
+    if ((pageEpoch.get(tab.id) ?? 0) !== epoch || !tabs.value.tabs.some((t) => t.id === tab.id && !t.sleeping && !away(t))) {
       await wv.close(id).catch(() => {}); return "failed";
     }
     const owner = (await readOwners())[tab.id];
@@ -1604,6 +1608,62 @@ export async function sleepTab(tabId: string, stillAllowed?: () => boolean) {
       if (oldest !== undefined) sleptAt.delete(oldest);
     }
     sleptAt.set(tabId, worthRestoring(at) ? at : null);
+  }
+}
+
+/** How many more pages may open without one the person has open being put to sleep for it. */
+export function freePageSlots(): number {
+  const { maxLiveTabs } = settings.peek();
+  const mem = "hostMemoryBytes" in miniEnv && typeof miniEnv.hostMemoryBytes === "function" ? miniEnv.hostMemoryBytes() : undefined;
+  const now = "hostResources" in miniEnv && typeof miniEnv.hostResources === "function" ? miniEnv.hostResources() : undefined;
+  const max = effectiveMaxLiveTabs(maxLiveTabs > 0 ? maxLiveTabs : DEFAULT_MAX_LIVE_TABS, mem, now);
+  const front = activeTab.peek(), ps = pages.peek();
+  // The tab in front counts even while its page is still to be made.
+  const open = Object.values(ps).filter((p) => p.wvId).length + (front && isWebUrl(front.url) && !ps[front.id]?.wvId ? 1 : 0);
+  return Math.max(0, max - open);
+}
+
+/**
+ * Load a tab's page while nobody looks at it (a set of pages getting ready: pageSets.ts), and answer once it is there. It is silent and
+ * no visit until the person opens the tab. After `ms` a page that is not there yet is let go: it loads when it is opened, like any other.
+ * `again`: the tab was there before, so its page goes back to `url` and loads anew, unless something is typed in it.
+ */
+export async function loadUnseen(tabId: string, url: string, again: boolean, ms: number): Promise<"loaded" | "left" | "failed"> {
+  if (mode.peek() === "unknown") await resolveMode();
+  const get = () => findTab(tabs.peek().tabs, tabId);
+  const tab = get();
+  // Frames (no desktop) load only what is shown.
+  if (!tab || mode.peek() === "iframe" || activeTab.peek()?.id === tabId || pages.peek()[tabId]?.elsewhere) return "left";
+  const had = !!pages.peek()[tabId]?.wvId;
+  if (had && !again) return "left";
+  if (had && (await Promise.race([evalIn<boolean>(tabId, FORM_DIRTY_SCRIPT).catch(() => undefined), sleep(FORM_CHECK_MS).then(() => undefined)])) !== false) return "left";
+  const fresh = get();
+  if (!fresh || activeTab.peek()?.id === tabId) return "left";
+  markUnseen(tabId);
+  const from = pages.peek()[tabId]?.loadCompletion ?? 0, end = Date.now() + ms;
+  const state = (): "loaded" | "left" | "failed" | undefined => {
+    const p = pages.peek()[tabId];
+    if (!get() || activeTab.peek()?.id === tabId || p?.elsewhere || p?.askEngine) return "left";
+    if (p?.failed) return "failed";
+    return p?.wvId && !p.loading && (p.loadCompletion ?? 0) > from ? "loaded" : undefined;
+  };
+  try {
+    if (had || fresh.url !== url) await navigate(tabId, url, { record: false });
+    else { if (fresh.sleeping) await dispatch({ type: "wake", id: tabId }); const t = get(); if (t) await ensurePage(t); }
+  } catch { return "failed"; }
+  for (;;) {
+    const done = state();
+    if (done === "loaded" || done === "left") return done;
+    if (done === "failed" || Date.now() >= end) {
+      // Off a computer with no network, or a site that does not answer: nothing half-loaded waits for the person.
+      if (activeTab.peek()?.id !== tabId) await closePage(tabId);
+      return "failed";
+    }
+    await new Promise<void>((resolve) => {
+      let off = () => {};
+      const timer = setTimeout(() => { off(); resolve(); }, Math.max(1, end - Date.now()));
+      off = effect(() => { void pages.value; void activeTab.value; void tabs.value; if (untracked(state)) { clearTimeout(timer); resolve(); queueMicrotask(() => off()); } });
+    });
   }
 }
 
@@ -2075,7 +2135,7 @@ export function startPageEffects() {
         lastOpen = open; lastMax = max;
       });
     }),
-    effect(() => { const p = pages.value, t = tabs.value.tabs; untracked(() => syncPageAudio(p, t)); }),
+    effect(() => { const p = pages.value, t = tabs.value.tabs; void unseen.value; untracked(() => syncPageAudio(p, t)); }),
     // The page's text selection is read on a timer only while it can matter (see lasso.ts); this starts and stops it.
     effect(() => { void lassoState(); untracked(() => lasso.sync()); }),
     // The third-party cookie setting reaches the engine's stores when it is read at boot and whenever the person changes it.

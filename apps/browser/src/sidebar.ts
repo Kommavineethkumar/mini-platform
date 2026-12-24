@@ -27,6 +27,7 @@ import { siteIcons } from "./icons";
 import { mini, standalone, viewInstance } from "./mini";
 import { sidebarCap } from "./shell";
 import { activeTab, dispatch, mutateBookmarks, refreshTabs, settings, tabs, uid } from "./state";
+import { pageSetAsk } from "./pageSetAsk";
 import { askTeamGroup, shareGroupRows } from "./teamGroups";
 import { closableGroups, closedList, closeGroupTabs, closeTab, closeTabOutcome, copyAndToast, duplicateTab, groupToClose, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, reopenSessionClosed, reopenSessionGroup, sleepNow, splitTab, tidyTabs, trackSidebarClose, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
 import { CLOSED_CAP, closedGroups, closedToday, isClosedId } from "./core/closed";
@@ -491,6 +492,7 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
       break;
     }
     case "shareGroup": askTeamGroup(e.groupId); break;
+    case "pageSet": pageSetAsk.value = { id: e.groupId }; break;
     case "ungrouped": {
       const label = groupNameLine(e.name, 24);
       mini.ui.toast(`Ungrouped${label ? ` “${label}”` : ""} (${e.count} ${e.count === 1 ? "tab" : "tabs"}).`);

@@ -26,6 +26,7 @@ const RULES: readonly (readonly [RegExp, string])[] = [
   [/^bring back\b/i, "undo"],
   [/^put to sleep/i, "moon"],
   [/^snooze\b/i, "clock"],
+  [/ at a set time/i, "clock"],
   [/^put .*on a board/i, "kanban"],
   [/^expand\b/i, "down"],
   [/^collapse\b/i, "up"],

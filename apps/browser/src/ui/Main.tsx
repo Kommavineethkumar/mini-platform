@@ -13,6 +13,9 @@ import { pagePlace } from "../pagePlaceRun";
 import { repeatSaid } from "@mini/types/snoozeRepeat";
 import { backWords, snoozeLabel } from "../core/snooze";
 import { snoozeAsked } from "../snoozeRuns";
+import { askPageSet, pageSetAsk } from "../pageSetAsk";
+import { saySetsReady, startPageSets } from "../pageSets";
+import { nextSaid, setName, setTimes } from "../core/pageSets";
 import { SnoozeAsk } from "./SnoozeAsk";
 import { findTab, isUntouchedBlank, sameSnooze, tabSummary } from "../core/tabs";
 import { liveTabs } from "../liveTabs";
@@ -39,7 +42,7 @@ import { noteTrailSaved, startProjectTrail } from "../projectTrail";
 import { laterReading, learnArticle, markTabRead, saveTabForLater, startReadLater, waitingRow } from "../readLater";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { cancelDownload, downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
-import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, searchChoice, settings, tabs, uid, wakeSnoozed } from "../state";
+import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, searchChoice, settings, tabs, takeOpenedSets, uid, wakeSnoozed } from "../state";
 import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
 import { activate, closedCount, closedList, closeTab, copyAndToast, loadClosed, newTab, openFolderAsGroup, openTab, openToolTab, reopenClosedGroup, reopenClosedTab, reopenClosedWindow, switchableTabs } from "../tabActions";
 import { elementView } from "../elementView";
@@ -114,6 +117,7 @@ const LazyDetailsDialog = lazyModule(() => import("./DetailsDialog").then((m) =>
 const LazyReadLaterPage = lazyModule(() => import("./ReadLater").then((m) => m.ReadLaterPage));
 const LazyTeamPageDialog = lazyModule(() => import("./TeamPageDialog").then((m) => m.TeamPageDialog));
 const LazyTeamPassageDialog = lazyModule(() => import("./TeamPassageDialog").then((m) => m.TeamPassageDialog));
+const LazyPageSetDialog = lazyModule(() => import("./PageSetDialog").then((m) => m.PageSetDialog));
 const LazyTeamGroupDialog = lazyModule(() => import("./TeamGroupDialog").then((m) => m.TeamGroupDialog));
 const LazyTeamLinkDialog = lazyModule(() => import("./TeamLinkDialog").then((m) => m.TeamLinkDialog));
 const LazyTeamSiteNote = lazyModule(() => import("./TeamSiteNote").then((m) => m.TeamSiteNote));
@@ -763,8 +767,9 @@ export function Main() {
       // However many come back together (a computer that was asleep, a Monday morning), it is one notice.
       const back = await wakeSnoozed();
       if (back.length) mini.ui.toast(backWords(back.map(titleOf)));
+      saySetsReady(takeOpenedSets());
       void dropWakeScheduleIfIdle();
-    }, () => tabSummary(tabs.value.tabs).snoozed.map((t) => t.snoozedUntil));
+    }, () => [...tabSummary(tabs.value.tabs).snoozed.map((t) => t.snoozedUntil), ...setTimes(tabs.value.sets, Date.now())]);
     const offStorage = mini.on("storage.changed", (event) => {
       if (event.appId === mini.app.id && event.workspace === mini.context.workspace && (event.key === KV.tabs || event.key === KV.private)) live.invalidate();
       if (event.appId === mini.app.id && event.workspace === mini.context.workspace && event.key === KV.profiles) void refreshProfiles();
@@ -773,11 +778,12 @@ export function Main() {
     const offLag = mini.on("events.lagged", () => live.invalidate());
     const offReturn = mini.on("visibility", (v: boolean) => { if (v) live.invalidate(); });
     stops.push(effect(() => { tabSummary(tabs.value.tabs).snoozed; live.schedule(); }));
+    stops.push(startPageSets());
     live.invalidate();
     // Backstop only: tab changes arrive as `storage.changed` (and `hello`/`events.lagged`/`visibility` re-read).
     const fallback = setInterval(() => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-      if (visible.value || tabSummary(tabs.value.tabs).snoozedCount > 0) live.invalidate();
+      if (visible.value || tabs.value.sets || tabSummary(tabs.value.tabs).snoozedCount > 0) live.invalidate();
     }, 60_000);
     // Presence has a separate freshness contract from tab storage (15s TTL, 5s heartbeat; skipped while hidden).
     const pt = setInterval(async () => {
@@ -1443,6 +1449,7 @@ export function Main() {
     canSnooze: !!tab && !tab.agent && !tab.private,
     ...(tab?.snoozeRepeat && !tab.agent && !tab.private ? { repeats: repeatSaid(tab.snoozeRepeat) } : {}),
     snoozed: snoozed.map((t) => ({ id: t.id, title: titleOf(t), until: snoozeLabel(t.snoozedUntil!) })),
+    ...(tabs.value.sets ? { sets: tabs.value.sets.map((x) => ({ id: x.id, name: setName(x), next: nextSaid(x, Date.now()) })) } : {}),
     hasPrivateTabs: summary.hasPrivate,
     canCloseUnpinned: canCloseUnpinned(),
     canCloseDuplicates: canCloseDuplicateTabs(),
@@ -1605,6 +1612,8 @@ export function Main() {
         default:
           if (id.startsWith("page:") && tab) void sharePageAction(tab.id, id.slice(5) as PageAction, undefined);
           else if (id.startsWith("snooze:") && tab) await handleSidebarCommand("sidebar.action", { id: tab.id, action: id }).catch((e) => setNote((e as Error).message));
+          else if (id === "pageSet:new") askPageSet();
+          else if (id.startsWith("pageSet:")) pageSetAsk.value = { id: id.slice(8) };
           else if (id.startsWith("unsnooze:")) await handleSidebarCommand("sidebar.action", { id: id.slice(9), action: "unsnooze" }).catch(() => {});
       }
     },
@@ -1970,6 +1979,7 @@ export function Main() {
       {teamSiteAsk.value && <LazyTeamSiteDialog />}
       {teamPassageAsk.value && <LazyTeamPassageDialog />}
       {teamGroupAsk.value && <LazyTeamGroupDialog />}
+      {pageSetAsk.value && <LazyPageSetDialog />}
       {(packetOpen || packetRevision) && <LazyPacketDialog key={packetRevision?.snapshotId ?? "new-packet"} revisionLink={packetRevision ?? undefined}
         excerptOf={(id) => readerExcerpt(id, 1200)} onClose={() => { setPacketOpen(false); incomingPacketRevision.value = null; }} />}
       {walkthroughOpen && !walkthroughOn() && <LazyWalkthroughDialog onClose={() => setWalkthroughOpen(false)} />}
@@ -2083,6 +2093,9 @@ export function Main() {
               </>
             )}
             {snoozed.length > 0 && <SnoozedMenuItems rows={snoozed} isCurrent={() => menuNow.current === menu} onChoose={() => setMenu(null)} />}
+            {tabs.value.sets && <><MenuSep /><div class="sec-title">Opens by itself</div></>}
+            {tabs.value.sets?.map((x) => <MenuItem key={x.id} icon="clock" sub={nextSaid(x, Date.now())} onClick={() => { setMenu(null); pageSetAsk.value = { id: x.id }; }}>{setName(x)}</MenuItem>)}
+            {(tabs.value.sets || (tab && !tab.agent && !tab.private)) && <MenuItem icon="cal" onClick={() => { setMenu(null); askPageSet(); }}>Open pages at a set time…</MenuItem>}
           </>}
           {(canCloseUnpinned() || canCloseDuplicateTabs() || summary.hasPrivate) && <MenuSep />}
           {canCloseUnpinned() && <MenuItem icon="x" danger onClick={() => { setMenu(null); void closeUnpinnedWithUndo(); }}>Close unpinned tabs</MenuItem>}

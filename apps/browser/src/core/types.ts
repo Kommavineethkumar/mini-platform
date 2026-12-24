@@ -95,11 +95,24 @@ export interface Tab {
  */
 export interface Group { id: string; name: string; color: string; collapsed: boolean; autoNamed?: true; team?: string[] }
 
+/** A page of a set. `id` is the id of its tab, which it has again each time the set opens. */
+export interface SetPage { id: string; url: string; title: string; profile?: string }
+
+/**
+ * A set of pages that opens by itself (core/pageSets.ts), as one tab group whose id it shares. `when` is the rule for the time and
+ * `day` the calendar day it holds for next, kept instead of a moment so that it moves with the clock on the wall. `ready`: the day its
+ * tabs were made for already, snoozed until the time. `opened`: when it last opened, and how many times in a row before that nobody
+ * looked at it.
+ */
+export interface PageSet { id: string; name: string; color: string; pages: SetPage[]; when: SnoozeRepeat; day: string; ready?: string; opened?: { at: number; unread: number } }
+
 export interface TabsState {
   tabs: Tab[];
   groups: Group[];
   activeId: string | null;
   rev: number;
+  /** Pages that open by themselves at a time the person chose (core/pageSets.ts). Never a private tab's. */
+  sets?: PageSet[];
 }
 
 /**

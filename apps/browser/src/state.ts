@@ -6,9 +6,11 @@ import { historyScope, historyTitle, historyUrlKey, historyWindow, lastTitle, ow
 import { fromHost, hostHistoryReadScope, hostHistoryRows, mergeByTime, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
 import { saveBatcher } from "./core/saveBatch";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
+import { openedJustNow, setTabs, setsDue } from "./core/pageSets";
 import { returnsAt } from "./core/snooze";
 import { emptyTabs, findTab, findTabIndex, restoreTabs, splitPrivate, tabsReducer, tabSummary, groupOpens, topOpens, type TabAction } from "./core/tabs";
-import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type SearchChoice, type Settings, type Tab, type TabsState } from "./core/types";
+import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type PageSet, type SearchChoice, type Settings, type Tab, type TabsState } from "./core/types";
+import { unseen } from "./unseen";
 import { isInternal, isWebUrl, parseCustomSearch, parseInput, parseUrl, searchName } from "./core/url";
 import { loadIcons } from "./icons";
 import { loadAskedFrom, loadDownloads, loadSitePerms, quietToast } from "./live";
@@ -195,7 +197,7 @@ function combineTabs(shared: TabsState, priv: SavedPrivate, local: TabsState): T
   }
   const active = local.activeId ? findTab(all, local.activeId) : undefined;
   const keep = active && !active.snoozedUntil ? local.activeId : null;
-  return { tabs: all, groups: shared.groups, activeId: keep, rev: Math.max(shared.rev, priv.rev, local.rev) };
+  return { tabs: all, groups: shared.groups, activeId: keep, rev: Math.max(shared.rev, priv.rev, local.rev), ...(shared.sets ? { sets: shared.sets } : {}) };
 }
 
 const lastWrittenShard = new Map<string, readonly Tab[]>();
@@ -255,7 +257,7 @@ async function saveTabs(actions: TabAction[], local: TabsState): Promise<TabsSta
     const rev = Math.max(base.rev + 1, next.rev);
     let savedShared = shared;
     if (!sharedCommitted) {
-      const { tabs: publicTabs, groups } = split.shared;
+      const { tabs: publicTabs, groups, sets } = split.shared;
       const storedActive = shared.activeId;
       const selected = next.activeId !== base.activeId || actions.some((a) => a.type === "activate" && a.id === next.activeId);
       const splitActive = selected && split.shared.activeId ? findTab(publicTabs, split.shared.activeId) : undefined;
@@ -270,8 +272,8 @@ async function saveTabs(actions: TabAction[], local: TabsState): Promise<TabsSta
         }
         activeId = best?.id ?? null;
       }
-      if (!same(publicTabs, shared.tabs) || !same(groups, shared.groups) || activeId !== storedActive) {
-        savedShared = { tabs: publicTabs, groups, activeId, rev };
+      if (!same(publicTabs, shared.tabs) || !same(groups, shared.groups) || !same(sets, shared.sets) || activeId !== storedActive) {
+        savedShared = { tabs: publicTabs, groups, activeId, rev, ...(sets ? { sets } : {}) };
         if (!await writeMaybeSharded(writeTabs, KV.tabs, rawShared, savedShared, workspace)) continue;
       }
       sharedCommitted = { before: shared };
@@ -306,7 +308,7 @@ function publishTabs(base: TabsState) {
   settledTabs = base;
   const next = pendingTabs.reduce((state, actions) => actions.reduce(tabsReducer, state), base);
   const cur = tabs.peek();
-  if (next.activeId !== cur.activeId || !same(next.tabs, cur.tabs) || !same(next.groups, cur.groups)) {
+  if (next.activeId !== cur.activeId || !same(next.tabs, cur.tabs) || !same(next.groups, cur.groups) || !same(next.sets, cur.sets)) {
     tabs.value = { ...next, rev: Math.max(next.rev, cur.rev) };
   }
 }
@@ -410,6 +412,8 @@ function historyWorkspace() {
 /** Record a visit. Private tabs are dropped here and nowhere else gets to see them (not the Browser's list, not the host's). */
 export function noteVisit(tab: Tab, url: string, title?: string) {
   if (tab.private || tab.peek) return;
+  // A page of a set that loaded by itself was not visited by the person yet (pageSets.ts notes it once they look).
+  if (unseen.peek().has(tab.id)) return;
   historyWorkspace();
   const v: PendingVisit = { url, title: title && historyTitle(title), at: Date.now(), ...visitOwner(tab) };
   unsavedVisits.push(v); pendingVisits.push(v);
@@ -849,7 +853,7 @@ export async function boot(opts: { wipePrivate: boolean }) {
   // The focus hint only picks which tab is active; without it the saved active tab is used.
   const focus = await mini.kv.get<{ tabId?: unknown }>(KV.focus).catch(() => undefined);
   const active = [wanted, shared.activeId, focus?.tabId].find((id) => id && all.some((t) => t.id === id && !t.snoozedUntil)) as string | undefined ?? null;
-  tabs.value = { tabs: all, groups: shared.groups, activeId: active, rev: shared.rev };
+  tabs.value = { tabs: all, groups: shared.groups, activeId: active, rev: shared.rev, ...(shared.sets ? { sets: shared.sets } : {}) };
   await Promise.all([loadHistory().catch(() => {}), loadBookmarks().catch(() => {}), loadIcons(), loadThumbs(), loadDownloads(), loadSitePerms(), loadAskedFrom()]);
   noteSnoozed();
   ready.value = true;
@@ -859,6 +863,10 @@ export async function boot(opts: { wipePrivate: boolean }) {
 
 let snoozedSeen = new Map<string, number>();
 const snoozedNow = () => new Map(tabs.value.tabs.flatMap((t) => (t.snoozedUntil ? [[t.id, t.snoozedUntil] as const] : [])));
+
+let setsOpened: PageSet[] = [];
+/** The sets of pages (core/pageSets.ts) that the last `wakeSnoozed` opened, once. */
+export const takeOpenedSets = (): PageSet[] => { const out = setsOpened; setsOpened = []; return out; };
 
 /**
  * Bring back tabs whose time has come (this view's own check; the headless worker does the same on a schedule so tabs
@@ -874,9 +882,12 @@ export async function wakeSnoozed(now = Date.now()): Promise<Tab[]> {
     if (at !== null && at <= now) due.add(t.id);
     else if (at !== null && at !== t.snoozedUntil) moved = true;
   }
-  if (due.size || moved) await dispatch({ type: "wakeDue", now });
+  if (due.size || moved || setsDue(tabs.value.sets, now)) await dispatch({ type: "wakeDue", now });
+  // Only what this view's own save opened: when the worker was first, it has said so. A set speaks for its pages.
+  setsOpened = openedJustNow(tabs.value, now);
+  const ofSets = new Set((tabs.value.sets ?? []).flatMap((set) => (set.opened && set.opened.at >= now - 120_000 ? setTabs(tabs.value, set).map((t) => t.id) : [])));
   const cur = snoozedNow();
-  const back = tabs.value.tabs.filter((t) => snoozedSeen.has(t.id) && !cur.has(t.id) && (due.has(t.id) || snoozedSeen.get(t.id)! <= now + 2000));
+  const back = tabs.value.tabs.filter((t) => !ofSets.has(t.id) && snoozedSeen.has(t.id) && !cur.has(t.id) && (due.has(t.id) || snoozedSeen.get(t.id)! <= now + 2000));
   snoozedSeen = cur;
   return back;
 }

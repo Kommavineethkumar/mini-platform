@@ -20,7 +20,7 @@ export async function ensureWakeSchedule(): Promise<void> {
   try { await mini.cap("schedule", "set", { id: WAKE_SCHEDULE, action: "browser.snooze.wake.v1", every: "1m", label: "Bring snoozed tabs back" }); } catch { /* this view's own timer still brings them back */ }
 }
 export async function dropWakeScheduleIfIdle(): Promise<void> {
-  if (tabs.value.tabs.some((t) => t.snoozedUntil)) return;
+  if (tabs.value.sets?.length || tabs.value.tabs.some((t) => t.snoozedUntil)) return;
   try { await mini.cap("schedule", "remove", { id: WAKE_SCHEDULE }); } catch { /* none */ }
 }
 
