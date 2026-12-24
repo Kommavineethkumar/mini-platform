@@ -148,6 +148,11 @@ it("adds the result to the message box after what is typed there, and sends noth
   expect(term.calls.at(-1)).toEqual({ name: "result", args: { chat: "conv_1" } });
   expect(c.state.attachments).toEqual([expect.objectContaining({ kind: "terminal", label: RAN.command, ran: RAN })]);
   expect(c.state.conv?.items).toHaveLength(2);
+  // The next word on it takes the place of the last one, never of the person's.
+  term.answer = { ok: true, prompt: "It passes now.", attachment: { kind: "terminal", title: RAN.command, text: "Exit code: 0" } };
+  await press(button("Add the result"));
+  await vi.waitFor(() => expect(box()?.value).toBe("Use cents, please.\n\nIt passes now."));
+  expect(c.state.attachments).toHaveLength(1);
 });
 
 // ---- "Tell the Agent it still fails" (`ask.agent` with `chat`)

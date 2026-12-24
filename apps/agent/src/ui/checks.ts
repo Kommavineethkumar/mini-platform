@@ -53,5 +53,5 @@ export async function addCheckResult(c: Controller, chat: string): Promise<void>
   if (!from) { toastError(c, "Terminal is not open. Run the command there again."); return; }
   const r = await from.call(CHECKS_RESULT, { chat }).then(parseCheckResult, () => parseCheckResult(null));
   if (!r.ok) { toastError(c, `${r.say}.`); return; }
-  if (c.state.conv?.id === chat) c.applyLaunch(parseLaunch({ prefill: r.prompt, attachments: [r.attachment], source: "terminal" }));
+  if (c.state.conv?.id === chat) c.applyResult(parseLaunch({ prefill: r.prompt, attachments: [r.attachment], source: "terminal" }));
 }

@@ -18,6 +18,8 @@ import { Apps, ControlPanel } from "./ControlPanel";
 import { Conversation, lastAsked } from "./Conversation";
 import { glanceIsQuiet, NeedsYou, PickUp, QuickActions, rowIcon, StatusRow, WorkingNow } from "./GlanceSections";
 import type { MiniMood } from "./MiniFace";
+import { endTalk, TalkBar } from "./TalkBar";
+import { canRecord, wireTalkMic } from "./talkMic";
 import { CloseKept, isKept, KeepOpenItem, useHeadDrag } from "./tearOff";
 import { Face, WhoName } from "./Who";
 import { useMenubarUnfold } from "./unfold";
@@ -85,7 +87,7 @@ function useFit(root: { current: HTMLDivElement | null }, on: boolean, opening: 
       sizeMenubarPopover(h);
     };
     const ro = new ResizeObserver(measure);
-    const watch = () => { for (const x of el.querySelectorAll(".mb-flow, .mb-ask, .mb-head")) ro.observe(x); };
+    const watch = () => { for (const x of el.querySelectorAll(".mb-flow, .mb-ask, .mb-talk, .mb-head")) ro.observe(x); };
     const mo = new MutationObserver(() => { watch(); measure(); });
     watch(); measure();
     again.current = measure;
@@ -182,9 +184,13 @@ export function MenuBarPopover() {
   // Who the conversation is with: Mini, or a bot. The one held may be with someone else than the one picked just now.
   const [who, setWho] = useState<GlanceBot | null>(null);
   const talk = chat && (chat.with?.id ?? "") === (who?.id ?? "") ? chat : undefined;
-  const inChat = view === "chat" && !locked && !!model && (!!talk || !!who);
+  // The person talks to Mini here: the bar stands where the box is until they end it.
+  const talking = !locked ? model?.talk : undefined;
+  const talkBtn = useRef<HTMLButtonElement>(null);
+  const inChat = view === "chat" && !locked && !!model && (!!talk || !!who || !!talking);
   const bots = (modes.includes("agent") && model?.bots) || [];
   const pick = (b: GlanceBot | null) => {
+    if (talking) endTalk();
     setWho(b);
     if (b || (chat && !chat.with)) setView("chat"); else show("home");
     requestAnimationFrame(() => input.current?.focus());
@@ -221,17 +227,47 @@ export function MenuBarPopover() {
   }, [shown]);
 
   const write = (to: GlanceAskTo) => { show("home"); setMode(to); requestAnimationFrame(() => input.current?.focus()); };
-  const back = () => { setWho(null); write("agent"); };
-  const live = useRef({ deep: false, back, type: (_: string) => {} });
-  live.current = { deep: inChat || inPanel, back, type: (k) => { if (inPanel && modes.length) { setText((t) => t + k); write("agent"); } } };
+  const back = () => { if (talking) endTalk(); setWho(null); write("agent"); };
+  const here = canRecord() && modes.includes("agent");
+  const startTalk = async (): Promise<string | undefined> => {
+    // This window cannot listen (Linux), or Mini's agent is not there to answer in it: Mini opens and does.
+    if (!here) { sendMenubarAction("voice"); return; }
+    const b = view === "chat" ? who : null;
+    const r = await sendGlanceAct({ kind: "talk", op: "start", ...(b ? { bot: b.id } : {}) });
+    if (!r.ok) return r.message || "That did not work.";
+    if (view !== "chat") setWho(null);
+    setView("chat");
+  };
+  // The keyboard goes to the bar's button as it comes, and back to the box as it goes.
+  const wasTalking = useRef(false);
+  useEffect(() => {
+    if (!!talking === wasTalking.current) return;
+    wasTalking.current = !!talking;
+    if (talking && shown) setView("chat");
+    if (shown && (talking || inChat)) requestAnimationFrame(() => (talking ? talkBtn.current : input.current)?.focus());
+  }, [!!talking, inChat]);
+  // Closed in the middle of saying something: the words wait in the box, not sent.
+  const left0 = !locked && shown ? model?.said : undefined;
+  useEffect(() => {
+    if (!left0) return;
+    setMode("agent");
+    setText((t) => (t.trim() ? `${t.trimEnd()} ${left0.text}` : left0.text));
+    void sendGlanceAct({ kind: "talk", op: "took", id: left0.id });
+  }, [left0?.id]);
+  const live = useRef({ deep: false, talking: false, back, type: (_: string) => {} });
+  live.current = { deep: inChat || inPanel, talking: inChat && !!talking, back, type: (k) => {
+    // Typing while talking is going on by typing.
+    if (inChat && talking) { setText((t) => t + k); endTalk(); } else if (inPanel && modes.length) { setText((t) => t + k); write("agent"); }
+  } };
   useEffect(() => {
     requestMenubarReady();
+    wireTalkMic();
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       // Escape goes one step back: a menu closes itself first, then the conversation or the panel, then the window.
       if (e.key === "Escape") {
         e.preventDefault();
-        if (live.current.deep) live.current.back(); else if (!menubarSession.peek().kept) closeMenubarPopover();
+        if (live.current.talking) endTalk(); else if (live.current.deep) live.current.back(); else if (!menubarSession.peek().kept) closeMenubarPopover();
         return;
       }
       if (e.altKey || e.metaKey || e.ctrlKey || document.querySelector("[role='menu']")) return;
@@ -341,8 +377,8 @@ export function MenuBarPopover() {
   // adds what is not on this screen: a pause, and other work.
   const others = running - (chat?.busy ? 1 : 0);
   const line = !inChat || pauseLeft(snap.pausedUntil, Date.now()) ? state : others > 0 ? `${others} more running` : who?.line ?? "Your conversation";
-  const face: MiniMood = locked || paused ? "paused" : waiting > 0 ? "needs-you" : chat?.busy ? "thinking" : running > 0 ? "working" : "idle";
-  const box = { modes, text, onText: setText, files, onFiles: setFiles, gone, onGone: () => setGone(false), inputRef: input, voice: !!model?.voice, onVoice: () => sendMenubarAction("voice") };
+  const face: MiniMood = locked ? "paused" : talking?.phase === "listening" ? "listening" : talking?.phase === "speaking" ? "speaking" : paused ? "paused" : waiting > 0 ? "needs-you" : chat?.busy ? "thinking" : running > 0 ? "working" : "idle";
+  const box = { modes, text, onText: setText, files, onFiles: setFiles, gone, onGone: () => setGone(false), inputRef: input, voice: !!model?.voice && !(here && chat?.busy), onVoice: startTalk };
   const fresh = !!model && glanceIsQuiet(model) && !model.recent?.length && !model.made && !chat && !model.widgets.length && !model.status.length;
 
   return (
@@ -360,7 +396,7 @@ export function MenuBarPopover() {
             <span class="mb-line" key={line}>{line}</span>
           </div>
           <span class="mb-side is-end">
-            {talk && !talk.busy && !who && <IconButton icon="plus" label="New chat" onClick={() => { void sendGlanceAct({ kind: "chat", op: "clear" }); back(); }} />}
+            {talk && !talk.busy && !who && !talking && <IconButton icon="plus" label="New chat" onClick={() => { void sendGlanceAct({ kind: "chat", op: "clear" }); back(); }} />}
             <IconButton icon="popout" label="Open Mini" onClick={() => { if (talk?.canOpen) void sendGlanceAct({ kind: "open", target: "chat" }); else sendMenubarAction("open"); }} />
             <CloseKept />
           </span>
@@ -398,15 +434,15 @@ export function MenuBarPopover() {
       ) : inChat && model ? (
         <>
           <Body chat>
-            {talk ? <Conversation chat={talk} /> : <div class="mb-hello">Nothing here yet. What you write goes to this bot’s own chat in the Agent.</div>}
+            {talk ? <Conversation chat={talk} /> : <div class="mb-hello">{who ? "Nothing here yet. What you write goes to this bot’s own chat in the Agent." : "Say what you need. It goes into your chat with Mini, and you hear the answer."}</div>}
             <NeedsYou model={model} />
           </Body>
-          <AskBox {...box} modes={["agent"]} mode="agent" bot={who?.id} busy={!!chat?.busy} hint={chat?.busy ? "Write your next message" : who ? `Message ${who.title}` : "Send a message"} recall={talk && lastAsked(talk)}
-            hold={chat?.busy ? "going" : chat?.turns[chat.turns.length - 1]?.state === "done" ? "done" : "stopped"} startHeld={heldFromHome} />
+          {talking ? <TalkBar talk={talking} mainRef={talkBtn} /> : <AskBox {...box} modes={["agent"]} mode="agent" bot={who?.id} busy={!!chat?.busy} hint={chat?.busy ? "Write your next message" : who ? `Message ${who.title}` : "Send a message"} recall={talk && lastAsked(talk)}
+            hold={chat?.busy ? "going" : chat?.turns[chat.turns.length - 1]?.state === "done" ? "done" : "stopped"} startHeld={heldFromHome} />}
         </>
       ) : inPanel ? (
         <Body>
-          <ControlPanel model={model} paused={paused ? pauseLeft(snap.pausedUntil, Date.now()) : ""} modes={modes} onWrite={write} />
+          <ControlPanel model={model} paused={paused ? pauseLeft(snap.pausedUntil, Date.now()) : ""} modes={modes} onWrite={write} onTalk={startTalk} />
           <NeedsYou model={model} />
           <WorkingNow model={model} />
           {model.apps && <Apps apps={model.apps} />}

@@ -128,7 +128,7 @@ const RESEARCH_SUB = "Read more sources, cite them, allow more steps";
 export const HERO_ACT_PLACEHOLDER = "What should Mini do?";
 
 export const IMODE_INFO: Record<InteractionMode, { label: string; sub: string; icon: string; placeholder: string }> = {
-  act: { label: "Act", sub: "Carries out the request", icon: "play", placeholder: "Ask the agent to do something" },
+  act: { label: "Work", sub: "Carries out the request", icon: "play", placeholder: "Ask the agent to do something" },
   plan: { label: "Plan", sub: "Investigates read-only and proposes a plan for you to approve", icon: "list", placeholder: "Describe what to plan; nothing changes until you approve" },
   review: { label: "Review", sub: "Reads and reports findings; changes nothing", icon: "eye", placeholder: "Say what to review; nothing is changed" },
 };
@@ -1350,7 +1350,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       const retry = draftRetryControl.current?.target === draftTarget ? draftRetryControl.current : undefined;
       if (retry) draftRetryControl.current = undefined;
       const focusDraft = retry && retry.button.ownerDocument.activeElement === retry.button;
-      const existing = edits.current !== editAtLoad ? el?.value ?? "" : el?.value || draft;
+      let existing = edits.current !== editAtLoad ? el?.value ?? "" : el?.value || draft;
+      if (pre?.instead && (existing === pre.instead || existing.endsWith(`\n\n${pre.instead}`))) existing = existing.slice(0, -pre.instead.length).trimEnd();
       if (pre) {
         // A skill started from a palette (SRC-21) leads the draft, as "/" puts it. Otherwise the draft is kept before the
         // hand-off's words, never replaced by them; a draft that already holds them (a restored message) is not doubled.
