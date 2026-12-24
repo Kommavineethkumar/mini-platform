@@ -68,6 +68,7 @@ export * from "./codeInput";
 export * from "./statePanel";
 export * from "./pending";
 export * from "./scrollEdge";
+export * from "./rowWindow";
 export * from "./cutTip";
 export * from "./stepper";
 export * from "./parts/approvalCard";
