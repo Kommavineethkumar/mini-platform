@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.42.0",
+  "version": "0.44.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"

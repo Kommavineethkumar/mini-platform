@@ -654,6 +654,46 @@ it("follows changes made elsewhere without losing what is being typed, and turns
   expect(lines(".day")).toEqual(["Yesterday"]);
 });
 
+describe("bringing in a file", () => {
+  const FILE = "Date,Description,Category,Cost,Currency,Sam Lee,Ana,Ben\n\n2026-12-01,Dinner,Dining out,90.00,EUR,60.00,-30.00,-30.00\n2026-12-02,Own lunch,Dining out,9.00,EUR,0.00,0.00,0.00\n\n2026-12-20,Total balance, , ,EUR,60.00,-30.00,-30.00\n";
+  const choose = async (content: string): Promise<void> => {
+    const input = document.querySelector<HTMLInputElement>("input[type=file]");
+    Object.defineProperty(input, "files", { configurable: true, value: [new File([content], "lake-house_2026-12-20_export.csv")] });
+    await act(async () => { input?.dispatchEvent(new Event("change", { bubbles: true })); });
+    await settle(20);
+  };
+  const dialog = (): string => (document.querySelector('[role="dialog"]')?.textContent ?? "").replace(/\s+/g, " ");
+  it("asks who is who, makes the group, and takes it back", async () => {
+    await open();
+    await press("Import it");
+    await choose("a,b\n1,2");
+    expect(dialog()).toContain("This is not a file that Shared costs knows.");
+    await choose(FILE);
+    expect(dialog()).toContain("Choose which one is you.");
+    expect(all(".mini-dialog .btn.primary, [role=dialog] .btn.primary")).toHaveLength(0);
+    await type(/^Which one is you/, "0");
+    expect(dialog()).toContain("1 cost to add, €90 in all.");
+    expect(dialog()).toContain("1 left out");
+    await press("Add 1 entry");
+    expect(page()).toContain("Lake house");
+    expect(told()).toContain("Added 1 cost to a new group, Lake house.");
+    await press("Undo");
+    expect(told()).toContain("Took back the group Lake house with 1 cost.");
+    expect(page()).toContain("Who paid, and who owes whom?");
+  });
+  it("opens from a group's menu with that group chosen", async () => {
+    await run("group.add", { name: "Lake", people: ["Ana", "Ben"], currency: "EUR" });
+    await open();
+    await press("More"); await press("Import costs", "[role=menuitem],button");
+    await choose(FILE);
+    await type(/^Which one is you/, "0");
+    expect((control(/^Add to/) as HTMLSelectElement).selectedOptions?.[0]?.textContent ?? dialog()).toContain("Lake");
+    await press("Add 1 entry");
+    expect(rows()).toHaveLength(1);
+    expect(told()).toContain("Added 1 cost to Lake.");
+  });
+});
+
 describe("motion", () => {
   it("says the new state once and whole, beside the figures that roll", async () => {
     await goa(["Ana"]);

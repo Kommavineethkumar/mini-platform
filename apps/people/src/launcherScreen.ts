@@ -2,7 +2,9 @@
 // rows, each opening the person's page or copying a way to reach them. Data only: Mini draws it. Pure.
 import type { LauncherAction, LauncherAnswer, LauncherItem } from "@mini/types/launcher";
 import { nameOf, oneLine } from "./core/named";
-import type { Contact, Detail } from "./types";
+import { findPeople } from "./core/find";
+import { emailKey } from "./core/keys";
+import type { Contact, Detail, PeopleActions } from "./types";
 
 /** People on the screen: the best are first, and one more word finds the rest. */
 export const LAUNCHER_PEOPLE = 40;
@@ -33,6 +35,30 @@ export function personItem(p: Contact): LauncherItem {
     ],
   };
 }
+
+/** Contacts in one answer for the launcher's own list, which shows three, and the addresses it may ask about. */
+const NAMES = 20, ASKED = 50;
+const kept = (details: readonly Detail[]): string | undefined => details.find((d) => d.value.trim())?.value.trim();
+/**
+ * People for the launcher's own list, beside teammates and Keep in touch: found by their name alone, so a word about someone never
+ * brings them up there, and told by the name and which ways to reach them are kept. An address is said back only when it was asked about.
+ */
+export function namesFor(all: readonly Contact[], query: string, emails: readonly unknown[], me?: string): PeopleActions["people.launcher.names.v1"]["output"] {
+  const cards = new Map(all.filter((c) => c.id !== me && c.name.trim()).map((c) => [c.id, c]));
+  const asked = new Set(emails.slice(0, ASKED).flatMap((e) => (typeof e === "string" && e.includes("@") ? [emailKey(e)] : [])));
+  const isOf = (c: Contact) => c.emails.map((d) => emailKey(d.value)).find((e) => asked.has(e));
+  const bare = (c: Contact): Contact => ({ id: c.id, name: c.name, emails: [], phones: [], links: [], addresses: [], tags: [], dates: [], createdAt: c.createdAt, updatedAt: c.updatedAt }) as Contact;
+  const named = query.trim() ? findPeople([...cards.values()].map(bare), query).flatMap((c) => cards.get(c.id) ?? []) : [];
+  // Someone asked about by address comes too, whatever they are called on the card.
+  const found = [...new Set([...[...cards.values()].filter(isOf), ...named])].slice(0, NAMES);
+  return {
+    people: found.map((c) => {
+      const is = isOf(c);
+      return { id: c.id, name: nameOf(c), has: [...(kept(c.phones) ? ["phone" as const] : []), ...(kept(c.emails) ? ["email" as const] : [])], ...(is ? { is } : {}) };
+    }),
+  };
+}
+export const reachOf = (c: Contact, what: unknown): string | null => (what === "phone" ? kept(c.phones) : what === "email" ? kept(c.emails) : undefined) ?? null;
 
 /** `people`: best first, as `findPeople` gives them. `any`: there are contacts at all. */
 export function findScreen(people: readonly Contact[], any: boolean): LauncherAnswer {

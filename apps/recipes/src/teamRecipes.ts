@@ -123,8 +123,12 @@ export function teamList(entries: readonly CollabEntry<unknown>[], me: string, n
   return out.sort((a, b) => b.at - a.at || a.opened.recipe.title.localeCompare(b.opened.recipe.title));
 }
 
-/** The recipes shared where this Recipes is open. Only for a team: in a person's own workspace there is no room to open. */
-export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">): Promise<TeamRecipes | null> {
+/** Tell Mini what this person did here by hand, for the team's "What changed": what was done, never what is in it. */
+export type TellDid = (words: string, item: { key: string; title: string }) => void;
+
+/** The recipes shared where this Recipes is open. Only for a team: in a person's own workspace there is no room to open.
+ *  `tell` hears of what the team has now: not of what waits for a connection or was refused, nor of what is taken back. */
+export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">, tell?: TellDid): Promise<TeamRecipes | null> {
   const scope = collab.scope(), me = scope.self?.id;
   if (scope.kind === "personal" || !me) return null;
   type Value = SharedValue | SuggestionValue | AnswerValue | ResultValue | RunsValue;
@@ -138,6 +142,9 @@ export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">
     if (new TextEncoder().encode(JSON.stringify(value)).length > ENTRY_MOST) throw new Error(value.kind === "result" ? "This result is too long to share. Make it shorter." : "This recipe is too big to share. Make its steps or its prompt shorter.");
     await tried(() => room.update(id, value));
   };
+  /** `id`: what was just written. */
+  const say = (id: string, words: string, item: { key: string; title: string }) => { const e = room.get(id); if (e && !e.pending) tell?.(words, item); };
+  const onRecipe = (id: string, words: string, key: string) => { const t = list().find((x) => x.key === key); if (t && !t.waiting) say(id, words, { key, title: t.opened.recipe.title }); };
   const drop = (id: string) => tried(async () => { if (room.get(id)?.by === me) await room.remove(id); });
   const list = () => teamList(room.entries(), me);
   const tidy = async () => { for (const id of spent(room.entries(), me, new Set(list().map((t) => t.key)))) await room.remove(id).catch(() => undefined); };
@@ -148,20 +155,26 @@ export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">
     async share(recipe, o) {
       const value: SharedValue = { v: 1, kind: "recipe", by, file: fileOf(recipe, o.defaults) };
       if (!read(value)) throw new Error("This recipe holds more than a teammate could look over. Make its steps shorter, then share it.");
-      await put(sharedId(teamKey(recipe.id, me)), value);
+      const key = teamKey(recipe.id, me), id = sharedId(key), before = room.get(id);
+      await put(id, value);
+      onRecipe(id, before ? "shared a newer version" : "shared it", key);
     },
     stop: (key) => drop(sharedId(key)),
     suggestions: () => suggestionList(room.entries(), me),
     async suggest(item, offer, on, note) {
       const words = noteToSend(note);
-      await put(suggestId(`${item}~${me}`), { v: 1, kind: "suggestion", id: newId("s"), by, on, file: offer.file, ...(words ? { note: words } : {}) });
+      const id = suggestId(`${item}~${me}`);
+      await put(id, { v: 1, kind: "suggestion", id: newId("s"), by, on, file: offer.file, ...(words ? { note: words } : {}) });
+      onRecipe(id, "suggested changes", item);
       await tidy();
     },
     withdraw: (s) => drop(suggestId(s.key)),
     async answer(s, did) {
       if (authorOf(s.item) !== me) return;
-      if (did) await put(answerId(s.key), { v: 1, kind: "answer", to: s.id, did });
-      else await drop(answerId(s.key));
+      const id = answerId(s.key);
+      if (did) await put(id, { v: 1, kind: "answer", to: s.id, did });
+      else await drop(id);
+      if (did === "taken") onRecipe(id, "took suggested changes", s.item);
       await tidy();
     },
     async shareInstead(key, recipe) {
@@ -177,7 +190,9 @@ export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">
       const value: ResultValue = { v: 1, kind: "result", by, title: cleanLine(r.title), recipe: cleanLine(r.recipe), text: cleanText(r.text), ...(r.from ? { from: r.from } : {}) };
       if (!value.title || !value.text) throw new Error("There is nothing to share yet. Give it a title and some text.");
       if ([value.title, value.recipe, value.text].some(secretIn)) throw new Error("This holds what looks like a password or key. Take it out, then share it.");
-      await put(resultId(newId("r"), me), value);
+      const id = resultId(newId("r"), me);
+      await put(id, value);
+      say(id, "shared a result", { key: id, title: value.title });
       // The new one is there: an old one that could not go now goes with the next.
       for (const key of instead) await drop(key).catch(() => undefined);
     },
