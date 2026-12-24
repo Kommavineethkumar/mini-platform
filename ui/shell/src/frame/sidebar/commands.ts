@@ -14,7 +14,7 @@ import { activeContext, appById, contexts, focusView, focused, hiddenFrames, lay
 import { columns, type ViewItem } from "../../state/layout";
 import { discarding, mountedFrames, parked } from "../../state/frames";
 import { isNoHandler, orderFrames, saysNoHandler } from "../../state/uiFrames";
-import { hideOptimistically, isSynthetic, snoozeOptimistically } from "../../state/sidebar";
+import { appName, hideOptimistically, isSynthetic, snoozeOptimistically } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { opensPlace as goesToPlace, placeOf } from "../../state/places";
 import { labGravity } from "../../state/labSignals";
@@ -99,21 +99,47 @@ function openAnother(appId: string, viewId: string | undefined, answer: unknown)
   return true;
 }
 
-/** "New …" on an open app's row (the `create` words of its `shell.sidebar` capability): the app comes to the front and makes one. */
-export async function sidebarCreate(appId: string): Promise<void> {
+/** A view of the workspace in front, or one that has not said which it works in. */
+const inFront = (c: FrameCtx | undefined): boolean => !c?.context || !activeContext.value || sameContext(c.context, activeContext.value);
+
+/** The view of `appId` in use comes to the front (its main view opens when there is none), and answers its frame once it is ready. */
+async function bringForward(appId: string): Promise<{ ctx: FrameCtx; mainView: string } | null> {
   const app = appById.value.get(appId);
   const mainView = app?.manifest.views[0]?.id;
-  if (!app?.enabled || !mainView) return;
-  // The view of it in use, else one on screen, else a hidden one or a new one.
-  const views = layout.value.items.filter((i) => i.appId === appId && i.slot !== "sidebar-panel");
+  if (!app?.enabled || !mainView) return null;
+  // The view of it in use, else one on screen, else a hidden one or a new one. One that works in another workspace (D103) is not asked.
+  const views = layout.value.items.filter((i) => i.appId === appId && i.slot !== "sidebar-panel" && inFront(frameById(i.id)));
   const here = views.find((i) => i.id === focused.value?.id) ?? views[0];
   if (here) focusView(here.id);
   const id = here?.id ?? openView({ appId, viewId: mainView });
   const ctx = id ? await frameFor(id, 8000) : null;
-  if (!ctx) return;
-  const res = await callFrame(ctx, "sidebar.create", {}, 5000);
-  if (res.error) { if (!isNoHandler(res.error)) toast(res.error.message ?? `${app.manifest.name} could not do that.`, { private: true, icon: "warn" }); return; }
-  openAnother(appId, mainView, res.output);
+  return ctx ? { ctx, mainView } : null;
+}
+
+/** "New …" on an open app's row (the `create` words of its `shell.sidebar` capability): the app comes to the front and makes one. */
+export async function sidebarCreate(appId: string): Promise<void> {
+  const front = await bringForward(appId);
+  if (!front) return;
+  const res = await callFrame(front.ctx, "sidebar.create", {}, 5000);
+  if (res.error) { if (!isNoHandler(res.error)) toast(res.error.message ?? `${appName(appId)} could not do that.`, { private: true, icon: "warn" }); return; }
+  openAnother(appId, front.mainView, res.output);
+}
+
+/**
+ * Hand one view of an app something the person just pressed for, in front of them. `args` is asked for once that view is ready, and null
+ * then means that it may not be said any more: nothing is sent. Answers the app's own answer, or null.
+ */
+export async function handToView(appId: string, name: string, args: (ctx: FrameCtx) => unknown): Promise<unknown> {
+  const ctx = (await bringForward(appId))?.ctx;
+  if (!ctx || !inFront(ctx)) return null;
+  for (;;) {
+    const say = args(ctx);
+    if (!say) return null;
+    const res = await callFrame(ctx, name, say);
+    if (saysNoHandler(res.error) && starting(ctx)) { await new Promise((r) => setTimeout(r, AGAIN_MS)); continue; }
+    if (res.error) { toast(saysNoHandler(res.error) ? `${appName(appId)} needs an update to do that.` : res.error.message ?? `${appName(appId)} could not do that.`, { private: true, icon: "warn" }); return null; }
+    return res.output ?? null;
+  }
 }
 
 // The rows pressed last, so a press that still waits for its app gives way to a later one. Rows opened together count as one press.

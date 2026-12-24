@@ -1,5 +1,5 @@
 // Command bar actions for the Browser's tab menus: Close unpinned tabs, Tidy inactive tabs, Mute or unmute this site, Let agents only read this page, Copy page
-// link as Markdown, Back to the pinned page, New tab in this group, Reopen closed tabs, Switch to your last tab, Bookmark all tabs, Bookmark this group, Read page later, Read this group later, Pause or resume playing tabs, Translate page, Compare pages, Open pages at a set time. They are
+// link as Markdown, Back to the pinned page, New tab in this group, Reopen closed tabs, Switch to your last tab, Bookmark all tabs, Bookmark this group, Read page later, Read this group later, Pause or resume playing tabs, Translate page, Compare pages, Open pages at a set time, Notes on this video. They are
 // manifest actions answered by the Browser view (ui/Main.tsx) and run what the menu rows run, so the Undo and Bring back toasts, the
 // planner's refusals for private and agent tabs, and the double-press guards are the same. Nothing here reads or names a page.
 import { MiniApiError, type UiHandlerCtx } from "@mini/sdk";
@@ -22,11 +22,13 @@ import { activate, newTab, switchableTabs } from "./tabActions";
 import { isWebUrl } from "./core/url";
 import { readingOfTab, takeNotesBeside } from "./readingNote";
 import { translateOn, translateTab } from "./translateLab";
+import { mayNote, openVideoNotes, videoHere, videoNotesOn } from "./videoNotesGate";
 
 export const PALETTE_ACTION_IDS = [
   "browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.agentsRead.v1", "browser.page.copyMarkdownLink.v1",
   "browser.tabs.reopenAll.v1", "browser.tabs.recent.v1", "browser.tabs.bookmarkAll.v1", "browser.tabs.bookmarkGroup.v1", "browser.tabs.backToPin.v1",
   "browser.tabs.newInGroup.v1", "browser.media.control.v1", "browser.page.readLater.v1", "browser.tabs.readGroupLater.v1", "browser.page.translate.v1", "browser.tabs.compare.v1", "browser.tabs.pageSet.v1", "browser.page.readAloud.v1", "browser.page.takeNotes.v1",
+  "browser.video.notes.v1",
 ] as const;
 type PaletteActionId = (typeof PALETTE_ACTION_IDS)[number];
 
@@ -130,6 +132,10 @@ export async function runPaletteAction(id: PaletteActionId, ctx?: UiHandlerCtx):
     case "browser.tabs.pageSet.v1":
       askPageSet();
       return { ok: true };
+    case "browser.video.notes.v1":
+      if (!videoNotesOn.peek()) throw refuse("Turn on Notes on a video in Labs first.");
+      if (!mayNote(tab) || videoHere.peek()?.tabId !== tab.id) throw refuse(tab?.agent ? "This tab is the assistant's. Open the video in a tab of your own." : "There's no long video on this page. If it hasn't loaded yet, play it first.");
+      return { ok: openVideoNotes(tab) };
     case "browser.tabs.recent.v1": {
       // The tab in front just before this one, among the tabs the keyboard may switch to (the same rule as Ctrl+Tab).
       const [, last] = recentTabs(switchableTabs(), tabs.peek().activeId);
