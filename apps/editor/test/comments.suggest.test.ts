@@ -7,12 +7,12 @@ import { textHash } from "../src/undo";
 
 const doc = (text: string) => { const l = text.split("\n"); return { count: l.length, at: (n: number) => l[n - 1] ?? "" }; };
 /** Written on lines `from` to `to` of `theirs`, applied at `line` of `mine`. */
-const fit = (theirs: string, from: number, to: number, suggest: string, mine = theirs, line = from, upTo = line + to - from, reading = false) => {
+const tried = (theirs: string, from: number, to: number, suggest: string, mine = theirs, line = from, upTo = line + to - from, reading = false) => {
   const a = capture(theirs.split("\n"), from, to);
   if (!a) throw new Error("nothing to quote");
   return fitOf(doc(mine), { line, to: upTo }, a, suggest, reading);
 };
-const why = (f: ReturnType<typeof fit>) => (f.can ? "can" : f.why);
+const why = (f: ReturnType<typeof tried>) => (f.can ? "can" : f.why);
 
 describe("what may be sent", () => {
   it("takes other lines, and none at all", () => {
@@ -49,43 +49,43 @@ describe("what may be sent", () => {
 describe("whether it can go into this copy", () => {
   const theirs = "top\nlet a = 1;\nlet b = 2;\nend";
   it("can where the lines stand word for word, wherever that is", () => {
-    expect(fit(theirs, 2, 3, "let ab = 3;")).toEqual({ can: true, before: ["let a = 1;", "let b = 2;"], after: ["let ab = 3;"] });
-    expect(why(fit(theirs, 2, 3, "x", `new\n${theirs}`, 3))).toBe("can");
-    expect(fit(theirs, 2, 2, "")).toMatchObject({ can: true, after: [] });
+    expect(tried(theirs, 2, 3, "let ab = 3;")).toEqual({ can: true, before: ["let a = 1;", "let b = 2;"], after: ["let ab = 3;"] });
+    expect(why(tried(theirs, 2, 3, "x", `new\n${theirs}`, 3))).toBe("can");
+    expect(tried(theirs, 2, 2, "")).toMatchObject({ can: true, after: [] });
   });
   it("cannot where they are gone, say something else, or are fewer or more", () => {
     const a = capture(theirs.split("\n"), 2, 3);
     expect(a && fitOf(doc(theirs), null, a, "x")).toEqual({ can: false, why: "missing" });
-    expect(why(fit(theirs, 2, 3, "x", "top\nlet a = 1;\nlet b = 9;\nend"))).toBe("changed");
-    expect(why(fit(theirs, 2, 3, "x", theirs, 2, 2))).toBe("changed");
-    expect(why(fit(theirs, 2, 3, "x", theirs, 2, 4))).toBe("changed");
+    expect(why(tried(theirs, 2, 3, "x", "top\nlet a = 1;\nlet b = 9;\nend"))).toBe("changed");
+    expect(why(tried(theirs, 2, 3, "x", theirs, 2, 2))).toBe("changed");
+    expect(why(tried(theirs, 2, 3, "x", theirs, 2, 4))).toBe("changed");
   });
   it("cannot in a file that is only read, nor with letters that do not show", () => {
-    expect(why(fit(theirs, 2, 2, "x", theirs, 2, 2, true))).toBe("reading");
-    expect(why(fit(theirs, 2, 2, "x\u202E"))).toBe("hidden");
+    expect(why(tried(theirs, 2, 2, "x", theirs, 2, 2, true))).toBe("reading");
+    expect(why(tried(theirs, 2, 2, "x\u202E"))).toBe("hidden");
   });
   it("follows an indent that differs in one way", () => {
     const one = "if (a) {\n  b();\n}";
-    expect(fit(one, 1, 3, "if (a) {\n  if (c) {\n    b();\n  }\n\n}", "    if (a) {\n      b();\n    }")).toMatchObject({ can: true, after: ["    if (a) {", "      if (c) {", "        b();", "      }", "", "    }"] });
-    expect(fit("  a\n    b", 1, 2, "  c\n    d", "a\n  b")).toMatchObject({ can: true, after: ["c", "  d"] });
-    expect(fit("a {\n  b\n}", 1, 3, "a {\n  c\n}", "a {\n\tb\n}")).toMatchObject({ can: true, after: ["a {", "\tc", "}"] });
+    expect(tried(one, 1, 3, "if (a) {\n  if (c) {\n    b();\n  }\n\n}", "    if (a) {\n      b();\n    }")).toMatchObject({ can: true, after: ["    if (a) {", "      if (c) {", "        b();", "      }", "", "    }"] });
+    expect(tried("  a\n    b", 1, 2, "  c\n    d", "a\n  b")).toMatchObject({ can: true, after: ["c", "  d"] });
+    expect(tried("a {\n  b\n}", 1, 3, "a {\n  c\n}", "a {\n\tb\n}")).toMatchObject({ can: true, after: ["a {", "\tc", "}"] });
   });
   it("does not guess an indent it cannot follow", () => {
-    expect(why(fit("a {\n  b\n}", 1, 3, "a {\n   c\n}", "a {\n\tb\n}"))).toBe("indent");
-    expect(why(fit("  a", 1, 1, "b", "a"))).toBe("indent");
-    expect(why(fit("a", 1, 1, "  a", "    a"))).toBe("indent");
+    expect(why(tried("a {\n  b\n}", 1, 3, "a {\n   c\n}", "a {\n\tb\n}"))).toBe("indent");
+    expect(why(tried("  a", 1, 1, "b", "a"))).toBe("indent");
+    expect(why(tried("a", 1, 1, "  a", "    a"))).toBe("indent");
   });
   it("knows when the change is there already, so it never goes in twice", () => {
-    expect(why(fit(theirs, 2, 2, "let a = 2;", "top\nlet a = 2;\nlet b = 2;\nend"))).toBe("there");
-    expect(why(fit("  a", 1, 1, "a", "a"))).toBe("there");
-    expect(why(fit("a", 1, 1, "  a", "  a"))).toBe("there");
+    expect(why(tried(theirs, 2, 2, "let a = 2;", "top\nlet a = 2;\nlet b = 2;\nend"))).toBe("there");
+    expect(why(tried("  a", 1, 1, "a", "a"))).toBe("there");
+    expect(why(tried("a", 1, 1, "  a", "  a"))).toBe("there");
     // Closed and opened again: the quoted line stands there still, with the new one before or after it.
-    expect(why(fit(theirs, 2, 2, "// why\nlet a = 1;", "top\n// why\nlet a = 1;\nlet b = 2;\nend", 3))).toBe("there");
-    expect(why(fit(theirs, 2, 2, "let a = 1;\nlet c = 3;", "top\nlet a = 1;\nlet c = 3;\nlet b = 2;\nend"))).toBe("there");
+    expect(why(tried(theirs, 2, 2, "// why\nlet a = 1;", "top\n// why\nlet a = 1;\nlet b = 2;\nend", 3))).toBe("there");
+    expect(why(tried(theirs, 2, 2, "let a = 1;\nlet c = 3;", "top\nlet a = 1;\nlet c = 3;\nlet b = 2;\nend"))).toBe("there");
   });
   it("still offers a line that repeats one that was there when it was written", () => {
-    expect(why(fit("f(\n}\n}\nend", 2, 2, "}\n}"))).toBe("can");
-    expect(why(fit("a\na", 1, 1, "a\na"))).toBe("can");
+    expect(why(tried("f(\n}\n}\nend", 2, 2, "}\n}"))).toBe("can");
+    expect(why(tried("a\na", 1, 1, "a\na"))).toBe("can");
   });
 });
 
