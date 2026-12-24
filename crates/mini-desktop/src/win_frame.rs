@@ -166,9 +166,16 @@ fn make_top_edge(parent: HWND) -> windows::core::Result<HWND> {
         let class = w!("MINI_TOP_EDGE");
         let instance = GetModuleHandleW(None)?;
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(strip_proc), hInstance: instance.into(), lpszClassName: class, ..Default::default() });
-        let strip = CreateWindowExW(WS_EX_LAYERED | WS_EX_NOACTIVATE, class, None, WS_CHILD, 0, 0, 0, 0, Some(parent), None, Some(instance.into()), None)?;
-        SetLayeredWindowAttributes(strip, COLORREF(0), 1, LWA_ALPHA)?;
-        Ok(strip)
+        let make = |style| CreateWindowExW(style, class, None, WS_CHILD, 0, 0, 0, 0, Some(parent), None, Some(instance.into()), None);
+        // A see-through child needs a program that says it knows Windows 10 (`crates/mini/build.rs` does). Without that the strip
+        // is an ordinary one that never paints.
+        match make(WS_EX_LAYERED | WS_EX_NOACTIVATE) {
+            Ok(strip) => {
+                SetLayeredWindowAttributes(strip, COLORREF(0), 1, LWA_ALPHA)?;
+                Ok(strip)
+            }
+            Err(_) => make(WS_EX_NOACTIVATE),
+        }
     }
 }
 
