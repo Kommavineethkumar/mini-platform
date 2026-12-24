@@ -222,10 +222,12 @@ export function requestSource(c: Pick<Controller, "state"> | undefined, source?:
 export const heldByMini = (run: Pick<Run, "mode" | "guard"> | undefined, risk: RiskClass | undefined): boolean =>
   run?.mode === "full" && !run.guard?.downgradedFrom && risk === "write_local";
 
+/** Says no to this request and gives the agent something else to do, in one go. */
+const STEER_LABEL = "No, do this instead…";
 /** Over the fields a waiting call carries. */
 export const PREVIEW_LABEL = "What it would use";
 /** The line under a request card: where else it is waiting. */
-export const REQUEST_NOTE = "This is also in Requests.";
+export const REQUEST_NOTE = "This is also in Requests. If nobody answers in time, it is not done.";
 /** The card's one primary button. This pane never decides: the button says that the answer is given in the review it opens. */
 const REVIEW_LABEL = "Review to allow or deny";
 
@@ -276,7 +278,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
     setSending(true);
     try { setSent(await sendReviewToEditor(c, review)); } finally { setSending(false); }
   };
-  // "Deny & steer" stops the run and sends a new direction, so it is offered only for the run this pane's session is on.
+  // "No, do this instead" stops the run and sends a new direction, so it is offered only for the run this pane's session is on.
   const session = (c as Partial<Controller>).session;
   const chat = c.state?.conv;
   const scopeKey = () => {
@@ -298,7 +300,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   };
   // Escape in the direction box gives the keyboard back to its button; once the card is settled it goes to the message box.
   const root = useRef<HTMLDivElement>(null);
-  useKeepFocus(root, () => [...root.current?.querySelectorAll<HTMLElement>("button[aria-expanded]") ?? []].find((b) => b.textContent?.startsWith("Deny & steer")) ?? messageBox(),
+  useKeepFocus(root, () => [...root.current?.querySelectorAll<HTMLElement>("button[aria-expanded]") ?? []].find((b) => b.textContent?.startsWith(STEER_LABEL)) ?? messageBox(),
     { only: ".ask-text, .req", whenBack: true });
   const canSteer = !!runId && typeof (c as Partial<Controller>).send === "function" && typeof session?.stop === "function" && typeof session.idle === "function" && session.snapshot?.running === true && session.snapshot.runId === runId;
   const steer = async (form: HTMLFormElement) => {
@@ -307,7 +309,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
     // Closing or composing takes effect before repaint; submit uses the input the person just finished.
     if (!steerOpen.current || composingDirection.current || !t || !canSteer || !session || said || !claim()) return;
     setSteering(false);
-    setSaid("Denied. Sending your direction instead…");
+    setSaid("You said no. Sending what you wrote instead…");
     // A run that waits on a request cannot be steered, and a message sent while it stops would stay queued:
     // stop it, wait until it has ended, then send the new direction as the next message.
     session.stop();
@@ -318,12 +320,12 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
         return;
       }
       const ok = await c.send(`Instead, do: ${t}`, { literal: true });
-      setSaid(ok ? "Denied. Your direction was sent." : "The run was stopped, but your direction could not be sent. Send it from the composer.");
+      setSaid(ok ? "You said no, and the agent has what you wrote." : "The run was stopped, but your direction could not be sent. Send it from the composer.");
     } catch {
       setSaid("The run was stopped, but your direction could not be sent. Send it from the composer.");
     }
   };
-  // "Block in this chat": a deny rule for this action in this chat (it only ever narrows what the agent may do), then the run
+  // "Always say no in this chat": a deny rule for this action in this chat (it only ever narrows what the agent may do), then the run
   // stops; allowing stays with the shell's review.
   const canBlock = canSteer && !!step.action && typeof (c as Partial<Controller>).addPermissionRule === "function";
   const block = async () => {
@@ -389,8 +391,8 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
           {REQUEST_NOTE}
         </>}
         actions={canSteer && !said ? <>
-          <Button size="sm" kind="ghost" expanded={steering} onClick={() => setSteering(!steerOpen.current)}>Deny & steer…</Button>
-          {canBlock && <Button size="sm" kind="ghost" label={`Block in this chat: ${what}`} onClick={() => void block()}>Block in this chat</Button>}
+          <Button size="sm" kind="ghost" expanded={steering} onClick={() => setSteering(!steerOpen.current)}>{STEER_LABEL}</Button>
+          {canBlock && <Button size="sm" kind="ghost" label={`Always say no in this chat: ${what}`} onClick={() => void block()}>Always say no in this chat</Button>}
         </> : undefined} />
       {heldByMini(runId ? c.state?.runs?.[runId] : undefined, riskClass) && (
         <div class="muted" role="note" style={{ fontSize: "var(--fs-meta)" }}>
@@ -431,7 +433,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
               e.stopPropagation();
               if (!e.isComposing && e.keyCode !== 229 && !composingDirection.current) setSteering(false);
             }} />
-          <Button type="submit" size="sm" disabled={steerComposing || !text.trim()}>Deny and send</Button>
+          <Button type="submit" size="sm" disabled={steerComposing || !text.trim()}>Say no and send this</Button>
         </form>
       )}
       <div role="status" class={said ? "muted ask-note" : "visually-hidden"}>{said}</div>
