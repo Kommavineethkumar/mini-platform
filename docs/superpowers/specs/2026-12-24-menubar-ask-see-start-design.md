@@ -37,7 +37,7 @@ A click on the icon, or its key from any app (D130). The key is the person's bin
 
 A press can take the keyboard from the window before it is reported (a click on the Windows icon, a held key on X11). The window has then just closed, so that press does not open it again.
 
-### On Linux (D133)
+### On Linux (D134)
 
 - The icon's menu has "Chat, build or note…" (`background.rs` `TrayCommand::MenuBar`), because some trays show the menu for every click and never pass it on. It is left out while Mini is locked.
 - On Wayland the key goes through the desktop's GlobalShortcuts portal. A portal session binds its shortcuts once, so each of Mini's keys (search, talk, this window) has a session of its own (`shortcuts.rs`); a changed key gets a new session and the old one closes once the new one holds.
