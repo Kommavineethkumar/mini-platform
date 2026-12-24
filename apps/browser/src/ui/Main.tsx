@@ -37,6 +37,7 @@ import { laterReading, learnArticle, markTabRead, saveTabForLater, startReadLate
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { cancelDownload, downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
 import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, searchChoice, settings, tabs, uid, wakeSnoozed } from "../state";
+import { noteReturned } from "../startUpdates";
 import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
 import { activate, closedCount, closedList, closeTab, copyAndToast, loadClosed, newTab, openFolderAsGroup, openTab, openToolTab, reopenClosedGroup, reopenClosedTab, reopenClosedWindow, switchableTabs } from "../tabActions";
 import { elementView } from "../elementView";
@@ -769,7 +770,9 @@ export function Main() {
     }));
     const live = liveTabs(async () => {
       await refreshTabs();
-      for (const back of await wakeSnoozed()) mini.ui.toast(`${titleOf(back)} is back`);
+      const back = await wakeSnoozed();
+      noteReturned(back); // the new tab page names them until they are looked at
+      for (const t of back) mini.ui.toast(`${titleOf(t)} is back`);
       void dropWakeScheduleIfIdle();
     }, () => tabSummary(tabs.value.tabs).snoozed.map((t) => t.snoozedUntil));
     const offStorage = mini.on("storage.changed", (event) => {
