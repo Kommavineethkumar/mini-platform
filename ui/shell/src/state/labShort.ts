@@ -364,6 +364,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
   fittasks: "Finds time in your week for each Board task you tick, before it is due.",
+  repeatweek: "Makes last week's single events again in another week, the ones you tick.",
+  weekwent: "Says how the week's hours went on your events, beside the week before.",
   // Articles
   newsshort: "Reads your new posts as one line each, and tells a story once when several sites have it.",
 };
