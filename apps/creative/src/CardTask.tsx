@@ -1,0 +1,264 @@
+// A card that became a task (cardTasks.ts), on the board: one quiet chip under the card's words that says where the task stands on
+// the Board ("Priya · In progress", then "Done" with a tick) and opens it there, `Make a task` or `Open its task` in the card's menu
+// (T on the card), and the small dialog that makes one. The session hands all of it down in one context, as it does the answers, so a
+// card takes one line to show its task and news from the Board redraws only the chips. Without the Board app nothing shows.
+import { createContext } from "preact";
+import { useContext, useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
+import { mini } from "@mini/sdk";
+import type { CollabScope } from "@mini/types";
+import { Button, Dialog, ErrorNote, Field, frameHidden, Icon, LinkButton, motionLevel, Select, TextArea } from "@mini/kit";
+import { cardWork, TASK_ICON } from "./addToTask";
+import { TASK_TITLE_MAX, type CardTask } from "./cardTaskItems";
+import {
+  boardNow, cardTaskWords, CREATE_MS, CREATE_TASK, inPlace, LIST_PEOPLE, makeCardTask, nextFree, NOTES_MAX, openTask, standing, standingSentence, standingWords, taskPlace, tasksOf, useBoardReads,
+  type Outcome, type Standing, type TaskEntry, type TaskRoom,
+} from "./cardTasks";
+import type { SessionBack } from "./handoff";
+import { CARD_ID } from "./landing";
+import { oneLine, type Item, type Person } from "./model";
+import type { Room } from "./rooms";
+import "./cardTask.css";
+
+export const MAKE_A_TASK = "Make a task";
+export const OPEN_ITS_TASK = "Open its task";
+export const TASK_MADE = "Task added to the Board.";
+export const TASK_FOUND = "That task was already on the Board. The card shows it now.";
+
+interface Shown { task: string; title: string; standing: Standing }
+export interface CardTaskStep { label: string; run: () => void }
+export interface CardTasks {
+  /** The tasks to show, by card; empty until the Board has been looked at once. */
+  shown: ReadonlyMap<string, Shown>;
+  /** The Board has been looked at since the session opened: a chip that comes after that arrives, one that was there does not move. */
+  looked: boolean;
+  /** What the card's menu and T do now: open its task, make one, or nothing (null). */
+  act(card: string): CardTaskStep | null;
+  open(task: string): void;
+}
+const Tasks = createContext<CardTasks | null>(null);
+export const CardTasksProvider = Tasks.Provider;
+
+// ------------------------------------------------------------------ on a card
+
+/** A card's task, as one quiet line. Nothing on a card without one. */
+export function CardTaskChip({ id }: { id: string }) {
+  const b = useContext(Tasks), t = b?.shown.get(id);
+  // Whether a task was there at the last look, and whether this one came while the card was on screen.
+  const had = useRef<boolean | null>(null), arriving = useRef(false);
+  if (b?.looked) {
+    if (had.current === false && t) arriving.current = motionLevel() === "full" && !frameHidden();
+    had.current = !!t;
+  }
+  if (!b || !t) return null;
+  const done = t.standing.is === "known" && t.standing.state.done;
+  return (
+    <button type="button" class="card-task" data-done={done ? "" : undefined} data-arriving={arriving.current ? "" : undefined}
+      title={`${t.title}. Open it on the Board`} aria-label={["Task:", `${t.title}.`, standingSentence(t.standing), "Open it on the Board"].filter(Boolean).join(" ")}
+      onAnimationEnd={(e) => { if (e.target === e.currentTarget) { arriving.current = false; e.currentTarget.removeAttribute("data-arriving"); } }}
+      onClick={() => b.open(t.task)}>
+      <Icon name={done ? "check" : TASK_ICON} size={12} /><span class="ell">{standingWords(t.standing)}</span>
+    </button>
+  );
+}
+
+// ------------------------------------------------------------------ the dialog
+
+export interface TaskPerson { id: string; name: string; email?: string }
+export interface TaskFields { title: string; notes: string; who: string; due: string }
+
+export function readPeople(answer: unknown): TaskPerson[] | null {
+  const list = (answer as { people?: unknown } | null)?.people;
+  if (!Array.isArray(list)) return null;
+  return list.flatMap((p: { id?: unknown; name?: unknown; email?: unknown } | null) => (p && typeof p.id === "string" && p.id && typeof p.name === "string" && p.name.trim()
+    ? [{ id: p.id, name: p.name.trim(), ...(typeof p.email === "string" && p.email ? { email: p.email } : {}) }] : []));
+}
+/** Me first, then the others by name. Two people of one name are told apart by their address. */
+export function whoOptions(people: readonly TaskPerson[], me: string): { value: string; label: string }[] {
+  const twice = (n: string) => people.filter((p) => p.name === n).length > 1;
+  const label = (p: TaskPerson) => `${p.name}${p.id === me ? " (you)" : ""}${twice(p.name) && p.email ? `, ${p.email}` : ""}`;
+  return [{ value: "", label: "Nobody yet" }, ...[...people].sort((a, b) => Number(b.id === me) - Number(a.id === me) || a.name.localeCompare(b.name)).map((p) => ({ value: p.id, label: label(p) }))];
+}
+
+interface DialogProps {
+  start: TaskFields;
+  /** The card has words that are in the notes. */
+  more: boolean;
+  /** Where the task goes, as a person calls it; null on this device's own Board, where there is nobody to give it to. */
+  where: string | null;
+  me: string;
+  people(): Promise<TaskPerson[]>;
+  /** What became of the card while this was open: a task of somebody else's, nothing left to make one from, or no right to. */
+  taken: CardTask | undefined; gone: boolean; readonly: boolean;
+  create(fields: TaskFields): Promise<Outcome>;
+  open(task: string): void;
+  onClose(): void;
+}
+
+function MakeTaskDialog(p: DialogProps) {
+  const [fields, setFields] = useState(p.start);
+  const [people, setPeople] = useState<TaskPerson[] | "loading" | "failed">("loading");
+  const [busy, setBusy] = useState(false), [problem, setProblem] = useState<string | null>(null);
+  const making = useRef(false), alive = useRef(true), turn = useRef(0);
+  const set = (patch: Partial<TaskFields>) => setFields((f) => ({ ...f, ...patch }));
+  const load = () => {
+    if (p.where === null) return;
+    const mine = ++turn.current;
+    setPeople("loading");
+    p.people().then((list) => { if (alive.current && mine === turn.current) setPeople(list); }, () => { if (alive.current && mine === turn.current) setPeople("failed"); });
+  };
+  useEffect(() => { alive.current = true; load(); return () => { alive.current = false; }; }, []);
+
+  const taken = busy ? undefined : p.taken, title = fields.title.trim(), list = Array.isArray(people) ? people : [];
+  const who = list.find((x) => x.id === fields.who), stop = busy || !title || !!taken || p.gone || p.readonly;
+  const create = async () => {
+    if (making.current || stop) return;
+    making.current = true;
+    setBusy(true); setProblem(null);
+    const out = await p.create(fields);
+    making.current = false;
+    if (!alive.current) return;
+    setBusy(false);
+    if (out.is === "refused") setProblem(out.why);
+    else if (out.is === "gone") setProblem("The card or its session is no longer open, so no task was made.");
+  };
+  return (
+    <Dialog title={MAKE_A_TASK} sub={p.where === null ? "It goes on your own Board, on this device." : `It goes on the Board in ${p.where}.`} class="creative-task" width={440} onClose={p.onClose} footer={
+      taken?.state === "made"
+        ? <><Button onClick={p.onClose}>Close</Button><Button kind="primary" onClick={() => { p.onClose(); p.open(taken.task); }}>{OPEN_ITS_TASK}</Button></>
+        : <><Button onClick={p.onClose}>{busy ? "Close" : "Cancel"}</Button><Button kind="primary" busy={busy} disabled={stop} onClick={() => void create()}>{busy ? "Creating…" : "Create task"}</Button></>
+    }>
+      <form class="creative-task-form" onSubmit={(e) => { e.preventDefault(); void create(); }}>
+        <Field label="What needs doing" value={fields.title} onInput={(v) => set({ title: v.slice(0, TASK_TITLE_MAX) })} disabled={busy} autoFocus onEnter={() => void create()} required />
+        {p.where !== null && <div>
+          <Select label="Who (optional)" value={fields.who} disabled={busy || !Array.isArray(people)} options={people === "loading" ? [{ value: "", label: "Finding the people here…" }] : whoOptions(list, p.me)} onChange={(v) => set({ who: v })} />
+          {people === "failed" && <p role="status">The people here could not be read. You can still make the task, for nobody yet. <LinkButton size="inline" onClick={load}>Try again</LinkButton></p>}
+        </div>}
+        <Field label="When (optional)" type="date" value={fields.due} disabled={busy} onInput={(v) => set({ due: v })} />
+        <details class="set-disc" open={p.more}>
+          <summary>Notes, with the session it came from</summary>
+          <TextArea ariaLabel="Notes" rows={3} value={fields.notes} maxLength={NOTES_MAX} disabled={busy} onInput={(v) => set({ notes: v })} />
+        </details>
+        {p.where !== null && <p>Everyone in {p.where} can see it on the Board.{who && who.id !== p.me ? ` ${who.name} will be told it is theirs.` : ""}</p>}
+        {taken && <p role="status">{taken.by.id === p.me ? (taken.state === "made" ? "You already made a task from this card." : "You are making a task from this card right now.")
+          : taken.state === "made" ? `${taken.by.name} already made a task from this card.` : `${taken.by.name} is making a task from this card right now.`}</p>}
+        {p.gone && !taken && <p role="status">This card is no longer on the board, so a task cannot be linked to it. Copy the words you want to keep.</p>}
+        {p.readonly && !p.gone && !taken && <p role="status">You can only view this session now, so you cannot make a task from it.</p>}
+        <ErrorNote error={problem} />
+      </form>
+    </Dialog>
+  );
+}
+
+// ------------------------------------------------------------------ the session
+
+export interface UseCardTasks {
+  room: Room<Item> | null;
+  /** Everything the room holds, once `ready`. */
+  entries: readonly TaskEntry[]; ready: boolean;
+  /** The session, for the notes of a task and its way back. */
+  back: SessionBack; me: Person; readonly: boolean;
+  /** Said to a screen reader; shown as a line at the top; a failure shown there. */
+  said(text: string): void; tell(text: string): void; failed(text: string): void;
+  /** Gives a card the keyboard. */
+  focus(card: string): void;
+}
+
+/** The session's tasks: `value` for `CardTasksProvider` around its board, and the dialog while one is being made. */
+export function useCardTasks(o: UseCardTasks): { value: CardTasks; dialog: preact.ComponentChild } {
+  const { room, me } = o, scope = room?.scope as CollabScope | undefined;
+  const place = useMemo(() => (o.ready ? taskPlace(scope) : undefined), [scope?.key, scope?.account, o.ready]);
+  const [tick, redraw] = useReducer((n: number) => n + 1, 0);
+  const entries = o.ready ? o.entries : NO_ENTRIES;
+  // Only the tasks of cards that are still here, and the same map as before while none of them changed: a vote redraws no chip.
+  const last = useRef<{ key: string; links: Map<string, CardTask> }>({ key: "[]", links: new Map() });
+  const links = useMemo(() => {
+    const now = tasksOf(entries, Date.now()), key = JSON.stringify([...now]);
+    if (key !== last.current.key) last.current = { key, links: now };
+    return last.current.links;
+  }, [entries, tick]);
+  const wanted = useMemo(() => [...links.values()].flatMap((l) => (l.state === "made" ? [l.task] : [])), [links]);
+  const reads = useBoardReads(place, wanted);
+  // A card someone took and never finished is offered again when its time is up.
+  const free = nextFree(entries, Date.now());
+  useEffect(() => {
+    if (free === null) return;
+    const timer = setTimeout(() => redraw(undefined as never), Math.max(free - Date.now(), 0) + 1000);
+    return () => clearTimeout(timer);
+  }, [free]);
+
+  // Chips wait for the first look at the Board, and arrive only after it.
+  const looked = useRef<Room<Item> | null>(null);
+  if (o.ready && reads.installed && wanted.every((t) => reads.tried.has(t))) looked.current = room;
+  const isLooked = room !== null && looked.current === room;
+  const now = useRef({ ...o, links, reads, place });
+  now.current = { ...o, links, reads, place };
+
+  // The dialog is about one card of one session. What was typed is kept when it is closed while the task is being made, so a
+  // refusal that comes after that loses nothing.
+  const [asking, setAsking] = useState<{ card: string; start: TaskFields; more: boolean; room: Room<Item> } | null>(null);
+  const kept = useRef(new Map<string, TaskFields>()), shownAsk = useRef(asking);
+  shownAsk.current = asking;
+  const close = () => { const card = asking?.card; setAsking(null); if (card) setTimeout(() => now.current.focus(card), 0); };
+  /** The task a card has now: none when the Board says for certain that it was deleted. */
+  const taskOf = (card: string): CardTask | undefined => {
+    const l = now.current.links.get(card);
+    return l?.state === "made" && standing(now.current.reads.read, l.task).is === "gone" ? undefined : l;
+  };
+
+  const value = useMemo<CardTasks>(() => {
+    const shown = new Map<string, Shown>();
+    if (isLooked && reads.installed) for (const [card, l] of links) {
+      if (l.state !== "made" || !reads.tried.has(l.task)) continue;
+      const s = standing(reads.read, l.task);
+      if (s.is !== "gone") shown.set(card, { task: l.task, title: (s.is === "known" && s.state.title) || l.title, standing: s });
+    }
+    const open = (task: string) => { const { place: at, failed } = now.current, why = at && openTask(at, task); if (why) failed(why); };
+    return {
+      shown, looked: isLooked, open,
+      act(card) {
+        const { room: r, reads: rd, readonly, back } = now.current, has = taskOf(card), c = r?.get(card)?.value;
+        if (!r || !rd.installed || !now.current.place) return null;
+        if (has?.state === "made") return { label: OPEN_ITS_TASK, run: () => open(has.task) };
+        if (readonly || c?.t !== "card") return null;
+        return { label: MAKE_A_TASK, run: () => {
+          const { more, ...words } = cardTaskWords(c.text, back.title), was = kept.current.get(card);
+          setAsking({ card, more: more || !!was, room: r, start: was ?? { ...words, who: "", due: "" } });
+        } };
+      },
+    };
+  }, [links, reads, isLooked, o.readonly]);
+
+  const create = async (fields: TaskFields): Promise<Outcome> => {
+    const at = now.current.place;
+    if (!asking || !at) return { is: "gone" };
+    const { card, room: r } = asking, notes = fields.notes.trim();
+    // The way back to this very card, which the task keeps as a link.
+    const work = CARD_ID.test(card) ? cardWork(o.back, card) : undefined;
+    kept.current.set(card, fields);
+    const out = await makeCardTask({
+      room: r as unknown as TaskRoom, card, by: me,
+      input: { title: fields.title, ...(notes ? { notes } : {}), ...(fields.who ? { assignee: `user:${fields.who}` } : {}), ...(fields.due ? { due: fields.due } : {}) },
+      read: () => boardNow(at),
+      create: (task) => mini.call(CREATE_TASK, { ...task, ...(work ? { work } : {}) }, { ...inPlace(at), timeoutMs: CREATE_MS }),
+      current: () => now.current.room === r,
+    });
+    if (now.current.room !== r) return out;
+    const still = shownAsk.current === asking;
+    if (out.is === "made") {
+      kept.current.delete(card);
+      if (still) close();
+      if (out.found) now.current.tell(TASK_FOUND); else now.current.said(TASK_MADE);
+    } else if (!still && out.is !== "gone") now.current.failed(out.is === "taken" ? "No task was made: someone else made one from that card first." : out.why);
+    return out;
+  };
+
+  const label = scope?.label;
+  const dialog = asking && asking.room === room && place ? (
+    <MakeTaskDialog key={asking.card} start={asking.start} more={asking.more} me={me.id} where={place.context ? oneLine(label?.project ?? label?.workspace ?? "this workspace") : null}
+      taken={taskOf(asking.card)} gone={room.get(asking.card) === undefined} readonly={o.readonly}
+      people={async () => { const list = readPeople(await mini.call<unknown>(LIST_PEOPLE, {}, { ...inPlace(place), timeoutMs: 15_000 })); if (!list) throw new Error("No list of people."); return list; }}
+      create={create} open={value.open} onClose={close} />
+  ) : null;
+  return { value, dialog };
+}
+const NO_ENTRIES: readonly TaskEntry[] = [];

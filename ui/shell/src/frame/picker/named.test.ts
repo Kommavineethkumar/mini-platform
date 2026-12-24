@@ -50,4 +50,9 @@ describe("liftNamed", () => {
     const at = (kind: PaletteKind): PaletteGroup => ({ kind, title: kind, items: [{ id: `${kind}:x`, kind, title: "lunch.md", data: { ref: "docs/lunch.md" } }] });
     expect(list(liftNamed([g("action", "Launch"), at("recent"), at("file")], "lunch"))).toEqual(["recent: lunch.md", "action: Launch", "file: lunch.md"]);
   });
+  it("moves an app's own things, three of each app, under that app's name", () => {
+    const of = (app: string, ...titles: string[]): PaletteGroup => ({ ...g("thing", ...titles), key: `thing:${app}`, title: app });
+    const out = liftNamed([g("action", "Launch"), of("Books", "Lunch 1", "Lunch 2", "Lunch 3", "Lunch 4"), of("Films", "Lunch", "Emma")], "lunch");
+    expect(out.map((x) => [x.key, x.title, x.items.length])).toEqual([["thing:Films:named", "Films", 1], ["thing:Books:named", "Books", 3], [undefined, "action", 1], ["thing:Books", "Books", 1], ["thing:Films", "Films", 1]]);
+  });
 });

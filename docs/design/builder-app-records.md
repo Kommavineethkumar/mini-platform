@@ -25,7 +25,12 @@ One data block in the app's own page, so history, undo, edits and the review of 
 - `one` is one of them in words, `many` (optional) several, `title` the field that names a record.
 - A type is one of `text`, `long`, `number`, `date`, `datetime`, `yesno`, `choice: A | B`, `link: <table>`, `email`, `url`,
   `list`. `!` means it must be given. A choice left out is its first option.
-- At most 8 tables, 30 fields, 5000 records in a table, 64 KB in a record. Table names are lower case in storage.
+- `unique` after a text, number, date, datetime, email or url ("text! unique") means no two records have the same value: a SKU, a
+  serial number. Text is compared trimmed and without case, blanks are not compared, and a record keeps a value it already shared.
+  The page, the actions, tools and jobs all refuse a second one with a sentence that names the field and the value. Two people who
+  add the same one to shared records at the same moment can both succeed.
+- At most 8 tables, 30 fields, 20,000 records in a table, 64 KB in a record. Table names are lower case in storage. The 20,000 is
+  measured (`RECORD_LIMITS.rows`): the page would manage 50,000, but the worker that answers the Agent runs out of memory.
 - Records stay on this Mini until a person shares them with the workspace: `builder-team-data.md`. The declaration has no say in it.
 
 A declaration that cannot be read, or a `mini.table("x")` that is not declared, is an error of the check `app.tables` with a
@@ -38,20 +43,21 @@ empty number, date or link is `null`, an empty list is `[]`. A link holds the ot
 
 Each record is one key of the app's own storage, `tb:<table>:<id>`, outside `ls:`. Two writers never rewrite one list, so
 the Agent adding a lead and the person adding another cannot lose either. The later change to the *same* record wins, except in a form that says what the record was when it opened
-(`update(id, values, opened)`): fields the person left alone stay as they are now.
+(`update(id, values, opened)`): fields the person left alone stay as they are now. Before the page saves a change it looks at what is
+stored by then and puts only the fields it changed over it, so two open copies that change different fields of one record within
+the same moment keep both. A page that is closing saves at once, without looking.
 
 ## In the page
 
 `mini.table("leads")` gives `all()`, `get(id)`, `add(fields)`, `update(id, fields)`, `remove(id)`, `restore(record)`,
 `onChange(fn)` and `examples(list)`. All records are read before the app's script starts, so reads are plain values, not
-promises; writes are saved a moment later and tried again until Mini takes them.
+promises; writes are saved a moment later and tried again for as long as the app is open. The person is told while one is not saved
+(`builder-saves.md`). A value over the 1 MB Mini keeps under one key is refused at once, as a full browser does it: `setItem` throws a
+`QuotaExceededError`, and what was kept before stays.
 
-When a save does not go through, for a record, a file or a value in localStorage, one notice at the foot of the app says so
-until it does ("Your latest changes aren't saved."), with Try again. It says it too when what was saved could not be read:
-then localStorage writes nothing back. A value over the 1 MB Mini keeps under one key is refused at once, as a full browser
-does it: `setItem` throws a `QuotaExceededError`, and what was kept before stays (`runtime.ts`).
-
-- A value that does not fit is an `Error` whose message is a sentence for the person ("Give the company of the lead.").
+- A choice whose word is no longer in the list stays on the record: a form that saves it blank or as it was changes nothing.
+- A value that does not fit is an `Error` whose message is a sentence for the person ("Give the company of the lead."). Text over
+  the limit of its field is refused too, not cut. When the app's code does not catch it, Mini's line in the app says it.
 - `onChange` runs once per turn after any change, whoever made it, so an app draws from one place.
 - `examples` shows records until the person has one of their own. They live in the page only: never saved, never seen by
   the Agent. The first record of the person's own ends them in every table, for good; an example that record links to is kept
@@ -59,6 +65,9 @@ does it: `setItem` throws a `QuotaExceededError`, and what was kept before stays
 - A change made outside the page arrives over Mini's event stream (`storage.changed`, for this app's own keys). The
   installed page's `connect-src` therefore also names the WebSocket of the one Mini it already talks to, and only for an
   app with tables. The token stays in the connection's closure as before.
+- Over the same stream an app with tables or jobs hears of its localStorage values that another open copy changed. The page takes
+  the new value, never over a write of its own that is still on its way, and `window` gets a `storage` event as in a browser
+  (`runtime.ts`). The widget's own value (`app:widget`) is taken without one: every copy writes it as it draws.
 
 The page works over a `RecordStore` (`load`, `put`, `drop`, `flush`, `watch`). `kvRecordStore` is the one that ships;
 another can take its place for a table without the app's code changing.
@@ -73,6 +82,10 @@ Per table the package gains four actions, answered by `worker.js` with no page o
 | `<app>.<table>.add.v1` | `local` | Keeps a new record. |
 | `<app>.<table>.update.v1` | `local` | Changes the given fields of one record. |
 | `<app>.<table>.remove.v1` | `destructive` | Deletes one record and answers with it. |
+
+Remove is refused, in one sentence with counts, while records of other tables point at the record with a required link
+(`link!`): they would be left with a link to nothing. An optional link does not hold it. The app's own page, tools and jobs
+decide for themselves, since they can take the others along.
 
 No code the model wrote runs in them. The worker holds the declaration and the same checks as the page. Side effects are the
 contract's (`developer/actions-and-agents.md`): the Agent looks things up freely and asks before it adds, changes or removes;

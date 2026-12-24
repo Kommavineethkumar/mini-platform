@@ -5,6 +5,7 @@ import { digestText } from "./digestText";
 import { cleanTitle } from "./blockPlan";
 import { focusScreen } from "./launcherScreen";
 import { BLOCK_MAX, BLOCK_MIN, endAsked, endProblem, extendProblem, lengthUntil, MORE_MIN } from "./moreTime";
+import { blockOrigin, isRecord, readOrigin } from "./sentIn";
 import { changeKey, readKey } from "./store";
 import { BROWSER_APP, KEPT_KEY, keptFrom, packKept, packSites, parseKept, parseSites, pruneKept, SITES_KEY, tieOpen, waitsNow, withKept, withoutKept } from "./waitingSites";
 import { placeOf, type TaskPlace } from "./focusTasks";
@@ -32,6 +33,20 @@ async function set(c: WorkerCtx, key: string, value: unknown, i: Input) {
   if (i.expectedWorkspace === undefined) return c.cap("storage.kv", "set", {key,value});
   try { return await c.cap("storage.kv", "setGuarded", {key,value,expectedWorkspace:i.expectedWorkspace}); }
   catch (e) { if (!(e instanceof Error) || !/Unknown capability op storage\.kv\/setGuarded/i.test(e.message)) throw e; guard(i,c); return c.cap("storage.kv", "set", {key,value}); }
+}
+// Where the block on the timer came from ("Focus on this", sentIn.ts), beside the session and by its start, which no other block
+// has: a session is read by other apps and agents, and what the person was sent from is only for Focus's own screen.
+const SELF = "dev.mini.focus", FROM_KEY = "focus.from";
+async function keepOrigin(c: WorkerCtx, i: Input, s: Session) {
+ const origin = blockOrigin({ from: i.from, back: i.back, title: s.title }, c.actor, SELF);
+ // The block has started: a line that could not be kept is never in its way.
+ if (origin) await set(c, FROM_KEY, { startedAt: s.startedAt, origin }, i).catch(() => {});
+}
+async function withOrigin<T extends { session?: Session | undefined }>(c: WorkerCtx, answer: T) {
+ const own = c.actor?.kind === "user" || (c.actor?.kind === "app" && c.actor.appId === SELF);
+ const kept = own && answer.session ? await get<unknown>(c, FROM_KEY).catch(() => undefined) : undefined;
+ const from = isRecord(kept) && kept.startedAt === answer.session?.startedAt ? readOrigin(kept.origin) : null;
+ return from ? { ...answer, from } : answer;
 }
 function remaining(s: Session) { return Math.max(0, s.status === "paused" ? s.remainingMs ?? 0 : Date.parse(s.endsAt) - Date.now()); }
 const ALARM_ID = "focus.session.end";
@@ -309,8 +324,8 @@ function linkedTask(i: Input, c: WorkerCtx): Pick<Session, "linkedTaskId" | "lin
 }
 
 export default defineWorker<Actions>({
- async "focus.session.start.v1"(i,c) { guard(i,c); const target = { ...i, expectedWorkspace: c.context.workspace }; const minutes=i.minutes === undefined ? 25 : i.minutes; if(typeof minutes !== "number" || !Number.isInteger(minutes) || minutes<BLOCK_MIN || minutes>BLOCK_MAX) throw new Error(`Minutes must be between ${BLOCK_MIN} and ${BLOCK_MAX}`); const current=await status(c); if(current.status !== "idle") throw Object.assign(new Error("A focus block is already active"),{code:"conflict"}); const now=Date.now(); const session:Session={title:typeof i.title === "string" ? i.title : "", ...(typeof i.linkedHourId === "string" && i.linkedHourId ? {linkedHourId:i.linkedHourId}:{}), ...linkedTask(i,c), ...(typeof i.linkedNoteId === "string" && i.linkedNoteId ? {linkedNoteId:i.linkedNoteId}:{}), ...(typeof i.category === "string" ? {category:i.category}:{}),startedAt:new Date(now).toISOString(),endsAt:new Date(now+minutes*60000).toISOString(),durationMin:minutes,status:"active",...(unattended(c)?{unattended:true as const}:{})}; await replaceSession(c,target,current.session,session,"A focus block is already active"); await arm(c,session); await showBlock(c,{state:"running",endsAt:now+minutes*60000,durationMin:minutes,fresh:true}); return {session, undo: undoStart(session, c.context.workspace)}; },
- async "focus.session.status.v1"(_i,c) { return status(c); },
+ async "focus.session.start.v1"(i,c) { guard(i,c); const target = { ...i, expectedWorkspace: c.context.workspace }; const minutes=i.minutes === undefined ? 25 : i.minutes; if(typeof minutes !== "number" || !Number.isInteger(minutes) || minutes<BLOCK_MIN || minutes>BLOCK_MAX) throw new Error(`Minutes must be between ${BLOCK_MIN} and ${BLOCK_MAX}`); const current=await status(c); if(current.status !== "idle") throw Object.assign(new Error("A focus block is already active"),{code:"conflict"}); const now=Date.now(); const session:Session={title:typeof i.title === "string" ? i.title : "", ...(typeof i.linkedHourId === "string" && i.linkedHourId ? {linkedHourId:i.linkedHourId}:{}), ...linkedTask(i,c), ...(typeof i.linkedNoteId === "string" && i.linkedNoteId ? {linkedNoteId:i.linkedNoteId}:{}), ...(typeof i.category === "string" ? {category:i.category}:{}),startedAt:new Date(now).toISOString(),endsAt:new Date(now+minutes*60000).toISOString(),durationMin:minutes,status:"active",...(unattended(c)?{unattended:true as const}:{})}; await replaceSession(c,target,current.session,session,"A focus block is already active"); await keepOrigin(c,i,session); await arm(c,session); await showBlock(c,{state:"running",endsAt:now+minutes*60000,durationMin:minutes,fresh:true}); return {session, undo: undoStart(session, c.context.workspace)}; },
+ async "focus.session.status.v1"(_i,c) { return withOrigin(c, await status(c)); },
  async "focus.session.pause.v1"(i,c) { return update(i,c,"pause"); },
  async "focus.session.resume.v1"(i,c) { return update(i,c,"resume"); },
  async "focus.session.complete.v1"(i,c) { return update(i,c,"complete"); },
@@ -353,7 +368,7 @@ export default defineWorker<Actions>({
    const [s,presets,log]=await Promise.all([status(c,false),get<unknown>(c,PRESETS_KEY),digests(c)]), today=dayKey(Date.now());
    return {
      ...focusWidget({
-       status:s.status === "active" || s.status === "paused" ? s.status : "idle", remainingSeconds:s.remainingSeconds, plannedMin:s.session?.durationMin ?? 0,
+       status:s.status === "active" || s.status === "paused" ? s.status : "idle", remainingSeconds:s.remainingSeconds, ...(s.status === "active" && s.session ? {endsAt:Date.parse(s.session.endsAt)} : {}), plannedMin:s.session?.durationMin ?? 0,
        todayMinutes:log.reduce((n,d)=>dayKey(Date.parse(d.completedAt)) === today ? n+d.focusedMin : n,0),
        presets:validPresets(presets) ? presets : defaults, workspace:c.context.workspace,
      }),
