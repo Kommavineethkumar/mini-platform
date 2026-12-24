@@ -59,6 +59,12 @@ export function afterRead<T extends { id: string; seq: number }>(cur: Held<T>, s
   return { head: Math.max(from.head, doc.head), entries: patchEntries(from.entries, doc, parse) };
 }
 
+/**
+ * The person left the place and came back while a read of what is new since `since` was under way: the room they came back to is
+ * empty, and the answer holds only the newest of it. It is left aside, and the whole room is read.
+ */
+export const startedOver = (since: number, now: { status: string } | null | undefined): boolean => since > 0 && !!now && now.status !== "ready";
+
 /** An event's changes start past the next one we wait for, so something was missed and has to be read. */
 export const missedOps = (head: number, doc: CoreDoc, count: number): boolean => doc.head > head && doc.head - count > head;
 

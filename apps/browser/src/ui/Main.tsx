@@ -162,6 +162,7 @@ import { pageLinksFor } from "../pageLinks";
 import { LoginSaveChip, LoginSaveNeverRow, LoginSavePanel } from "./LoginSave";
 import { saveOffer } from "../loginSave";
 import { canSavePdf, printFromCommand, printLabel } from "../printPage";
+import { refreshOrigin, refreshesOnSave, setRefreshOnSave, showLocalTab } from "../refreshOnSave";
 import { RegionLasso } from "./RegionLasso";
 import { startRegionLasso } from "../regionLasso";
 import { canLassoRegion } from "../core/regionLasso";
@@ -212,7 +213,8 @@ import { miniIsDark, watchDarkPages } from "../darkPagesLab";
 import { DarkPageItem, DarkPageSection, darkOffer, setDarkPage } from "./DarkPageItem";
 import { AGENT_PAGE_TEXT_MAX, askParams, pageAskParams, shareData } from "../core/share";
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
-import { DETAILS_ITEM, DETAILS_ROW, EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, READ_ALOUD_ITEM, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, NOTICE_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PAGE_LINKS_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
+import { PAGE_LINKS_ITEM } from "../core/toolbar";
+import { REFRESH_ITEM, REFRESH_LABEL, REFRESH_SUB, DETAILS_ITEM, DETAILS_ROW, EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, READ_ALOUD_ITEM, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, NOTICE_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { postShell } from "../shell";
 import { signedInThrough } from "../signIns";
 import { SEND_TO, sendBack } from "@mini/sdk/sendTo";
@@ -713,7 +715,7 @@ export function Main() {
     // open.url (CONTRACT § 3.8): the shell opens this view with `{intent, data}`, or hands it to the running one.
     // A link that names a project opens in that project's profile, or asks; never in another profile's accounts.
     const offIntent = standalone ? () => {} : mini.on("intent", (i) => {
-      void handleOpenUrlIntent(i as { intent: string; data: unknown }, { appId: APP_ID, planFor, openIn, peekFromIntent, ask: setProfileDialog });
+      void handleOpenUrlIntent(i as { intent: string; data: unknown }, { appId: APP_ID, planFor, openIn, peekFromIntent, showLocal: showLocalTab, ask: setProfileDialog });
     });
     // Downloads in progress show as a status item in Mini's top band; clicking it opens the downloads list. One that takes a while
     // is a live entry with its progress and Cancel instead (downloadActivity.ts), so the count steps back while that is up.
@@ -1043,6 +1045,10 @@ export function Main() {
   const bookmarked = tab ? findBookmark(bookmarks.value, tab.url) : undefined;
   /** The page in front waits on the Read later list: the menus offer "Mark as read" instead of saving it again. */
   const toRead = !!waitingRow(tab);
+  const refreshHere = web && refreshOrigin(tab) !== null;
+  const readLaterRow = web && !tab?.private && (toRead
+    ? <MenuItem icon="check" onClick={() => { setMenu(null); void markTabRead(tab); }}>Mark as read</MenuItem>
+    : <MenuItem icon="book" shortcut={formatShortcut(SAVE_LATER_KEY)} onClick={() => { setMenu(null); void saveTabForLater(tab?.id); }}>Read page later</MenuItem>);
   async function toggleBookmark() {
     if (bookmarkAsk) return;
     const t = activeTab.value;
@@ -1427,6 +1433,7 @@ export function Main() {
     pageChecks: !settings.value.labsPageChecks ? undefined : web && tab && !tab.private && !tab.agent ? "record" : "list",
     pageCalls: settings.value.labsPageCalls,
     translate: canTranslate,
+    refreshOnSave: refreshHere ? refreshesOnSave(tab) : undefined,
     darkPage: rd ? undefined : darkOffer(tab),
     comparePages: canComparePages,
     detailsRow: detailsOn.value ? detailsRow(tab) : undefined,
@@ -1574,6 +1581,7 @@ export function Main() {
         case "menu:walkthrough": if (!walkthroughOn()) setWalkthroughOpen(true); break;
         case "menu:openSystem": if (tab && web) window.open(tab.url, "_blank", "noopener"); break;
         case "menu:popElement": if (tab) void popElement(tab.id); break;
+        case REFRESH_ITEM: if (tab) setRefreshOnSave(tab, !refreshesOnSave(tab)); break;
         case "menu:pageChecks": case "menu:recordCheck": void import("../pagecheck/ui/PageCheck").then((m) => (id === "menu:pageChecks" ? m.showChecks() : m.beginRecording())).catch(toastErr); break;
         case "menu:pageCalls": void import("../pagecalls/ui/PageCalls").then((m) => m.showCalls()).catch(toastErr); break;
         case "menu:compare": await openCompare().catch(toastErr); break;
@@ -2003,12 +2011,13 @@ export function Main() {
           {tab && canTranslate && <MenuItem icon="globe" onClick={() => { setMenu(null); void translateTab(tab.id); }}>Translate page</MenuItem>}
           {tab && !rd && <DarkPageItem tab={tab} onDone={() => setMenu(null)} />}
           {!standalone && menu.pageSource && shareData(tab) && <MenuItem icon="send" shortcut={formatShortcut(SEND_PAGE_KEY)} onClick={() => { setMenu(null); if (menu.pageSource) void sharePage(menu.pageSource); }}>{SEND_TO}</MenuItem>}
-          {web && !tab?.private && (toRead
-            ? <MenuItem icon="check" onClick={() => { setMenu(null); void markTabRead(tab); }}>Mark as read</MenuItem>
-            : <MenuItem icon="book" shortcut={formatShortcut(SAVE_LATER_KEY)} onClick={() => { setMenu(null); void saveTabForLater(tab?.id); }}>Read page later</MenuItem>)}
+          {tab && refreshHere && <MenuItem icon="refresh" check={refreshesOnSave(tab)} sub={REFRESH_SUB} onClick={() => { setMenu(null); setRefreshOnSave(tab, !refreshesOnSave(tab)); }}>{REFRESH_LABEL}</MenuItem>}
+          {/* A page this computer serves is not one to read later: its row waits below, in favour of the one above. */}
+          {!refreshHere && readLaterRow}
           <MenuSep />
           {!moreAll ? <MenuItem icon="more" onClick={() => { focusMoreRevealed.current = true; setMoreAll(true); }}>More…</MenuItem> : <>
             <span ref={moreRevealed} hidden />
+            {refreshHere && readLaterRow}
             <MenuItem icon="x" shortcut={isApplePlatform() ? "⌘W" : "Ctrl+W"} disabled={!tab} onClick={() => { setMenu(null); runCommand("browser.closeTab"); }}>Close tab</MenuItem>
             <MenuItem icon="undo" shortcut={formatShortcut("Mod+Shift+T")} disabled={closedCount.value === 0} onClick={() => { setMenu(null); runCommand("browser.reopenClosedTab"); }}>Reopen closed tab</MenuItem>
             <MenuItem icon="reader" shortcut={formatShortcut("Mod+Shift+R")} disabled={!web} onClick={() => { setMenu(null); void toggleReader(); }}>{rd ? "Leave reader mode" : "Reader mode"}</MenuItem>

@@ -49,6 +49,10 @@ export interface KeyActs {
   /** Frame hop (Labs): after a nudge left the selection over another frame, Enter puts it in (or takes it out) and
    * Escape sets the offer aside; true when the key was the hop's. Any other key sets the offer aside and goes on. */
   hopKey?(e: KeyboardEvent): boolean;
+  /** Page Down and Page Up select the next shape and the one before, as the board is read (shapeWalk.ts). */
+  walk?(dir: 1 | -1): void;
+  /** Dot vote (Labs): . gives the selected shape a dot or takes it back; false when no vote takes them. `held` is the key kept down. */
+  voteKey?(held: boolean): boolean;
   /** Arrow keys with nothing selected move the view (a step, or further with Shift): the keyboard's pan. */
   pan?(dir: Dir, far: boolean): void;
   /** Mod+Shift+arrow makes the one selected shape wider, narrower, taller or shorter by a step. */
@@ -142,6 +146,10 @@ export function useBoardKeys(host: KeyHost): void {
       const zk = a.zoom ? zoomKeyFor(e) : null;
       if (zk) { e.preventDefault(); a.zoom!(zk); return; }
       if (e.key === "Enter" && !mod && !e.altKey && !e.shiftKey && onStage && !roomRef.current?.readOnly && a.place?.()) { e.preventDefault(); return; }
+      // From shape to shape, on a board I can only read too. In Layers the keys go through its rows.
+      if (onStage && !mod && !e.altKey && !e.shiftKey && (e.key === "PageDown" || e.key === "PageUp") && a.walk) { e.preventDefault(); a.walk(e.key === "PageDown" ? 1 : -1); return; }
+      // Dot vote (Labs): before the mind map's keys, since a press on a node gives it a dot too.
+      if (e.key === "." && !mod && !e.altKey && !e.isComposing && a.voteKey?.(e.repeat)) { e.preventDefault(); return; }
       // A selected mind map node has keys of its own (mindmap.tsx); any other selection keeps the ones below.
       if (a.mindKey(e)) return;
       if (mod && k === "a") { e.preventDefault(); a.setSelection(selectable(store.current)); return; }

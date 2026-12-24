@@ -1166,6 +1166,13 @@ p.err { color: var(--danger-ink); }
 .prompt-bar.wt-bar { flex-wrap: wrap; justify-content: flex-end; row-gap: var(--sp-1); }
 .wt-bar > .prompt-t { flex: 1 1 240px; }
 .wt-line > .btn { min-width: calc(var(--sp-8) * 2); }
+/* Walkthroughs teammates have open now: a row each, on the new tab page and in the dialog. */
+.wt-now, .start-walks { list-style: none; margin: 0; padding: 0; }
+.wt-now { display: flex; flex-direction: column; gap: var(--sp-2); }
+.wt-now > li, .start-walks > li { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.wt-now .t, .start-walks .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wt-now .t > .muted { margin-inline-start: var(--sp-2); }
+.start-picks.start-walks { margin-top: var(--sp-6); padding-inline: var(--sp-1); font-size: var(--fs-sm); color: var(--ink); }
 /* Recently closed on the start page (StartClosed.tsx): a quiet row of chips, one press brings a page back. */
 .start-closed-title, .start-picks-title { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .start-closed-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); }

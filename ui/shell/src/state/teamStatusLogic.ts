@@ -7,6 +7,8 @@ import { dateWords } from "./dateWords";
 export { FAR_MS, STATUS_MAX, cleanStatus, dayAfter, dayOf, dayStart, endOn, isOver, parseStatus, statusEntryId, statusValue, type Cover, type End, type TeamStatus } from "@mini/types/teamStatus";
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
+/** It says they are away: it ends as a day begins. An hour in a meeting is not being away, and "until I clear it" may be anything. */
+export const isAway = (s: End): boolean => s.day !== undefined;
 
 // ------------------------------------------------------------------ setting one
 

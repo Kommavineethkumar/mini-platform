@@ -5,29 +5,31 @@
 // days and times and nothing else: no title, no person, no name the person gave a place.
 import { openStretches, quarterFrom, takesTimeOf } from "./freeTime";
 import { shortLength, workDay } from "./lengths";
-import { MINUTE, addDays, clock, isWeekend, startOfDay, type Occurrence, type Person, type Span } from "./model";
+import { MINUTE, addDays, clock, startOfDay, type Occurrence, type Person, type Span } from "./model";
 import { spanIn, zoneOf } from "./secondClock";
+import { COMMON, worksOn, type WorkHours } from "./workHours";
 
 /** How many working days ahead, and the shortest time worth offering, in minutes. */
 export const DAYS_AHEAD = [3, 5, 10] as const;
 export const SHORTEST = [30, 60, 120] as const;
 
-/** The next weekdays, today among them while its working hours last. */
-export function workingDays(now: number, count: number): number[] {
+/** The next working days, today among them while its working hours last. */
+export function workingDays(now: number, count: number, hours: WorkHours = COMMON): number[] {
   const today = startOfDay(now);
   const out: number[] = [];
-  for (let i = 0; out.length < count; i++) {
+  // Hours always have a working day in them (workHours.ts), so this ends; the bound is for a value that broke that rule.
+  for (let i = 0; out.length < count && i < count * 7 + 7; i++) {
     const day = addDays(today, i);
-    if (!isWeekend(day) && workDay(day).to > now) out.push(day);
+    if (worksOn(day, hours) && workDay(day, hours).to > now) out.push(day);
   }
   return out;
 }
 
 /** The open times of those days in working hours, soonest first. `me` is null where every event is this person's (a local schedule). */
-export function openTimes(o: { occurrences: Occurrence[]; /** What takes their time in other workspaces. */ also?: readonly Span[]; days: number[]; me: Person | null; shortest: number; now: number }): Span[] {
+export function openTimes(o: { occurrences: Occurrence[]; /** What takes their time in other workspaces. */ also?: readonly Span[]; days: number[]; me: Person | null; shortest: number; now: number; hours?: WorkHours | undefined }): Span[] {
   const { me } = o;
   const busy: Span[] = [...o.occurrences.filter((x) => me === null || takesTimeOf(x, me, me)).map((x) => x.value), ...(o.also ?? [])];
-  return o.days.flatMap((d) => openStretches(busy, d, Math.max(o.now, d))
+  return o.days.flatMap((d) => openStretches(busy, d, Math.max(o.now, d), false, o.hours)
     .map((s) => ({ start: quarterFrom(s.start), end: s.end }))
     .filter((s) => s.end - s.start >= o.shortest * MINUTE));
 }
@@ -79,20 +81,20 @@ export function freeText(spans: Span[], zones: Zones, hour12: boolean): string {
 /** The person's Only me events: counted, not kept apart (a local schedule), still being opened, or not readable. */
 export type OnlyMeRead = "counted" | "none" | "opening" | "missing";
 
-const hours = (now: number, hour12: boolean): string => {
+const commonHours = (now: number, hour12: boolean): string => {
   const day = workDay(startOfDay(now));
   return `${clock(day.from, hour12)} to ${clock(day.to, hour12)}`;
 };
 
-/** What the times go by, so that an open time is never read as more than it is. */
-export function freeGoesBy(o: { onlyMe: OnlyMeRead; offline: boolean; now: number; hour12: boolean }): string {
+/** What the times go by, so that an open time is never read as more than it is. `own`: the person's own hours in words, when they set them. */
+export function freeGoesBy(o: { onlyMe: OnlyMeRead; offline: boolean; now: number; hour12: boolean; own?: string | undefined }): string {
   const by = o.onlyMe === "none" ? "the events on this schedule" : `the events you are on in this schedule${o.onlyMe === "counted" ? " and your Only me events" : ""}`;
   return [
-    `Goes by ${by}, on weekdays from ${hours(o.now, o.hour12)}. Other calendars are not visible here.`,
+    `Goes by ${by}, ${o.own ? `in your working hours: ${o.own}` : `on weekdays from ${commonHours(o.now, o.hour12)}`}. Other calendars are not visible here.`,
     o.onlyMe === "missing" ? "Your Only me events could not be opened, so they are not counted." : "",
     o.offline ? "You are offline, so the latest changes may be missing." : "",
   ].filter(Boolean).join(" ");
 }
 
-export const noneOpen = (days: number, shortest: number, now: number, hour12: boolean): string =>
-  `No open time of ${shortLength(shortest * MINUTE)} or more in the next ${days} working days, ${hours(now, hour12)}.`;
+export const noneOpen = (days: number, shortest: number, now: number, hour12: boolean, own = false): string =>
+  `No open time of ${shortLength(shortest * MINUTE)} or more in the next ${days} working days${own ? "" : `, ${commonHours(now, hour12)}`}.`;

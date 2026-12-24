@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.44.0",
+  "version": "1.45.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -4308,6 +4308,13 @@
         "about",
         "item"
       ]
+    }
+  ],
+  "consumes": [
+    {
+      "id": "editor.saved",
+      "range": "^1.0.0",
+      "optional": true
     }
   ]
 }
