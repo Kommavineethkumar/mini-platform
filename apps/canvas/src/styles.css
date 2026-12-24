@@ -121,6 +121,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .panel-empty .mini-empty { animation: canvas-fade var(--dur-enter) var(--ease, ease-out) both; }
 .canvas-app .layers { flex: 1; min-height: 0; margin: 0; padding: var(--sp-15) 0; overflow: auto; list-style: none; }
 .canvas-app .layers button { display: flex; align-items: center; gap: var(--sp-2); width: calc(100% - 8px); min-height: max(28px, var(--row)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; }
+/* A row being named: the field takes the row's own place and height, so nothing under it moves. */
+.canvas-app .layer-edit { display: flex; align-items: center; gap: var(--sp-2); width: calc(100% - 8px); min-height: max(28px, var(--row)); padding: 0 var(--sp-2); }
+.canvas-app .layer-rename { flex: 1; min-width: 0; height: 24px; margin-left: calc(-1 * var(--sp-1)); padding: 0 var(--sp-1); font-size: var(--fs-sm); }
 .canvas-app .layer-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A connector named by what it joins gives each end its half of the row, so both ends can be read when neither fits. */
 .canvas-app .layer-ends { display: flex; flex: 1; gap: var(--sp-1); }
@@ -500,7 +503,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   /* So is Chat's "New messages" button. */
   :root:not([data-pointer="fine"]) .canvas-app .chat-new { min-height: var(--hit); }
   /* And the buttons in the Comments and Chat sheets (Reply, Resolve, Comment), and the rows of Layers. */
-  :root:not([data-pointer="fine"]) .canvas-app .chat .btn, :root:not([data-pointer="fine"]) .canvas-app .layers button { min-height: var(--hit); }
+  :root:not([data-pointer="fine"]) .canvas-app .chat .btn, :root:not([data-pointer="fine"]) .canvas-app .layers button, :root:not([data-pointer="fine"]) .canvas-app .layer-edit { min-height: var(--hit); }
   /* A comment marker stays small on the board, but a finger gets a 44 px target around it (an invisible edge). */
   :root:not([data-pointer="fine"]) .canvas-app .fb-pin::before { content: ""; position: absolute; inset: min(0px, calc((100% - var(--hit)) / 2)); }
   :root:not([data-pointer="fine"]) .canvas-app .colour-bar { height: calc(var(--hit) + 8px); }

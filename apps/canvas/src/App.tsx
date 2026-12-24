@@ -1137,7 +1137,7 @@ export function App() {
     setConflictingTexts(current => [...current.filter(copy => copy.room === original && copy.epoch === epoch),
       { room: original, epoch, id, text, reason }]);
   };
-  const { dispatch, finishText, keepRemovedText, local, under, sendCursor, present, say: sayAtPointer, shareView, spotlight: sendSpot, cheer: sendCheer, timer: sendTimer, vote: sendVote, ballot: sendBallot, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
+  const { dispatch, finishText, rename, keepRemovedText, local, under, sendCursor, present, say: sayAtPointer, shareView, spotlight: sendSpot, cheer: sendCheer, timer: sendTimer, vote: sendVote, ballot: sendBallot, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
     roomRef, store, mode, vpRef, toolRef, selRef, snapper, snapKeys, fresh, spaceDown, annotating, canvasRef, canvasRect, readOnly,
     invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create, moveBy, copyBy, resizeTo, connect, mind, portsRef,
     sproutRef, sproutHot, sprout: (dir) => quickAdd(dir), turnRef, turnHot, turn: turnShape, borrowRef, borrowHot, borrow: borrowFrom, measureRef, measureHot, sayMeasure: (text) => say(text), voteRef: voteTaking, votePick: (id) => votePickRef.current(id),
@@ -2555,7 +2555,7 @@ export function App() {
     fill: () => recallStickyColour() ?? "progress", complete: (req, opts) => mini.model.complete(req, opts), onSize: () => {},
   });
   return (<>
-    <BoardView incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+    <BoardView renameShape={rename} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });

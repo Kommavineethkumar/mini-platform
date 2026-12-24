@@ -154,6 +154,8 @@ export interface PointerApi {
   dispatch(input: Input): void;
   /** The text being typed into a shape is done: write what changed and leave the text edit. */
   finishText(id: ShapeId, text: string): void;
+  /** Words typed for a shape somewhere other than on the board (its row in Layers), begun when they were `was`. */
+  rename(id: ShapeId, was: string, text: string): void;
   /** Keep changed local text before the editor for a teammate-deleted shape unmounts. */
   keepRemovedText(id: ShapeId, text: string): void;
   /** Where a mouse event is on the canvas, in screen pixels from its top-left corner. */
@@ -454,23 +456,25 @@ export function usePointerInput(host: PointerHost): PointerApi {
     invalidate();
   };
   const finishText = (id: ShapeId, typed: string) => {
-    const { store, mode, mind, fresh, roomRef, commit, commitText, keepConflictingText } = hostRef.current;
+    const { mode, fresh, roomRef } = hostRef.current;
     const started = textStart.current;
     if (!started || started.id !== id || started.room !== roomRef.current || mode.current.kind !== "editingText" || mode.current.id !== id) return;
+    writeWords(id, started.value, typed);
+    fresh.current = null;
+    dispatch({ type: "editDone" });
+  };
+  /** Write what was typed for a shape whose words were `was` when the typing began, unless someone changed them since. */
+  const writeWords = (id: ShapeId, was: string, typed: string) => {
+    const { store, mind, fresh, commit, commitText, keepConflictingText } = hostRef.current;
     const s = store.current.doc.get(id);
     const latest = textOf(s) ?? "";
     // A frame's name is one line, whatever was pasted into it.
-    const text = s?.kind === "frame" && typed !== started.value ? frameNameOf(typed) : typed;
-    if (isKnown(s) && text !== started.value && latest !== started.value && latest !== text) {
-      keepConflictingText?.(text, "changed");
-      fresh.current = null;
-      dispatch({ type: "editDone" });
-      return;
-    }
+    const text = s?.kind === "frame" && typed !== was ? frameNameOf(typed) : typed;
+    if (isKnown(s) && text !== was && latest !== was && latest !== text) { keepConflictingText?.(text, "changed"); return; }
     // With no local edit, preserve any teammate wording received while this editor was open.
     // A newly created, still-blank text shape is the exception: leaving it empty cleans it up.
-    const blankNew = fresh.current === id && isKnown(s) && s.kind === "text" && !text.trim() && s.text === started.value;
-    if (text !== started.value || blankNew) {
+    const blankNew = fresh.current === id && isKnown(s) && s.kind === "text" && !text.trim() && s.text === was;
+    if (text !== was || blankNew) {
       // A mind map node makes room for its text, and its map is laid out again around it.
       const mindOps = s && mind.text(id, text);
       if (mindOps) { if (mindOps.length) commit(mindOps, fresh.current === id); }
@@ -490,8 +494,14 @@ export function usePointerInput(host: PointerHost): PointerApi {
         else if (text !== s.text) saveText({ text, h: Math.max(s.h, Math.ceil(text.split("\n").length * TEXT_SIZE * 1.3) + 8, tall()) }, fresh.current === id);
       }
     }
-    fresh.current = null;
-    dispatch({ type: "editDone" });
+  };
+  const rename = (id: ShapeId, was: string, text: string) => {
+    const { store, readOnly, keepConflictingText } = hostRef.current, s = store.current.doc.get(id);
+    if (text === was || readOnly) return;
+    if (!s) { if (text.trim()) keepConflictingText?.(text, "removed"); return; }
+    // A text box is its words: emptied on the board it goes, but a name left empty in a list takes nothing off the board.
+    if (s.kind === "text" && !text.trim()) return;
+    writeWords(id, was, text);
   };
 
   const keepRemovedText = (id: ShapeId, text: string) => {
@@ -891,5 +901,5 @@ export function usePointerInput(host: PointerHost): PointerApi {
     create("text", { x: at.x, y: at.y - (TEXT_SIZE * LINE) / 2, ...DEFAULT_SIZE.text });
   };
 
-  return { dispatch, finishText, keepRemovedText, local, under, sendCursor, present, say, shareView, spotlight, cheer, timer, vote, ballot, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
+  return { dispatch, finishText, rename, keepRemovedText, local, under, sendCursor, present, say, shareView, spotlight, cheer, timer, vote, ballot, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
 }

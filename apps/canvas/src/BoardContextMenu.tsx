@@ -57,8 +57,8 @@ const editLabel = (doc: Doc, id: ShapeId): string => {
 /** The rows of one menu in groups, and those that wait behind its "More…". */
 export interface ContextMenu { groups: ContextRow[][]; more: ContextRow[] }
 
-/** The rows for a selection; a view-only board keeps the ones that change nothing. */
-export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selection: readonly ShapeId[]; readOnly: boolean }, a: ContextActs): ContextMenu {
+/** The rows for a selection; a view-only board keeps the ones that change nothing. Opened in Layers (`inList`), there is no "here" to paste. */
+export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selection: readonly ShapeId[]; readOnly: boolean; inList?: boolean }, a: ContextActs): ContextMenu {
   const only = o.selection.length === 1 ? o.selection[0] : undefined, frame = only !== undefined && o.doc.get(only)?.kind === "frame";
   const copy: ContextRow = { label: "Copy", icon: "copy", keys: "Mod+C", run: a.copy };
   const link: ContextRow = { label: frame ? "Copy link to this frame" : "Copy link to selection", icon: "link", run: a.copyLink };
@@ -84,7 +84,7 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
     [
       { label: "Cut", keys: "Mod+X", run: a.cut },
       copy,
-      { label: "Paste here", keys: "Mod+V", run: a.paste },
+      { label: o.inList ? "Paste" : "Paste here", keys: "Mod+V", run: a.paste },
       { label: "Duplicate", keys: "Mod+D", run: a.duplicate },
     ],
     [
