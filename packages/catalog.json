@@ -5906,14 +5906,14 @@
   },
   {
     "packageId": "dev.mini.articles",
-    "version": "0.3.1",
-    "sha256": "1bad99641dc7d51ca7b859a320136923ffc1afd0d86663123246333118aa9b9f",
-    "size": 331521,
+    "version": "0.4.0",
+    "sha256": "4f4db62cb3d4fddc7174c28357e8d105198ee0b8ee07836b32a5d8e8b15e5686",
+    "size": 336558,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.articles",
       "name": "Articles",
-      "version": "0.3.1",
+      "version": "0.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5966,6 +5966,10 @@
               "note": {
                 "type": "string",
                 "description": "Why nothing was found, in words"
+              },
+              "closed": {
+                "type": "boolean",
+                "description": "The page behind the address cannot be read at all, so it cannot be saved either"
               }
             },
             "required": [
@@ -7681,6 +7685,8 @@
               "atom",
               "blog",
               "news",
+              "podcast",
+              "video channel",
               "read later",
               "save page"
             ],
@@ -15080,14 +15086,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.51.0",
-    "sha256": "f92eaca273ee49579aa9b1023c78a79a13efaaad0e3f7218310381ec6b632391",
-    "size": 1363755,
+    "version": "1.53.0",
+    "sha256": "1b40a8ce3cf49d461a8d88a4162f26d99c89ab910fb51b73947ff62ac5e9d79d",
+    "size": 1377225,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.51.0",
+      "version": "1.53.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -17939,6 +17945,167 @@
           "handler": "worker"
         },
         {
+          "id": "browser.tabs.receive.v1",
+          "title": "Add tabs from another workspace",
+          "description": "Adds tabs the person moves here from another of their workspaces, in the background. Only the person can do this, in Mini's own window.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "tabs": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "description": "The tabs to add, in order",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "maxLength": 2048,
+                      "description": "A web address with no sign-in details in it"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "The person's own name for the tab"
+                    },
+                    "group": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "color": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "color"
+                      ]
+                    },
+                    "profile": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string"
+                        },
+                        "projectId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "projectId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "url",
+                    "title"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "tabs"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "added": {
+                "type": "array",
+                "description": "The tabs that were added, for Undo",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "stays": {
+                "type": "array",
+                "description": "The ones that were not, by their place in the request",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "groups": {
+                "type": "array",
+                "description": "Groups made for them",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Adds tabs from another workspace"
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "browser.tabs.receive.undo.v1",
+          "title": "Take moved tabs back out",
+          "description": "Undoes adding tabs from another workspace: the same tabs go, but for any that were used since. Only the person can do this, in Mini's own window.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "added": {
+                "type": "array",
+                "maxItems": 20,
+                "description": "The added list of the answer to undo",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "groups": {
+                "type": "array",
+                "maxItems": 20,
+                "description": "The groups list of the answer to undo",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "added",
+              "groups"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "removed": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "kept": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "gone": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Takes the moved tabs back out"
+          },
+          "sideEffect": "destructive",
+          "handler": "worker"
+        },
+        {
           "id": "browser.snooze.wake.v1",
           "title": "Bring snoozed tabs back",
           "description": "Brings back tabs whose snooze time has come. Runs by itself every minute while a tab is snoozed.",
@@ -19125,7 +19292,8 @@
               },
               "tabId": {
                 "type": "string",
-                "description": "An agent tab id from browser.tabs.list.v1. Defaults to the agent's latest tab. A tab of the person's own needs their approval, asked once per task."
+                "title": "Which tab",
+                "description": "An agent tab id from browser.tabs.list.v1. Left out, the agent’s latest tab. A tab of the person’s own needs their approval, asked once for each task."
               },
               "runId": {
                 "type": "string",
@@ -19223,7 +19391,8 @@
               },
               "tabId": {
                 "type": "string",
-                "description": "An agent tab id from browser.tabs.list.v1. Defaults to the agent's latest tab. A tab of the person's own needs their approval, asked once per task."
+                "title": "Which tab",
+                "description": "An agent tab id from browser.tabs.list.v1. Left out, the agent’s latest tab. A tab of the person’s own needs their approval, asked once for each task."
               },
               "runId": {
                 "type": "string",
@@ -19296,7 +19465,8 @@
               },
               "tabId": {
                 "type": "string",
-                "description": "An agent tab id from browser.tabs.list.v1. Defaults to the agent's latest tab. A tab of the person's own needs their approval, asked once per task."
+                "title": "Which tab",
+                "description": "An agent tab id from browser.tabs.list.v1. Left out, the agent’s latest tab. A tab of the person’s own needs their approval, asked once for each task."
               },
               "runId": {
                 "type": "string",
@@ -19350,7 +19520,8 @@
               },
               "tabId": {
                 "type": "string",
-                "description": "An agent tab id from browser.tabs.list.v1. Defaults to the agent's latest tab. A tab of the person's own needs their approval, asked once per task."
+                "title": "Which tab",
+                "description": "An agent tab id from browser.tabs.list.v1. Left out, the agent’s latest tab. A tab of the person’s own needs their approval, asked once for each task."
               },
               "runId": {
                 "type": "string",
@@ -20233,7 +20404,7 @@
           "key": "labsPageLinks",
           "type": "boolean",
           "title": "Labs: What links to this page",
-          "description": "On a web page, the bar shows how many of your notes, tasks, events, boards and other things in Mini link to it, and opens each one. Mini compares on this computer, so neither the page nor any app is told what you are looking at. Private tabs and the Agent's tabs show nothing. Off by default; also in Settings › Labs.",
+          "description": "On a web page, the bar shows how many of your notes, tasks, events, boards and other things in Mini link to it, and opens each one. Words from their titles also find the page in the address field, History and Bookmarks. Mini compares on this computer, so neither the page nor any app is told what you are looking at. Private tabs and the Agent's tabs show nothing. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -20255,6 +20426,13 @@
           "type": "boolean",
           "title": "Labs: Fill in your details",
           "description": "Keep your name, address, phone and email once, and fill a form's fields in one press. You see every value and its field first, and untick what you don't want to give. Your details stay on this device, sealed, and no Agent or other app can read them. Card numbers, birth dates, ID numbers and passwords are never kept or filled. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsSameTab",
+          "type": "boolean",
+          "title": "Labs: A link goes to the page you already have open",
+          "description": "When you press a web link in another Mini app and that page is already open, the Browser shows that tab instead of opening one more. If the link points to another part of the page, or you want a second copy, one press opens it. What you typed on the page stays. Private tabs, the Agent's tabs and tabs in another profile are never used. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],

@@ -195,6 +195,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   closedtabs: "Lists tabs you closed today in the sidebar. A paired device can read the list too.",
   sitecards: "Rest on a website's tab to see what matters on its page. You choose what it shows.",
   projects: "Group pages, notes and chats into projects, and see one at a time in the sidebar.",
+  pagesacross: "Move tabs to another workspace, and find a page in your other ones.",
   tabcards: "Rest the pointer on a tab to see a small card about it.",
   winpicture: "Add a picture of your screen to a message from Mini's tray icon. Only on Windows.",
   tabletrooms: "Rooms work by touch on a tablet.",
