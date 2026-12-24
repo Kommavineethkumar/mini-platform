@@ -105,6 +105,10 @@ A card for a sleeping tab shows what its page said last. "Refresh while the tab 
 
 The first design fetched the page without the sign-in instead. It needed a permission for every website, and could show neither a signed-in page nor one that its own scripts draw, which is most of what people want on a card.
 
+## Share a card as a file
+
+"Save as a file" in the dialog writes the card's data and nothing it read. "Add from a file" reads such a file as strictly as Mini's own storage does and shows, before anything is added, the site it is for, each part it would read, and how it looks on the page if that page is open. Add keeps it; only then does it read anything by itself. It can do no more than a card made here, and it can't bring the setting for a sleeping tab with it (`apps/browser/src/core/siteCardFile.ts`).
+
 ## A card in a window of its own
 
 Expand on a hover card, a drag of the card's content out of it, or "Open its card in a window" in the tab's menu puts one card in a window of its own. The window has no title bar: the card fills it, edge to edge, in the page's own look where the card has one. It stays above other windows, on every desktop space, and goes on any screen. A press anywhere in it moves it and a double press opens the page; the site's name and two buttons, Open the page and Close, come up while the pointer or the keyboard is in it. It can be made any size, and the card scales with it.
@@ -130,5 +134,4 @@ What this does not do: put a live part of a website inside an app that Builder m
 
 ## Next, each behind the same switch
 
-1. Share a card as a file. Opening one shows the site, the parts and the preview before it is added.
-2. Cards made by an app of Mini's, and live parts of a website inside an app. Both need a permission of their own.
+1. Cards made by an app of Mini's, and live parts of a website inside an app. Both need a permission of their own.
