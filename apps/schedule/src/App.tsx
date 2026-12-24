@@ -47,6 +47,9 @@ import { oneOf, splitDate } from "./oneDate";
 import { endBefore, fromDate } from "./laterDates";
 import { TalkAbout, useTalk } from "./TalkView";
 import type { Meeting } from "./talk";
+import { isEmpty } from "./cameOfIt";
+import { SHARED_EVENT_WORDS, dayToOpen, useSharedEvent } from "./sharedEvent";
+import { BOARD_APP } from "./stepTask";
 import { ElsewhereLine } from "./ElsewhereLine";
 import { foundElsewhere, searchSaid } from "./elsewhere";
 import { UndoStack, backSaid, blocksBackSaid, deletedSaid, laterChangedSaid, leftSaid, movedSaid, oneChangedSaid, takeBack, takeBackAll, type Undoable } from "./undo";
@@ -830,6 +833,27 @@ export function App() {
     else if (!eventAt.restored) setNotice("That event is no longer on that day. It was moved or deleted.");
   }, [eventAt, room, rs.status, open, stored, privateRoom, ps.status]);
 
+  // The open event as one of the team's shared items (sharedEvent.ts): only one that is on the shared schedule, by its title there.
+  const openShared = shared && open?.mode === "edit" && !open.reviewed.private && ownsOverlayRoom() ? stored.find((s) => !s.private && s.id === open.reviewed.id) : undefined;
+  useSharedEvent(openShared ? { key: openShared.id, title: openShared.value.title } : null, {
+    ready: !!room && rs.status !== "loading", busy: !!open || !!importReview || sharing,
+    onWait: (key) => {
+      const title = shared && stored.find((s) => !s.private && s.id === key)?.value.title;
+      if (!title) return;
+      const said = SHARED_EVENT_WORDS.waits(title);
+      if (typeof mini.ui.toast === "function") mini.ui.toast(said); else setSpoken(said);
+    },
+    onOpen: (key) => {
+      if (!shared) { setNotice(SHARED_EVENT_WORDS.noTeam); return; }
+      // Looked up on the shared schedule alone: a key somebody sent never opens an event that is only this person's.
+      const found = stored.find((s) => !s.private && s.id === key), day = found && dayToOpen(found.value, Date.now());
+      const at = found && day ? occurrenceAt([found], { eventId: key, day }) : null;
+      if (!at?.occurrence) { setNotice(rs.status === "offline" ? SHARED_EVENT_WORDS.offline : SHARED_EVENT_WORDS.gone); return; }
+      setAnchor(at.dayStart);
+      openFound.current(at.occurrence);
+    },
+  });
+
   // Opened from a task in Board (about.ts): on the day of its planned time, or with the New event form filled in for it. The form
   // waits until the Only me events are open, because that is where such an event is kept. Nothing is saved until Save.
   const [planAsk, setPlanAsk] = useState<PlanAsk | null>(null);
@@ -1050,8 +1074,9 @@ export function App() {
   /** One date of a series becomes an event by itself, and the message about it can take both back. */
   const changeOne = async (o: { room: Room; private: boolean; id: string; series: ScheduleEvent; before: number; seq: number; at: number; value: ScheduleEvent; /** Set when every later date goes along: the series without them. */ rest?: ScheduleEvent }) => {
     const newId = crypto.randomUUID();
-    // What is to be talked about that day, and with every later date on those too.
-    const points = !o.private && (o.rest ? talk.from(o.id, dayKey(o.at)) : talk.points({ event: o.id, day: dayKey(o.at) }).length > 0);
+    const there = { event: o.id, day: dayKey(o.at) };
+    // What is to be talked about that day and what came of it, and with every later date on those too.
+    const points = !o.private && (o.rest ? talk.from(o.id, there.day) : talk.points(there).length > 0 || !isEmpty(talk.left(there)));
     const done = await splitDate(o.room, { id: o.id, seq: o.seq, series: o.series, day: dayKey(o.at), value: o.value, newId, ...(o.rest ? { rest: o.rest } : {}) });
     if (done.queued) throw new Error("The change is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
     const said = (o.rest ? laterChangedSaid : oneChangedSaid)(o.at, Date.now());
@@ -1556,7 +1581,10 @@ export function App() {
 
   // What to talk about, below it: the same time of the same event. It comes with the answers, so nothing moves down under a press.
   const meeting: Meeting | null = asking && { event: asking.on.eventId, day: asking.on.day, start: asking.on.start, end: asking.end };
-  const toTalkAbout = whoIsComing && meeting && editing && talk.state !== "off" ? <TalkAbout key={`${meeting.event}@${meeting.day}`} talk={talk} meeting={meeting}
+  const theirs = asking && stored.find((s) => !s.private && s.id === asking.on.eventId)?.value;
+  const toTalkAbout = whoIsComing && meeting && theirs && editing && talk.state !== "off" ? <TalkAbout key={`${meeting.event}@${meeting.day}`} talk={talk} meeting={meeting}
+    title={theirs.title} people={[theirs.host, ...theirs.attendees]} known={known} now={now}
+    openTask={(task) => { try { mini.ui.openView({ app: BOARD_APP, view: "main", params: { task } }); } catch (e) { setNotice(`Could not open that task: ${explain(e)}`); } }}
     day={oneOff(editing.value) ? undefined : occurrenceDay} over={meeting.end <= now} hosts={!!talk.me && editing.value.host.id === talk.me.id} /> : undefined;
 
   // Ask which time suits (WhichTimeView.tsx).

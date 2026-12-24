@@ -3,7 +3,7 @@ import { BusyButton, Button, DateField, Dialog, ErrorNote, Field, Select, TextAr
 import { useState } from "preact/hooks";
 import { type PaymentFields, paymentFrom, type Place } from "./costs";
 import { currencyOf } from "./currencies";
-import { NOTE_MAX } from "./group";
+import { ME, NOTE_MAX } from "./group";
 import { decimalsToShow, example } from "./money";
 import { type Desk, type EntryOut, type GroupFull, messageOf, minorOf, personCalled, within } from "./shared";
 import { called, capital, stateWords } from "./words";
@@ -30,7 +30,7 @@ export function PaymentForm({ desk, group: g, entry, onSave, onDelete, onClose }
   }
   const change = (run: () => void): void => { setProblem(null); run(); };
   const marks = (at: Place) => (problem?.at === at ? { invalid: true, describedBy: "payment-says" } : {});
-  const people = g.people.map((p) => ({ value: p.name, label: p.name }));
+  const people = g.people.map((p) => ({ value: p.name, label: p.me ? ME : p.name }));
   return (
     <Dialog title={entry ? "Edit payment" : "Record a payment"} sub="Write down money one of you gave another. Mini moves no money." width={440} onClose={onClose} footer={
       <>

@@ -48,7 +48,7 @@ const parts = (f: Intl.DateTimeFormat, t: number): string => f.formatToParts(t)
 const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
 const dayYearFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-const timeSaid = (t: number): string => parts(timeFmt, t);
+export const timeSaid = (t: number): string => parts(timeFmt, t);
 
 /** "Today", "Tomorrow, Fri 25 Dec", "Thu 14 Jan 2027": the date is always there, except for today. */
 export function daySaid(t: number, now: number): string {
