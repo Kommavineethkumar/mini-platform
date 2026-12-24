@@ -89,6 +89,8 @@ export interface ToolbarInput {
   practice?: boolean;
   /** Labs, Page checks (pagecheck/): the list is offered everywhere, recording only on a page of the person's own. */
   pageChecks?: "list" | "record";
+  /** Labs, Calls this page makes (pagecalls/). */
+  pageCalls?: boolean;
   /** Labs, Compare pages: two pages or more are open to set side by side (compareOpen.ts). */
   comparePages?: boolean;
   /** Labs, Fill in your details: the words of the menu row (detailsGate.ts `detailsRow`), and the site a field on the page asks for a detail for. */
@@ -166,6 +168,7 @@ const MENU_CARD_PARTS: ToolbarMenuEntry = { id: "menu:cardParts", label: "Make a
 const MENU_LIVE_CARD: ToolbarMenuEntry = { id: "menu:liveCard", label: "Live card for this site…", icon: "eye" };
 const MENU_PRACTICE: ToolbarMenuEntry = { id: "menu:practice", label: "Practice copy of this page…", icon: "wand" };
 const MENU_PAGE_CHECKS: ToolbarMenuEntry = { id: "menu:pageChecks", label: "Page checks", icon: "list" };
+const MENU_PAGE_CALLS: ToolbarMenuEntry = { id: "menu:pageCalls", label: "Calls this page makes", icon: "server" };
 const MENU_RECORD_CHECK: ToolbarMenuEntry = { id: "menu:recordCheck", label: "Record a page check", icon: "play" };
 const MENU_DESIGN_PICK: ToolbarMenuEntry = { id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "hand" };
 const MENU_LASSO_REGION: ToolbarMenuEntry = { id: "menu:lassoRegion", label: "Select part of the page…", icon: "window" };
@@ -321,6 +324,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web && !i.standalone && i.practice) m.push(MENU_PRACTICE);
   if (!i.standalone && i.pageChecks) m.push(MENU_PAGE_CHECKS);
   if (i.web && !i.standalone && i.pageChecks === "record") m.push(MENU_RECORD_CHECK);
+  if (i.web && !i.standalone && i.pageCalls) m.push(MENU_PAGE_CALLS);
   if (i.comparePages) m.push(MENU_COMPARE);
   if (i.detailsRow) m.push({ id: DETAILS_ROW, label: i.detailsRow, icon: "user" });
   if (i.web && i.lassoRegion) m.push(MENU_LASSO_REGION);
