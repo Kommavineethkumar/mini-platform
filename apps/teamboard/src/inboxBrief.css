@@ -13,6 +13,9 @@
 .tb-br-turn[data-turn="settled"] > svg { color: var(--ok); }
 .tb-in[data-brief] .tb-in-row { padding: var(--sp-25) var(--sp-2); }
 .tb-in[data-brief] .tb-in-main { gap: var(--sp-1); }
+.tb-in[data-brief] .tb-in-input textarea { min-height: var(--field-h); field-sizing: content; }
+.tb-br-mark { position: relative; flex: none; display: inline-flex; }
+.tb-br-kind { position: absolute; right: -4px; bottom: -3px; width: 15px; height: 15px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-round); background: var(--raised); box-shadow: var(--pill-shadow); color: var(--muted); }
 
 /* ---------------------------------------------------------------- what waits, where a conversation will open */
 .tb-br-first { width: min(560px, 100%); display: flex; flex-direction: column; gap: var(--sp-4); }
@@ -58,7 +61,8 @@ button.tb-br-fact:focus-visible { outline: 2px solid var(--focus-ring); outline-
 .tb-br-sep::before, .tb-br-sep::after, .tb-br-new::after { content: ""; flex: 1; height: 1px; background: var(--hair-0); }
 .tb-br-new { padding-block: var(--sp-2); color: var(--progress-ink); font-weight: var(--fw-semibold); }
 .tb-br-new::after { background: var(--progress); opacity: .4; }
-.tb-br-said { padding-block: var(--sp-15) var(--sp-05); }
+.tb-in-item.tb-br-said { padding-block: var(--sp-15) var(--sp-05); }
+.tb-in-item.tb-br-said[data-follows] { padding-top: 0; }
 
 /* A line that still waits for an answer is underlined in dots; one with answers beside it in full. Neither moves the words. */
 .tb-br-line { border-radius: var(--r-xs); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
@@ -67,7 +71,7 @@ button.tb-br-fact:focus-visible { outline: 2px solid var(--focus-ring); outline-
 .tb-br-line[data-quoted] { color: var(--muted); }
 .tb-br-line[data-lit], .tb-br-came[data-lit], .tb-br-said[data-lit], .tb-br-letter[data-lit] { animation: tb-br-lit var(--dur-loop-slow) var(--ease-exit); }
 @keyframes tb-br-lit { 0%, 45% { background-color: var(--progress-wash); } }
-.tb-br-ask { display: inline-flex; align-items: center; min-height: calc(var(--fs-body) * 1.6); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-medium); vertical-align: baseline; white-space: nowrap; cursor: pointer; user-select: none; }
+.tb-br-ask { display: inline-flex; align-items: center; min-height: calc(var(--fs-body) * 1.6); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-medium); vertical-align: 1px; white-space: nowrap; cursor: pointer; user-select: none; }
 .tb-br-ask:hover { box-shadow: var(--hover-shadow); }
 .tb-br-ask:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .tb-br-ask[data-done] { background: transparent; box-shadow: none; color: var(--muted); text-decoration: underline; padding-inline: var(--sp-05); }
@@ -82,7 +86,7 @@ button.tb-br-fact:focus-visible { outline: 2px solid var(--focus-ring); outline-
 @media (hover: none) { .tb-br-reply { opacity: 1; } .tb-br-said > .tb-br-reply { position: static; align-self: flex-start; } }
 
 /* ---------------------------------------------------------------- letters */
-.tb-br-letters { gap: var(--sp-2); padding: var(--sp-2) var(--sp-4) 0; }
+.tb-in-items.tb-br-letters { gap: var(--sp-2); padding: var(--sp-2) var(--sp-4) 0; }
 .tb-br-letter { padding: var(--sp-4) var(--sp-5) var(--sp-5); border-radius: var(--r-2xl); background: var(--raised); box-shadow: var(--card-shadow); display: flex; flex-direction: column; gap: var(--sp-3); }
 .tb-br-from { display: flex; align-items: center; gap: var(--sp-25); font-size: var(--fs-meta); }
 .tb-br-names { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
@@ -103,7 +107,7 @@ button.tb-br-fact:focus-visible { outline: 2px solid var(--focus-ring); outline-
 .tb-br-noted[data-beside] > .tb-in-body { max-width: min(66ch, calc(100% - 268px - var(--sp-6))); }
 .tb-br-noted[data-beside] > .tb-br-note { position: absolute; right: 0; width: 268px; transition: top var(--dur-layout) var(--ease); }
 /* A short lead from the note towards the words it is about. */
-.tb-br-noted[data-beside] > .tb-br-note::before { content: ""; position: absolute; right: 100%; top: 19px; width: var(--sp-4); height: 1px; background: var(--hair3); }
+.tb-br-noted[data-beside] > .tb-br-note[data-level]::before { content: ""; position: absolute; right: 100%; top: 19px; width: var(--sp-4); height: 1px; background: var(--hair3); }
 @keyframes tb-br-note-in { from { opacity: 0; transform: translateX(6px); } }
 .tb-br-note p { margin: 0; }
 .tb-br-about { font-size: var(--fs-meta); color: var(--muted); border-left: 2px solid var(--warn); padding-left: var(--sp-2); }
@@ -121,12 +125,12 @@ button.tb-br-fact:focus-visible { outline: 2px solid var(--focus-ring); outline-
 
 /* ---------------------------------------------------------------- the days along the foot */
 .tb-br-days { flex: none; border-top: 1px solid var(--hair); background: var(--ground); }
-.tb-br-days > ol { list-style: none; margin: 0; padding: var(--sp-15) var(--sp-3); display: flex; overflow-x: auto; scrollbar-width: none; }
+.tb-br-days > ol { list-style: none; margin: 0; padding: var(--sp-15) var(--sp-8) var(--sp-15) var(--sp-3); display: flex; overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(to right, black calc(100% - var(--sp-8)), transparent); }
 .tb-br-days > ol::-webkit-scrollbar { display: none; }
 .tb-br-days li { position: relative; flex: 1 0 auto; display: flex; min-width: calc(var(--sp-12) * 2); max-width: calc(var(--sp-12) * 4); }
 /* The line through the days: whole for what was said, dashed for what is ahead. */
 .tb-br-days li:not(:last-child)::before { content: ""; position: absolute; left: var(--sp-6); right: calc(-1 * var(--sp-2)); top: 13px; border-top: 1px solid var(--hair3); }
-.tb-br-days li:is([data-kind="today"], [data-kind="coming"]):not(:last-child)::before { border-top-style: dashed; }
+.tb-br-days li[data-ahead]:not(:last-child)::before { border-top-style: dashed; }
 .tb-br-stop { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25) var(--sp-15); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; }
 button.tb-br-stop { cursor: pointer; }
 button.tb-br-stop:hover { background: var(--hover); }
@@ -142,7 +146,7 @@ button.tb-br-stop:focus-visible { outline: 2px solid var(--focus-ring); outline-
 .tb-br-faces { display: inline-flex; }
 .tb-br-faces > * + * { margin-left: calc(-1 * var(--sp-1)); }
 
-.tb-in[data-narrow] .tb-br-letters { padding-inline: var(--sp-2); }
+.tb-in[data-narrow] .tb-in-items.tb-br-letters { padding-inline: var(--sp-2); }
 .tb-in[data-narrow] .tb-br-letter { padding: var(--sp-3) var(--sp-35) var(--sp-4); }
 .tb-in[data-narrow] :is(.tb-br-fold, .tb-br-came) > button { padding-inline: var(--sp-35); }
 

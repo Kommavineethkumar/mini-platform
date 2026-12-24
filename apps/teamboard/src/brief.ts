@@ -37,7 +37,7 @@ function split(row: string): { text: string; at: number }[] {
   return [...row.matchAll(/[^.!?？؟。]+(?:[.!?？؟。]+|$)\s*/gu)].map((m) => ({ text: m[0], at: m.index }));
 }
 
-const QUESTION = /[?？؟]["'”’)\]\s\p{Extended_Pictographic}\uFE0F]*$/u;
+const QUESTION = /[?？؟](?:["'”’)\]\s\p{Extended_Pictographic}]|\uFE0F)*$/u;
 /** Said to be friendly, not to be answered. */
 const GREETING = /^(?:hi|hey|hello)?[\s,!]*(?:how are (?:you|things)|how(?:'|’)?s it going|how(?:'|’)?s everything|all well|you ok(?:ay)?)\b[^?]{0,24}\?/i;
 
@@ -176,21 +176,38 @@ export type Turn = "yours" | "theirs" | "settled";
 const CLOSING = /^(?:(?:ok(?:ay)?|great|perfect|lovely)[,.!\s]*)?(?:thanks|thank you|many thanks|sounds good|works for me|all set|all good|got it|done|agreed|approved|confirmed|will do|great|perfect|ok(?:ay)?)\b/i;
 const names = (body: string, a: Address): boolean => body.includes(`@{${a}}`);
 
+/** The last messages of a conversation that are enough to say whose turn it is, without opening it. */
+export const RECENT = 8;
+export interface Standing {
+  turn: Turn | null;
+  /** For `yours`: the line that asks, who asked and when, and how many more questions wait with it. */
+  ask?: { text: string; from: string; at: number; more: number };
+}
+
 /**
- * Whose turn a conversation is on, by its last message alone, or null when it does not say. `whole` is false for a preview
- * cut short: then only what it does show counts.
+ * Where a conversation stands, by its last few messages. A question to the reader stays theirs to answer while others talk on
+ * or answer the lines beside it. One that names nobody is asked of the reader in a pair or a mail; in a channel, of whoever knows.
  */
-export function turnOf(c: Pick<Conversation, "kind" | "members">, last: { from: string; body: string } | undefined, me: Address): Turn | null {
-  if (!last) return null;
+export function standingOf(c: Pick<Conversation, "kind" | "members">, recent: readonly ChatMessage[], me: Address, called: Names): Standing {
+  const said = recent.filter((m): m is Message => !m.pending && !m.notice);
+  const last = said.at(-1);
+  if (!last || !c.members.includes(me)) return { turn: null };
+  const { open } = briefOf(said, answersOf(said, called));
+  const mine = said.map((m) => m.from).lastIndexOf(me);
+  const named = said.slice(mine + 1).filter((m) => names(m.body, me));
+  const pair = c.members.length === 2;
+  const asked = open.filter((q) => q.message.from !== me && (names(q.message.body, me) || pair || (c.kind === "mail" && !q.message.body.includes("@{"))));
+  // Naming the reader asks for them also where others have written since, or no question mark was used.
+  const call = named.at(-1);
+  if (call || asked.length) {
+    const from = asked[0]?.message ?? call ?? last;
+    const line = asked[0]?.line ?? linesOf(from.body).find((l) => l.question) ?? linesOf(from.body).find((l) => names(l.text, me));
+    return { turn: "yours", ask: { text: line?.text ?? from.body, from: from.from, at: from.at, more: Math.max(0, asked.length - 1) } };
+  }
+  if (open.some((q) => q.message.from === me)) return { turn: "theirs" };
   const lines = linesOf(readAnswer({ body: last.body, replyTo: "x" })?.words ?? last.body).filter((l) => !l.quoted);
-  const asks = lines.some((l) => l.question);
-  const closes = !asks && lines.length > 0 && lines.length <= 2 && CLOSING.test(lines[0]?.text ?? "");
-  if (last.from === me) return asks ? "theirs" : closes ? "settled" : null;
-  if (names(last.body, me)) return "yours";
-  // In a pair it is asked of the reader; a mail with nobody named asks everyone on it; a channel asks whoever knows.
-  const pair = c.members.length === 2, toAll = c.kind === "mail" && !last.body.includes("@{");
-  if (asks && c.members.includes(me) && (pair || toAll)) return "yours";
-  return closes && c.kind !== "channel" ? "settled" : null;
+  const closes = !lines.some((l) => l.question) && lines.length > 0 && lines.length <= 2 && CLOSING.test(lines[0]?.text ?? "");
+  return { turn: closes && c.kind !== "channel" ? "settled" : null };
 }
 
 // ---------------------------------------------------------------- the days along the foot

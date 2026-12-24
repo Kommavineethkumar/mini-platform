@@ -1,7 +1,7 @@
 // Conversations as briefs (src/brief.ts): sentences and questions, days named, answers to one line, whose turn, and the days row.
 import { describe, expect, it } from "vitest";
 import type { Address, ChatMessage, Message } from "@mini/types";
-import { answerBody, answersOf, briefOf, dayLabel, daysIn, linesOf, readAnswer, short, stopsOf, turnOf } from "../src/brief";
+import { answerBody, answersOf, briefOf, dayLabel, daysIn, linesOf, readAnswer, short, standingOf, stopsOf } from "../src/brief";
 
 const ME = "user:me" as Address, PRIYA = "user:priya" as Address, AVA = "user:ava" as Address;
 const NAMES = { [ME]: "Vinny", [PRIYA]: "Priya Shah", [AVA]: "Ava Ross" };
@@ -71,21 +71,37 @@ it("lists what was agreed, not what might be", () => {
 
 describe("whose turn", () => {
   const dm = { kind: "dm" as const, members: [ME, PRIYA] }, channel = { kind: "channel" as const, members: [ME, PRIYA, AVA] }, mail = { kind: "mail" as const, members: [ME, PRIYA, AVA] };
-  it("goes by the last message", () => {
-    expect(turnOf(dm, { from: PRIYA, body: "Ping?" }, ME)).toBe("yours");
-    expect(turnOf(dm, { from: ME, body: "Can you look?" }, ME)).toBe("theirs");
-    expect(turnOf(dm, { from: PRIYA, body: "Thanks, all good" }, ME)).toBe("settled");
-    expect(turnOf(dm, { from: PRIYA, body: "I am on the train" }, ME)).toBeNull();
-    expect(turnOf(dm, undefined, ME)).toBeNull();
+  const turn = (c: typeof dm | typeof channel | typeof mail, ...m: Message[]) => standingOf(c, m, ME, NAMES).turn;
+  it("in a pair goes by who asked last", () => {
+    expect(turn(dm, msg(PRIYA, "Ping?"))).toBe("yours");
+    expect(turn(dm, msg(PRIYA, "Ping?"), msg(ME, "Pong"))).toBeNull();
+    expect(turn(dm, msg(ME, "Can you look?"))).toBe("theirs");
+    expect(turn(dm, msg(ME, "Can you look?"), msg(PRIYA, "Thanks, all good"))).toBe("settled");
+    expect(turn(dm, msg(PRIYA, "I am on the train"))).toBeNull();
+    expect(turn(dm)).toBeNull();
   });
-  it("in a group only when it asks everyone by mail, or names the reader", () => {
-    expect(turnOf(channel, { from: PRIYA, body: "Thoughts?" }, ME)).toBeNull();
-    expect(turnOf(channel, { from: PRIYA, body: `@{${ME}} please look` }, ME)).toBe("yours");
-    expect(turnOf(mail, { from: PRIYA, body: "Who can help?" }, ME)).toBe("yours");
-    expect(turnOf(mail, { from: PRIYA, body: `@{${AVA}} can you help?` }, ME)).toBeNull();
+  it("in a group only when a mail asks everyone, or the reader is named", () => {
+    expect(turn(channel, msg(PRIYA, "Thoughts?"))).toBeNull();
+    expect(turn(channel, msg(PRIYA, `@{${ME}} please look`))).toBe("yours");
+    expect(turn(mail, msg(PRIYA, "Who can help?"))).toBe("yours");
+    expect(turn(mail, msg(PRIYA, `@{${AVA}} can you help?`))).toBeNull();
+  });
+  it("stays the reader's while others talk on, until the reader writes", () => {
+    const ask = msg(PRIYA, `@{${ME}} is that all right with you?`);
+    expect(turn(channel, ask, msg(AVA, "I like it"))).toBe("yours");
+    expect(turn(channel, ask, msg(AVA, "I like it"), msg(ME, "Fine"))).toBeNull();
+  });
+  it("stays the reader's while one of several questions has an answer, and says which waits", () => {
+    const q = msg(PRIYA, "Can we move it? Who gives the welcome? Do we keep the ferry?");
+    const a = msg(AVA, answerBody(line(q, 1).text, "I will", NAMES), "2026-12-21", { replyTo: q.id });
+    expect(standingOf(mail, [q, a], ME, NAMES)).toEqual({ turn: "yours", ask: { text: "Can we move it?", from: PRIYA, at: q.at, more: 1 } });
   });
   it("does not read the question an answer quotes", () => {
-    expect(turnOf(dm, { from: PRIYA, body: "> Can you look?\n\nDone, it is live" }, ME)).toBe("settled");
+    const q = msg(ME, "Can you look?");
+    expect(turn(dm, q, msg(PRIYA, answerBody("Can you look?", "Done, it is live", NAMES), "2026-12-21", { replyTo: q.id }))).toBe("settled");
+  });
+  it("says nothing for someone who only reads through a bot", () => {
+    expect(turn({ ...dm, members: [PRIYA, AVA] }, msg(PRIYA, "Ping?"))).toBeNull();
   });
 });
 

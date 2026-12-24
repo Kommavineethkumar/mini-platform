@@ -20,8 +20,8 @@ import { apiFor, viewClient } from "./api";
 import { loadBots } from "./bots";
 import { ConversationMark, MailHistoryTime, Words, exactMailTime, when } from "./inboxParts";
 import { INBOX_LAB, boardLab } from "./labs";
-import { answerBody, turnOf, type Line, type Turn } from "./brief";
-import { AttentionTabs, BriefItems, Days, Facts, KindMenu, TurnChip, WaitingFirst, turnWords, useBriefThread, type Attention, type Waiting } from "./InboxBrief";
+import { RECENT, answerBody, standingOf, type Line, type Standing, type Turn } from "./brief";
+import { AttentionTabs, BriefItems, Days, Facts, KindMenu, MailMark, TurnChip, WaitingFirst, lastWords, shortWhen, turnWords, useBriefThread, type Attention, type Waiting } from "./InboxBrief";
 
 type MessagesIdentity = Awaited<ReturnType<typeof mini.messages.me>>;
 type InboxRow = MailItem & { acknowledgedRead?: number };
@@ -314,8 +314,12 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
 
   // The last line of each channel and DM, fetched again only when its head moves.
   const [previews, setPreviews] = useState<Record<string, Message | undefined>>({});
+  // Labs: the last few messages of each, for whose turn it is. Kept beside the last line and fetched with it.
+  const [recents, setRecents] = useState<Record<string, Message[]>>({});
   const previewScope = useMemo(() => ({ open: true, heads: new Map<string, number>(), fetched: new Map<string, number>() }), [msgs]);
   const fetched = previewScope.fetched;
+  // Turned on while the Inbox is open: what is known of each last line is not enough, so it is read again.
+  useLayoutEffect(() => { if (brief) fetched.clear(); }, [brief, fetched]);
   useLayoutEffect(() => {
     previewScope.open = true;
     return () => { previewScope.open = false; };
@@ -323,7 +327,8 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   useLayoutEffect(() => { previewScope.heads = new Map(convs.map(c => [c.id, c.head])); }, [convs, previewScope]);
   useEffect(() => {
     let live = true;
-    // A mail's own excerpt is cut short, so whose turn it is (Labs) is read from the whole of its last message.
+    // A mail's own excerpt is cut short and one message is not enough to say whose turn it is, so Labs reads a few.
+    const few = brief ? RECENT : 1;
     const todo = convs.filter((c) => (brief || c.kind !== "mail") && c.head > 0 && fetched.get(c.id) !== c.head).slice(0, PREVIEWS);
     void (async () => {
       for (let i = 0; i < todo.length && live; i += 4) {
@@ -331,8 +336,8 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
           fetched.set(c.id, c.head);
           const h = msgs.open(c.id);
           try {
-            const page = (await h.history(Math.max(0, c.head - 1), 1)).filter((m) => !m.pending);
-            return { c, latest: page.at(-1) };
+            const page = (await h.history(Math.max(0, c.head - few), few)).filter((m): m is Message => !m.pending);
+            return { c, page, latest: page.at(-1) };
           } catch {
             if (fetched.get(c.id) === c.head) fetched.delete(c.id);
           } finally { h.close(); }
@@ -341,14 +346,16 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
         // Validate the heads after the slowest reply, just before publishing the batch.
         if (!previewScope.open) return;
         const batch: Record<string, Message> = {};
+        const pages: Record<string, Message[]> = {};
         for (const reply of replies) {
           if (!reply) continue;
           const { c, latest } = reply;
           if (fetched.get(c.id) !== c.head) continue;
           if (previewScope.heads.get(c.id) !== c.head || latest?.seq !== c.head) { fetched.delete(c.id); continue; }
           batch[c.id] = latest;
+          pages[c.id] = reply.page;
         }
-        if (Object.keys(batch).length) setPreviews((p) => ({ ...p, ...batch }));
+        if (Object.keys(batch).length) { setPreviews((p) => ({ ...p, ...batch })); if (brief) setRecents((p) => ({ ...p, ...pages })); }
       }
     })();
     return () => { live = false; };
@@ -396,7 +403,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
           const next = { ...c, head, mine, lastAt: m?.at ?? Date.now(), ...(c.kind === "mail" && m && !m.notice ? { last: { id: m.id, seq: m.seq, from: m.from, at: m.at, preview: m.body.slice(0, 140), subject: m.subject ?? c.last?.subject } } : {}) };
           return [next, ...list.filter((_, i) => i !== at)].sort(byRecent);
         });
-        if (m && cid) { fetched.set(cid, m.seq); setPreviews((p) => ({ ...p, [cid]: m })); }
+        if (m && cid) { fetched.set(cid, m.seq); setPreviews((p) => ({ ...p, [cid]: m })); setRecents((p) => (p[cid] ? { ...p, [cid]: [...p[cid].filter((x) => x.seq < m.seq), m].slice(-RECENT) } : p)); }
         // Only trigger a full HTTP list+inbox refetch when the conversation is new or lacked an inline payload.
         if (!known || !m) soon();
       }));
@@ -448,29 +455,27 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
     const ids = drafts.unsentIds();
     return new Set(convs.filter(c => ids.has(c.id) && canWrite(c, me)).map(c => c.id));
   }, [drafts, draftRevision, convs, state, error?.source, me]);
-  // Labs: whose turn each conversation is on, by its last message. One whose last message is not here yet says nothing.
-  const turns = useMemo(() => {
-    const out = new Map<string, Turn>();
-    if (!brief) return out;
-    for (const c of convs) {
-      const last = previews[c.id];
-      const turn = last && last.seq === c.head && !last.notice ? turnOf(c, last, me) : null;
-      if (turn) out.set(c.id, turn);
+  // Labs: whose turn each conversation is on. One whose last messages are not here yet says nothing.
+  const standings = useMemo(() => {
+    const out = new Map<string, Standing>();
+    if (brief) for (const c of convs) {
+      const recent = recents[c.id];
+      if (recent?.at(-1)?.seq === c.head) out.set(c.id, standingOf(c, recent, me, names));
     }
     return out;
-  }, [brief, convs, previews, me]);
+  }, [brief, convs, recents, me, names]);
   const waiting = useMemo<Waiting[]>(() => convs.flatMap(c => {
-    const last = previews[c.id];
-    return turns.get(c.id) === "yours" && last ? [{ c, title: conversationTitle(c, names, me), last }] : [];
-  }), [convs, turns, previews, names, me]);
+    const ask = standings.get(c.id)?.ask;
+    return ask ? [{ c, title: conversationTitle(c, names, me), ask }] : [];
+  }), [convs, standings, names, me]);
   // Unread uses the same current person's count as the row badge, not the unread totals of their bots.
   const shown = useMemo(() => {
     const matching = draftsOnly ? convs.filter(c => draftRows.has(c.id))
       : unreadOnly ? convs.filter(c => unreadOf(c, me) > 0)
-      : attention === "yours" || attention === "theirs" ? convs.filter(c => turns.get(c.id) === attention) : convs;
+      : attention === "yours" || attention === "theirs" ? convs.filter(c => standings.get(c.id)?.turn === attention) : convs;
     return filterConversations(matching, kind, q, names, me);
-  }, [convs, kind, q, names, me, unreadOnly, draftsOnly, draftRows, attention, turns]);
-  const counts: Record<Attention, number> = { all: convs.length, yours: waiting.length, theirs: [...turns.values()].filter(t => t === "theirs").length,
+  }, [convs, kind, q, names, me, unreadOnly, draftsOnly, draftRows, attention, standings]);
+  const counts: Record<Attention, number> = { all: convs.length, yours: waiting.length, theirs: [...standings.values()].filter(x => x.turn === "theirs").length,
     unread: brief ? convs.filter(c => unreadOf(c, me) > 0).length : 0, drafts: draftRows.size };
   const shownIds = useMemo(() => shown.map(c => c.id), [shown]);
   const rowsRef = useRef<HTMLUListElement>(null);
@@ -638,10 +643,11 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
             const localDraft = draftRows.has(c.id);
             const title = conversationTitle(c, names, me);
             const preview = previews[c.id];
-            const line = c.kind === "mail" && c.last && c.last.seq === c.head ? `${whoText(c.last.from, names, me)}: ${mailPreview(c.last.preview, c.members, localNames)}`
+            const line = brief && preview?.seq === c.head ? lastLine(lastWords(preview), names, me)
+              : c.kind === "mail" && c.last && c.last.seq === c.head ? `${whoText(c.last.from, names, me)}: ${mailPreview(c.last.preview, c.members, localNames)}`
               : lastLine(preview?.seq === c.head ? preview : undefined, names, me);
             const remote = c.members.some((a) => addressParts(a)?.host);
-            const turn = turns.get(c.id);
+            const turn = standings.get(c.id)?.turn;
             const turnLabel = turn ? turnWords(turn, c, names, me) : "";
             const words = (c.kind === "dm" && line.startsWith(`${title}: `) ? line.slice(title.length + 2) : line) || (c.head > 0 ? " " : "No messages yet");
             const archiveTime = c.kind === "mail" && c.head > 0 ? archivedInboxTime(c.lastAt, currentYear) : null;
@@ -649,7 +655,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
               <li key={c.id} data-flip-key={c.id}>
                 <button type="button" class="tb-in-row" data-conversation={c.id} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={event => openFromRow(c.id, event)}
                   aria-label={`${KIND_LABEL[c.kind]}: ${title}${unread ? `, ${unread} unread` : ""}${localDraft ? ". Local draft" : ""}${turnLabel ? `. ${turnLabel}` : ""}${archiveTime ? `. ${archiveTime.exact}` : ""}${line ? `. ${line}` : ""}`}>
-                  <ConversationMark kind={c.kind} title={title} />
+                  {brief && c.kind === "mail" && preview?.seq === c.head && !preview.notice ? <MailMark from={preview.from} names={names} me={me} /> : <ConversationMark kind={c.kind} title={title} />}
                   <span class="tb-in-main">
                     <span class="tb-in-top">
                       <span class="tb-in-title ell">{c.kind === "channel" ? `# ${title}` : title}</span>
@@ -657,7 +663,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
                       {remote && <Icon name="globe" size={11} color="var(--muted)" />}
                       {archiveTime
                         ? <time class="tb-in-time num" dateTime={archiveTime.iso} title={archiveTime.exact}>{archiveTime.label}</time>
-                        : <span class="tb-in-time num">{c.head > 0 ? when(c.lastAt) : ""}</span>}
+                        : <span class="tb-in-time num">{c.head > 0 ? (brief ? shortWhen : when)(c.lastAt) : ""}</span>}
                     </span>
                     {turn ? <span class="tb-br-sub"><TurnChip turn={turn}>{turnLabel}</TurnChip><span class="tb-in-line ell">{words}</span></span>
                       : <span class="tb-in-line ell">{words}</span>}
@@ -673,7 +679,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   );
 
   const thread = openId ? (
-    <Thread key={openId} cid={openId} brief={brief} turn={turns.get(openId) ?? null} drafts={drafts} summary={open} msgs={msgs} me={me} names={names} learn={learn} directory={dir}
+    <Thread key={openId} cid={openId} brief={brief} turn={standings.get(openId)?.turn ?? null} drafts={drafts} summary={open} msgs={msgs} me={me} names={names} learn={learn} directory={dir}
       onRead={markedRead} onBack={narrow ? keyboard => backToList(openId, keyboard) : undefined} onDm={dm}
       onLeft={() => {
         if (!navigation.open) return;
@@ -937,7 +943,7 @@ function Thread({ cid, brief, turn, drafts, summary, msgs, me, names, learn, dir
       </div>
       {brief && <Days b={b} names={names} me={me} />}
       {status === "ready" && conv && (member
-        ? <Composer key={cid} cid={cid} drafts={drafts} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} onSend={send} />
+        ? <Composer key={cid} brief={brief} cid={cid} drafts={drafts} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} onSend={send} />
         : <p class="tb-in-note tb-in-readonly" role="note">{bots.length ? `You read this through ${bots.join(", ")}; it answers from the Agent. ` : ""}You are not a member, so you cannot write here.</p>)}
       {membersOpen && conv && <MembersPanel conv={conv} msgs={msgs} me={me} self={me.slice(5)} names={names} directory={directory}
         onClose={() => setMembersOpen(false)} onChanged={(c) => { learn(c.names); setConv(c); onChanged(); }} onLeft={() => { setMembersOpen(false); onLeft(); }} />}
@@ -995,8 +1001,8 @@ function Row({ m, me, names, kind, failed, follows, onDm }: { follows: boolean; 
 
 // ---------------------------------------------------------------- composer
 
-function Composer({ cid, drafts, kind, subject: thread, people, onSend }: {
-  cid: string; drafts: Drafts; kind: ConversationKind; subject?: string; people: Person[]; onSend: (body: string, subject?: string) => Promise<boolean>;
+function Composer({ cid, brief, drafts, kind, subject: thread, people, onSend }: {
+  cid: string; brief?: boolean; drafts: Drafts; kind: ConversationKind; subject?: string; people: Person[]; onSend: (body: string, subject?: string) => Promise<boolean>;
 }) {
   const reviewed = drafts.get(cid);
   const { draft, subject, picked } = reviewed;
@@ -1022,6 +1028,9 @@ function Composer({ cid, drafts, kind, subject: thread, people, onSend }: {
     composing.current.delete(field);
     setIsComposing(composing.current.size > 0);
   };
+  // Labs: a reply keeps the thread's subject, so the field waits behind a button until someone wants another one.
+  const [withSubject, setWithSubject] = useState(!brief || !!subject);
+  useEffect(() => { if (!brief) setWithSubject(true); }, [brief]);
   const typeSubject = (value: string) => edit({ subject: value });
   const typed = (el: HTMLTextAreaElement) => {
     edit({ draft: el.value });
@@ -1074,11 +1083,11 @@ function Composer({ cid, drafts, kind, subject: thread, people, onSend }: {
   return (
     <form class="tb-in-compose" onSubmit={(e) => { e.preventDefault(); void submit(e.submitter); }}>
       <span id="tb-in-keys" class="sr-only">Enter sends. Shift+Enter starts a new line.</span>
-      {kind === "mail" && <input class="inp tb-in-subject-input" aria-label="Subject" placeholder="Subject (optional)" title={thread ? `The thread is "${thread}"` : undefined} value={subject} onInput={e => typeSubject(e.currentTarget.value)} onCompositionStart={() => beginComposition("subject")}
+      {kind === "mail" && withSubject && <input class="inp tb-in-subject-input" aria-label="Subject" placeholder="Subject (optional)" title={thread ? `The thread is "${thread}"` : undefined} value={subject} onInput={e => typeSubject(e.currentTarget.value)} onCompositionStart={() => beginComposition("subject")}
         onCompositionEnd={e => { typeSubject(e.currentTarget.value); endComposition("subject"); }} />}
       <div class="tb-in-compose-row">
         <div class="tb-in-input">
-          <textarea ref={input} class="inp" rows={2} aria-label="Message" aria-describedby="tb-in-keys" placeholder="Message, @ to mention" value={draft}
+          <textarea ref={input} class="inp" rows={brief ? 1 : 2} aria-label="Message" aria-describedby="tb-in-keys" placeholder="Message, @ to mention" value={draft}
             role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId} aria-haspopup="listbox"
             aria-activedescendant={options.length ? `${listId}-${active}` : undefined}
             onInput={(e) => typed(e.currentTarget)} onCompositionStart={() => beginComposition("body")}
@@ -1093,6 +1102,8 @@ function Composer({ cid, drafts, kind, subject: thread, people, onSend }: {
             </div>
           )}
         </div>
+        {kind === "mail" && !withSubject && <Button kind="ghost" title={thread ? `This reply keeps the subject "${thread}"` : undefined}
+          onClick={() => { setWithSubject(true); requestAnimationFrame(() => input.current?.closest("form")?.querySelector<HTMLInputElement>(".tb-in-subject-input")?.focus()); }}>Subject</Button>}
         <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end" }}>
           <span class="tb-in-state" role="status" style={{ fontSize: "var(--fs-meta)" }}>{busy && initiatedHere.current ? "Sending…" : ""}</span>
           <Button type="submit" kind="primary" icon="send" disabled={!draft.trim() || busy || isComposing}>Send</Button>

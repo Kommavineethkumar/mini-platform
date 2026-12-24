@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Avatar, Button, Icon, IconButton, Popover, MenuItem, Tabs, reducedMotion } from "@mini/kit";
 import { addressParts, noticeText, type Address, type ChatMessage, type Conversation, type MailItem, type Message } from "@mini/types";
 import { addressLabel, previewText, rowKey, whoText, type KindFilter, type Names } from "@mini/sdk/conversations";
-import { answersOf, briefOf, dayAt, dayLabel, lineKey, linesOf, readAnswer, answeredLine, short, stopsOf, type Answer, type Answers, type Brief, type Line, type Point, type Stop, type Turn } from "./brief";
+import { answersOf, briefOf, dayAt, dayLabel, lineKey, linesOf, readAnswer, answeredLine, short, stopsOf, type Answer, type Answers, type Brief, type Line, type Point, type Standing, type Stop, type Turn } from "./brief";
 import { MailHistoryTime, Words, when } from "./inboxParts";
 import "./inboxBrief.css";
 
@@ -39,6 +39,20 @@ export function TurnChip({ turn, children }: { turn: Turn; children: ComponentCh
   return <span class="tb-br-turn" data-turn={turn}><Icon name={TURN_ICON[turn]} size={11} />{children}</span>;
 }
 
+/** A mail shows who wrote last, with a small envelope; a channel and a direct message keep their marks. */
+export function MailMark({ from, names, me }: { from: string; names: Names; me: Address }) {
+  return <span class="tb-br-mark" aria-hidden="true"><Face from={from} names={names} me={me} /><span class="tb-br-kind"><Icon name="mail" size={9} /></span></span>;
+}
+/** A time as short as it can be said: the hour today, else the day. */
+export function shortWhen(at: number, now = Date.now()): string {
+  if (dayAt(at) === dayAt(now)) return when(at, now);
+  const d = new Date(at);
+  if (dayAt(at) === dayAt(now - 864e5)) return "Yesterday";
+  return d.toLocaleDateString([], { month: "short", day: "numeric", ...(d.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) });
+}
+/** What a last message says in the list: the words of an answer, not the line it quotes. */
+export const lastWords = (m: Message): Message => { const said = m.notice ? null : readAnswer(m); return said ? { ...m, body: said.words } as Message : m; };
+
 // ---------------------------------------------------------------- the list's tabs and its first screen
 
 export type Attention = "all" | "unread" | "drafts" | "yours" | "theirs";
@@ -63,7 +77,7 @@ export function KindMenu({ value, onChange }: { value: KindFilter; onChange: (k:
   </>;
 }
 
-export interface Waiting { c: MailItem; title: string; last: { from: string; body: string; at: number } }
+export interface Waiting { c: MailItem; title: string; ask: NonNullable<Standing["ask"]> }
 /** What stands where a conversation will open: the questions themselves, so the first thing read is what is being asked. */
 export function WaitingFirst({ rows, names, me, onOpen }: { rows: readonly Waiting[]; names: Names; me: Address; onOpen: (id: string, e: MouseEvent) => void }) {
   const shown = rows.slice(0, 5);
@@ -71,22 +85,18 @@ export function WaitingFirst({ rows, names, me, onOpen }: { rows: readonly Waiti
     <div class="tb-br-first">
       <h2>{rows.length === 1 ? "One conversation waits for your reply" : `${rows.length} conversations wait for your reply`}</h2>
       <ul>
-        {shown.map(({ c, title, last }) => {
-          const said = readAnswer({ body: last.body, replyTo: "x" })?.words ?? last.body;
-          const asked = linesOf(said).filter((l) => l.question).at(-1)?.text ?? said;
-          return (
-            <li key={c.id}>
-              <button type="button" onClick={(e) => onOpen(c.id, e)}>
-                <Face from={last.from} names={names} me={me} size={32} />
-                <span class="tb-br-first-main">
-                  <span class="tb-br-first-ask">{short(previewText(asked, names, 200), 140)}</span>
-                  <span class="tb-br-first-sub ell">{firstName(last.from, names, me)}{c.kind === "dm" ? "" : ` in ${title}`} · {when(last.at)}</span>
-                </span>
-                <Icon name="right" size={14} />
-              </button>
-            </li>
-          );
-        })}
+        {shown.map(({ c, title, ask }) => (
+          <li key={c.id}>
+            <button type="button" onClick={(e) => onOpen(c.id, e)}>
+              <Face from={ask.from} names={names} me={me} size={32} />
+              <span class="tb-br-first-main">
+                <span class="tb-br-first-ask">{short(previewText(ask.text, names, 200), 140)}</span>
+                <span class="tb-br-first-sub ell">{firstName(ask.from, names, me)}{c.kind === "dm" ? "" : ` in ${c.kind === "channel" ? "#" : ""}${title}`} · {shortWhen(ask.at)}{ask.more ? ` · ${ask.more} more question${ask.more === 1 ? "" : "s"}` : ""}</span>
+              </span>
+              <Icon name="right" size={14} />
+            </button>
+          </li>
+        ))}
       </ul>
       {rows.length > shown.length && <p class="muted">{rows.length - shown.length} more under Your reply.</p>}
     </div>
@@ -227,7 +237,7 @@ export function Days({ b, names, me }: { b: BriefThread; names: Names; me: Addre
   return (
     <nav class="tb-br-days" aria-label="Days in this conversation">
       <ol ref={list}>
-        {stops.map((s) => {
+        {stops.map((s, i) => {
           const label = dayLabel(s.day, today);
           const said = s.kind === "said" ? `${s.count} message${s.count === 1 ? "" : "s"}` : "";
           const words = s.point ? previewText(s.point.line.text, names, 200) : "";
@@ -239,7 +249,7 @@ export function Days({ b, names, me }: { b: BriefThread; names: Names; me: Addre
           </>;
           const go = () => { if (s.point) b.go(s.point.message.id, s.point.line); else if (s.first) b.go(s.first); };
           return (
-            <li key={s.key} data-kind={s.kind}>
+            <li key={s.key} data-kind={s.kind} data-ahead={stops[i + 1] && stops[i + 1]?.kind !== "said" ? "" : undefined}>
               {s.kind === "today" ? <span class="tb-br-stop">{inside}</span>
                 : <button type="button" class="tb-br-stop" aria-current={s.key === current ? "true" : undefined} title={words || undefined}
                   aria-label={s.point ? `${label}: ${words}` : `${label}, ${said}`} onClick={go}>{inside}</button>}
@@ -392,6 +402,7 @@ function ReplyButton({ b, m }: { b: BriefThread; m: Message }) {
     if (key) b.answer(key);
   };
   // Pressing must not drop the selection it is about.
+  // biome-ignore lint/a11y/noStaticElementInteractions: it only keeps the selection; the button inside is what acts
   return <span class="tb-br-reply" onMouseDown={(e) => e.preventDefault()}><Button size="sm" title="Reply to this message, or to the words you selected in it" onClick={press}>Reply</Button></span>;
 }
 
@@ -449,11 +460,12 @@ function useBeside(box: RefObject<HTMLDivElement>, on: boolean, deps: unknown[])
       const level = (line?.getClientRects()[0]?.top ?? top) - top - NOTE_GAP;
       const y = Math.max(next, level, 0);
       n.style.top = `${Math.round(y)}px`;
+      // The lead is drawn only while it points at the note's own line.
+      n.toggleAttribute("data-level", Math.abs(y - level) < NOTE_GAP);
       next = y + n.offsetHeight + NOTE_GAP;
     }
     el.style.minHeight = `${Math.round(next)}px`;
   }, [box, on]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the caller names what moves the notes
   useLayoutEffect(place, [place, ...deps]);
   useEffect(() => {
     const el = box.current;
@@ -462,7 +474,6 @@ function useBeside(box: RefObject<HTMLDivElement>, on: boolean, deps: unknown[])
     seen.observe(el);
     for (const n of el.querySelectorAll(":scope > .tb-br-note")) seen.observe(n);
     return () => seen.disconnect();
-    // biome-ignore lint/correctness/useExhaustiveDependencies: the notes watched are the ones there after these change
   }, [place, on, ...deps]);
 }
 
@@ -498,8 +509,19 @@ function AnswerBox({ b, at, words, onSend }: { b: BriefThread; at: string; words
   const here = useRef(true);
   useLayoutEffect(() => { field.current?.focus({ preventScroll: true }); field.current?.scrollIntoView?.({ block: "nearest" }); return () => { here.current = false; }; }, []);
   const type = (v: string) => { b.typed.set(at, v); paint(v); };
-  // Back to the line it was about, for someone who came by keyboard.
-  const close = () => { const row = field.current?.closest<HTMLElement>("[data-id]"); b.answer(null); row?.focus({ preventScroll: true }); };
+  // Closed, the keyboard is back on this line's button. Sent, it is on the next question's, so a letter is answered top to bottom.
+  const close = (sent = false) => {
+    const row = field.current?.closest<HTMLElement>("[data-id]");
+    b.answer(null);
+    if (!row) return;
+    row.focus({ preventScroll: true });
+    requestAnimationFrame(() => {
+      if (row.ownerDocument.activeElement !== row) return;
+      const line = `[data-line="${CSS.escape(at)}"]`, own = row.querySelector<HTMLElement>(`${line} + .tb-br-ask, .tb-br-note[data-for="${CSS.escape(at)}"] > .tb-br-more`);
+      const next = sent ? [...row.querySelectorAll<HTMLElement>(".tb-br-ask")].find((x) => row.querySelector(line)?.compareDocumentPosition(x) === Node.DOCUMENT_POSITION_FOLLOWING) : null;
+      (next ?? own)?.focus({ preventScroll: true });
+    });
+  };
   const send = async () => {
     const say = text.trim();
     if (!say || busy) return;
@@ -508,7 +530,7 @@ function AnswerBox({ b, at, words, onSend }: { b: BriefThread; at: string; words
     if (ok) b.typed.delete(at);
     if (!here.current) return;
     setBusy(false);
-    if (ok) close();
+    if (ok) close(true);
   };
   return (
     <form class="tb-br-box" onSubmit={(e) => { e.preventDefault(); void send(); }}>
@@ -520,7 +542,7 @@ function AnswerBox({ b, at, words, onSend }: { b: BriefThread; at: string; words
           else if (e.key === "Enter" && !e.shiftKey && !e.altKey) { e.preventDefault(); void send(); }
         }} />
       <div class="tb-br-box-acts">
-        <Button size="sm" onClick={close}>Close</Button>
+        <Button size="sm" onClick={() => close()}>Close</Button>
         <Button size="sm" type="submit" kind="primary" disabled={!text.trim() || busy}>{busy ? "Sending…" : "Send answer"}</Button>
       </div>
     </form>
