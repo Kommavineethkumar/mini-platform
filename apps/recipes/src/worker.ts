@@ -786,7 +786,10 @@ async function shown(ctx: WorkerCtx, recipe: Recipe, o: ExecOpts, run: (o: ExecO
     ...(o.saysDone ? { saysDone: true } : {}), ...(o.via === "schedule" ? { saysFailed: true } : {}),
   });
   let out: RunOutput | null = null;
-  try { return (out = await run({ ...o, onStep: show.at })); } finally { await show.end(out); }
+  try {
+    out = await run({ ...o, onStep: show.at });
+    return out;
+  } finally { await show.end(out); }
 }
 
 /** The person's Stop, written by `recipes.note.stop.v1`: read before each step of the run it names. A read that fails goes on. */
