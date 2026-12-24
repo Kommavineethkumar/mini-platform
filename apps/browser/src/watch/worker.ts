@@ -76,7 +76,7 @@ function partOf(v: unknown): PartRef | null | undefined {
 }
 
 /** The parts of a watch the caller chose, checked. Only what was given is in it. */
-function chosen(input: WatchInput): Partial<Pick<Watch, "ask" | "title" | "every" | "at" | "once" | "tell" | "allowModel" | "ref">> & { days?: number } {
+function chosen(input: WatchInput, own = false): Partial<Pick<Watch, "ask" | "title" | "every" | "at" | "once" | "tell" | "allowModel" | "ref">> & { days?: number } {
   const out: ReturnType<typeof chosen> = {};
   if (input.ask !== undefined) out.ask = textOf(input.ask, "ask", ASK_MAX);
   if (input.title !== undefined) out.title = textOf(input.title, "title", TITLE_MAX);
@@ -94,7 +94,7 @@ function chosen(input: WatchInput): Partial<Pick<Watch, "ask" | "title" | "every
   const once = flag(input.once, "once"), allow = flag(input.allowModel, "allowModel");
   if (once !== undefined) out.once = once;
   if (allow !== undefined) out.allowModel = allow;
-  if (input.tell !== undefined) { if (input.tell !== "summary" && input.tell !== "notice" && input.tell !== "quiet") throw invalid('tell must be "summary", "notice" or "quiet".'); out.tell = input.tell; }
+  if (input.tell !== undefined) { if (input.tell !== "summary" && input.tell !== "notice" && input.tell !== "quiet" && !(input.tell === "off" && own)) throw invalid('tell must be "summary", "notice" or "quiet".'); out.tell = input.tell; }
   if (input.days !== undefined) { if (typeof input.days !== "number" || !Number.isInteger(input.days) || input.days < 1 || input.days > DAYS_MAX) throw invalid(`days must be a whole number from 1 to ${DAYS_MAX}.`); out.days = input.days; }
   return out;
 }
@@ -303,7 +303,7 @@ export const watchActions = {
   },
 
   async "browser.watch.create.v1"(input: WatchInput | undefined, ctx: Ctx) {
-    const who = ownerOf(ctx), given = chosen(input ?? {}), url = await pageToWatch(ctx, input ?? {}), now = Date.now();
+    const who = ownerOf(ctx), given = chosen(input ?? {}, who.kind === "person"), url = await pageToWatch(ctx, input ?? {}), now = Date.now();
     const ask = given.ask ?? "", rule = ruleOf(ask), every = given.every ?? 60, choice = choiceOf(input), part = partOf(input?.part) ?? undefined;
     let call: string | undefined;
     if (input?.call !== undefined) {
@@ -400,7 +400,7 @@ export const watchActions = {
   async "browser.watch.list.v1"(input: { id?: unknown; url?: unknown; ref?: unknown } | undefined, ctx: Ctx) {
     const who = ownerOf(ctx), url = input?.url === undefined ? undefined : watchUrl(input.url);
     const { waits } = await troubleState(ctx);
-    const watches = (await readWatches(ctx)).filter((w) => visible(w, who) && (input?.id === undefined || w.id === input.id) && (url === undefined || w.url === url) && (input?.ref === undefined || w.ref === input.ref));
+    const watches = (await readWatches(ctx)).filter((w) => visible(w, who) && (w.tell !== "off" || w.id === input?.id || (!!w.ref && w.ref === input?.ref)) && (input?.id === undefined || w.id === input.id) && (url === undefined || w.url === url) && (input?.ref === undefined || w.ref === input.ref));
     return { watches: watches.sort((a, b) => Number(!!b.problem?.told) - Number(!!a.problem?.told) || b.createdAt - a.createdAt).map((w) => shown(w, waits)) };
   },
 
@@ -410,7 +410,7 @@ export const watchActions = {
    */
   async "browser.watch.state.v1"(input: { ref?: unknown } | undefined, ctx: Ctx) {
     const who = ownerOf(ctx);
-    return { watches: (await readWatches(ctx)).filter((w) => visible(w, who) && (input?.ref === undefined || w.ref === input.ref)).map((w) => ({
+    return { watches: (await readWatches(ctx)).filter((w) => visible(w, who) && (w.tell !== "off" || (!!w.ref && w.ref === input?.ref)) && (input?.ref === undefined || w.ref === input.ref)).map((w) => ({
       id: w.id, ...(w.ref ? { ref: w.ref } : {}), status: w.status, every: w.every, ...(w.lastAt ? { lastAt: w.lastAt } : {}), ...(w.lastOkAt ? { lastOkAt: w.lastOkAt } : {}),
       ...(w.lastMatch ? { matchedAt: w.lastMatch.at } : {}), ...(w.problem ? { problem: w.problem.code } : {}),
     })) };
@@ -465,7 +465,7 @@ export const watchActions = {
     // Those whose last day passed end first, and say so.
     await changeWatches(ctx, (watches) => {
       const over = watches.filter((w) => w.status === "on" && w.until <= from).map((w) => ended(w, from));
-      return over.length ? { watches: watches.map((w) => over.find((o) => o.watch.id === w.id)?.watch ?? w), result: over.length, events: over.map((o) => o.event) } : null;
+      return over.length ? { watches: watches.map((w) => over.find((o) => o.watch.id === w.id)?.watch ?? w), result: over.length, events: over.filter((o) => o.watch.tell !== "off").map((o) => o.event) } : null;
     });
     const due = (await readWatches(ctx)).filter((w) => w.status === "on" && (w.nextAt ?? 0) <= from + 30_000).sort((x, y) => (x.nextAt ?? 0) - (y.nextAt ?? 0));
     let checked = 0, matched = 0, last = "", answered = false, waits: Waits | undefined;

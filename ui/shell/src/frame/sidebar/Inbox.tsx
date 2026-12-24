@@ -34,7 +34,7 @@ function InboxRowImpl({ e, later, onMenu }: InboxRowProps) {
   const row = useRef<HTMLDivElement>(null);
   // As the other layouts' rows do (rows.tsx): the tab in front is in sight, after a restart too.
   useLayoutEffect(() => { if (e.selected) row.current?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [e.selected]);
-  const detail = later && e.snoozedUntil ? snoozeLabel(e.snoozedUntil, now.value) : rowSubtitle(e, now) || domainOf(e.url);
+  const detail = later && e.snoozeChange ? "When it changes" : later && e.snoozedUntil ? snoozeLabel(e.snoozedUntil, now.value) : rowSubtitle(e, now) || domainOf(e.url);
   return <div ref={row} class={`sb-inbox-row${e.selected ? " sel" : ""}`} data-entry={keyOf(e)} data-redacted={e.redacted ? "true" : undefined}
     onContextMenu={(event) => { event.preventDefault(); onMenu({ e, x: event.clientX, y: event.clientY }); }}>
     <span class={`sb-inbox-dot${e.state?.unread ? " unread" : ""}`} aria-label={e.state?.unread ? "Unread" : undefined} />
