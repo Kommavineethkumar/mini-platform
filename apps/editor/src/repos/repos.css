@@ -1,0 +1,5 @@
+/* The project over a list of changes (RepoChoice.tsx), in a folder that holds several. The place gives it the branch's own look. */
+.ed .ed-repo { border: 0; margin: 0; padding: var(--sp-05) var(--sp-15); background: none; font: inherit; color: inherit; cursor: pointer; border-radius: var(--r-xs); }
+.ed .ed-repo:hover { background: var(--hover); color: var(--ink); }
+.ed .ed-repo > svg { flex: none; }
+.ed .ed-repo > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

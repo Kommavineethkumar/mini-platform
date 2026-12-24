@@ -1,17 +1,17 @@
 // Changes since your last commit (Labs, `labsGitChanges`): the two questions about one file that every part of it asks git.
 // What differs between a commit and the file on disk, and what the file said in that commit, worked out from the first.
-import { mini } from "@mini/sdk";
 import { fsx } from "../files";
+import { gitHere } from "../repos/here";
 import { specOf } from "./model";
 import { type PathPatch, patchOf, readPatch, textBefore } from "./patch";
 
 /** What turned `path` as it is in `base` into the file on disk. `from`: its name in the last commit, when it was renamed since. */
 export const patchFor = async (path: string, from?: string, base = "HEAD"): Promise<PathPatch> => {
-  const d = await mini.git.diff({ base, includeUntracked: true, paths: (from ? [path, from] : [path]).map(specOf) });
+  const d = await gitHere.diff({ base, includeUntracked: true, paths: (from ? [path, from] : [path]).map(specOf) });
   return patchOf(readPatch(d.patch ?? "", d.truncated), path);
 };
 /** Whether the last commits hold the file at all: an ignored file has no changes to name, and no old text either. */
-export const committed = async (path: string): Promise<boolean> => (await mini.git.log({ paths: [specOf(path)], limit: 1 })).length > 0;
+export const committed = async (path: string): Promise<boolean> => (await gitHere.log({ paths: [specOf(path)], limit: 1 })).length > 0;
 
 /** `text`: the file as `base` has it, null when it can't be told exactly. `absent`: `base` does not have the file. */
 export interface TextIn { text: string | null; absent: boolean; patch: PathPatch }

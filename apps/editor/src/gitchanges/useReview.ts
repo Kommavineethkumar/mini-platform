@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { mini } from "@mini/sdk";
 import type { GitDiff } from "@mini/types";
 import { fsx } from "../files";
+import { gitHere } from "../repos/here";
 import { patchFor } from "./gitRead";
 import { type Looked, LookedStore, lookedOf, markOf, needsStamp, type Tick, ticked } from "./looked";
 import { type ChangedFile, specOf } from "./model";
@@ -18,7 +19,7 @@ export const readMark = async (path: string, p: PathPatch): Promise<string> => m
 async function marksOf(files: readonly ChangedFile[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (!files.length) return out;
-  const d: GitDiff = await mini.git.diff({ base: "HEAD", includeUntracked: true, paths: files.flatMap((f) => (f.from ? [f.path, f.from] : [f.path])).map(specOf) });
+  const d: GitDiff = await gitHere.diff({ base: "HEAD", includeUntracked: true, paths: files.flatMap((f) => (f.from ? [f.path, f.from] : [f.path])).map(specOf) });
   const parts = readPatch(d.patch ?? "", d.truncated);
   for (const f of files) out.set(f.path, await readMark(f.path, d.truncated ? await patchFor(f.path, f.from) : patchOf(parts, f.path)));
   return out;
