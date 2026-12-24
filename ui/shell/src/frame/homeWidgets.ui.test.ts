@@ -104,7 +104,8 @@ it("the gallery keeps one on Home and takes it off, and does not offer it with t
   await press(side.querySelector('[aria-label="Add Focus minutes"]'));
   await press(item("Keep on Home"));
   expect(titles()).toEqual(["Focus minutes"]);
-  await press(side.querySelector('[aria-label="Take Focus minutes off Home"]'));
+  await press(side.querySelector('[aria-label="More for Focus minutes"]'));
+  await press(item("Take off Home"));
   await settle();
   expect([section(), stored["home.widgets"]]).toEqual([null, {}]);
   act(() => { labKeptOnHome.value = false; });
@@ -170,10 +171,13 @@ it("is watched only while it can be seen, by a holder of its own", async () => {
   await settle();
   expect(spies().watch).toHaveBeenLastCalledWith("home", [{ app: FOCUS.id, widget: "w", input: undefined }]);
   see("hidden");
+  await settle();
   expect(spies().watch).toHaveBeenLastCalledWith("home", []);
   see("visible");
+  await settle();
   expect(spies().watch.mock.lastCall?.[1]).toHaveLength(1);
   act(() => render(null, root));
+  await settle();
   expect(spies().watch).toHaveBeenLastCalledWith("home", []);
 });
 

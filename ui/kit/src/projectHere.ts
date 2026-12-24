@@ -13,7 +13,7 @@ export interface ProjectHere {
   color: string;
   /** This app's own ids: the ones its sidebar rows have. */
   ids: ReadonlySet<string>;
-  /** Only the Browser hears this: which project it is, the same each time. For its own notes, never shown. */
+  /** Only the Browser and the Dashboard hear this: which project it is, the same each time. For their own notes, never shown. */
   key?: string;
   /** Only the Browser hears these: its own pages in the project, a closed one too. */
   pages: readonly ProjectPage[];
