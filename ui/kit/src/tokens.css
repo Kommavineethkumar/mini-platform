@@ -817,6 +817,8 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-sheet .db[data-more-bottom] { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); } /* style-ok: #000 is mask alpha, not a colour */
 .mini-sheet .db[data-more-top] { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px); mask-image: linear-gradient(to bottom, transparent, #000 28px); } /* style-ok: #000 is mask alpha, not a colour */
 .mini-sheet .db[data-more-top][data-more-bottom] { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); } /* style-ok: #000 is mask alpha, not a colour */
+/* A mask cuts off what is drawn outside its box, a fixed dialog too: while one is open from inside the sheet, the edges do not fade. */
+.mini-sheet .db:is([data-more-top], [data-more-bottom]):has(.mini-dialog, .mini-sheet) { -webkit-mask-image: none; mask-image: none; }
 .mini-sheet .db { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 14px; }
 
 /* A dialog that says it all in its title and the line under it has no body to leave room for. */
@@ -1346,6 +1348,14 @@ button.collab-pill[data-compact][data-state="edit"]:not([data-offline]):hover { 
 .mini-bot[data-badge="dot"] .mini-bot-badge { color: var(--agent); }
 .mini-bot[data-badge="alert"] .mini-bot-badge { color: var(--danger); }
 .mini-bot[data-badge="pause"] .mini-bot-badge { color: var(--muted); }
+/* One of Mini's bot icons, or an icon drawn for this bot: its own outline with nothing behind it and no ring; the badge says the state at
+   every size. Someone who chose the Classic icons keeps the orb and its ring for a bot that has no drawing of its own. */
+.mini-bot[data-drawn] .mini-bot-art, :root:not([data-icon-pack="classic"]) .mini-bot[data-icon] .mini-bot-art { background: none; border-radius: 0; overflow: visible; transform: none; }
+.mini-bot-icon { display: block; width: 100%; height: 100%; -webkit-user-drag: none; }
+:root:not([data-icon-pack="classic"]) .mini-bot[data-icon] .mini-bot-ring, :root[data-icon-pack="classic"] .mini-bot-icon { display: none; }
+:root[data-icon-pack="classic"] .mini-bot[data-icon]:not([data-flat]):is([data-badge="think"], [data-badge="work"]) .mini-bot-badge { display: none; }
+/* The orb's hue is not the icon's, so a mark at work is plain ink beside one. */
+:root:not([data-icon-pack="classic"]) .mini-bot[data-icon]:is([data-badge="think"], [data-badge="work"]) .mini-bot-badge, .mini-bot[data-drawn]:is([data-badge="think"], [data-badge="work"]) .mini-bot-badge { color: var(--ink2); }
 @keyframes mini-bot-sweep { to { transform: rotate(360deg); } }
 @keyframes mini-bot-pulse { 50% { opacity: .55; } }
 @keyframes mini-bot-breathe { 50% { transform: scale(1.035); } }

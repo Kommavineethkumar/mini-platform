@@ -5565,7 +5565,8 @@ impl SqliteTx<'_> {
             "SELECT n.id,n.task_id,n.comment_id,n.body,n.created_at,n.read_at,u.name,t.workspace_id,t.project_id,t.title, \
              n.conversation_id,n.message_id,c.scope_kind,c.scope_id,c.workspace_id,c.title,n.kind,n.address,n.state, \
              CASE WHEN c.kind='dm' THEN 'direct' WHEN EXISTS(SELECT 1 FROM messages m JOIN messages p ON p.id=m.reply_to \
-               WHERE m.id=n.message_id AND p.from_address='user:'||n.recipient_id) THEN 'reply' END, t.due \
+               WHERE m.id=n.message_id AND p.from_address='user:'||n.recipient_id) THEN 'reply' END, t.due, \
+             EXISTS(SELECT 1 FROM messages m WHERE m.id=n.message_id AND m.subject='question' AND m.body=n.body) \
              FROM org_notifications n JOIN users u ON u.id=n.sender_id LEFT JOIN tasks t ON t.id=n.task_id LEFT JOIN conversations c ON c.id=n.conversation_id \
              WHERE n.org_id=?1 AND n.recipient_id=?2 ORDER BY n.created_at DESC LIMIT 100",
             params![org, recipient],
@@ -5610,6 +5611,10 @@ impl SqliteTx<'_> {
                     v["messageId"] = r.get::<_, Option<String>>(11)?.into();
                     if let Some(why) = r.get::<_, Option<String>>(19)? {
                         v["why"] = why.into();
+                    }
+                    // A question with answers to pick (sdk/types/itemQuestion.ts), when `body` has all of them.
+                    if r.get::<_, bool>(21)? {
+                        v["question"] = true.into();
                     }
                     v["workspaceId"] = match scope_kind.as_deref() {
                         Some("workspace") => scope_id.clone().into(),
@@ -8213,6 +8218,17 @@ impl SqliteTx<'_> {
             format!("SELECT {MESSAGE_COLS} FROM messages WHERE conversation_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3")
         });
         self.many(sql, params![conversation, since, limit as i64], message_row)
+    }
+    /// The questions with answers to pick that `from` asked since then, newest first.
+    pub fn messages_asked(&mut self, org: &str, from: &Address, since: i64, limit: usize) -> MiniResult<Vec<MessageRow>> {
+        static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let sql = SQL.get_or_init(|| {
+            format!(
+                "SELECT {MESSAGE_COLS_M} FROM messages m JOIN conversations c ON c.id = m.conversation_id \
+                 WHERE m.from_address = ?1 AND m.at >= ?2 AND m.subject = 'question' AND c.org_id = ?3 ORDER BY m.at DESC LIMIT ?4"
+            )
+        });
+        self.many(sql, params![from.to_string(), since, org, limit as i64], message_row)
     }
     pub fn message_latest_bot_to(&mut self, org: &str, to: &Address, since: i64) -> MiniResult<Option<MessageRow>> {
         static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();

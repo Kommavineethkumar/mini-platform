@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addNote, FILE_MAX, giveFile, giveLink, giveWords, heardNotes, isLive, moodOf, NOTE_STAYS_MS, noteFoot, validNow, type RunNow } from "../src/run";
+import { addNote, FILE_MAX, giveFile, giveLink, giveWords, heardNotes, isLive, moodOf, NOTE_STAYS_MS, noteFoot, validNow, type RunNow, askingOf, requestOf } from "../src/run";
 
 const bytes = (s: string) => new TextEncoder().encode(s);
 const ask = { request: "req_1", prompt: "How often?", choices: [{ id: "a", label: "Live" }] };
@@ -32,6 +32,24 @@ describe("paper notes", () => {
   it("say what happens next", () => {
     expect([noteFoot({ state: "waiting" }, false), noteFoot({ state: "waiting" }, true), noteFoot({ state: "waiting", file: true }, false), noteFoot({ state: "taken", file: true }, false), noteFoot({ state: "lost" }, false)])
       .toEqual(["Takes it at the next step", "Waits until it goes on", "Reads it at the next step", "Read", "It ended before this"]);
+  });
+});
+
+describe("who asks, and pictures", () => {
+  it("a helper is named by its id and a title", () => {
+    const now = { state: "asking", ask: { request: "r", prompt: "Which?", choices: [] }, by: { id: "h1", title: "Reader", card: "reader" }, helpers: [{ id: "h1", title: "Reader", state: "asking" }], noPictures: true };
+    expect(validNow(now)).toBe(true);
+    for (const by of [{}, { id: "h1" }, "h1", { id: "h1", title: "x", card: 4 }]) expect(validNow({ ...now, by })).toBe(false);
+    const more = { review: { request: "r2", title: "Send it" }, by: { id: "h2", title: "Orders" } };
+    expect(validNow({ ...now, also: [more], unseen: ["b.1"] })).toBe(true);
+    for (const also of [{}, [{}], [{ ...more, by: {} }], Array(7).fill(more)]) expect(validNow({ ...now, also })).toBe(false);
+    expect(askingOf({ ...now, also: [more] } as RunNow).map(requestOf)).toEqual(["r", "r2"]);
+    expect(askingOf({ ...now, state: "paused" } as RunNow)).toEqual([]);
+  });
+  it("a photo says how it stands", () => {
+    const n = (state: "waiting" | "taken" | "lost") => ({ state, picture: "data:," });
+    expect([noteFoot(n("waiting"), false), noteFoot(n("waiting"), true), noteFoot(n("taken"), false), noteFoot(n("taken"), false, "blind"), noteFoot(n("taken"), false, "bad"), noteFoot(n("lost"), false)])
+      .toEqual(["Not seen yet", "Waits until it goes on", "Seen", "It can't look at pictures", "It couldn't open it", "It ended before this"]);
   });
 });
 

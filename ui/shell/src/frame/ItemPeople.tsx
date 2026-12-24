@@ -1,6 +1,6 @@
 // The faces of the teammates who have the very item open that this pane shows, in its header beside the comment count, and the small
 // list they open: who it is, what they say of themselves, "Mention" (the item's discussion, with their name in the comment) and
-// "Follow". Nothing is drawn while nobody else is there, or when the app draws them itself. Who it is: state/itemPeople.ts.
+// "Follow"; and under them "Tell me what is new", about the item itself. Nothing is drawn while nobody else is there, or when the app draws them itself. Who it is: state/itemPeople.ts.
 //
 // "Here now" also has "Go there" and "Ask to join". Neither is here: the person is looking at the item already, and so are they.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -14,6 +14,7 @@ import { statusClock, statusOf } from "../state/teamStatus";
 import { statusWords } from "../state/teamStatusLogic";
 import { discussable } from "./discussionCommands";
 import { returnFocus } from "./focusReturn";
+import { TellMe } from "./TellMe";
 import "./inbox.css";
 import "./peopleHere.css";
 import "./itemPeople.css";
@@ -85,7 +86,7 @@ function PeopleOnItem({ view, people, onLeave, onClose }: { view: SharedView; pe
                   </div>
                   <div class="inbox-actions">
                     {mentions && <Button size="sm" label={`Mention ${p.name} in the discussion`} title="Write a comment to them about this" onClick={() => { onLeave(); openDiscussion(mentions, { mention: { id: p.id, name: p.name } }); }}>Mention</Button>}
-                    <Button size="sm" kind="ghost" label={on ? `Stop following ${p.name}` : `Follow ${p.name}`} title={on ? "Stop going where they go" : "Go where they go"} onClick={() => { if (on) { stopFollowing(); return; } onClose(); follow(p); }}>{on ? "Stop" : "Follow"}</Button>
+                    <Button size="sm" kind="ghost" label={on ? `Stop following ${p.name}` : `Follow ${p.name}`} title={on ? "Stop going where they go" : "Go where they go. They see that you follow."} onClick={() => { if (on) { stopFollowing(); return; } onClose(); follow(p); }}>{on ? "Stop" : "Follow"}</Button>
                   </div>
                 </li>
               );
@@ -93,6 +94,7 @@ function PeopleOnItem({ view, people, onLeave, onClose }: { view: SharedView; pe
           </ul>
         )}
       </div>
+      {mentions && <div class="people-ask"><TellMe item={mentions} /></div>}
     </div>
   );
 }

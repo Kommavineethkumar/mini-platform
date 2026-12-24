@@ -1,5 +1,6 @@
-// Lab "replay" (labsReplay): "Rewind to here" on an earlier message takes the chat back to before it and the file changes
-// made after it, with an undo. The file change is made the natural way: the scripted model calls the Editor's write tool
+// Going back in a chat (on for everyone): "Go back to before this…" on an earlier message takes the chat and the file changes
+// made after it back, with an undo, and without asking again per file. The Replay lab (labsReplay) only adds its scrubber.
+// The file change is made the natural way: the scripted model calls the Editor's write tool
 // (`editor__write__v1`), so the Agent keeps a snapshot of the file; the Editor is installed for it (its package is packed
 // into the shared packages folder).
 import { readFileSync, writeFileSync } from "node:fs";
@@ -32,12 +33,17 @@ export default async function (t) {
     return { text: REPLY_TWO };
   });
 
-  const rewindButtons = () => agent.getByRole("button", { name: /^Rewind to here/ });
+  const goBack = async (what) => {
+    const row = agent.locator("[data-item]").filter({ hasText: what }).last();
+    await row.hover();
+    await row.getByRole("button", { name: "More actions for this message" }).click();
+    await agent.getByRole("menuitem", { name: /^Go back to before this/ }).click();
+  };
   const mine = (what) => agent.getByText(what, { exact: false });
   const approve = () => page.getByRole("button", { name: "Approve", exact: true }).first().click({ timeout: 30000 });
   const toastGone =() => page.locator(".mini-toast").first().waitFor({ state: "detached" }).catch(() => undefined);
 
-  await t.check("replay: Rewind to here takes the chat and the later file changes back, and Undo brings both back", async () => {
+  await t.check("replay: Go back takes the chat and the later file changes back, and Undo brings both back", async () => {
     await host.install("dev.mini.editor");
     await t.api("PUT", `apps/${t.AGENT}/settings`, { defaultMode: "full" });
     writeFileSync(join(host.workspace, FILE), ORIGINAL);
@@ -54,33 +60,21 @@ export default async function (t) {
     await mine(REPLY_TWO).first().waitFor();
     assert.equal(onDisk(), CHANGED, "the second run wrote the file through the Editor's tool");
 
-    // 1. off: no rewind on any message.
-    assert.equal(await rewindButtons().count(), 0, "off: no Rewind to here on messages");
-
-    // 2. on
+    // 1. with the lab off: the window says what changes, and nothing happens until the press.
     t.watch();
-    await t.setLab("replay", "labsReplay", true);
-    await t.openAgent();
-    await mine(REPLY_TWO).first().waitFor();
     await toastGone();
-    await rewindButtons().first().waitFor({ state: "attached" });
-    assert.equal(await rewindButtons().count(), 2, "on: Rewind to here on each of the person's two messages");
-    const second = agent.locator("[data-item]").filter({ hasText: "REPLAYTWO change the file" }).filter({ has: rewindButtons() }).last();
-    await second.hover();
-    await second.getByRole("button", { name: /^Rewind to here/ }).click();
-    const panel = agent.getByRole("group", { name: "Rewind to here" });
-    await panel.waitFor();
-    const files = panel.getByRole("list", { name: "Files this takes back" });
+    await goBack("REPLAYTWO change the file");
+    const box = agent.getByRole("dialog", { name: "Go back to before this message" });
+    await box.waitFor();
+    const files = box.getByRole("list", { name: "What changes" });
     await files.waitFor();
-    assert.match(await text(files), new RegExp(`Restore.*${FILE}`), "the confirmation lists the file it takes back");
+    assert.match(await text(files), new RegExp(`${FILE}.*Goes back to how it was`, "s"), "the window lists the file that goes back");
     assert.equal(await files.getByRole("listitem").count(), 1, "exactly the one file");
-    assert.match(await text(panel), /This message and its reply are set aside/, "it says the messages are set aside, not destroyed");
+    assert.match(await text(box), /This message and its reply leave the chat/, "it says what leaves the chat");
     await t.snap(page, "labs-app-agent-replay-confirm");
     assert.equal(onDisk(), CHANGED, "asking does not touch the file");
-    // Putting the file back is a write, which the host asks about; the person has said "always allow" for it,
-    // so the rewind itself carries it out (an approval after the fact would not redo it).
-    await t.api("POST", "rules", { actorKind: "any", actionPattern: "editor.write.v1", decision: "allow" });
-    await panel.getByRole("button", { name: "Rewind and restore 1 file" }).click();
+    // The person's own press: no request per file, in the normal setting that asks before the agent writes.
+    await box.getByRole("button", { name: "Go back", exact: true }).click();
 
     // Confirming: the later messages go, the file is back as it was.
     // (The toast quotes the message, so look for the message's own text exactly.)
@@ -90,14 +84,15 @@ export default async function (t) {
     assert.ok(await bubble("REPLAYONE first message").count() >= 1, "the earlier message stays");
     assert.equal(await mine(REPLY_ONE).count(), 1, "the earlier reply stays");
     await until("the file to be restored on disk", async () => onDisk() === ORIGINAL);
-    const undo = page.getByRole("button", { name: "Undo rewind", exact: true });
-    const undoIn = agent.getByRole("button", { name: "Undo rewind", exact: true });
-    // The toast belongs to the Agent (inside its frame) or the shell; either offers Undo.
-    const offered = async () => (await undo.count()) + (await undoIn.count());
+    const undo = agent.locator(".mini-toast").filter({ hasText: "Went back to before" }).getByRole("button", { name: "Undo", exact: true });
+    const offered = () => undo.count();
     await until("Undo to be offered", async () => (await offered()) > 0);
     await t.snap(page, "labs-app-agent-replay-rewound");
 
-    // 3. a reload keeps all of it, Undo included.
+    assert.equal((await t.api("GET", "requests?status=pending")).length, 0, "nothing waits for an OK");
+
+    // 2. a reload keeps all of it, Undo included; so does turning the lab on.
+    await t.setLab("replay", "labsReplay", true);
     await t.openShell();
     await t.labReads("replay", true);
     await t.openAgent();
@@ -107,7 +102,7 @@ export default async function (t) {
     await until("Undo to be offered after a reload", async () => (await offered()) > 0);
 
     // Undo: the messages and the file change come back.
-    await (await undoIn.count() ? undoIn : undo).first().click();
+    await undo.first().click();
     await mine(REPLY_TWO).first().waitFor();
     assert.ok(await bubble("REPLAYTWO change the file").count() >= 1, "Undo: the later message is back");
     await until("the file to be written again", async () => onDisk() === CHANGED);
@@ -115,10 +110,13 @@ export default async function (t) {
     assert.equal(await mine(REPLY_ONE).count(), 1, "Undo: the earlier reply is still there once");
     t.quiet("replay");
 
-    // 4. off again.
+    // 3. off again: going back is still there.
     await t.setLab("replay", "labsReplay", false);
     await t.openAgent();
     await mine(REPLY_TWO).first().waitFor();
-    assert.equal(await rewindButtons().count(), 0, "off again: Rewind to here is gone");
+    await goBack("REPLAYTWO change the file");
+    await box.waitFor();
+    await box.getByRole("button", { name: "Cancel", exact: true }).click();
+    assert.equal(onDisk(), CHANGED, "Cancel changes nothing");
   });
 }
