@@ -5667,7 +5667,22 @@ impl SqliteTx<'_> {
         )?;
         Ok(())
     }
-    /// `user` sent the work back: what asked them to look at it is read.
+    /// `user` looked at the task's comments up to the one with id `upto`: what teammates wrote to them there is read. What waits
+    /// for an answer stays: the task or a request for it, and a question.
+    pub fn notifications_looked(&mut self, task: &str, user: &str, upto: &str) -> MiniResult<()> {
+        let waits = note_to_reader(&[&HANDED[..], &WANTED, &TO_REVIEW].concat());
+        self.exec(
+            &format!(
+                "UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND kind = 'mention' AND NOT {waits} \
+                 AND instr(body, '?') = 0 AND instr(body, '\u{ff1f}') = 0 \
+                 AND comment_id IN (SELECT c.id FROM task_comments c JOIN task_comments last ON last.id = ?4 AND last.task_id = c.task_id \
+                   WHERE c.task_id = ?1 AND (c.created_at, c.id) <= (last.created_at, last.id))"
+            ),
+            params![task, user, mini_contract::now_ms(), upto],
+        )?;
+        Ok(())
+    }
+    /// `user` sent the work back, or said that it looks good: what asked them to look at it is read.
     pub fn notifications_reviewed(&mut self, task: &str, user: &str) -> MiniResult<()> {
         self.exec(
             &format!("UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND {}", note_to_reader(&TO_REVIEW)),

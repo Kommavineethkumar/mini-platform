@@ -70,8 +70,8 @@ export function isLookUp(e: ActivityEvent): boolean {
 
 /** How far apart two of the same may be and still be one line: longer than that, they are two occasions. */
 export const SAME_WITHIN_MS = 10 * 60_000;
-/** How many times a line stands for, and when the first of them was. */
-export interface Repeat { times: number; since: number }
+/** How many times a line stands for, when the first of them was, and the workspaces they were in, which a row does not say. */
+export interface Repeat { times: number; since: number; workspaces: readonly string[] }
 /**
  * The same thing done again and again, with nothing in between, as one line: the newest, with how often. Only what went through folds;
  * what failed, was refused or was decided is a line of its own. `line`: the words a row shows, so nothing that reads differently folds.
@@ -80,9 +80,12 @@ export function foldRepeats(events: readonly ActivityEvent[], line: (e: Activity
   const rows: ActivityEvent[] = [], repeats = new Map<string, Repeat>();
   let last = "", before: ActivityEvent | undefined;
   for (const e of events) {
-    const key = e.result === "ok" && e.kind !== "request.decided" && e.detail?.decision === undefined ? [e.kind, e.action, e.appId, e.task, e.context?.workspace, JSON.stringify(e.actor), line(e)].join("\0") : "";
+    const key = e.result === "ok" && e.kind !== "request.decided" && e.detail?.decision === undefined ? [e.kind, e.action, e.appId, e.task, JSON.stringify(e.actor), line(e)].join("\0") : "";
     const head = rows[rows.length - 1];
-    if (key && head && before && key === last && before.at - e.at <= SAME_WITHIN_MS) repeats.set(head.id, { times: (repeats.get(head.id)?.times ?? 1) + 1, since: e.at });
+    if (key && head && before && key === last && before.at - e.at <= SAME_WITHIN_MS) {
+      const so = repeats.get(head.id), where = e.context?.workspace, places = so?.workspaces ?? (head.context?.workspace ? [head.context.workspace] : []);
+      repeats.set(head.id, { times: (so?.times ?? 1) + 1, since: e.at, workspaces: where && !places.includes(where) ? [...places, where] : places });
+    }
     else rows.push(e);
     last = key; before = e;
   }

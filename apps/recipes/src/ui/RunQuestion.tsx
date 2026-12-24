@@ -39,7 +39,7 @@ function SoFar({ run, from }: { run: RunRecord; from?: number }) {
             <li key={i} class="pr-step" data-fate={d.fate}>
               <div class="pr-head"><Icon name={d.icon} size={12} /><span class="pr-name"><span class="rc-sub">{i + 1}.</span> <span title={s.action}>{stepName(s)}</span></span><span class="pr-fate">{s.quiet ? "Not needed" : isQuestion(s) && s.status === "ok" ? "Answered" : d.word}</span></div>
               {(s.error || s.note) && <div class="rc-sub rv-text">{maskSecrets([s.error, s.note].filter(Boolean).join(". "))}</div>}
-              {says(s) && <details class="rc-more" open={i === latest}><summary>What it found</summary><div class="pr-body"><Found output={kept.value} bare />{kept.cut && <div class="rc-sub">Only the start is shown.</div>}</div></details>}
+              {says(s) && <details class="rc-more" open={i === latest}><summary>What it found</summary><div class="pr-body"><Found output={kept.value} plain />{kept.cut && <div class="rc-sub">Only the start is shown.</div>}</div></details>}
             </li>
           );
         })}

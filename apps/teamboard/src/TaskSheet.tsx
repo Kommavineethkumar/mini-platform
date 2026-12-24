@@ -1,6 +1,6 @@
 import { bare, boardDoneColumn, reviewMoveReason } from "./core";
 import { Fragment, type ComponentChildren } from "preact";
-import { mergeText, mini, type CollabRoom } from "@mini/sdk";
+import { MAKE_APP_LABEL, mergeText, mini, type CollabRoom } from "@mini/sdk";
 import { viewClient } from "./api";
 import { pickName } from "./boardPeople";
 import { buildTaskPrompt } from "./handoff";
@@ -8,7 +8,7 @@ import { botLabel, loadBotPictures, loadBots, myBotAddress } from "./bots";
 import { applyDecisionTemplate, hasTemplate, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "./decisions";
 import type { BotInfo } from "./bots";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, BotAvatar, Button, Dialog, Disclosure, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, MenuSep, Pill, Popover, Sheet, Skeleton, WentTo, ago, modKey, modPressed, useBringUp, useWentTo, ADD_TO_PROJECT, addToProject, useCanAddToProject, useProjectHere } from "@mini/kit";
+import { Avatar, BotAvatar, Button, Dialog, Disclosure, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, MenuSep, Pill, Popover, Sheet, Skeleton, WentTo, ago, modKey, modPressed, useBringUp, useMakeApp, useWentTo, ADD_TO_PROJECT, addToProject, useCanAddToProject, useProjectHere } from "@mini/kit";
 import { botLookOf, userAddress } from "@mini/types";
 import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
 import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValue, FieldValues, Milestone, Risk, Task } from "./core";
@@ -28,6 +28,8 @@ import { StepsList, StepsStart, useSteps } from "./StepsList";
 import { keepBreaks, onlySteps, stepsOf } from "./steps";
 import { CommentWriters, NotesTaken, TaskPeople, useSayWriting } from "./presence";
 import { onThisBoard, openRecipesFor, useRecipesHere } from "./recipeThis";
+import { taskSeed } from "./makeAppFrom";
+import { makeAppThis } from "./makeAppThis";
 import { TaskProposals } from "./TaskProposals";
 import { usePlanTime } from "./PlanTime";
 import { planTask } from "./taskTime";
@@ -36,6 +38,8 @@ import { useFocusTask } from "./FocusOnTask";
 import { DateOrNone } from "./DateOrNone";
 import { ABOUT, inSight, notesRows, partsOf, placeParts, stepsLead, type AboutId, type PartId } from "./taskLayout";
 import "./taskSheet.css";
+import { MeetingDue } from "./MeetingDue";
+import { NO_TIMES, type MeetingTimes } from "./meetingTimes";
 import { proposalPending } from "./proposalPending";
 import { addLabel, labelChoices } from "./labelPick";
 import { projectRowId } from "./inProject";
@@ -43,6 +47,7 @@ import { shownTask } from "./openTasks";
 import { useHandOver } from "./HandOver";
 import { useHowGoing } from "./AskProgress";
 import { ApprovalSaid, useApprovalWords } from "./ApprovalWords";
+import { useInboxSeen } from "./inboxSeen";
 import { NewBelow, NewLine, useNewLine, type NewComments } from "./NewComments";
 import { ViaPill } from "./ViaPill";
 import { COMMENT_BOX, MentionBox, TOLD_LINE, ToldLine } from "./MentionBox";
@@ -60,10 +65,12 @@ const oneLine = (value: string): string => value.replace(/\s*[\r\n]+\s*/g, " ");
 export type OpenTaskDraft = { comment?: string; notes?: string };
 export type ReadOpenTaskDraft = { api: BoardApi; boardId: string; taskId: string; read: () => OpenTaskDraft | undefined };
 
-export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, origin = null, elsewhere = null, linkedWork = null, onLink, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onStepSaved, onMoveTo, onMoved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, onDuplicate, onCopyTo, comesRound, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
+export function TaskSheet({ presenceRoom = null, reads, following = null, onHeard, linked = null, origin = null, elsewhere = null, linkedWork = null, meetings = NO_TIMES, onLink, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onStepSaved, onMoveTo, onMoved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, onDuplicate, onCopyTo, comesRound, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   /** Which comments are new to this person (NewComments.tsx). */
   reads?: NewComments | undefined;
+  /** Follow, and who does (useFollows.tsx). */
+  following?: ComponentChildren;
   /** The task's comments as this sheet read them, so that the board need not (AskProgress.tsx). */
   onHeard?: ((taskId: string, rows: readonly Comment[]) => void) | undefined;
   /** One surface (labs): a question about this card's versions that waits for an answer, so it stands first. */
@@ -76,6 +83,8 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
   linkedWork?: ComponentChildren;
   /** "Link something…" (LinkFind.tsx): asks what to add to this task from other apps. */
   onLink?: (() => void) | undefined;
+  /** When the meetings among its linked work are. */
+  meetings?: MeetingTimes;
   /** One surface (labs): what the delete dialog adds for a linked card (the other places keep it), or "". */
   deleteNote?: string;
   task: Task; data: BoardData; meId: string; api: BoardApi; today: string; agents: string[];
@@ -324,6 +333,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
   const setDiscard = (review?: typeof discard) => { currentDiscard.current = review; renderDiscard(review); };
   const [showProposals, setShowProposals] = useState(false);
   const recipesHere = useRecipesHere();
+  const makeApp = useMakeApp(); // Labs
   const [sheetMenu, setSheetMenu] = useState<{ x: number; y: number } | null>(null);
   const [reviewDraft, setReviewDraft] = useState<Pick<TaskPatch, "title" | "notes">>();
   useEffect(() => { if (!canEdit) setReviewDraft(undefined); }, [canEdit]);
@@ -436,7 +446,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
         ? { scope, phase: "empty" } : undefined);
       if ("rows" in result) {
         if (!Array.isArray(result.rows)) {
-          setCommentLoadError("Team Board received an incomplete comments list.");
+          setCommentLoadError("Board received an incomplete comments list.");
           return;
         }
         setComments(result.rows);
@@ -495,8 +505,9 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
   };
   const displayedNotes = !data.board.personal && !canEdit ? task : draftDecision;
   const displayedDue = !data.board.personal && !canEdit ? task.due ?? "" : due;
-  const planning = usePlanTime({ task: planTask(task, mini.context), due: displayedDue, today, done: task.column === boardDoneColumn(data.board) });
-  const focusing = useFocusTask({ task, done: task.column === boardDoneColumn(data.board), shared: !data.board.personal });
+  const isDone = task.column === boardDoneColumn(data.board);
+  const planning = usePlanTime({ task: planTask(task, mini.context), due: displayedDue, today, done: isDone });
+  const focusing = useFocusTask({ task, done: isDone, shared: !data.board.personal });
   // Notes that are nothing but steps would say every line twice, so their box folds away. It stays as it is once the person is in it.
   const [notesAs, setNotesAs] = useState<"box" | "fold" | null>(null);
   const folded = notesAs === "fold" || (notesAs === null && onlySteps(displayedNotes.notes));
@@ -544,16 +555,16 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
       const t = await api.updateTask(task.id, { ...patch, ...(patch.column ? { workflowRevision } : {}), ...(sharedBase ? {base:sharedBase}:{}), ...(force?{force:true}:{}) });
       if (!currentSave()) return;
       if (sharedBase && patch.column !== undefined && (t?.id !== task.id || t.boardId !== task.boardId || t.column !== patch.column)) {
-        throw new Error("Team Board could not confirm this status change. Your edit is still here. Check the task before trying again.");
+        throw new Error("Board could not confirm this status change. Your edit is still here. Check the task before trying again.");
       }
       if (!data.board.personal && patch.due !== undefined && (t?.id !== task.id || t.boardId !== task.boardId || t.due !== patch.due)) {
-        throw new Error("Team Board could not confirm this due date. Your edit is still here. Check the task before trying again.");
+        throw new Error("Board could not confirm this due date. Your edit is still here. Check the task before trying again.");
       }
       if (!data.board.personal && patch.title !== undefined) {
         // Portal trims Unicode whitespace before storing the title.
         const savedTitle = patch.title.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
         if (t?.id !== task.id || t.boardId !== task.boardId || t.title !== savedTitle) {
-          throw new Error("Team Board could not confirm this title change. Your edit is still here. Check the task before trying again.");
+          throw new Error("Board could not confirm this title change. Your edit is still here. Check the task before trying again.");
         }
       }
       if (sharedBase && patch.notes !== undefined) {
@@ -563,7 +574,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
         const expectedMerge = merged === null ? null : storedNotes(merged);
         if (t?.id !== task.id || t.boardId !== task.boardId ||
             (t.notes !== storedNotes(patch.notes) && (expectedMerge === null || expectedMerge === task.notes || t.notes !== expectedMerge))) {
-          throw new Error("Team Board could not confirm these notes. Your edit is still here. Check the task before trying again.");
+          throw new Error("Board could not confirm these notes. Your edit is still here. Check the task before trying again.");
         }
       }
       onSaved(t);
@@ -634,6 +645,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
   handWords.current = () => hand.words() || how.words();
   useEffect(() => { if (comments) onHeard?.(task.id, comments); }, [comments]);
   const news = useNewLine({ reads, task, comments, meId, end: listEnd, busy: () => dirty || !!commentDraft.current.text.trim() });
+  useInboxSeen({ on: !personal, api, taskId: task.id, comments, meId, end: listEnd });
   useLayoutEffect(() => {
     if (!blockFollowing) return;
     const blocked = () => !sheet.open || dirty || !draftReviewed() ||
@@ -767,7 +779,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
       if (!data.board.personal && (!c || typeof c.id !== "string" || !c.id.trim() || c.taskId !== task.id ||
           c.body !== body || typeof c.author?.name !== "string" || (meId && c.author.id !== meId) ||
           (c.thread?.parentId ?? null) !== parent || (c.thread && !Array.isArray(c.thread.reactions)))) {
-        setPostError("Team Board could not confirm this comment. Your draft is still here. Check the comments before posting again.");
+        setPostError("Board could not confirm this comment. Your draft is still here. Check the comments before posting again.");
         return;
       }
       addToList(c);
@@ -1042,6 +1054,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
           }}>Bring up in a meeting…</MenuItem>}
           {canAddToProject && meId && <MenuItem icon="folder" onClick={askProject}>{ADD_TO_PROJECT}</MenuItem>}
           {recipesHere && onThisBoard(task, !!data.board.personal, project) && <MenuItem icon="wand" disabled={dirty || saving} onClick={() => { closeSheetMenu(); openRecipesFor(task); }}>Run a recipe on this…</MenuItem>}
+          {makeApp && onThisBoard(task, !!data.board.personal, project) && <MenuItem icon="puzzle" disabled={dirty || saving || steps.busy()} onClick={() => { closeSheetMenu(); makeAppThis(taskSeed(task)); }}>{MAKE_APP_LABEL}</MenuItem>}
           <MenuItem icon="copy" onClick={copyTitle}>Copy title</MenuItem>
         </Popover>
       )}
@@ -1054,7 +1067,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
             onInput={(e) => editDraft(() => setTitle(oneLine(e.currentTarget.value)))}
             onCompositionStart={() => startTaskComposition("title")} onCompositionEnd={e => finishTaskComposition("title", oneLine(e.currentTarget.value))} />
         </span>}
-        sub={<span class="sheet-sub">{kind && <AssigneeMark task={task} size={16} />} {colName}{data.board.project ? ` · ${data.board.project.name}` : data.board.workspace ? ` · ${data.board.workspace.name}` : ""}{decision ? " · Decision" : ""}<TaskPeople room={presenceRoom} taskId={task.id} meId={meId} /></span>}
+        sub={<span class="sheet-sub">{kind && <AssigneeMark task={task} size={16} />} {colName}{data.board.project ? ` · ${data.board.project.name}` : data.board.workspace ? ` · ${data.board.workspace.name}` : ""}{decision ? " · Decision" : ""}<TaskPeople room={presenceRoom} taskId={task.id} meId={meId} />{following}</span>}
         footer={
           discard ? (
             <><span class="grow muted" role="alert">Discard your changes?</span><Button onClick={() => { if (currentDiscard.current === discard) setDiscard(); }}>Keep editing</Button><Button kind="danger"
@@ -1175,6 +1188,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
               </div>}
               {planning.said}
               {planning.panel}
+              <MeetingDue times={meetings} due={displayedDue} today={today} done={isDone} />
             </div>
           </div>
 
