@@ -1,16 +1,16 @@
-// Answering in an inbox row (frame/Inbox.tsx): "I have this" and "Reply" under what was said, and the box a reply is written in.
+// Answering in an inbox row (frame/Inbox.tsx): "I have this", "Give back" and "Reply" under what was said, and the box a reply is written in.
 // The sending, and what was typed, are state/inboxAnswer.ts.
 import { useEffect, useId, useRef } from "preact/hooks";
 import { Button, ErrorNote, Icon } from "@mini/kit";
-import { answerAt, closeAnswer, openAnswer, readTarget, sendAnswer, takeIt, typeAnswer } from "../state/inboxAnswer";
-import { answersFor } from "../state/inboxAnswerLogic";
+import { answerAt, closeAnswer, giveBack, nod, openAnswer, readTarget, sendAnswer, takeIt, typeAnswer } from "../state/inboxAnswer";
+import { NO_ANSWERS, answersFor, type Answers } from "../state/inboxAnswerLogic";
 import type { InboxItem } from "../state/inboxLogic";
 import { isAppNotification } from "@mini/types";
 import { noteWords } from "../state/itemDiscussions";
 
 /** Whether a row can be answered where it is. */
-export function answerable(it: InboxItem): { reply: boolean; take: boolean } {
-  return isAppNotification(it.note) ? { reply: false, take: false } : answersFor(it.note, noteWords.me?.(it.account));
+export function answerable(it: InboxItem): Answers {
+  return isAppNotification(it.note) ? NO_ANSWERS : answersFor(it.note, noteWords.me?.(it.account));
 }
 
 /** What a row shows while it is answered, and after (`NoteWords.answer`). */
@@ -39,24 +39,29 @@ export function InboxAnswer({ it, who, fresh, follow, back }: { it: InboxItem; w
   const key = it.key, a = answerAt(key), can = answerable(it);
   if (a.phase === "done") return <span class="inbox-done"><Icon name="check" size={13} />{a.done}</span>;
   if (a.open) return <Box k={key} who={who} follow={follow} back={back} />;
-  if (!fresh || (!can.reply && !can.take)) return null;
-  const take = async () => { const then = follow(); if (await takeIt(key)) then(); };
+  if (!fresh || (!can.reply && !can.take && !can.nod)) return null;
+  const go = async (answer: (key: string) => Promise<boolean>) => { const then = follow(); if (await answer(key)) then(); };
+  const have = can.back ? "I still have this" : "I have this";
   return (
     <>
       {a.notice && <ErrorNote error={a.notice} quiet />}
       <div class="inbox-answers">
-        {can.take && <Button size="sm" busy={a.phase === "taking"} disabled={a.phase !== "idle"} label={`I have this, tell ${who}`} onClick={() => void take()}>I have this</Button>}
+        {can.back && <Button size="sm" busy={a.phase === "giving"} disabled={a.phase !== "idle"} label={`Give back to ${who}`} onClick={() => void go(giveBack)}>Give back</Button>}
+        {can.take && <Button size="sm" busy={a.phase === "taking"} disabled={a.phase !== "idle"} label={`${have}, tell ${who}`} onClick={() => void go(takeIt)}>{have}</Button>}
+        {can.nod && <Button size="sm" busy={a.phase === "nodding"} disabled={a.phase !== "idle"} label={`${can.nod}: ${who} sees a thumbs up on the task`} onClick={() => void go(nod)}>{can.nod}</Button>}
         {can.reply && <Button size="sm" kind="ghost" disabled={a.phase !== "idle"} label={`Reply to ${who}`} onClick={() => openAnswer(key)}>Reply</Button>}
       </div>
     </>
   );
 }
 
-function Box({ k, who, follow, back }: { k: string; who: string; follow: () => () => void; back: () => void }) {
+/** `ask`: about something the reader gave them; its first words are marked, to be written over or sent as they are. */
+export function Box({ k, who, ask, follow, back }: { k: string; who: string; ask?: boolean; follow: () => () => void; back: () => void }) {
+  const verb = ask ? `Ask ${who}` : `Reply to ${who}`;
   const a = answerAt(k), field = useRef<HTMLTextAreaElement>(null), id = useId();
   const busy = a.phase !== "idle", closed = a.target?.closed;
   // Opened by a press, or drawn again because its row moved: either way the person is writing here.
-  useEffect(() => { const el = field.current; el?.focus({ preventScroll: true }); el?.setSelectionRange(el.value.length, el.value.length); el?.closest("li")?.scrollIntoView?.({ block: "nearest" }); }, []);
+  useEffect(() => { const el = field.current; el?.focus({ preventScroll: true }); el?.setSelectionRange(ask ? 0 : el.value.length, el.value.length); el?.closest("li")?.scrollIntoView?.({ block: "nearest" }); }, []);
   const send = async () => { const then = follow(); if (await sendAnswer(k)) then(); };
   const close = () => { closeAnswer(k); back(); };
   const onKeyDown = (e: KeyboardEvent) => {
@@ -67,7 +72,7 @@ function Box({ k, who, follow, back }: { k: string; who: string; follow: () => (
   };
   return (
     <form class="inbox-say" data-own-escape="" onKeyDown={onKeyDown} onSubmit={(e) => { e.preventDefault(); void send(); }}>
-      <textarea ref={field} class="inp" rows={2} aria-label={`Reply to ${who}`} aria-describedby={`${id}-r`} placeholder={`Reply to ${who}`} value={a.text} readOnly={busy} disabled={!!closed} onInput={(e) => typeAnswer(k, e.currentTarget.value)} />
+      <textarea ref={field} class="inp" rows={2} aria-label={verb} aria-describedby={`${id}-r`} placeholder={verb} value={a.text} readOnly={busy} disabled={!!closed} onInput={(e) => typeAnswer(k, e.currentTarget.value)} />
       <p class="inbox-reads" id={`${id}-r`} role={closed ? "alert" : undefined}>{closed ?? a.target?.reads ?? (a.notice ? "" : "Checking who can read it")}</p>
       {a.notice && a.notice !== closed && <ErrorNote error={a.notice} quiet />}
       <div class="inbox-send">

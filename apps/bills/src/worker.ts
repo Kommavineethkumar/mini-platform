@@ -1,6 +1,7 @@
 // The actions of Bills. The one place that writes: the view, the launcher, the widget and the Agent all come through here. The rules
 // are in core.ts, the words and sums in outlook.ts.
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import {
   type Bill, type BillInput, BILLS_MAX, cancelBill, changeBill, findByName, keepBill, nameTaken, newBill, type PaidInput, payBill, paymentsIn, type PriceInput, problem, readBill, resumeBill, toPay,
@@ -9,6 +10,7 @@ import { currencyOf, guessCurrency, isCurrency } from "./currencies";
 import { addDays, compareDays, dateText, daysBetween, isDay, localDay, whenText } from "./days";
 import { paymentsText } from "./forNote";
 import { findScreen, upcomingScreen, upcomingWidget } from "./glances";
+import { billDates } from "./forSchedule";
 import { type Cash, plainMoney, toDecimal } from "./money";
 import { swap, TRIES, values } from "./kv";
 import { add, averageText, type BillOut, billOut, type BillPage, billPage, type CurrencyOut, currencyOut, type Decision, type MonthOut, type Overview, overview, paymentsWord, reminderText, type Say, toComeText, year } from "./outlook";
@@ -42,6 +44,7 @@ export type Actions = {
   "bills.spending.state.v1": { input: { id?: string }; output: SpendingState };
   "bills.spending.set.v1": { input: Which & { dates?: string[]; there?: boolean }; output: { id: string; dates: string[]; message: string; undo?: Undo } };
   "bills.spending.write.v1": { input: Record<string, never>; output: { written: number; message: string; more: boolean } };
+  "bills.dates.list.v1": { input: DatesInput; output: DatesList };
   "bills.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "bills.launcher.upcoming.v1": { input: Record<string, never>; output: LauncherAnswer };
   "bills.team.v1": { input: Record<string, never>; output: TeamSubs };
@@ -263,6 +266,12 @@ export default defineWorker<Actions>({
     const { bills, cash } = await readAll(ctx), { written, more } = await writeDue(ctx, bills, cash, today()), only = written.length === 1 ? written[0] : undefined;
     const message = only ? `Written into Spending: ${only.bill.name}, ${sayIn(cash)(toDecimal(only.payment.amount, cash), only.payment.estimated)}` : written.length ? `${paymentsWord(written.length)} written into Spending` : "";
     return { written: written.length, message, more };
+  },
+
+  async "bills.dates.list.v1"(input, ctx) {
+    if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
+    const range = parseDatesInput(input), day = today();
+    return { icon: "refresh", dates: datesInRange(billDates((await readAll(ctx)).bills, range, day), range) };
   },
 
   async "bills.remind.v1"(_input, ctx) {

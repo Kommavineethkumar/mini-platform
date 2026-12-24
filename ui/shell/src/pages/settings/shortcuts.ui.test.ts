@@ -138,7 +138,7 @@ describe("recording", () => {
     press("KeyC", "c", mod);
     expect(rowOf("closeView").textContent).toContain("belongs to Copy, paste and undo");
     press("KeyJ", "j", { altKey: true });
-    expect(rowOf("closeView").textContent).toContain(shortcutOs === "linux" ? "Alt on its own opens menus" : "Copy as call");
+    expect(rowOf("closeView").textContent).toContain(shortcutOs === "linux" ? "Alt on its own opens menus" : "shows the command behind an action");
     press("Escape", "Escape");
     expect(recBox()).toBeNull();
     expect(saveShortcutPrefs).not.toHaveBeenCalled();
@@ -192,14 +192,14 @@ describe("the Hyper key", () => {
     expect([...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent?.trim())).not.toContain("Record a key");
   });
 
-  it("records a Hyper chord from a single key", async () => {
+  it("records a Hyper shortcut from a single key", async () => {
     labHyper.value = true;
     await flush();
     // The Hyper chord is recorded from the row's More menu; the row's one button stays Record.
-    expect(btn("Record a Hyper chord for Open inbox")).toBeUndefined();
+    expect(btn("Record a Hyper shortcut for Open inbox")).toBeUndefined();
     click("More for Open inbox");
-    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.trim() === "Record a Hyper chord");
-    if (!item) throw new Error("no Record a Hyper chord row");
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.trim() === "Record a Hyper shortcut");
+    if (!item) throw new Error("no Record a Hyper shortcut row");
     act(() => item.click());
     press("KeyJ", "j");
     expect(shortcutPrefs.value.overrides).toEqual({ openInbox: { hyper: "Hyper+J" } });

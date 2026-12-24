@@ -25,7 +25,7 @@ export function WhoLine({ feed, ctx, client }: { feed: Update[]; ctx: Context; c
       <span class="who-chev" aria-hidden="true"><Icon name="right" size={12} /></span><span>{whoLine(w, span)}</span>
     </button>
     <div id={`${id}-body`} class="who-body" hidden={!open}>
-      <Segmented label="Count check-ins from" value={span} onChange={choose} items={[...SPANS]} />
+      <Segmented kind="choice" label="Count check-ins from" value={span} onChange={choose} items={[...SPANS]} />
       <dl class="who-lists">
         {w.posted.length > 0 && <div><dt>Checked in</dt><dd>{w.posted.map(p => p.name).join(", ")}</dd></div>}
         {!!w.notYet?.length && <div><dt>Not yet</dt><dd>{w.notYet.map(p => p.name).join(", ")}</dd></div>}

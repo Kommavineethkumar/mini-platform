@@ -212,3 +212,10 @@ it("marks a page that agents can only read from under More…, and not in a priv
   show(); more();
   expect(row()).toBeUndefined();
 });
+
+it("every row has an icon, so the words line up and a row is found at a glance", () => {
+  show({ linkUrl: "https://harbourline.example/a", selectionText: "winter train", srcUrl: "https://harbourline.example/a.png", mediaType: "image" }, { onTranslate: vi.fn() });
+  more();
+  expect(rows().length).toBeGreaterThan(12);
+  expect(rows().filter((r) => !r.querySelector("svg")).map((r) => r.textContent)).toEqual([]);
+});

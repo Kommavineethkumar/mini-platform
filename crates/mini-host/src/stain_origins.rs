@@ -3182,14 +3182,14 @@ fn lab_off() -> mini_contract::MiniError {
 /// What the index keeps, read back from the database first: at most [`MAX_LISTED`] entries (see [`Index::kept`]) and how
 /// many more there are. `not_found` with the lab off, as for every route of the lab.
 pub fn list(state: &HostState) -> mini_contract::MiniResult<(Vec<Kept>, usize)> {
-    let mut ix = state.stain_origins.lock().map_err(|_| mini_contract::MiniError::internal("Stain's index is unavailable."))?;
+    let mut ix = state.stain_origins.lock().map_err(|_| mini_contract::MiniError::internal("Mini cannot reach what it kept about web text right now."))?;
     if !lab_on(state) {
         return Err(lab_off());
     }
     let now = mini_contract::now_ms();
     ensure_loaded(state, &mut ix, now);
     if !ix.loaded {
-        return Err(mini_contract::MiniError::internal("Mini could not read what Stain kept. Try again."));
+        return Err(mini_contract::MiniError::internal("Mini could not read what it kept about web text. Try again."));
     }
     let mut out = ix.kept(now);
     persist(state, &mut ix);
@@ -3211,7 +3211,7 @@ pub fn forget_kept(state: &HostState, id: Option<&str>) -> mini_contract::MiniRe
 /// replaces what an earlier one kept (without `undo`, it drops it), so an Undo never brings back what was forgotten since.
 /// No id when nothing was kept for one (forgetting all before the rows could be read back).
 pub fn forget_kept_undo(state: &HostState, id: Option<&str>, undo: bool) -> mini_contract::MiniResult<(usize, Option<String>)> {
-    let mut ix = state.stain_origins.lock().map_err(|_| mini_contract::MiniError::internal("Stain's index is unavailable."))?;
+    let mut ix = state.stain_origins.lock().map_err(|_| mini_contract::MiniError::internal("Mini cannot reach what it kept about web text right now."))?;
     if !lab_on(state) {
         return Err(lab_off());
     }
@@ -3226,11 +3226,11 @@ pub fn forget_kept_undo(state: &HostState, id: Option<&str>, undo: bool) -> mini
     };
     if !ix.loaded {
         // A forget before the rows were read back would be undone when they are.
-        return Err(mini_contract::MiniError::internal("Mini could not read what Stain kept. Try again."));
+        return Err(mini_contract::MiniError::internal("Mini could not read what it kept about web text. Try again."));
     }
     let took = ix.take_entry(id, now);
     if took.is_empty() {
-        return Err(mini_contract::MiniError::not_found("Stain keeps nothing by that id.").with_detail(serde_json::json!({ "reason": "not_kept" })));
+        return Err(mini_contract::MiniError::not_found("Mini keeps no web text by that id.").with_detail(serde_json::json!({ "reason": "not_kept" })));
     }
     let kept = keep_undo(&mut ix, if undo { took } else { Vec::new() }, now);
     persist(state, &mut ix);
@@ -3251,14 +3251,14 @@ fn keep_undo(ix: &mut Index, took: Vec<(String, Run)>, now: i64) -> Option<Strin
 /// Undo the forget [`forget_kept_undo`] answered `undo` for, and write the database to match: how many listed entries
 /// came back, 0 when it can no longer be undone. `not_found` with the lab off, as for every route of the lab.
 pub fn restore_kept(state: &HostState, undo: &str) -> mini_contract::MiniResult<usize> {
-    let mut ix = state.stain_origins.lock().map_err(|_| mini_contract::MiniError::internal("Stain's index is unavailable."))?;
+    let mut ix = state.stain_origins.lock().map_err(|_| mini_contract::MiniError::internal("Mini cannot reach what it kept about web text right now."))?;
     if !lab_on(state) {
         return Err(lab_off());
     }
     let now = mini_contract::now_ms();
     ensure_loaded(state, &mut ix, now);
     if !ix.loaded {
-        return Err(mini_contract::MiniError::internal("Mini could not read what Stain kept. Try again."));
+        return Err(mini_contract::MiniError::internal("Mini could not read what it kept about web text. Try again."));
     }
     let n = ix.restore(undo, now);
     persist(state, &mut ix);
@@ -3289,7 +3289,7 @@ pub fn link_chat(state: &HostState, actor: &Actor, space: &str, chat: Option<&st
         None => None,
     };
     let linked = chat.is_some();
-    let mut ix = state.stain_origins.lock().map_err(|_| mini_contract::MiniError::internal("Stain's index is unavailable."))?;
+    let mut ix = state.stain_origins.lock().map_err(|_| mini_contract::MiniError::internal("Mini cannot reach what it kept about web text right now."))?;
     // Asked again under the lock, as a read does: a link that raced the lab being turned off writes nothing.
     if !lab_on(state) {
         forget_locked(state, &mut ix);

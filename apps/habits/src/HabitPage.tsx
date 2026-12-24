@@ -78,7 +78,7 @@ export function HabitPage({ habit, version, today, onBack, onTick, onDay, onComm
     <>
       <header class="head">
         <IconButton icon="left" label="Back" onClick={onBack} />
-        <div class="head-text"><h1 class="t-head" tabIndex={-1}>{habit.name}</h1><p class="muted">{habit.howOften}, from {longDate(parseDate(habit.from) ?? today, today)}</p></div>
+        <div class="head-text"><h1 class="t-head" tabIndex={-1}>{habit.name}</h1><p class="muted">{habit.howOften}, from {longDate(parseDate(habit.from) ?? today, today)}</p>{habit.ticksWith && !stopped && <p class="muted">{habit.ticksWith.text}</p>}</div>
         <span class="head-acts">
           {stopped || status === "paused" ? <Button kind="primary" onClick={() => onCommand(habit, stopped ? "restart" : "resume")}>Start again</Button> : status === "active" && <Button title="Pause until I start again" onClick={() => onCommand(habit, "pause")}>Pause</Button>}
           {!stopped && <Button onClick={() => onCommand(habit, "edit")}>Edit</Button>}
@@ -102,7 +102,8 @@ export function HabitPage({ habit, version, today, onBack, onTick, onDay, onComm
           {history ? <>
             {history.more && <Button kind="ghost" size="sm" onClick={() => setWeeks(weeks + WEEKS)}>Show earlier weeks</Button>}
             <Calendar history={history} habit={history.habit} today={today} onDay={onDay} />
-            <ul class="legend">{LEGEND.filter(([s]) => seen.has(s)).map(([s, plain]) => [s, s === "off" && habit.every === "week" ? "Not done" : plain] as const).map(([s, words]) => <li key={s}><span class="cell num" data-state={s} aria-hidden="true">7</span>{words}</li>)}</ul>
+            {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+            <ul class="legend" role="list">{LEGEND.filter(([s]) => seen.has(s)).map(([s, plain]) => [s, s === "off" && habit.every === "week" ? "Not done" : plain] as const).map(([s, words]) => <li key={s}><span class="cell num" data-state={s} aria-hidden="true">7</span>{words}</li>)}</ul>
           </> : slow && <Skeleton height={240} radius={10} />}
         </section>
       </div>

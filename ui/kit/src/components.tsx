@@ -362,8 +362,9 @@ export function Field(props: { label?: string; ariaLabel?: string; value: string
           onCompositionStart={props.onCompositionStart} onCompositionEnd={(e) => props.onCompositionEnd?.(e.currentTarget.value)}
           onKeyDown={(e) => {
             if (e.key !== "Enter" || !props.onEnter || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
-            if (e.repeat) { e.preventDefault(); return; }
-            props.onEnter();
+            // Answered here: left to go on, the same press would also press the button that gets the keyboard when `onEnter` closes a dialog.
+            e.preventDefault();
+            if (!e.repeat) props.onEnter();
           }}
           style={{ paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? "var(--fs-sm)" : undefined, opacity: props.disabled ? "var(--op-disabled)" : 1 }} />
         {props.trailing && <span style={{ position: "absolute", right: 6, top: 0, bottom: 0, display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{props.trailing}</span>}
@@ -808,7 +809,7 @@ export function Empty({ icon, title, sub, action, level }: { icon: IconName | st
   const Title = level ? (`h${level}` as "h1" | "h2" | "h3") : "div";
   return (
     <div class="mini-empty">
-      <Tile icon={icon} size={40} color="var(--muted)" bg="var(--wash)" radius={12} />
+      <Tile icon={icon} size={48} color="var(--ink2)" bg="var(--raised)" radius={14} />
       <Title class="et" style={level ? { ...HEADING_RESET, marginBottom: 0 } : undefined}>{title}</Title>
       {sub && <div class="es">{sub}</div>}
       {action && <div class="ea">{action}</div>}

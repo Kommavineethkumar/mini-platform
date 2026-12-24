@@ -1,0 +1,94 @@
+// "What do you want to do first?": the first card on a new Dashboard. Four things to get done, each one press that opens the
+// right apps ready to work; the rest behind More; and under them one quiet line with the setup steps. After two of them it steps
+// back to one line, once setup is done too it is gone, and dismissing it hides it for good in this workspace.
+import { Button, Disclosure, Icon, IconButton, useUnfold } from "@mini/kit";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { FIRST_GOALS, cardGoals, goalAppName, goalOpens, underWay, type CardGoal } from "../core/firstCard";
+import { agentTried, setupSteps, type SetupStep } from "../core/setup";
+import type { Store } from "../store";
+
+/** The Ask box on the Greeting tile, when the layout has one. */
+const askBox = () => document.querySelector<HTMLTextAreaElement>(".greet .cap-in");
+
+/** Ask the agent: the Greeting's Ask box, or the Agent's panel when the layout has none (going there to ask counts). */
+function tryAgent(store: Store): void {
+  const box = askBox();
+  if (box) { box.scrollIntoView?.({ block: "center" }); box.focus(); return; }
+  try { store.host.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { source: "dashboard" } }); store.noteSetup("asked"); }
+  catch { store.say("Couldn't open the Agent."); }
+}
+
+function start(store: Store, g: CardGoal): void {
+  try { for (const o of goalOpens(g)) store.host.openView(o); }
+  catch { store.say(`Couldn't open ${goalAppName(g.gets ?? g.goal.open[0].app)}.`); return; }
+  // Getting an app is not the thing done yet.
+  if (!g.gets) store.noteGoal(g.goal.id);
+}
+
+function Step({ store, s }: { store: Store; s: SetupStep }) {
+  return (
+    <li class="fc-step" data-id={s.id} data-done={s.done ? "" : undefined}>
+      {s.known && <span class="fc-mark" aria-hidden="true">{s.done && <Icon name="check" size={11} stroke={1.8} />}</span>}
+      <span class="fc-step-text">
+        <span>{s.title}{s.known && <span class="mk-sr">{s.done ? " (done)" : " (to do)"}</span>}</span>
+        <span class="muted">{s.detail}</span>
+      </span>
+      {!s.done && <Button size="sm" label={`${s.actionLabel}: ${s.title}`} onClick={() => { if (s.open) store.open(s.open); else tryAgent(store); }}>{s.actionLabel}</Button>}
+    </li>
+  );
+}
+
+export function FirstCard({ store }: { store: Store }) {
+  const flags = store.setup.value, doc = store.doc.value;
+  const [more, setMore] = useState(false);
+  const [again, setAgain] = useState(false);
+  const root = useRef<HTMLElement>(null);
+  const id = useId();
+  const moreUnfold = useUnfold(root, more);
+  const againUnfold = useUnfold(root, again);
+  const on = !!flags && !flags.dismissed;
+  // What it can open, and whether there is a model; read again when an app came or went. A hidden card reads nothing.
+  const decls = store.decls.value;
+  useEffect(() => { if (on) void store.loadFirst(); }, [store, on, decls]);
+  if (!on || !doc || !store.firstRead.value) return null;
+  const pulse = store.pulse.value;
+  const seen = { flags, runs: pulse?.runs ?? null, activity: pulse?.activity ?? null };
+  const steps = setupSteps({ ...seen, inOrg: store.orgWorkspace(), model: store.agentModel.value });
+  const known = steps.filter((s) => s.known), links = steps.filter((s) => !s.known);
+  const done = known.filter((s) => s.done).length;
+  const quiet = underWay(flags, agentTried(seen));
+  if (quiet && done === known.length) return null;
+  const goals = cardGoals(store.installed.value);
+  const shown = more ? goals : goals.slice(0, FIRST_GOALS);
+  const open = !quiet || again;
+  return (
+    <div class="setup-wrap" data-mini-region="setup" data-mini-region-label="First steps">
+      <section class="fc" ref={root} aria-labelledby={open ? `${id}-h` : undefined} aria-label={open ? undefined : "First steps"} data-quiet={quiet ? "" : undefined}>
+        {open && (
+          <>
+            <h2 class="fc-h" id={`${id}-h`}>{quiet ? "What do you want to do next?" : "What do you want to do first?"}</h2>
+            <ul class="fc-goals">
+              {shown.map((g) => (
+                <li key={g.goal.id}>
+                  <button type="button" class="fc-goal" data-goal={g.goal.id} onClick={() => start(store, g)}>
+                    <span class="fc-icon" aria-hidden="true"><Icon name={g.goal.icon} size={16} /></span>
+                    <span class="fc-goal-text"><b>{g.goal.title}</b><span class="muted">{g.gets ? `Get ${goalAppName(g.gets)} from the Library first.` : g.goal.sub}</span></span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        <span class="fc-x"><IconButton icon="x" size={13} label="Hide this card" onClick={() => store.dismissSetup()} /></span>
+        <div class="fc-foot">
+          <Disclosure title="Finish setting up" sub={<span class="num">{`${done} of ${known.length} done`}</span>} class="fc-setup">
+            <ul class="fc-steps">{known.map((s) => <Step key={s.id} store={store} s={s} />)}</ul>
+            {links.length > 0 && <><p class="fc-cap muted">When you need it</p><ul class="fc-steps">{links.map((s) => <Step key={s.id} store={store} s={s} />)}</ul></>}
+          </Disclosure>
+          {open && goals.length > FIRST_GOALS && <Button size="sm" kind="ghost" class="fc-more" expanded={more} onClick={() => { moreUnfold(); setMore(!more); }}>{more ? "Show less" : "More to do"}</Button>}
+          {!open && goals.length > 0 && <Button size="sm" kind="ghost" class="fc-more" expanded={false} onClick={() => { againUnfold(); setAgain(true); }}>Start something else</Button>}
+        </div>
+      </section>
+    </div>
+  );
+}
