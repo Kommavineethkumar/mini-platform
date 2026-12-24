@@ -77,6 +77,10 @@
       "types": "./src/kept.ts",
       "default": "./src/kept.ts"
     },
+    "./cite": {
+      "types": "./src/cite.ts",
+      "default": "./src/cite.ts"
+    },
     "./seam": {
       "types": "./src/seam.ts",
       "default": "./src/seam.ts"
