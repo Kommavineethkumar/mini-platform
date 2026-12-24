@@ -52,6 +52,7 @@ import { useInk } from "./labs/useInk";
 import { useSeamLandings, useSeamSources } from "./labs/useSeams";
 import { useToday } from "./today/useToday";
 import { useOwnNotes } from "./ui/useOwnNotes";
+import { useSharedNote } from "./ui/useSharedNote";
 import type { DeleteReview, LinkReview, Mode, NotesRefs, PurgeChoice, SaveState, Sel } from "./ui/types";
 import type { KeptItem } from "@mini/sdk/kept";
 import { focusMore } from "./ui/EditorMenus";
@@ -1179,6 +1180,11 @@ export function App() {
   const { openCopy, backToTeam, toggleSort: toggleRoomSort } = useCopyActions(collabRefs, { flush, load, connect, resetView, use, sortBy, announce, setPersonalCopy, setError, workspace });
   const ownNotes = useOwnNotes(refs, collabRefs, { own, setOwn, flush, load, connect, resetView, use, backToTeam, announce });
   reach.current = ownNotes.reach;
+  // The team note open here, for Mini's own discussion, faces and hand-over; and the one a teammate sent (ui/useSharedNote.ts).
+  useSharedNote(collabRefs, {
+    id: selId, room, own, blocked: team && briefOpen, ready: notes !== null || listError !== null, connecting, backToTeam, openNote, reach: ownNotes.reach,
+    before: () => { shelf.leave(); setBriefShare(null); setBriefOwner(null); }, setError,
+  });
   /** Sort the list by title or by most recent: in a room, my own view of it; on this device, the app's "Sort notes by" setting. */
   const toggleSort = async () => {
     if (roomRef.current) return toggleRoomSort();
