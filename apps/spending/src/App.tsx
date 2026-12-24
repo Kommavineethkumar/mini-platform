@@ -24,7 +24,7 @@ import { SearchView } from "./SearchView";
 import { SoFarDialog } from "./SoFarDialog";
 import { type Desk, messageOf, minorOf, saveFile, type SetupOut, signedOf, spending, type Undo } from "./shared";
 import { starters } from "./money";
-import { moneyIn, spokenMoney } from "./viewMoney";
+import { moneyIn, spokenMoney } from "@mini/sdk/view-money";
 
 /** How long a message with a way back stays. */
 const TOAST_MS = 8000;
