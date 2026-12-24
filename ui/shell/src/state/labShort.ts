@@ -165,6 +165,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   attention: "Tabs that wait for you move to the top of the list.",
   cuesheet: "Plan a meeting as steps, and move from one to the next.",
   closedtabs: "Lists tabs you closed today in the sidebar. A paired device can read the list too.",
+  sitecards: "Rest on a website's tab to see what matters on its page. You choose what it shows.",
   tabcards: "Rest the pointer on a tab to see a small card about it.",
   tabletrooms: "Rooms work by touch on a tablet.",
   // Panes and layout
@@ -316,6 +317,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",
   replacefiles: "See each change first, then replace a word across the whole folder in one press.",
   filelines: "Sort, number, join or tidy lines, and see the result before you say yes.",
+  // Schedule
+  notetodos: "Dated to-dos in your notes show on their day, beside your events.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */

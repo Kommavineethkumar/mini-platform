@@ -5,7 +5,7 @@ import { Banner, useCollabRoom, useListMotion, inShell } from "@mini/kit";
 import { api, explain } from "./api";
 import { NOTES_ROOM, arrangeNotes, deniedSentence, roomStore, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
 import { useBesideNote } from "./besideNote";
-import { APP_ID, KEY_PREFIX, type AgentAccess, type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, agentsOnlyRead, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine } from "./core";
+import { APP_ID, KEY_PREFIX, LISTED, type AgentAccess, type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, agentsOnlyRead, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine } from "./core";
 import type { ConflictView } from "./ConflictBanner";
 import { conflictSentence, detect, resolve, type Base, type Choice, type Remote } from "./conflict";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
@@ -49,6 +49,8 @@ import type { KeptItem } from "@mini/sdk/kept";
 import { focusMore } from "./ui/EditorMenus";
 import { PublishPage, type PublishTarget } from "./ui/PublishPage";
 import { useShelf } from "./shelf/useShelf";
+import { openParamOf } from "./todos/model";
+import { showTodo } from "./todos/showTodo";
 import { useTodos } from "./todos/useTodos";
 import { findKept, railGroups, shelfItemParam, shelfParam, type RailEntry } from "./shelf/model";
 import { ShelfPicker, ShelfRail } from "./shelf/ShelfRail";
@@ -346,7 +348,13 @@ export function App() {
     const ws = mini.context?.workspace;
     const request = ++listRequest.current, version = listVersion.current;
     try {
-      const result = await store.current.list();
+      let result = await store.current.list();
+      // The list stops at the newest LISTED notes. An older one that is open is read by its id, so it stays open with its words.
+      const s = selRef.current;
+      if (store.current === api && s.kind === "note" && result.length >= LISTED && !result.some((n) => n.id === s.id)) {
+        const open = await api.get(s.id, ws).catch(() => undefined);
+        if (open && open.id === s.id) result = [...result, open];
+      }
       if (request !== listRequest.current || ws !== mini.context?.workspace || ws !== workspace.current) return;
       if (version !== listVersion.current) { void reload(); return; }
       listVersion.current++; setNotes(order(result)); setListError(null); setError(null);
@@ -668,10 +676,14 @@ export function App() {
     return () => { offCtx(); offVis(); offStored(); window.clearTimeout(follow); offSet(); offParams(); offSbOpen(); offSbAct(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("blur", onBlur); };
   }, []);
 
-  /** View params (CONTRACT § 5): `{ noteId }` opens a note (with `rename: true`, ready for a new title), `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ filter: "pinned" | "tasks" }` turns on a quick filter (anything else turns it off), `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview, `{ source: "<app id>/<source id>", item? }` shows another app's source from the rail (one that is not here shows every note). */
+  const openAtTodo = async (id: string, todo: ReturnType<typeof openParamOf>) => {
+    if (await openNote(id) && todo) showTodo(refs, id, todo);
+  };
+
+  /** View params (CONTRACT § 5): `{ noteId }` opens a note (with `rename: true`, ready for a new title; with `todo`, at that to-do's line), `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ filter: "pinned" | "tasks" }` turns on a quick filter (anything else turns it off), `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview, `{ source: "<app id>/<source id>", item? }` shows another app's source from the rail (one that is not here shows every note). */
   function applyParams(p: unknown) {
     if (!p || typeof p !== "object") return;
-    const a = p as { noteId?: unknown; tag?: unknown; kind?: unknown; query?: unknown; filter?: unknown; trash?: unknown; fresh?: unknown; mode?: unknown; source?: unknown; item?: unknown; rename?: unknown };
+    const a = p as { noteId?: unknown; tag?: unknown; kind?: unknown; query?: unknown; filter?: unknown; trash?: unknown; fresh?: unknown; mode?: unknown; source?: unknown; item?: unknown; rename?: unknown; todo?: unknown };
     // `{ source: "dev.mini.agent/memory", item? }`: another app's source in the rail; one not here shows every note.
     if (a.source !== undefined && typeof a.noteId !== "string") {
       const want = shelfParam(a.source), item = shelfItemParam(a.item);
@@ -688,7 +700,7 @@ export function App() {
     if (a.trash === true) void acts.current.openTrash();
     // `{ fresh: true }` (the palette's "Add a note beside"): a new, empty note, ready to type in.
     if (a.fresh === true && typeof a.noteId !== "string") void acts.current.startNew();
-    if (typeof a.noteId === "string") { setRewindLook(rewindLookOf(p)); void (a.rename === true ? sideRows.current.rename(a.noteId) : openNote(a.noteId)); }
+    if (typeof a.noteId === "string") { setRewindLook(rewindLookOf(p)); void (a.rename === true ? sideRows.current.rename(a.noteId) : openAtTodo(a.noteId, openParamOf(a.todo))); }
   }
 
   const trashedForTitle = sel.kind === "trash" ? trash?.find((n) => n.id === sel.id) : undefined;
@@ -728,7 +740,7 @@ export function App() {
   }, [query, kind, notes, searchAttempt]);
 
   // ---- navigation
-  /** Open note `id` from the live notes here. `kin`: asked for from a thread (kinOpen.ts), so an older note than the listed ones is read by its id, and a miss says so in its words. */
+  /** Open note `id` from the live notes here; one older than the listed ones is read by its id. `kin`: asked for from a thread (kinOpen.ts), so a miss says so in its words. */
   const openNote = useCallback(async (id: string, kin = false) => {
     const ws = workspace.current;
     if (deletingRef.current?.id === id && deletingRef.current.ws === ws) return false;
@@ -747,8 +759,8 @@ export function App() {
       }
       if (nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return false;
     } while (version !== listVersion.current);
-    if (!n && kin && store.current === api) {
-      // Kin (kinOpen.ts): a thread's note older than the newest Notes lists is read by its id from this workspace's storage,
+    if (!n && store.current === api) {
+      // A note older than the newest Notes lists (from a link, a search, a thread: kinOpen.ts) is read by its id from this workspace's storage,
       // the key the worker keeps it under, guarded by the workspace. Reading only: it opens as it is, or says Trash.
       let stored: unknown = null;
       try { stored = await mini.kv.get(`${KEY_PREFIX}${id}`, ws); }
@@ -988,7 +1000,7 @@ export function App() {
   const pickRow = useCallback((n: NoteView, trash: boolean) => void (trash ? acts.current.openTrashed(n) : acts.current.select(n)), []);
 
   // ---- preview: ticking a box rewrites exactly that line and saves; [[links]] open (or offer to create) a note
-  const mdActs = useRef({ toggleTask: (_line: number, _checked: boolean) => {}, followLink: (_title: string) => {}, pickTag: (_t: string) => {} });
+  const mdActs = useRef({ toggleTask: (_line: number, _checked: boolean) => {}, followLink: (_title: string, _older?: boolean) => {}, pickTag: (_t: string) => {} });
   mdActs.current = {
     toggleTask: (line: number, checked: boolean) => {
       if (readOnlyRef.current) { denied(); return; }
@@ -998,9 +1010,17 @@ export function App() {
       onInput(next);
       void flush();
     },
-    followLink: (title: string) => {
+    followLink: (title: string, older = false) => {
       const target = findNoteByTitle(notesRef.current ?? [], title);
       if (target) void openNote(target.id);
+      else if (!older && store.current === api && (notesRef.current?.length ?? 0) >= LISTED) {
+        // The note may be older than the listed ones: look through the whole library before offering to make it.
+        const ws = workspace.current, nav = navigation.current;
+        void api.search(title).then((l) => findNoteByTitle(l, title), () => undefined).then((found) => {
+          if (ws !== workspace.current || ws !== mini.context?.workspace || nav !== navigation.current || store.current !== api) return;
+          if (found) void openNote(found.id); else mdActs.current.followLink(title, true);
+        });
+      }
       else if (!readOnlyRef.current) {
         const r = roomRef.current;
         const shared = r && r === teamRoom.current && !copyRef.current && r.scope.kind !== "personal"

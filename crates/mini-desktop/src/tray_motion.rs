@@ -15,10 +15,10 @@ pub enum Moves {
     /// power, or the system's tray is no place for it (Linux: every picture goes over D-Bus, and GNOME keeps each one it was sent).
     #[default]
     Still,
-    /// A change moves, and work starts with one turn; after that a working icon rests (Windows asks for no long-running animation
-    /// in the notification area).
+    /// A change moves, and the petals behind a working Mini turn for a while; after that they rest (Windows asks for no long-running
+    /// animation in the notification area).
     Brief,
-    /// The same, and while work goes on the dots ripple once in a while (macOS).
+    /// The same, and while work goes on they turn on by one petal again and again (macOS).
     Alive,
 }
 
@@ -39,7 +39,9 @@ impl Moves {
 /// Mini at one moment, in the units of the mark (`assets/brand/mini-tray-template.svg`: a 64 x 64 canvas, y down).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pose {
-    /// How far the petals have turned, in degrees.
+    /// The second layer of petals, behind the flower of a working Mini. 0: hidden by it; 1: all the way out, and the flower smaller.
+    pub back: f32,
+    /// How far that layer has turned, in degrees. The flower itself and its face stay as they are.
     pub turn: f32,
     /// Width and height against rest: jelly keeps its volume, so one grows as the other shrinks.
     pub squash: (f32, f32),
@@ -49,8 +51,6 @@ pub struct Pose {
     pub lids: f32,
     /// 0: two eyes; 1: three dots.
     pub dots: f32,
-    /// How far each dot is up.
-    pub ripple: [f32; 3],
     /// How strong the mark is (a paused Mini is pale).
     pub strength: f32,
     /// The size of the corner's dot against rest.
@@ -61,16 +61,16 @@ pub struct Pose {
 pub const PAUSED_STRENGTH: f32 = 0.5;
 
 impl Pose {
-    /// The still picture of `look`.
+    /// The still picture of `look`. It has no petals behind it: they belong to the motion.
     pub fn rest(look: TrayLook) -> Pose {
         let on = |b: bool| if b { 1.0 } else { 0.0 };
         Pose {
+            back: 0.0,
             turn: 0.0,
             squash: (1.0, 1.0),
             lift: 0.0,
             lids: on(look.face == TrayFace::Paused),
             dots: on(look.face == TrayFace::Working),
-            ripple: [0.0; 3],
             strength: if look.face == TrayFace::Paused { PAUSED_STRENGTH } else { 1.0 },
             mark: on(look.mark != TrayMark::None),
         }
@@ -85,15 +85,20 @@ const HOP: f32 = 0.62;
 const DONE: f32 = 0.9;
 /// The icon was pressed: it gives under the finger as the window comes out of it.
 const PRESS: f32 = 0.36;
-/// Work starts with one whole turn of the petals, as in the window (menubar.css `mb-turn`).
-const TURN: f32 = 12.0;
-/// The dots ripple in this time, one after another. Later they do so once in every `REST`.
-const RIPPLE: f32 = 1.2;
-const REST: f32 = 6.0;
-/// Pictures: close together for a short movement, further apart for a long one. The icon is 18 points, so a slow turn moves its edge by
-/// less than half a point in 100 ms.
+/// When work starts, the petals behind turn for this long: one and a half times round, gently in and out.
+const SPIN: f32 = 12.0;
+const SPUN: f32 = 540.0;
+const SOFT: f32 = 1.0;
+/// After that they turn on by one petal in this time, once in every `REST + STEP`. Each stop looks the same, and is no still picture of
+/// something half done.
+const STEP: f32 = 1.4;
+const REST: f32 = 3.6;
+/// Six petals: every 60 degrees they look the same.
+const PETAL: f32 = 60.0;
+/// Pictures: close together for a short movement, further apart for turning petals. The icon is 18 points, so they move by less than
+/// half a point from one picture to the next.
 const QUICK: Duration = Duration::from_millis(33);
-const CALM: Duration = Duration::from_millis(100);
+const CALM: Duration = Duration::from_millis(66);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Act {
@@ -186,13 +191,13 @@ impl TrayMotion {
             return Some(now + QUICK);
         }
         let worked = secs(self.work?, now);
-        if worked < TURN {
+        if worked < SPIN {
             return Some(now + CALM);
         }
         if moves == Moves::Brief {
             return None;
         }
-        let into = (worked - TURN) % (REST + RIPPLE);
+        let into = (worked - SPIN) % (REST + STEP);
         Some(now + if into >= REST { CALM } else { Duration::from_secs_f32(REST - into) + Duration::from_millis(1) })
     }
 
@@ -203,30 +208,28 @@ impl TrayMotion {
         }
         if let Some(at) = self.work {
             let worked = secs(at, now);
-            if worked < TURN {
-                p.turn = 360.0 * ease_in_out(worked / TURN);
-                p.ripple = ripple(worked % RIPPLE / RIPPLE);
+            p.back = 1.0;
+            if worked < SPIN {
+                p.turn = SPUN * soft_ends(worked / SPIN, SOFT / SPIN);
             } else if moves == Moves::Alive {
-                let into = (worked - TURN) % (REST + RIPPLE) - REST;
-                if into > 0.0 {
-                    p.ripple = ripple(into / RIPPLE);
-                }
+                let into = (worked - SPIN) % (REST + STEP) - REST;
+                p.turn = PETAL * ease_in_out(into / STEP);
             }
         }
         let t = secs(self.since, now) / BLEND;
         if t < 1.0 {
             let (e, f) = (ease_out(t), &self.from);
             let mix = |a: f32, b: f32| a + (b - a) * e;
-            // Six petals: every 60 degrees it looks the same, so the way home is the short way on.
-            let left = f.turn.rem_euclid(60.0);
+            // They look the same every 60 degrees, so the way home is the short way on.
+            let left = f.turn.rem_euclid(PETAL);
             if left > 0.0 {
-                p.turn += left + (60.0 - left) * e;
+                p.turn += left + (PETAL - left) * e;
             }
+            p.back = mix(f.back, p.back);
             p.squash = (mix(f.squash.0, p.squash.0), mix(f.squash.1, p.squash.1));
             p.lift = mix(f.lift, p.lift);
             p.lids = mix(f.lids, p.lids);
             p.dots = mix(f.dots, p.dots);
-            p.ripple = [0, 1, 2].map(|i| mix(f.ripple[i], p.ripple[i]));
             p.strength = mix(f.strength, p.strength);
             p.mark = mix(f.mark, p.mark);
         }
@@ -280,13 +283,17 @@ fn ease_in_out(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// One wave through the three dots; at 0 and 1 they lie still.
-fn ripple(t: f32) -> [f32; 3] {
-    const UP: f32 = 3.4;
-    [0.0, 0.16, 0.32].map(|late| {
-        let u = (t - late) / 0.5;
-        if (0.0..1.0).contains(&u) { UP * (std::f32::consts::PI * u).sin().powi(2) } else { 0.0 }
-    })
+/// From 0 to 1 at an even pace, but for the first and the last `soft` of the time, in which it gathers way and loses it.
+fn soft_ends(t: f32, soft: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    let pace = 1.0 / (1.0 - soft);
+    if t < soft {
+        pace * t * t / (2.0 * soft)
+    } else if t > 1.0 - soft {
+        1.0 - pace * (1.0 - t) * (1.0 - t) / (2.0 * soft)
+    } else {
+        pace * (t - soft / 2.0)
+    }
 }
 
 /// The value at `t` on a path of `(time, value)` steps, eased between them.
@@ -379,28 +386,46 @@ mod tests {
             let before = m.pose(Moves::Alive, now);
             m.say(look, Moves::Alive, now);
             let p = m.pose(Moves::Alive, now);
-            for (a, b, what) in [(before.lids, p.lids, "lids"), (before.dots, p.dots, "dots"), (before.strength, p.strength, "strength"), (before.lift, p.lift, "lift"), (before.mark, p.mark, "mark"), (before.turn.rem_euclid(60.0), p.turn.rem_euclid(60.0), "turn")] {
+            for (a, b, what) in [(before.lids, p.lids, "lids"), (before.dots, p.dots, "dots"), (before.strength, p.strength, "strength"), (before.lift, p.lift, "lift"), (before.mark, p.mark, "mark"), (before.back, p.back, "back"), (before.turn.rem_euclid(60.0), p.turn.rem_euclid(60.0), "turn")] {
                 assert!((a - b).abs() < 0.01 || (what == "turn" && (a - b).abs() > 59.9), "{what} at {at}: {a} then {b}");
             }
         }
     }
 
     #[test]
-    fn work_turns_once_then_ripples_now_and_then_on_a_mac_and_rests_on_windows() {
+    fn petals_turn_behind_a_working_mini_and_on_a_mac_go_on_petal_by_petal() {
         let t0 = Instant::now();
         let mut m = TrayMotion::at(IDLE, t0);
         m.say(WORKING, Moves::Alive, t0);
-        assert!(m.pose(Moves::Alive, after(t0, 6.0)).turn > 150.0);
-        assert_eq!(m.frame(Moves::Alive, after(t0, 14.0)), None, "between two ripples it is the still picture");
-        let up = m.frame(Moves::Alive, after(t0, TURN + REST + 0.4)).expect("a ripple").ripple;
-        assert!(up.iter().any(|v| *v > 1.0), "{up:?}");
-        // What an hour of work costs: the first turn, then a dozen pictures every seven seconds, with the event loop asleep between.
+        let at = |moves, s| m.pose(moves, after(t0, s));
+        // They come out, and turn; the face does not move with them.
+        assert!(at(Moves::Alive, 0.02).back < 0.2);
+        let (a, b) = (at(Moves::Alive, 4.0), at(Moves::Alive, 5.0));
+        assert_eq!((a.back, a.dots, a.lids, a.squash), (1.0, 1.0, 0.0, (1.0, 1.0)));
+        assert!((40.0..60.0).contains(&(b.turn - a.turn)), "{} degrees in a second", b.turn - a.turn);
+        // It stops where it began, one petal further, and goes on from there.
+        let full = |t: f32| t.rem_euclid(PETAL).min(PETAL - t.rem_euclid(PETAL));
+        assert!(full(at(Moves::Alive, SPIN - 0.01).turn) < 0.1);
+        for s in [SPIN + 0.1, SPIN + REST, SPIN + REST + STEP - 0.01, SPIN + REST + STEP + 0.1] {
+            assert!(full(at(Moves::Alive, s).turn) < 0.1, "at {s}: {}", at(Moves::Alive, s).turn);
+        }
+        assert!((25.0..35.0).contains(&at(Moves::Alive, SPIN + REST + STEP / 2.0).turn));
+        // On Windows they stay out and rest.
+        let rest = m.frame(Moves::Brief, after(t0, 60.0)).expect("the petals stay out");
+        assert_eq!((rest.back, rest.turn), (1.0, 0.0));
+        // Where nothing may move it is the still picture.
+        assert_eq!((m.frame(Moves::Still, after(t0, 3.0)), m.next(Moves::Still, t0)), (None, None));
+    }
+
+    #[test]
+    fn an_hour_of_work_costs_a_few_pictures_a_second_with_mini_asleep_between() {
+        let t0 = Instant::now();
+        let mut m = TrayMotion::at(IDLE, t0);
+        m.say(WORKING, Moves::Alive, t0);
         let (alive, _) = run(&m, Moves::Alive, t0, 3600.0);
-        assert!(alive < 7000, "{alive} pictures in an hour is under two a second");
+        assert!(alive < 3600 * 5, "{alive} pictures in an hour is under five a second");
         let (brief, last) = run(&m, Moves::Brief, t0, 3600.0);
-        assert!(brief < 140 && last < TURN + 0.2, "{brief} pictures, the last after {last} s");
-        assert_eq!(m.next(Moves::Still, t0), None);
-        assert_eq!(m.frame(Moves::Still, after(t0, 3.0)), None);
+        assert!(brief < 200 && last < SPIN + 0.2, "{brief} pictures, the last after {last} s");
     }
 
     #[test]

@@ -1302,7 +1302,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                             tracing::debug!(%win, "a glance message from a window that may not send it");
                         }
                         ShellIpc::MenubarClose => native.put_back_menubar(),
-                        ShellIpc::MenubarDrag if win == MENUBAR_WINDOW => native.drag_menubar(),
+                        ShellIpc::MenubarDrag if win == MENUBAR_WINDOW => native.drag_menubar(target),
                         ShellIpc::MenubarKeep if win == MENUBAR_WINDOW => native.keep_menubar(),
                         ShellIpc::MenubarUnfolding if win == MENUBAR_WINDOW => native.unveil_menubar(),
                         ShellIpc::MenubarUnfolded if win == MENUBAR_WINDOW => native.menubar_unfolded(),
@@ -1909,7 +1909,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
         let next_clipboard = native.tick_clipboard(now);
         // The menu bar icon's next picture, while it moves, and the menu bar window coming out of it.
         let next_icon = bgrt.tick_icon(now);
-        let next_menubar = native.tick_menubar(now);
+        let next_menubar = native.tick_menubar(target, now);
         // The person let go of a window near another one: its shell starts the attach countdown.
         if magnet_state.waiting_for_release() {
             push_magnet(&native, magnet_state.tick(Current::mouse_released(), now));

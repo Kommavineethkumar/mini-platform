@@ -5,6 +5,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Icon, MenuItem, MenuSep, Popover, Spinner, listStep, useHoverCard } from "@mini/kit";
 import { glanceAudience } from "../../state/glanceSafeStore";
 import { TabCardBody, tabCardOf } from "./tabCard";
+import { SiteCardBody, editLiveCard, hasLiveCard, liveCardsShown } from "./siteCard";
+import { followCard, isFollowed, stopFollowing } from "./followCard";
 import { ARROW_LISTS, focusStop, LISTS, stopAt, stopsOf } from "./listStops";
 import { api, hostUrl } from "../../api/client";
 import { enginesMixed, folded, now, rowShow, sidebarLayoutEntries, toggleFold } from "../../state/sidebar";
@@ -18,7 +20,8 @@ import { actOnRows, closeRows, pickedWith, sharedActs, snoozeRows } from "./pick
 import { Spark } from "./Spark";
 import { askAgentAbout, askSource, askWords, canOpenBeside, openRowBeside } from "./tabActions";
 import { cancelKeyLift, dropOnRow, endDrag, keyLift, keyLiftBlur, keyLiftUp, keyMove, leave, liftDrop, overRow, pairMenuTabs, pairTabs, restoreRowFocus, sbDrag, sbDragAll, sbDrop, sbKeyLift, startDrag } from "./dnd";
-import { labPair, labTabCards } from "../../state/labSignals";
+import { mayHaveLiveCard } from "../../state/siteCard";
+import { labPair, labSiteCards, labTabCards } from "../../state/labSignals";
 import { tapPairTab } from "../../state/pair";
 import { BROWSER_APP, labKin } from "../../state/labs";
 import { windowOfTab } from "../../state/tabWindow";
@@ -156,8 +159,10 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
   const label = rowLabel(f, show, { pane: pane ? PANE_LABEL[pane].toLowerCase() : away ? WINDOW_LABEL.toLowerCase() : undefined, meta: extra || undefined });
   const btn = useRef<HTMLButtonElement>(null);
   // Preview card (Labs: Preview cards for tabs): a tab at rest shows its title, site and picture; none while the row is hidden
-  // from other eyes or the shell is dragging, lifting or picking.
-  const card = labTabCards.value ? tabCardOf(e, { audience: glanceAudience.value, dragging: sbDrag.value !== null || sbKeyLift.value !== null, picking: pickedRows.value.size > 0 }) : null;
+  // from other eyes or the shell is dragging, lifting or picking. Live cards for websites (siteCard.tsx) opens the same card for a
+  // web tab, with what its page says; the picture stays Preview cards' own.
+  const siteCard = hasLiveCard(e);
+  const card = labTabCards.value || siteCard ? tabCardOf(e, { audience: glanceAudience.value, dragging: sbDrag.value !== null || sbKeyLift.value !== null, picking: pickedRows.value.size > 0 }) : null;
   const hc = useHoverCard({ id: key, disabled: !card });
   // Keyboard reorder (TAB-31): this row lifted, or the row the lifted one's placeholder sits beside.
   const lift = sbKeyLift.value;
@@ -182,7 +187,7 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
         onDragStart={(ev) => { ev.stopPropagation(); startDrag(e, ev); }} onDragEnd={endDrag}
         onDragOver={(ev) => overRow(e, ev, ev.currentTarget as HTMLElement)} onDragLeave={(ev) => leave(key, ev)} onDrop={(ev) => dropOnRow(e, ev, ev.currentTarget as HTMLElement)}
         onContextMenu={(ev) => { ev.preventDefault(); openMenu(ev.clientX, ev.clientY); }}>
-        {card && <TabCardBody hc={hc} card={card} />}
+        {card && (siteCard ? <SiteCardBody hc={hc} card={labTabCards.value ? card : { ...card, thumbnail: null }} e={e} /> : <TabCardBody hc={hc} card={card} />)}
         {kids.length > 0 && (
           <button type="button" class="sb-disc" aria-label={open ? `Fold ${e.title}` : `Unfold ${e.title}`} aria-expanded={open} onClick={() => setOpen(!open)}>
             <Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} />
@@ -424,6 +429,8 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
   const fromChat = labKin.value ? foundChatOf(e) : null;
   const canSnooze = !!snooze || e.kind === "tab";
   const canClose = canCloseRow(e);
+  // Live cards for websites: make or change what resting on this site's tab shows.
+  const liveCard = labSiteCards.value && mayHaveLiveCard(e, BROWSER_APP);
   // Rename (state/renameTab.ts): a Browser tab's reset is only in the dialog, and its rename and its group's rename show only when
   // they may be done, since both open the dialog rather than run.
   const browserTab = e.kind === "tab" && e.appId === BROWSER_APP;
@@ -443,7 +450,7 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
   const runAppActs = run ? runActs.filter((a) => !a.destructive) : [];
   const dangerActs = shownActs.filter((a) => a.destructive);
   const runDangerActs = run ? runActs.filter((a) => a.destructive) : [];
-  const core = [true, page, file, madeNote, fromChat, kin, front, beside, toAgent, stackLabel, linksLabel, unpin, canSnooze, canClose].filter(Boolean).length
+  const core = [true, page, file, madeNote, fromChat, kin, front, beside, toAgent, stackLabel, linksLabel, unpin, liveCard, canSnooze, canClose].filter(Boolean).length
     + dangerActs.length + runDangerActs.length;
   // The app's own rows wait behind More… when the menu would run long (frame/menuFold.ts); Close and destructive rows stay last.
   const [more, showMore] = useMoreFold();
@@ -476,6 +483,8 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
       {stackLabel && <MenuItem icon="layers" shortcut={stackKeyShown(e, sidebarLayoutEntries.value, pickedRows.value) ? chordLabel("makeStack") : undefined} onClick={() => { onClose(); makeStackAsk.value = askFor(e, sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{stackLabel}</MenuItem>}
       {linksLabel && <MenuItem icon="copy" onClick={() => { onClose(); void copyPickedLinks(sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{linksLabel}</MenuItem>}
       {unpin && <MenuItem icon="pin" onClick={() => runAct(unpin)}>{unpin.label}</MenuItem>}
+      {liveCard && <MenuItem icon="eye" onClick={() => { onClose(); void editLiveCard(e); }}>Live card…</MenuItem>}
+      {liveCard && (isFollowed(e) || liveCardsShown.value) && <MenuItem icon="pin" onClick={() => { onClose(); if (isFollowed(e)) stopFollowing(); else followCard(e); }}>{isFollowed(e) ? "Stop following its card" : "Follow its card in the top bar"}</MenuItem>}
       {canSnooze && <><MenuSep /><MenuItem icon="clock" onClick={() => { onClose(); onSnooze({ ...m, snooze: true }); }}>Snooze…</MenuItem></>}
       {folded ? <><MenuSep /><MenuItem icon="more" onClick={() => { keepPlace(); showMore(); }}>{MORE_LABEL}</MenuItem></> : <>
         {appActs.length > 0 && <MenuSep />}

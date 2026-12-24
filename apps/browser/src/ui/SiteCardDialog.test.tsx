@@ -1,0 +1,84 @@
+// The live card dialog: what it shows before and after a part is picked, saving, and asking before picked parts are lost.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { signal } from "@preact/signals";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { NO_CARDS, type PageRead, type SiteCards } from "../core/siteCards";
+
+const tabs = signal({ tabs: [{ id: "t", url: "https://shop.example/orders/1234" }] });
+const siteCards = signal<SiteCards>(NO_CARDS), siteCardsOn = signal(true);
+const readPage = vi.fn<(id: string, parts: readonly unknown[]) => Promise<PageRead | null>>();
+const saveSiteCard = vi.fn(async () => true), setReadyCard = vi.fn(async () => true), quietToast = vi.fn();
+const pickElement = vi.fn(async () => ({ state: "picked", selector: "#p", url: "https://shop.example/orders/1234" }));
+let n = 0;
+vi.mock("../tabActions", () => ({ useOcclusion: vi.fn() }));
+vi.mock("../live", () => ({ quietToast }));
+const send = vi.fn(async (_: unknown) => ({}));
+vi.mock("../mini", () => ({ mini: { ui: { toastError: vi.fn() }, intents: { send } } }));
+vi.mock("../state", () => ({ tabs, uid: (p: string) => `${p}-${++n}` }));
+vi.mock("../pages", () => ({ evalIn: async () => ({ text: "Paid", rows: [], label: "Status", mark: null }) }));
+vi.mock("../elementPop", () => ({ pickElement }));
+vi.mock("../siteCards", () => ({ siteCards, siteCardsOn, readPage, saveSiteCard, setReadyCard, removeSiteCard: vi.fn(async () => true), loadSiteCards: async () => {}, mayHaveCard: () => true }));
+const { SiteCardDialog } = await import("./SiteCardDialog");
+const { cardDraft, closeCardDraft, openCardDraft } = await import("../siteCardEdit");
+
+let root: HTMLElement;
+const text = () => document.body.textContent ?? "";
+const press = async (label: string) => { const b = [...document.querySelectorAll("button")].find((x) => x.textContent?.trim() === label); if (!b) throw new Error(`no ${label}`); await act(async () => { b.click(); for (let i = 0; i < 30; i++) await Promise.resolve(); }); await act(async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); }); };
+beforeEach(async () => {
+  vi.clearAllMocks(); siteCards.value = NO_CARDS;
+  readPage.mockImplementation(async (_, parts) => ({ title: "Shop", signIn: false, parts: parts.map(() => ({ found: true, text: "Paid", rows: [] })) }));
+  root = document.createElement("div"); document.body.appendChild(root);
+  await openCardDraft("t");
+  await act(async () => { render(h(SiteCardDialog, { front: "t" }), root); });
+});
+afterEach(() => { act(() => { closeCardDraft(); render(null, root); }); root.remove(); });
+
+it("asks for a part first, and says what a card can't do", () => {
+  expect(text()).toContain("Live card for shop.example");
+  expect(text()).toContain("Pick a part of the page and it shows here.");
+  expect(text()).toContain("What the card reads stays on this device. It can't press anything or read what you type.");
+  expect(text()).not.toContain("Save card");
+});
+it("fills the preview from the page once a part is picked, then saves", async () => {
+  await press("Pick a part of the page");
+  expect(document.querySelector(".sc-preview")?.textContent).toContain("Paid");
+  expect([...document.querySelectorAll("input")].map((i) => i.value)).toEqual(expect.arrayContaining(["shop.example", "Status"]));
+  expect(text()).toContain("Show it on");
+  await press("Save card");
+  expect(saveSiteCard).toHaveBeenCalledTimes(1);
+  expect(quietToast).toHaveBeenCalledWith("Card saved. Rest the pointer on this tab in the sidebar to see it.");
+  expect(cardDraft.value).toBeNull();
+});
+it("asks once before picked parts are lost", async () => {
+  await press("Pick a part of the page");
+  await press("Cancel");
+  expect(text()).toContain("Close without saving this card?");
+  await press("Keep editing");
+  expect(cardDraft.value).not.toBeNull();
+  await press("Cancel"); await press("Close without saving");
+  expect(cardDraft.value).toBeNull();
+  expect(saveSiteCard).not.toHaveBeenCalled();
+});
+it("turns a ready-made card off", async () => {
+  const t = document.querySelector<HTMLElement>('[role="switch"][aria-label="Price card"]');
+  expect(t?.getAttribute("aria-checked")).toBe("true");
+  await act(async () => { t?.click(); });
+  expect(setReadyCard).toHaveBeenCalledWith("price", false);
+});
+it("hands the person's words to the agent as a draft there, and closes", async () => {
+  const field = document.querySelector<HTMLInputElement>('input[placeholder="Order status and delivery day"]');
+  if (!field) throw new Error("no field");
+  await act(async () => { field.value = "price and stock"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await press("Ask the agent");
+  expect(send).toHaveBeenCalledWith({ intent: "ask.agent", data: { prompt: expect.stringContaining("I want it to show: price and stock") } });
+  expect(cardDraft.value).toBeNull();
+});
+it("says when the agent suggested the card, and waits while another tab is in front", async () => {
+  await press("Pick a part of the page");
+  await act(async () => { cardDraft.value = cardDraft.value && { ...cardDraft.value, suggested: true }; });
+  expect(text()).toContain("The agent suggested this card. Check it, then save it or close it.");
+  await act(async () => { render(h(SiteCardDialog, { front: "other" }), root); });
+  expect(text()).not.toContain("Live card for");
+  expect(cardDraft.value).not.toBeNull();
+});

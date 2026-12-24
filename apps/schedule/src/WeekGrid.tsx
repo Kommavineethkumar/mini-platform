@@ -430,7 +430,7 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
                 </span>
               )}
               {(allDay[i] ?? []).map((it) => (
-                <button key={it.id} type="button" class={`ov-chip ${it.source}`} aria-label={itemLabel(it, dayLabel(d))} title={`Open in ${OVERLAY_APP[it.source]}`} onClick={() => onOpenItem(it)}>
+                <button key={it.id} type="button" class={`ov-chip ${it.source}`} aria-label={itemLabel(it, dayLabel(d))} title={it.source === "notes" ? `${it.title}${it.detail ? ` · ${it.detail}` : ""} · Open in Notes` : `Open in ${OVERLAY_APP[it.source]}`} onClick={() => onOpenItem(it)}>
                   <Icon name={OVERLAY_ICON[it.source]} size={11} /><span class="t">{it.title}</span>
                 </button>
               ))}

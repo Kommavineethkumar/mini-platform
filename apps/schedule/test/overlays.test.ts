@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { MiniApiError } from "@mini/sdk";
 import {
-  DEFAULT_SHOWN, boardOverlays, dueMinuteOf, capitalOverlays, focusOverlays, gatherOverlays, installedApps, isTimed, overlaysOnDay, parseShown,
+  DEFAULT_SHOWN, boardOverlays, dueMinuteOf, capitalOverlays, focusOverlays, notesOverlays, gatherOverlays, installedApps, isTimed, overlaysOnDay, parseShown,
   type OverlayClient, type OverlayItem, type Shown,
 } from "../src/overlays";
 
@@ -30,7 +30,7 @@ describe("parseShown", () => {
   it("takes what was remembered and the default for the rest", () => {
     expect(parseShown(undefined)).toEqual(DEFAULT_SHOWN);
     expect(parseShown("nope")).toEqual(DEFAULT_SHOWN);
-    expect(parseShown({ board: false, focus: "no", other: true })).toEqual({ board: false, focus: true, capital: true });
+    expect(parseShown({ board: false, focus: "no", other: true })).toEqual({ board: false, focus: true, capital: true, notes: true });
   });
 });
 
@@ -130,6 +130,22 @@ describe("focusOverlays", () => {
   });
 });
 
+describe("notesOverlays", () => {
+  it("puts a dated to-do on its day, all day, and opens its note at the line", () => {
+    const out = notesOverlays({ todos: [
+      { id: "n1:4", noteId: "n1", note: "Team  offsite", text: "Book the coach", due: "2024-02-05", open: "4:Book the coach 5 Feb" },
+      { id: "n1:5", noteId: "n1", note: "Team offsite", text: "No such day", due: "2024-02-31" },
+      { id: "n1:6", noteId: "n1", text: "", due: "2024-02-05" }, null, "x",
+    ], more: false });
+    expect(out).toEqual([{ id: "notes:n1:4", source: "notes", title: "Book the coach", day: "2024-02-05", detail: "Team offsite", open: { app: "dev.mini.notes", view: "main", params: { noteId: "n1", todo: "4:Book the coach 5 Feb" } } }]);
+  });
+  it("is unavailable, not empty, when the answer is something else", () => {
+    expect(notesOverlays({})).toBeNull();
+    expect(notesOverlays(null)).toBeNull();
+    expect(notesOverlays({ todos: [] })).toEqual([]);
+  });
+});
+
 describe("capitalOverlays", () => {
   it("shows a planned or closed hour as one hour from its start time", () => {
     const out = capitalOverlays({
@@ -180,31 +196,31 @@ describe("gatherOverlays", () => {
     return { invoke, ...(installed ? { installed } : {}) } as unknown as OverlayClient & { invoke: typeof invoke };
   };
   const asked = (c: { invoke: { mock: { calls: unknown[][] } } }) => c.invoke.mock.calls.map((call) => call[0]).sort();
-  const all: Shown = { board: true, focus: true, capital: true };
+  const all: Shown = { board: true, focus: true, capital: true, notes: false };
 
   it("gathers every source that is shown", async () => {
     const got = await gatherOverlays(client(), all);
-    expect(got.state).toEqual({ board: "ok", focus: "ok", capital: "ok" });
+    expect(got.state).toEqual({ board: "ok", focus: "ok", capital: "ok", notes: "off" });
     expect(got.items.map((i) => i.id)).toEqual(["board:t1", "board:t6", "focus:d1", "capital:h1"]);
   });
 
   it("asks nothing of a source that is switched off", async () => {
     const c = client();
-    const got = await gatherOverlays(c, { board: false, focus: true, capital: false });
-    expect(got.state).toEqual({ board: "off", focus: "ok", capital: "off" });
+    const got = await gatherOverlays(c, { board: false, focus: true, capital: false, notes: false });
+    expect(got.state).toEqual({ board: "off", focus: "ok", capital: "off", notes: "off" });
     expect(asked(c)).toEqual(["focus.digest.list.v1", "focus.session.status.v1"]);
   });
 
   it("asks no app anything when every source is switched off", async () => {
     const c = client();
-    const got = await gatherOverlays(c, { board: false, focus: false, capital: false });
-    expect(got).toEqual({ items: [], state: { board: "off", focus: "off", capital: "off" } });
+    const got = await gatherOverlays(c, { board: false, focus: false, capital: false, notes: false });
+    expect(got).toEqual({ items: [], state: { board: "off", focus: "off", capital: "off", notes: "off" } });
     expect(c.invoke).not.toHaveBeenCalled();
   });
 
   it("carries on with the others when one source fails or answers something else", async () => {
     const got = await gatherOverlays(client({ "teamboard.tasks.list.v1": new Error("down"), "capital.hour.list.v1": { nope: true } }), all);
-    expect(got.state).toEqual({ board: "unavailable", focus: "ok", capital: "unavailable" });
+    expect(got.state).toEqual({ board: "unavailable", focus: "ok", capital: "unavailable", notes: "off" });
     expect(got.items.map((i) => i.id)).toEqual(["focus:d1"]);
   });
 
@@ -217,14 +233,14 @@ describe("gatherOverlays", () => {
   it("does not ask an app that is not installed, and says it is missing", async () => {
     const c = client({}, async () => new Set(["dev.mini.focus"]));
     const got = await gatherOverlays(c, all);
-    expect(got.state).toEqual({ board: "missing", focus: "ok", capital: "missing" });
+    expect(got.state).toEqual({ board: "missing", focus: "ok", capital: "missing", notes: "missing" });
     expect(asked(c)).toEqual(["focus.digest.list.v1", "focus.session.status.v1"]);
   });
 
   it("says an app is missing whether or not its dates were switched on", async () => {
     const c = client({ "focus.digest.list.v1": new Error("down") }, async () => new Set(["dev.mini.focus", "dev.mini.capital"]));
-    const got = await gatherOverlays(c, { board: false, focus: true, capital: false });
-    expect(got.state).toEqual({ board: "missing", focus: "unavailable", capital: "off" });
+    const got = await gatherOverlays(c, { board: false, focus: true, capital: false, notes: false });
+    expect(got.state).toEqual({ board: "missing", focus: "unavailable", capital: "off", notes: "missing" });
   });
 
   it("asks every app when it cannot be told which are installed", async () => {
@@ -234,7 +250,7 @@ describe("gatherOverlays", () => {
       async () => { throw new MiniApiError("forbidden", "An unrelated inventory refusal", 403); },
     ]) {
       const c = client({}, installed);
-      expect((await gatherOverlays(c, all)).state).toEqual({ board: "ok", focus: "ok", capital: "ok" });
+      expect((await gatherOverlays(c, all)).state).toEqual({ board: "ok", focus: "ok", capital: "ok", notes: "off" });
       expect(asked(c)).toHaveLength(4);
     }
   });
@@ -242,7 +258,7 @@ describe("gatherOverlays", () => {
   it.each(["capability_not_granted", "capability_not_declared"] as const)("does not try the optional actions after inventory says %s", async (code) => {
     const c = client({}, async () => { throw new MiniApiError(code, "Schedule cannot list apps", 403); });
     expect(await gatherOverlays(c, all)).toEqual({
-      items: [], state: { board: "access-denied", focus: "access-denied", capital: "access-denied" },
+      items: [], state: { board: "access-denied", focus: "access-denied", capital: "access-denied", notes: "access-denied" },
     });
     expect(c.invoke).not.toHaveBeenCalled();
   });

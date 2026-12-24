@@ -87,7 +87,7 @@ export function GlanceProgress({ value, label, cls }: { value: number | null | u
   const pct = typeof value === "number" ? Math.round(Math.min(1, Math.max(0, value)) * 100) : null;
   return (
     <div class={`${cls}${pct === null ? " busy" : ""}`} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined}>
-      <span style={pct === null ? undefined : { width: `${pct}%` }} />
+      <span style={pct === null ? undefined : { transform: `translateX(${pct - 100}%)` }} />
     </div>
   );
 }
