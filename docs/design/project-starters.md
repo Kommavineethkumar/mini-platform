@@ -164,6 +164,19 @@ both are on their Home.
 * **Nothing is sent**, to them or to the team. What waits is listed in the dialog, where whoever wrote it can change it or take it out.
 * **On Home**, whoever invited somebody here is offered to get ready for them, until something is ready, they are here, or "Not now".
   The Portal tells only an owner or admin of the organisation who was invited, so nobody else is offered it there.
+
+## Nobody else is here yet
+
+Somebody who makes a workspace is alone in it until they invite people, and that is done in the Portal app. Home says so in one card,
+"You are the only one in Design", with "Invite people…" (`frame/InviteCard.tsx`, `state/inviteStore.ts`).
+
+* **It opens the Portal's own dialog** on Members, with this workspace ticked. Mini sends nothing itself.
+* **Only for somebody who can do it**: an owner or admin of the organisation, online, in a workspace of a team, with the Portal app on.
+  Never in a personal workspace or a project. It goes away once somebody is here or an invite waits, and "Not now" is for good for that place.
+* **"Invite people…" in the command bar** is there for the same people, also once there is a team.
+* **It comes last on Home.** One suggestion shows at a time, and a waiting card is hidden by a `~` rule in the stylesheet of the card
+  before it. A rule in `home.css` that says `display` for these cards has to be in `:where(.home)`, or it shows them all at once
+  (`frame/oneSuggestion.test.ts`).
 * **When they come**, "Priya joined Design" says to whoever got ready what is on Priya's Home, and offers a time to say hello.
 * **What is kept.** One entry in the place's `starters` room, `coming-<hash>~<who keeps it>`, for 60 days.
 
