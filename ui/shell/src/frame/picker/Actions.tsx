@@ -25,7 +25,7 @@ export function ActionsMenu({ title, find, top, actions, onClose }: { title: str
     if (keyIs("Mod+K", e)) { e.preventDefault(); e.stopPropagation(); onClose(); return; }
     const at = Math.min(sel, found.length - 1);
     // While something is typed the sections are not drawn apart, so the list is one group.
-    const starts = q ? undefined : found.flatMap((a, i) => (i === 0 || a.section !== found[i - 1]!.section ? [i] : []));
+    const starts = q ? undefined : found.flatMap((a, i) => (i === 0 || a.section !== found[i - 1]?.section ? [i] : []));
     const to = listJump(e, { at, count: found.length, starts, list: list.current }) ?? moveBy(e.key, at, found.length);
     if (to !== null) { e.preventDefault(); go(to); return; }
     if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); if (!e.repeat) pick(cur); return; }
