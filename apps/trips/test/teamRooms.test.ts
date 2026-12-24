@@ -765,6 +765,14 @@ describe("a change", () => {
     await seen(asha);
     expect((await asha.full(lisbon)).bookings[0]).toMatchObject({ code: "HX7K2P", note: "Late arrival", onlyYou: true });
     expect((await ben.full(lisbon)).bookings[0]).toMatchObject({ codeWith: "Asha", hasCode: false });
+    // Another computer of hers does not have the code. A change there does not say that nobody has it.
+    const desktop = mini("u1", "Asha");
+    await until(async () => (await desktop.rows()).some((t) => t.id === lisbon && !t.shared?.unread));
+    await desktop.here("trips.booking.update.v1", { trip: lisbon, item, note: "Late arrival, after 11" });
+    await seen(ben);
+    expect((await ben.full(lisbon)).bookings[0]).toMatchObject({ note: "Late arrival, after 11", codeWith: "Asha", hasCode: false });
+    await seen(asha);
+    expect((await asha.full(lisbon)).bookings[0]).toMatchObject({ note: "Late arrival, after 11", code: "HX7K2P", onlyYou: true });
     // Asha changes the code, still for herself; then gives it to everyone.
     await asha.here("trips.booking.update.v1", { trip: lisbon, item, code: "NEW22" });
     expect(JSON.stringify([...team.room(`trip.${lisbon}`).values()])).not.toContain("NEW22");
