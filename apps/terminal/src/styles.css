@@ -562,8 +562,8 @@ body { overflow: hidden; }
   .term .chatview .chat-empty { margin-top: calc(6 * var(--dvh)); }
 }
 /* A narrow pane: a tab is named by its folder alone, so the next one shows its name too, and find keeps its room for the words. */
-/* Two tabs or more there: a long name is cut in its tab, so the open one shows whole and the next one shows it is there. */
-@media (max-width: 480px) { .term .tabs .tab:not(:only-child) { max-width: 34vw; } }
+/* Where the tabs do not fit there they first get narrower, so the open one keeps its mark, the start of its name and its close button. */
+@media (max-width: 720px) { .term .tabs .tab:not(:only-child) { flex: 0 1 auto; min-width: calc(var(--sp-12) * 2); } }
 @media (max-width: 480px) { .term .tab .tshell, .term .findbar .findn:empty { display: none; } }
 @media (max-width: 720px) { .term .viewswitch button { padding-inline: var(--sp-2); } }
 /* Small touches: the person's bubble points at them, working text shimmers, and keys in the hint look like keys. */
