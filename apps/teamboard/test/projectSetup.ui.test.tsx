@@ -10,7 +10,7 @@ vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini:
   get view() { return { id: "main", params: h.params }; }, context: { workspace: "local:ws_1" }, settings: {},
   kv: { get: async (k: string) => structuredClone(h.kv.get(k)), set: async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); }, delete: async () => {} },
   call: async () => ({}), ui: { toast() {}, toastError() {}, openView() {} }, onActive: () => () => {}, activeInterval: () => () => {},
-  on: (name: string, fn: (c: unknown) => void) => { if (name === "command") h.command = fn; return () => {}; },
+  on: (name: string, fn: (c: unknown) => void) => { if (name === "command") { const was = h.command; h.command = (c) => { was?.(c); fn(c); }; } return () => {}; },
 } }));
 vi.mock("../src/live", async (original) => ({ ...(await original<object>()), useLiveSync: () => false }));
 import { Board } from "../src/Board";
@@ -25,7 +25,7 @@ const opened = async () => { await vi.waitFor(() => expect(dialog()?.textContent
 const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim().startsWith(text));
 const press = async (text: string) => { const b = button(text); if (!b) throw new Error(`no ${text}`); await act(async () => { b.click(); }); await settle(); };
 const cards = () => root.querySelectorAll("[data-task]").length;
-beforeEach(() => { h.kv.clear(); h.params = undefined; });
+beforeEach(() => { h.kv.clear(); h.params = undefined; h.command = undefined; });
 afterEach(async () => { await act(() => render(null, root)); });
 
 it("adds the plan from the line over the samples, and one Undo brings the samples back", async () => {

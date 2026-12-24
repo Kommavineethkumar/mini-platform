@@ -22,7 +22,8 @@ export function FirstNote({ where, startNew, startFrom, startKind, onImport, tem
     <div class="first-note">
       <EmptyPanel icon="note" level={2} title="Write your first note" body={where} actions={<>
         <Button kind="primary" icon="plus" onClick={() => void startNew()}>New note<Kbd>{formatShortcut("Mod+N")}</Kbd></Button>
-        <StartFromMenu startFrom={startFrom} startKind={startKind} onImport={onImport} templates={templates} firstShown />
+        <StartFromMenu startFrom={startFrom} startKind={startKind} templates={templates} firstShown />
+        {onImport && <Button kind="ghost" icon="upload" onClick={onImport}>Import notes…</Button>}
       </>} />
       <h3 id="first-note-with">Or begin with one of these</h3>
       <ul aria-labelledby="first-note-with">

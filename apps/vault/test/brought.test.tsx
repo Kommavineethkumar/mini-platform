@@ -54,14 +54,14 @@ it("a vault with only Mini's items offers the first steps, and keeps Mini's fold
   expect(text()).toContain("2 sign-ins Mini uses on this computer");
 });
 
-it("reads a file brought in, once, and saves nothing before Import is pressed", async () => {
+it("reads a file brought in, once, and saves nothing before Add is pressed", async () => {
   await start();
   expect(await bring(CSV)).toEqual({ taken: true });
   expect(await bring(CSV)).toEqual({ taken: true });
   expect(text()).toContain("1 login to add, from Chrome");
   expect(text()).not.toContain("INVENTED");
   expect(mock.create).not.toHaveBeenCalled();
-  await act(async () => button("Import 1 login")?.click());
+  await act(async () => button("Add 1 login")?.click());
   await flush();
   expect(mock.create).toHaveBeenCalledOnce();
 });

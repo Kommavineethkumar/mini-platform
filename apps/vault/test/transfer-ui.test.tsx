@@ -301,7 +301,7 @@ it("takes back what an import added: at once, with a question first, and never k
 
 it("offers the last import later from the import window, and leaves what changed since", async () => {
   await start();
-  await press("Import from another tool");
+  await press("Bring in passwords from a browser");
   await pick(file);
   await press("Add 4 logins");
   await press("Done");
@@ -327,7 +327,7 @@ it("offers the last import later from the import window, and leaves what changed
 
 it("keeps the way back when taking back stops part way", async () => {
   await start();
-  await press("Import from another tool");
+  await press("Bring in passwords from a browser");
   await pick(file);
   await press("Add 4 logins");
   let n = 0;
@@ -345,7 +345,7 @@ it("keeps the way back when taking back stops part way", async () => {
 
 it("reads Bitwarden's JSON with its secure notes, and turns away the encrypted one in plain words", async () => {
   await start();
-  await press("Import from another tool");
+  await press("Bring in passwords from a browser");
   await pick(JSON.stringify({ encrypted: true, passwordProtected: true, data: "2.x" }), "bitwarden.json");
   expect(alertText()).toContain("This Bitwarden file is encrypted");
   await pick(JSON.stringify({ encrypted: false, folders: [{ id: "f", name: "Home" }], items: [
