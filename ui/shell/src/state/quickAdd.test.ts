@@ -113,9 +113,9 @@ describe("a reminder", () => {
     ["remind me to call mum", "reminder Call mum | ?"],
   ])("%s", (typed, want) => { expect(short(read(typed))).toBe(want); });
 
-  it("says that a weekly one is once", () => {
+  it("comes every week on the day said, from the next one", () => {
     const q = reminder("remind me every monday at 9 to file the report");
-    expect([say(q.at), q.repeat, q.notes.length]).toEqual(["2026-12-28 09:00", null, 1]);
+    expect([say(q.at), q.repeat, q.notes.length]).toEqual(["2026-12-28 09:00", { daily: "09:00", days: [1] }, 0]);
   });
   it("is not what a search for reminders asks for", () => {
     for (const s of ["reminder settings", "reminders app", "remind me"]) expect(read(s), s).toBeNull();
@@ -190,3 +190,31 @@ describe("when the clocks change", () => {
     expect(say(reminder("remind me in 3 days to call Bo", fri).at)).toBe("2026-11-02 09:00");
   });
 });
+
+describe("a reminder on days of the week", () => {
+  // Wednesday, 4 March 2026, 10:00.
+  const now = new Date(2026, 2, 4, 10).getTime();
+  const read = (line: string) => { const q = parseQuickAdd(line, { now, order: "dmy" }); return q?.kind === "reminder" ? { title: q.title, repeat: q.repeat, at: new Date(q.at).toDateString(), notes: q.notes } : q; };
+  it.each([
+    ["remind me to put the bins out every thursday at 7pm", "Put the bins out", "19:00", [4], "Thu Mar 05 2026"],
+    ["remind me every weekday at 9 to stretch", "Stretch", "09:00", [1, 2, 3, 4, 5], "Thu Mar 05 2026"],
+    ["remind me to call mum every sat and sun at 11am", "Call mum", "11:00", [0, 6], "Sat Mar 07 2026"],
+    ["remind me to water the plants every monday, wednesday and friday at 8:30", "Water the plants", "08:30", [1, 3, 5], "Fri Mar 06 2026"],
+    ["remind me to stand up every mon to fri at 2pm", "Stand up", "14:00", [1, 2, 3, 4, 5], "Wed Mar 04 2026"],
+    ["remind me to plan the week on mondays at 9am", "Plan the week", "09:00", [1], "Mon Mar 09 2026"],
+    ["remind me to rest on weekends at noon", "Rest", "12:00", [0, 6], "Sat Mar 07 2026"],
+  ])("%s", (line, title, daily, days, at) => { expect(read(line)).toEqual({ title, repeat: { daily, days }, at, notes: [] }); });
+
+  it("takes a part of the day, and seven days as every day", () => {
+    expect(read("remind me to journal every sunday evening")).toMatchObject({ title: "Journal", repeat: { days: [0] } });
+    expect(read("remind me to journal every mon to sun at 9pm")).toMatchObject({ repeat: { daily: "21:00" } });
+    expect(read("remind me to journal every mon to sun at 9pm")).not.toHaveProperty("repeat.days");
+  });
+
+  it("leaves one Monday once, and says what cannot repeat", () => {
+    expect(read("remind me to call Sam on monday at 9am")).toMatchObject({ title: "Call Sam", repeat: null, at: "Mon Mar 09 2026" });
+    expect(read("remind me to pay rent every month at 9am")).toMatchObject({ repeat: null, notes: expect.arrayContaining([expect.stringContaining("on days of the week")]) });
+    expect(read("remind me to swap every other monday at 9am")).toMatchObject({ repeat: null });
+  });
+});
+

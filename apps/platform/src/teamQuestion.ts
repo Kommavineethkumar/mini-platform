@@ -32,14 +32,15 @@ async function messageAt(ctx: WorkerCtx, at: Place, conversation: string, seq: n
 
 /**
  * The open questions of the place, the newest first: those teammates asked that the person has not answered, those the person asked,
- * or all. Whoever asks leaves an entry that says where the question is, so no discussion is read through for them.
+ * or all. `about` keeps those that person asked, or has not answered yet. Whoever asks leaves an entry that says where the question is, so no discussion is read through for them.
  */
-export async function openQuestions(ctx: WorkerCtx, at: Place, show: Show, limit: number): Promise<Pick<TeamQuestions, "questions" | "more" | "gaps">> {
+export async function openQuestions(ctx: WorkerCtx, at: Place, show: Show, limit: number, about?: string): Promise<Pick<TeamQuestions, "questions" | "more" | "gaps">> {
   const [slots, itemsDoc, mine] = await Promise.all([readPicks(ctx, at), readRoom(ctx, at, "items"), portal<{ conversations?: unknown[] }>(ctx, "GET", orgPath(at, "conversations?kind=channel"))]);
   const now = Date.now(), me = at.me.id, talks = new Map(kept(itemsDoc, parseEntry).map((e) => [e.conversation, e]));
   const channels = new Map((Array.isArray(mine?.conversations) ? mine.conversations : []).map(parseConversation).filter((c): c is MailItem => !!c?.open).map((c) => [c.id, c]));
   const answered = new Set(slots.flatMap((s) => (s.kind === "pick" && s.by === me && s.picks.length ? [s.message] : [])));
-  const asks = slots.filter((s): s is Extract<Slot, { kind: "ask" }> => s.kind === "ask" && !s.closed && now - s.at < OPEN_MS && talks.has(s.conversation)
+  const theirs = (s: { by: string; message: string }) => !about || (show === "asked" ? !slots.some((x) => x.kind === "pick" && x.message === s.message && x.by === about && x.picks.length) : s.by === about);
+  const asks = slots.filter((s): s is Extract<Slot, { kind: "ask" }> => s.kind === "ask" && !s.closed && now - s.at < OPEN_MS && talks.has(s.conversation) && theirs(s)
     && (show === "open" || (show === "asked" ? s.by === me : s.by !== me && !answered.has(s.message)))).sort((a, b) => b.at - a.at || b.seq - a.seq);
   const inside = asks.filter((s) => channels.has(s.conversation)), hidden = asks.length - inside.length, looked = inside.slice(0, limit);
   const names = new Map<string, Promise<Names>>();
