@@ -454,3 +454,37 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent reads what a teammate wrote to
     expect(await allowed(asha, "platform.team.message.send.v1", { to: "Zoe", text: "Hello" })).toMatchObject({ done: { status: "failed", why: expect.stringMatching(/Nobody here is called Zoe/) } });
   } finally { await t.end(); }
 }, 120_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("an agent asks a teammate, waits, and has the answer as soon as it is there: by message, by a pick and on a task", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: ["dev.mini.platform"], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben"), his = shell(t, ben);
+    const wait = async (input: Record<string, unknown>) => { const from = Date.now(), { output } = await asha.asAgent("Claude", "platform.team.wait.v1", input); return { ...output, ms: Date.now() - from }; };
+    const { done: sent } = await allowed(asha, "platform.team.message.send.v1", { to: "Ben", text: "Which colour for the page?" }), { conversation, seq } = sent.output;
+    expect(await wait({ conversation, after: seq, seconds: 2 })).toMatchObject({ answered: false, messages: [], after: seq });
+    const answer = wait({ conversation, after: seq, from: "Ben" });
+    await his.portal("POST", `conversations/${conversation}/messages`, { body: "Blue", clientId: "t-2" });
+    const got = await answer;
+    expect(got).toMatchObject({ answered: true, messages: [{ from: "Ben", text: "Blue" }], after: seq + 1 });
+    expect(got.ms).toBeLessThan(10_000);
+
+    // A question with answers, picked by Ben's own agent after he allowed it.
+    await his.keep("Read this first");
+    const about = { app: APP, key: KEY, title: "Launch board", text: "Ship on Friday?" };
+    const { done: asked } = await allowed(asha, "platform.team.question.ask.v1", { ...about, answers: ["Yes", "No"] });
+    const pick = wait({ app: APP, key: KEY, after: asked.output.seq });
+    expect((await allowed(ben, "platform.team.discussion.join.v1", { app: APP, key: KEY })).done.status).toBe("ok");
+    expect((await allowed(ben, "platform.team.question.answer.v1", { ...about, seq: asked.output.seq, pick: ["Yes"] })).done.status).toBe("ok");
+    expect(await pick).toMatchObject({ answered: true, people: 1, question: { answers: [{ text: "Yes", by: ["Ben via Claude"] }, { text: "No", by: [] }] } });
+
+    // On a task: a word there, and then that it is done.
+    const direct = (p: Person, method: string, path: string, body?: unknown) => p.call(method, `/portal/${p.account}/${path}`, body);
+    const { task } = await direct(asha, "POST", `projects/${t.project}/tasks`, { title: "Release page", assignee: `user:${ben.id}` });
+    const { done: on } = await allowed(asha, "platform.team.task.ask.v1", { task: task.id, title: "Release page", to: "Ben", text: "How is it going?" });
+    await direct(ben, "POST", `tasks/${task.id}/comments`, { body: `@{${asha.id}} Nearly there.` });
+    const word = await wait({ task: task.id, after: on.output.after });
+    expect(word).toMatchObject({ answered: true, messages: [{ from: "Ben", text: "@Asha Nearly there." }] });
+    await direct(ben, "PATCH", `tasks/${task.id}`, { column: "done" });
+    expect(await wait({ task: task.id, after: word.after })).toMatchObject({ answered: true, done: true, messages: [] });
+  } finally { await t.end(); }
+}, 120_000);

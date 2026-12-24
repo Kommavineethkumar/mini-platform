@@ -15,6 +15,8 @@
 //
 // Everything in this file but `shrinkPicture` and `peekText` is pure, so the tests check it without a browser.
 
+import { smallPicture } from "@mini/sdk/picture";
+
 /** Creative's own Labs switch, in its manifest (default off). Only making these cards needs it; showing them does not. */
 export const MEDIA_SETTING = "labsMediaCards";
 export function mediaLab(settings: Readonly<Record<string, unknown>> | null | undefined): boolean {
@@ -337,54 +339,10 @@ export const SHARED_NOTE: Record<CardMedia["k"], string> = {
 
 // ---------------------------------------------------------------- the parts that need a browser
 
-/** The step sizes and qualities tried, largest first, until the copy fits. */
-const STEPS: readonly (readonly [number, number])[] = [[720, 0.8], [640, 0.72], [520, 0.66], [420, 0.6], [340, 0.55], [260, 0.5], [200, 0.45]];
-
-/** A picture's size scaled so its longest side is at most `max`. */
-export function fitWithin(w: number, h: number, max: number): { w: number; h: number } {
-  const s = Math.min(1, max / Math.max(w, h));
-  return { w: Math.max(1, Math.round(w * s)), h: Math.max(1, Math.round(h * s)) };
-}
-
-/** `#rrggbb` from red, green and blue. */
-export const toneOf = (r: number, g: number, b: number): string =>
-  `#${[r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("")}`;
-
-/**
- * The small copy of a picture, drawn on this device: it carries pixels only, so where a photo was taken and the camera's
- * details are left behind. Null when the browser cannot open the picture or no copy fits; the caller makes a file card.
- */
+/** The small copy of a picture (`@mini/sdk/picture`): pixels only. Null when the browser cannot open it or no copy fits; the caller makes a file card. */
 export async function shrinkPicture(file: Blob): Promise<PictureMedia | null> {
-  if (typeof createImageBitmap !== "function" || typeof document === "undefined") return null;
-  let bmp: ImageBitmap;
-  try { bmp = await createImageBitmap(file, { imageOrientation: "from-image" }); } catch { return null; }
-  try {
-    const canvas = document.createElement("canvas");
-    const g = canvas.getContext("2d");
-    if (!g) return null;
-    // Its own colour: the whole picture drawn into one pixel.
-    canvas.width = 1; canvas.height = 1;
-    g.drawImage(bmp, 0, 0, 1, 1);
-    let tone: string | undefined;
-    try { const [r = 0, gr = 0, b = 0] = g.getImageData(0, 0, 1, 1).data; tone = toneOf(r, gr, b); } catch { tone = undefined; }
-    for (const [max, quality] of STEPS) {
-      const size = fitWithin(bmp.width, bmp.height, max);
-      canvas.width = size.w; canvas.height = size.h;
-      g.fillStyle = "white";
-      g.fillRect(0, 0, size.w, size.h);
-      g.imageSmoothingQuality = "high";
-      g.drawImage(bmp, 0, 0, size.w, size.h);
-      for (const type of ["image/webp", "image/jpeg"]) {
-        const src = canvas.toDataURL(type, quality);
-        if (!src.startsWith(`data:${type}`)) continue;
-        if (src.length <= MEDIA_LIMITS.src) return { k: "picture", src, w: size.w, h: size.h, ...(tone ? { tone } : {}) };
-        break;
-      }
-    }
-    return null;
-  } finally {
-    bmp.close();
-  }
+  const small = await smallPicture(file, { side: MEDIA_LIMITS.side, chars: MEDIA_LIMITS.src });
+  return small && { k: "picture", ...small };
 }
 
 /** The first lines of a text file, read only as far as MEDIA_LIMITS.peekBytes. */

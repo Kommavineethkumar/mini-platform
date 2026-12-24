@@ -72,7 +72,7 @@ export function ShoppingPage({ shop, desk, more, top, empty, basics }: { shop: S
   const menu: MoreItem[] = [
     ...(basics ? [{ label: "Always at home", icon: "book" as const, onSelect: () => setDialog("basics") }] : []), ...(more ?? []),
     ...(desk.toNote && list.left > 0 ? [{ label: "Put the list in a note", icon: "note" as const, onSelect: () => desk.toNote?.(listNote(list, desk.today), "The list is in a note now.") }] : []),
-    ...(basics && desk.everyWeek ? [{ label: "Put this in a note every week…", icon: "cal" as const, onSelect: desk.everyWeek }] : []),
+    ...(basics && desk.everyWeek ? [{ label: "Put this in a note every week…", icon: "clock" as const, onSelect: desk.everyWeek }] : []),
     ...(items.length && mayWrite ? [{ label: "Empty the list", icon: "trash" as const, danger: true, onSelect: () => clear({ everything: true }) }] : []),
   ];
 
@@ -136,7 +136,7 @@ function ItemDialog({ item, shop, desk, basics, onClose }: { item: ItemOut; shop
     } catch (e) { setError(words(e)); setBusy(false); }
   }
   return (
-    <Dialog title={`Change ${item.name}`} width={380} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} onClick={() => void save()}>Save</BusyButton></>}>
+    <Dialog title={`Change ${item.name}`} width={380} typed={[name, amount, group]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} onClick={() => void save()}>Save</BusyButton></>}>
       <form class="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <Field label="Name" invalid={!!error && !name.trim()} describedBy={errorId} value={name} onInput={(v) => { setName(v.slice(0, THING_MAX)); setError(""); }} />
         <Field label="Amount" value={amount} placeholder="500 g" onInput={(v) => { setAmount(v.slice(0, 60)); setError(""); }} />
@@ -163,7 +163,7 @@ function BasicsDialog({ desk, onClose }: { desk: Desk; onClose: () => void }) {
   }
   const typed = text.split(",").map((t) => capital(t.trim())).filter(Boolean);
   return (
-    <Dialog title="Always at home" sub="These are left out when dishes are added to shopping. You can still type one onto the list." width={420} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
+    <Dialog title="Always at home" sub="These are left out when dishes are added to shopping. You can still type one onto the list." width={420} typed={typed} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
       <form ref={form} class="fields" onSubmit={(e) => { e.preventDefault(); if (items && typed.length) void save([...items, ...typed], `Added: ${typed.join(", ")}`).then(() => setText("")); }}>
         <div class="add-line"><Field ariaLabel="Add something you always have" placeholder="Black pepper" value={text} onInput={setText} /><Button type="submit">Add</Button></div>
         {items && (items.length ? <div ref={chips} class="chips">{items.map((i) => <Chip key={i} onRemove={() => void save(items.filter((x) => x !== i), `Removed: ${i}`)} removeLabel={`Remove ${i}`}>{i}</Chip>)}</div> : <p class="muted">Nothing here, so everything a dish needs goes on the list.</p>)}

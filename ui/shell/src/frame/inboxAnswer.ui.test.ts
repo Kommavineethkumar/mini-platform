@@ -81,7 +81,7 @@ it("shows what was said around it once Reply is pressed, and only then", async (
   const was = portal;
   portal = (method, path, body) => (method === "GET" && path.includes("/messages") ? { messages: all } : was(method, path, body));
   await show(said("n1", "@{user:u} is 3 PM fine?", 10));
-  expect(calls.filter((c) => !c.path.endsWith("/tasks/given"))).toEqual([]);
+  expect(calls.filter((c) => !c.path.endsWith("/tasks/given") && !c.path.endsWith("/conversations/questions"))).toEqual([]);
   act(() => must(button(row("n1"), "Reply")).click());
   await settle();
   const talk = must(row("n1").querySelector(".inbox-talk"));
