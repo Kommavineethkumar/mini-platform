@@ -5,6 +5,7 @@ import { canGetReady, openComing } from "../state/comingStore";
 import { canGoAway, openAway } from "../state/coverStore";
 import { openHelp } from "../state/firstDayStore";
 import { openSteps } from "../state/firstStepsStore";
+import { openGoals, shownGoals } from "../state/goalsStore";
 import { canHand, openHand } from "../state/handWorkStore";
 import { activeTeamScope } from "../state/itemDiscussions";
 import { paletteOpen } from "../state/store";
@@ -21,7 +22,7 @@ const TAKE_OUT = "starter.takeOut", ASK = "starter.ask:", WORD = "starter.word:"
 type Row = { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean };
 
 /** Always a command, so a person can give it a key of their own in Settings. */
-export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () => { paletteOpen.value = false; openStarters(); }, saveAsSet: () => { paletteOpen.value = false; openShape(); }, getReady: () => { paletteOpen.value = false; openComing(); }, wrapUp: () => { paletteOpen.value = false; openWrap(); }, handWork: () => { paletteOpen.value = false; openHand(); }, goAway: () => { paletteOpen.value = false; openAway(); }, getStarted: () => { paletteOpen.value = false; openHelp(); }, readStory: () => { paletteOpen.value = false; openStory(); }, firstSteps: () => { paletteOpen.value = false; openSteps(); }, whoToAsk: () => { paletteOpen.value = false; openAsk(); }, teamWords: () => { paletteOpen.value = false; openWords(); }, meetTeam: () => { paletteOpen.value = false; openTeam(); }, introduceMe: () => { paletteOpen.value = false; openTeam({ write: true }); } };
+export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () => { paletteOpen.value = false; openStarters(); }, saveAsSet: () => { paletteOpen.value = false; openShape(); }, getReady: () => { paletteOpen.value = false; openComing(); }, wrapUp: () => { paletteOpen.value = false; openWrap(); }, handWork: () => { paletteOpen.value = false; openHand(); }, goAway: () => { paletteOpen.value = false; openAway(); }, getStarted: () => { paletteOpen.value = false; openHelp(); }, readStory: () => { paletteOpen.value = false; openStory(); }, firstSteps: () => { paletteOpen.value = false; openSteps(); }, whoToAsk: () => { paletteOpen.value = false; openAsk(); }, teamWords: () => { paletteOpen.value = false; openWords(); }, meetTeam: () => { paletteOpen.value = false; openTeam(); }, goals: () => { paletteOpen.value = false; openGoals(); }, introduceMe: () => { paletteOpen.value = false; openTeam({ write: true }); } };
 export const STARTER_PALETTE_COMMANDS: Row[] = [{
   name: "startWithSet", title: "Start with a set…", sub: "The first items for this workspace or project",
   keywords: ["start", "set", "starter", "template", "project", "launch", "weekly", "kickoff", "begin", "first", "new"], icon: "plus", available: () => canStart.value,
@@ -49,6 +50,9 @@ export const STARTER_PALETTE_COMMANDS: Row[] = [{
 }, {
   name: "teamWords", title: "Words we use…", sub: "What the short names and abbreviations of your team mean, and a way to ask",
   keywords: ["words", "glossary", "dictionary", "abbreviation", "acronym", "jargon", "term", "meaning", "mean", "means", "what", "define", "stands for", "new"], icon: "book", available: () => wordsScope.value?.self != null,
+}, {
+  name: "goals", title: "Goals…", sub: "What this workspace or project is working toward, and how far each one is",
+  keywords: ["goal", "goals", "objective", "target", "aim", "plan", "priority", "progress", "toward", "okr", "quarter"], icon: "flag", available: () => activeTeamScope.value?.self != null && (!alone.value || shownGoals.value !== null),
 }, {
   name: "handWork", title: "Hand over your work…", sub: "Give your tasks, discussions and topics here to a teammate, with a note",
   keywords: ["hand", "over", "handover", "leave", "leaving", "holiday", "away", "give", "reassign", "pass", "tasks", "cover", "offboard"], icon: "users", available: () => canHand.value && !alone.value,

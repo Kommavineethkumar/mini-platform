@@ -17,6 +17,7 @@ import { statusWords } from "../state/teamStatusLogic";
 import { openTeam } from "../state/aboutStore";
 import { openAsk } from "../state/whoToAskStore";
 import { canGoAway, openAway } from "../state/coverStore";
+import { openGoals } from "../state/goalsStore";
 import { canHand, openHand } from "../state/handWorkStore";
 import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
 import { MyStatus } from "./MyStatus";
@@ -177,6 +178,7 @@ function TeamMore({ onClose }: { onClose: () => void }) {
           <Button size="sm" kind="ghost" icon="chat" onClick={go(openDiscussionList)}>Discussions</Button>
           <Button size="sm" kind="ghost" icon="history" onClick={go(() => openActivity())}>What changed</Button>
           <Button size="sm" kind="ghost" icon="bookmark" onClick={go(() => openShelf())}>Team shelf</Button>
+          {scope.self && <Button size="sm" kind="ghost" icon="flag" title="What you are working toward together, and how far it is" onClick={go(() => openGoals())}>Goals…</Button>}
           {scope.self && <Button size="sm" kind="ghost" icon="user" title="What everybody does, and how to reach them" onClick={go(() => openTeam())}>Meet your team…</Button>}
           {scope.self && <Button size="sm" kind="ghost" icon="users" title="Who in your team looks after what" onClick={go(() => openAsk())}>Who to ask…</Button>}
           {canHand.value && <Button size="sm" kind="ghost" icon="send" title="Give what you do here to a teammate" onClick={go(() => openHand())}>Hand over your work…</Button>}

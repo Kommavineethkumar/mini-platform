@@ -31,6 +31,7 @@ import { askSentence } from "../state/askWords";
 import { agentApp, appById, launchable, layout, openCore, openView, pendingRequests, recents, reviewRequestId } from "../state/store";
 import { framesOf, post } from "./bridge";
 import { DeskToday, HourArc, HourLight } from "./DeskHour";
+import { HomeGoals } from "./HomeGoals";
 import { HomeSection } from "./HomeSection";
 import { HomeShelf } from "./HomeShelf";
 import { WithTeam, useTeamNews } from "./HomeTeam";
@@ -350,6 +351,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
           <div class="home-side">
             {live && <RightNow rows={live.rows} onMenu={setMenu} />}
             <WithTeam news={news} />
+            <HomeGoals quiet={quiet === true} />
             <HomeShelf {...shelf} />
             {desk && <DeskToday column={column} />}
           </div>
