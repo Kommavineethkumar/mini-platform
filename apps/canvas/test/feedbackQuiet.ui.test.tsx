@@ -19,7 +19,7 @@ const reviewer: BoardBot = { key: "k1", botId: "bot_rev", title: "Reviewer", add
 let host: HTMLElement | null = null;
 afterEach(() => { if (host) { render(null, host); host.remove(); host = null; } });
 
-function mount(head: Thread) {
+function mount(head: Thread, onClose = () => {}) {
   const entries: { id: string; value: Note; seq: number }[] = [{ id: T, value: head, seq: 1 }];
   const views: ThreadView[] = [{ id: T, value: head, replies: [], orphan: false }];
   const room = {
@@ -33,7 +33,7 @@ function mount(head: Thread) {
   act(() => {
     render(<FeedbackPanel room={room} state={{ entries, arrangement: {}, peers: [], readOnly: false, status: "live" } as unknown as FeedbackProps["state"]} error={null} views={views}
       focus={FRAME} frameName={() => "Frame 1"} frameExists={() => true} framesReady me={ME} composeRequest={0}
-      onShow={() => {}} onClose={() => {}} />, el);
+      onShow={() => {}} onClose={onClose} />, el);
   });
   return { el, room };
 }
@@ -77,4 +77,24 @@ it("moves the bots hint into the strip's title while bots are listed, and keeps 
   expect(el.querySelector(".chat-note")?.textContent).toContain("Add one of your bots");
   act(() => { render(<BoardBotsBar view={view} readOnly />, el); });
   expect(el.querySelector(".chat-note")?.textContent).toContain("view only");
+});
+
+it.each([{ isComposing: true }, { keyCode: 229 }])("does not close the Comments panel on an IME Escape (%j)", async (init) => {
+  const onClose = vi.fn();
+  const { el, room } = mount(newThread(FRAME, ME, "Fictional first pass", 1), onClose);
+  const close = el.querySelector<HTMLButtonElement>('button[aria-label="Close comments"]');
+  if (!close) throw new Error("missing close comments control");
+  close.focus();
+  const press = async (opts: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...opts });
+    await act(() => { close.dispatchEvent(event); });
+    return event.defaultPrevented;
+  };
+  expect(await press(init)).toBe(false);
+  expect(onClose).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(close);
+  expect(room.update).not.toHaveBeenCalled();
+  expect(await press()).toBe(true);
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(room.update).not.toHaveBeenCalled();
 });

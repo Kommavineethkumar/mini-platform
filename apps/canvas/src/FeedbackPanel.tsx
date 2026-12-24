@@ -390,7 +390,7 @@ export function FeedbackPanel(p: FeedbackProps) {
   return (
     <aside class="chat feedback" aria-label={title} data-mini-region="feedback" data-mini-region-label="Comments" {...leavingProps(!!p.leaving)} onKeyDown={(e) => {
       // Escape closes Comments (on a phone, the sheet) as its close button does, unless a field, menu or dialog used it.
-      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.repeat || closeReview) return;
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat || closeReview) return;
       e.preventDefault();
       e.stopPropagation();
       requestClose();
