@@ -150,6 +150,7 @@ const MENU_READ_LATER: ToolbarMenuEntry = { id: "menu:readLater", label: "Read l
 const MENU_SEP_2: ToolbarMenuEntry = { id: "s2", kind: "sep" };
 const MENU_COPY_LINK: ToolbarMenuEntry = { id: "menu:copyLink", label: "Copy link", icon: "link" };
 const MENU_TEAM_PAGE: ToolbarMenuEntry = { id: "menu:teamPage", label: "Add to team reading list…", icon: "book" };
+const MENU_SITE_NOTE: ToolbarMenuEntry = { id: "menu:siteNote", label: "Note about this site…", icon: "edit" };
 const MENU_SEND_PAGE: ToolbarMenuEntry = { id: "menu:sendPage", label: "Send to a teammate…", icon: "users" };
 const MENU_WT_ON: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users" };
 const MENU_WT_OFF: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users", disabled: true };
@@ -285,7 +286,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   m.push(MENU_FIND_TABS);
   m.push(i.closedCount === 0 ? MENU_REOPEN_DISABLED : MENU_REOPEN_ENABLED);
   if (!i.standalone) {
-    if (i.teamPage) m.push(MENU_TEAM_PAGE, MENU_SEND_PAGE);
+    if (i.teamPage) m.push(MENU_TEAM_PAGE, MENU_SEND_PAGE, MENU_SITE_NOTE);
     if (i.pick) m.push({ id: "menu:pickPage", label: i.pick, icon: "star" });
     m.push(i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON);
   }

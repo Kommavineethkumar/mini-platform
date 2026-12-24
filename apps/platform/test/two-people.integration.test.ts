@@ -6,6 +6,7 @@ import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
 import { itemLink } from "@mini/types/itemLink";
 import { activityId } from "@mini/types/teamActivity";
 import { shelfValue } from "@mini/types/teamShelf";
+import { dayAfter } from "@mini/types/teamStatus";
 import { team } from "../../../tools/e2e/two-people";
 
 const APP = "dev.mini.canvas", KEY = "board_1", ID = discussionEntryId(APP, KEY);
@@ -271,6 +272,22 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent says who is here now and what 
 
     await beat(ben);
     expect((await until(asha, (r) => !r.Ben?.here)).Ben).not.toHaveProperty("item");
+
+    // Ben's agent says he is out, after Ben saw the words and when they end: Asha's reads it while he is away, with whose words they are.
+    const allowed = async (p: Person, action: string, input: Record<string, unknown> = {}) => {
+      const { request } = await p.asAgent("Claude", action, input), card = (await p.call("GET", "/requests")).find((r: { id: string }) => r.id === request).detail.card;
+      await p.call("POST", `/requests/${request}/decide`, { decision: "allow_once" });
+      return { card, done: await p.asAgent("Claude", action, input).catch((e: Error) => ({ status: "failed", why: e.message })) };
+    };
+    const day = dayAfter(Date.now(), 11), out = await allowed(ben, "platform.team.status.set.v1", { text: "Back in the new year", until: day });
+    expect(out.card).toMatchObject({ what: { text: "Set your status for your team" }, preview: { text: `Back in the new year\nUntil ${day}` }, undo: { state: "undoable" } });
+    expect(out.done.output).toMatchObject({ until: day, workspaces: [expect.any(String)] });
+    expect((await ask(asha)).Ben).toMatchObject({ status: { text: "Back in the new year", until: day, via: "Claude" } });
+    // Vic may only look, so nothing is said for him.
+    expect(JSON.stringify((await allowed(vic, "platform.team.status.set.v1", { text: "Out", until: "cleared" })).done)).toContain("may look at this workspace");
+    expect((await ask(asha)).Vic).not.toHaveProperty("status");
+    expect((await allowed(ben, "platform.team.status.clear.v1")).done.output).toMatchObject({ cleared: true });
+    expect((await ask(asha)).Ben).not.toHaveProperty("status");
   } finally { await t.end(); }
 }, 120_000);
 
