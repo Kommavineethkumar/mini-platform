@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.flashcards",
   "name": "Flashcards",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2279,7 +2279,18 @@
             "badge": "2",
             "icon": "layers"
           }
-        ]
+        ],
+        "value": 3,
+        "footer": {
+          "text": "Review 12 cards",
+          "open": {
+            "app": "dev.mini.flashcards",
+            "view": "main",
+            "params": {
+              "review": true
+            }
+          }
+        }
       }
     }
   ],

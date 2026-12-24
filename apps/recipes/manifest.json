@@ -1502,6 +1502,35 @@
       "handler": "worker"
     },
     {
+      "id": "recipes.run.stop.v1",
+      "title": "Stop a run",
+      "description": "Stops a recipe or routine run that is going: the steps after the one running now do not run. Only for the person, from Recipes or Notes.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "runId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "stopping": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stopping"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "recipes.note.runs.v1",
       "title": "A recipe note's runs",
       "description": "The last runs of a recipe note, newest first, as Recipes kept them, and the note's schedule if it has one (never the note's text). Only for the person, from Notes or Recipes.",

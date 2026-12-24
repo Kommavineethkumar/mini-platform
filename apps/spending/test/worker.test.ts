@@ -51,6 +51,11 @@ describe("adding", () => {
     expect((await run("spending.add.v1", { amount: 5 })).message).toBe("Added ₹5 to Other.");
     expect((await run("spending.month.v1", { month: "2026-11" })).total).toBe(-12.5);
   });
+  it("writes money that came back as such, unless it is said to be none", async () => {
+    expect((await run("spending.add.v1", { text: "500 refund shoes" })).message).toBe("Added ₹500 back for refund shoes to Shopping.");
+    expect((await run("spending.add.v1", { text: "40 refund fee", moneyBack: false })).entry.moneyBack).toBe(false);
+    expect((await run("spending.month.v1", {})).total).toBe(-460);
+  });
   it("learns the category from the person's own entries", async () => {
     const id = await add("80 lunch");
     await run("spending.update.v1", { id, category: "Fun" });
@@ -106,7 +111,10 @@ describe("a month", () => {
     host.clock.set(new Date(2027, 0, 1, 0, 0, 30));
     expect(await run("spending.month.v1", {})).toMatchObject({ month: "2027-01", total: 0, count: 0, comparison: null });
     await add("60 taxi");
-    expect((await run("spending.month.v1", {})).comparison).toBe("₹60 more than by this day in December 2026");
+    // Nothing was spent by the 1st of December: a comparison would only say the total again.
+    expect(await run("spending.month.v1", {})).toMatchObject({ comparison: null, compared: null });
+    host.clock.set(new Date(2027, 0, 31, 9));
+    expect((await run("spending.month.v1", {})).comparison).toBe("₹20 more than by this day in December 2026");
   });
   it("reads damaged values as nothing, and writes over them", async () => {
     restore();
@@ -214,6 +222,15 @@ describe("the currency, limits and categories", () => {
     expect((await run("spending.update.v1", { id: e?.id ?? "", category: "Dog", note: "x" })).entry.category).toBe("Dog");
     await run("spending.category.save.v1", { category: "Dog", hidden: false });
     expect((await run("spending.setup.v1", {})).categories.map((c) => c.name).slice(-2)).toEqual(["Dog", "Other"]);
+  });
+  it("puts an entry back into a category hidden since", async () => {
+    const id = await add("20 cinema");
+    await run("spending.category.save.v1", { category: "Fun", hidden: true });
+    const moved = await run("spending.update.v1", { id, category: "Food" });
+    expect((await run("spending.update.v1", moved.undo.input as { id: string })).entry.category).toBe("Fun");
+    const s = await run("spending.launcher.month.v1", {}), items = "sections" in s ? s.sections.flatMap((x): LauncherItem[] => x.items) : [];
+    const again = items.find((i) => i.title === "cinema")?.actions?.find((a) => a.title === "Add the same today");
+    expect((await run("spending.add.v1", (again?.do === "run" ? again.input : {}) as { amount: number })).entry).toMatchObject({ what: "cinema", amount: 20 });
   });
   it("refuses a second one of the same name, an empty name, and hiding Other", async () => {
     await run("spending.category.save.v1", { category: "Fun", hidden: true });
@@ -381,11 +398,15 @@ describe("entries another app writes", () => {
     expect((await run("spending.restore.v1", { id: entry.id })).entry).toMatchObject({ amount: 12500, addedBy: "Bills" });
     expect(await as(other, "spending.linked.update.v1", { ...at, remove: true })).toEqual({ result: "gone" });
   });
-  it("can be written again after the person deleted them, when their app asks", async () => {
+  it("can be written again after the person deleted them, when their app asks, and are not there twice when that is undone", async () => {
     const { entry } = await as(bills, "spending.add.v1", rent);
-    await run("spending.delete.v1", { id: entry.id });
+    const gone = await run("spending.delete.v1", { id: entry.id });
     expect((await as(bills, "spending.linked.v1", { prefix: "" })).entries).toEqual([]);
-    expect((await as(bills, "spending.add.v1", rent)).already).toBeUndefined();
+    const fresh = await as(bills, "spending.add.v1", { ...rent, date: "2026-11-30" });
+    expect(fresh.already).toBeUndefined();
+    const back = await run("spending.restore.v1", gone.undo.input as { id: string });
+    expect(back).toMatchObject({ entry: { id: fresh.entry.id }, message: "Rent is in Spending already." });
+    expect((await run("spending.search.v1", { query: "rent" })).count).toBe(1);
   });
 });
 
@@ -414,6 +435,12 @@ describe("the launcher and the widget", () => {
     const empty = await run("spending.widget.month.v1", {});
     expect(checkWidgetData(empty)).toBeNull();
     expect(empty.empty?.text).toBe("Nothing written down in December yet.");
+    expect(empty.add).toMatchObject({ field: "text", placeholder: "12.50 lunch" });
+    await host.run(worker, empty.add?.id ?? "", { [empty.add?.field ?? ""]: "12 coffee" });
+    const typed = await run("spending.widget.month.v1", {});
+    expect(typed).toMatchObject({ value: "₹12", add: { id: "spending.add.v1" }, glance: { text: "1 entry today" } });
+    await expect(host.run(worker, empty.add?.id ?? "", { text: "coffee" })).rejects.toThrow("Start with the amount");
+    await run("spending.delete.v1", { id: (await run("spending.month.v1", {})).entries[0]?.id ?? "" });
     await add("300 groceries");
     await add("40 bus yesterday");
     expect(await run("spending.widget.month.v1", {})).toMatchObject({ kind: "metric", value: "₹340", caption: "in December", footer: { text: "Food ₹300 · Transport ₹40" }, glance: { text: "1 entry today" } });

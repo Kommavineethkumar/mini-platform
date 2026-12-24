@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.bills",
   "name": "Bills",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -936,7 +936,7 @@
     {
       "id": "bills.add.v1",
       "title": "Add a bill",
-      "description": "Adds a subscription or a regular bill the person already has. It pays nothing and signs up for nothing. Use this when they mention something they pay again and again. Ask for the next date when it is not said: without it, the first payment is one time around from today.",
+      "description": "Adds a subscription, a regular bill, or one that comes once, which the person has to pay. It pays nothing and signs up for nothing. Use this when they mention something they pay again and again, or have to pay by a day. Ask for the next date when it is not said: without it, the first payment is one time around from today.",
       "input": {
         "type": "object",
         "properties": {
@@ -954,7 +954,7 @@
           },
           "howOften": {
             "type": "string",
-            "description": "Like “1 month”, “2 weeks”, “3 months” or “1 year”"
+            "description": "Like “1 month”, “2 weeks”, “3 months” or “1 year”, or “once” for a bill that does not come again"
           },
           "next": {
             "type": "string",
@@ -1271,7 +1271,7 @@
           },
           "howOften": {
             "type": "string",
-            "description": "Like “1 month”, “2 weeks”, “3 months” or “1 year”"
+            "description": "Like “1 month”, “2 weeks”, “3 months” or “1 year”, or “once” for a bill that does not come again"
           },
           "next": {
             "type": "string",
@@ -2577,6 +2577,10 @@
           "message": {
             "type": "string"
           },
+          "spending": {
+            "type": "string",
+            "description": "What became of the entries written into Spending, when there were any."
+          },
           "undo": {
             "type": "object",
             "properties": {
@@ -3054,6 +3058,7 @@
         "kind": "list",
         "title": "Bills",
         "subtitle": "$84.99 still to come in March",
+        "unit": "bills",
         "glance": {
           "text": "2 bills this week",
           "icon": "cal"
@@ -3062,7 +3067,25 @@
           {
             "title": "Electricity",
             "subtitle": "Was due yesterday · about $62",
-            "icon": "bell"
+            "icon": "bell",
+            "action": {
+              "id": "bills.paid.v1",
+              "label": "Mark as paid",
+              "icon": "check",
+              "input": {
+                "id": "electricity",
+                "date": "2026-03-23"
+              },
+              "done": "Marked as paid",
+              "undo": {
+                "id": "bills.paid.v1",
+                "input": {
+                  "id": "electricity",
+                  "date": "2026-03-23",
+                  "paid": false
+                }
+              }
+            }
           },
           {
             "title": "Music",
