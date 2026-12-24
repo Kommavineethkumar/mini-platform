@@ -1,6 +1,7 @@
 // "Open now" (openNow.ts) in this window: what is open here and in Mini's other windows, going to it, and what else can be done
 // with it. What an app keeps private is listed by the app's name alone: a private tab, an item in the Vault, a view whose own
 // sidebar row is marked private.
+import { takesBack } from "../../state/launcherUndo";
 import { computed, effect, signal } from "@preact/signals";
 import { activeContext, appById, attachHere, closeViewGlided, closeView, focused, focusedId, focusView, isRuntimeWindow, itemTitle, layout, openView, peerWindows, replaceLayout, tearOff, titles, toast } from "../../state/store";
 import { closeParked, discarding, parked, parkedTitle } from "../../state/frames";
@@ -141,7 +142,7 @@ function close(v: OpenView): void {
   closeViewGlided(v.id);
   // The Browser's own params can hand a live tab over: never replayed.
   const params = it.appId === BROWSER_APP ? undefined : it.params;
-  toast(`Closed ${openName(v)}.`, { icon: "check", private: true, action: "Undo", undo: true, onAction: () => { openView({ appId: it.appId, viewId: it.viewId, slot: it.slot, ...(it.slot === "pane" ? { placement: "beside" as const } : {}), ...(params !== undefined ? { params } : {}) }); } });
+  toast(`Closed ${openName(v)}.`, { icon: "check", private: true, action: "Undo", undo: true, onAction: takesBack(`Closed ${openName(v)}.`, () => { openView({ appId: it.appId, viewId: it.viewId, slot: it.slot, ...(it.slot === "pane" ? { placement: "beside" as const } : {}), ...(params !== undefined ? { params } : {}) }); }) });
 }
 
 /** The others of this window: its panes, the one at the bottom and what runs hidden. The side panel is part of the window. */

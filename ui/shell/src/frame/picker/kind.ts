@@ -17,6 +17,7 @@ const BY_ID: readonly (readonly [string, string])[] = [["get:", "App"], ["snippe
 /** The word for `it`, or null where it would say nothing new: a row that is not one of a kind (an answer, an undo), one whose
  *  second line is the word already, and, with nothing typed, one under a heading that names the kind. */
 export function kindWord(it: PaletteItem, heading?: string, typed = true): string | null {
+  if (it.id.startsWith("line:")) return null; // One line of a file or note, under its name.
   if (it.id.startsWith("quick:new-")) return null; // Under "New" (palette/make.ts), where the others have no word either.
   if (it.kind === "shared" && it.id.startsWith("team-decision:")) return "Decision";
   const word = it.id.startsWith("typed:look:") ? "App" : it.kind === "view" ? BY_ID.find(([start]) => it.id.startsWith(start))?.[1] : WORD[it.kind];
