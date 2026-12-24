@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.16.0",
+  "version": "1.17.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1444,7 +1444,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, list your next meetings and put a task on the list of the one you pick, and, with its Labs switch on, read when your Schedule is busy to say what fits today"
+      "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, list your next meetings and put a task on the list of the one you pick, and, with its Labs switch on, read when your Schedule is busy and the hours you work to say what fits today"
     },
     {
       "id": "portal.api",
