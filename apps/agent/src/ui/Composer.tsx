@@ -20,7 +20,7 @@ import { dayLabel } from "../core/stream/days";
 import { pastMessages, recallStep, type Recalled } from "./pastMessages";
 import { BUILTIN_TEMPLATES, UI_SLASH_COMMANDS, mentionAt, savedWords, type AtMention, type MentionKind } from "../core/templates";
 import { CHAT_MODE_INFO, CHAT_MODES, chatModeOf, foldsWork, type ChatMode } from "../core/chat-mode";
-import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate, type RunOwnerView } from "../core/types";
+import { INTERACTION_MODES, type BudgetQuestion, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate, type RunOwnerView } from "../core/types";
 import { slashPrompts, type TeamPrompt } from "../core/team/prompts";
 import { readSettings } from "../core/settings";
 import { modelKey } from "../platform/common";
@@ -436,16 +436,28 @@ export function ContextMeter({ c, s, inPlace }: { c: Controller; s: UiState; inP
   );
 }
 
-/** A run reached its token budget: continue for another budget's worth, or stop. */
+/** What the card says: a run at its token budget, or at the money it may spend. */
+function budgetWords(q: BudgetQuestion, step: number): { label: string; lead: string; more: string } {
+  if (!q.money) return { label: "Token budget reached", lead: `This run has used ${kTokens(q.used)} tokens`, more: `Its budget is ${kTokens(q.limit)}. Continue for another ${kTokens(Math.max(1, step))}, or stop here and keep what it found.` };
+  const spent = q.used < 0.005 ? "almost nothing" : `${q.money.about ? "about " : ""}$${q.used.toFixed(2)}`, limit = `$${q.limit.toFixed(2)}`;
+  return {
+    label: "Spending limit reached",
+    lead: `This run has cost ${spent}`,
+    more: `${q.used < q.limit ? `The next step could go over your ${limit} limit.` : `Your limit is ${limit}.`} Continue up to $${q.money.raised.toFixed(2)}, or stop here and keep what it found.`,
+  };
+}
+
+/** A run reached what it may use: continue for another budget's worth, or stop. */
 export function BudgetCard({ c, s }: { c: Controller; s: UiState }) {
   const q = s.budgetAsk;
   if (!q || !s.session.running || s.session.waiting || s.session.runId !== q.runId) return null;
+  const w = budgetWords(q, c.budgetStep());
   return (
-    <div class="req" role="alertdialog" aria-label="Token budget reached">
+    <div class="req" role="alertdialog" aria-label={w.label}>
       <Icon name="warn" size={16} color="var(--agent-ink)" />
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div class="q">This run has used {kTokens(q.used)} tokens</div>
-        <div class="sub">Its budget is {kTokens(q.limit)}. Continue for another {kTokens(Math.max(1, c.budgetStep()))}, or stop here and keep what it found.</div>
+        <div class="q">{w.lead}</div>
+        <div class="sub">{w.more}</div>
         <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
           <Button size="sm" kind="primary" onClick={() => c.answerBudget("continue", q)}>Continue</Button>
           <Button size="sm" onClick={() => c.answerBudget("stop", q)}>Stop</Button>
