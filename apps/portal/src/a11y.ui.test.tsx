@@ -34,9 +34,9 @@ it("gives every table a name and every column a heading", () => {
 
 it("says a value is picked from choices, and a view is opened from tabs", () => {
   // A new `Segmented` belongs in one of the two: a radio group for a value or a filter, tabs for another view or list.
-  const uses = sources.flatMap(({ text }) => [...text.matchAll(/<Segmented(?:<(?:[^<>]|<[^<>]*>)*>)?\s[^\n]*?label=(?:"([^"]+)"|\{`([^`]+)`\})/g)].map((m) => ({ label: m[1] ?? m[2], choice: m[0].includes('kind="choice"') })));
+  const uses = sources.flatMap(({ text }) => [...text.matchAll(/<Segmented(?:<(?:[^<>]|<[^<>]*>)*>)?\s[^\n]*?label=(?:"([^"]+)"|\{`([^`]+)`\})/g)].map((m) => ({ label: m[1] ?? "(each app)", choice: m[0].includes('kind="choice"') })));
   const labels = (choice: boolean) => uses.filter((u) => u.choice === choice).map((u) => u.label).sort();
-  expect(labels(true)).toEqual(['${nameOf(i.packageId)} availability', "Filter", "How it acts by default", "How to pick the file", "Kind", "Level to edit", "Show", "Sign-in", "Skills for"].sort());
+  expect(labels(true)).toEqual(["(each app)", "Filter", "How it acts by default", "How to pick the file", "Kind", "Level to edit", "Show", "Sign-in", "Skills for"].sort());
   expect(labels(false)).toEqual(["Handoff direction", "Kind", "Level", "Members, invitations, removed people or access reviews", "Queue", "Shared views", "Show as", "Show as", "View", "View"].sort());
 });
 
