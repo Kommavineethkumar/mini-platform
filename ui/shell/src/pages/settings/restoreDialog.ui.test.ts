@@ -27,9 +27,9 @@ const type = async (text: string, v: string) => {
   const i = document.getElementById(id) as HTMLInputElement;
   await act(() => { i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); });
 };
-const choose = async () => {
+const choose = async (file = new File(["abc"], "mine.minibackup")) => {
   const input = document.querySelector(".mini-file-in") as HTMLInputElement;
-  Object.defineProperty(input, "files", { value: [new File(["abc"], "mine.minibackup")], configurable: true });
+  Object.defineProperty(input, "files", { value: [file], configurable: true });
   await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
   await settle();
 };
@@ -60,11 +60,24 @@ describe("the rows", () => {
     await click("Make a backup");
     expect(all()).toContain("Not in the file: Files on this computer (pictures and PDFs in notes too), settings, installed apps");
   });
+  it("say of a new backup that it was made, not that it was saved: a download can still fail or be called off", async () => {
+    vi.spyOn(api, "dpBackup").mockResolvedValue({ file: btoa("abc"), bytes: 3 } as never);
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
+    await act(() => { render(h(BackupSection, {}), root); }); await settle();
+    await click("Make a backup");
+    await type("Backup passphrase", "the phrase I chose"); await type("Repeat passphrase", "the phrase I chose");
+    status = { lastAt: Date.now(), undo: null };
+    await click("Make backup"); await settle();
+    expect(all()).toContain("Last backup made today.");
+    expect(all()).toMatch(/Your backup is ready: mini-backup-[\d-]+\.minibackup \(3 bytes\)\. Check that it is where you save files/);
+    expect(all()).not.toContain("Saved mini-backup");
+  });
   it("offer the last restore to undo, ask first, and say what happened", async () => {
     status = { lastAt: Date.now(), undo: { id: "17", at: Date.now(), until: Date.now() + 1e9, added: 2, replaced: 1 } };
     const undo = vi.spyOn(api, "dpRestoreUndo").mockResolvedValue({ undone: { removed: 2, putBack: 1, changed: 0, workspacesKept: 0 } });
     await act(() => { render(h(BackupSection, {}), root); }); await settle();
-    expect(all()).toContain("Last backup: today.");
+    expect(all()).toContain("Last backup made today.");
     expect(all()).toContain("Added 2 entries and replaced 1.");
     await click("Undo the restore");
     expect(undo, "it asks first").not.toHaveBeenCalled();
@@ -79,6 +92,21 @@ describe("the rows", () => {
 });
 
 describe("the restore", () => {
+  it("does not read a file that is larger than Mini can restore, or an empty one, and says why", async () => {
+    await act(() => { render(h(BackupSection, {}), root); }); await settle();
+    await click("Restore from a backup");
+    for (const [size, why] of [[600 * 1024 * 1024, "larger than Mini can restore"], [0, "This file is empty"]] as const) {
+      const file = new File(["abc"], "mine.minibackup"), read = vi.spyOn(file, "arrayBuffer");
+      Object.defineProperty(file, "size", { value: size });
+      await choose(file);
+      expect(read).not.toHaveBeenCalled();
+      expect(all()).toContain(why);
+    }
+    expect(api.dpBackupInspect).not.toHaveBeenCalled();
+    await choose();
+    expect(all()).not.toContain("This file is empty");
+    expect(labelled("Backup passphrase")).toBeDefined();
+  });
   it("looks inside first; keeping what is here is chosen, and the plain press sends no choices", async () => {
     const restore = vi.spyOn(api, "dpRestore").mockResolvedValue({ restored: { kv: { restored: 12, skipped: 5, added: 12, replaced: 0, kept: 5 } } });
     await open(seen());

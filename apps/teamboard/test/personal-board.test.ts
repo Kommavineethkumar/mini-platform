@@ -309,6 +309,8 @@ describe("worker actions in a local workspace", () => {
     await create({ title: "Sort the photos", assignee: "agent:Helper" }, ctx);
     expect(await mine()).toEqual(["Water the plants"]);
     const [starter] = (await list({ query: "Move this card" }, ctx)).tasks;
+    // The list other apps read says which these are, until they are touched.
+    expect((await list({}, ctx)).tasks.filter((t) => t.starter)).toHaveLength(3);
     await new Promise((r) => setTimeout(r, 2));
     await update({ id: starter?.id ?? "", column: "doing" }, ctx);
     expect(await mine()).toEqual(["Move this card to Doing", "Water the plants"]);

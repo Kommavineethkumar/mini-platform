@@ -1,6 +1,7 @@
 // The launcher's side of "Answer here": when its row is offered, and what the answer view may do outside itself (put the words
 // where the person was typing, save a note, go on in the Agent, open Settings › Models). The exchange is in memory only: it is
 // dropped when the launcher closes or is shown again, when the workspace changes and when Mini locks.
+import * as MINI from "@mini/types/appIds";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ActionInfo } from "@mini/types";
 import { paletteFits, paletteSession } from "../../state/desktopBridge";
@@ -14,7 +15,7 @@ import type { BarSelection } from "./barRows";
 import { attachmentsOf, type Mention } from "./mention";
 import { readMentions, type Read } from "./mentionRun";
 
-const AGENT_APP = "dev.mini.agent", NOTE_CREATE = "notes.create.v1", MODELS_PAGE = "settings/models";
+const AGENT_APP = MINI.agent, NOTE_CREATE = "notes.create.v1", MODELS_PAGE = "settings/models";
 
 /** One question and what followed it. `turns` is replaced as the exchange goes on, never changed in place. */
 export interface Exchange { asked: Asked; turns: Turn[] }

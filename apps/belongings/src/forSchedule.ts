@@ -6,7 +6,7 @@ import { dateText } from "./days";
 import type { ThingRow } from "./rows";
 
 /** A few more words are at most 120 characters, and who has it can be longer. A name with these words fits in a title. */
-const cut = (s: string, max: number): string => { const all = [...s]; return all.length > max ? `${all.slice(0, max - 1).join("").trimEnd()}…` : s; };
+export const cut = (s: string, max: number): string => { const all = [...s]; return all.length > max ? `${all.slice(0, max - 1).join("").trimEnd()}…` : s; };
 
 export const thingDates = (rows: readonly ThingRow[], today: string): DateItem[] => rows.flatMap((r): DateItem[] => {
   if (r.gone) return [];

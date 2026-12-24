@@ -1,4 +1,5 @@
 import "./shiftTab"; // first: before any other key listener of this window
+import "./focusBack";
 import "./tokens.css";
 import "./motion.css";
 import "./tactile.css";
@@ -78,6 +79,7 @@ export * from "./widgets";
 export { countedDown, countedText, countsDownTo, leftText, saysLeft, ticksOf, useCountdown, useTicks } from "./widgetCountdown";
 export * from "./bringUp";
 export * from "./oneAsk";
+export * from "./mayWrite";
 export * from "./workingDays";
 export * from "./connection";
 export * from "./codeInput";
@@ -111,6 +113,8 @@ export * from "./labSwitch";
 export * from "./openLinksLab";
 export * from "./makeApp";
 export * from "./projectHere";
+export * from "./projectDesk";
+export * from "./projectChip";
 export * from "./projectPick";
 export * from "./contactPick";
 export * from "./choicePick";
