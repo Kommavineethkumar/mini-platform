@@ -574,7 +574,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.69.0",
+    "version": "0.70.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
