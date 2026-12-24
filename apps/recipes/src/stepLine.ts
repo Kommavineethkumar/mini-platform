@@ -11,7 +11,7 @@ const MOMENTS: Readonly<Record<string, string>> = { weekAgoMs: "a week ago", mon
 const clip = (s: string) => { const one = s.replace(/\s+/g, " ").trim(); return one.length > LONG ? `${one.slice(0, LONG - 1).trimEnd()}…` : one; };
 
 /** One value as the person would say it, or nothing when only its name could be said. */
-function valueOf(f: StepField, v: unknown, w: WordsFor): string {
+function saidValue(f: StepField, v: unknown, w: WordsFor): string {
   if (!fits(f, v)) return "";
   const path = typeof v === "string" ? wholePath(v) : undefined;
   switch (f.kind) {
@@ -26,7 +26,7 @@ function valueOf(f: StepField, v: unknown, w: WordsFor): string {
 
 export function stepLine(s: { input: Record<string, unknown> | null; each?: string | undefined; when?: StepWhen | undefined; ask?: boolean | undefined }, at: number, fields: readonly StepField[] | null, w: WordsFor): string {
   const given = (fields ?? []).flatMap((f) => {
-    const v = s.input?.[f.key], said = v === undefined ? "" : valueOf(f, v, w);
+    const v = s.input?.[f.key], said = v === undefined ? "" : saidValue(f, v, w);
     return said ? [`${f.label}: ${clip(said)}`] : [];
   });
   return [...given.slice(0, MOST), extrasLine({ ...(s.each ? { each: s.each } : {}), ...(s.when?.value ? { when: s.when } : {}) }, w.inputs, at), s.ask ? "Asks you first" : ""].filter(Boolean).join(" · ");
