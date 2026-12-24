@@ -1,6 +1,6 @@
 // What an empty cookbook offers: tick a few plain dishes, and their days and one shopping list are made in the same press. A dish of
 // the person's own, a pasted recipe or a file of them starts from here too.
-import { BusyButton, Button, Checkbox, EmptyPanel, NumberField } from "@mini/kit";
+import { BusyButton, Button, Checkbox, EmptyPanel, NumberField, textPx } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { LIMITS } from "./dish";
 import { aboutPick, type FirstDish, PICKS, TICKED } from "./firstDinners";
@@ -25,7 +25,7 @@ export function FirstWeek({ asked, onPlan, onAdd, onPaste, onImport }: { asked: 
           {PICKS.map((p) => <Checkbox key={p.name} checked={ticked.has(p.name)} onChange={(on) => tick(p.name, on)} label={p.name} sub={aboutPick(p)} />)}
         </fieldset>
         <div class="first-plan">
-          <NumberField label="For how many" value={people} onInput={setPeople} min={1} max={LIMITS.serves} steppers width={110} />
+          <NumberField label="For how many" value={people} onInput={setPeople} min={1} max={LIMITS.serves} steppers width={textPx(110)} />
           <BusyButton kind="primary" busy={busy} busyLabel="Planning…" disabled={!picks.length || !people} onClick={() => void plan()}>{picks.length ? `Plan ${counted(picks.length, "dinner")}` : "Plan dinners"}</BusyButton>
         </div>
         <p class="muted">Or begin with your own.</p>

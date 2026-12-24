@@ -1,6 +1,6 @@
 // Adding a bill, and changing one. A name chooses the kind; what few people need waits under "More details", open when something is
 // filled in there. Only what was changed is sent, so a price or a date nobody touched keeps its history.
-import { BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, NumberField, Segmented, Select, SettingRow, TextArea, Toggle } from "@mini/kit";
+import { BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, NumberField, Segmented, Select, SettingRow, TextArea, Toggle, textPx } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { sayAmount, typedAmount, useMoney } from "./amounts";
 import { type BillInput, hasCardNumber, NOTE_MAX, type PriceInput } from "./core";
@@ -125,8 +125,8 @@ export function BillForm({ bill, spending, watches, onSave, onClose }: { bill?: 
           <fieldset class="bi-field">
             <legend class="lbl">Every</legend>
             <div class="bi-every">
-              <NumberField ariaLabel="Every how many" value={every} onInput={put(setEvery)} min={1} max={365} steppers width={84} invalid={!!err("every")} describedBy="bi-says" />
-              <Select ariaLabel="Days, weeks, months or years" value={unit} onChange={put(setUnit)} width={112} options={(["day", "week", "month", "year"] as const).map((u) => ({ value: u, label: every === 1 ? u : `${u}s` }))} />
+              <NumberField ariaLabel="Every how many" value={every} onInput={put(setEvery)} min={1} max={365} steppers width={textPx(84)} invalid={!!err("every")} describedBy="bi-says" />
+              <Select ariaLabel="Days, weeks, months or years" value={unit} onChange={put(setUnit)} width={textPx(112)} options={(["day", "week", "month", "year"] as const).map((u) => ({ value: u, label: every === 1 ? u : `${u}s` }))} />
             </div>
           </fieldset>
         )}

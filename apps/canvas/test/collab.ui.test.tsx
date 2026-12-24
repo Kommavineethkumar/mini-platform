@@ -3,7 +3,7 @@
 // write, conflicts and room status are shown, view-only roles send nothing, and a personal workspace stays on the device.
 // The rooms are the SDK's real ones; the transport (a relay with the portal's ifSeq and merge rules), `mini.kv` and the
 // 2D context are faked.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { request as httpRequest } from "node:http";
 import { createHash } from "node:crypto";
@@ -74,9 +74,13 @@ for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as cons
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
 
 import { ChatPanel, type CanvasChat } from "../src/ChatPanel";
+import { loadEvery } from "../src/late";
 import { closeMenus, moreOffers, moreRow, pickShape, reach } from "./fixtures/boardMenus";
 import { fakeCollab, fakeKv, relay, teamScope } from "./teamNet";
 import { leave } from "./leave";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 const host = document.createElement("div");
 document.body.append(host);
