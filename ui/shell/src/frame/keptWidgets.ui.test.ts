@@ -304,3 +304,18 @@ describe("what matters more", () => {
     expect(keptWidgets.value).toHaveLength(1);
   });
 });
+
+it("a list pasted into its box is several things, as in the sidebar", async () => {
+  const invoke = vi.spyOn(api, "invoke").mockResolvedValue({ status: "ok", output: {} } as never);
+  const box = state(COOK, { kind: "list", items: [{ title: "Leeks" }], add: { id: "x.done", label: "Add an item", field: "text" } });
+  vi.mocked(api.widgetRead).mockResolvedValue(box);
+  widgetStates.value = { [instanceKey(COOK.id, "w")]: box };
+  await keep(COOK);
+  const input = must(card().querySelector("input"));
+  const paste = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { getData: () => "Milk\nBread\nEggs", types: ["text/plain"] } });
+  await act(async () => { input.dispatchEvent(paste); });
+  await settle();
+  await act(async () => { must([...card().querySelectorAll("button")].find((x) => /3/.test(x.textContent ?? ""))).click(); });
+  await settle();
+  expect(invoke.mock.calls.map(([r]) => (r.input as { text: string }).text)).toEqual(["Milk", "Bread", "Eggs"]);
+});
