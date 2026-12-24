@@ -33,6 +33,8 @@ export const byPerson = (ctx: Pick<UiHandlerCtx, "actor" | "task"> | undefined):
 export interface LastActions {
   /** Run the last command again. Null when it runs (or waits at the prompt), else why not. */
   again(id?: string | null): Promise<string | null>;
+  /** Labs, Run again when you save: the same run, with nobody pressing now. It moves no focus and shows nothing. Null when it was typed. */
+  repeat(id: string, command: string, cwd: string, taken: boolean): string | null;
   /** Ask the Agent about it, in the chat that waits for this command when one does. False when no command has finished here. */
   ask(id?: string | null): boolean;
   /** ... in a new chat, whether or not one waits. */
@@ -77,6 +79,16 @@ export function lastActions(d: LastActionsDeps): LastActions {
       if (await s.pasteText(plan.command)) d.toast("It has several lines, so it is at the prompt. Press Enter to run it");
       s.focus();
       return null;
+    },
+    repeat(id, command, cwd, taken) {
+      const s = d.session(id), entry = s?.last.entry ?? null;
+      if (!s || s.ended) return "The terminal session has ended";
+      if (taken) return "The Terminal can no longer run commands here";
+      if (entry?.command !== command) return "Another command ran in its terminal";
+      if (s.cwd !== cwd) return "Its terminal is in another folder now";
+      const plan = rerunPlan(entry, s.rerunNow(d.view(id)?.agent ?? false), s.cwd);
+      if (plan.do === "no") return plan.say;
+      return plan.do === "run" && s.runAgain(plan.command) ? null : "The terminal is not ready for it";
     },
     ask: (id = d.activeId()) => ask(id, false),
     askNew: (id = d.activeId()) => ask(id, true),

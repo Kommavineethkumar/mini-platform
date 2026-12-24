@@ -325,6 +325,16 @@ typing or running anything; `result { chat }`, on the person's press on "Add the
 "Tell the Agent it still fails" would hand over, or `{ ok: false, say }` once another command ran there. Without Terminal the line stays
 as it was. `ui/shell/src/state/codingChecksMixed.test.ts` runs the real broker with the manifests both apps ship.
 
+## `editor.saved`: a frame link for "a file was saved"
+
+Status: v1.0, 2026-12, part of "Run again when you save" (Labs). The Editor provides it (`apps/editor/src/saved.ts`), Terminal consumes
+it, `optional`, only while a command repeats (`apps/terminal/src/repeatSaves.ts`); the Editor refuses any other consumer. The state is
+`{ count, at, path? }`: how many files this view of the Editor has written, when the last one was (Unix ms), and its place in the
+workspace folder, left out when its name says it may hold passwords or keys (`.env`, `*.pem`, `.ssh/`). Never what is in a file. No
+calls. A consumer takes the first state after the link comes up as where the count stands; a save is a higher count with an `at` after
+the consumer began to listen. With several views of the Editor open, the link holds one of them. No provider or `down`: Terminal still
+has the host's watch on the command's own folder.
+
 ## `work.cards`: a frame link for the cards a session has now
 
 Status: v1.0, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "New cards from the

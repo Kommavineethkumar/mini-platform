@@ -940,6 +940,12 @@
       }
     }
   ],
+  "provides": [
+    {
+      "id": "editor.saved",
+      "version": "1.0.0"
+    }
+  ],
   "consumes": [
     {
       "id": "coding.lastrun",

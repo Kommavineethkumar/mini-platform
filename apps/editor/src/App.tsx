@@ -9,6 +9,7 @@ import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, 
 import { checkpointShown, collapse, diffLines, diffStats, diskShown, parseUnified, type DiffRow } from "./diff";
 import { DraftSaver, DraftStore, browserStorage } from "./drafts";
 import { premendedOn, usePremended } from "./premended";
+import { noteSaved } from "./saved";
 import { saveFailureCard, type SaveFailureCard } from "./saveFailure";
 import { baseRevision, HostDraftStore } from "./hostDrafts";
 import { EditorCoreError, loadEditorCore, loadedEditorCore, type EditorCore } from "./editorCoreLazy";
@@ -1429,6 +1430,7 @@ export function App() {
       if (refused) throw new Error(refused);
       // create refuses existing files, so a snippet never silently overwrites workspace content.
       await mini.cap("host.fs", "create", { path: toHostPath(path), content: state.doc.toString(), createDirs: true });
+      noteSaved(path);
       if (seq !== contextSeq.current || activeSaveAs.current?.token !== token) return;
       void forgetMakers(new Set([path])); // the person made this file: a maker kept for a file once at this path is not its own
       if (copy) {
