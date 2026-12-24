@@ -125,7 +125,7 @@ describe("The ⋯ menu on a message and an answer", () => {
     await click(ansMenus[1]);
     // The answer's copy icon is always in view under it, so its menu does not offer Copy a second time.
     // (The chat's last answer also has Regenerate: test/regenerate.test.tsx.)
-    expect(menuItems()).toEqual(["Quote in reply", "Save to Notes", "Regenerate", "Fork from here"]);
+    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Save to Notes", "Regenerate", "Fork from here"]);
     expect(root.querySelectorAll('[aria-label="Copy reply"]')).toHaveLength(2);
     expect([...document.querySelectorAll('[role="menu"] .s')].at(-1)?.textContent).toBe("New chat with the history up to this answer");
   });

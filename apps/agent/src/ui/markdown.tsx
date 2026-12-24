@@ -1,19 +1,21 @@
 // Safe GitHub-flavoured Markdown for model text: paragraphs, headings, nested and task lists, tables, quotes, rules,
-// code blocks, inline code, bold, italics, strikethrough, links.
+// code blocks, inline code, bold, italics, strikethrough, links, footnotes, simple maths, and the <sub>, <sup> and <kbd> tags.
 // Builds vnodes directly (never innerHTML), so model output cannot inject markup.
 import { Icon, IconSwapButton } from "@mini/kit";
 import type { ComponentChildren, JSX } from "preact";
 import { Fragment } from "preact";
 import { memo } from "preact/compat";
+import { useMemo } from "preact/hooks";
 import { AnswerLink } from "./AnswerLink";
 import { copyText } from "./copy";
 import { CodeCallOpen } from "./copyCall";
+import { looksLikeMath, mathNodes } from "./mathText";
 import { tableTsv } from "./tableText";
 
 const SAFE_URL = /^(https?:|mailto:)/i;
 const WEB_URL = /^https?:/i;
 const WORD = /[A-Za-z0-9]/;
-const INLINE_HINT = /[`*_~[\\]|https?:\/\/|<br/i;
+const INLINE_HINT = /[`*_~[\\$]|https?:\/\/|<(?:br|su[bp]|kbd)/i;
 /** A link's address: one pair of round brackets inside it is part of it (`…/Tide_(water)`), and a title may follow it. */
 const DEST = "[^()\\s]*(?:\\([^()\\s]*\\)[^()\\s]*)*";
 const TITLE = "(?:[ \\t]+(?:\"[^\"\\n]*\"|'[^'\\n]*'))?";
@@ -25,8 +27,11 @@ const INLINE_PATTERN = [
   "(https?:\\/\\/(?:[^\\s()<>\"']|\\([^\\s()<>\"']*\\))*(?:[^\\s()<>\"'.,;:!?]|\\([^\\s()<>\"']*\\)))", // 5 bare address
   "(\\*[^*\\s](?:[^*\\n]*[^*\\s])?\\*|_[^_\\s](?:[^_\\n]*[^_\\s])?_)", // 6 italic: no space just inside the marks
   "(~~[^~\\n]+~~)", // 7 struck out
-  "(\\\\[\\\\`*_{}\\[\\]()#+.!~|<>-])", // 8 a mark written to be read as itself: \\*
-  "(<br\\s*\\/?>\\n?)", // 9 line break
+  "(\\\\\\((?:[^\\n\\\\]|\\\\(?!\\)))+\\\\\\)|\\\\\\[(?:[^\\n\\\\]|\\\\(?!\\]))+\\\\\\]|\\$\\$[^$\\n]+\\$\\$|\\$(?![\\s$])[^$\\n`]*[^$\\s`]\\$(?![\\w$]))", // 8 maths
+  "(<sub>[^<\\n]+<\\/sub>|<sup>[^<\\n]+<\\/sup>|<kbd>[^<\\n]+<\\/kbd>)", // 9 lowered, raised, a key
+  "(\\[\\^[^\\]\\s]+\\])", // 10 footnote
+  "(\\\\[\\\\`*_{}\\[\\]()#+.!~|<>$-])", // 11 a mark written to be read as itself: \\*
+  "(<br\\s*\\/?>\\n?)", // 12 line break
 ].join("|");
 const LINK_PARTS = new RegExp(`^!?\\[(.*)\\]\\((${DEST})${TITLE}\\)$`);
 const INLINE_RE_POOL = [
@@ -35,6 +40,44 @@ const INLINE_RE_POOL = [
   new RegExp(INLINE_PATTERN, "gi"),
   new RegExp(INLINE_PATTERN, "gi"),
 ];
+
+/** The maths between its marks (`$`, `$$`, `\\(`, `\\[`), or undefined when it is money, a shell name or beyond simple maths. */
+function mathOf(t: string): ComponentChildren[] | undefined {
+  const width = t[0] === "\\" || t.startsWith("$$") ? 2 : 1;
+  const body = t.slice(width, -width).trim();
+  return width === 2 || looksLikeMath(body) ? mathNodes(body) : undefined;
+}
+
+// ---------------------------------------------------------------- footnotes
+
+const NOTE_LINE = /^\s{0,3}\[\^([^\]\s]+)\]:\s*(.*)$/;
+type Notes = ReadonlyMap<string, { n: number; text: string }>;
+const NO_NOTES: Notes = new Map();
+/** The footnotes of the answer being read now: set by `Block` for the length of its parse, which is synchronous. */
+let notesNow: Notes = NO_NOTES;
+
+/** The answer's footnotes, numbered in the order they are first pointed at. Only a label with a note, or a plain number, is one. */
+function notesOf(text: string): Notes {
+  if (!text.includes("[^")) return NO_NOTES;
+  const said = new Map<string, string>();
+  let fence = "";
+  const prose: string[] = [];
+  for (const line of text.split("\n")) {
+    if (fence) { if (closes(line, fence)) fence = ""; continue; }
+    fence = FENCE.exec(line)?.[1] ?? "";
+    if (fence) continue;
+    const m = NOTE_LINE.exec(line);
+    if (m) said.set(m[1]!, plainWords(m[2]!));
+    else prose.push(line);
+  }
+  const out = new Map<string, { n: number; text: string }>();
+  const add = (label: string) => { if (!out.has(label) && (said.has(label) || /^\d{1,3}$/.test(label))) out.set(label, { n: out.size + 1, text: said.get(label) ?? "" }); };
+  for (const m of prose.join("\n").replace(/`[^`\n]*`/g, "").matchAll(/\[\^([^\]\s]+)\]/g)) add(m[1]!);
+  for (const label of said.keys()) add(label);
+  return out;
+}
+const plainWords = (s: string) => s.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_`]/g, "");
+const noteNumber = (label: string) => notesNow.get(label);
 
 function inline(text: string, key = 0, depth = 0): ComponentChildren[] {
   if (!text) return [];
@@ -54,6 +97,9 @@ function inline(text: string, key = 0, depth = 0): ComponentChildren[] {
       const after = WORD.test(text[m.index + t.length] ?? "");
       if (t[0] === "_" ? before || after : before && after) { re.lastIndex = m.index + 1; continue; }
     }
+    const maths = m[8] ? mathOf(t) : undefined;
+    const note = m[10] ? noteNumber(t.slice(2, -1)) : undefined;
+    if ((m[8] && !maths) || (m[10] && note === undefined)) { re.lastIndex = m.index + 1; continue; }
     if (m.index > last) out.push(text.slice(last, m.index));
     if (m[1]) out.push(<code key={k++} class="md-code">{t.slice(1, -1)}</code>);
     else if (m[2]) out.push(<strong key={k++}><em>{nest(t.slice(3, -3))}</em></strong>);
@@ -71,8 +117,13 @@ function inline(text: string, key = 0, depth = 0): ComponentChildren[] {
     } else if (m[5]) out.push(<AnswerLink key={k++} href={t}>{t}</AnswerLink>);
     else if (m[6]) out.push(<em key={k++}>{nest(t.slice(1, -1))}</em>);
     else if (m[7]) out.push(<del key={k++}>{nest(t.slice(2, -2))}</del>);
-    else if (m[8]) out.push(t[1]);
-    else if (m[9]) out.push(<br key={k++} />);
+    else if (m[8]) out.push(<span key={k++} class="md-math">{maths}</span>);
+    else if (m[9]) {
+      const Tag = t.slice(1, 4).toLowerCase() as "sub" | "sup" | "kbd";
+      out.push(<Tag key={k++} class={Tag === "kbd" ? "md-kbd" : undefined}>{t.slice(5, -6)}</Tag>);
+    } else if (m[10]) out.push(<sup key={k++} class="md-note-ref" title={note!.text || undefined}>{note!.n}</sup>);
+    else if (m[11]) out.push(t[1]);
+    else if (m[12]) out.push(<br key={k++} />);
     last = m.index + t.length;
   }
   if (last < text.length) out.push(text.slice(last));
@@ -141,7 +192,23 @@ function tableAt(lines: string[], i: number): { aligns: Align[]; head: string[] 
 }
 
 const startsBlock = (lines: string[], i: number) =>
-  FENCE.test(lines[i]) || HEADING.test(lines[i]) || LIST.test(lines[i]) || RULE.test(lines[i]) || QUOTE.test(lines[i]) || !!tableAt(lines, i);
+  FENCE.test(lines[i]) || HEADING.test(lines[i]) || LIST.test(lines[i]) || RULE.test(lines[i]) || QUOTE.test(lines[i]) || NOTE_LINE.test(lines[i]) || MATH_OPEN.test(lines[i]) || !!tableAt(lines, i);
+
+/** The line that opens maths on lines of its own. */
+const MATH_OPEN = /^\s{0,3}(?:\$\$|\\\[)/;
+/** Maths on its own lines from line `i`: everything up to the closing mark. Undefined while that has not come, or when it is not simple maths. */
+function mathBlockAt(lines: string[], i: number): { nodes: ComponentChildren[]; next: number } | undefined {
+  const mark = lines[i].trim().slice(0, 2);
+  const end = mark === "$$" ? "$$" : "\\]";
+  const body: string[] = [];
+  for (let j = i; j < lines.length && lines[j].trim(); j++) {
+    const line = j === i ? lines[j].trim().slice(2) : lines[j].trimEnd();
+    if (!line.endsWith(end)) { body.push(line); continue; }
+    const nodes = mathNodes([...body, line.slice(0, -2)].map((x) => x.trim()).filter(Boolean).join(" "));
+    return nodes && { nodes, next: j + 1 };
+  }
+  return undefined;
+}
 
 // ---------------------------------------------------------------- table cells
 
@@ -377,6 +444,29 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       );
       continue;
     }
+    const maths = MATH_OPEN.test(line) ? mathBlockAt(lines, i) : undefined;
+    if (maths) {
+      blocks.push(<div key={k++} class="md-math md-math-block">{maths.nodes}</div>);
+      i = maths.next;
+      continue;
+    }
+    if (NOTE_LINE.test(line)) {
+      const rows: ComponentChildren[] = [];
+      while (i < lines.length) {
+        const m = NOTE_LINE.exec(lines[i]);
+        if (!m) break;
+        let words = m[2]!;
+        i++;
+        while (i < lines.length && lines[i].trim() && !startsBlock(lines, i)) words += ` ${lines[i++].trim()}`;
+        rows.push(<li key={rows.length} value={noteNumber(m[1]!)?.n}>{inline(words)}</li>);
+        // A blank line between two notes does not end the list of them.
+        let j = i;
+        while (j < lines.length && !lines[j].trim()) j++;
+        if (j < lines.length && NOTE_LINE.test(lines[j])) i = j;
+      }
+      blocks.push(<ol key={k++} class="md-notes" aria-label="Notes">{rows}</ol>);
+      continue;
+    }
     if (LIST.test(line)) {
       const l = list(lines, i, depth, k++);
       blocks.push(l.node);
@@ -505,15 +595,21 @@ export function splitBlocks(text: string): string[] {
 }
 
 /** One top-level block. Memoised on its source, so while a reply streams only the block still growing is parsed again. */
-const Block = memo(function Block({ source }: { source: string }) {
-  return <>{blocksOf(source.split("\n"))}</>;
+const Block = memo(function Block({ source, notes }: { source: string; notes: Notes }) {
+  notesNow = notes;
+  try {
+    return <>{blocksOf(source.split("\n"))}</>;
+  } finally {
+    notesNow = NO_NOTES;
+  }
 });
 
 export const Markdown = memo(function Markdown({ text, caret }: { text: string; caret?: boolean }) {
   const parts = splitBlocks(text);
+  const notes = useMemo(() => notesOf(text), [text]);
   return (
     <div class="md">
-      {parts.map((source, i) => <Block key={i} source={source} />)}
+      {parts.map((source, i) => <Block key={i} source={source} notes={source.includes("[^") ? notes : NO_NOTES} />)}
       {caret && (parts.length ? <span class="caret-wrap"><span class="caret" aria-hidden="true" /></span> : <p class="md-p"><span class="caret" aria-hidden="true" /></p>)}
     </div>
   );

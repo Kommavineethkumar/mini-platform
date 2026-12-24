@@ -31,7 +31,7 @@ import { ProjectDraftChoice } from "./ProjectDraftChoice";
 import { HeroOrb } from "./DitherBackdrop";
 import { chatFile, chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
 import { EFFORT_INFO, effortFor } from "./effort";
-import { PICKER_ACCEPT, dragHasFiles, imageFiles, imageSrc } from "./images";
+import { PICKER_ACCEPT, dragHasFiles, imageFiles, imageSrc, shortName } from "./images";
 import { OFFICE_ACCEPT, OFFICE_ATTACH, droppedPdf, officeFiles } from "./officeText";
 import { takeSkillDrop } from "./skillDrop";
 import { lazyModule } from "./lazy";
@@ -64,6 +64,9 @@ function Menu({ children, onClose, opener, label, align = "left", width = 280, b
     const edge = 8;
     const over = r.right - (window.innerWidth - edge);
     const shift = over > 0 ? -over : r.left < edge ? edge - r.left : 0;
+    // As tall as the space over its button allows, so the last rows are not below a fold when there is room for them.
+    const top = opener.current?.getBoundingClientRect().top;
+    if (!below && top) el.style.maxHeight = `${Math.max(200, Math.min(560, Math.floor(top - LIST_MARGIN)))}px`;
     if (shift) el.style.transform = `translateX(${Math.round(shift)}px)`;
   }, []);
   useEffect(() => {
@@ -108,7 +111,7 @@ export const MODE_INFO: Record<Mode, { label: string; sub: string }> = {
 /** The permission a message box starts with; the button names a permission only when it is another one. */
 const DEFAULT_PERMISSION: Mode = "ask";
 
-const RESEARCH_TITLE = "Research: read more sources, cite them, allow more steps";
+const RESEARCH_SUB = "Read more sources, cite them, allow more steps";
 
 /** What a new conversation's message box asks in Act mode (the empty-thread hero): the question a first-time person answers. */
 export const HERO_ACT_PLACEHOLDER = "What should Mini do?";
@@ -183,7 +186,7 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
             <div class="menu-head">Options</div>
             <button type="button" role="menuitemcheckbox" aria-checked={!!s.research} class="mrow" onClick={() => c.setResearch(!s.research)}>
               <span class="l"><Icon name="book" size={12} />Research<span style={{ flex: 1 }} />{s.research && <Icon name="check" size={13} />}</span>
-              <span class="s">{RESEARCH_TITLE}</span>
+              <span class="s">{RESEARCH_SUB}</span>
             </button>
             <button type="button" role="menuitemcheckbox" aria-checked={!!s.ensemble} class="mrow" onClick={() => c.setEnsemble?.(!s.ensemble)}>
               <span class="l"><Icon name="users" size={12} />{ENSEMBLE_LABEL}<span style={{ flex: 1 }} />{s.ensemble && <Icon name="check" size={13} />}</span>
@@ -708,7 +711,7 @@ export function noMentionsNote(at: AtMention): string {
 
 export function MentionMenu({ s, items, active, onPick, empty }: { s: UiState; items: MentionItem[]; active: number; onPick: (it: MentionItem) => void; empty?: string }) {
   const ref = useRef<HTMLDivElement>(null);
-  const room = useRoomAbove(ref, 260);
+  const room = useRoomAbove(ref, 300);
   // A list with nothing to pick says why as a plain note: a listbox may only hold options.
   const note = !items.length && !!empty;
   return (
@@ -853,7 +856,7 @@ function AttachmentChips({ c, s }: { c: Controller; s: UiState }) {
         const src = imageSrc(a);
         const name = attachmentDisplayName(s.attachments, i, true);
         return src ? (
-          <Chip class="img-chip" lead={<img src={src} alt={a.label} />} title={`${a.label} · image, sent with your next message`} onRemove={() => c.detach(i)}>{a.label}</Chip>
+          <Chip class="img-chip" lead={<img src={src} alt={a.label} />} title={`${a.label} · image, sent with your next message`} onRemove={() => c.detach(i)}>{shortName(a.label, 32)}</Chip>
         ) : (
           <Chip icon={attIcon(a.kind)} title={`${name} · ${a.text.length.toLocaleString()} characters, sent with your next message`} onRemove={() => c.detach(i)}>{name}</Chip>
         );
@@ -2081,7 +2084,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         </div>
         {pasteCheck.line}
         {tabReading && <p class="muted" role="status" style={{ margin: "var(--sp-05) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>Reading that tab…{tabSlow && " Waiting for you to say yes in the Browser."}{tabSlow && <>{" "}<Button size="sm" kind="ghost" onClick={() => openView(c, { app: "dev.mini.browser", view: "main", slot: "pane" })}>Open the Browser</Button></>}</p>}
-        {s.attachments.length > 0 && <p class="muted ag-attached-total" role="status" title={TOKEN_NOTE} style={{ margin: "var(--sp-05) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>{attachedLine(s.attachments)}</p>}
+        {s.attachments.length > 0 && <p class="muted ag-attached-total" role="status" title={TOKEN_NOTE} style={{ fontSize: "var(--fs-sm)" }}>{attachedLine(s.attachments)}</p>}
         {shades && !hero && <ContextStrip s={s} />}
         {hero && !noModels && (
           <div class="hero-skills">

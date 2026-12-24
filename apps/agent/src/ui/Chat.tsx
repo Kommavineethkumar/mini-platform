@@ -102,8 +102,17 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
     if (el) {
       el.focus();
       el.setSelectionRange(el.value.length, el.value.length);
+      // The box is taller than the bubble it replaces: its buttons come into view with it.
+      el.form?.scrollIntoView?.({ block: "nearest" });
     }
   }, [editing]);
+  // The box opens as tall as the message (agent.css caps it), so a long one is not edited through three lines.
+  useLayoutEffect(() => {
+    const el = ta.current;
+    if (!editing || !el) return;
+    el.style.height = "auto";
+    if (el.scrollHeight) el.style.height = `${el.scrollHeight}px`;
+  }, [editing, text]);
   useEffect(() => { if (!canEdit && !busy) setEditing(false); }, [canEdit, busy]);
   const all = it.attachments ?? [];
   const images = all.filter((a) => !!imageSrc(a));
@@ -118,6 +127,8 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
   if (editing) {
     return (
       <form class="msg-user-edit" aria-label="Edit your message" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        {images.length > 0 && <div class="att-imgs">{images.map((a) => <img class="att-img" src={imageSrc(a)} alt={a.label} title={a.label} />)}</div>}
+        {others.length > 0 && <div class="att">{others.map((a) => <Chip size="sm" icon={attIcon(a.kind)}>{a.label}</Chip>)}</div>}
         <textarea ref={ta} class="inp" autoCorrect="off" aria-label="Edit your message" rows={3} value={text} disabled={busy}
           onInput={(e) => setText(e.currentTarget.value)}
           onKeyDown={(e) => {
@@ -279,8 +290,9 @@ export function HeaderMore({ items, color, attention }: { items: readonly BarIte
   );
 }
 
-/** Keep the thread pinned to the bottom while new content streams in, unless the person scrolled up. */
-function useStickToBottom(dep: unknown) {
+/** Keep the thread pinned to the bottom while new content streams in, unless the person scrolled up. A message of their own
+ *  (`sent` counts them, in the chat `chatId`) brings it back down, so what they just sent is on screen. */
+function useStickToBottom(dep: unknown, chatId: string | undefined, sent: number) {
   const el = useRef<HTMLDivElement | null>(null);
   const pinned = useRef(true);
   const detach = useRef<(() => void) | undefined>(undefined);
@@ -324,7 +336,10 @@ function useStickToBottom(dep: unknown) {
       mo?.disconnect();
     };
   }, []);
+  const said = useRef({ chatId, sent });
   useEffect(() => {
+    if (said.current.chatId === chatId && sent === said.current.sent + 1) pinned.current = true;
+    said.current = { chatId, sent };
     const node = el.current;
     if (node && pinned.current) node.scrollTop = node.scrollHeight;
   }, [dep]);
@@ -870,7 +885,7 @@ export function Chat({ c }: { c: Controller }) {
   const tick = conv
     ? `${conv.items.length}:${carryingRun ? `${carryingRun.id}:${carryingRun.segments.length}:${lastSeg?.text?.length ?? 0}:${carryingRun.status}:${carryingRun.steps.length}` : ""}`
     : "";
-  const { attach: attachScroll, el: scroll } = useStickToBottom(tick);
+  const { attach: attachScroll, el: scroll } = useStickToBottom(tick, conv?.id, conv?.items.reduce((n, it) => n + (it.kind === "user" ? 1 : 0), 0) ?? 0);
   // Preserve viewport scroll anchor when auto-prepending earlier messages so scrolling up never jumps.
   const earlierAnchor = useRef<{ h: number; top: number } | null>(null);
   const loadEarlier = useCallback(() => {
