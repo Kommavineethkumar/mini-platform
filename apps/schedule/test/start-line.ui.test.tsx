@@ -39,7 +39,7 @@ afterEach(tearDown);
 it("offers ways to begin only while there are no events", async () => {
   await start();
   expect(line()?.textContent).toContain("Block out my week");
-  expect(line()?.textContent).toContain("Bring in a calendar file");
+  expect(line()?.textContent).toContain("Import a calendar file");
   await act(async () => { lab.shared.rows = [row("a", { title: "Planning", start: on(6, 10), end: on(6, 11) })]; lab.shared.tell(); });
   expect(line()).toBeNull();
 });

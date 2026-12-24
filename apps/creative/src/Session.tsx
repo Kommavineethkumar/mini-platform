@@ -63,8 +63,10 @@ import { HoldMoveSaid, useHoldMove, useHoldMoveLab } from "./HoldCarry";
 import { useLaneLife, useLaneLifeLab } from "./LaneLifeWatch";
 import { ThumbDock, useThumbReachLab } from "./ThumbDock";
 import { copiesOf, copyTargets, inSession, type CopyTarget } from "./copyCards";
-import { carryShape, carryWords, hasPictures, placeName, takeCarry, TAKE_PICTURES, TAKE_SHAPE } from "./carry";
+import { carriedCards, carryShape, carryWords, hasPictures, placeName, takeCarry, TAKE_PICTURES, TAKE_SHAPE, type CarryCard } from "./carry";
 import { useCarryLab } from "./CarrySheet";
+import { BRING, BRING_FAILED } from "./bring";
+import { BringSheet, usePlacesCount } from "./BringSheet";
 import { useHoldPick } from "./holdPick";
 import { NEXT_FAILED, OPEN_NEXT, START_NEXT } from "./nextSession";
 import { FrontRows, RestRows, rowsOf, type MenuRow } from "./menuRows";
@@ -3975,13 +3977,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       if (text !== "" && text !== d.base.text) setDrafts((previous) => [...previous, { id: `edit-${id}`, text, reason: EDIT_GONE }]);
     }
   }, [cards, ready, rs.room, room]);
-  // Taken here from another project (Labs, carry.ts): the cards are in the room already, so this only offers them back.
-  const carriedIn = useRef<string>();
-  useEffect(() => {
-    if (!carried || carriedIn.current === carried.id || !ready || !room || rs.room !== room) return;
-    carriedIn.current = carried.id;
-    const r = room, { made, at, forget } = carried, words = cardsText(made.length);
-    offerUndo(r, {
+  // Cards of another project, put here in one step (Labs, carry.ts, bring.ts): offered back in one step too.
+  const offerBack = useCallback((r: Room<Item>, { made, at, forget }: Omit<Carried, "id">): (() => boolean) => {
+    const words = cardsText(made.length);
+    return offerUndo(r, {
       text: made.length > 0 ? `${words} added` : "Session started", items: [], failed: made.length > 0 ? LIST_UNDO_FAILED : "The session was not taken off the list",
       restore: async () => {
         const { ops, kept } = untouched(r, made, ctxRef.current.me.id), going = new Set(ops.map((o) => o.id));
@@ -3995,8 +3994,15 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         return ops.length > 0;
       },
     });
+  }, [offerUndo]);
+  // Taken here from another project (Labs, carry.ts): the cards are in the room already, so this only offers them back.
+  const carriedIn = useRef<string>();
+  useEffect(() => {
+    if (!carried || carriedIn.current === carried.id || !ready || !room || rs.room !== room) return;
+    carriedIn.current = carried.id;
+    offerBack(room, carried);
     onCarried?.();
-  }, [carried, ready, room, rs.room, offerUndo, onCarried]);
+  }, [carried, ready, room, rs.room, offerBack, onCarried]);
   // Answers on a card (answers.ts): given down to the cards and lanes, and read by the recap.
   const answers = useAnswers({
     room, entries, all: rs.entries, ready, kind, me, readonly: rs.readOnly, unsent, keyOf: (card) => unsentKey(opening.session, `a:${card}`),
@@ -4560,6 +4566,43 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Remember which cards were actually reviewed, even if a teammate removes one during the walk.
   const [walked, setWalked] = useState<ReadonlySet<string>>(() => new Set());
   const [pulse, setPulse] = useState<{ id: string; n: number } | null>(null);
+  // Bring cards from another project (Labs, bring.ts): offered where this person can write and has another place to look in.
+  const bringable = carryOn && writable;
+  const otherPlaces = usePlacesCount(bringable ? room?.scope.key ?? null : null);
+  const [bringing, setBringing] = useState(false);
+  useEffect(() => { if (!bringable) setBringing(false); }, [bringable]);
+  const [bringTo, setBringTo] = useState<string | null>(null);
+  const bringIn = (cards: CarryCard[]) => {
+    setBringing(false);
+    const r = room, self = r?.scope.self ?? ctxRef.current.me;
+    if (!r || r.readOnly || cards.length === 0) return;
+    const at = Math.max(Date.now(), lastAdd.current + 1);
+    lastAdd.current = at + cards.length;
+    // Names off (Labs): they go in with no name, as a card written here would.
+    const off = namesOffIn(ctxRef.current.entries);
+    const made = carriedCards(cards, kind, self, at).map(({ id, card }) => ({ id, card: off ? { ...anonCard(card.text, card.lane, card.at), ...(card.label ? { label: card.label } : {}) } : card }));
+    if (off) for (const m of made) rememberAnon(m.id);
+    setFind(NO_FIND);
+    setSaid("");
+    const offered = offerBack(r, { at, made });
+    setNotice((n) => (n?.tone === "ok" ? null : n));
+    const lane = board.lanes.findIndex((l) => l.lane.id === made[0]?.card.lane);
+    if (narrow && lane >= 0) showLane(lane);
+    setBringTo(made[0]?.id ?? null);
+    track(r.batch(made.map((m) => ({ op: "set" as const, id: m.id, value: m.card as Item })))).then(() => { if (ctxRef.current.room === r) sessionDid("added cards"); }, (e: unknown) => {
+      if (offered()) dropUndo();
+      if (ctxRef.current.room === r) { setBringTo(null); failed(BRING_FAILED)(e); }
+    });
+  };
+  // The first of them gets the keyboard once it is on the board, and is lit for a moment.
+  useEffect(() => {
+    const el = bringTo ? lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(bringTo)}"]`) : null;
+    if (!bringTo || !el) return;
+    setBringTo(null);
+    setPulse((p) => ({ id: bringTo, n: (p?.n ?? 0) + 1 }));
+    el.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
+    el.focus({ preventScroll: true });
+  }, [bringTo, board]);
   useEffect(() => {
     if (!catchUpOn || !ready || !room || seenRead.current) return;
     seenRead.current = true;
@@ -5329,6 +5372,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       copyable && { key: "canvas", rank: 2, row: <MenuItem icon="note" onClick={menuDo(() => { void putOnBoard(); })}>Put on a board</MenuItem> },
       copyable && { key: "app", rank: 2, row: <MenuItem icon="puzzle" onClick={menuDo(() => { void makeApp(null); })}>Make an app from this</MenuItem> },
       canCopy() && { key: "task", rank: 2, row: <MenuItem icon={TASK_ICON} onClick={menuDo(() => { void addToTask(); })}>{ADD_TO_TASK}</MenuItem> },
+      bringable && otherPlaces > 0 && { key: "bring", rank: 2, row: <MenuItem icon="plus" onClick={menuDo(() => setBringing(true))}>{BRING}</MenuItem> },
       carryOn && canCopy() && { key: "take", rank: 2, row: <MenuItem icon="external" onClick={menuDo(() => { void takeAway(null); })}>{TAKE_SHAPE}</MenuItem> },
       toBuild.length > 0 && { key: "fan-out", rank: 2, row: <MenuItem icon="wand" onClick={menuDo(() => { void fanOutToBuilder(); })}>{fanOutLabel(toBuild.length)}</MenuItem> },
       !!live && { key: "people", rank: 1, row: <MenuItem icon="users" onClick={menuDo(() => setPeople(!showPeople))}>{showPeople ? "Hide people" : "Show people"}</MenuItem> },
@@ -5463,6 +5507,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {copyable && makeTasks.sheet}
       <DoorKnocks door={door} onSaid={setSaid} />
       <DoorScreen door={door} guest={!!room && isGuest(room.scope)} onBack={onBack} />
+      {bringing && bringable && room && (
+        <BringSheet scope={room.scope} kind={kind} me={me.id} isLocked={(l) => { const at = calm.lockFor(l); return !!at && !at.free; }} onAdd={bringIn} onClose={() => setBringing(false)} />
+      )}
       {saveOpen && room && (
         <SaveTemplate title={opening.title} kind={kind} cards={saveCards} guide={guide} me={me}
           onClose={() => setSaveOpen(false)} onSaved={() => setSaid(SAVED_SAID)} />

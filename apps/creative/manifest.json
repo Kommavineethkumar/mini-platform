@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.creative",
   "name": "Creative",
-  "version": "0.28.0",
+  "version": "0.29.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -400,7 +400,7 @@
       "key": "labsCarry",
       "type": "boolean",
       "title": "Labs: Take a session to another project",
-      "description": "Select cards and choose Take to another project, or choose Use this shape in another project in a session's More menu to start one with the same lanes and voting rules but no cards. You pick the place, and a sheet there shows everything before you add it. Names and votes never go along. Off by default; also in Settings › Labs.",
+      "description": "Take cards: select them and choose Take to another project, or choose Use this shape in another project in a session's More menu to start one with the same lanes and voting rules but no cards. Bring cards: choose Bring cards from another project in the same menu, pick a session there and tick the cards you want. You see everything before it is added. Names and votes never come along. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

@@ -2,7 +2,7 @@
  "schema": "mini.app/v1",
  "id": "dev.mini.sharedcosts",
  "name": "Shared costs",
- "version": "0.12.1",
+ "version": "0.13.0",
  "publisher": {
   "id": "mini",
   "name": "Mini"
