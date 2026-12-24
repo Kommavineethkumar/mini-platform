@@ -350,6 +350,14 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-ev-in { display: flex; flex-direction: column; gap: var(--sp-15); }
 .rc-ev-in + .rc-ev-in { margin-top: var(--sp-2); }
 .rc-evt > legend { padding: 0; }
+/* What runs after a recipe, in its sheet (ui/After.tsx). */
+.rc-then { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.rc-then-row { width: calc(100% + 2 * var(--sp-2)); display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2); margin: 0 calc(-1 * var(--sp-2)); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.rc-then-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rc-then-row b { font-weight: var(--fw-medium); }
+.rc-then-row > svg { flex: none; color: var(--muted); }
+.rc-then-row:hover { background: var(--hover); }
+.rc-then-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 /* The bar knows the pane: a dry run drawn while the command bar is open over Recipes (BarDryRun.tsx). Only drawn, never pressed. */
 .rc-card.dry-mark, .rc-row.dry-mark { outline: 2px dashed var(--accent); outline-offset: var(--sp-1); border-radius: var(--r-lg); }

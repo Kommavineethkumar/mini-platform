@@ -10,6 +10,7 @@ import { doesWithout } from "../stepFail";
 import { type ActionInfo, NOTES_APP, type RoutineRow, api, explain, handOff, openLibrary } from "./api";
 import { AppTiles, type CatalogueStatus, RunResult, StepsPreview, copyText, stepsText } from "./parts";
 import { BoardUpdateDraft } from "./BoardUpdateDraft";
+import { ThenLines } from "./After";
 import { EarlierRuns } from "./EarlierRuns";
 import { useHeld } from "./drafts";
 import { useLastAnswers, workspaceNow } from "./LastAnswers";
@@ -98,7 +99,7 @@ type BoardUpdate = { scope: string; attempt: number; recipe: Recipe; text: strin
 const NO_ROUTINES: RoutineRow[] = [];
 const NO_ACTIONS: ActionInfo[] = [];
 
-export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, actions = NO_ACTIONS, onRunsChanged, installed, catalogue = "pending", team, onShared, onClose, onEdit, onRoutine, onHeld }: { recipe: Recipe; presetInputs?: Record<string, string>; /** What a preset note or folder is called, by its value. */ names?: Readonly<Record<string, string>>; /** The routines that run this recipe, for what their runs gave. */ routines?: RoutineRow[]; /** The host's list, for what a run changed. */ actions?: ActionInfo[]; /** A kept run was undone. */ onRunsChanged?: () => unknown; installed: Set<string>; catalogue?: CatalogueStatus; /** The team's shared recipes, in a team's workspace. */ team?: Team | null; /** Look at the shared recipe that this one is, or came from. */ onShared?: (key: string) => void; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
+export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, allRoutines = NO_ROUTINES, onThen, onOpenRoutine, actions = NO_ACTIONS, onRunsChanged, installed, catalogue = "pending", team, onShared, onClose, onEdit, onRoutine, onHeld }: { recipe: Recipe; presetInputs?: Record<string, string>; /** What a preset note or folder is called, by its value. */ names?: Readonly<Record<string, string>>; /** The routines that run this recipe, for what their runs gave. */ routines?: RoutineRow[]; /** Every routine, for what runs after this recipe. */ allRoutines?: RoutineRow[]; /** "Then do…": choose what runs after it. */ onThen?: () => void; onOpenRoutine?: (r: RoutineRow) => void; /** The host's list, for what a run changed. */ actions?: ActionInfo[]; /** A kept run was undone. */ onRunsChanged?: () => unknown; installed: Set<string>; catalogue?: CatalogueStatus; /** The team's shared recipes, in a team's workspace. */ team?: Team | null; /** Look at the shared recipe that this one is, or came from. */ onShared?: (key: string) => void; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
   const [values, setValues] = useState(() => initialValues(recipe, presetInputs));
   const draft = useRef(values);
   const editValues = (next: Record<string, string>) => { draft.current = next; setValues(next); };
@@ -267,6 +268,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, ac
     {menu && (
       <Popover x={menu.x} y={menu.y} up width={MENU_WIDTH} label="More for this recipe" onClose={() => setMenu(null)}>
         <MenuItem icon="edit" onClick={pick(() => { retireBoardUpdate(); onEdit(); })}>Edit</MenuItem>
+        {onThen && <MenuItem icon="plus" onClick={pick(onThen)}>Then do…</MenuItem>}
         {sharing.rows?.(() => setMenu(null))}
         {notesThere && <MenuItem icon="note" onClick={pick(() => void keep())} disabled={keeping}>Keep in Notes</MenuItem>}
         {steps && <MenuItem icon="copy" onClick={pick(() => copyText(steps, "Steps copied"))}>Copy steps</MenuItem>}
@@ -320,6 +322,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, ac
         </>}
       </div>}
 
+      {!list.rows && onOpenRoutine && <ThenLines recipe={recipe} routines={allRoutines} onOpen={onOpenRoutine} />}
       {list.on ? <RunListPanel list={list} recipe={recipe} values={values} onChange={editValues} onComposition={compose} onClose={close} /> : <>
         {last.row}
         <InputsForm recipe={recipe} values={values} names={names} onChange={editValues} onComposition={compose} />
