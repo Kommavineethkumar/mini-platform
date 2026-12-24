@@ -56,7 +56,7 @@ describe("sidebar.activate says whether the chat is there (round two hundred and
     h.stop();
   });
 
-  it("brings the open chat back from behind another page, and leaves the page when the chat did not open", async () => {
+  it("brings the open chat back from behind another page, and leaves that page alone when the chat did not open", async () => {
     const kv = new FlakyKv();
     await new AgentStore(kv).saveConversation(conv("c1"));
     const h = harness(kv, ["c1"]);
