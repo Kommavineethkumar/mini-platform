@@ -110,7 +110,7 @@ export function RunLedger({ c, s, conv, onLoad }: { c: Controller; s: UiState; c
                 <Button size="sm" icon="play" label={`Replay as dry run: ${e.source} ${stampText(e.at)}`} disabled={!!busy} onClick={() => void act(e, "dry", () => replayBotRun(c, conv.id, e.runId, true))}>{busy === `dry:${e.runId}` ? "Replaying…" : "Replay as dry run"}</Button>
                 <Button size="sm" kind="ghost" label={`Replay live: ${e.source} ${stampText(e.at)}`} disabled={!!busy || running} describedBy={`${conv.id}-ledger-live`} onClick={() => void act(e, "live", () => replayBotRun(c, conv.id, e.runId, false))}>Replay live</Button>
                 <Button size="sm" kind="ghost" icon="shield" label={`Load into Test Bench: ${e.source} ${stampText(e.at)}`} disabled={!!busy} onClick={() => void load(e)}>Load into Test Bench</Button>
-                <Button size="sm" kind="ghost" label={`Open trace: ${e.source} ${stampText(e.at)}`} onClick={() => { if (canUseLedger()) openRun(c, e.runId); }}>Open trace</Button>
+                <Button size="sm" kind="ghost" label={`See steps: ${e.source} ${stampText(e.at)}`} onClick={() => { if (canUseLedger()) openRun(c, e.runId); }}>See steps</Button>
               </div>
             </li>
           ))}
