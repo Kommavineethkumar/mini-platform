@@ -5,7 +5,7 @@ import type { BlockedBy, Column, Task } from "./core";
 import type { BoardApi } from "./portal";
 import { MAX_DEPENDENCIES, blockerCandidates } from "./plan";
 import { openBlockers } from "./triage";
-import { BlockerHolder, type AskContext } from "./WhoWaits";
+import { BlockerHolder, type AskContext } from "./TaskWaits";
 
 /** The calm question asked before a blocked task is started anyway. Without `onConfirm` (the reader does not run the
  *  board, so the portal would refuse the override) it only says why the card stays and what it waits on. */

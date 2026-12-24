@@ -3,7 +3,7 @@ import type { Comment, Person, Task } from "../src/core";
 import { tellOnce, type TellApi } from "../src/tellOnce";
 import { askBody, holderOf, holderWords, inWords, waitingOn, whoToTell } from "../src/whoWaits";
 
-const people: Person[] = [["u-me", "Asha"], ["u-ben", "Ben"], ["u-cy", "Cy"], ["u-dee", "Dee"]].map(([id, name]) => ({ id: id!, name: name!, email: `${name!.toLowerCase()}@x.test`, role: "member" }));
+const people: Person[] = [["u-me", "Asha"], ["u-ben", "Ben"], ["u-cy", "Cy"], ["u-dee", "Dee"]].map(([id, name]) => ({ id: id as string, name: name as string, email: `${name}@x.test`, role: "member" }));
 const task = (o: Partial<Task>): Task => ({ id: "t", boardId: "b", workspaceId: "w", projectId: "p", title: "Ship it", notes: "", column: "todo", order: 0, due: null, labels: [], fields: {},
   assignee: null, assigneeLabel: null, createdBy: { id: "u-me", name: "Asha" }, via: null, createdAt: 1, updatedAt: 1, commentCount: 0, ...o });
 const waits = (id: string, who: string | null, o: Partial<Task> = {}) => task({ id, title: id, assignee: (who ? `user:${who}` : null) as Task["assignee"], blockedBy: [{ id: "t", title: "Ship it" }], ...o });

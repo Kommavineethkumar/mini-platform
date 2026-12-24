@@ -11,12 +11,12 @@ const sdk = vi.hoisted(() => ({ mini: { context: { account: "acct", org: "acct/o
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: sdk.mini }));
 import { BlockedMoveDialog } from "../src/Blocked";
 import { TaskSheet } from "../src/TaskSheet";
-import { holderSays } from "../src/WhoWaits";
+import { holderSays } from "../src/TaskWaits";
 
 const must = <T,>(v: T | null | undefined, what = "that"): T => { if (v == null) throw new Error(`not on the page: ${what}`); return v; };
 const root = document.createElement("div");
 document.body.append(root);
-const people = ["me", "ben", "cy"].map((id) => ({ id: `u-${id}`, name: id[0]!.toUpperCase() + id.slice(1), email: `${id}@x.test`, role: "member" }));
+const people = ["me", "ben", "cy"].map((id) => ({ id: `u-${id}`, name: id.charAt(0).toUpperCase() + id.slice(1), email: `${id}@x.test`, role: "member" }));
 const task = (id: string, o: Partial<Task> = {}): Task => ({ id, boardId: "b1", workspaceId: "ws_1", projectId: "prj_1", title: `Task ${id}`, notes: "", column: "doing", order: 0, due: null, labels: [], fields: {},
   assignee: null, assigneeLabel: null, createdBy: { id: "u-me", name: "Me" }, via: null, createdAt: 1, updatedAt: 1, commentCount: 0, ...o });
 const has = (who: string) => ({ assignee: `user:u-${who}` as Task["assignee"], assigneeLabel: who });
@@ -101,7 +101,7 @@ it("looks for a question whose answer was lost before it sends it again", async 
   await press("Send to Ben");
   expect(root.querySelector(".dep-ask-form")?.textContent).toContain("did not confirm");
   expect(box()?.readOnly).toBe(true);
-  comments.d1 = [said({ taskId: "d1", author: { id: "u-me", name: "Me" }, body: posts[0]![1], createdAt: Date.now() })];
+  comments.d1 = [said({ taskId: "d1", author: { id: "u-me", name: "Me" }, body: must(posts[0])[1], createdAt: Date.now() })];
   await press("Try again");
   expect(posts).toHaveLength(1);
   expect(who()[0]).toContain("Asked Ben");

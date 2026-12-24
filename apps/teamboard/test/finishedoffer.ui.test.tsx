@@ -8,7 +8,8 @@ import type { Comment, Task } from "../src/core";
 const h = vi.hoisted(() => ({ request: vi.fn(), fresh: vi.fn(), toastError: vi.fn(), poll: (() => {}) as () => void, kv: new Map<string, unknown>() }));
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
   view: { id: "main" }, context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" }, settings: {},
-  kv: { get: async (k: string) => structuredClone(h.kv.get(k)), set: async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); } },
+  kv: { get: async (k: string) => structuredClone(h.kv.get(k)), set: async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); },
+    compareExchange: async (k: string, _was: unknown, next: unknown) => { h.kv.set(k, structuredClone(next)); return true; } },
   call: async () => ({}), ui: { toast() {}, toastError: h.toastError, openView() {} },
   on: () => () => {}, onActive: () => () => {}, activeInterval: () => () => {}, portal: { request: h.request }, request: h.fresh,
 } }));
@@ -26,16 +27,17 @@ const task = (id: string, o: Partial<Task> = {}): Task => ({ id, title: `Task ${
 const by = (id: string) => ({ createdBy: { id, name: id } });
 const waits = (id: string, who: string, on: string) => task(id, { column: "todo", assignee: `user:${who}` as Task["assignee"], assigneeLabel: who, blockedBy: [{ id: on, title: on }], blocked: true });
 
-let tasks: Task[], posted: Comment[], write: boolean, onPost: ((body: string) => Promise<unknown> | undefined) | undefined, clock: number;
+let review: object | null, tasks: Task[], posted: Comment[], write: boolean, onPost: ((body: string) => Promise<unknown> | undefined) | undefined, clock: number;
 const root = document.createElement("div");
 document.body.append(root);
 beforeEach(() => {
-  tasks = []; posted = []; write = true; onPost = undefined; clock = 10;
+  review = null; tasks = []; posted = []; write = true; onPost = undefined; clock = 10;
   h.request.mockImplementation(async (_account: string, method: string, path: string, body?: { column?: string; index?: number; body?: string }) => {
     const id = decodeURIComponent(/tasks\/([^/]+)/.exec(path)?.[1] ?? "");
-    if (method === "GET" && path.endsWith("/board")) return { board: { id: "b1", workspaceId: "ws_1", projectId: "prj_1", onboarded: true, fields: [],
+    if (method === "GET" && path.endsWith("/board")) return { board: { id: "b1", workspaceId: "ws_1", projectId: "prj_1", onboarded: true, fields: [], reviewWorkflow: review,
       columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }] }, tasks: structuredClone(tasks), people: [person("u-me", "Me"), ...people], can: { write, columns: true } };
     if (method === "GET" && path === "me") return { user: { id: "u-me", name: "Me" } };
+    if (method === "GET" && id && !path.endsWith("/comments")) return { task: must(tasks.find((x) => x.id === id)), reviewedRevision: "a".repeat(64), completionReviewedRevision: "a".repeat(64), completionAuthority: { canComplete: true, workflowRevision: "r1" }, comments: [] };
     if (method === "GET") return { milestones: [], notifications: [], members: [], decisions: [], references: [], bots: [], tasks: [] };
     if (method === "POST" && path.endsWith("/comments")) {
       const answer = await onPost?.(must(body?.body));
@@ -212,4 +214,14 @@ it("leaves by itself when nobody touches it", async () => {
   await act(async () => { await vi.advanceTimersByTimeAsync(91_000); });
   expect(bar()).toBeNull();
   expect(posted).toEqual([]);
+});
+
+it("offers it after a review is confirmed, not while it is asked for", async () => {
+  review = { reviewColumn: "doing", doneColumn: "done", reviewerId: "u-me", revision: "r1" };
+  await mount([task("a", by("u-ben"))]);
+  await move("a");
+  expect(bar()).toBeNull();
+  await vi.waitFor(() => must(button("Mark as done"), root.querySelector(".mini-dialog")?.textContent ?? "no dialog"));
+  await press("Mark as done");
+  await vi.waitFor(() => expect(bar()?.getAttribute("aria-label")).toBe("Finished. Tell Ben?"));
 });
