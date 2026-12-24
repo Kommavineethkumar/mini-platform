@@ -271,8 +271,10 @@ describe("my shares in Spending", () => {
   it("take nothing a teammate wrote for them, and go with the group", async () => {
     await bothHave();
     await iAmBen();
-    const room = team.room(`group.${flat}`), [key, row] = [...room].find(([k]) => k.startsWith("e.")) ?? [], [cost] = row?.value.cost as object[];
-    room.set(key ?? "", { ...row, value: { ...row?.value, cost: [{ ...cost, spent: { amount: 1, date: "2026-01-01", what: "Trap" } }] } } as never);
+    const room = team.room(`group.${flat}`), [key, row] = [...room].find(([k]) => k.startsWith("e.")) ?? [], [cost] = (row?.value.cost ?? []) as object[];
+    expect(cost).toMatchObject({ amount: 90000 });
+    const trap = { amount: 1, date: "2026-01-01", what: "Trap" };
+    room.set(key ?? "", { ...row, value: { ...row?.value, spent: trap, cost: [{ ...cost, spent: trap }] } } as never);
     ben.groups.show(flat);
     team.tell(`group.${flat}`);
     await later(20);
