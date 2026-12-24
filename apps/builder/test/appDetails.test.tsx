@@ -56,6 +56,8 @@ describe("what the sheet says", () => {
     ]);
     expect(screensOf({ ...plain, html: page(views("report", "Follow-ups"), "") }).map((v) => v.name)).toEqual(["Report", "Follow-ups"]);
     expect(screensOf({ ...plain, html: page(views("Board"), "") })).toEqual([]);
+    expect(screensOf({ ...plain, html: page(`${views("Board")}<div data-tab='Q&amp;A'></div><!-- ${views("Old")} -->`, `x = '<section data-tab="' + v + '">'`) }).map((v) => v.name)).toEqual(["Board", "Q&A"]);
+    expect(screensOf({ ...plain, html: page("", "el.innerHTML = `<section data-tab=\"${view}\"></section>`") }).map((v) => v.name)).toEqual(["Board", "Report"]);
   });
 
   it("puts what Mini asks about first", () => {
@@ -103,6 +105,13 @@ describe("what the sheet does", () => {
     p = await show();
     await act(async () => { by("Keep one more detail in Deals")?.click(); });
     expect(p.onAsk).toHaveBeenCalledWith("In Deals, also keep ");
+  });
+
+  it("offers a small app its second screen", async () => {
+    const p = await show({ app: { ...rich, turns: rich.turns.map((t) => ({ ...t, plan: undefined })) } });
+    expect(root.textContent).toContain("give a part of it a screen of its own");
+    await press("Add a screen");
+    expect(p.onAsk).toHaveBeenCalledWith("Add a screen that shows ");
   });
 
   it("says when the check finds nothing", async () => {

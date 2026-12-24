@@ -15,8 +15,8 @@ export const pickedWords = (rows: readonly { kind: string; size: number }[]) => 
   return { count: `${rows.length} picked`, size: files.length ? formatBytes(bytes) : "" };
 };
 
-export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopyNames, onClear }: {
-  picks: Picks; busy: boolean; onMove: () => void; onCopy: () => void; onRename: () => void; onTrash: () => void; onCopyNames: () => void; onClear: () => void;
+export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopyNames, onClear, onCompare }: {
+  picks: Picks; busy: boolean; onMove: () => void; onCopy: () => void; onRename: () => void; onTrash: () => void; onCopyNames: () => void; onClear: () => void; onCompare?: () => void;
 }) {
   const { count, size } = pickedWords(picks.picked);
   return <fieldset class="pick-bar" aria-label="Picked items" data-mini-region="file-column/picked" data-mini-region-label="Picked items"
@@ -24,6 +24,7 @@ export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopy
     <div class="pick-head">
       <strong>{count}</strong>{size && <span class="muted">{size}</span>}
       <span class="toolbar-grow" />
+      {onCompare && <Button size="sm" onClick={onCompare}>Compare</Button>}
       <MoreMenu label="More for picked items" menuLabel="Picked items" groups={[[
         { key: "copy-names", label: "Copy names", icon: "copy", onSelect: onCopyNames },
         { key: "pick-all", label: "Pick all shown", icon: "list", onSelect: picks.all },

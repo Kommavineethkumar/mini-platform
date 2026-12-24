@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState } from "preact/hooks";
 import { Icon, Kbd, formatShortcut } from "@mini/kit";
 import { scoreItem } from "../../state/rank";
-import { keyIs, moveBy, useLayer } from "./keys";
+import { composing, keyIs, moveBy, useLayer } from "./keys";
 
 export interface RowAction { id: string; title: string; icon?: string; key?: string; danger?: boolean; section?: string; run: () => void }
 
@@ -20,11 +20,11 @@ export function ActionsMenu({ title, actions, onClose }: { title: string; action
   const pick = (a: RowAction | undefined) => { if (!a) return; onClose(); a.run(); };
   const go = (i: number) => { setSel(i); list.current?.querySelectorAll('[role="option"]')[i]?.scrollIntoView?.({ block: "nearest" }); };
   const onKey = (e: KeyboardEvent) => {
-    if (e.isComposing) return;
+    if (composing(e)) return;
     if (keyIs("Mod+K", e)) { e.preventDefault(); e.stopPropagation(); onClose(); return; }
     const to = moveBy(e.key, Math.min(sel, found.length - 1), found.length);
     if (to !== null) { e.preventDefault(); go(to); return; }
-    if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); pick(cur); return; }
+    if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); if (!e.repeat) pick(cur); return; }
     const own = actions.find((a) => a.key && keyIs(a.key, e));
     if (own) { e.preventDefault(); e.stopPropagation(); pick(own); }
   };
