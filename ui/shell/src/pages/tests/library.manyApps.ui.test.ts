@@ -147,7 +147,7 @@ describe("Installed with many apps", () => {
     expect(sortInstalled(of("Timer", "Notes", "Bills", "Atlas"), "recent", ["dev.test.notes"], new Map([["dev.test.timer", 4]])).map((r) => r.app.manifest.name)).toEqual(["Notes", "Timer", "Atlas", "Bills"]);
   });
 
-  it("opens an app from its row, not one that is off, and Remove… asks first", async () => {
+  it("opens an app from its row, not one that is off, and Uninstall… asks first", async () => {
     apps.value = [app("Notes"), app("Bills", { enabled: false }), app("Timer", { required: true })] as never;
     const navigate = vi.fn();
     await show([], "installed", navigate);
@@ -157,7 +157,7 @@ describe("Installed with many apps", () => {
     expect(navigate).not.toHaveBeenCalled(); // the row's own press, its settings, did not follow
     act(() => { must(button("More for Bills")).click(); });
     const items = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    expect(items().map((i) => i.textContent)).toEqual(["Settings", "Remove…"]);
+    expect(items().map((i) => i.textContent)).toEqual(["Settings", "Uninstall…"]);
     act(() => { must(items()[1]).click(); });
     expect(navigate).toHaveBeenCalledWith("library", expect.objectContaining({ appId: "dev.test.bills", ask: "uninstall" }));
     act(() => { must(button("More for Timer")).click(); });

@@ -3,7 +3,8 @@
 // `portal.api` capability. Both reach the same portal as the signed-in person.
 import { MiniApiError } from "@mini/sdk";
 import { bare, scopeBase } from "./core";
-import type { DeletedTask } from "./personal";
+import type { DeletedTask, ProjectMade } from "./personal";
+import type { ProjectPlan } from "./projectPlan";
 import type { SnapshotRequest } from "./snapshot";
 import type { DecisionLinkKind, DecisionRecord, DecisionVersionIn, WorkDecision } from "./decisions";
 import type { AssigneeIn, BoardData, BotMember, Comment, Ctx, Milestone, MyTask, Risk, SettingsLevel, Task, Template } from "./core";
@@ -474,4 +475,8 @@ type PortalOnly = "readPublishedAgentSuccessor" | "assignedSuccessorDecision" | 
 export type BoardApi = Omit<SharedBoardApi, PortalOnly> & Partial<Pick<SharedBoardApi, PortalOnly>> & {
   /** The personal board only: puts a task back as `deleteTask` answered it (`was`). A portal cannot. */
   restoreTask?: (deleted: DeletedTask) => Promise<Task>;
+  /** The personal board only: adds a whole plan in one change, in the place of the samples nobody touched (projectPlan.ts). */
+  setUpProject?: (plan: ProjectPlan) => Promise<ProjectMade>;
+  /** Takes that change back: the plan's tasks as long as they are as it made them, and the samples return. `kept` changed since. */
+  undoProject?: (made: ProjectMade) => Promise<{ kept: number }>;
 };

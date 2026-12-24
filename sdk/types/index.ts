@@ -5,6 +5,7 @@ export const MANIFEST_SCHEMA = "mini.app/v1";
 // Offline Agent replay artifact shared by the evaluator and the Portal preview.
 export * from "./agent-rehearsal";
 // Browser engines (CONTRACT § 3.6): the manifest `engine` block, off-screen page ops and events, `GET /api/v1/engines` rows.
+import type { LinkAnswer } from "./links";
 import type { EngineBlock, EngineChangedEvent, EngineProgressEvent, WebviewFrameEvent } from "./engines";
 export * from "./engines";
 
@@ -69,6 +70,7 @@ import type { PagesInto } from "./pageDrop";
 // `view.params` hand-offs to an open view (CONTRACT § 5).
 import type { ViewParamsCommand } from "./viewParams";
 export * from "./viewParams";
+export * from "./startGoals"; // "Start by goal": what a person wants to get done, and the apps that open for it
 export * as layoutEdit from "./layoutEdit"; // the layout editor's model (docs/design/layout-editor/DESIGN.md); a namespace because the names are generic
 export * as layoutBundle from "./layoutBundle"; // shareable layouts: the bundle, its codec and the message lane (docs/superpowers/specs/2026-11-21-shareable-layouts-design.md)
 export * as topbarActivities from "./topbarActivities"; // proactive top-bar activities (AK18); a namespace because the names are generic
@@ -1232,6 +1234,9 @@ export type BridgeMessage =
   | { mini: 1; type: "intent.send"; id: string; intent: string; data: unknown; choose?: boolean; place?: Record<string, string | number | boolean> }
   | { mini: 1; type: "intent.result"; re: string; ok: boolean; handler: string | null; output?: unknown; error?: MiniError; status?: string }
   // Add-ons (CONTRACT § 5 "Add-ons in an app's menu"): the rows add-ons add to one of the app's own points, and running one of them.
+  | { mini: 1; type: "links.of"; id: string; ids: string[] }
+  | { mini: 1; type: "links.result"; re: string; links: LinkAnswer[] }
+  | { mini: 1; type: "links.open"; handle: string }
   | { mini: 1; type: "addons.menu"; id: string; point: string }
   | { mini: 1; type: "addons.menu.result"; re: string; items: AddOnMenuItem[] }
   | { mini: 1; type: "addons.run"; id: string; point: string; item: string; input: unknown }
@@ -1257,7 +1262,7 @@ export type BridgeMessage =
   | { mini: 1; type: "question.answer.result"; re: string; ok: boolean; error?: string }
   // shell → Island app: the answer to `island.mode` (`phase` start | end | refused), the ordered activities to draw, and an app → shell press on an entry.
   | { mini: 1; type: "island.mode"; re?: string; mode: "rest" | "bar" | "stage"; from?: string; phase: "start" | "end" | "refused"; reason?: string; durationMs?: number; reduceMotion?: boolean; bar?: BridgeRect; stage?: BridgeRect; safeLeft?: number; safeRight?: number; chip?: { right: number; width: number } }
-  | { mini: 1; type: "island.state"; v: number; now: number; items: Record<string, unknown>[]; reduceMotion: boolean; hold?: boolean }
+  | { mini: 1; type: "island.state"; v: number; now: number; items: Record<string, unknown>[]; reduceMotion: boolean; hold?: boolean; timers?: boolean }
   | { mini: 1; type: "island.act"; op: "action" | "open" | "dismiss"; key: string; action?: string }
   // Collaborative rooms (`mini.collab`): shell → app `collab.scope` (a push, or the answer to `collab.scope.get` with `re`);
   // `collab.local` both ways (the shell relays it to the app's other frames and windows); app → shell status and mode.

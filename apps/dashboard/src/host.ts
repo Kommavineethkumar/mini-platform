@@ -107,7 +107,7 @@ export function createHost(bridge: Bridge): HostApi {
       }
     },
     appIconUrl: (id) => `${bridge.hostUrl() ?? mini.hostUrl}/api/v1/apps/${encodeURIComponent(id)}/icon`,
-    openView(a: OpenArgs) { mini.ui.openView({ app: a.app, view: a.view ?? "main", ...(a.slot ? { slot: a.slot as any } : {}), ...(a.params !== undefined ? { params: a.params } : {}) }); },
+    openView(a: OpenArgs) { mini.ui.openView({ app: a.app, view: a.view ?? "main", ...(a.slot ? { slot: a.slot as any } : {}), ...(a.beside ? { arrive: "glow" as const } : {}), ...(a.params !== undefined ? { params: a.params } : {}) }); },
     async askAgent(prompt, attachments) {
       // The shell's chooser decides who takes `ask.agent`; "Always use this" is remembered there.
       const unconfirmed = () => new DashError("handoff_unconfirmed", "Couldn’t confirm the handoff. Check Agent and Requests before trying again.");
@@ -128,7 +128,7 @@ export function createHost(bridge: Bridge): HostApi {
     },
     async sendIntent(intent, data, choose) {
       const r = await mini.intents.send({ intent, data, ...(choose ? { choose: true } : {}) });
-      return { ok: r.ok, status: r.status ?? (r.ok ? "ok" : "error"), handler: r.handler, ...(r.error?.message ? { message: r.error.message } : {}) };
+      return { ok: r.ok, status: r.status ?? (r.ok ? "ok" : "error"), handler: r.handler, ...(r.output !== undefined ? { output: r.output } : {}), ...(r.error?.message ? { message: r.error.message } : {}) };
     },
     toast: (t) => mini.ui.toast(t),
     async policy() { try { return await get("/api/v1/policy?context=current"); } catch { return null; } },

@@ -202,13 +202,18 @@ describe("stage 5 gate 7: constants and prices", () => {
       bgDigestRequestChars: 1_200, bgDigestAnswerChars: 2_400, bgDigestSteps: 40, bgPreviewRuns: 10, bgBytesPerToken: 3,
     });
     expect(FAMILY_PRICES).toEqual([
-      ["opus", 15, 75], ["sonnet", 3, 15], ["haiku", 1, 5],
+      ["3-opus", 15, 75], ["opus-4-0", 15, 75], ["opus-4-1", 15, 75], ["opus-4-2", 15, 75], ["opus-5-5", 4, 20], ["opus-5-6", 4, 20], ["opus", 5, 25],
+      ["sonnet-5", 2, 10], ["sonnet", 3, 15], ["haiku-5-5", 0.1, 0.5], ["haiku", 1, 5],
+      ["fable-5-2", 8, 40], ["mythos-5-2", 8, 40], ["fable", 10, 50], ["mythos", 10, 50],
       ["gpt-4o-mini", 0.15, 0.6], ["gpt-4.1-nano", 0.1, 0.4], ["gpt-4.1-mini", 0.4, 1.6], ["gpt-4.1", 2, 8], ["gpt-4o", 2.5, 10],
+      ["gpt-6-astra", 10, 50], ["astra", 8, 40], ["gpt-6.1-terra", 1, 5], ["gpt-6-luna", 0.1, 0.5], ["gpt-6", 2, 10],
+      ["gpt-5.6-terra", 2, 12], ["gpt-5.6-luna", 0.2, 1.2], ["gpt-5.6", 5, 30], ["gpt-5.5-pro", 30, 180], ["gpt-5.5", 5, 30],
+      ["gpt-5.4-pro", 30, 180], ["gpt-5.4-mini", 0.75, 4.5], ["gpt-5.4-nano", 0.2, 1.25], ["gpt-5.4", 2.5, 15], ["gpt-5.2-pro", 21, 168], ["gpt-5.2", 1.75, 14],
       ["gpt-5-nano", 0.05, 0.4], ["gpt-5-mini", 0.25, 2], ["gpt-5", 1.25, 10],
       ["o4-mini", 1.1, 4.4], ["o3-mini", 1.1, 4.4], ["o3", 2, 8], ["o1", 15, 60],
       ["llama", 0.2, 0.6], ["mistral", 0.4, 1.2], ["gemini", 1.25, 5],
     ]);
-    expect((JSON.parse(src("../manifest.json")) as { version: string }).version).toBe("1.37.0");
+    expect((JSON.parse(src("../manifest.json")) as { version: string }).version).toBe("1.40.0");
   });
 });
 
