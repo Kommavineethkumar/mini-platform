@@ -8,6 +8,7 @@ import { tabs } from "../state";
 import { useOcclusion } from "../tabActions";
 import { shareTeamGroup, teamGroupAsk } from "../teamGroups";
 import { teamGroups, teamPlace } from "../teamPages";
+import { useFocusBack } from "./focusFell";
 import "./TeamPages.css";
 
 export function TeamGroupDialog() {
@@ -48,6 +49,7 @@ function Ask({ groupId }: { groupId: string }) {
   const [name, setName] = useState(was.name.slice(0, GROUP_NAME_MAX));
   const [picked, setPicked] = useState(() => pickedAtFirst(was.offers));
   const [busy, setBusy] = useState(false);
+  useFocusBack(busy);
   const [error, setError] = useState("");
   const pressed = useRef(false);
   const close = () => { if (!pressed.current) teamGroupAsk.value = null; };

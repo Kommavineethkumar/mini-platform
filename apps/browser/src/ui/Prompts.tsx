@@ -25,6 +25,7 @@ import { mini } from "../mini";
 import { useOcclusion } from "../tabActions";
 import { signedInThrough } from "../signIns";
 import { VAULT_LOOKING, VAULT_WAITING, vaultGlance, vaultRefusal } from "../core/loginOffer";
+import { useFocusBack } from "./focusFell";
 
 /** "Sam's task is waiting for you" line for a prompt an agent run handed to the person. */
 const waitingLine = (p: { waiting?: { label: string } }) => (p.waiting ? <span class="muted"> · {p.waiting.label} is waiting for your answer</span> : null);
@@ -465,6 +466,7 @@ export function AuthDialog({ prompt }: { prompt: AuthPrompt }) {
   const [logins, setLogins] = useState<Login[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  useFocusBack(busy);
   const [vaultWait, setVaultWait] = useState(false);
   const [vaultLooking, setVaultLooking] = useState(false);
   const host = bareHost(prompt.host);

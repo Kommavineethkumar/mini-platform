@@ -4,7 +4,7 @@
 // made here, before anyone spends a repair turn, and each one is recorded in `fixes`.
 // Pure: no DOM, no Preact. The only value import is the symbols an app's icon can have.
 import { isGlyph } from "../appIcon";
-import type { IconArt } from "../draw/iconArt";
+import type { IconArt } from "@mini/draw";
 import { APP_USES, type AppUse, parseUses } from "./uses";
 
 /** What a generated app may ask for. The model's list is only a hint; §1.7 derives the real one. */
