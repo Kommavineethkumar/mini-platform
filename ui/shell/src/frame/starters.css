@@ -2,8 +2,9 @@
 .starter fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .starter-was { margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--wash); color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; }
 .starter-sets { display: flex; flex-direction: column; gap: var(--sp-2); }
+fieldset.starter-sets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; column-gap: var(--sp-4); }
 .starter-sets legend { padding: 0; }
-.starter-own { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.starter-own { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .starter-asks { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 180px); gap: var(--sp-3); align-items: start; }
 .starter-asks .inp { text-overflow: ellipsis; }
 .starter-plan { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); padding-top: var(--sp-4); border-top: var(--bw) solid var(--hair); }
@@ -14,4 +15,4 @@
 .starter-asks.three { grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 160px); }
 .starter-more { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .starter-name { padding: 0 var(--sp-1); border-radius: var(--r-sm); background: var(--wash); color: var(--ink2); font-style: normal; }
-@media (max-width: 560px) { .starter-asks, .starter-asks.three, .starter-plan { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) { fieldset.starter-sets, .starter-asks, .starter-asks.three, .starter-plan { grid-template-columns: minmax(0, 1fr); } }

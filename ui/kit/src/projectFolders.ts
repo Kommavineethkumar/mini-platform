@@ -2,7 +2,7 @@
 // `workspaces`, a Cargo workspace, go.work), or, in a folder that is no project itself, the folders under it that are. A folder with
 // one project of its own answers none, so nothing changes for it. Pure but for the calls passed in, and bounded: it is read when a
 // list opens. Import it as "@mini/kit/src/projectFolders" from a lazy module (it is not in index.ts).
-import { PROJECT_FILES } from "./projectScripts";
+import { PROJECT_FILES } from "./projectNames";
 
 export interface ProjectFoldersIo {
   /** Names in a folder; "" is the top. Throws or rejects when it can't be read. */

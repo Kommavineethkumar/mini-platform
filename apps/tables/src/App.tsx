@@ -2,6 +2,7 @@
 // and to the keys, and shows one line at a time about what needs saying.
 import { asksFirstStep, Banner, Button, Dialog, Field, Icon, ProgressLine, Spinner, useDelayed, useKeepFocus, useMakeApp } from "@mini/kit";
 import { makeAppRequest, mini } from "@mini/sdk";
+import type { Column } from "@mini/tables";
 import { useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { libraryPage, takenWords } from "./access";
 import { Ask, litRows, RowsLine } from "./Ask";
@@ -15,13 +16,14 @@ import { tableSeed } from "./makeAppFrom";
 import { MadeDialog, madeLine, PasteDialog, RefusedDialog } from "./Making";
 import { readGiven } from "./made";
 import { boardPath, useOnBoards } from "./onBoards";
-import { ColumnMenu, Grid, pasted, RowMenu } from "./parts";
+import { ColumnMenu, Grid, pasted, RowMenu, usesOf } from "./parts";
 import { readPasted } from "./paste";
 import { copyName, folderOf, suggestCopy } from "./policy";
 import { useSaveFolder } from "./SaveFolder";
 import { useRows } from "./rows";
 import { Start } from "./Start";
 import { TidyPanel } from "./Tidy";
+import { AddMenu, WorkDialog } from "./Working";
 import { count, type Way } from "./words";
 
 /** The path a hand-off names: view params (`{path}`), or the standard `open.file` intent (`{intent, data: {path}}`). */
@@ -50,6 +52,9 @@ const MAX_DROP = 5;
 /** Up to this width the answer and the rows behind it take turns (styles.css). */
 const NARROW = 560;
 
+/** A column that waits for its name has nothing to work with; one whose own columns are gone stays as it reads. */
+const canWork = (c?: Column): boolean => !!c && !c.unnamed && (!c.work || usesOf(c.work).every((x) => x >= 0));
+
 type Reveal = { reveal(row: number, col?: number): void; show(col: number): void; focus(): void; name(col: number): void };
 
 export function App() {
@@ -76,13 +81,15 @@ export function App() {
   const root = useRef<HTMLDivElement>(null), fileInput = useRef<HTMLInputElement>(null), findInput = useRef<HTMLInputElement>(null);
   const grid = useRef<Reveal | null>(null), askInput = useRef<HTMLInputElement>(null), answerBox = useRef<HTMLElement>(null);
   const [heading, setHeading] = useState<{ column: number; anchor: HTMLElement; at: number } | null>(null);
+  /** The menu of the "+" after the headings, and the column that is being worked out. */
+  const [adding, setAdding] = useState<HTMLElement | null>(null), [working, setWorking] = useState<{ at?: number; about?: number } | null>(null);
   useKeepFocus(root);
 
   const file = desk.front, view = desk.view(), ready = file?.status === "ready" && !!view;
   const unsaved = file ? desk.unsaved(file) : 0;
   const onBoards = useOnBoards(boardPath(file), workspace);
   const lit = useMemo(() => (view ? litRows(view) : undefined), [view, view?.answer, view?.chosen]);
-  useEffect(() => { setHeading(null); setRowMenu(null); setTidying(null); setBringing(null); }, [file?.id, file?.sheet]);
+  useEffect(() => { setHeading(null); setRowMenu(null); setAdding(null); setWorking(null); setTidying(null); setBringing(null); }, [file?.id, file?.sheet]);
   // The rows behind a figure come with the column it was worked out from in sight. Where there is room for two or three columns
   // only, what the rows are matters more.
   const measured = view?.chosen && view.asked && view.asked.measure.of !== "rows" ? view.asked.measure.column : -1;
@@ -246,7 +253,7 @@ export function App() {
     look: () => <Button size="sm" onClick={() => void desk.reload()}>Open the new one</Button>,
     library: () => <Button size="sm" onClick={() => mini.ui.openView(libraryPage())}>Open in Library</Button>,
   })[w]();
-  const formulas = !!file && !file.made && !formulasSeen.includes(file.id) && (file.edits.canUndo || unsaved > 0) && [...file.sheets.values()].some((v) => v.base.formulas);
+  const formulas = !!file && !file.made && !formulasSeen.includes(file.id) && (file.edits.canUndo || unsaved > 0) && [...file.sheets.values()].some((v) => v.base.foreign ?? v.base.formulas);
 
   /** One line at a time, the most important first. */
   const line = () => {
@@ -295,11 +302,13 @@ export function App() {
                     {!view.rows.length && (view.words.trim() || view.only.length > 0) ? <NoRows words={view.words.trim()} only={view.only.length > 0} onAll={() => { desk.showEvery(); setFinding(false); }} />
                       : <Grid sheet={view.shown} rows={view.rows} sort={view.sort} onSort={(s) => desk.setSort(s)} name={file.name} words={view.words.trim() || undefined} lit={lit} gridRef={grid} roomy={file.made && view.base.columns.some((c) => c.unnamed) ? 120 : undefined}
                         place={view.at} onPlace={(p) => desk.scrolled(p.top, p.left)} widths={view.widths} onWidths={(w) => { view.widths = w; }} onColumn={(column, anchor) => setHeading({ column, anchor, at: performance.now() })}
-                        {...(desk.canType(file) ? { onEdit: (r: number, c: number, t: string) => desk.type(r, c, t), onEdits: (cells: { row: number; col: number; text: string }[]) => desk.typeAll(cells), onRename: (c: number, n: string) => void desk.renameColumn(c, n), onAddColumn: () => void addColumn(), onRows: (rows: number[], row: number, at: { x: number; y: number }) => setRowMenu({ rows, row, at, key: performance.now() }), onAddRow: () => { const row = desk.addRow(); if (row !== null) go({ row, col: 0 }); } } : {})} />}
+                        {...(desk.canType(file) ? { onEdit: (r: number, c: number, t: string) => desk.type(r, c, t), onEdits: (cells: { row: number; col: number; text: string }[]) => desk.typeAll(cells), onRename: (c: number, n: string) => void desk.renameColumn(c, n), onAddColumn: (anchor: HTMLElement) => setAdding(anchor), onRows: (rows: number[], row: number, at: { x: number; y: number }) => setRowMenu({ rows, row, at, key: performance.now() }), onAddRow: () => { const row = desk.addRow(); if (row !== null) go({ row, col: 0 }); } } : {})} />}
                   </div>
                 </div>
                 {heading && view.shown.columns[heading.column] && <ColumnMenu key={heading.at} sheet={view.shown} column={heading.column} anchor={heading.anchor} sort={view.sort} onSort={(s) => desk.setSort(s)} only={view.only} onOnly={(only) => desk.setOnly(only)} onAsk={(q) => { asker.drop(); desk.start(q); }}
-                  {...(desk.canType(file) ? { onRename: () => { const c = heading.column; requestAnimationFrame(() => grid.current?.name(c)); }, ...(view.shown.columns.length > 1 ? { onRemove: () => void desk.removeColumn(heading.column) } : {}) } : {})} onClose={() => setHeading(null)} />}
+                  {...(desk.canType(file) ? { onRename: () => { const c = heading.column; requestAnimationFrame(() => grid.current?.name(c)); }, ...(view.shown.columns.length > 1 ? { onRemove: () => void desk.removeColumn(heading.column) } : {}), ...(canWork(view.shown.columns[heading.column]) ? { onWork: () => { const c = heading.column; setWorking(view.shown.columns[c]?.work ? { at: c } : { about: c }); } } : {}) } : {})} onClose={() => setHeading(null)} />}
+                {adding && <AddMenu anchor={adding} onEmpty={() => void addColumn()} onWork={() => setWorking({})} onClose={() => setAdding(null)} />}
+                {working && <WorkDialog desk={desk} file={file} view={view} {...working} onDone={(c) => requestAnimationFrame(() => { grid.current?.reveal(desk.view()?.rows[0] ?? 0, c); grid.current?.focus(); })} onClose={() => setWorking(null)} />}
                 {rowMenu && <RowMenu key={rowMenu.key} count={rowMenu.rows.length} at={rowMenu.at} onInsert={(below) => void insertRow(rowMenu.row, below)} onRemove={() => void desk.removeRows(rowMenu.rows)} onClose={() => setRowMenu(null)} />}
               </>}
       </main>

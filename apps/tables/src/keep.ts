@@ -2,8 +2,9 @@
 // opened here with the place each was left at, and changes that are not saved yet. Never a file's contents beyond what the person
 // typed. One key for each file, so two windows never write over each other's list. Pure but for the storage it is given.
 import type { RowSort } from "@mini/tables";
-import type { Shape, Typed } from "./edits";
+import type { Named, Shape, Typed } from "./edits";
 import { type Made, readMade } from "./made";
+import { readWork } from "@mini/tables/work";
 
 export const FILE_PREFIX = "tables:file:";
 export const DRAFT_PREFIX = { now: "tables:draft:", aside: "tables:aside:" } as const;
@@ -77,7 +78,7 @@ export function readRecent(raw: unknown): Recent | null {
   return { path: r.path, at: r.at, places, ...(whole(r.unsaved) && r.unsaved ? { unsaved: r.unsaved } : {}), ...(whole(r.sheet, 10_000) ? { sheet: r.sheet } : {}) };
 }
 function readShape(raw: unknown): Shape | null {
-  const s = rec(raw), out: { rows?: [number, number][]; columns?: { col: number; name: string }[] } = {};
+  const s = rec(raw), out: { rows?: [number, number][]; columns?: Named[] } = {};
   if (!s) return null;
   if (s.rows !== undefined) {
     if (!Array.isArray(s.rows)) return null;
@@ -87,7 +88,7 @@ function readShape(raw: unknown): Shape | null {
   if (s.columns !== undefined) {
     if (!Array.isArray(s.columns) || !s.columns.length) return null;
     out.columns = [];
-    for (const c of s.columns) { if (!Array.isArray(c) || !whole(c[0], 20_000) || typeof c[1] !== "string") return null; out.columns.push({ col: c[0], name: c[1] }); }
+    for (const c of s.columns) { if (!Array.isArray(c) || !whole(c[0], 20_000) || typeof c[1] !== "string") return null; const work = c[2] === undefined ? undefined : readWork(c[2]); if (work === null) return null; out.columns.push({ col: c[0], name: c[1], ...(work ? { work } : {}) }); }
   }
   return out;
 }
@@ -105,7 +106,7 @@ export function readDraft(raw: unknown, path: string): Draft | null {
 }
 const packed = (d: Draft) => ({
   ...d, cells: d.cells.map((c) => [c.sheet, c.row, c.col, c.text]),
-  ...(d.shapes ? { shapes: Object.fromEntries(Object.entries(d.shapes).map(([k, s]) => [k, { ...s, ...(s.columns ? { columns: s.columns.map((c) => [c.col, c.name]) } : {}) }])) } : {}),
+  ...(d.shapes ? { shapes: Object.fromEntries(Object.entries(d.shapes).map(([k, s]) => [k, { ...s, ...(s.columns ? { columns: s.columns.map((c) => [c.col, c.name, ...(c.work ? [c.work] : [])]) } : {}) }])) } : {}),
 });
 
 export class Keep {
