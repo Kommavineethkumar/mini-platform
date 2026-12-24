@@ -5,19 +5,21 @@ import { EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, type St
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { DeletedTrips, TripForm } from "./dialogs";
 import { attempt, explain, trips, under, useTrips, type Desk, type Place, type Tab } from "./shared";
+import { ImportTrip } from "./ImportTrip";
 import { TripPage } from "./TripPage";
 import { TripsPage } from "./TripsPage";
 
 const TITLE = "Trips";
 /** Long enough to read and to take back; the stack waits while it is pointed at or has the keyboard. */
 const TOAST_MS = 8000;
-const MENU = 180;
+const MENU = 230;
 const TABS: readonly unknown[] = ["plan", "bookings", "packing"] satisfies Tab[];
 
 export function App() {
   const [place, setPlace] = useState<Place | null>(null);
   const [adding, setAdding] = useState<{ name?: string } | null>(null);
   const [deleted, setDeleted] = useState(false);
+  const [importing, setImporting] = useState<{ trip?: string } | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [toasts, setToasts] = useState<StackToast[]>([]);
   const page = useRef<HTMLElement>(null), toastId = useRef(0), came = useRef<string | null>(null);
@@ -28,13 +30,19 @@ export function App() {
   const { list, trip, error, reload } = useTrips(place?.trip ?? null, () => { setPlace(null); fail("That trip is not there any more."); });
 
   const desk: Desk = {
-    fail, reload,
+    fail, reload, left: (trip) => { if (trip !== undefined && trip === place?.trip) setPlace(null); },
     tell: (text, undo, sub) => {
       const id: number = say({ text, ...(sub ? { sub } : {}), ...(undo ? { actions: [{ label: "Undo", run: async () => {
         drop(id);
         // The undone thing may be the trip on screen: a copy that goes away again.
         const leaving = undo.action === "trips.delete.v1" && undo.input.trip === place?.trip;
-        try { await mini.call(undo.action, undo.input); if (leaving) setPlace(null); await reload(); } catch (e) { fail(e); }
+        try {
+          const r = (await mini.call(undo.action, undo.input)) as { message?: unknown; deletedTrip?: unknown } | null;
+          if (leaving || (r?.deletedTrip !== undefined && r.deletedTrip === place?.trip)) setPlace(null);
+          await reload();
+          // An import says what it left, because the person had changed it.
+          if (typeof r?.message === "string") say({ text: r.message });
+        } catch (e) { fail(e); }
       } }] } : {}) });
     },
   };
@@ -64,11 +72,12 @@ export function App() {
         {waiting ? (error
           ? <EmptyPanel kind="error" title="Your trips could not be read" body={error} action={place ? { label: "All trips", onClick: () => setPlace(null) } : { label: "Try again", onClick: () => void reload() }} />
           : <div class="tr-parts" aria-hidden="true"><Skeleton height={34} /><Skeleton height={120} /><Skeleton height={48} /></div>)
-          : place && trip ? <TripPage key={place.trip} data={trip} tab={place.tab} desk={desk} onTab={(tab) => setPlace({ ...place, tab })} onBack={() => setPlace(null)} onOpen={open} />
-          : list && <><ErrorNote error={error} /><TripsPage list={list} onOpen={open} onAdd={(name) => setAdding({ ...(name ? { name } : {}) })} onMore={(e) => setMenu(under(e, MENU))} /></>}
+          : place && trip ? <TripPage key={place.trip} data={trip} tab={place.tab} desk={desk} onImport={() => setImporting({ trip: place.trip })} onTab={(tab) => setPlace({ ...place, tab })} onBack={() => setPlace(null)} onOpen={open} />
+          : list && <><ErrorNote error={error} /><TripsPage list={list} onOpen={open} onAdd={(name) => setAdding({ ...(name ? { name } : {}) })} onImport={() => setImporting({})} onMore={(e) => setMenu(under(e, MENU))} /></>}
       </div>
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label="More" onClose={() => setMenu(null)}>
-        <MenuItem icon="trash" onClick={() => { setMenu(null); setDeleted(true); }}>Deleted trips…</MenuItem>
+        <MenuItem icon="upload" onClick={() => { setMenu(null); setImporting({}); }}>Import a calendar file…</MenuItem>
+        {!!list?.deleted.length && <MenuItem icon="trash" onClick={() => { setMenu(null); setDeleted(true); }}>Deleted trips…</MenuItem>}
       </Popover>}
       {adding && <TripForm name={adding.name} onClose={() => setAdding(null)} onSave={async (v) => {
         const r = await trips.call("trips.add.v1", v);
@@ -76,6 +85,7 @@ export function App() {
         open(r.trip.id);
         desk.tell(`Added: ${r.trip.name}`, r.undo);
       }} />}
+      {importing && <ImportTrip trip={importing.trip} desk={desk} onOpen={(id) => { if (id !== place?.trip) open(id); }} onClose={() => setImporting(null)} />}
       {deleted && list && <DeletedTrips deleted={list.deleted} onClose={() => setDeleted(false)} onRestore={(id) => attempt(desk, async () => {
         const r = await trips.call("trips.restore.v1", { id });
         setDeleted(false);

@@ -6,6 +6,7 @@ import {
   type Booking, type BookingFields, type Contents, type PackFields, type PackItem, type PlanFields, type PlanItem, type Trip, type TripFields, type TripRow,
 } from "./core";
 import { dateText, dayTitle, localDay, localTime } from "./days";
+import { type FileActions, fileActions } from "./fileActions";
 import { EXTRAS, groupsOf, missing, NIGHTS_MAX, progressOf, suggest, usualGroup, type Answers, type Packable, type PackGroup, type Progress } from "./packs";
 import { byStart, isOver, layOut, nextEntries, whenText, type Entry, type Layout } from "./plan";
 import { addTrip, change, deleteTrip, newId, readGone, readIn, readLists, readOne, readTrips, removeList, restoreTrip, writeList } from "./store";
@@ -21,7 +22,7 @@ export interface Lists { lists: { id: string; name: string; count: number }[]; t
 export type StartFrom = { from: "questions"; nights?: number; weather?: Answers["weather"]; plane?: boolean; extras?: string[] } | { from: "trip" | "list"; source: string };
 interface Added { id: string; name: string; amount: number; group: string }
 
-export type Actions = {
+export type Actions = FileActions & {
   "trips.list.v1": { input: { filter?: "ahead" | "past" | "all" }; output: TripList };
   "trips.get.v1": { input: Which & { bookings?: boolean }; output: TripOut };
   "trips.add.v1": { input: TripFields; output: { trip: TripRow; undo: Undo } };
@@ -298,6 +299,8 @@ export default defineWorker<Actions>({
     const { id } = await named(ctx, input?.trip);
     return change(ctx, id, (_trip, c) => ({ contents: putBack(c, input.key), out: { trip: id } }));
   },
+
+  ...fileActions(which),
 
   async "trips.widget.next.v1"(_input, ctx) {
     const day = today(), first = (await readTrips(ctx)).map((t) => rowOf(t, day)).sort(compareTrips)[0];

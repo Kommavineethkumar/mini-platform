@@ -12,7 +12,7 @@ const GONE_MAX = 30;
 /** Someone who ticks quickly down a list has several changes on their way at once. */
 const TRIES = 12;
 
-type Values = Record<string, unknown>;
+export type Values = Record<string, unknown>;
 export interface Gone { on: string; trip: Trip; contents: Contents }
 export interface SavedList { v: 1; id: string; name: string; items: Packable[] }
 
@@ -22,7 +22,7 @@ export const newId = (n = made++): string => `${Date.now().toString(36)}${(n % 4
 
 const prefix = async (ctx: WorkerCtx, at: string): Promise<unknown[]> =>
   (await ctx.cap<{ entries: { value: unknown }[] }>("storage.kv", "getPrefix", { prefix: at, limit: 2000 })).entries.map((e) => e.value);
-const getMany = async (ctx: WorkerCtx, keys: string[]): Promise<Values> => (keys.length ? ((await ctx.cap<{ values?: Values }>("storage.kv", "getMany", { keys })).values ?? {}) : {});
+export const getMany = async (ctx: WorkerCtx, keys: string[]): Promise<Values> => (keys.length ? ((await ctx.cap<{ values?: Values }>("storage.kv", "getMany", { keys })).values ?? {}) : {});
 
 export const readTrips = async (ctx: WorkerCtx): Promise<Trip[]> => (await prefix(ctx, TRIP)).flatMap((v) => readTrip(v) ?? []);
 export async function readIn(ctx: WorkerCtx, ids: readonly string[]): Promise<Map<string, Contents>> {
@@ -33,15 +33,15 @@ export async function readIn(ctx: WorkerCtx, ids: readonly string[]): Promise<Ma
 export const readOne = async (ctx: WorkerCtx, id: string): Promise<Contents> => (await readIn(ctx, [id])).get(id) ?? emptyContents();
 
 /** Reads one trip, changes it, and writes what changed. `work` may run again, so it must keep nothing outside itself. */
-export async function change<T>(ctx: WorkerCtx, id: string, work: (trip: Trip, contents: Contents) => { trip?: Trip; contents?: Contents; out: T }): Promise<T> {
-  const keys = [TRIP + id, IN + id];
+export async function change<T>(ctx: WorkerCtx, id: string, work: (trip: Trip, contents: Contents, also: Values) => { trip?: Trip; contents?: Contents; also?: Values; out: T }, also: readonly string[] = []): Promise<T> {
+  const keys = [TRIP + id, IN + id, ...also];
   for (let i = 0; i < TRIES; i++) {
     const before = await getMany(ctx, keys);
     const trip = readTrip(before[TRIP + id]);
     if (!trip) throw problem("That trip is not there any more.", "not_found");
-    const next = work(trip, readContents(before[IN + id]));
+    const next = work(trip, readContents(before[IN + id]), before);
     const checks = Object.fromEntries(keys.map((k) => [k, Object.hasOwn(before, k) ? { present: true, value: before[k] } : { present: false }]));
-    const entries = { ...(next.trip ? { [TRIP + id]: next.trip } : {}), ...(next.contents ? { [IN + id]: next.contents } : {}) };
+    const entries = { ...(next.trip ? { [TRIP + id]: next.trip } : {}), ...(next.contents ? { [IN + id]: next.contents } : {}), ...next.also };
     if (!Object.keys(entries).length) return next.out;
     if ((await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks, entries })).swapped) return next.out;
   }
@@ -50,7 +50,20 @@ export async function change<T>(ctx: WorkerCtx, id: string, work: (trip: Trip, c
 
 const write = (ctx: WorkerCtx, entries: Values, deleteKeys: string[] = []) => ctx.cap("storage.kv", "compareExchangeMany", { checks: {}, entries, deleteKeys });
 
-export const addTrip = (ctx: WorkerCtx, trip: Trip, contents: Contents = emptyContents()) => write(ctx, { [TRIP + trip.id]: trip, [IN + trip.id]: contents });
+/** Writes values built from what `keys` hold now, if nothing changed them meanwhile. `make` may run again. */
+export async function rewrite(ctx: WorkerCtx, keys: readonly string[], make: (before: Values) => Values): Promise<void> {
+  for (let i = 0; i < TRIES; i++) {
+    const before = await getMany(ctx, [...keys]);
+    const checks = Object.fromEntries(keys.map((k) => [k, Object.hasOwn(before, k) ? { present: true, value: before[k] } : { present: false }]));
+    if ((await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks, entries: make(before) })).swapped) return;
+  }
+  throw problem("Your trips are being changed somewhere else. Try again in a moment.", "conflict");
+}
+export const tripEntries = (trip: Trip, contents: Contents): Values => ({ [TRIP + trip.id]: trip, [IN + trip.id]: contents });
+
+export const addTrip = (ctx: WorkerCtx, trip: Trip, contents: Contents = emptyContents()) => write(ctx, tripEntries(trip, contents));
+
+export const readTripById = async (ctx: WorkerCtx, id: string): Promise<Trip | null> => readTrip((await getMany(ctx, [TRIP + id]))[TRIP + id]);
 
 /** Deleted trips that can still come back, the latest first. */
 export async function readGone(ctx: WorkerCtx): Promise<Gone[]> {

@@ -23,12 +23,12 @@ export type Reasons<K extends string> = Record<K, readonly [one: string, many: s
 const ROWS_SHOWN = 50, TEXT_SHOWN = 80;
 
 /** The rows that are left out, counted by reason with the most first, and the first of them one by one. */
-export function leftParts<K extends string>(left: readonly { line?: number; text: string; reason: K }[], reasons: Reasons<K>): Pick<Found, "leftOut" | "leftReasons" | "leftRows"> {
+export function leftParts<K extends string>(left: readonly { line?: number; text: string; reason: K }[], reasons: Reasons<K>, unit: readonly [one: string, many: string] = ["row", "rows"]): Pick<Found, "leftOut" | "leftReasons" | "leftRows"> {
   const counts = new Map<K, number>();
   for (const l of left) counts.set(l.reason, (counts.get(l.reason) ?? 0) + 1);
   return {
     leftOut: left.length,
-    leftReasons: [...counts].sort((a, b) => b[1] - a[1]).map(([reason, n]) => (n === 1 ? `1 row ${reasons[reason][0]}.` : `${n} rows ${reasons[reason][1]}.`)),
+    leftReasons: [...counts].sort((a, b) => b[1] - a[1]).map(([reason, n]) => (n === 1 ? `1 ${unit[0]} ${reasons[reason][0]}.` : `${n} ${unit[1]} ${reasons[reason][1]}.`)),
     leftRows: left.slice(0, ROWS_SHOWN).map(({ line, text, reason }) => ({ ...(line === undefined ? {} : { line }), text: short(text), reason: reasons[reason][0] })),
   };
 }

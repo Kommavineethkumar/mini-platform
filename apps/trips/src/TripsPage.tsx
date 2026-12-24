@@ -1,5 +1,5 @@
 // The trips: the one that is on, or the next one, large; the others under it; past ones folded away.
-import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, IconButton, ListRow } from "@mini/kit";
+import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, IconButton, LinkButton, ListRow } from "@mini/kit";
 import type { TripRow } from "./core";
 import { whenOf } from "./cards";
 import { moveRows, type Tab } from "./shared";
@@ -31,17 +31,18 @@ function MainTrip({ row, list, onOpen }: { row: TripRow; list: TripList; onOpen:
   );
 }
 
-export function TripsPage({ list, onOpen, onAdd, onMore }: { list: TripList; onOpen: (id: string, tab?: Tab) => void; onAdd: (name?: string) => void; onMore: (e: MouseEvent) => void }) {
+export function TripsPage({ list, onOpen, onAdd, onImport, onMore }: { list: TripList; onOpen: (id: string, tab?: Tab) => void; onAdd: (name?: string) => void; onImport: () => void; onMore: (e: MouseEvent) => void }) {
   const { trips } = list, first = trips[0], main = first && first.status !== "past" ? first : undefined;
   const others = trips.filter((t) => t !== main && t.status !== "past"), past = trips.filter((t) => t.status === "past");
   const rows = (some: readonly TripRow[]) => (
     <ul class="tr-card" onKeyDown={moveRows}>{some.map((t) => <li key={t.id} data-id={t.id}><ListRow size="lg" wrap data-col="open" title={t.name} onClick={() => onOpen(t.id)} sub={dots(t.status !== "past" && t.when, t.dates, t.places)} /></li>)}</ul>
   );
-  const more = list.deleted.length > 0 && <IconButton icon="more" label="More" haspopup="menu" onClick={onMore} />;
+  const more = (trips.length > 0 || list.deleted.length > 0) && <IconButton icon="more" label="More" haspopup="menu" onClick={onMore} />;
   if (!trips.length) return (
     <EmptyPanel fill level={2} icon="map" title="Where to next?" body="Keep the plan, the bookings and the packing list of a trip together in one place."
       action={{ label: "Add trip", onClick: () => onAdd(), haspopup: "dialog" }} actions={more}>
       <ChipGroup label="Start with one of these" class="tr-starters">{STARTERS.map((s) => <Chip key={s} icon="plus" haspopup="dialog" onClick={() => onAdd(s)}>{s}</Chip>)}</ChipGroup>
+      <p class="muted">{"Do you have a calendar file from an airline or a planner? "}<LinkButton size="inline" onClick={onImport}>Import it</LinkButton></p>
     </EmptyPanel>
   );
   return <>

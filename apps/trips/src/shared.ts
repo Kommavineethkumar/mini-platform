@@ -15,6 +15,8 @@ export interface Desk {
   /** Says what was done, with a way back. */
   tell: (text: string, undo?: Undo, sub?: string) => void;
   fail: (e: unknown) => void;
+  /** A trip went away with an undo. When it is the one on screen, the list shows instead. */
+  left: (trip: string | undefined) => void;
   /** Reads everything again. Null when a later read is on its way. */
   reload: () => Promise<TripOut | null>;
 }
