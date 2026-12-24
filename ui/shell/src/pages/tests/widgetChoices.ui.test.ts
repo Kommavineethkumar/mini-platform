@@ -8,9 +8,11 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { InstalledApp, WidgetInfo, WidgetState } from "@mini/types";
 import { api, bootstrap } from "../../api/client";
+import { MenubarCustomizeBody } from "../../frame/MenubarCustomize";
 import { WidgetChoices } from "../../frame/WidgetChoices";
 import { SidebarWidgets } from "../../frame/sidebar/Widgets";
 import { presenting } from "../../state/audience";
+import { EMPTY_MENUBAR, menubarPrefs } from "../../state/menubarPrefs";
 import { apps, toasts } from "../../state/store";
 import { choiceAsk } from "../../state/widgetOptions";
 import { sidebarWidgets, widgetStates } from "../../state/widgets";
@@ -186,5 +188,36 @@ describe("in the Widget Gallery", () => {
     await click(add());
     expect(inputs()).toEqual([undefined, undefined, { project: "web" }]);
     expect(choiceAsk.value).toBeNull();
+  });
+});
+
+describe("in the menu bar", () => {
+  const bar = { app: ID, widget: "bar" };
+  beforeEach(() => {
+    apps.value = [{ ...BOARD, manifest: { ...BOARD.manifest, widgets: [{ ...widget("bar", "My open tasks", OPTIONS), placements: ["menubar"] }, { ...widget("flat", "Today"), placements: ["menubar"] }] } } as unknown as InstalledApp];
+    menubarPrefs.value = EMPTY_MENUBAR;
+  });
+  afterEach(() => { menubarPrefs.value = EMPTY_MENUBAR; });
+  const settings = async () => { await act(async () => { render(h("div", {}, h(MenubarCustomizeBody, {}), h(WidgetChoices, {})), root); }); await settle(); };
+  const saved = () => (must(save.mock.calls.at(-1))[0] as Record<string, { widgets: unknown[] } | null>)["menubar.surface"];
+
+  it("is chosen in the settings row of a widget that is there, saved with it, said on the row, and undone", async () => {
+    await settings();
+    expect(named("Choose what it shows…")).toHaveLength(0);
+    await act(async () => { menubarPrefs.value = { ...EMPTY_MENUBAR, widgets: [bar, { app: ID, widget: "flat" }] }; });
+    await settle();
+    expect(named("Choose what it shows…")).toHaveLength(1);
+    await click(named("Choose what it shows…")[0]);
+    await pick("project", "Website");
+    expect(saved()?.widgets).toEqual([{ ...bar, input: { project: "web" } }, { app: ID, widget: "flat" }]);
+    expect(root.textContent).toContain("My open tasks · Website");
+    await act(async () => { must(toasts.value.at(-1)).onAction?.(); });
+    expect(menubarPrefs.value.widgets).toEqual([bar, { app: ID, widget: "flat" }]);
+    chosen = () => ({ gone: "project" });
+    await act(async () => { menubarPrefs.value = { ...EMPTY_MENUBAR, widgets: [{ ...bar, input: { project: "old" } }] }; });
+    await settle();
+    expect(root.textContent).toContain("That board is not here. Showing: This board.");
+    await act(async () => { presenting.value = true; });
+    expect(named("Choose what it shows…")).toHaveLength(0);
   });
 });

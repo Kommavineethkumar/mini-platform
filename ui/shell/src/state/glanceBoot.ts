@@ -119,6 +119,10 @@ const manifestOf = (appId: string) => appById.value.get(appId)?.manifest;
 /** The widgets (placed, and the default ones) and pinned actions installed apps still offer (menubarPrefs.ts). */
 const placed = computed(() => placedInMenubar(menubarChoices.value, manifestOf));
 
+/** The widget as the person set it (`input`): what its row and every press on it read. Each stands here once. */
+const setAs = (appId: string, widget: string) => ({ app: appId, widget, input: placed.value.widgets.find((w) => w.appId === appId && w.widget === widget)?.input });
+const keyAs = (appId: string, widget: string) => instanceKey(appId, widget, setAs(appId, widget).input);
+
 /** The widget whose row is unfolded in the menu bar window. In memory only, and folded again when that window closes. */
 export const glanceUnfold = signal<{ appId: string; widget: string } | null>(null);
 const unfoldedNow = (appId: string, widget: string) => glancePopoverOpen.value && glanceUnfold.value?.appId === appId && glanceUnfold.value.widget === widget;
@@ -157,7 +161,7 @@ const undoFor = (appId: string, widget: string) => { const u = glanceUndo.value;
  */
 function pressable(appId: string, widget: string): Pick<UnfoldInput, "data" | "privacy" | "allowed"> | undefined {
   if (lockedNow.value || audienceContext.value.presenting) return undefined;
-  const st = widgetStates.value[instanceKey(appId, widget)];
+  const st = widgetStates.value[keyAs(appId, widget)];
   if (!st?.data || st.status === "off" || widgetTakenBy({ app: appId, widget })) return undefined;
   const privacy = manifestOf(appId)?.widgets?.find((x) => x.id === widget)?.privacy;
   const seen = audienceFilter(st.data, privacy, "sidebar");
@@ -197,10 +201,10 @@ function under(appId: string, widget: string) {
  * A row offers one button (`rowButton`). After one that can be taken back, the row stays for its Undo even when the widget has
  * nothing left to say (the last task was finished). So does the row that is unfolded: it does not go while the person is in it.
  */
-export const glanceWidgets = computed(() => placed.value.widgets.flatMap((w) => {
+export const glanceWidgets = computed(() => placed.value.widgets.flatMap(({ input, ...w }) => {
   const chosen = hasMenubarWidget(menubarPrefs.value, { app: w.appId, widget: w.widget });
   if (!chosen && audienceContext.value.presenting) return [];
-  const st = widgetStates.value[instanceKey(w.appId, w.widget)];
+  const st = widgetStates.value[instanceKey(w.appId, w.widget, input)];
   const def = manifestOf(w.appId)?.widgets?.find((x) => x.id === w.widget);
   const chip = st && st.status !== "off" && st.data ? topbarChip(audienceFilter(countedDown(st.data, Date.now()), def?.privacy, "topbar"), w.title) : null;
   const taken = st?.status === "off" ? undefined : widgetTakenBy({ app: w.appId, widget: w.widget });
@@ -301,7 +305,7 @@ async function runHere(appId: string, widget: string, button: WidgetAction): Pro
   if (r.status === "pending") return;
   offerUndo(r.undo ? { appId, widget, text: button.done?.slice(0, GLANCE_TEXT_MAX) || "Done", button: { ...r.undo, label: "Undo" } } : null);
   // The answer waits for what the press changed, but not for long: a slow widget is no reason to say the press failed.
-  await Promise.race([readWidget({ app: appId, widget }, true), new Promise((done) => setTimeout(done, WIDGET_REREAD_MS))]);
+  await Promise.race([readWidget(untracked(() => setAs(appId, widget)), true), new Promise((done) => setTimeout(done, WIDGET_REREAD_MS))]);
 }
 
 export const glanceEnv: GlanceEnv = {
@@ -383,7 +387,7 @@ export function wireGlance(): void {
   // Placed widgets refresh only while the popover is on screen and Mini is unlocked, like a hidden or locked top bar.
   // They are read afresh on opening: the host's last answer can be five minutes old (`refreshSec`), and a task just ticked off or an
   // event just added would be missing from the one look the person takes.
-  const shownHere = computed(() => (glancePopoverOpen.value && !lockedNow.value ? placed.value.widgets.map((w) => ({ app: w.appId, widget: w.widget })) : []));
+  const shownHere = computed(() => (glancePopoverOpen.value && !lockedNow.value ? placed.value.widgets.map((w) => ({ app: w.appId, widget: w.widget, input: w.input })) : []));
   effect(() => {
     const list = shownHere.value;
     if (list.length) void watchWidgets(WIDGET_HOLDER, list).then(() => Promise.all(list.map((w) => readWidget(w, true))));
@@ -397,7 +401,7 @@ export function wireGlance(): void {
   const focusSaid = computed(() => islands.value[FOCUS_WIDGET.app]);
   effect(() => {
     void focusSaid.value;
-    if (shownHere.peek().some((w) => w.app === FOCUS_WIDGET.app && w.widget === FOCUS_WIDGET.widget)) untracked(() => { void readWidget(FOCUS_WIDGET, true); });
+    if (shownHere.peek().some((w) => w.app === FOCUS_WIDGET.app && w.widget === FOCUS_WIDGET.widget)) untracked(() => { void readWidget(setAs(FOCUS_WIDGET.app, FOCUS_WIDGET.widget), true); });
   });
   // What was asked here is not kept while Mini is locked: the menu bar opens on nothing after an unlock.
   effect(() => { if (lockedNow.value) { talker.forget(); asker.forget(); leftChats.value = []; glanceKeep.value = null; offerUndo(null); } });
