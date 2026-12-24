@@ -17,6 +17,7 @@ import { hostOf } from "../core/url";
 import {
   forgetHighlight, forgetPageHighlights, highlight, HighlightNoteConflict, highlightStore, recolorHighlightWithKey, refreshHighlights, setHighlightColor, setHighlightNote, type HighlightPage,
 } from "../highlights";
+import { highlightsToSession, SESSION_LABEL, useCreativeHere } from "../highlightsSession";
 import { copyText } from "../clipboard";
 import { copyRich } from "../clipboardRich";
 import { escapeHtml, markdownWithSource, quoteHtml, sourceHtml } from "../core/copySource";
@@ -451,6 +452,10 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
       kin: citedHighlightsOf(tab?.url ? { ...tab, url: tab.url } : undefined, page.url, page.private),
     }) && fit.cut) quietToast(`Notes got ${fit.count} highlights. ${fit.cut} more didn't fit.`);
   };
+  const canSession = useCreativeHere(items.length > 0 && !page.private);
+  const toSession = () => {
+    if (visible.current && workspace === mini.context?.workspace) void highlightsToSession(page, inReadingOrder(items));
+  };
   const fail = (e: unknown) => quietToast((e as Error).message);
   const thoughtOwnsFocus = (review: typeof editing) =>
     review?.row?.querySelector(".hl-note-edit")?.contains(document.activeElement) === true;
@@ -525,6 +530,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
           <IconButton icon="agent" size={14} label="Ask the agent about your highlights" onClick={askPage} />
           <IconButton icon="copy" size={14} label="Copy all highlights" onClick={() => void copyFrom(items, items.length === 1 ? "Highlight" : "Highlights")} />
           <IconButton icon="note" size={14} label="Send all highlights to Notes" onClick={() => toNotes(items)} />
+          {canSession && <IconButton icon="users" size={14} label={SESSION_LABEL} onClick={toSession} />}
         </span>}
         {view === "all" && shown.length > 0 && <span class="hl-head-acts">
           <IconButton icon="agent" size={14} label="Ask the agent about these highlights" onClick={askAll} />

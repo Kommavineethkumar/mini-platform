@@ -3852,7 +3852,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Ask the Agent about the page you are reading, and open your Dashboard or what a widget on the new tab page shows."
+      "reason": "Ask the Agent about the page you are reading, open your Dashboard or what a widget on the new tab page shows, and take the highlights of a page into a session in Creative."
     },
     {
       "id": "condense",
