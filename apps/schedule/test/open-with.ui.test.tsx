@@ -102,11 +102,14 @@ it("shows six rows, then the rest on a press", async () => {
 
 it("draws nothing without anything open, without the apps, for someone alone and for time set aside for a task", async () => {
   await start();
+  // What is asked at the start is only whether the task of the time set aside is done (spent.ts).
+  const before = asked(TASKS).length;
   for (const title of ["Alone", "Set aside"]) { await openEvent(title); expect(box(), title).toBeNull(); expect(asked(ABOUT)).toEqual([]); await press(button("Cancel") ? "Cancel" : "Close"); }
   lab.actions = [];
   await openEvent("Workshop");
   expect(box()).toBeNull();
-  expect(asked(ABOUT).concat(asked(TASKS), asked(PEOPLE))).toEqual([]);
+  expect(asked(ABOUT).concat(asked(PEOPLE))).toEqual([]);
+  expect(asked(TASKS)).toHaveLength(before);
   await press("Cancel");
   lab.actions = HERE; answers[ABOUT] = new Error("no"); answers[TASKS] = "odd";
   await openEvent("Workshop");

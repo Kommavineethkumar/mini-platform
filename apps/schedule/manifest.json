@@ -1076,7 +1076,8 @@
                 "task": {"type": "string"},
                 "eventId": {"type": "string"},
                 "start": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"},
-                "end": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"}
+                "end": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"},
+                "repeats": { "type": "boolean", "description": "true for one time of an event that repeats." }
               }
             }
           },
@@ -1094,6 +1095,88 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "schedule.about.free.v1",
+      "title": "Free the time of a task that is done",
+      "description": "Takes the named Only me events off the schedule, for Board when one of its tasks is done and the person presses Free it. Each has to be set aside for a named Board task, still to come and one time only; any other is left alone and reads as not there. Refused to other apps and to agents.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The ids of the Board tasks, at most 50."
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The ids of the events, as schedule.about.list.v1 gives them, at most 50."
+          }
+        },
+        "required": [
+          "tasks",
+          "events"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "freed": {
+            "type": "number",
+            "description": "How many were taken off."
+          },
+          "key": {
+            "type": "string",
+            "description": "For schedule.about.restore.v1, for five minutes."
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "freed"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "schedule.about.restore.v1",
+      "title": "Put back time that was just freed",
+      "description": "Puts back exactly the events one schedule.about.free.v1 took off, once and within five minutes. Refused to other apps than Board and to agents.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The key from that answer."
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "restored": {
+            "type": "number"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "restored"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "ui"
     },
     {
       "id": "schedule.from.list.v1",

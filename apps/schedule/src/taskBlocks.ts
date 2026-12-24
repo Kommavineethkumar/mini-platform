@@ -21,7 +21,7 @@ export interface PlanTask extends Omit<BoardRow, "assignee" | "column"> {
 }
 export interface NoteLine { id: string; title: string; /** Where in the note, as Notes' own view param `todo` ("line:words"); left out for one that is ticked. */ at?: string }
 /** A task of the Board. */
-export type BoardTask = PlanTask & Pick<BoardRow, "column">;
+export type BoardTask = PlanTask & Pick<BoardRow, "column"> & { /** In a team, who else has it, as a person says it; left out for the person's own and one nobody has. */ with?: string };
 
 /**
  * The tasks in the Board's answers. `all` is the whole board; `mine` the same question for the person's own, asked only in a team
@@ -37,7 +37,8 @@ export function boardTasks(all: unknown, mine: unknown | null): BoardTask[] | nu
   return [...(own ?? []), ...rows].flatMap(({ assignee, ...t }) => {
     if (seen.has(t.id)) return [];
     seen.add(t.id);
-    return [{ ...t, mine: ids ? ids.has(t.id) : !/^(?:bot|agent):/.test(assignee) }];
+    const bot = /^(?:bot|agent):/.test(assignee), others = ids && !ids.has(t.id) && assignee ? (bot ? "An agent" : assignee.slice(0, 60)) : "";
+    return [{ ...t, mine: ids ? ids.has(t.id) : !bot, ...(others ? { with: others } : {}) }];
   });
 }
 

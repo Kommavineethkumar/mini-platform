@@ -37,6 +37,9 @@ import { write, type Written } from "./fitWrites";
 import { NoteTodos, todosSaid } from "./NoteTodos";
 import { ghostKey, isGhost, useFitTasks } from "./useFitTasks";
 import { LandedLine } from "./LandedLine";
+import { SpentLine, SpentMore } from "./SpentLine";
+import { canFree } from "./spent";
+import { doneOnCard, useSpent } from "./useSpent";
 import { useLanded } from "./useLanded";
 import { blockSaid } from "./taskBlocks";
 import { ShareFreeDialog } from "./ShareFreeDialog";
@@ -153,6 +156,7 @@ import { bindOpener, type Opener } from "./readyPress";
 import { openAll } from "./bringOpen";
 import { offersNotes } from "./aroundMeeting";
 import { undoIs, undoOffered } from "./whoseUndo";
+import { bindFreer, type Freer } from "./freeForApp";
 import { bindCreator, bindUndoer, createAsked, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
 import { aboutSaid, aboutThing, boardTaskOf, dayAsked, iconFor, kindSaid, planAsked, planDraft, taskPlace, todosOf, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
@@ -941,13 +945,22 @@ export function App() {
     onCannot: setNotice,
     onWritten: (written, said) => fitWritten.current(written, said),
   });
+  // Time still to come for a task that is done, or that somebody else has now (spent.ts).
+  const onGrid = view === "week" || view === "day";
+  const spent = useSpent({
+    place: room && ownsOverlayRoom() && rs.status !== "loading" && (privateRoom === null ? privateRecovery !== "loading" : ps.status !== "loading") ? room.scope.key : null,
+    stored, allMine: room?.scope.kind === "personal", now, drawn: { start: firstDay, end: onGrid ? addDays(days[days.length - 1] ?? firstDay, 1) : firstDay },
+    open: open?.mode === "edit" ? open.reviewed.value : undefined, board: labs.fitTasks ? fit : null,
+    roomNow: () => (ownsOverlayRoom() ? fitWhere === "private" ? privateRef.current : fitWhere === "room" ? roomRef.current : null : null),
+    onCannot: setNotice, onFreed: (written, said) => fitWritten.current(written, said),
+  });
   // A meeting that landed on time set aside (landedOn.ts): said once the events and the answers to them have been read.
   const landedMoved = useRef<(undo: Undoable<Room>[], said: string) => void>(() => {});
   const landed = useLanded({
     place: room && ownsOverlayRoom() && rs.status !== "loading" && replies.state !== "opening" && (privateRoom === null ? privateRecovery !== "loading" : ps.status !== "loading") ? room.scope.key : null,
     stored, rows: { own: ps.entries, shared: rs.entries }, allMine: room?.scope.kind === "personal", now, hour12, week: fitWeek,
     me: { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" },
-    declined: (o) => whoOf(o)?.mine?.answer === "no", board: labs.fitTasks ? fit : null, hours: hours ?? undefined,
+    declined: (o) => whoOf(o)?.mine?.answer === "no", board: labs.fitTasks ? fit : spent.board, hours: hours ?? undefined,
     roomNow: (own) => (ownsOverlayRoom() ? own ? privateRef.current : roomRef.current : null),
     onCannot: setNotice, onMoved: (undo, said) => landedMoved.current(undo, said),
   });
@@ -1038,6 +1051,13 @@ export function App() {
   useEffect(() => {
     bindUndoer((input, app) => (undoer.current ? undoer.current(input, app) : Promise.resolve(null)));
     return () => bindUndoer(null);
+  }, []);
+  // Board frees the time of a task that is done, and has it put back (freeForApp.ts): bound the same way.
+  const freer = useRef<Freer | null>(null);
+  freer.current = null;
+  useEffect(() => {
+    bindFreer(() => freer.current?.() ?? null);
+    return () => bindFreer(null);
   }, []);
 
   // Plan a live session (Creative's Labs "Live sessions from the Schedule"): Creative opens Schedule with what to plan, and
@@ -2032,6 +2052,8 @@ export function App() {
     if (planWhere && (planWhere === "private" ? ps : rs).status === "loading") return null;
     return undoAsked(input, app, planWhere ? roomFor(planWhere === "private") : null);
   };
+  freer.current = () => (planWhere && (planWhere === "private" ? ps : rs).status === "loading" ? null
+    : { room: planWhere ? roomFor(planWhere === "private") : null, place: scope.key });
   const riverDay = days[0]!;
   const currentRiverDay = useRef(riverDay);
   currentRiverDay.current = riverDay;
@@ -2122,6 +2144,9 @@ export function App() {
     const of = labs.fitTasks ? todosOf(value) : [];
     return of.length > 0 ? { said: todosSaid(of.length), more: <NoteTodos value={value} of={of} fit={fit} now={now} /> } : undefined;
   };
+
+  /** Why the time in the open window is not needed any more: its own window says so, with a press that frees it. */
+  const notNeeded = editing && (!shared || editing.private) ? spent.why(editing.value) : null;
 
   const openTask = (t: RiverTask) => {
     if (!ownsOverlayRoom()) return;
@@ -2279,18 +2304,19 @@ export function App() {
   // time of the week, so with both on there is still one line.
   const holdShown = labs.holdFocus && planWhere !== null && eventsRead;
   // One line above the grid at a time: what a search found, a question that waits for an answer, then a meeting that landed on planned
-  // time, tasks with no time, then time to hold. None beside the panel, and proposals that wait there come first.
+  // time, tasks with no time, time for tasks that are done, then time to hold. None beside the panel, and proposals that wait there come first.
   const someoneAsks = which.open.some((t) => t.asksMe);
   const landedSays = (view === "week" || view === "day") && landed.moves.length > 0 && !moved && !blocksNow && !someoneAsks && elsewhereFound.length === 0 && !(fitShown && (fit.open || fit.proposals.length > 0));
   const fitSays = fitShown && !landedSays && !fit.open && eventsRead && elsewhereFound.length === 0 && (!someoneAsks || fit.proposals.length > 0) ? fitLineSays(fit, now, fitWeek) : null;
-  const lineTaken = someoneAsks || elsewhereFound.length > 0 || (fitShown && fit.open) || landedSays || fitSays !== null;
+  const spentSays = onGrid && spent.line.length > 0 && !landedSays && !fitSays && !moved && !blocksNow && !someoneAsks && elsewhereFound.length === 0 && !(fitShown && fit.open);
+  const lineTaken = someoneAsks || elsewhereFound.length > 0 || (fitShown && fit.open) || landedSays || fitSays !== null || spentSays;
   const aboveGrid = landedSays ? <LandedLine landed={landed} moves={landed.moves} now={now} hour12={hour12} inSight={(day) => days.includes(day)} />
-    : fitSays && <FitLine fit={fit} says={fitSays} />;
+    : fitSays ? <FitLine fit={fit} says={fitSays} /> : spentSays && <SpentLine use={spent} now={now} hour12={hour12} />;
   const loadsNow = (): WeekGridProps["loads"] => {
     if (!labs.dayLoad || view !== "week" || !eventsRead) return undefined;
     const mine = scope.kind === "personal" ? null : me;
     const all = dayLoads(occurrences, days, mine, now, hours ?? undefined);
-    return { days: all, said: holdShown || landedSays || fitSays ? null : weekSaid(all, occurrences, mine, now, hours ?? undefined) };
+    return { days: all, said: holdShown || landedSays || fitSays || spentSays ? null : weekSaid(all, occurrences, mine, now, hours ?? undefined) };
   };
 
   /** What the event that is open leads to: a focus block for it, and once it is over the one that follows it (doing.ts). */
@@ -2805,7 +2831,7 @@ export function App() {
             draftAudience={defaultVisibility}
             ghosts={fitShown ? fit.ghosts : undefined}
             onLeaveOut={(id) => fit.leaveOut(ghostKey(id))}
-            taskSaid={labs.fitTasks ? (o) => (o.private || scope.kind === "personal" ? blockSaid(o.value, fit.tasks, now) : null) : undefined}
+            taskSaid={labs.fitTasks ? (o) => (o.private || scope.kind === "personal" ? blockSaid(o.value, fit.tasks, now) : null) : (o) => (o.private || scope.kind === "personal" ? doneOnCard(spent, o) : null)}
             onOpen={(id) => { if (isGhost(id)) { fit.reveal(ghostKey(id)); return; } const o = occurrences.find((x) => x.id === id); if (o) openOccurrence(o); }}
             onOpenItem={openItem}
             onCreate={(span, clicked) => openNew(newDraft(now, span, defaultVisibility), !clicked)}
@@ -2937,8 +2963,9 @@ export function App() {
           landed={(changed) => <LandedLine landed={landed} now={now} hour12={hour12} inSight={() => true} dialog={{ changed, onMoved: () => setOpen(null) }}
             moves={landed.moves.filter((m) => m.block.private === editing.private && m.block.eventId === editing.id && (!m.block.repeating || m.block.day === open.day))} />}
           onTasks={onTasks(editing, open.day)}
-          about={shared && !editing.private ? undefined : forTodos(editing.value) ?? forDate(editing.value) ?? forTask(editing.value.about, labs.fitTasks
-            ? <TaskBlockMore value={editing.value} tasks={fit.tasks} focusHere={fit.focusHere} now={now} /> : undefined)}
+          about={shared && !editing.private ? undefined : forTodos(editing.value) ?? forDate(editing.value) ?? forTask(editing.value.about, notNeeded
+            ? <SpentMore why={notNeeded} freeing={spent.freeing} free={editing.readOnly || !canFree(editing, now) ? undefined : () => void spent.free([editing]).then((all) => { if (all) setOpen(null); })} />
+            : labs.fitTasks ? <TaskBlockMore value={editing.value} tasks={fit.tasks} focusHere={fit.focusHere} now={now} /> : undefined)}
           elsewhere={elsewhere}
           apps={apps} onOpenOrigin={openOrigin}
           doing={doingFor(editing, open.at, open.day)}
