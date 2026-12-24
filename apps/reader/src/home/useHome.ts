@@ -42,6 +42,10 @@ export interface HomeApi {
   stopFinding(): void;
   /** The missing PDF being looked for is the one at `to`. Resolves with whether it was put right. */
   isHere(to: string): Promise<boolean>;
+  /** A press of a button on one of Mini's messages (`toast.action`): true when it was the Undo of the last line said here. */
+  pressed(action: unknown): boolean;
+  /** Another message with an Undo of its own is shown: the next press is for that one. */
+  endUndo(): void;
 }
 
 /** How long the line's Undo is answered: longer than the line shows. */
@@ -83,8 +87,7 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
   const [moves, setMoves] = useState(0);
   const [hunt, setHunt] = useState<Hunt | null>(null);
   const huntNow = useRef(0);
-  /** Stops listening for the last line's Undo. */
-  const undoing = useRef<(() => void) | null>(null);
+  const undoing = useRef<{ undo(): Promise<void>; until: number } | null>(null);
   /** The opening that "This PDF was renamed" was said for. */
   const said = useRef(-1);
   const known = home.ws === workspace ? home.home : EMPTY_HOME;
@@ -115,23 +118,19 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
     return () => { session.renamedTo = undefined; };
   }, []);
 
-  // The Undo of the last line said here: listened for only while it can be pressed, once, and not after another line was said.
+  // The Undo of the last line said here: answered once, for as long as it can be on screen, and not after another line's.
   const say = useCallback((text: string, undo: () => Promise<void>) => {
-    undoing.current?.();
-    let off: unknown;
-    const done = () => { clearTimeout(timer); if (typeof off === "function") (off as () => void)(); if (undoing.current === done) undoing.current = null; };
-    const timer = setTimeout(done, UNDO_MS);
-    undoing.current = done;
-    try {
-      off = mini.on("command", (cmd) => {
-        if (cmd?.name !== "toast.action" || (cmd.args as { action?: unknown } | undefined)?.action !== "Undo" || undoing.current !== done) return;
-        done();
-        void undo().catch(() => deps.current.tell("That could not be undone. Nothing was lost."));
-      });
-    } catch { /* not hosted: the line has no button */ }
+    undoing.current = { undo, until: Date.now() + UNDO_MS };
     deps.current.tell(text, "Undo");
   }, []);
-  useEffect(() => () => undoing.current?.(), []);
+  const pressed = useCallback((action: unknown): boolean => {
+    const last = undoing.current;
+    if (action !== "Undo" || !last || Date.now() > last.until) return false;
+    undoing.current = null;
+    void last.undo().catch(() => deps.current.tell("That could not be undone. Nothing was lost."));
+    return true;
+  }, []);
+  const endUndo = useCallback(() => { undoing.current = null; }, []);
 
   /** What was kept at `from` goes to `to`, and `from` leads there from now on. The line to say about it, with its Undo. */
   const bring = useCallback(async (ws: string, kv: CarryKv, from: string, to: string): Promise<{ excerpts: number; pin: boolean; page: number; left: number; undo(): Promise<void> }> => {
@@ -245,5 +244,5 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
   useEffect(() => stopFinding, [workspace, stopFinding]);
 
   const web = ready ? webOf(s.path) : null;
-  return useMemo(() => ({ web, webOf, arrived, forgetWeb, moves, hunt, find, stopFinding, isHere }), [web, webOf, arrived, forgetWeb, moves, hunt, find, stopFinding, isHere]);
+  return useMemo(() => ({ web, webOf, arrived, forgetWeb, moves, hunt, find, stopFinding, isHere, pressed, endUndo }), [web, webOf, arrived, forgetWeb, moves, hunt, find, stopFinding, isHere, pressed, endUndo]);
 }

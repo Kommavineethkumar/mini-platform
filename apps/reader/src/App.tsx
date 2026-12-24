@@ -499,7 +499,11 @@ export function App() {
       openParams({ intent: d.intent, data: d.data, from: d.from });
     });
     const offCmd = mini.on("command", ({ name, args }) => {
-      if (live && name === "toast.action") { recentNow.current?.pressed((args as { action?: unknown } | undefined)?.action); return; }
+      if (live && name === "toast.action") {
+        const action = (args as { action?: unknown } | undefined)?.action;
+        if (!homeRef.current?.pressed(action)) recentNow.current?.pressed(action);
+        return;
+      }
       if (!live || name !== "view.params") return;
       // A modern command's nested params are delivered separately. Only the legacy raw arguments belong here.
       const nested = args && typeof args === "object" && "params" in args ? args.params : undefined;
@@ -1182,7 +1186,7 @@ export function App() {
   };
   const removal = useRemoveRecent({
     docs: () => recent, problem: setNotice, reload: () => loadRecent(activeContext()),
-    take: (path) => setRecent((r) => (r?.documents ? { ...r, documents: r.documents.filter((d) => d.path !== path) } : r)),
+    take: (path) => { home.endUndo(); setRecent((r) => (r?.documents ? { ...r, documents: r.documents.filter((d) => d.path !== path) } : r)); },
   });
   recentNow.current = removal;
   const openRecent = (path: string) => { if (currentRecent()) void openByPath(path); };

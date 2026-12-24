@@ -202,6 +202,17 @@ describe("a PDF that was renamed", () => {
     expect(fx.toasts).toHaveLength(1);
     expect(quotesAt("papers/final.pdf")).toEqual([]);
   });
+  it("leaves Undo to the message that is on screen: a PDF taken off the start screen's list comes back, and the excerpts stay", async () => {
+    await known();
+    rename("papers/paper.pdf", "papers/final.pdf");
+    await open({ path: "papers/final.pdf" });
+    await settled(() => expect(fx.toasts.join()).toContain("3 excerpts"));
+    await press(label("More", host)); await press(byText("Close PDF"));
+    await settled(() => expect(host.querySelector('[aria-label^="Remove"][aria-label*="list"]')).toBeTruthy());
+    await press(host.querySelector<HTMLElement>('[aria-label^="Remove"][aria-label*="list"]'));
+    await undo();
+    expect(quotesAt("papers/final.pdf")).toHaveLength(3);
+  });
   it("opens by its old path too, at the words, with a quiet line", async () => {
     await known();
     rename("papers/paper.pdf", "papers/final.pdf");
