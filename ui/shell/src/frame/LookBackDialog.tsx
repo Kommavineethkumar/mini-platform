@@ -303,7 +303,7 @@ function NoteRow({ n, l, scope, busy, may, task, nameOf, onTask, onChange, onOut
       <div class="look-by">
         <Avatar size={18} name={n.byName} /><span class="look-who">{own ? "You" : n.byName}{n.via && ` via ${n.via}`}{task && <span class="look-made" title={task}><Icon name="kanban" size={14} /><span class="sr-only">. {task}</span></span>}</span>
         {can ? <Button size="sm" kind="ghost" class="look-too" pressed={said} label={`Me too${k ? `, ${k} so far` : ""}: ${n.text}`} title={k ? who : undefined} onClick={() => void press()}>Me too{k > 0 && <span>{k}</span>}</Button>
-          : k > 0 && <span class="look-too" title={who}>Me too <span>{k}</span></span>}
+          : k > 0 && <span class="look-too" title={who}>Me too <span>{k}</span><span class="sr-only">: {who}</span></span>}
         {(onTask || change) && <Button size="sm" kind="ghost" icon="more" label={`Options for: ${n.text}`} haspopup="menu" expanded={!!menu} disabled={busy}
           onClick={(e) => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, b.right - MENU_W), y: b.bottom + 4 }); }} />}
       </div>
