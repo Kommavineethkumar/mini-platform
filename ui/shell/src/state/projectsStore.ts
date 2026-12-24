@@ -90,8 +90,9 @@ export const looseRows = computed<SbEntry[]>(() => (labProjects.value && !projec
 export function enterLoose() { if (!labProjects.peek()) return; setCurrent(LOOSE); announce("Showing what is not in a project"); }
 /** Nobody else may be looking: names of things that are not open can be shown, and the names of open ones noted. */
 export const onlyYou = computed(() => { const a = audienceContext.value; return !a.locked && !a.presenting && glanceAudience.value === "you"; });
-/** When this window came into the project, and what was listed then: anything opened after is offered to it. */
-const entered = signal<{ since: number; before: ReadonlySet<string> }>({ since: Date.now(), before: new Set() });
+/** When this window came into the project, and what was listed then: anything opened after is offered to it. A new value each time it
+ *  comes in, and none when it starts again inside one. */
+export const entered = signal<{ since: number; before: ReadonlySet<string> }>({ since: Date.now(), before: new Set() });
 /** Offered things the person said no to, for as long as this window stays in the project. */
 const passed = signal<ReadonlySet<string>>(new Set());
 /** What is in front or was opened since, and is not in the project yet. */
@@ -455,13 +456,16 @@ export function openTeamSpace(p: Project) {
  * Open a thing that is not listed now: a page by its address, anything else by asking its app for it, as pressing its row would.
  * When the app answers that it has no such thing any more, the person is told and can take it out.
  */
-export async function openKept(id: string, i: ProjectItem, activate: (e: SbEntry) => Promise<unknown>): Promise<void> {
+export const openKept = (id: string, i: ProjectItem, activate: (e: SbEntry) => Promise<unknown>): Promise<void> =>
+  openItem(i, activate, { words: "Take it out", run: () => removeFromProject(id, new Set([itemKey(i)])) });
+/** The same for a thing kept anywhere. `gone`: what the person can do when its app has it no more. */
+export async function openItem(i: ProjectItem, activate: (e: SbEntry) => Promise<unknown>, gone: { words: string; run: () => void }): Promise<void> {
   if (!appById.peek().get(i.appId)?.enabled) { toast(`${appName(i.appId)} is not in this workspace now.`, { icon: "warn" }); return; }
   if (i.kind === "tab" && i.url) { openUrl(i.url, i.appId); return; }
   // The Editor opens a file by its path, whether or not it was open today.
   if (i.appId === "dev.mini.editor") { openView({ appId: i.appId, params: { path: i.id } }); return; }
   const answer = await activate({ appId: i.appId, id: i.id, kind: i.kind, title: i.title } as SbEntry) as { opened?: unknown; shown?: unknown; found?: unknown } | null;
   if (answer && typeof answer === "object" && (answer.opened === false || answer.shown === false || answer.found === false)) {
-    toast(`${appName(i.appId)} can't find this any more.`, { icon: "warn", action: "Take it out", onAction: () => removeFromProject(id, new Set([itemKey(i)])) });
+    toast(`${appName(i.appId)} can't find this any more.`, { icon: "warn", action: gone.words, onAction: gone.run });
   }
 }

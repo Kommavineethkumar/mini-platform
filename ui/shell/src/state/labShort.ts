@@ -440,6 +440,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   widgetglance: "One key shows all your widgets over what you are doing, with their buttons working.",
   // Home page
   acrossday: "The home page shows today in all your workspaces, and says when two events clash.",
+  keptonhome: "Your own list on the home page, from any app and any workspace, in your order.",
   keepwidget: "Keeps one widget, like a shopping list, in sight over the app you are in.",
   // Every app
   makeapp: "Turns a note, table, task, event, file or page into an app that remembers where it came from.",

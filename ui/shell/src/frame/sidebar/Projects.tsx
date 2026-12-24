@@ -17,7 +17,7 @@ import { api } from "../../api/client";
 import { categoryIcon } from "../../state/launcher";
 import { askingOf } from "../../state/askPulse";
 import { labProjects } from "../../state/labSignals";
-import { appsOf, canHold, holds, insideWords, itemKey, MAX_ABOUT, MAX_NAME, maskedTitle, appColor, heldBy, projectColor, shelvesOf, stripesOf, type Held, type Project } from "../../state/projects";
+import { appsOf, canHold, holds, insideWords, itemKey, MAX_ABOUT, MAX_NAME, maskedTitle, appColor, heldBy, projectColor, shelvesOf, stripesOf, type Held, type Project, type Stripe } from "../../state/projects";
 import {
   addToProject, currentProject, editProject, enterProject, leaveProject, newProject, offeredRows, onlyYou, passOver, projectCarry, projectPick, projects, projectsLocked,
   removeFromProject, renamingProject, sharedKeys,
@@ -66,8 +66,7 @@ export function ProjectTile({ p, size = 18 }: { p: Project; size?: number }) {
 }
 
 /** A project's band: a stretch per app in that app's colour, as wide as its share. */
-function Layers({ p }: { p: Project }) {
-  const parts = stripesOf(p);
+export function Layers({ parts }: { parts: readonly Stripe[] }) {
   return parts.length ? <span class="pj-layers" aria-hidden="true">{parts.map((l) => <i key={l.appId} style={{ flexGrow: l.n, background: l.color }} />)}</span> : null;
 }
 
@@ -94,7 +93,7 @@ function useGlide(id: string, box: { current: HTMLElement | null }) {
 }
 
 /** Open a project from a press on something that shows its tile. */
-function open(p: Project, from?: Element | null) {
+export function openProject(p: Project, from?: Element | null) {
   noteTile(p.id, from);
   enterProject(p.id);
   requestAnimationFrame(() => document.querySelector<HTMLElement>(".pj-head .pj-name")?.focus({ preventScroll: true }));
@@ -163,10 +162,10 @@ function ShelfRow({ p, onMenu }: { p: Project; onMenu: (at: PanelAt) => void }) 
   return (
     <div ref={box} class="sb-item pj-row" data-project={p.id} data-rest-scope="" {...dropProps(`project:${p.id}`, p, (rows) => { addToProject(p.id, rows); })}>
       <button type="button" class="sb-r" onContextMenu={(ev) => { ev.preventDefault(); menuAt(ev.clientX, ev.clientY); }} aria-label={[p.name, p.team ? "team project" : "", inside, calls ? "something new inside" : ""].filter(Boolean).join(", ")} title={`${p.name}\n${inside}`}
-        onClick={() => open(p, box.current)}
+        onClick={() => openProject(p, box.current)}
         onKeyDown={(ev) => { if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) { ev.preventDefault(); const r = ev.currentTarget.getBoundingClientRect(); menuAt(r.left, r.bottom); } }}>
         <ProjectTile p={p} />
-        <span class="pj-names"><span class="t">{p.name}</span><Layers p={p} /></span>
+        <span class="pj-names"><span class="t">{p.name}</span><Layers parts={stripesOf(p)} /></span>
         <span class="sb-right">
           {calls && <span class="sb-dot" aria-hidden="true" />}
           <span class="pj-apps" aria-hidden="true">{apps.slice(0, 3).map((id) => <AppIcon key={id} src={api.iconUrl(id)} size={14} fallback="box" />)}</span>

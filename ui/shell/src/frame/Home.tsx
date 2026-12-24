@@ -19,7 +19,9 @@ import { audienceContext, lockedNow } from "../state/audience";
 import { deskHourOn, listedAbove } from "../state/deskHourStore";
 import { glanceRequest, shields } from "../state/glanceSafe";
 import { glanceAudience } from "../state/glanceSafeStore";
-import { entryDoing, type EntryRowKind, entryTitle, greetingLine, NOW_SHOWN, nextStop, nowRows, recentRows, type NowRow, type RecentRow } from "../state/home";
+import { entryDoing, entryTitle, greetingLine, NOW_SHOWN, nextStop, nowRows, recentRows, STATE_WORDS, type NowRow, type RecentRow } from "../state/home";
+import { isKept } from "../state/homeKeptStore";
+import { newsOfProjects } from "../state/homeProjectsNewsStore";
 import { showHomeRequests } from "../state/homeShown";
 import { outsideWords, ownFirst, projectNow } from "../state/homeProject";
 import { sameThing, shelfShown, type Thing } from "../state/homeTeam";
@@ -38,7 +40,10 @@ import { activeContext, agentApp, appById, launchable, layout, openCore, openVie
 import { framesOf, post } from "./bridge";
 import { DeskToday, HourArc, HourLight } from "./DeskHour";
 import { HomeAcross } from "./HomeAcross";
+import { HomeAhead } from "./HomeAhead";
+import { HomeKept, KeepHere } from "./HomeKept";
 import { InProject, ProjectHello, ProjectStart } from "./HomeProject";
+import { ElsewhereLine, YourProjects } from "./HomeProjects";
 import { HomeSection, menuProps, type OnMenu } from "./HomeSection";
 import { HomeShelf } from "./HomeShelf";
 import { WithTeam, useTeamNews } from "./HomeTeam";
@@ -129,8 +134,6 @@ function AskLine({ column }: { column: number }) {
 // ------------------------------------------------------------------ sections
 
 const review = (r: ApprovalRequest) => { reviewRequestId.value = r.id; };
-
-const STATE_WORDS: Record<EntryRowKind, string> = { needs: "Waiting on you", stopped: "Stopped early", done: "Finished", working: "Working" };
 
 /** The second line after the app's name: the step, the kind of session and the time left, or how long ago it finished. */
 function nowLine(row: Exclude<NowRow, { kind: "request" }>): string {
@@ -255,7 +258,7 @@ function Apps({ column, first = [] }: { column: number; /** Apps that come befor
 function onPageKey(ev: KeyboardEvent): void {
   if (ev.defaultPrevented || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.isComposing || !ev.key.startsWith("Arrow")) return;
   const page = ev.currentTarget as HTMLElement;
-  const stops = [...page.querySelectorAll<HTMLElement>(".home-ask-input, .ha-stop, .home-row, .home-app")];
+  const stops = [...page.querySelectorAll<HTMLElement>(".home-ask-input, .ha-stop, .home-row, .hkw-open, .hk-more > button, .home-app")];
   const at = stops.indexOf(ev.target as HTMLElement);
   if (at < 0) return;
   // In the question the arrows are the caret's, until it is at the end it is going to.
@@ -311,14 +314,16 @@ export function Home({ column, note }: { column: number; /** A line about this p
   const working = (thing: Thing) => atWork.some((e) => sameThing(thing, { ...e, title: entryTitle(e) }));
   const news = useTeamNews(team, working, t, page);
   // One thing, one row: what "With your team" shows is not on the shelf here, and what either shows is not in "Pick up" as well, and neither is
-  // what the next thing's card or the day's list shows.
+  // what the next thing's card or the day's list shows, or what the person keeps on Home (state/homeKeptStore.ts).
   const above = listedAbove.value;
   const shelf = shelfShown(team ? shelfRows.value : [], (r) => working(r) || news.things.some((n) => n.appId === r.appId && n.key === r.key));
   const things: readonly Thing[] = [...news.things, ...shelf.rows];
   const withTeam = (row: Parameters<typeof sameThing>[1], key?: string) => things.some((thing) => (thing.appId === row.appId && thing.key === key) || sameThing(thing, row));
-  const covers = live && new Set([...live.covers, ...entries.value.filter((e) => !e.private && !e.redacted && (withTeam(e) || above.entry(e))).map(keyOf)]);
+  const covers = live && new Set([...live.covers, ...entries.value.filter((e) => !e.private && !e.redacted && (withTeam(e) || above.entry(e) || isKept(e))).map(keyOf)]);
   const recent = covers && !p ? recentRows(entries.value, closedViews().filter((v) => !above.view(v) && !withTeam({ appId: v.appId, id: "", title: v.name }, sharedKeyOf(v.params) ?? undefined)), covers, t, appName) : [];
   const waits = (mine ?? live)?.rows.filter((r) => r.kind === "request" || r.kind === "needs").length ?? 0;
+  // What is new in the person's projects, since they were last in each.
+  const moved = live ? newsOfProjects(live, t) : [];
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const user = frameUserName.value;
   const desk = deskHourOn.value;
@@ -353,8 +358,9 @@ export function Home({ column, note }: { column: number; /** A line about this p
         )}
         {p ? (
           <>
-            <ProjectStart p={p} />
+            <div class="home-startline"><ProjectStart p={p} /><ElsewhereLine news={moved} here={p.id} /></div>
             {mine && <RightNow key={`now:${p.id}`} rows={mine.rows} outside={mine.outside} onMenu={setMenu} />}
+            <HomeAhead key={`ahead:${p.id}`} p={p} page={page} open={(appId, params) => openHere(column, appId, undefined, params)} />
             <InProject key={`in:${p.id}`} p={p} onMenu={setMenu} />
             <WithTeam news={news} />
             <HomeShelf {...shelf} />
@@ -366,11 +372,14 @@ export function Home({ column, note }: { column: number; /** A line about this p
             <NextThingCard />
             <StarterCard />
             <HomeAcross open={(appId, params) => openHere(column, appId, undefined, params)} />
+            <KeepHere />
             {/* What is going on beside where to pick up, when there is both and the pane is wide enough (home.css). */}
             <div class="home-main">
               <div class="home-side">
+                <HomeKept />
                 {live && <RightNow rows={live.rows} onMenu={setMenu} />}
                 <WithTeam news={news} />
+                <YourProjects news={moved} />
                 <HomeShelf {...shelf} />
                 {desk && <DeskToday column={column} />}
               </div>
