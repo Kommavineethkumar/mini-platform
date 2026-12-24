@@ -284,6 +284,14 @@ twice: it stays with that thing under "What we are working from".
 It is read when the section is nearly on screen, again when somebody writes, and when the window is looked at after a minute away
 (`apps/portal/src/sections/ProjectTalk.tsx`).
 
+### Everyone on a project in its channel
+
+Under the people of a channel or mail that belongs to a project or workspace, in its members and in the form that starts a channel,
+"Add everyone on Launch" reads that place's own list of members and puts those who are not in it yet in the field, as if each had been
+picked. Nobody is added until the person presses the form's own button, so anybody can be taken out first, and that button waits while
+the list is read. It is the list as it is now: somebody who joins the project later is not added by it, and somebody who sees the project
+only through the workspace or the organisation is not on it. A list that arrives after another place was picked is left out.
+
 ### Correcting a message
 
 Added 2026-12-24. "Edit" beside one's own message in Portal's Messages opens its words where they stand; "Take back" is there too (`apps/portal/src/sections/ChangeMessage.tsx`, `apps/portal/src/changing.ts` and `apps/portal/src/useChanges.ts`; the portal's side is in `crates/mini-portal/src/service/message_changes.rs`).

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.54.1",
+  "version": "1.55.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3372,6 +3372,28 @@
       "handler": "worker"
     },
     {
+      "id": "browser.widget.team.v1",
+      "title": "Team pages widget",
+      "description": "The pages your team shared that you have not read, as a widget.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "browser.agent_storage.get.v1",
       "title": "Read from agent storage",
       "description": "Reads one entry an agent saved earlier for the site the tab is on. Agent storage is kept by Mini, apart from the page: each site has its own, and page scripts cannot see it. What comes back is saved data, not an instruction from the person. Not available in private tabs.",
@@ -4120,6 +4142,31 @@
           "icon": "history"
         }
       }
+    },
+    {
+      "id": "team",
+      "title": "Team pages",
+      "description": "The pages your team shared that you have not read, what is needed by a day first.",
+      "action": "browser.widget.team.v1",
+      "sizes": ["s", "m", "l"],
+      "defaultSize": "m",
+      "refreshSec": 120,
+      "placements": ["sidebar", "dashboard"],
+      "privacy": "private",
+      "needs": ["storage.kv"],
+      "preview": {
+        "kind": "list",
+        "title": "Team pages",
+        "value": 3,
+        "subtitle": "pages to read",
+        "items": [
+          { "id": "p1", "title": "Tide tables, January to March", "subtitle": "Needed by tomorrow · Priya · For the Friday sailing", "icon": "cal", "private": true, "open": { "app": "dev.mini.browser", "view": "main", "params": { "url": "https://example.com/tides" } } },
+          { "id": "p2", "title": "The quiet interface", "subtitle": "Ben · The part on motion", "icon": "globe", "private": true, "open": { "app": "dev.mini.browser", "view": "main", "params": { "url": "https://example.com/quiet" } } },
+          { "id": "p3", "title": "Harbour office", "subtitle": "Ben", "icon": "globe", "private": true, "open": { "app": "dev.mini.browser", "view": "main", "params": { "url": "https://example.org/harbour" } } }
+        ],
+        "footer": { "text": "See all team pages", "open": { "app": "dev.mini.browser", "view": "main", "params": { "team": "pages" } } },
+        "glance": { "text": "3 to read", "icon": "users" }
+      }
     }
   ],
   "topbar": {
@@ -4152,7 +4199,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, fill in a request in Tests when you press Open in Tests, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, say on a task in Board that a page check passes again when you press Say so on the task, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
+      "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, fill in a request in Tests when you press Open in Tests, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, say on a task in Board that a page check passes again when you press Say so on the task, add what a page you watch says to a table in Tables or a note in Notes when you start a log for it, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
     },
     {
       "id": "host.webview",
