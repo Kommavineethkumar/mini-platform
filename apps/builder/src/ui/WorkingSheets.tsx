@@ -58,7 +58,7 @@ export function ChangesSheet({ app, index, onClose, onGoTo, onAnother }: { app: 
   const asked = splitPointed(turn.ask);
   const lines = changeLines(turnChanges(app, index));
   return (
-    <Sheet title="What changed" scrim width={420} onClose={onClose}
+    <Sheet title="What changed" scrim width={480} onClose={onClose}
       footer={(
         <>
           {onGoTo && <Button onClick={onGoTo}>Go back to this version</Button>}
