@@ -35,7 +35,7 @@ export interface GlanceTurn {
   cut?: true;
 }
 /** A bot to talk to: its name, the line it is known by, and what its avatar is drawn from. */
-export interface GlanceBot { id: string; title: string; line?: string; look: { seed: string; hue?: number; glyph?: string } }
+export interface GlanceBot { id: string; title: string; line?: string; look: { seed: string; hue?: number; glyph?: string; icon?: string } }
 export interface GlanceChat {
   /** Whose chat it is, when it is one of the person's bots. Absent: Mini's own. */
   with?: GlanceBot;
