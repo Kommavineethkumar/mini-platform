@@ -200,6 +200,7 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
         };
       };
       let views = 0;
+      const tell = new WeakMap<Mini, (m: Record<string, unknown>) => void>();
       return {
         name, id, url, account, context, call, home,
         /** Their network goes away, and comes back. Their own Mini runs on. */
@@ -232,8 +233,11 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
             },
           } as never);
           await m.ready();
+          tell.set(m, say);
           return m;
         },
+        /** Tells an open view its scope as it is now, as the shell does when a role or a name in it changed. */
+        rescope: async (m: Mini) => { tell.get(m)?.({ type: "collab.scope", scope: await scope() }); },
       };
     };
     const all = await Promise.all(people.map(join1));

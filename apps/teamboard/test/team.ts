@@ -31,7 +31,7 @@ export function teamNet() {
       room.members.add(me);
       const others = (m: CollabDriverEvent) => { for (const x of [...room.members]) if (x !== me) x.deliver(m); };
       const by = ctx.scope.self?.id ?? "";
-      return {
+      const own: CollabDriver = {
         async load() {
           return { head: room.head, doc: { v: 1, room: ctx.room, head: room.head, arrangement: {},
             entries: Object.fromEntries([...room.entries].map(([id, e]) => [id, e.tomb ? { tomb: true as const, seq: e.seq, by: e.by, at: 1 } : { value: copy(e.value), seq: e.seq, by: e.by, at: 1 }])) } };
@@ -55,6 +55,7 @@ export function teamNet() {
         listen(cb) { listeners.add(cb); return () => { listeners.delete(cb); }; },
         close() { room.members.delete(me); others({ k: "bye", session: ctx.session }); },
       };
+      return { ...own, sendNow: (op) => own.send([op]) };
     },
   };
   return net;

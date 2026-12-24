@@ -60,8 +60,8 @@ body { background: var(--ground); color: var(--ink); }
 .rows .mini-lr-title { font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .rows .day { display: block; width: calc(48px * var(--text-scale)); font-size: var(--fs-sm); color: var(--muted); }
 .rows li[data-new] .mini-lr { background: var(--info-wash); }
-.rows .mini-lr-actions { gap: var(--sp-1); }
-.plans .mini-lr .mini-lr-actions { opacity: 1; }
+/* What can be done with a workout or a plan stays in sight, as in the other apps, instead of only under the pointer. */
+.rows .mini-lr .mini-lr-actions { gap: var(--sp-1); opacity: 1; }
 
 /* ---------------------------------------------------------------- one workout, one exercise */
 /* Every set can be read here, on as many lines as it takes. */

@@ -109,16 +109,17 @@ const sending = new Map<string, Promise<string | null>>(), wanted = new Map<stri
 const TRIES = 5;
 /**
  * Pick these answers in place of what was picked before; none takes it back. Quick presses end as the last one, and where several can
- * be picked, what another window of the person pressed stays. Null when done, else why not.
+ * be picked, what another window of the person pressed stays. `from`: what stood picked where they pressed, for a place that is not in
+ * front. Null when done, else why not.
  */
-export function answerPoll(scope: CollabScope, poll: Poll, to: readonly number[]): Promise<string | null> {
+export function answerPoll(scope: CollabScope, poll: Poll, to: readonly number[], from: readonly number[] = []): Promise<string | null> {
   const me = scope.self?.id;
   if (!me) return Promise.resolve(AWAY);
   setMaking(poll.key, to); wanted.set(poll.key, to);
   const under = sending.get(poll.key);
   if (under) return under;
   const id = pollPickId(poll, me), here = askedRoom.peek(), mineIn = (all: Iterable<CoreEntry>) => { const c = isOf(all, poll.key, Date.now()); return { c, picks: c ? myPicks(c.tally, me) : [] }; };
-  let was: readonly number[] = here?.scope.key === scope.key ? mineIn(here.entries.values()).picks : [];
+  let was: readonly number[] = here?.scope.key === scope.key ? mineIn(here.entries.values()).picks : from;
   const run = (async () => {
     try {
       for (let tries = 0; tries < TRIES;) {
