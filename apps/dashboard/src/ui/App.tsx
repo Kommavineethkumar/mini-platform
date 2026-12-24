@@ -69,7 +69,7 @@ function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
       {calmOn && calmMod && <calmMod.CalmToggle store={store} />}
       {editing && !fixed ? (
         <KitToolbar roving={false} role="toolbar" label="Edit dashboard" class="bar-btns">
-          {store.canUndo.value && <ToolbarButton kind="ghost" icon="history" title="Undo your last change" keyshortcuts="Meta+Z Control+Z" onClick={() => { store.undo(); if (!store.canUndo.value) toBar(); }}>Undo</ToolbarButton>}
+          {store.canUndo.value && <ToolbarButton kind="ghost" icon="undo" title="Undo your last change" keyshortcuts="Meta+Z Control+Z" onClick={() => { store.undo(); if (!store.canUndo.value) toBar(); }}>Undo</ToolbarButton>}
           <ToolbarButton kind="primary" icon="plus" pressed={catalogOpen.value} onClick={() => (catalogOpen.value = !catalogOpen.value)}>Add widget</ToolbarButton>
           <ToolbarButton kind="plain" title="Done (E)" keyshortcuts="E" onClick={() => { store.editing.value = false; void store.flush(); }}>Done</ToolbarButton>
           <EditMore store={store} />
