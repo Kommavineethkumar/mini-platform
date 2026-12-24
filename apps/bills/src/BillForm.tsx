@@ -9,6 +9,7 @@ import { dayOfMonth, fullDate, isDay, lastDayOf, monthOf, type Unit } from "./da
 import { guessKind, type Kind, KINDS } from "./kinds";
 import { readMoney, toDecimal } from "./money";
 import type { BillOut } from "./outlook";
+import { pageAddress } from "./pricePage";
 import type { Starter } from "./starters";
 import { explain } from "./useBills";
 import type { Spending } from "./useSpending";
@@ -17,9 +18,9 @@ export type FormValues = BillInput & PriceInput;
 const USUAL = ["1 week", "2 week", "1 month", "3 month", "6 month", "1 year", "once"] as const;
 const WORDS: Record<string, string> = { "1 week": "Every week", "2 week": "Every 2 weeks", "1 month": "Every month", "3 month": "Every 3 months", "6 month": "Every 6 months", "1 year": "Every year", once: "Just once" };
 type Often = (typeof USUAL)[number] | "other";
-type Problem = { at?: "name" | "amount" | "every" | "next" | "from" | "paidWith"; text: string };
+type Problem = { at?: "name" | "amount" | "every" | "next" | "from" | "paidWith" | "page"; text: string };
 
-export function BillForm({ bill, starter, spending, onSave, onClose }: { bill?: BillOut; starter?: Starter; spending: Spending; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
+export function BillForm({ bill, starter, spending, watches, onSave, onClose }: { bill?: BillOut; starter?: Starter; spending: Spending; /** There is a Browser that can look at a price page. */ watches?: boolean; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
   const m = useMoney(), box = useRef<HTMLFormElement>(null);
   const wasAmount = bill ? typedAmount(m, bill.amount) : "";
   const wasEvery = bill?.every ?? starter?.every ?? 1, wasUnit: Unit = bill?.unit ?? starter?.unit ?? "month", wasNext = bill?.next ?? "";
@@ -38,6 +39,7 @@ export function BillForm({ bill, starter, spending, onSave, onClose }: { bill?: 
   const [days, setDays] = useState<number | null>(bill?.cancelDaysBefore ?? null);
   const [ends, setEnds] = useState(bill?.ends ?? "");
   const [into, setInto] = useState(!!bill?.intoSpending);
+  const [address, setAddress] = useState(bill?.pricePage?.url ?? "");
   const [note, setNote] = useState(bill?.note ?? "");
   const [price, setPrice] = useState<"new" | "mistake">("new");
   const [from, setFrom] = useState(wasNext);
@@ -49,6 +51,8 @@ export function BillForm({ bill, starter, spending, onSave, onClose }: { bill?: 
 
   const kind = chosenKind ?? guessKind(name), rhythm = often === "other" ? (every === null ? "" : `${every} ${unit}`) : often, once = rhythm === "once";
   const monthly = /month|year/.test(rhythm);
+  /** Only what costs the same each time has a price to compare. */
+  const priced = !once && !varies && (watches || !!bill?.pricePage);
   // The 28th of February or the 30th of April: only the person knows whether that day or the month's last one is meant.
   const shortEnd = monthly && isDay(next) && next === lastDayOf(monthOf(next)) && dayOfMonth(next) < 31;
   const read = amount === wasAmount ? null : readMoney(amount, m.cash), newAmount = read && "minor" in read ? toDecimal(read.minor, m.cash) : undefined;
@@ -69,17 +73,19 @@ export function BillForm({ bill, starter, spending, onSave, onClose }: { bill?: 
     if (!next && !(bill && !wasNext)) return { at: "next", text: once ? "Choose the day it is due." : trial ? "Choose the day of the first payment." : "Choose the day of the next payment." };
     if (askPrice && price === "new" && !from) return { at: "from", text: "Choose the first day of the new price." };
     if (hasCardNumber(paidWith, true)) return { at: "paidWith", text: "That looks like a whole card number. Leave it out: “Visa card” is enough." };
+    const page = priced && address.trim() ? pageAddress(address) : null;
+    if (page && "help" in page) return { at: "page", text: page.help };
     return null;
   }
   /** Everything for a new bill, only the differences for one that exists. */
   function values(): FormValues {
     const all: FormValues = {
-      name, amount: newAmount ?? amount, changesEachTime: varies, howOften: rhythm, next, lastDayOfMonth: shortEnd ? lastDay : undefined, payMyself: mine, kind, paidWith, freeTrial: trial, cancelDaysBefore: days, ends: ends || null, note, intoSpending: into && !mine,
+      name, amount: newAmount ?? amount, changesEachTime: varies, howOften: rhythm, next, lastDayOfMonth: shortEnd ? lastDay : undefined, payMyself: mine, kind, paidWith, freeTrial: trial, cancelDaysBefore: days, ends: ends || null, note, intoSpending: into && !mine, pricePage: priced ? address.trim() || null : undefined,
     };
     if (!bill) return all;
     const was: FormValues = {
       name: bill.name, amount: wasAmount, changesEachTime: bill.changesEachTime, howOften: bill.howOften === "once" ? "once" : `${bill.every} ${bill.unit}`, next: wasNext, lastDayOfMonth: bill.lastDayOfMonth, payMyself: bill.payMyself, kind: bill.kind,
-      paidWith: bill.paidWith ?? "", freeTrial: bill.freeTrial, cancelDaysBefore: bill.cancelDaysBefore ?? null, ends: bill.ends ?? null, note: bill.note ?? "", intoSpending: !!bill.intoSpending,
+      paidWith: bill.paidWith ?? "", freeTrial: bill.freeTrial, cancelDaysBefore: bill.cancelDaysBefore ?? null, ends: bill.ends ?? null, note: bill.note ?? "", intoSpending: !!bill.intoSpending, pricePage: bill.pricePage?.url ?? null,
     };
     const changed = Object.fromEntries(Object.entries(all).filter(([k, v]) => v !== undefined && v !== was[k as keyof BillInput])) as FormValues;
     // Another day that ends a short month has to say again which of the two it means.
@@ -99,7 +105,7 @@ export function BillForm({ bill, starter, spending, onSave, onClose }: { bill?: 
     : `${bill?.intoSpending ? `Since ${fullDate(bill.intoSpending)}` : "From today"}, on the day it is paid.${varies ? " The amount is an estimate until you type what it came to." : ""}`;
   return (
     <Dialog title={bill ? "Edit bill" : "Add bill"} width={440} onClose={onClose}
-      typed={[name, amount, varies, often, every, unit, next, lastDay, mine, chosenKind, paidWith, trial, days, ends, into, note, price, from]}
+      typed={[name, amount, varies, often, every, unit, next, lastDay, mine, chosenKind, paidWith, trial, days, ends, into, address, note, price, from]}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{bill ? "Save changes" : "Add bill"}</BusyButton></>}>
       <form ref={box} class="bi-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <Field label="Name" value={name} onInput={put(setName)} placeholder="Rent, electricity, music" error={err("name")} autoFocus />
@@ -130,7 +136,7 @@ export function BillForm({ bill, starter, spending, onSave, onClose }: { bill?: 
         )}
         {shortEnd && <Checkbox checked={lastDay} onChange={put(setLastDay)} label="Always on the last day of the month" />}
         <Checkbox checked={mine} onChange={put(setMine)} label="I pay this myself" sub="It stays in sight until you press Paid. Otherwise it counts as paid on its day." />
-        <Disclosure title="More details" defaultOpen={!!bill && !!(bill.paidWith || bill.note || bill.ends || bill.freeTrial || bill.intoSpending || bill.cancelDaysBefore !== undefined)}>
+        <Disclosure title="More details" defaultOpen={!!bill && !!(bill.paidWith || bill.note || bill.ends || bill.freeTrial || bill.intoSpending || bill.pricePage || bill.cancelDaysBefore !== undefined)}>
           <div class="bi-form">
             <div class="bi-pair">
               <Select label="Kind" value={kind} onChange={put(setKind)} options={KINDS.map((k) => ({ value: k, label: k }))} />
@@ -142,6 +148,7 @@ export function BillForm({ bill, starter, spending, onSave, onClose }: { bill?: 
               <NumberField label="Last day to cancel" unit="days before" value={days} onInput={put(setDays)} min={0} max={365} placeholder="Not set" />
               <DateField label="Ends on" value={ends} onInput={put(setEnds)} />
             </div>}
+            {priced && <Field label="Price page" type="url" value={address} onInput={put(setAddress)} placeholder="https://example.com/pricing" error={err("page")} hint="Bills looks at this public page and tells you when the price changes." />}
             <TextArea label="Note" value={note} onInput={put(setNote)} rows={2} maxLength={NOTE_MAX} placeholder="Customer number, where to cancel" />
           </div>
         </Disclosure>
