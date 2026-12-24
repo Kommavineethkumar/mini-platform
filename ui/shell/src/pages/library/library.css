@@ -141,6 +141,8 @@
   container-type: inline-size;
   display: flex; flex-direction: column; gap: var(--sp-35);
 }
+/* In the dark the brass is a shade deeper, so the small letters on it keep their contrast. */
+.dark .street { --st-brass: color-mix(in oklab, var(--warn) 38%, var(--raised)); }
 .st-town { display: flex; flex-direction: column; gap: var(--sp-25); }
 .st-sky {
   display: flex; align-items: baseline; gap: var(--sp-25); flex-wrap: wrap;
@@ -185,7 +187,7 @@
   background: var(--st-brass); color: var(--ink);
   font-size: var(--fs-micro); font-weight: var(--fw-semibold);
 }
-.st-lamp { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
+.st-lamp { display: inline-flex; margin-top: auto; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
 .st-lamp > i { inline-size: var(--sp-15); block-size: var(--sp-15); border-radius: var(--r-round); background: var(--line); }
 .st-lamp[data-on] { color: var(--ink); }
 .st-lamp[data-on] > i { background: var(--ok); }
@@ -221,7 +223,7 @@
 @keyframes st-walk { from { transform: translateY(var(--sp-2)) scale(0.98); opacity: var(--op-dim); } to { transform: none; opacity: 1; } }
 .st-door-head { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; }
 .st-door-who { display: flex; flex-direction: column; gap: var(--sp-05); flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
-.st-door-name { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.st-door-name { align-self: flex-start; margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
 .st-door-name:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-strong); border-radius: var(--r-xs); }
 .st-door-by, .st-door-where { font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .st-door-sum { margin: 0; font-size: var(--fs-body); }
@@ -439,6 +441,15 @@
   .lib-search { flex: 1; }
   .lib-search > * { min-width: 100%; } /* the field's own width is an inline style */
 }
+/* With an organisation's scope in the bar it needs more room: the tabs take the first line, and scope and search share the next. */
+@container (max-width: 760px) {
+  .lib-bar:has(select) { box-shadow: none; gap: var(--sp-2); }
+  .lib-bar:has(select) > * { margin-block-end: 0; }
+  .lib-bar:has(select) > .mini-tabs { flex: 1 0 100%; box-shadow: inset 0 -1px 0 var(--hair); }
+  .lib-bar:has(select) > .lib-bar-gap { display: none; }
+  .lib-bar:has(select) > .lib-search { flex: 1; }
+  .lib-bar:has(select) > .lib-search > * { min-width: 100%; }
+}
 
 /* A card's foot: what it can reach, level across a row, under the faintest line. An empty tag row takes no room. */
 .lib-tags:empty { display: none; }
@@ -505,6 +516,7 @@
 /* Install from file: Settings has a `.pkg-drop` of its own (settings/packageDrop.css). Once Settings had been open, its dashed
    frame and centring landed on this dialog too: a box in a box, with the drop area squeezed to its words. */
 .pkg-drop.lib-pkg { align-items: stretch; gap: var(--sp-3); padding: 0; border: 0; text-align: start; }
+.pkg-drop.lib-pkg.over .pkg-zone { border-color: var(--a-drop-edge); background: var(--a-drop); }
 
 /* App settings: a section that shows nothing for this app takes no room, so the gaps between sections stay even. */
 [data-app-section]:empty { display: none; }
@@ -575,6 +587,10 @@
 .lib-grid.is-list .lib-sum { -webkit-line-clamp: 1; line-clamp: 1; }
 /* Under the name, past the icon (28px) and the gap after it. */
 .lib-grid.is-list .lib-card > :not(.lib-top, .lib-aw) { margin-inline-start: calc(28px + var(--sp-25)); } /* style-ok: the icon size a row is given (index.tsx) */
-/* One card to a row (a phone, a side pane) is as tall as what it says: there is no neighbour to stand level with. */
-.lib-grid { container-type: inline-size; }
-@container (max-width: 507px) { .lib-grid[role="list"] .lib-card { min-height: 0; } } /* style-ok: two cards of --lb-card-min and the gap between them */
+/* A card is as tall as its row needs: a lone short one no longer keeps an empty half. */
+.lib-grid[role="list"] .lib-card { min-height: 0; }
+/* A finger gets about 40 px on the two links drawn as plain text: an app's name in Updates and its website in the details. */
+:root[data-pointer="coarse"] :is(.lib-upd-name, [data-testid="listing-homepage"]) { position: relative; }
+:root[data-pointer="coarse"] :is(.lib-upd-name, [data-testid="listing-homepage"])::before { content: ""; position: absolute; inset: calc(-1 * var(--sp-3)) calc(-1 * var(--sp-2)); }
+/* "Press / to search" says nothing to someone with no keyboard under their fingers. */
+:root[data-pointer="coarse"] .lib-search-key { display: none; }
