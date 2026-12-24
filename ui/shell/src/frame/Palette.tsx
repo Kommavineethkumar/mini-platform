@@ -1867,7 +1867,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   /** Everything that can be done with a row: what Return does first, then what the person may set on it. */
   const actionsFor = (it: PaletteItem): RowAction[] => {
     if (mention.offering || mention.verb(it) === "add") return [{ id: "main", title: mainLabel(), icon: "plus", run: () => run(it) }];
-    if (changeOf(it) || undoOfItem(it)) return [{ id: "main", title: mainLabel(), icon: "history", run: () => run(it) }];
+    if (changeOf(it) || undoOfItem(it)) return [{ id: "main", title: mainLabel(), icon: "undo", run: () => run(it) }];
     const out: RowAction[] = [{ id: "main", title: hits.openTitle(it) ?? mainLabel(), icon: it.icon ?? (it.kind === "app" || it.kind === "view" ? "window" : "zap"), run: () => run(it, { fromList: true }) }];
     const found = locked ? [] : [...teamActions(it, { close, run: pressCommand }), ...hits.rows(foundOf(it))];
     const ownWord = locked ? [] : hitWordActions(it, ws, wordMenu);
@@ -2688,7 +2688,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         </div>
       )}
       {canNarrow(cur) && <RecallNarrowHint onNarrow={() => setClue(true)} thing={isRecallThingRow(cur)} workspace={scopedOn ? wsName || "this workspace" : undefined} />}
-      {changeOf(cur) && <div><Button kind="primary" size="sm" icon="history" onClick={() => run(cur)}>Undo</Button></div>}
+      {changeOf(cur) && <div><Button kind="primary" size="sm" icon="undo" onClick={() => run(cur)}>Undo</Button></div>}
       {(() => { const t = recallRowNotIt(cur); return t ? <RecallNotItButton target={t} onNotIt={() => notItRecallRow(cur)} onTakeBack={() => takeBackRecallRow(cur)} /> : null; })()}
       {(() => { const t = recallThingRowNotIt(cur); return t ? <RecallThingNotItButton target={t} onNotIt={() => notItRecallRow(cur)} onTakeBack={() => takeBackRecallRow(cur)} /> : null; })()}
       {(() => { const t = recallRowForget(cur); return t ? <RecallRowForgetButton target={t} onForget={() => forgetRecallRow(cur)} /> : null; })()}
