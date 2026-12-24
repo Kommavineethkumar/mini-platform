@@ -1,9 +1,11 @@
 // "Start by goal" in the command bar: "plan week" finds "Plan my week", "read pdf" finds "Read a PDF and keep notes". At most
 // two rows, only for words that plainly mean a goal (@mini/types `searchGoals`), and never above something named by the same
-// words: an app, a command or a page the person typed the name of keeps its place, and the goals follow it.
+// words: an app, a command or a page the person typed the name of, or an everyday word for ("calendar" for Schedule), keeps
+// its place, and the goals follow it.
 import { goalMissing, searchGoals, startGoal } from "@mini/types";
 import { loadBundledApps } from "../state/bundledApps";
 import { launchable } from "../state/store";
+import { OTHER_WORDS } from "../state/otherWords";
 import type { PaletteItem } from "../state/rank";
 import type { PaletteGroup } from "./palette/bar";
 import { focusFrontView } from "./focusReturn";
@@ -45,8 +47,8 @@ export function withGoals(groups: PaletteGroup[], goals: readonly PaletteItem[],
   const mine: PaletteGroup = { kind: "view", key: GOALS_GROUP_KEY, title: "Get something done", items: [...goals] };
   const at = groups.findIndex((g) => g.kind !== "calc" && g.kind !== "quicklink");
   if (at < 0) return [...groups, mine];
-  const typed = words(query);
-  const own = (i: PaletteItem | undefined) => !!i && i.kind !== "agent" && i.kind !== "verb" && i.kind !== "web" && names(i.title, typed);
+  const typed = words(query), said = query.trim().toLowerCase();
+  const own = (i: PaletteItem | undefined) => !!i && i.kind !== "agent" && i.kind !== "verb" && i.kind !== "web" && (names(i.title, typed) || !!OTHER_WORDS[i.id]?.includes(said));
   let to = at;
   // Two groups at most, so a common word ("focus") does not bury them.
   while (to < Math.min(groups.length, at + 2) && own(groups[to]?.items[0])) to++;
