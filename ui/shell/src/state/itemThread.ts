@@ -270,6 +270,16 @@ export async function sendComment(t: Thread, d: Draft): Promise<Said> {
   } catch (e) { return { ok: false, message: isReadOnly(e) ? "You can read this discussion but not write in it." : explain(e) }; }
 }
 
+/** Write one line in an item's discussion while its sheet need not be open. The same `clientId` is the same message. Null when it went, else why not. */
+export async function answerThread(item: DiscussedItem, text: string, clientId: string): Promise<string | null> {
+  try {
+    const c = await join(item);
+    const t: Thread = { ref: refOf(item), item, status: "ready", conversation: c.id, canWrite: true, names: c.names ?? {}, messages: [], more: false, looked: {} };
+    await say(t, text, clientId, (m, by) => ({ kind: "said", seq: m.seq, at: m.at, by }));
+    return null;
+  } catch (e) { return isReadOnly(e) ? "You can read this discussion but not write in it." : explain(e); }
+}
+
 /** Resolve, reopen, or take back who it is with. Null when done, else why not. */
 export async function mark(t: Thread, kind: "resolve" | "reopen" | "done"): Promise<string | null> {
   if (!t.conversation) return null;
@@ -311,6 +321,18 @@ export async function handOver(t: Thread, to: Actor, note: string, clientId: str
     return { ok: true, warning: cannotOpen([to.name], t.item.scope) };
   } catch (e) { return { ok: false, message: isReadOnly(e) ? "You can look here but not hand things over." : explain(e) }; }
 }
+/**
+ * Hand an item over without its discussion being up, as when somebody hands over all of their work at once. The line goes into the
+ * discussion the item has. Throws when either half did not happen.
+ */
+export async function handItem(item: DiscussedItem, to: Actor, clientId: string): Promise<void> {
+  const by = meIn(item.scope), { id } = await join(item);
+  const r = await call<{ message?: unknown }>(item.scope, "POST", `conversations/${enc(id)}/messages`, { body: handoverBody(to.id, ""), clientId, subject: HANDOVER_SUBJECT });
+  const m = parseMessage(r?.message);
+  if (!m) throw new Error("The Portal did not answer properly.");
+  await changeEntry(item, id, { kind: "hand", seq: m.seq, at: m.at, by, to });
+}
+
 export const newClientId = newId;
 
 const cannotOpen = (names: string[], s: CollabScope): string => `${new Intl.ListFormat("en").format(names)} cannot open this ${s.kind}, so they were not told.`;

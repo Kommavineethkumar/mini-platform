@@ -13,7 +13,7 @@ import { fixAction, kindFailure, plainEnough } from "./kindFailures";
 import { denialTarget, readDenial } from "./denial";
 import { DenialCard } from "./DenialCard";
 import { useKeepPlace } from "./keepPlace";
-import { fallbackIcon, iconSource, svgDataUrl } from "./svg";
+import { fallbackIcon, iconSource, isLineIcon, svgDataUrl } from "./svg";
 import "./pages.css";
 import "./techDetails.css";
 
@@ -558,6 +558,10 @@ export function AppIcon({ icon, appId, name, category, size = 40 }: { icon?: str
   const layers = usePackLayers(appId, !!packed && size >= ICON_STACK_MIN);
   const radius = Math.round(size * 0.225);
   if (packed && size >= ICON_STACK_MIN) return <IconStack flat={packed} layers={layers} size={size} />;
+  if (src && !packed && isLineIcon(src)) {
+    const mask = `url("${src}") center / contain no-repeat`;
+    return <span aria-hidden="true" class="mini-app-icon" style={{ width: size, height: size, display: "inline-block", background: "currentColor", WebkitMask: mask, mask } as JSX.CSSProperties} />;
+  }
   if (src) {
     return (
       <img

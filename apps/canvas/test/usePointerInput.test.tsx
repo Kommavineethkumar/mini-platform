@@ -186,6 +186,26 @@ describe("usePointerInput", () => {
     expect(host.canvasRef.current?.style.cursor).toBe("");
   });
 
+  it("several shapes are resized by a corner of the box round them, and not once someone else changed one", () => {
+    const S = "a:3" as ShapeId, doc = new Map(host.store.current.doc);
+    doc.set(S, rect({ x: 120, y: 0 }));
+    host.store.current.update(doc);
+    host.selRef.current = [R, S];
+    host.resizeInterrupted = vi.fn();
+    // The dashed box sits 4 px outside the shapes, and its corner says which way it pulls.
+    api.onPointerMove(at(224, 104));
+    expect(host.canvasRef.current?.style.cursor).toBe("nwse-resize");
+    api.onPointerDown(at(224, 104));
+    api.onPointerMove(at(444, 204));
+    api.onPointerUp(at(444, 204));
+    expect(host.resizeTo).toHaveBeenCalledExactlyOnceWith(R, { x: 0, y: 0, w: 440, h: 200 }, true, expect.objectContaining({ box: { x: 0, y: 0, w: 220, h: 100 } }));
+    api.onPointerDown(at(224, 104));
+    host.store.current.update(new Map(doc).set(S, rect({ x: 150, y: 0 })));
+    api.onPointerMove(at(300, 150));
+    expect(host.resizeInterrupted).toHaveBeenCalledOnce();
+    expect(host.resizeTo).toHaveBeenCalledOnce();
+  });
+
   it("a move sends the cursor in board coordinates, rounded", () => {
     host.vpRef.current = { ...host.vpRef.current, x: 100, y: 0, zoom: 2 };
     api.onPointerMove(at(51, 31));

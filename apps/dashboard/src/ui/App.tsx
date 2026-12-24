@@ -11,10 +11,12 @@ import { WrittenForYou } from "./WrittenForYou";
 import { SendChecks } from "./SendChecks";
 import { ConfirmTile } from "./ActionTile";
 import { PinAsk } from "./PinAsk";
-import { PulseStrip, SetupChecklist, useSetupAndPulse } from "./Setup";
+import { PulseStrip, useSetupAndPulse } from "./Setup";
+import { FirstCard } from "./FirstCard";
 import { useLazy } from "./lazy";
 import { audience } from "./Redacted";
 import { labOn } from "../core/labs";
+import { fromSharedKey } from "../core/goals";
 import { shelfCards } from "../core/suggested";
 import { notices } from "../noticesState";
 import type { Store } from "../store";
@@ -35,6 +37,9 @@ const loadQuestions = () => import("./Questions");
 const loadQuestion = () => import("./QuestionDialog");
 const loadDates = () => import("./TeamDates");
 const loadDate = () => import("./DateDialog");
+const loadGoals = () => import("./Goals");
+const loadGoal = () => import("./GoalPanel");
+const loadGoalEdit = () => import("./GoalDialog");
 const loadParts = () => import("./DayPartsLine");
 
 /** The catalog panel in edit mode (open by default; "Add widget" shows or hides it). */
@@ -73,7 +78,7 @@ function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
         <KitToolbar roving={false} label="Dashboard actions" class="bar-btns">
           <ToolbarButton kind="ghost" icon="refresh" label="Refresh all widgets" onClick={() => { store.refreshAll(); void store.loadPulse(); }}>Refresh</ToolbarButton>
           {!fixed && <ToolbarButton kind="plain" icon="edit" title="Edit dashboard (E)" keyshortcuts="E" onClick={() => { store.editing.value = true; }}>Edit</ToolbarButton>}
-          {fixed && noticesHere(store) && (notices(store).canWrite.value || store.datesHidden.value) && <FixedMore store={store} />}
+          {fixed && noticesHere(store) && (notices(store).canWrite.value || store.datesHidden.value || store.goalsHidden.value) && <FixedMore store={store} />}
         </KitToolbar>
       )}
     </header>
@@ -100,17 +105,22 @@ function ToastLine({ store }: { store: Store }) {
   );
 }
 
-/** Notices, questions and the team's dates show in a team workspace on every dashboard, also one the organization fixed: that is where everyone looks. */
+/** Notices, questions, the team's dates and its goals show in a team workspace on every dashboard, also one the organization fixed: that is where everyone looks. */
 const noticesHere = (store: Store): boolean => Boolean(store.doc.value && store.orgWorkspace());
 
-/** On a dashboard the organization set there is neither Team today nor Edit, so a notice, a question or a date for everyone starts here. */
+/** On a dashboard the organization set there is neither Team today nor Edit, so a notice, a question, a date or a goal for everyone starts here. */
 function FixedMore({ store }: { store: Store }) {
-  return <MoreMenu label="More" menu="More for this dashboard">{(pick) => <><ForEveryone store={store} pick={pick} /><ShowDates store={store} pick={pick} /></>}</MoreMenu>;
+  return <MoreMenu label="More" menu="More for this dashboard">{(pick) => <><ForEveryone store={store} pick={pick} /><ShowHidden store={store} pick={pick} /></>}</MoreMenu>;
 }
 
-/** The way back for the team's dates, once the person hid them. */
-function ShowDates({ store, pick }: { store: Store; pick: (fn: () => void) => () => void }) {
-  return store.datesHidden.value ? <MenuItem icon="cal" onClick={pick(() => { store.showDates(true); store.say("If your team has dates coming up, they show on your Dashboard again."); })}>Show Coming up</MenuItem> : null;
+/** The way back for the team's dates and goals, once the person hid them. */
+function ShowHidden({ store, pick }: { store: Store; pick: (fn: () => void) => () => void }) {
+  return (
+    <>
+      {store.datesHidden.value && <MenuItem icon="cal" onClick={pick(() => { store.showDates(true); store.say("If your team has dates coming up, they show on your Dashboard again."); })}>Show Coming up</MenuItem>}
+      {store.goalsHidden.value && <MenuItem icon="flag" onClick={pick(() => { store.showGoals(true); store.say("If your team has goals, they show on your Dashboard again."); })}>Show Team goals</MenuItem>}
+    </>
+  );
 }
 
 /** Team today belongs to a team workspace, on a dashboard that is the person's own to arrange. */
@@ -126,7 +136,7 @@ function EditMore({ store }: { store: Store }) {
         <MenuItem icon="layers" onClick={pick(open({ t: "presets" }))}>Layouts…</MenuItem>
         <MenuItem icon="download" onClick={pick(open({ t: "io" }))}>Export or import…</MenuItem>
         {teamHere(store) && store.teamHidden.value && <MenuItem icon="users" onClick={pick(() => { store.showTeam(true); store.say("Team today is back at the top of your Dashboard."); })}>Show Team today</MenuItem>}
-        {teamHere(store) && <ShowDates store={store} pick={pick} />}
+        {teamHere(store) && <ShowHidden store={store} pick={pick} />}
         {/* Their place is Team today's own menu; while that is hidden, here. */}
         {teamHere(store) && store.teamHidden.value && <ForEveryone store={store} pick={pick} />}
         <MenuSep />
@@ -151,6 +161,17 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   const questionsMod = useLazy(loadQuestions, noticesOn);
   const questionMod = useLazy(loadQuestion, m?.t === "question" && noticesOn);
   const dateMod = useLazy(loadDate, m?.t === "date" && noticesOn);
+  const goalMod = useLazy(loadGoal, m?.t === "goal" && noticesOn);
+  const goalEditMod = useLazy(loadGoalEdit, m?.t === "goal-edit" && noticesOn);
+  // A teammate's key for one of the goals: it opens once this Dashboard is there.
+  const [asked, setAsked] = useState<string | null>(null);
+  useEffect(() => { try { return mini.shared?.onOpen?.(setAsked); } catch { return undefined; } }, []);
+  useEffect(() => {
+    if (!asked || !doc) return;
+    const key = fromSharedKey(asked);
+    setAsked(null);
+    if (key && noticesOn) modal.value = { t: "goal", key }; else store.say("That goal is not in this workspace.", "warn");
+  }, [asked, doc, noticesOn]);
   // Look closer (Labs): switched off, or the layout being edited, the large view closes with it.
   const lookOn = m?.t === "look" && labOn(store.mine.value, "labsLookcloser") && !store.editing.value;
   const lookMod = useLazy(loadLook, lookOn);
@@ -196,6 +217,8 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   // The team's dates stand beside it, and wait with it. Hiding the one leaves the other.
   const datesShown = noticesOn && store.datesHidden.value === false && store.setup.value !== null && !teamWaits;
   const datesMod = useLazy(loadDates, datesShown);
+  const goalsShown = noticesOn && store.goalsHidden.value === false && store.setup.value !== null && !teamWaits;
+  const goalsMod = useLazy(loadGoals, goalsShown);
   // A dashboard for each part of the day (Labs): the line under the tiles, and the clock behind it (so it stays while editing).
   const partsOn = Boolean(doc && store.dayParts.on);
   const partsMod = useLazy(loadParts, partsOn);
@@ -205,7 +228,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   // The shell names the app; the title reports the mode or the open sheet.
   const embedded = inShell();
   const activeTitle = m?.t === "gallery" ? "Add widget" : m?.t === "builder" ? (m.edit ? "Edit widget" : "Build widget") : m?.t === "io" ? "Export or import"
-    : m?.t === "reset" ? "Reset" : m?.t === "settings" ? "Widget settings" : m?.t === "team-links" ? "Team links" : m?.t === "notice" ? "Notice" : m?.t === "question" ? "Ask the team" : m?.t === "date" ? "Coming up" : store.editing.value ? "Editing" : "Overview";
+    : m?.t === "reset" ? "Reset" : m?.t === "settings" ? "Widget settings" : m?.t === "team-links" ? "Team links" : m?.t === "notice" ? "Notice" : m?.t === "question" ? "Ask the team" : m?.t === "date" ? "Coming up" : m?.t === "goal" || m?.t === "goal-edit" ? "Team goals" : store.editing.value ? "Editing" : "Overview";
   useEffect(() => { try { mini.ui?.setTitle?.(activeTitle, "Dashboard"); } catch { /* not hosted */ } }, [activeTitle]);
 
   return (
@@ -219,13 +242,14 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
           {noticesOn && noticesMod && <noticesMod.NoticesTop store={store} />}
           {noticesOn && questionsMod && <questionsMod.QuestionsTop store={store} />}
           {doc && <PulseStrip store={store} />}
-          {doc && <SetupChecklist store={store} />}
+          {doc && <FirstCard store={store} />}
           {wrapOn && wrapMod && <wrapMod.WrapUpCard store={store} setupOn={setupOn} />}
           {teamWaits && <div class="setup-wrap"><Button size="sm" kind="ghost" onClick={() => setTeamAnyway(true)}>Show Team today</Button></div>}
-          {((teamShown && !teamWaits) || datesShown) && (
+          {((teamShown && !teamWaits) || datesShown || goalsShown) && (
             <div class="tops">
               {teamShown && !teamWaits && teamMod && <teamMod.TeamTodayCard store={store} pressed={teamAnyway} />}
               {datesShown && datesMod && <datesMod.TeamDatesCard store={store} />}
+              {goalsShown && goalsMod && <goalsMod.TeamGoalsCard store={store} />}
             </div>
           )}
           {writtenWaits && <div class="setup-wrap"><Button size="sm" kind="ghost" onClick={() => setShowShelves(true)}>Show suggestions</Button></div>}
@@ -258,6 +282,8 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
         {m?.t === "notice" && noticesOn && noticeMod && <noticeMod.NoticeDialog key={m.id ?? "new"} id={m.id} />}
         {m?.t === "question" && noticesOn && questionMod && <questionMod.QuestionDialog key={m.id ?? "new"} id={m.id} />}
         {m?.t === "date" && noticesOn && dateMod && <dateMod.DateDialog key={m.key ?? "new"} id={m.key} />}
+        {m?.t === "goal" && noticesOn && goalMod && <goalMod.GoalPanel key={m.key} id={m.key} />}
+        {m?.t === "goal-edit" && noticesOn && goalEditMod && <goalEditMod.GoalDialog key={m.key ?? "new"} id={m.key} />}
         {m?.t === "settings" && dialogsMod && <dialogsMod.SettingsDialog instance={m.instance} add={m.add} />}
       </div>
     </StoreCtx.Provider>

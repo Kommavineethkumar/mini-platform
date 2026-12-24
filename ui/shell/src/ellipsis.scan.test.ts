@@ -51,13 +51,14 @@ function threeDotLiterals(file: string, code: string): string[] {
 }
 
 describe("the ellipsis character", () => {
+  // Parses every source file of the shell: about 4 s alone, over 20 s on a loaded machine.
   it("is what the shell's text uses for a word that trails off", () => {
     const hits = sources(here).flatMap((p) => {
       const code = readFileSync(p, "utf8");
       return MAYBE.test(code) ? threeDotLiterals(relative(here, p), code) : [];
     });
     expect(hits).toEqual([]);
-  });
+  }, 60_000);
 
   it("reads literals and JSX text, not comments, spreads, format samples or cut-off values", () => {
     const code = [

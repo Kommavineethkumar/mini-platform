@@ -11,7 +11,7 @@ import { createTeam } from "./teamRoom";
 
 const team = createTeam();
 const h = vi.hoisted(() => ({
-  host: null as unknown as TestHost, title: "" as string | undefined, collab: undefined as unknown, open: undefined as ((key: string) => void) | undefined, show: vi.fn(), refuse: null as string | null,
+  host: null as unknown as TestHost, title: "" as string | undefined, collab: undefined as unknown, open: undefined as ((key: string) => void) | undefined, show: vi.fn(), did: vi.fn(), refuse: null as string | null,
   listeners: new Map<string, Set<(e: unknown) => void>>(),
 }));
 vi.mock("@mini/sdk", () => {
@@ -21,9 +21,9 @@ vi.mock("@mini/sdk", () => {
   };
   const on = (name: string, fn: (e: unknown) => void) => { const set = h.listeners.get(name) ?? new Set(); h.listeners.set(name, set.add(fn)); return () => set.delete(fn); };
   return { mini: {
-    call, typed: () => ({ call }), on, context: { workspace: "acc/ws" }, onViewParams: () => () => {}, ui: { setTitle: (_n: string, s?: string) => { h.title = s; } },
+    call, typed: () => ({ call }), on, cap: async () => ({}), context: { workspace: "acc/ws" }, onViewParams: () => () => {}, ui: { setTitle: (_n: string, s?: string) => { h.title = s; } },
     kv: { get: async (key: string) => h.host.kv.get(key) }, get collab() { return h.collab; },
-    shared: { show: h.show, onOpen: (fn: (key: string) => void) => { h.open = fn; return () => {}; } },
+    shared: { show: h.show, did: h.did, onOpen: (fn: (key: string) => void) => { h.open = fn; return () => {}; } },
   } };
 });
 import { App } from "../src/App";
@@ -54,7 +54,7 @@ async function open(side: "Yours" | "Shared" = "Shared"): Promise<void> { await 
 
 beforeEach(() => {
   h.host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) }); restore = h.host.clock.install();
-  team.reset(); team.say(team.scope()); Object.assign(h, { collab: team.collab, title: "", refuse: null }); h.listeners.clear(); h.show.mockClear();
+  team.reset(); team.say(team.scope()); Object.assign(h, { collab: team.collab, title: "", refuse: null }); h.listeners.clear(); h.show.mockClear(); h.did.mockClear();
   root = document.createElement("div"); document.body.append(root);
 });
 afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); restore(); });
@@ -220,6 +220,21 @@ describe("changing the shared week", () => {
     expect(meals()).toEqual([]);
     await press("Undo");
     expect(meals()).toEqual(["Thursday: Dal, for 6, Asha cooks"]);
+  });
+  it("tells teammates what was done to the shared week, never to which dinner", async () => {
+    await dinner("a1", "Dal", { serves: 4 }, dal);
+    await open();
+    const said = () => h.did.mock.calls.map(([w]) => w);
+    await press("I’ll cook Dal");
+    await press("More for Dal"); await press("Change servings"); await write("For how many", "6"); await press("Save");
+    await put(cookKey("a1", "asha"), { name: "Asha" });
+    await press("More for Dal"); await press("Take off the plan"); await press("Undo");
+    expect(said()).toEqual(["will cook a dinner", "changed how many a dinner is for", "took a dinner off"]);
+    await press("Add this week to shopping"); await press("Add 1 dish");
+    expect(said().at(-1)).toBe("put what 1 dinner needs on the shopping list");
+    await press("More for Dal"); await press("Let someone else cook");
+    expect(said().at(-1)).toBe("will not cook a dinner after all");
+    expect(said().join(" ")).not.toMatch(/dal/i);
   });
   it("leaves alone what someone changed since when a change is taken back", async () => {
     await dinner("a1", "Dal", { serves: 4 }, dal);
