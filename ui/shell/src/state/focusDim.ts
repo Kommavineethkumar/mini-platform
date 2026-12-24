@@ -11,6 +11,8 @@ import { labFocusDim } from "./labSignals";
 import { focusedId, islands, itemTitle, layout, pendingRequests, setToastGate, tideActionLeft, type TideItem, type ToastGate, type ToastItem } from "./store";
 import { appName } from "./sidebar";
 import { inboxItems } from "./inbox";
+import { noteTitle } from "./inboxLogic";
+import { noteWords } from "./itemDiscussions";
 import { focusDimActive, focusDimmed, focusHeldRequests, focusLit, focusOnePane } from "./focusDimSignals";
 import { visibleInterval } from "./visibleInterval";
 import {
@@ -122,7 +124,7 @@ export function sortInbox(): void {
     seen.add(k);
     const o = inboxOutcome(it.note);
     const w = isAppNotification(it.note) ? appNotificationWords(it.note) : notificationWords(it.note);
-    const e: FocusEntry = { id: `i${it.key}`, kind: o.kind, outcome: o.outcome, from: w.who, text: `${w.action}${it.note.title ? ` ${it.note.title}` : ""}`, at: it.note.createdAt || Date.now(), inboxKey: it.key, private: true };
+    const e: FocusEntry = { id: `i${it.key}`, kind: o.kind, outcome: o.outcome, from: w.who, text: `${w.action}${it.note.title ? ` ${noteTitle(it, noteWords)}` : ""}`, at: it.note.createdAt || Date.now(), inboxKey: it.key, private: true };
     if (o.why) e.why = o.why;
     push(e);
   }

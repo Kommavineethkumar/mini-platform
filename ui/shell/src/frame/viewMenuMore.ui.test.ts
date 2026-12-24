@@ -10,7 +10,9 @@ import { act } from "preact/test-utils";
 import type { TrustLine as HostTrustLine } from "@mini/types";
 import { PaneMenu, VIEW_MENU_BUDGET, VIEW_MENU_MORE, ViewActions, viewMenuFolds } from "./ViewActions";
 import { paneTouchFor, paneTrustFor, paneTrustLines } from "./PaneTouch";
-import { apps, layout, peerWindows, winW } from "../state/store";
+import { discussionSheet } from "../state/itemDiscussions";
+import { sharedForgot, sharedInfos, sharedRef, sharedSaid, sharedViews } from "../state/sharedItems";
+import { apps, contexts, layout, peerWindows, winW } from "../state/store";
 import { labChromeOnDemand, labPaper, labTouch, resetLabsForTest } from "../state/labs";
 import { borrowed } from "../state/paperRoomsStore";
 import type { ViewItem } from "../state/layout";
@@ -140,6 +142,34 @@ describe("the View options menu keeps inside its budget", () => {
     open(pane("v1"));
     expect(row(VIEW_MENU_MORE)).toBeUndefined();
     expect(rows()).toEqual(["Open beside", "Dock at the bottom", "Open in new window", "Pass this pane…", "What crossed", "Band steps aside…", "What Notes can touch", "Move to workspace…", "Close view", "Close and stop the app"]);
+  });
+
+  it("puts Discuss and Hand to a teammate… first for an item the team can open, inside the budget, and what does not fit behind More…", () => {
+    labTouch.value = true; labPaper.value = true; labChromeOnDemand.value = true;
+    const saved = contexts.peek(), team = { account: "acc", org: "org", workspace: "acc/ws" };
+    contexts.value = { active: team, local: [], accounts: [{ id: "acc", user: { id: "me", name: "Ana" }, orgs: [{ id: "org", name: "Org", role: "member", workspaces: [{ id: "acc/ws", name: "Design", role: "member", projects: [] }] }] }] } as never;
+    sharedSaid("v1", { appId: APP, viewId: "main", key: "n1", title: "Plan", bound: team as never });
+    const view = must(sharedViews.value.get("v1"));
+    try {
+      open(pane("v1"));
+      expect(rows()[0]).toBe("Open as full page"); // nothing on offer yet
+      act(() => render(null, root));
+      sharedInfos.value = new Map([[sharedRef(view.scope.key, APP, "n1"), { available: true, comments: 0, unread: 0, resolved: false }]]);
+      open(pane("v1"));
+      expect(rows().slice(0, 3)).toEqual(["Discuss", "Hand to a teammate…", "Open as full page"]);
+      expect(rows()).toHaveLength(VIEW_MENU_BUDGET);
+      act(() => must(row("Hand to a teammate…")).click());
+      expect(discussionSheet.value).toMatchObject({ mode: "item", hand: true, item: { key: "n1", title: "Plan" } });
+      act(() => render(null, root));
+      // One more place to go (a docked view under two columns): only one of the two still fits.
+      layout.value = { mode: 2, items: [pane("v2", "dev.mini.mail"), pane("v3", "dev.mini.mail"), { ...pane("v1"), slot: "dock" }] } as never;
+      open({ ...pane("v1"), slot: "dock" } as ViewItem);
+      expect(rows()).toHaveLength(VIEW_MENU_BUDGET);
+      expect(rows()[0]).toBe("Discuss");
+      expect(row("Hand to a teammate…")).toBeUndefined();
+      act(() => must(row(VIEW_MENU_MORE)).click());
+      expect(document.activeElement).toBe(row("Hand to a teammate…"));
+    } finally { sharedForgot("v1"); sharedInfos.value = new Map(); discussionSheet.value = null; contexts.value = saved; }
   });
 
   it("with every lab off the menu is as it was", () => {

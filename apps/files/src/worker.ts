@@ -1,6 +1,7 @@
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_COPY_FILE_BYTES, MAX_COPY_ITEMS, MAX_COPY_TOTAL_BYTES, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, TRASH_DIR, TRASH_PREFIX, type Checkpoint, type FileEntry, type RestoreReview, type TrashItem, formatBytes, isImage, isPdf, nextFreeName, previewOf, contentHash, unifiedDiff } from "./core";
+import { MAX_PICTURE_BYTES, PICTURES_FOLDER, type PictureType, bytesOf, firstBytes, isPictureType, kindWord, pictureName, pictureSource, pictureTypeOf } from "./pictures/keep";
 import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WORKSPACE } from "./policy";
 import { checkpointNameShown } from "./checkpointName";
 import { LAUNCHER_FILES, filesScreen, type FoundFile } from "./launcherScreen";
@@ -23,6 +24,8 @@ export type FilesActions = TidyActions & {
   "files.trash.empty.v1": { input: undefined; output: { removed: number } };
   "files.copy.v1": { input: { path: string; to?: string }; output: { path: string; from: string; files: number; bytes: number; skipped: number } };
   "files.move.v1": { input: { path: string; to: string }; output: { path: string; from: string; trackingIncomplete?: true; undo?: FilesUndo } };
+  "files.picture.keep.v1": { input: { name: string; mediaType: PictureType; data: string; source?: { url?: string; title?: string } }; output: { path: string; name: string; bytes: number } };
+  "files.picture.read.v1": { input: { path: string }; output: { path: string; mediaType: PictureType; data: string; bytes: number } };
   "files.checkpoint.create.v1": { input: { path: string; label?: string }; output: { checkpoint: Checkpoint; deduplicated: boolean } };
   "files.checkpoint.list.v1": { input: { path?: string; limit?: number } | undefined; output: { checkpoints: Checkpoint[] } };
   "files.checkpoint.diff.v1": { input: { id: string }; output: { checkpoint: Checkpoint; diff: string; currentExists: boolean; review: RestoreReview } };
@@ -211,7 +214,7 @@ async function noteRecent(ctx: WorkerCtx, path: string, size: number, mtime = Da
 }
 
 // A missing path is the caller's mistake, not a worker fault: give it a code so the host answers 404/400, not 500.
-const coded = (code: "not_found" | "invalid_input", message: string) => Object.assign(new Error(message), { code });
+const coded = (code: "not_found" | "invalid_input" | "conflict", message: string) => Object.assign(new Error(message), { code });
 
 function limitNumber(value: unknown, fallback: number, max: number) {
   return typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(1, Math.floor(value))) : fallback;
@@ -699,6 +702,54 @@ export default defineWorker<FilesActions>({
     if (!await retrack(ctx, from, to)) return { path: to, from, trackingIncomplete: true };
     const undo = undoMove(from, to);
     return { path: to, from, ...(undo ? { undo } : {}) };
+  },
+
+  async "files.picture.keep.v1"(input, ctx) {
+    if (typeof input?.name !== "string") throw coded("invalid_input", "Give the picture a name.");
+    const type: unknown = input.mediaType, data: unknown = input.data;
+    if (!isPictureType(type)) throw coded("invalid_input", "Files keeps PNG, JPEG, WebP and GIF pictures. This is another kind of file.");
+    const source = pictureSource(input.source);
+    if (!source) throw coded("invalid_input", "“source” must say where the picture came from as { url, title }.");
+    if (typeof data !== "string" || !data) throw coded("invalid_input", "There is no picture to keep.");
+    if (bytesOf(data) > MAX_PICTURE_BYTES) throw coded("invalid_input", `This picture is larger than ${formatBytes(MAX_PICTURE_BYTES)}, the most Files can keep.`);
+    const damaged = () => coded("invalid_input", "This picture arrived damaged, so it was not kept.");
+    const head = data.length % 4 ? null : firstBytes(data, 16);
+    if (!head) throw damaged();
+    if (pictureTypeOf(head) !== type) throw coded("invalid_input", `This is not a ${kindWord(type)} picture, so it was not kept.`);
+    const folder = await stat(ctx, PICTURES_FOLDER);
+    if (folder.exists && folder.kind !== "dir") throw coded("conflict", `Pictures are kept in a folder named ${PICTURES_FOLDER}, but this workspace has a file with that name. Rename the file first.`);
+    if (!folder.exists) await ctx.cap("host.fs", "mkdir", { path: hostPath(PICTURES_FOLDER), recursive: true });
+    const name = pictureName(input.name, type, source.title);
+    for (let attempt = 0; ; attempt++) {
+      const free = nextFreeName(name, (await listWire(ctx, PICTURES_FOLDER)).map((e) => e.name));
+      const path = requireOutsideTrash(joinPath(PICTURES_FOLDER, free));
+      try {
+        // "create" never replaces, and the host decodes the whole picture before it makes the file.
+        await ctx.cap("host.fs", "create", { path: hostPath(path), content: data, encoding: "base64" });
+        return { path, name: free, bytes: bytesOf(data) };
+      } catch (error) {
+        const failure = error as { code?: unknown; message?: unknown } | null;
+        if (failure?.code === "invalid_input" && /base64/i.test(String(failure.message))) throw damaged();
+        // Something took the name first: nothing was written under it, so try the next one.
+        if (attempt >= 4 || !(await stat(ctx, path)).exists) throw error;
+      }
+    }
+  },
+
+  async "files.picture.read.v1"(input, ctx) {
+    const path = requireOutsideTrash(input?.path);
+    if (!path) throw coded("invalid_input", "Name the picture to read.");
+    const meta = await stat(ctx, path);
+    if (!meta.exists) throw coded("not_found", `${path} no longer exists.`);
+    if (meta.kind !== "file") throw coded("invalid_input", `${path} is not a picture.`);
+    if ((meta.size ?? 0) > MAX_PICTURE_BYTES) throw coded("invalid_input", `${path} is larger than ${formatBytes(MAX_PICTURE_BYTES)}, the most Files can show.`);
+    // The start first, so a file that is not a picture is never handed over, or read whole.
+    const start = await ctx.cap<{ data?: string; content?: string }>("host.fs", "read", { path: hostPath(path), offset: 0, length: 16, encoding: "base64" });
+    const mediaType = pictureTypeOf(firstBytes(start.data ?? start.content ?? "", 16));
+    if (!mediaType) throw coded("invalid_input", `${path} is not a PNG, JPEG, WebP or GIF picture.`);
+    const { content } = await ctx.cap<{ content: string }>("host.fs", "read", { path: hostPath(path), encoding: "base64" });
+    if (pictureTypeOf(firstBytes(content, 16)) !== mediaType) throw coded("conflict", `${path} changed while it was being read. Try again.`);
+    return { path, mediaType, data: content, bytes: bytesOf(content) };
   },
 
   async "files.checkpoint.create.v1"(input, ctx) {
