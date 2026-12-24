@@ -26,6 +26,8 @@ import { READY, READY_CARDS } from "../core/ready";
 import { ReadyChoice, useReadyChoice } from "./ReadyChoice";
 import { drawFrame } from "./repaint";
 import type { ReadyShelfProps } from "./ReadyShelf";
+import { type OwnStartProps, useOwnStart } from "./OwnStart";
+import { type SheetStartProps, useSheetStart } from "./SheetStart";
 import { KeysDialog, START_KEYS } from "./WorkingSheets";
 import { agoInside } from "./when";
 
@@ -116,6 +118,10 @@ export interface StartScreenProps {
   /** The list of all ready-made apps, opened from outside Start (Mini's launcher): on one of them, or on all. A new `key` opens it again. */
   shelf?: { key: number; id?: string };
   theme?: "light" | "dark";
+  /** Makes an app from a spreadsheet, with its rows beside it (ui/SheetStart.tsx). Absent: Start takes no file. */
+  onUseSheet?: SheetStartProps["onMake"];
+  /** Makes an app from a list of fields (ui/OwnStart.tsx). Absent: Start does not offer it. */
+  onUseOwn?: OwnStartProps["onMake"];
   /** The apps that teammates show while they make them (ui/TeamShelf.tsx), under "Your apps". */
   team?: ComponentChildren;
   /** What the team already has that is like the words in the box (ui/TeamSame.tsx), right under it. */
@@ -203,6 +209,9 @@ export function StartScreen(p: StartScreenProps) {
 
   // A starter that is a finished app asks which the person wants: that app, or its words in the box.
   const choice = useReadyChoice(p.onUseReady, fill);
+  const sheet = useSheetStart(p.onUseSheet && { onMake: p.onUseSheet, words: text, onWords: fill, prominent: noModel, ...(model?.access === "ready" ? { onAsk: onSend } : {}) });
+  const own = useOwnStart(p.onUseOwn && { onMake: p.onUseOwn, prominent: noModel });
+  const ways = sheet.step || own.step || <div class="bd-start-ways">{sheet.entry}{own.entry}</div>;
   // With no model a press makes the ready-made app at once: there is nothing to choose. A second press waits for the first.
   const making = useRef(false);
   const useReady = (id: string) => {
@@ -241,6 +250,7 @@ export function StartScreen(p: StartScreenProps) {
         )}
         {/* One of these at a time, the one that can cost the person their work first. */}
         {p.trouble}
+        {noModel && ways}
         {noModel && p.onUseReady && (
           <section class="bd-start-ideas" aria-labelledby="bd-start-ready-h">
             <div class="bd-start-ideas-head"><h2 id="bd-start-ready-h" class="bd-start-cap muted small">Start with one that is ready to use</h2>{seeAll}</div>
@@ -268,17 +278,18 @@ export function StartScreen(p: StartScreenProps) {
         {!p.origin && p.forProject && <ForProjectNote {...p.forProject} toBox={() => boxRef.current?.querySelector("textarea")?.focus({ preventScroll: true })} />}
         {p.seed?.card}
         {noModel && <p class="bd-start-model muted small">{p.onUseReady ? "Or describe your own. " : ""}Builder needs a model to write it.{onChooseModel && <>{" "}<LinkButton size="inline" onClick={onChooseModel}>Connect a model</LinkButton></>}</p>}
-        <div class="bd-start-box" ref={boxRef}>
+        <div class="bd-start-box" ref={boxRef} onPaste={sheet.onPaste}>
           <TextArea ariaLabel="Describe your app" placeholder="For example, an equipment log that shows who has what and when it is due back" rows={3}
             value={text} onInput={setText} />
           <div class="bd-start-foot">
             <span class="muted small bd-start-hint" aria-live="polite">{noModel && text.trim() ? "Connect a model first. Your words stay here." : startHint(text, p.seed?.offers)}</span>
             {putBack ? <Button kind="ghost" size="sm" title={shortcutTitle("Put back what you typed", "Mod+Z")} onClick={putBack}>Put back</Button>
               : text && <Button kind="ghost" size="sm" onClick={() => fill("")}>Clear</Button>}
-            <Button kind={noModel ? "" : "primary"} size="sm" icon="send" onClick={send} disabled={!text.trim()}>Make it</Button>
+            <Button kind={noModel || sheet.step || own.step ? "" : "primary"} size="sm" icon="send" onClick={send} disabled={!text.trim()}>Make it</Button>
           </div>
         </div>
         {p.seed && !noModel && <SeedOffers offers={p.seed.offers} words={text} onPick={fill} />}
+        {!noModel && ways}
         {p.same?.(text)}
         {/* An idea only fills the box, which needs a model: until there is one, its picture makes the ready-made app, above. */}
         {!noModel && !p.seed && <section ref={ideas} class="bd-start-ideas" aria-labelledby="bd-start-ideas-h" data-more={moreIdeas ? "" : undefined}>
@@ -319,6 +330,7 @@ export function StartScreen(p: StartScreenProps) {
         <Shelf theme={p.theme ?? "light"} {...(shelf.id ? { at: shelf.id } : {})} onUse={p.onUseReady} onClose={() => setShelf(null)}
           {...(noModel ? {} : { onDescribe: (words: string) => { setShelf(null); fill(words); } })} />
       )}
+      {sheet.over}
       {keysOpen && <KeysDialog keys={START_KEYS} onClose={() => setKeysOpen(false)} />}
     </main>
   );

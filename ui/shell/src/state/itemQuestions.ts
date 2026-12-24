@@ -8,7 +8,7 @@ import { HostError, explain } from "../api/client";
 import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom, type CoreOp } from "./coreRooms";
 import { eventIn } from "./itemDiscussions";
 import { afterRead, missedOps, patchEntries, startedOver } from "./itemDiscussionsLogic";
-import { QUESTION_SUBJECT, askId, askValue, askedElsewhere, decidedLine, goneOps, lookQuestion, parsePickSlot, parseQuestion, pickId, pickValue, questionBody, tallyOf, tidyOps, waiting, winnerOf, type Question, type Slot } from "./itemQuestionLogic";
+import { QUESTION_SUBJECT, askId, askValue, askedElsewhere, decidedLine, endedOf, goneOps, isEndedAsk, lookQuestion, openQuestionWords, parsePickSlot, parseQuestion, pickId, pickValue, questionBody, tallyOf, tidyOps, waiting, winnerOf, type Question, type Slot } from "./itemQuestionLogic";
 import { lastLook, lookOf, type Look } from "./itemLook";
 import { lookUp, newClientId, sendWords, type Said, type Thread } from "./itemThread";
 import { wireBody, withLinks, type PickedLink } from "./itemThreadLogic";
@@ -88,11 +88,29 @@ export function waitingFor(t: Thread, now: number): { m: Message; q: Question }[
   if (r?.status !== "ready" || !t.canWrite || r.scope.key !== t.item.scope.key) return [];
   return waiting(foundMessages(t), r.entries.values(), t.item.scope.self?.id, now);
 }
+/** This person's own questions here that closed by themselves and that they have not been to see, newest first. */
+export function endedFor(t: Thread, now: number): ReturnType<typeof endedOf> {
+  const r = picks.value;
+  return r?.status === "ready" && t.canWrite && r.scope.key === t.item.scope.key ? endedOf(foundMessages(t), r.entries.values(), t.item.scope.self?.id, now) : [];
+}
+/** When the next question of this discussion closes by itself. */
+export const nextEnd = (t: Thread, now: number): number | undefined =>
+  [...(picks.value?.entries.values() ?? [])].flatMap((s) => (s.kind === "ask" && s.conversation === t.conversation && !s.closed && s.until && s.until > now ? [s.until] : [])).sort((a, b) => a - b)[0];
+/** They have been to see it: it counts as closed by hand, and is not brought up again. If that does not get in, it is, for a week. */
+export function sawEnd(t: Thread, m: Message, q: Question): void {
+  const s = picks.peek()?.entries.get(askId(m.id));
+  if (s && isEndedAsk(s, t.item.scope.self?.id, Date.now())) void closeQuestion(t, m, q);
+}
 /** Open questions further back than the messages on screen that nobody has looked for yet. */
 export function toLookFor(t: Thread, now: number): { id: string; seq: number }[] {
   const r = picks.value;
-  return r?.status === "ready" && t.conversation && r.scope.key === t.item.scope.key ? askedElsewhere(t.conversation, r.entries.values(), (id) => Object.hasOwn(t.looked, id) || t.messages.some((m) => m.id === id), now) : [];
+  return r?.status === "ready" && t.conversation && r.scope.key === t.item.scope.key ? askedElsewhere(t.conversation, r.entries.values(), (id) => Object.hasOwn(t.looked, id) || t.messages.some((m) => m.id === id), now, t.item.scope.self?.id) : [];
 }
+/** What the list says of the open questions of each discussion. Nothing until they are known. */
+export const questionsIn = (scope: CollabScope, now: number): ReadonlyMap<string, string> => {
+  const r = picks.value;
+  return r?.status === "ready" && r.scope.key === scope.key ? openQuestionWords(r.entries.values(), now, scope.self?.id) : new Map();
+};
 /** Find them. What belongs to a question the discussion does not have goes, by someone who may write. */
 export async function findAsked(t: Thread, list: readonly { id: string; seq: number }[]): Promise<void> {
   const gone = await lookUp(t.ref, list), slots = [...(picks.peek()?.entries.values() ?? [])];
@@ -176,36 +194,38 @@ export async function closeQuestion(t: Thread, m: Message, q: Question): Promise
     if (r?.status !== "ready" || r.scope.key !== scope.key) return NO_ANSWER;
     // First, so that nothing that does not count is left when it is closed. It is no reason not to close.
     await write(scope, tidyOps(r.entries.values(), Date.now(), { m, q })).catch(() => {});
-    const { people } = tallyOf(m, q, picks.peek()?.entries.values() ?? [], Date.now());
-    return (await write(scope, [{ op: "set", id: askId(m.id), value: askValue(m, { people }) }])) ? null : NO_ANSWER;
+    const { people, until } = tallyOf(m, q, picks.peek()?.entries.values() ?? [], Date.now());
+    return (await write(scope, [{ op: "set", id: askId(m.id), value: askValue(m, { people }, until) }])) ? null : NO_ANSWER;
   } catch (e) { return whyNot(e); }
 }
-/** Closed by mistake: open again, with what people had picked. */
-export async function reopenQuestion(t: Thread, m: Message): Promise<string | null> {
-  try { return (await write(t.item.scope, [{ op: "set", id: askId(m.id), value: askValue(m) }])) ? null : NO_ANSWER; } catch (e) { return whyNot(e); }
+/** Closed by mistake: open again, with what people had picked, until the time it had. */
+export async function reopenQuestion(t: Thread, m: Message, until?: number): Promise<string | null> {
+  try { return (await write(t.item.scope, [{ op: "set", id: askId(m.id), value: askValue(m, undefined, until && until > Date.now() ? until : undefined) }])) ? null : NO_ANSWER; } catch (e) { return whyNot(e); }
 }
 
 // ---------------------------------------------------------------- asking, and the words kept for as long as the window lives
 
-export interface AskDraft { text: string; people: Person[]; items?: PickedLink[]; answers: string[]; several: boolean; /** The send that failed: the same words go again as the same message. */ sent?: { body: string; clientId: string } }
+export interface AskDraft { text: string; people: Person[]; items?: PickedLink[]; answers: string[]; several: boolean; /** Which of `closeChoices` it closes at; none: when they close it. */ closes?: string; /** The send that failed: the same words go again as the same message. */ sent?: { body: string; clientId: string } }
 const drafts = new Map<string, AskDraft>();
 export const askDraft = (ref: string): AskDraft | undefined => drafts.get(ref);
 export function keepAsk(ref: string, d: AskDraft | null): void { if (d && (d.text || d.answers.some(Boolean))) drafts.set(ref, d); else drafts.delete(ref); }
 
 /** Send a question to the discussion. The words stay in the draft when it did not go. */
-export async function ask(t: Thread, d: AskDraft, q: Question): Promise<Said> {
+export async function ask(t: Thread, d: AskDraft, q: Question, until?: number): Promise<Said> {
   const body = questionBody({ ...q, text: wireBody(withLinks(q.text, d.items), d.people) }), clientId = d.sent?.body === body ? d.sent.clientId : newClientId();
   drafts.set(t.ref, { ...d, sent: { body, clientId } });
-  return (await sendQuestion(t, d.people, body, clientId, () => drafts.delete(t.ref))).said;
+  return (await sendQuestion(t, d.people, body, clientId, () => drafts.delete(t.ref), until)).said;
 }
 
-async function sendQuestion(t: Thread, people: readonly Person[], body: string, clientId: string, gone: () => void): Promise<{ said: Said; made?: Message }> {
+async function sendQuestion(t: Thread, people: readonly Person[], body: string, clientId: string, gone: () => void, until?: number): Promise<{ said: Said; made?: Message }> {
   let made: Message | undefined;
   const said = await sendWords(t, people, body, clientId, (m) => { made = m; gone(); }, QUESTION_SUBJECT);
   if (made && parseQuestion(made)) {
     const m = made, slots = picks.peek()?.entries.values() ?? [];
     // Where the question is, so that it is found when many comments have come after it. Without it, it still stands in the discussion.
-    void write(t.item.scope, [{ op: "set", id: askId(m.id), value: askValue(m) }, ...tidyOps(slots, Date.now())]).catch(() => {});
+    const told = write(t.item.scope, [{ op: "set", id: askId(m.id), value: askValue(m, undefined, until) }, ...tidyOps(slots, Date.now())]).catch(() => 0);
+    // The time is in that entry alone, so one that did not get in is said.
+    if (until && said.ok && !(await told)) return { said: { ...said, warning: said.warning ?? "Asked, but it does not close by itself: Mini could not save the time. Close it when you have your answers." }, made };
   }
   return { said, made };
 }

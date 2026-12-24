@@ -81,7 +81,7 @@ describe("an answer", () => {
     expect(readingTableIn(page)?.rows[1]?.cells[0]).toBe("Rings wrap [3]");
   });
   it("keeps the person's own words and spacing, and stands before a source list that closes the note", () => {
-    const own = text.replace("|  |  |\n| [Rings", "| old |  |\n| [Rings").replace("Papers compared\n", "Papers compared\n\nMy thoughts") + "\n## Sources\n\n1. [Rings](https://example.org/rings) · example.org\n";
+    const own = text.replace("|  |  |\n| [Rings", "| old |  |\n| [Rings").replace("Papers compared\n", "Papers compared\n\nMy thoughts").concat("\n## Sources\n\n1. [Rings](https://example.org/rings) · example.org\n");
     const out = fill(own)?.text ?? "";
     expect(out).toContain("old; Attention only [1]");
     expect(out.indexOf("## Passages")).toBeLessThan(out.indexOf("## Sources"));

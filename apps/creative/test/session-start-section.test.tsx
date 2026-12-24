@@ -184,6 +184,16 @@ it("does not ease in a session that was already over when opened", async () => {
   expect(section()?.classList.contains("start-in")).toBe(false);
 });
 
+it("says once that it has ended: below for whoever can start it again, in the bar for everybody else", async () => {
+  fx.snap = ended();
+  await open(scheduled, [card]);
+  expect(section()?.textContent).toMatch(/This session has ended\.It ran .+\. The cards and the recap stay here\./);
+  expect(root.querySelector('.live-bar[data-phase="ended"]')).toBeNull();
+  await live({ ...ended(), canStart: false });
+  expect(section()).toBeNull();
+  expect(root.querySelector('.live-bar[data-phase="ended"]')?.textContent).toContain("Ended");
+});
+
 it("uses token timings and holds still under reduced motion", () => {
   const css = readFileSync(resolve(__dirname, "../src/styles.css"), "utf8");
   expect(css).toContain(".creative-app .start.start-in { animation: creative-in var(--dur-enter) var(--ease) both; }");
@@ -199,11 +209,11 @@ it("is one slim line with the same button once the session holds cards, and has 
   expect(section()?.querySelector(":scope > div")?.textContent).toBe("This session has not started.");
   const start = section()?.querySelector<HTMLButtonElement>("button.start-now");
   expect(start?.textContent).toBe("Start session");
-  expect(start?.title).toBe("Starting adds a timer, raised hands and reactions.");
+  expect(start?.title).toBe("Starting keeps the time and adds a timer.");
   await act(() => render(null, root));
   await open({ session: "x1", title: "Offsite ideas", kind: "brainstorm" });
   expect(section()?.classList.contains("slim")).toBe(false);
-  expect(section()?.textContent).toContain("Starting adds a timer, raised hands and reactions.");
+  expect(section()?.textContent).toContain("Starting keeps the time and adds a timer.");
 });
 
 it("waits to become slim until nobody is typing, so the field does not move under the first card", async () => {
@@ -219,17 +229,26 @@ it("waits to become slim until nobody is typing, so the field does not move unde
   expect(section()?.classList.contains("slim")).toBe(true);
 });
 
-it("gives its place to a line that says more, and is back when that line has gone", async () => {
-  await open({ session: "x1", title: "Offsite ideas", kind: "brainstorm" }, [card]);
-  const list = root.querySelector<HTMLElement>("main.session") as HTMLElement;
-  const lines = () => [...list.children].filter((n) => n.matches(".creative-notice-slot, .start"));
-  expect(lines()).toEqual([section()]);
-  const c = root.querySelector<HTMLElement>('[data-card="c1"]') as HTMLElement;
-  await act(async () => { c.focus(); c.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true })); });
-  await vi.waitFor(() => expect(lines()).toHaveLength(1));
-  expect(section()).toBeNull();
-  expect(lines()[0]?.classList.contains("in-place")).toBe(true);
-  expect(lines()[0]?.textContent).toContain("Undo");
+it("stays where it is while Undo is offered over the foot of the board, and gives its place to a line that says more", async () => {
+  await open({ session: "x1", title: "Offsite ideas", kind: "brainstorm" }, [card, { ...card, id: "c2", value: { ...card.value, text: "Customer day" } }]);
+  const screen = root.querySelector<HTMLElement>("main.session") as HTMLElement, lines = () => [...screen.children].filter((n) => n.matches(".creative-notice-slot, .start"));
+  const before = section(), above = [...screen.children], remove = async (id: string) => {
+    const c = root.querySelector<HTMLElement>(`[data-card="${id}"]`) as HTMLElement;
+    await act(async () => { c.focus(); c.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true })); });
+  };
+  expect(lines()).toEqual([before]);
+  await remove("c1");
+  await vi.waitFor(() => expect(root.querySelector(".creative-undo-float .creative-undo")?.textContent).toContain("Undo"));
+  // Nothing came or went among the screen's own parts, so nothing moved; it is read out as before.
+  expect(section()).toBe(before);
+  expect(above.every((n, i) => screen.children[i] === n) && screen.children.length === above.length).toBe(true);
+  expect(root.querySelector(".creative-undo-float [aria-live=polite]")?.textContent).toContain("Card deleted");
+  (fx.room as ReturnType<typeof fakeRoom>).batch.mockImplementationOnce(async () => { throw new Error("No network"); });
+  await remove("c2");
+  await vi.waitFor(() => expect(lines()[0]?.textContent).toContain("The card was not deleted"));
+  expect([section(), lines().length, lines()[0]?.classList.contains("in-place")]).toEqual([null, 1, true]);
+  // What went wrong is the one thing said then.
+  expect(root.querySelector(".creative-undo")).toBeNull();
   await act(async () => { lines()[0]?.querySelector<HTMLButtonElement>(".mini-banner-dismiss button")?.click(); });
   await vi.waitFor(() => expect(section()?.classList.contains("slim")).toBe(true));
   expect(lines()).toEqual([section()]);

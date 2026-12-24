@@ -55,6 +55,33 @@ it("reads one conversation by a teammate's name or its id, says what is unread a
   await expect(messages(p, { conversation: p.channels[5].id })).rejects.toThrow();
 });
 
+it("says which message another one answers, and what people put on them", async () => {
+  const { p, general } = talks();
+  const second = p.say(general, "u_ben", "Tacos?"), lunch = general.messages[0];
+  p.say(general, "u_asha", "Yes", { replyTo: second.id });
+  Object.assign(general, { marks: [{ message: lunch.id, seq: 1, marks: [{ emoji: "👍", by: ["u_ben", "u_asha"] }, { emoji: "✅", by: [] }] }, { message: 7 }, null] });
+  const r = await messages(p, { conversation: general.id });
+  expect(r.messages.map((m: Out) => [m.text, m.answers, m.marks])).toEqual([["Lunch at one", undefined, [{ mark: "👍", by: ["Ben", "You"] }]], ["Tacos?", undefined, undefined], ["Yes", { seq: 2, from: "Ben", text: "Tacos?" }, undefined]]);
+  // What it answers is on an earlier page: it is an answer all the same.
+  expect((await messages(p, { conversation: general.id, limit: 1 })).messages[0].answers).toEqual({});
+  const old = fakePortal({ oldPortal: true }), c = old.channel("General", ["u_asha", "u_ben"]);
+  old.say(c, "u_ben", "Hi");
+  old.say(c, "u_ben", "Anyone?");
+  expect((await messages(old, { conversation: c.id })).messages).toHaveLength(2);
+});
+
+it("answers one message, when it still says what the person was shown", async () => {
+  const { p, general } = talks(), one = { to: "General", conversation: general.id, text: "I can come", replyTo: 1, answering: "Lunch at  one" };
+  expect(await send(p, one)).toMatchObject({ sent: true, seq: 2 });
+  expect(general.messages[1]).toMatchObject({ body: "I can come", replyTo: general.messages[0].id });
+  const n = p.sent.length;
+  for (const [over, words] of [[{ answering: "Lunch at two" }, /not what the message says now/], [{ answering: undefined }, /together/], [{ replyTo: undefined }, /together/], [{ conversation: undefined, to: "Ben" }, /together/], [{ replyTo: 9 }, /no message 9/]] as const)
+    await expect(send(p, { ...one, ...over })).rejects.toThrow(words);
+  Object.assign(general.messages[0], { removed: 2, body: "This message was taken back." });
+  await expect(send(p, one)).rejects.toThrow(/taken back/);
+  expect(p.sent.length).toBe(n);
+});
+
 it("writes to a teammate in the conversation the two have, or starts it", async () => {
   const { p, ben } = talks();
   expect(await send(p, { to: "Ben", text: "Thanks, tomorrow is fine." })).toEqual({ sent: true, to: "Ben", conversation: ben.id, seq: 3 });
@@ -118,6 +145,9 @@ it("corrects what an agent wrote for the person, and nothing they wrote themselv
   await expect(correct(p, { ...it, seq: 2, was: "Almost, @Asha.\nTomorrow", text: "x" })).rejects.toThrow(/Asha did not write that one/);
   await expect(correct(p, { ...it, seq: 1, was: "Is the **page** ready?", text: "x" })).rejects.toThrow(/wrote that message themselves/);
   await expect(correct(p, { ...it, conversation: p.channels[3].id, text: "x" })).rejects.toThrow(/discussion of an item/);
+  const asked = p.say(ben, "u_asha", "Which day?", { via: "Claude", subject: "question" });
+  await expect(correct(p, { ...it, seq: asked.seq, was: "Which day?", text: "x" })).rejects.toThrow(/That is a question/);
+  ben.messages.pop();
   expect(p.sent).toEqual([]);
   expect(await correct(p, { ...it, text: "See you Thursday" })).toEqual({ changed: true, seq: 3 });
   expect(sent).toMatchObject({ body: "See you Thursday" });

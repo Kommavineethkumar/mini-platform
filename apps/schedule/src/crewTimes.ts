@@ -11,7 +11,7 @@ import type { WorkHours } from "./workHours";
 export type Goer = Person & { /** What they wrote as their usual hours. */ hours?: Hours };
 export interface CrewTime extends Span { /** Whose usual hours it is outside of. */ off: Goer[] }
 export interface CrewTimes { times: CrewTime[]; /** What they go by, so an open time is not read as more than it is. */ goes: string }
-type Asked = { events: readonly { id: string; value: unknown }[]; busy: readonly BusyEntry[]; me: Goer; them: readonly Goer[]; now: number; /** The first day looked at. */ from?: number };
+type Asked = { events: readonly { id: string; value: unknown }[]; busy: readonly BusyEntry[]; /** The busy times could not be read: it says so. */ missing?: boolean; me: Goer; them: readonly Goer[]; now: number; /** The first day looked at. */ from?: number };
 
 const day: WorkHours["days"][number] = { from: 0, to: 24 * 60 };
 /** When a person wrote their own hours, the hours of Schedule do not count. */
@@ -33,7 +33,7 @@ export function crewTimes(o: Asked & { minutes: number; /** When somebody is not
   if (!spans.length && away.some((a) => a.who.id !== me.id)) { spans = find(away.filter((a) => a.who.id === me.id).flatMap((a) => a.spans)); said = "No time is in everybody’s usual hours. "; }
   return {
     times: spans.map((s) => ({ ...s, off: away.filter((a) => a.who.id !== me.id && a.spans.some((x) => x.start < s.end && x.end > s.start)).map((a) => a.who) })),
-    goes: `${said}${goesBy({ onlyMe: false, offline: false, unknown: unknownHere(stored, people, me, shared), busy: { shared, people, me, now: o.now, until, missing: false } })}`,
+    goes: `${said}${goesBy({ onlyMe: false, offline: false, unknown: unknownHere(stored, people, me, shared), busy: { shared, people, me, now: o.now, until, missing: !!o.missing } })}`,
   };
 }
 

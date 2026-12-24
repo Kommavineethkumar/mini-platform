@@ -210,6 +210,7 @@ function Add({ asked, port, onDone }: { asked: Extract<TableAsked, { is: "add" }
         : !table || row < 0 ? <p class="capture-fine" role="alert">{table ? "This table has no row for what you are reading any more." : "This note has no reading table any more."}</p>
         : <>
           <TextArea label="Answer" rows={2} value={answer} maxLength={LIMITS.answer} disabled={busy} onInput={setAnswer} />
+          {/* biome-ignore lint/a11y/useSemanticElements: buttons with a line over them, not a form; a fieldset brings a form's box */}
           <div class="rt-pick" role="group" aria-labelledby="rt-under">
             <span class="lbl" id="rt-under">Add it under</span>
             {table.columns.map((c, i) => {

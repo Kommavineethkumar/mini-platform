@@ -58,7 +58,7 @@ async function tablesNow(may: string, key: string | undefined, ctx: WorkerCtx, s
   if (ctx.settings?.[TABLES_LAB] !== true) return {};
   let all = tablesOf(await readKey(ctx, TABLES_KEY)).filter((t) => !t.room || t.project === project(ctx));
   const tables = [...new Set(all.flatMap((t) => t.rows.map((r) => r.key)).filter((k) => k.startsWith(may)))];
-  if (!key || !key.startsWith(may)) return { tables };
+  if (!key?.startsWith(may)) return { tables };
   const answer = (t: TableRecord, title = t.title) => ({ tables, table: { id: t.noteId, title: title || "Untitled", ...(t.team ? { team: t.team } : {}) } });
   for (let t = tableFor(all, key); t; t = tableFor(all, key)) {
     if (t.room) return answer(t);

@@ -4,6 +4,7 @@ import { checkOf, looker } from "./check";
 import { dateText } from "./days";
 import { askWhom, type Entry, type Me, mayTake, type Row, rowsOf } from "./equipment";
 import { askedBack, recallText } from "./recall";
+import { wantsOf, wantText } from "./wanted";
 
 export interface News { key: string; text: string }
 
@@ -35,7 +36,14 @@ export function newsOf(was: readonly Entry[], entries: readonly Entry[], me: Me,
   // One line for the ask, however many things it is about.
   const asked: News[] = check && first && check.id !== me.id && checkOf(was, today)?.on !== check.on
     ? [{ key: first.key, text: `${check.name} asks you to look for ${look.length === 1 ? first.item.name : `${look.length} things`}` }] : [];
-  return [...asked, ...rows.flatMap((row) => {
+  const before = wantsOf(was, [...old.values()], me.id, today);
+  const looked = wantsOf(entries, rows, me.id, today).flatMap((w): News[] => {
+    const o = before.find((b) => b.key === w.key), mine = w.want.id === me.id;
+    // The one who asked is told who has one; everyone else, once, what is looked for.
+    if (mine) return w.got && !o?.got && w.want.have?.id !== me.id ? [{ key: w.got.key, text: wantText(w, me, today) }] : [];
+    return o || w.got ? [] : [{ key: w.key, text: `${w.want.name} asks who has this: ${w.want.what}` }];
+  });
+  return [...asked, ...looked, ...rows.flatMap((row) => {
     const text = newsOfThing(row, old.get(row.key), by.get(row.key) ?? "", me, today, entries);
     return text ? [{ key: row.key, text }] : [];
   })];

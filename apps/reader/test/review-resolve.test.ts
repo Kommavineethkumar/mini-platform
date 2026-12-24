@@ -92,6 +92,12 @@ describe("resolving", () => {
     expect(await w.go(false, 3)).toEqual({ is: "done" });
     expect(w.kept.size).toBe(0);
   });
+  it("leaves a teammate's as it is when this one could not be sent, and takes it back only on top of what it was put on", async () => {
+    const w = world(), taken: unknown[] = [];
+    const lost: DoneRoom = { ...w.room, status: "live", update: async (id, value) => ({ id, value, by: "asha", at: 1, seq: 0.5, pending: true }), remove: async (_, o) => { taken.push(o); } };
+    expect(await settle({ room: lost, id: "x", note: said(0), name: "Asha", resolve: true })).toMatchObject({ is: "refused" });
+    expect(taken).toEqual([{ ifSeq: 0 }]);
+  });
   it("lets the first of two win, and says whose it was", async () => {
     const w = world();
     const first = { ...w.room, get: () => undefined }; // what this window still sees
