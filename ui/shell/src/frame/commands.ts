@@ -515,7 +515,7 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     // Fork the moment (labs.fork; frame/forkCommands.ts): Fork from here while Tape's scrubber is on a moment, and
     // Keep fork, Back and Close fork while you are in a fork you have not kept.
     ...forkPaletteCommands(),
-    // Shared items (frame/discussionCommands.ts): Discuss and Hand over, for what the pane in front shows.
+    // Shared items (frame/discussionCommands.ts): Discuss, Hand over and Copy link, for what the pane in front shows.
     ...discussionPaletteCommands(),
     // The team shelf (frame/shelfCommands.ts): keep or take off what the pane in front shows, and open what is on it.
     ...shelfPaletteCommands(),

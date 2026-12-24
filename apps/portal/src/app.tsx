@@ -8,6 +8,7 @@ import { mini } from "./host";
 import { answerLaunch, type AnswerLaunch } from "./answerLaunch";
 import { pageParam } from "./orgPages";
 import { spotParams } from "./widgets";
+import { placeOf } from "./place";
 import { projectOfKey } from "./sharedProject";
 import { SessionEnded } from "./SessionEnded";
 import { LiveUpdated } from "./LiveUpdated";
@@ -33,9 +34,10 @@ export function App({ initialSection, initialParams }: { initialSection?: string
     setCtx(c);
   }), [initialParams]);
   const answer = acceptedAnswer && answerLaunch(initialParams, ctx);
+  const place = placeOf(initialParams);
   return (
     <>
-      {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={JSON.stringify([ctx.account, answer?.id])} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={initialSection} initialEntry={entryParam(initialParams)} initialPage={pageParam(initialParams)} initialSpot={spotParams(initialParams)} answer={answer} />}
+      {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={JSON.stringify([ctx.account, answer?.id])} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={place?.section ?? initialSection} initialEntry={entryParam(initialParams)} initialPage={pageParam(initialParams)} initialSpot={place?.params ?? spotParams(initialParams)} answer={answer} />}
       <ConfirmHost />
       <ToastHost />
     </>
@@ -109,6 +111,9 @@ function Connected({ account, orgHint, workspaceHint, initialSection, initialEnt
     if (page) { setPendingParams({ tab: "snapshots", snapshot: page }); setPending("shared"); return; }
     // A row or the foot of the widget while the Portal is already open.
     const at = (args?.params ?? args) as { section?: unknown } | undefined;
+    // A mention in the inbox, or a link to a conversation or a project. `at` opens it again after the person went elsewhere.
+    const place = placeOf(at);
+    if (place) { setPendingParams({ ...place.params, at: String(Date.now()) }); setPending(place.section); return; }
     if (at?.section === "approvals" || at?.section === "requests") { setPendingParams(spotParams(at) ?? {}); setPending(at.section); return; }
     const entry = entryParam(args?.params ?? args);
     if (!entry) return;
