@@ -30,7 +30,7 @@ export function ChangesCard({ changes }: { changes: Changes }) {
         {before.length ? <>
           <p class="ed-was-lead">{change.kind === "removed" ? "What was here" : "What it said before"}</p>
           {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a long part scrolls here, and must be reachable to scroll from the keyboard */}
-          <pre tabIndex={0}>{before.slice(0, SHOWN).join("\n") || " "}{more > 0 ? `\n… and ${more} more ${more === 1 ? "line" : "lines"}` : ""}</pre>
+          <pre tabIndex={0}>{before.slice(0, SHOWN).map((line, i, all) => <span key={i} class="ed-was-line">{line || (all.length === 1 ? " " : "")}{i < all.length - 1 ? "\n" : ""}</span>)}{more > 0 ? `\n… and ${more} more ${more === 1 ? "line" : "lines"}` : ""}</pre>
         </> : <p class="ed-was-lead">{one ? "This line is new." : "These lines are new."}</p>}
         <div class="ed-was-acts">
           {before.length > 0 && <Button size="sm" kind="ghost" icon="copy" onClick={changes.copy}>Copy</Button>}

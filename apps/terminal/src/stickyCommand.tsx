@@ -12,7 +12,7 @@ import "./stickyCommand.css";
 function StickyLine({ entry: e, cover, onGo }: { entry: CmdEntry; /** Cover secrets on screen counts here too. */ cover: boolean; onGo(): void }) {
   const entry = cover && e.command !== null ? { ...e, command: maskedText(e.command) } : e;
   const { kind, icon } = ending(entry);
-  const name = shortCommand(entry), how = endingLine(entry);
+  const name = shortCommand(entry), how = endingLine(entry), [word = how, took] = how.split(" · ");
   return (
     <button type="button" class="sticky-cmd" title={entry.command ?? untoldReason(entry)} aria-label={`Go to the start of ${entry.command === null ? "this command" : name}. ${how}`}
       // A press keeps the selection, and is not the start of a new one in the terminal below.
@@ -20,7 +20,7 @@ function StickyLine({ entry: e, cover, onGo }: { entry: CmdEntry; /** Cover secr
       onClick={(e) => { e.stopPropagation(); onGo(); }}>
       <Icon name="up" size={12} />
       <code data-told={entry.command === null ? undefined : ""}>{name}</code>
-      <span class="sticky-how" data-kind={kind}><Icon name={icon} size={12} />{how}</span>
+      <span class="sticky-how" data-kind={kind}><Icon name={icon} size={12} />{word}{took && <span class="sticky-took"> · {took}</span>}</span>
     </button>
   );
 }
