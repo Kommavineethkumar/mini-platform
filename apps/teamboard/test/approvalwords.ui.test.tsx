@@ -161,10 +161,14 @@ it("after a lost answer reads the task before it says anything", async () => {
   expect(text()).toContain("Mini could not confirm your decision. Check before you decide again.");
   expect(must(button("Approve for Agent")).disabled).toBe(true);
   expect(posted).toEqual([]);
-  onRead = onDecide = undefined;
+  // Opened again, the request is gone with its decision, and Asha is still the one who is told.
+  await act(() => render(null, root));
+  onRead = onDecide = undefined; inbox = [];
+  await open();
+  expect(text()).toContain("Asha is told");
   await press("Check again");
   expect(calls.filter((c) => c === "reject")).toHaveLength(2);
-  expect(posted).toHaveLength(1);
+  expect(posted.map((c) => c.body)).toEqual(["Sent back. @{u-asha}\nNo budget"]);
 });
 
 it("says who was faster instead of deciding twice", async () => {

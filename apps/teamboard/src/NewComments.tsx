@@ -218,7 +218,7 @@ export function useNewLine({ reads = NOTHING, task, comments, meId, end, busy }:
     const { sheet, line } = parts();
     if (!at || landed.current || !sheet || !line) return;
     landed.current = true;
-    if (sheet.querySelector(".ho-card")) { setBelow(true); return; }
+    if (sheet.querySelector(ASKS)) { setBelow(true); return; }
     if (sheet.scrollTop > 0 || busy()) return;
     const land = () => {
       const from = sheet.getBoundingClientRect(), to = line.getBoundingClientRect();
@@ -237,5 +237,7 @@ export function useNewLine({ reads = NOTHING, task, comments, meId, end, busy }:
   }, [at]);
   return { at, count, below, go: () => { const { sheet, line } = parts(); if (sheet && line) { bring(sheet, line); line.focus({ preventScroll: true }); } } };
 }
+/** What the sheet opens with when it is there: a hand-over, what was done or what to look at, and an approval to decide. */
+const ASKS = ".ho-card, .done-note, .ap-acts";
 /** The person moves or types: the sheet stays where they put it. */
 const MINE = ["wheel", "pointerdown", "touchstart", "keydown"] as const;

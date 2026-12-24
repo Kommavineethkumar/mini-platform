@@ -195,7 +195,7 @@ beforeEach(() => {
   seedPlanningData();
   installPortal();
 });
-afterEach(() => { render(null, host); sdk.kv.clear(); sdk.handlers.clear(); vi.clearAllMocks(); });
+afterEach(async () => { render(null, host); (await import("../src/ApprovalWords")).forgetApprovalWords(); sdk.kv.clear(); sdk.handlers.clear(); vi.clearAllMocks(); });
 
 // ---------------------------------------------------------------- milestones
 

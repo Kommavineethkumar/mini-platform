@@ -45,7 +45,8 @@ const task = (id: string, o: Partial<Task> = {}): Task => ({ id, title: `Task ${
   due: null, labels: [], fields: {}, createdBy: { id: "u-me", name: "Me" }, via: null, createdAt: 1, updatedAt: 1, commentCount: 0, ...o });
 let tasks: Task[], said: Record<string, Comment[]>, reads: string[], failReads: boolean;
 const write = (id: string, by: string, body = "Hello", o: Partial<Comment> = {}) => {
-  const rows = (said[id] ??= []);
+  said[id] ??= [];
+  const rows = said[id];
   rows.push({ id: `${id}-${rows.length + 1}`, taskId: id, author: { id: `u-${by}`, name: by }, via: null, body, createdAt: rows.length + 1, ...o });
 };
 const roots: HTMLElement[] = [];
@@ -56,7 +57,7 @@ beforeEach(() => {
     const id = decodeURIComponent(/tasks\/([^/]+)/.exec(path)?.[1] ?? "");
     if (path === "me") return { user: { id: "u-me", name: "Me" } };
     if (path.includes("/tasks?assignee=me")) return { tasks: counted().map((t) => ({ ...t, scope: { workspace: { id: "ws_1", name: "Team" }, project: { id: "prj_1", name: "Launch" } }, columnName: "To do", done: false })) };
-    if (method === "GET" && /\/board/.test(path)) return { board: { id: "b1", workspaceId: "ws_1", projectId: "prj_1", onboarded: true, fields: [], columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }] }, tasks: counted(),
+    if (method === "GET" && /\/board/.test(path)) return { board: { id: "b1", workspaceId: "ws_1", projectId: "prj_1", onboarded: true, fields: [], columns: [{ id: "todo", name: "To do" }, { id: "review", name: "Review" }, { id: "done", name: "Done" }] }, tasks: counted(),
       people: ["me", "ana", "ben"].map((n) => ({ id: `u-${n}`, name: n, email: "", role: "member" })), can: { write: true, columns: true } };
     if (method === "POST" && path.endsWith("/comments")) { write(id, "me", body?.body); return { comment: said[id]?.at(-1) }; }
     if (method === "GET" && /^tasks\/[^/]+$/.test(path)) return { task: tasks.find((t) => t.id === id), comments: [] };
@@ -126,7 +127,7 @@ it("draws the line above the first new comment, marks what was drawn as read, an
   expect(list(root)).not.toContain("NEW");
 });
 
-it("brings the line into sight, but not past a card that hands the task over or once the person scrolled", async () => {
+it("brings the line into sight, but not past a card that hands the task over or says what to look at", async () => {
   const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
     const top = this.classList.contains("cm-line") ? 900 : 100;
     return { top, bottom: top + (this.classList.contains("cm-line") ? 20 : 500), height: 20, left: 0, right: 0, width: 0, x: 0, y: top, toJSON() {} } as DOMRect;
@@ -149,6 +150,14 @@ it("brings the line into sight, but not past a card that hands the task over or 
     await press(root, "1 new comment"); // the way there, since closing now would leave it unseen
     expect(sheet().scrollTop).toBe(788);
     expect(document.activeElement?.className).toBe("cm-line");
+    // What to look at is for whoever opens a task that waits for a review, and its comment is new to them.
+    await press(root, "Close");
+    tasks = tasks.map((t) => (t.id === "a" ? { ...t, column: "review" } : t));
+    write("a", "ana", "Ready for review. @{u-me}\nOnly the numbers");
+    await refresh();
+    await openTask(root, "a");
+    await vi.waitFor(() => expect(root.querySelector(".done-note")?.textContent).toContain("Only the numbers"));
+    expect(sheet().scrollTop).toBe(0);
   } finally { rect.mockRestore(); }
 });
 

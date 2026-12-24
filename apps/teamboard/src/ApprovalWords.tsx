@@ -19,6 +19,8 @@ import "./approvalWords.css";
 interface Words {
   open: boolean; why: string; check: string;
   phase: "idle" | "sending" | "unclear"; notice: string;
+  /** Who is told, as it was shown at the press: once it is decided the portal no longer says who asked. */
+  to?: { id: string; name: string } | undefined;
   /** Recorded, but its words are not known to be on the task. `unsure`: they may be. */
   left?: { kind: "back" | "asked"; body: string; since: number; unsure: boolean } | undefined;
 }
@@ -34,11 +36,11 @@ export const forgetApprovalWords = () => all.clear();
 
 const CHANGED = "This task changed after you opened it, so nothing was recorded. Close it and open it again to read it as it is now.";
 
-export function useApprovalWords({ task, seen, data, comments, meId, api, canApprove, asks, locked, deciding, isOpen, onDecided, onSaid }: {
+export function useApprovalWords({ task, seen, data, meId, api, canApprove, asks, locked, deciding, isOpen, onDecided, onSaid }: {
   task: Task;
   /** The version this person read: a decision counts for that one only. */
   seen: number;
-  data: BoardData; comments: Comment[] | null; meId: string; api: BoardApi; canApprove: boolean;
+  data: BoardData; meId: string; api: BoardApi; canApprove: boolean;
   /** This person can ask for approval now. */
   asks: boolean;
   /** Another decision of the sheet is on its way. */
@@ -61,7 +63,7 @@ export function useApprovalWords({ task, seen, data, comments, meId, api, canApp
     read().then((r) => { if (live) setInbox(r?.notifications ?? []); }, () => { if (live) setInbox(null); });
     return () => { live = false; };
   }, [now.open, key]);
-  const asker = askerOf(task, inbox ?? null, data.people, meId);
+  const asker = busy ? now.to : askerOf(task, inbox ?? null, data.people, meId);
 
   const root = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
@@ -83,7 +85,7 @@ export function useApprovalWords({ task, seen, data, comments, meId, api, canApp
     if (r.kind === "done") {
       if (isOpen()) onDecided(r.task);
       const why = at(key).why;
-      if (canTell) await tell("back", sentBackBody(asker?.id, why), since);
+      if (canTell) await tell("back", sentBackBody(at(key).to?.id, why), since);
       else { all.delete(key); keep(key, {}); }
     } else keep(key, r.kind === "unclear" ? { phase: "unclear", notice: "Mini could not confirm your decision. Check before you decide again." }
       : { phase: "idle", notice: r.kind === "changed" ? CHANGED : r.kind === "refused" ? `Nothing was recorded. ${r.error}` : "Your decision was not recorded. You can decide again." });
@@ -92,7 +94,7 @@ export function useApprovalWords({ task, seen, data, comments, meId, api, canApp
   const reject = async () => {
     if (at(key).phase !== "idle" || locked || deciding() || inbox === undefined || !isOpen() || reasonProblem(at(key).why) || !Number.isSafeInteger(seen)) return;
     pressed.current = true;
-    keep(key, { phase: "sending", notice: "" });
+    keep(key, { phase: "sending", notice: "", to: asker });
     const since = Date.now();
     await settle(await sendBack(api, decision()), since);
   };
@@ -124,7 +126,7 @@ export function useApprovalWords({ task, seen, data, comments, meId, api, canApp
           onInput={(why) => keep(key, { why: why.slice(0, REASON_MAX) })} onEnter={() => void reject()} />
         {failed}
         <div class="ap-foot">
-          <span class="muted grow">{!canTell ? "You can only read here, so your reason stays in the activity log and nobody is told." : inbox === undefined ? <Skeleton width="60%" height={10} />
+          <span class="muted grow">{!canTell ? "You can only read here, so your reason stays in the activity log and nobody is told." : inbox === undefined && !busy ? <Skeleton width="60%" height={10} />
             : asker ? `${asker.name} is told, and everyone on the board can read your reason.` : "Nobody is told, but everyone on the board can read your reason."}</span>
           <Button size="sm" kind="ghost" disabled={sending} onClick={close}>Back</Button>
           {now.phase === "unclear" ? <Button size="sm" onClick={() => void check()}>Check again</Button>

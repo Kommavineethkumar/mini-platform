@@ -542,7 +542,7 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
     finally { decisionInFlight.current = false; if (sheet.open) setDeciding(false); }
   };
   const words = useApprovalWords({
-    task, seen: baseTask.updatedAt, data, comments, meId, api, canApprove, asks: gate !== "open" && gate !== "pending" && !canApprove && canEdit, locked: decisionBlocked, deciding: () => decisionInFlight.current || approvalScope.unconfirmed, isOpen: () => sheet.open,
+    task, seen: baseTask.updatedAt, data, meId, api, canApprove, asks: gate !== "open" && gate !== "pending" && !canApprove && canEdit, locked: decisionBlocked, deciding: () => decisionInFlight.current || approvalScope.unconfirmed, isOpen: () => sheet.open,
     onDecided: (t) => { onSaved({ ...task, ...t }); setApprovalReceipt({ scope: approvalScope, status: "rejected", updatedAt: t.updatedAt }); },
     onSaid: () => { onCommented(task.id); setCommentRefresh((n) => n + 1); },
   });
@@ -808,12 +808,7 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
   const run = gate === "open"
     ? (onRunWithAgent && !decisionBlocked ? <Button icon="agent" onClick={() => onRunWithAgent(task)} title={dirty ? "Uses the task as last saved" : undefined}>{!data.board.personal && assignedUserId(task) ? "Plan with Agent" : "Run with Agent"}</Button> : null)
     : canApprove
-      ? (
-        <>
-          <Button icon="check" onClick={() => void decide("approve")} disabled={decisionBlocked || words.busy()}>Approve for Agent</Button>
-          {task.approvalStatus !== "rejected" && !words.open && <Button class="ts-back" onClick={words.ask} disabled={decisionBlocked}>Send back</Button>}
-        </>
-      )
+      ? null // both answers stand with what they are about, at the top of the sheet
       : gate === "pending"
         ? <Pill kind="warn" icon="clock">Approval pending</Pill>
         : canEdit
@@ -884,7 +879,6 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
         <div class="sheet-body" onFocusCapture={e => { const el=e.target; if(el instanceof HTMLElement)presenceRoom?.setPresence({editing:el.id===COMMENT_BOX?null:`${task.id}:${el.getAttribute("aria-label")??el.id}`,selection:[task.id]}); }} onBlurCapture={()=>{ writing.stop(); presenceRoom?.setPresence({editing:null}); }}>
           {linked}
           {hand.top}
-          <NewBelow line={news} />
           <FinishedNote task={task} data={data} comments={comments} />
           <ReadyNote task={task} data={data} comments={comments} />
           {unsavedCompletionEdits && <p class="gate-p" role="status">Save your edits in Review before marking this task done. Select the review status to save without closing the task.</p>}
@@ -896,7 +890,8 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
             </div>
           )}
           {!personal && task.risk === "high" && (
-            <div class={`approval ${gate === "open" ? "ok" : gate}`} role="status" tabIndex={-1}>
+            <div class={`approval ${gate === "open" ? "ok" : gate}`} tabIndex={-1}>
+              <div class="ap-status" role="status">
               <div class="t-labels"><RiskPills task={task} /></div>
               <span class="muted">
                 {gate === "open" ? `Approved for an agent run${approverName(task.approvedBy) ? ` by ${approverName(task.approvedBy)}` : ""}.`
@@ -908,10 +903,16 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
                 ? "Approval requested. An approver will review it." : currentApprovalReceipt.status === "approved"
                   ? "Approved. An agent may run this task now." : "Sent back. An agent will not run this task."}</span>}
               {unconfirmedApproval === approvalScope && <span class="approval-note" role="alert">Portal did not confirm the approval decision. Refresh the board and reopen this task before trying again.</span>}
+              </div>
               <ApprovalSaid task={task} comments={comments} data={data} />
+              {gate !== "open" && canApprove && <div class="ap-acts">
+                <Button size="sm" icon="check" onClick={() => void decide("approve")} disabled={decisionBlocked || words.busy() || !!discard}>Approve for Agent</Button>
+                {task.approvalStatus !== "rejected" && !words.open && <Button size="sm" onClick={words.ask} disabled={decisionBlocked || !!discard}>Send back</Button>}
+              </div>}
             </div>
           )}
           {words.panel}
+          <NewBelow line={news} />
           {!personal && task.projectId && api.reviewCoverage && api.readTaskReview && (
             <ReviewCoverage key={JSON.stringify([account, workspace, task.projectId, meId, task.id, data.board.reviewWorkflow?.revision, task.column])}
               task={task} meId={meId} workflow={data.board.reviewWorkflow?.revision ?? ""} reviewColumn={data.board.reviewWorkflow?.reviewColumn ?? ""}
