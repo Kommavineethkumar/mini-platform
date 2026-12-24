@@ -2123,7 +2123,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-find-chip { border: 0; border-radius: var(--r-pill); padding: var(--sp-05) var(--sp-15); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-micro); cursor: pointer; }
 .ag-find-chip:hover { background: var(--hover); color: var(--ink); }
 .ag-find-chip.on { background: var(--fill2); color: var(--ink); }
-.ag-find-chip:focus-visible { outline: 2px solid var(--agent); outline-offset: 1px; }
+.ag-find-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 ::highlight(ag-find) { background-color: var(--agent-wash); color: var(--ink); }
 /* Where today's spending is heading (labs: labsSpendPace; spendPaceModel.ts): what was spent, and the rest of the day at this pace. */
 .spend-pace { display: grid; gap: var(--sp-1); }
