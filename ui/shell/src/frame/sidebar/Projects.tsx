@@ -15,18 +15,17 @@ import { sidebarCreateLabel } from "@mini/types";
 import { api } from "../../api/client";
 import { categoryIcon } from "../../state/launcher";
 import { askingOf } from "../../state/askPulse";
-import { AGENT_APP } from "../../state/labs";
 import { labProjects } from "../../state/labSignals";
 import { appsOf, canHold, holds, insideWords, itemKey, MAX_ABOUT, MAX_NAME, maskedTitle, appColor, heldBy, projectColor, shelvesOf, stripesOf, type Held, type Project, type ProjectItem } from "../../state/projects";
 import {
-  addToProject, currentProject, editProject, enterProject, expectMade, leaveProject, newProject, offeredRows, onlyYou, openKept, passOver, projectPick, projects, projectsLocked,
+  addToProject, currentProject, editProject, enterProject, leaveProject, newProject, offeredRows, onlyYou, openKept, passOver, projectPick, projects, projectsLocked,
   removeFromProject, renamingProject, sharedKeys,
 } from "../../state/projectsStore";
 import { activeLabel, appById, focused, focusView, layout, openView, sidebarSheet, toast } from "../../state/store";
 import { appName, entries, folded, toggleFold } from "../../state/sidebar";
 import { domainOf, keyOf, prettySite, type SbEntry } from "../../state/sidebarModel";
 import { canCloseRow } from "./closeUndo";
-import { sidebarCommand, sidebarCreate } from "./commands";
+import { sidebarCommand } from "./commands";
 import { endDrag, leave, sbDragAll, sbDrop } from "./dnd";
 import { shareMenuFor } from "./projectMenu";
 import { TeamShelf } from "./ProjectShare";
@@ -34,8 +33,8 @@ import { AddThings, ProjectMenu, type PanelAt } from "./ProjectPanels";
 import { closeRows } from "./pickedActs";
 import { EnvironmentLine } from "./ProjectEnvironment";
 import { LooseRow } from "./ProjectsLoose";
-import { askAboutProject, canAskAboutProject, startChat } from "./projectAsk";
-import { canStartTerminal, startTerminal } from "./projectSetup";
+import { askAboutProject, canAskAboutProject } from "./projectAsk";
+import { MakeNew, makeHere, makesFor } from "./ProjectMake";
 import { EarlierFold, EntryIcon, EntryRow, SectionHead, useOpen, type MenuAt } from "./rows";
 
 /** Projects in sight before "More". */
@@ -368,14 +367,6 @@ function KeptRow({ p, h }: { p: Project; h: Held }) {
   );
 }
 
-/** The plus beside an app inside a project: what it makes goes in the project, and a chat or a terminal starts with its environment. */
-function makeHere(p: Project, appId: string) {
-  if (appId === AGENT_APP && (p.env || p.about) && canAskAboutProject()) return startChat(p);
-  if (appId === "dev.mini.terminal" && p.env && canStartTerminal(p.env)) return void startTerminal(p, p.env);
-  expectMade(p.id, appId);
-  void sidebarCreate(appId);
-}
-
 /** A small mark on a thing the team can open. */
 function Shared({ on, children }: { on: boolean; children: ComponentChildren }): ComponentChildren {
   return on ? <div class="pj-shared">{children}<span class="pj-shared-mark" title="The team can open this"><Icon name="users" size={9} stroke={2.2} /><span class="sr-only">Shared with the team</span></span></div> : children;
@@ -436,6 +427,7 @@ export function ProjectList({ p, onMenu }: { p: Project; onMenu: (m: MenuAt) => 
         <div class="pj-empty">
           <p class="lead">Nothing in {p.name} yet.</p>
           {front.length > 0 && <button type="button" class="pj-go" onClick={() => addToProject(p.id, front)}><Icon name="plus" size={12} stroke={1.8} />Add what's in front</button>}
+          <MakeNew p={p} makes={makesFor(p)} empty />
           <p>Go back to {activeLabel.value.workspace} and drop anything from the list on this project, or press P on it.</p>
         </div>
       )}

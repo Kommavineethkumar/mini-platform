@@ -36,6 +36,16 @@ export function parseProjectHere(args: unknown): ProjectHere | null {
   };
 }
 
+/** The message an app says it with (ui/shell/src/frame/projectKeepFrames.ts). */
+export const PROJECT_KEEP = "project.keep";
+/**
+ * Something this app just made goes in a project, once the sidebar lists it: `id` as its row there has it. `project` when the person started
+ * it for one by a press; without it, the project the window is in. Mini decides, and says nothing back.
+ */
+export function keepInProject(id: string, project?: string): void {
+  try { if (window.parent !== window) window.parent.postMessage({ mini: 1, type: PROJECT_KEEP, id, ...(project ? { project } : {}) }, "*"); } catch { /* the shell is gone */ }
+}
+
 let here: ProjectHere | null = null;
 const subs = new Set<(p: ProjectHere | null) => void>();
 export function setProjectHere(p: ProjectHere | null): void {

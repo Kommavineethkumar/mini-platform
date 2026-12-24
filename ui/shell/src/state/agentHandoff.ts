@@ -31,6 +31,15 @@ const ONCE_INTENTS: ReadonlySet<string> = new Set(["open.terminal", "show.change
  */
 const PEOPLE = "dev.mini.people", PEOPLE_ONCE: ReadonlySet<string> = new Set(["share.text", "share.file"]);
 const REMOTE = "dev.mini.remote", REMOTE_ONCE: ReadonlySet<string> = new Set(["share.text", "share.url"]);
+/**
+ * The project a new app is for, sent to Builder with what the project is for (state/builderHook.ts `startInBuilder`). Builder holds it from
+ * there. The projects stay on this device, so none of it is kept with the pane, and a start later opens the last app and not a new one.
+ */
+const BUILDER = "dev.mini.builder";
+const withoutProject = (params: Record<string, unknown>): Record<string, unknown> | undefined => {
+  const { forProject: _project, start: _start, ...rest } = params;
+  return Object.keys(rest).length ? rest : undefined;
+};
 const withoutIntent = (params: Record<string, unknown>): Record<string, unknown> | undefined => {
   const { intent: _intent, data: _data, from: _from, ...rest } = params;
   return Object.keys(rest).length ? rest : undefined;
@@ -41,6 +50,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 
 /** A view's params once its frame has them. The same object when there was no hand-off in it. */
 export function withoutHandoff(appId: string, params: unknown): unknown {
+  if (appId === BUILDER && isRecord(params) && "forProject" in params) return withoutProject(params);
   if (isRecord(params) && usedOnce(appId, params)) return withoutIntent(params);
   if (appId !== AGENT || !isRecord(params) || !Object.keys(params).some((k) => ONCE.has(k))) return params;
   const rest = Object.fromEntries(Object.entries(params).filter(([k]) => !ONCE.has(k)));
@@ -53,6 +63,7 @@ export function restingParams(appId: string, params: unknown): unknown {
   // A pane showing an app of another workspace (D103) keeps that app's params inside its own.
   if (appId === "core") return typeof params.app === "string" && isRecord(params.params) ? { ...params, params: restingParams(params.app, params.params) } : params;
   if (usedOnce(appId, params)) return withoutIntent(params);
+  if (appId === BUILDER && "forProject" in params) return withoutProject(params);
   if (appId !== AGENT || !(params.send === true || params.source === "palette")) return params;
   const { send: _send, source, ...rest } = params;
   // The Agent sends whatever the search bar hands it, so that name is not kept either.

@@ -124,6 +124,11 @@ export interface StartScreenProps {
    * note by the box, with the way back to that app when there is one, that the person can dismiss.
    */
   origin?: { text: string; icon: string; back?: string; onBack?: () => void; onDismiss: () => void; trail?: ComponentChildren };
+  /**
+   * The project the app is for (Labs: Projects, core/forProject.ts), in the place of `origin` and never beside it. What is made goes in it.
+   * `about` is what the project is for, when Mini sent it: it goes along with the words unless the person leaves it out.
+   */
+  forProject?: { name: string; color: string; about?: string; onLeaveOut?: () => void; onDismiss: () => void };
   /** Make an app from a sketch (Trail, Labs; ui/ArrivedSketch.tsx): the screen drawn on the board, under the note. */
   sketch?: ComponentChildren;
   /** Why a send from another app was not filled in, in plain words. */
@@ -227,6 +232,7 @@ export function StartScreen(p: StartScreenProps) {
           </div>
         )}
         {p.origin && p.sketch}
+        {!p.origin && p.forProject && <ForProjectNote {...p.forProject} toBox={() => boxRef.current?.querySelector("textarea")?.focus({ preventScroll: true })} />}
         {noModel && <p class="bd-start-model muted small">{p.onReady ? "Or describe your own. " : ""}Builder needs a model to write it.{onChooseModel && <>{" "}<LinkButton size="inline" onClick={onChooseModel}>Connect a model</LinkButton></>}</p>}
         <div class="bd-start-box" ref={boxRef}>
           <TextArea ariaLabel="Describe your app" placeholder="For example, an equipment log that shows who has what and when it is due back" rows={3}
@@ -267,6 +273,28 @@ export function StartScreen(p: StartScreenProps) {
       </div>
       {keysOpen && <KeysDialog keys={START_KEYS} onClose={() => setKeysOpen(false)} />}
     </main>
+  );
+}
+
+/** The project the app is for: one line by the box, and under it, when it goes along, what the project is for, to read or to leave out. */
+function ForProjectNote({ name, color, about, onLeaveOut, onDismiss, toBox }: NonNullable<StartScreenProps["forProject"]> & { toBox: () => void }) {
+  return (
+    <div class="bd-start-for" role="note">
+      <div class="bd-start-origin">
+        <span class="bd-start-for-dot" aria-hidden="true" style={color ? { background: color } : undefined} />
+        <span class="bd-start-origin-text ell" title="What you make goes in this project">For {name}</span>
+        <IconButton icon="x" size={14} label={`Don't make it for ${name}`} onClick={() => { onDismiss(); toBox(); }} />
+      </div>
+      {about && (
+        <div class="bd-start-for-about muted small">
+          <details>
+            <summary>What {name} is for goes along with your words</summary>
+            <p>{about}</p>
+          </details>
+          <Button kind="ghost" size="sm" onClick={() => { onLeaveOut?.(); toBox(); }}>Leave it out</Button>
+        </div>
+      )}
+    </div>
   );
 }
 
