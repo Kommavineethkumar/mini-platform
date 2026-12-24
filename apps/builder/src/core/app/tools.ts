@@ -277,7 +277,7 @@ export function toolWorkerTable(cfg: ToolWorkerConfig, kit: ReturnType<typeof jo
       const rows = new Map<string, AppRecord[]>();
       let shared: Awaited<ReturnType<ReturnType<typeof kvRecordStore>["shared"]>> = null;
       if (records) {
-        const store = records.store(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.records, () => undefined);
+        const store = records.store(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.records);
         shared = await store.shared();
         for (const t of cfg.tables) rows.set(t.name, (await (shared ?? store.load)(t.name)).map((r) => records.tools.read(t, r)).filter((r): r is AppRecord => r !== null));
       }

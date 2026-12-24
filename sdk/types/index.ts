@@ -1257,6 +1257,8 @@ export type BridgeMessage =
   // app → shell: the page threw after it loaded (an uncaught error or an unhandled rejection, runtime-sent, at most three a document).
   // `blank`: the page has nothing left on it. The shell offers a Reload, or its error state when blank.
   | { mini: 1; type: "app.error"; kind: "error" | "rejection"; blank: boolean; message: string }
+  // app → shell: the page of an app made in Builder holds changes that Mini has not stored (`on`), or everything is stored again.
+  | { mini: 1; type: "unsaved"; on: boolean }
   // App links (docs/INTEGRATION.md): provider/consumer handshake, state and signal stream, calls. Always through the shell.
   | { mini: 1; type: "link.hello"; link: string; role: "provider"; version: string; features?: string[] }
   | { mini: 1; type: "link.hello"; link: string; role: "consumer"; range: string; features?: string[] }

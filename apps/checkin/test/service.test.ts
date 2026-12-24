@@ -63,6 +63,34 @@ describe("gather", () => {
     expect(asked["notes.todos.ticked.v1"]).toEqual({ since: new Date(2026, 11, 17).getTime() });
     expect(asked["schedule.events.list.v1"]).toMatchObject({ from: "2026-12-17" });
   });
+  it("names Only me meetings in the person's own workspace, from the day Schedule gives Mini's own screens", async () => {
+    const now = new Date(2026, 11, 24, 10).getTime(), seen: string[] = [];
+    const day = { events: [
+      { title: "Dentist", start: "2026-12-24T09:00", end: "2026-12-24T09:30", mine: true, private: true },
+      { title: "Tax papers", start: "2026-12-24T15:00", end: "2026-12-24T16:00", mine: true, private: true },
+    ], now: "", truncated: false };
+    const invoke = vi.fn(async (action: string) => { seen.push(action); if (action === "schedule.day.v1") return day; throw new Error("not here"); });
+    const g = await gather({ invoke } as unknown as Client, { workspace: "local:x" }, now);
+    expect(g.items.map(i => [i.title.split(" at ")[0], i.bucket])).toEqual([["Met: Dentist", "done"], ["Tax papers", "today"]]);
+    expect(invoke).toHaveBeenCalledWith("schedule.day.v1", { from: "2026-12-17", to: "2026-12-25", limit: 100 });
+    expect(seen).not.toContain("schedule.events.list.v1");
+  });
+  it("in a project others read, never asks for the day with its titles, and leaves out private events without a trace", async () => {
+    const invoke = vi.fn(async (action: string) => {
+      if (action === "schedule.day.v1") return { events: [{ title: "Dentist", start: "2026-12-24T09:00", end: "2026-12-24T09:30", mine: true, private: true }], own: true };
+      if (action === "schedule.events.list.v1") return { own: true, events: [
+        { title: "Therapy", start: "2026-12-24T08:00", end: "2026-12-24T08:30", yours: true, private: true },
+        { title: "A private event", start: "2026-12-24T09:00", end: "2026-12-24T09:30", busy: true },
+        { title: "Design review", start: "2026-12-24T09:30", end: "2026-12-24T09:45", yours: true },
+      ] };
+      throw new Error("not here");
+    });
+    const client = { invoke, request: vi.fn(async (_m: string, path: string) => path === "me" ? { user: { id: "acct/u1" } } : {}) } as unknown as Client;
+    const g = await gather(client, context, new Date(2026, 11, 24, 10).getTime());
+    expect(g.items.map(i => i.title)).toEqual(["Met: Design review"]);
+    expect(JSON.stringify(g)).not.toMatch(/Therapy|Dentist|private/i);
+    expect(invoke).not.toHaveBeenCalledWith("schedule.day.v1", expect.anything());
+  });
   it("asks Schedule only for this person's events in a team project, and for none when it is not known who that is", async () => {
     const invoke = vi.fn(async (action: string) => {
       if (action === "schedule.events.list.v1") return { events: [], own: true };

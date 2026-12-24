@@ -6,6 +6,7 @@ import type { Desk } from "./api";
 import { type DishRow, findDishes, flat } from "./dish";
 import { useScrolledOn } from "./motion";
 import { More, type MoreItem, Words } from "./parts";
+import { moveRows } from "./rowStops";
 import { counted } from "./sentences";
 
 /** From this many dishes on, there is a search box. */
@@ -68,10 +69,10 @@ export function DishesPage({ dishes, tags, desk, onAdd, onSamples }: {
       )}
       {found.length === 0 && <EmptyPanel size="compact" announce title="No dish has all of these" secondary={{ label: "Show all dishes", onClick: () => { setQuery(""); setChosen(null); search.current?.querySelector("input")?.focus(); } }} />}
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul ref={list} class="rows" role="list" aria-label="Dishes">
+      <ul ref={list} class="rows" role="list" aria-label="Dishes" onKeyDown={moveRows}>
         {found.slice(0, chunk.shown).map((d) => (
           <li key={d.id} data-flip-key={d.id}>
-            <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={aboutRow(d)} data-dish={d.id} onClick={() => desk.openDish(d.id)} actions={<More label={`More for ${d.name}`} items={dishMenu(d, desk)} />} />
+            <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={aboutRow(d)} data-dish={d.id} data-col="open" onClick={() => desk.openDish(d.id)} actions={<span data-col="menu"><More label={`More for ${d.name}`} items={dishMenu(d, desk)} /></span>} />
           </li>
         ))}
       </ul>
