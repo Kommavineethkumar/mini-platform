@@ -25,12 +25,12 @@ export const addInput = (t: PlanTask, s: Slot) => planInput(BOARD_APP, t, s);
 /** Schedule's New event form, filled in for this task and not saved, at the first open time when there is one. */
 export const openForm = (t: PlanTask, length: Length, first: Slot | undefined, now: number) => planForm(BOARD_APP, t, length, first, now);
 
-/** "Planned Thu 2:00 – 3:00 PM", with how many more there are. */
-export function plannedWords(all: readonly Slot[], today: string): string {
+/** "Planned Thu 2:00 – 3:00 PM", with how many more there are. `due`: a day still ahead that the soonest of them misses is said; one that has passed says so itself, in its field. */
+export function plannedWords(all: readonly Slot[], today: string, due = ""): string {
   const first = all[0];
   if (!first) return "";
   const words = slotWords(first, today).replace(/^To(day|morrow)/, "to$1");
-  return `Planned ${words}${all.length > 1 ? ` and ${all.length - 1} more` : ""}`;
+  return `Planned ${words}${all.length > 1 ? ` and ${all.length - 1} more` : ""}${due >= today && first.day > due ? ", after it is due" : ""}`;
 }
 
 /** Its start alone, for a list of today's tasks: "Planned 2:00 PM", "Planned tomorrow 9:00 AM". */

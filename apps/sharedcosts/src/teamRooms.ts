@@ -2,6 +2,7 @@
 // list of shared groups open, and the room of the group on screen; every other group's room is opened for a moment, one after
 // the other, so the copy kept on this computer is right for the list, the widget and the launcher. A change goes to the room
 // first and into the copy after it.
+import { createPast, type Gone, PAST_LIMITS, type Past, pastProblem, pastRoomName, type PastValue } from "@mini/past";
 import type { CollabOp, CollabRoom, CollabScope, MiniCollab } from "@mini/sdk";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { entryOut, type EntryOut } from "./answers";
@@ -28,6 +29,9 @@ export interface Made {
   /** Filled while the change is made, and given again with its undo: how many changes of teammates each entry had seen by then. */
   seen?: Map<string, number>;
 }
+/** The value of a cost or payment that was deleted, as the group's room held it (docs/design/shared-history.md). */
+export type Kept = Value;
+const costProblem = (id: string, v: unknown): string | null => (id.startsWith("e.") ? groupProblem(id, v) : "It is no cost or payment.");
 /** What a form shows of an entry. The rest is the person's own, or follows from other entries. */
 const shownOf = ({ next: _next, inSpending: _own, ...e }: EntryOut): unknown => JSON.parse(JSON.stringify(e));
 
@@ -66,6 +70,8 @@ export class TeamGroups {
   /** Each entry as this view last sent it, by its group and its place there (every group has a `g`), and what was there before. A teammate's
    *  change that was put together with it is not in there. */
   private readonly wrote = new Map<string, { sent: string | null; before?: Value; /** How many times a teammate's change was found between this view's own, and whose the last was. */ others: number; by: string | null }>();
+  /** What was deleted in a group, for as long as the group is on screen: in a room beside its own. */
+  private readonly pasts = new Map<string, Past<Kept>>();
   private readonly seenBy = new WeakMap<object, Map<string, number>>();
   private readonly readAt = new Map<string, number>();
   /** What the list last said of each group's changes. */
@@ -122,6 +128,7 @@ export class TeamGroups {
     if (this.shown?.id === (id ?? undefined)) return;
     this.shown?.let();
     this.shown = null;
+    this.letPasts(id);
     if (id && this.scope && this.wanted) this.shown = { id, let: this.hold(id) };
   }
 
@@ -179,6 +186,7 @@ export class TeamGroups {
     clearTimeout(this.again);
     this.shown?.let();
     this.shown = null;
+    this.letPasts(null);
     this.list?.close();
     this.list = null;
   }
@@ -215,6 +223,53 @@ export class TeamGroups {
       if (this.rooms.get(id) === held) this.rooms.delete(id);
       held.room.then((r) => r.close(), () => {});
     };
+  }
+  /** What was deleted in a shared group. Null where Mini does not say who the person is. */
+  past(id: string): Past<Kept> | null {
+    const { scope } = this, self = scope?.self;
+    if (!self || !this.copies.has(id)) return null;
+    const there = this.pasts.get(id);
+    if (there) return there;
+    const past = createPast<Kept>({ self: { id: self.id, name: self.name }, same, room: async () => {
+      const r = await this.deps.collab.room<PastValue<Kept>, unknown>(pastRoomName(roomOf(id)), { scope: "team", validate: pastProblem(costProblem), presenceMs: 0, maxEntryBytes: PAST_LIMITS.entryBytes });
+      await settled(r as unknown as Room, () => r.status !== "loading", SEND_MS);
+      return r;
+    } });
+    this.pasts.set(id, past);
+    return past;
+  }
+  private letPasts(but: string | null): void { for (const [id, past] of [...this.pasts]) if (id !== but) { this.pasts.delete(id); past.close(); } }
+  /** Keeps what a change deletes. Never in the way of the change: without a connection a cost can be deleted as before, and then the
+   *  only way back is the person's own Undo. */
+  private async keepGone(past: Past<Kept> | null, gone: readonly { id: string; value: Value }[]): Promise<void> {
+    if (!past || !gone.length) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<void>((ok) => { timer = setTimeout(ok, SEND_MS); });
+    await Promise.race([late, (async () => { for (const g of gone) await past.keep(g.id, g.value).catch(() => {}); })()]);
+    clearTimeout(timer);
+  }
+  /** Whether a cost or payment is in the group's room. */
+  inRoom(id: string, row: string): boolean { return !!this.rooms.get(id)?.open?.get(row); }
+  /** A deleted cost or payment in the words the group uses now, or null while the group is not read. */
+  goneOut(id: string, row: string, value: Kept): EntryOut | null {
+    const r = this.rooms.get(id)?.open, l = this.listed(id);
+    const whole = r && l && fromRoom(id, [...r.entries().filter((e) => e.id !== row), { id: row, value, at: 0 }], this.meta(l.by)), e = whole?.entries.find((x) => `e.${x.id}` === row);
+    return whole && e ? entryOut(e, whole.group) : null;
+  }
+  /** Puts a deleted cost or payment back for everyone, where it is still gone. One that a teammate put back first stays as it is. */
+  bringBack(id: string, gone: Pick<Gone<Kept>, "of" | "value">): Promise<void> {
+    return this.within(id, async (r) => {
+      this.writable(r, this.listed(id)?.name ?? "This group");
+      if (r.get(gone.of)) return;
+      if (r.entries().filter((e) => e.id.startsWith("e.")).length >= TEAM_ENTRIES_MAX) throw refuse(`The group is full: a shared group holds up to ${TEAM_ENTRIES_MAX} entries.`, "conflict");
+      try { await this.send(r, [{ op: "set", id: gone.of, value: gone.value, ifSeq: 0 }]); } catch (e) { if (codeOf(e) !== "collab_conflict") throw e; return; }
+      // An Undo that is still on screen is from before this: it gives way.
+      this.wrote.delete(`${id}/${gone.of}`);
+      const group = this.wholeOf(id, r)?.group;
+      if (group) void this.tellList(group);
+      if (r.status === "live") this.deps.did(id, "payment" in gone.value ? "brought back a payment" : "brought back a cost");
+      await this.mirror(id);
+    });
   }
   /** Runs `work` on a group's room, open for that long at least. */
   private async within<T>(id: string, work: (r: Room) => Promise<T>): Promise<T> {
@@ -368,7 +423,11 @@ export class TeamGroups {
         ops.push({ op: "set", id: c.id, value, ...(there ? { base: there.value } : { ifSeq: 0 }) });
       }
       const were = changes.map((c) => r.get(c.id)?.value), [only] = changes;
+      // Taking back what was just added is no loss, so it is not kept.
+      const gone = made.undo ? [] : changes.flatMap((c, i) => { const value = were[i]; return !c.value && c.id.startsWith("e.") && value ? [{ id: c.id, value }] : []; }), past = gone.length ? this.past(id) : null;
+      await this.keepGone(past, gone);
       try { await this.send(r, ops); } catch (e) {
+        for (const g of gone) void past?.back(g.id);
         // Somebody wrote the same new entry down first, like the payment of one line: the action looks again and says so.
         if (codeOf(e) === "collab_conflict" && changes.length === 1 && only?.id.startsWith("e.") && only.was === null) return false;
         throw e;
@@ -432,7 +491,7 @@ export class TeamGroups {
     if (!list || !this.canStop(id)) throw refuse("Only whoever shared this group, or an owner of the workspace, can stop sharing it.", "conflict");
     await this.within(id, async (r) => {
       if (r.status !== "live" || list.status !== "live") throw offline();
-      const whole = this.wholeOf(id, r);
+      const whole = this.wholeOf(id, r), past = this.past(id);
       if (!whole) throw refuse("This group could not be read. Try again.", "conflict");
       const put = async (next: Whole): Promise<boolean> => this.inLine(async () => putInPlace(this.ctx(), await open(this.ctx(), id), next));
       if (!(await put(toOwn(whole)))) throw refuse("The group was changed from another place at the same moment. Try again.", "conflict");
@@ -443,6 +502,8 @@ export class TeamGroups {
       const late = fromRoom(id, r.entries(), whole.group.team ?? this.meta({ id: "", name: "" }));
       if (late && !same(late.entries, whole.entries)) await put(toOwn(late));
       await this.clear(r);
+      await past?.empty().catch(() => {});
+      this.letPasts(null);
     });
     this.deps.changed();
   }

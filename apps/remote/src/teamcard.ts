@@ -1,5 +1,5 @@
 // "From your team" on the paired phone (docs/design/collaboration-framework.md, "On the phone"): what a teammate handed to the person,
-// who asks them to come and look at something, and what in the inbox can be answered. The pure part that the phone (ui/TeamCards.tsx) and the computer's shell
+// who asks them to come and look at something, what in the inbox can be answered, and what a teammate is done with. The pure part that the phone (ui/TeamCards.tsx) and the computer's shell
 // (ui/shell/src/state/phoneTeam.ts) share.
 //
 // The computer publishes it in its Remote state as one more status item (`TEAM_STATUS`), so it reaches paired phones and nothing
@@ -17,8 +17,8 @@ export const TEAM_MAX = 5;
 export const TEAM_REPLY_MAX = 2000;
 export const TEAM_WORDS_MAX = 600;
 
-/** `handed`: a teammate handed the item over. `join`: one asks the person to come and look at it with them now. `said`: a row of the inbox that can be answered. */
-export type TeamKind = "handed" | "join" | "said";
+/** `handed`: a teammate handed the item over. `join`: one asks the person to come and look at it with them now. `said`: a row of the inbox that can be answered. `done`: a teammate is done with what the person handed them. */
+export type TeamKind = "handed" | "join" | "said" | "done";
 /** The most answers a question has, and the longest one (sdk/types/itemQuestion.ts). */
 export const TEAM_ANSWERS_MAX = 5;
 const ANSWER_MAX = 60;
@@ -73,7 +73,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
 const id = (v: unknown): v is string => typeof v === "string" && ID.test(v);
 const PRESSES: readonly unknown[] = ["open", "reply", "later", "take", "look", "answer", "pick", "good", "nod", "back"];
-const KINDS: readonly unknown[] = ["handed", "join", "said"];
+const KINDS: readonly unknown[] = ["handed", "join", "said", "done"];
 
 export const teamCommand = (params: TeamWire) => ({ op: "focus_app" as const, appId: "core", viewId: TEAM_VIEW, openIfClosed: false, target: "host" as const, params });
 
@@ -133,7 +133,7 @@ export function takeTeamDigest<T>(items: readonly T[]): { digest: TeamDigest | n
 
 // ---------------------------------------------------------------- what the phone says
 
-export const entrySays = (e: Pick<TeamEntry, "who" | "kind" | "did">): string => (e.kind === "said" ? `${e.who} ${e.did ?? "wrote about"}` : e.kind === "join" ? `${e.who} asks you to join them` : `${e.who} handed this to you`);
+export const entrySays = (e: Pick<TeamEntry, "who" | "kind" | "did">): string => (e.kind === "said" ? `${e.who} ${e.did ?? "wrote about"}` : e.kind === "join" ? `${e.who} asks you to join them` : e.kind === "done" ? `${e.who} is done with this` : `${e.who} handed this to you`);
 /** What was said is in a place, and the rest in an app. */
 export const entryWhere = (e: Pick<TeamEntry, "title" | "app" | "kind">): string => (e.app && e.kind !== "said" ? `${e.title} in ${e.app}` : e.title);
 /** While Mini is locked on the computer: that something waits, and nothing of what it is. */

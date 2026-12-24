@@ -12,6 +12,7 @@ import { READING } from "./ready/reading";
 import { PLAN } from "./ready/plan";
 import { AHEAD } from "./ready/ahead";
 import { EVERYDAY } from "./ready/everyday";
+import { AFTER } from "./ready/happened";
 import { TEAM } from "./ready/team";
 import { TIDY } from "./ready/tidy";
 import { WORK } from "./ready/work";
@@ -188,6 +189,8 @@ export interface Routine {
   /** Answers taken from what happened, for a run its event starts: the input's name and the payload's key (events.ts). */
   eventInputs?: Record<string, string>;
   cooldownSec?: number;
+  /** The most times something may start it in 24 hours (eventRest.ts). Absent: the usual number. */
+  perDay?: number;
   tzOffsetMinutes: number;
   /** Also trigger this Bot after each run (event `recipes.routine.fired` unless set). */
   botTrigger?: BotRef;
@@ -311,7 +314,7 @@ export const SKIPPED_NOTE = "Skipped, as you asked";
 export const MAX_HISTORY = 20;
 /** A routine that fails this many times in a row is switched off (the host counts, see schedule.rs `pauseAfterFailures`). */
 export const PAUSE_AFTER_FAILURES = 5;
-export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", again: "when-again:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:", listRuns: "list-runs:", listRest: "list-rest:", waitingRun: "waiting-run:", waitingRuns: "waiting-runs", team: "team:", teamRuns: "team-runs:", teamDealt: "team-dealt:" } as const;
+export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", again: "when-again:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:", listRuns: "list-runs:", listRest: "list-rest:", waitingRun: "waiting-run:", waitingRuns: "waiting-runs", day: "event-day:", next: "event-turn:", appTold: "event-told:", appMisses: "event-misses:", team: "team:", teamRuns: "team-runs:", teamDealt: "team-dealt:" } as const;
 
 export const CATEGORIES: { value: Category | "all" | "mine"; label: string }[] = [
   { value: "all", label: "All" },
@@ -497,6 +500,7 @@ export const BUILTIN: Recipe[] = [
   ...TIDY,
   ...WORK,
   ...HOME,
+  ...AFTER,
   ...READING,
   ...EVERYDAY,
   ...PLAN,
@@ -1407,6 +1411,8 @@ export interface RoutineCreateInput {
   /** Answers taken from what happened: input name → the payload's key ("url", "title"…). */
   eventInputs?: Record<string, string>;
   cooldownSec?: number;
+  /** The most times something may start it in 24 hours. */
+  perDay?: number;
   /** IANA zone for daily / weekday schedules (wins over `tzOffsetMinutes`). */
   timeZone?: string;
   /** Hold scheduled runs while a Focus session is on. */
@@ -1423,7 +1429,7 @@ export type RecipesActions = {
   "recipes.delete.v1": { input: { id: string; expectedUpdatedAt?: number }; output: { deleted: boolean; reset?: boolean; undo?: RecipesUndo } };
   "recipes.restore.v1": { input: { id: string; keptAt: number; expectedUpdatedAt?: number }; output: { recipe: Recipe; undo?: RecipesUndo } };
   "recipes.run.v1": { input: RunInput; output: RunOutput };
-  "recipes.trigger.event.v1": { input: { event: string; payload?: Record<string, unknown>; conversationId?: string }; output: { records: RunRecord[]; started?: number } };
+  "recipes.trigger.event.v1": { input: { event: string; payload?: Record<string, unknown>; conversationId?: string }; output: { records: RunRecord[]; started?: number; busy?: number; later?: number } };
   "recipes.run.undo.v1": { input: RunUndoInput; output: RunUndoOutput };
   "recipes.run.answer.v1": { input: RunAnswerInput; output: RunOutput };
   /** The names of the events some routine that is on waits for: an app asks before it tells Recipes anything. */
@@ -1438,8 +1444,8 @@ export type RecipesActions = {
   "recipes.routines.resume.v1": { input: { expected?: string }; output: { on: number; undo?: RecipesUndo } };
   "recipes.routine.create.v1": { input: RoutineCreateInput; output: { routine: Routine; schedule?: unknown; timeZone: { offsetMinutes: number; source: TzSource; zone?: string }; note?: string; undo?: RecipesUndo } };
   "recipes.routine.skip.v1": { input: { id: string; skip?: boolean; until?: number; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo: RecipesUndo } };
-  "recipes.routine.pause.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo?: RecipesUndo } };
-  "recipes.routine.resume.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo?: RecipesUndo } };
+  "recipes.routine.pause.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; /** Null: it was so already. */ undo?: RecipesUndo | null } };
+  "recipes.routine.resume.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; /** Null: it was so already. */ undo?: RecipesUndo | null } };
   "recipes.routine.run.v1": { input: { id: string; wait?: boolean; alone?: boolean }; output: { started: boolean; skipped?: boolean; reason?: string; record?: RunRecord } };
   /** Run it once more on what a kept run was for: only the person (whenAgain.ts). */
   "recipes.routine.again.v1": { input: { id: string; runId: string }; output: { record: RunRecord } };
@@ -1452,7 +1458,7 @@ export type RecipesActions = {
   "recipes.widget.next.v1": { input: { limit?: number } | undefined; output: RoutinesWidget };
   /** "Run a recipe" (oneRecipe.ts): one recipe with its button, and what there is to choose from. */
   "recipes.widget.run.v1": { input: { recipe?: string } | undefined; output: import("@mini/types").WidgetData };
-  "recipes.widget.recipes.v1": { input: { recipe?: string } | undefined; output: { choices: import("@mini/types").WidgetChoice[]; none?: string } };
+  "recipes.widget.recipes.v1": { input: { recipe?: string; find?: string } | undefined; output: { choices: import("@mini/types").WidgetChoice[]; more?: true; none?: string } };
   "recipes.launcher.recipes.v1": { input: { app?: string; all?: boolean; query?: string } | undefined; output: import("@mini/types").LauncherAnswer };
   "recipes.page.links.v1": { input: Record<string, never> | undefined; output: import("@mini/sdk/page-links").PageLinks };
   "recipes.launcher.routines.v1": { input: Record<string, never> | undefined; output: import("@mini/types").LauncherAnswer };

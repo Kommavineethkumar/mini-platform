@@ -8,6 +8,7 @@ Real shells in Mini with tabs, split panes, profiles, snippets and shell integra
 | --- | --- | --- |
 | [List terminal sessions](#list-terminal-sessions) | Lists open shell sessions with their folder, process id, whether they are still running and whether a command runs in them now, and the coding agent running in each (Claude Code, Codex and so on) with what it is doing. | Reads |
 | [Read terminal output](#read-terminal-output) | The visible text and recent scrollback of a terminal session (the active one by default). | Reads |
+| [Whether a note can be opened as steps](#whether-a-note-can-be-opened-as-steps) | Tells Notes whether the experiment “Work through a note's commands” is on, so that it offers a note's commands to Terminal only then. | Reads |
 | [Follow a project command](#follow-a-project-command) | Waits up to waitSeconds (default 30, at most 55) for a command started with terminal.task.run.v1 to finish. | Reads |
 | [Open a terminal session](#open-a-terminal-session) | Starts a shell session and shows it in the Terminal view (open the view first), in a new tab or split beside the focused pane. | Changes |
 | [Clear the terminal screen](#clear-the-terminal-screen) | Clears the visible screen of the active terminal session (the shell keeps running). | Changes |
@@ -80,6 +81,26 @@ const out = await ctx.invoke("terminal.output.v1", {});
 | `sessionId` | string |  |
 | `title` | string |  |
 | `text` | string |  |
+
+## Whether a note can be opened as steps
+
+`terminal.steps.ready.v1`
+
+Tells Notes whether the experiment “Work through a note's commands” is on, so that it offers a note's commands to Terminal only then. For the Notes app; it answers nothing to an agent.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("terminal.steps.ready.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` | boolean |  |
 
 ## Follow a project command
 

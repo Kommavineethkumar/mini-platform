@@ -3,7 +3,8 @@
 import { Checkbox, Segmented, Select } from "@mini/kit";
 import type { JSX } from "preact";
 import type { Recipe } from "../core";
-import { burstWords, fillFor, thingsFor } from "../events";
+import { perDayOf } from "../eventRest";
+import { burstWords, fillFor, knownEvent, thingsFor } from "../events";
 import { InputsForm } from "./Detail";
 
 export type WhenKind = "schedule" | "event";
@@ -22,8 +23,10 @@ export function WhenSwitch({ value, onChange, hand }: { value: WhenKind | "hand"
 }
 
 /** Said under the event that was picked, so a second one right after the first is no surprise. */
-export function BurstLine({ event, cooldown }: { event: string; cooldown: string }) {
-  const words = event ? burstWords(Number(cooldown) || 0, event) : "";
+export function BurstLine({ event, cooldown, perDay }: { event: string; cooldown: string; perDay: string }) {
+  // The day's usual limit is far off for what comes now and then, so it is said once the person picked their own, or beside a pause.
+  const pause = Number(cooldown) || 0, most = perDay || pause > 0 ? perDayOf({ ...(perDay ? { perDay: Number(perDay) } : {}), triggerOnEvent: event }) : undefined;
+  const words = event ? burstWords(pause, event, most) : "";
   return words ? <div class="rc-sub">{words}</div> : null;
 }
 

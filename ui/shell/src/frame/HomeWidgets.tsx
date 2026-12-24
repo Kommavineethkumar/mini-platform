@@ -3,9 +3,9 @@
 // sidebar's cards are (sidebar/Widgets.tsx): the same audience filter, the same state line, the same buttons. The host is told they are
 // on screen only while Home is there and the window can be seen; nothing here asks again by itself.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, formatShortcut, Icon, IconButton, MenuItem, MenuSep, Popover, useCountdown, WidgetStateLine } from "@mini/kit";
+import { formatShortcut, Icon, IconButton, MenuItem, MenuSep, Popover, useCountdown, WidgetStateLine } from "@mini/kit";
 import type { WidgetData } from "@mini/types";
-import { api } from "../api/client";
+import { WidgetIcon } from "./widgetIcon";
 import { homeSize } from "../state/homeWidgets";
 import { moveWidgetOnHome, takeWidgetOff } from "../state/homeWidgetsStore";
 import { appColor } from "../state/projects";
@@ -72,7 +72,7 @@ function Card({ w, index, count, onMove }: { w: SidebarWidget; index: number; co
   return (
     <li class="home-card hkw" data-hkw={w.id} data-widget={`${w.app}/${w.widget}`} data-rest-scope="" style={{ "--app": appColor(w.app), "--share": "100%" }}>
       <div class="home-card-head">
-        <AppIcon src={api.iconUrl(w.app)} size={16} fallback="box" />
+        <WidgetIcon app={w.app} widget={w.widget} size={16} />
         <h4 class="home-card-name">
           <button type="button" class="hkw-open" aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight" onClick={open} {...menuAt((x, y) => setMenu({ x, y }))}
             onKeyDown={(e) => {

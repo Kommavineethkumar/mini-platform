@@ -1,14 +1,16 @@
 // @vitest-environment happy-dom
 // Start by goal from the command bar and from the choice shown after "Skip for now".
+import { GOALS_IN_SIGHT, START_GOALS, goalApps } from "@mini/types";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { noteBundledApps, resetBundledAppsForTest } from "../state/bundledApps";
 import { emptyLayout } from "../state/layout";
-import { apps, firstRunChoice, layout, paletteOpen, skipOnboarding, toasts } from "../state/store";
+import { api } from "../api/client";
+import { apps, contexts, firstRunChoice, layout, paletteOpen, skipOnboarding, toasts } from "../state/store";
 import { must } from "../testSupport";
 import { FirstRunChoice } from "./FirstRunChoice";
-import { GOALS_GROUP_KEY, withGoals } from "./goalCommands";
+import { GOALS_GROUP_KEY, startGoalFor, withGoals } from "./goalCommands";
 import { Palette } from "./Palette";
 
 const { install, list, catalog } = vi.hoisted(() => ({ install: vi.fn(), list: { ids: [] as string[] }, catalog: vi.fn() }));
@@ -50,7 +52,7 @@ it("finds a goal by its words, opens its apps side by side, and lists none in th
   act(() => must(goals()[0]).click());
   await flush();
   expect(paletteOpen.value).toBe(false);
-  expect(open()).toEqual([["dev.mini.reader", { startWith: "sample" }], ["dev.mini.notes", null]]);
+  expect(open()).toEqual([["dev.mini.reader", { startWith: "sample" }], ["dev.mini.notes", { startWith: "note", title: "Notes from my reading" }]]);
 });
 
 it("stays silent for a goal that cannot start here, and for words that are not one", async () => {
@@ -80,6 +82,47 @@ it("keeps a row the words name above the goals", () => {
   expect(withGoals([g("Apps", ["Canvas"])], [goal], "quiet hour").map((x) => x.title)).toEqual(["Get something done", "Apps"]);
 });
 
+it("keeps six in sight after Skip for now, and the rest one press away in two groups", async () => {
+  apps.value = [];
+  catalog.mockResolvedValue(START_GOALS.flatMap(goalApps).map((id) => entry(id, id)));
+  act(() => { render(h(FirstRunChoice, {}), root); });
+  act(() => { skipOnboarding(); });
+  await flush();
+  const seen = () => [...root.querySelectorAll<HTMLElement>("[data-goal]")];
+  expect(seen()).toHaveLength(GOALS_IN_SIGHT);
+  expect(root.textContent).toContain("Press 1 to 6");
+  act(() => must([...root.querySelectorAll("button")].find((b) => b.textContent === "More things to do")).click());
+  await flush();
+  expect(seen()).toHaveLength(START_GOALS.length);
+  expect([...root.querySelectorAll("h3")].map((x) => x.textContent)).toEqual(["At work", "At home"]);
+  expect(document.activeElement).toBe(seen()[GOALS_IN_SIGHT]);
+});
+
+it("opens the goal although another read of the app list overtakes its own", async () => {
+  act(() => { render(h(FirstRunChoice, {}), root); });
+  act(() => { skipOnboarding(); });
+  await flush();
+  install.mockImplementation(async () => { setTimeout(() => { list.ids = ["dev.mini.schedule"]; }, 60); return { status: "installed", app: { id: "dev.mini.schedule" } }; });
+  await act(() => { must(root.querySelector<HTMLElement>('[data-goal="week"]')).click(); });
+  await vi.waitFor(() => expect(open()).toEqual([["dev.mini.schedule", { startWith: "week" }]]));
+});
+
+it("adds and opens a goal for the Dashboard's first card, and for nobody else", async () => {
+  expect(startGoalFor("dev.mini.dashboard", "library", { goal: "week" })).toBe(true);
+  expect(startGoalFor("dev.mini.notes", "library", { goal: "week" })).toBe(false);
+  expect(startGoalFor("dev.mini.dashboard", "settings", { goal: "week" })).toBe(false);
+  expect(startGoalFor("dev.mini.dashboard", "library", { goal: "nope" })).toBe(false);
+  expect(startGoalFor("dev.mini.dashboard", "library", { goal: "write" })).toBe(false); // its app is here: nothing to add
+  install.mockImplementation(async () => { list.ids = ["dev.mini.schedule"]; return { status: "installed", app: { id: "dev.mini.schedule" } }; });
+  await flush();
+  expect(install).toHaveBeenCalledTimes(1);
+  expect(open()).toEqual([["dev.mini.schedule", { startWith: "week" }]]);
+  // One that does not come with this Mini: the Library, as asked.
+  expect(startGoalFor("dev.mini.dashboard", "library", { goal: "idea" })).toBe(true);
+  await flush();
+  expect(layout.value.items.some((i) => i.appId === "core" && i.viewId === "library")).toBe(true);
+});
+
 it("after Skip for now offers goals in place of a blank page, and adds what one needs", async () => {
   apps.value = [];
   noteBundledApps([entry("dev.mini.schedule", "Schedule"), entry("dev.mini.notes", "Notes")]);
@@ -95,4 +138,26 @@ it("after Skip for now offers goals in place of a blank page, and adds what one 
   expect(install).toHaveBeenCalledExactlyOnceWith({ kind: "catalog", from: "local", packageId: "dev.mini.schedule", version: "1.0.0" }, { kind: "user", trustFirstParty: true });
   expect(open()).toEqual([["dev.mini.schedule", { startWith: "week" }]]);
   expect(firstRunChoice.value).toBe(false);
+});
+
+it("gives a workspace with no folder one, for a goal that works on files, and says so in its row", async () => {
+  apps.value = [app("dev.mini.editor", "Editor"), app("dev.mini.terminal", "Terminal")];
+  list.ids = ["dev.mini.editor", "dev.mini.terminal"];
+  const has = (folder?: string) => ({ local: [{ id: "local:ws_1", name: "Personal", ...(folder ? { folder } : {}) }], accounts: [], active: { workspace: "local:ws_1" } }) as never;
+  contexts.value = has();
+  const seed = vi.spyOn(api, "seedWorkspace").mockImplementation(async () => { expect(open()).toEqual([]); return { id: "local:ws_1", name: "Personal", folder: "/x" }; });
+  vi.spyOn(api, "contexts").mockResolvedValue(has("/x"));
+  vi.spyOn(api, "status").mockResolvedValue({ profile: "/home/pat/.mini" } as never);
+  try {
+    paletteOpen.value = true;
+    act(() => render(h(Palette, {}), root));
+    await flush();
+    await type("coding");
+    expect(goals()[0]?.textContent).toContain("Makes a folder for your files first.");
+    expect(seed).not.toHaveBeenCalled();
+    act(() => must(goals()[0]).click());
+    await vi.waitFor(() => expect(open().map(([id]) => id)).toEqual(["dev.mini.editor", "dev.mini.terminal"]));
+    expect(seed).toHaveBeenCalledExactlyOnceWith("local:ws_1");
+    expect(toasts.value.at(-1)?.text).toBe("Your files go in ~/.mini/workspaces/personal");
+  } finally { contexts.value = null; vi.restoreAllMocks(); }
 });
