@@ -195,6 +195,8 @@ export const BOARD_GROUP_ACTION = "board:group";
 
 /** "Read later" in a tab's menu: the tab's page goes on the list (../readLater.ts). */
 export const READ_LATER_ACTION = "readLater";
+/** "Read this group later" in a group's header menu: every web page of the tab's group goes on the list. */
+export const READ_GROUP_LATER_ACTION = "readGroupLater";
 
 const muteVerb = (muted: boolean) => (muted ? "mute" : "unmute");
 /** What the sidebar says about an unsettled mute, next to any other subtitle. */
@@ -217,6 +219,7 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
     if (t.group && s.groups.some((g) => g.id === t.group)) {
       out.push({ id: RENAME_GROUP_ACTION, label: "Rename group…" });
       out.push({ id: UNGROUP_ACTION, label: "Ungroup" });
+      if (isWebUrl(t.url)) out.push({ id: READ_GROUP_LATER_ACTION, label: "Read this group later" });
     }
   }
   if (away) out.push({ id: "rehome", label: "Pin this page instead" });
@@ -1085,6 +1088,8 @@ export type Effect =
   | { kind: "boardGroup"; id: string; groupId: string }
   /** Save this tab's page to Read later (../readLater.ts). */
   | { kind: "readLater"; id: string }
+  /** Save every page of this tab's group to Read later. */
+  | { kind: "readGroupLater"; id: string; groupId: string }
   | { kind: "closeGroup"; id: string; groupId: string }
   /** A group was taken apart (`ungroup`): its tabs stay open. Only the words for the toast. */
   | { kind: "ungrouped"; id: string; name: string; count: number }
@@ -1432,6 +1437,11 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
       if (t.private) throw new CommandError("conflict", "Pages in private tabs are not saved to Read later.");
       if (!isWebUrl(t.url)) throw new CommandError("conflict", "Only web pages can be saved to Read later.");
       return { actions: [], effects: [{ kind: "readLater", id: t.id }] };
+    case READ_GROUP_LATER_ACTION:
+      if (t.private) throw new CommandError("conflict", "Pages in private tabs are not saved to Read later.");
+      if (t.agent) throw new CommandError("conflict", "The agent's tabs are not in a group of yours.");
+      if (!t.group) throw new CommandError("conflict", "Put this tab in a group first.");
+      return { actions: [], effects: [{ kind: "readGroupLater", id: t.id, groupId: t.group }] };
     case COPY_LINKS_GROUP: case COPY_LINKS_WINDOW: {
       if (t.private) throw new CommandError("conflict", "Private tabs can't copy other tabs' links.");
       if (t.agent) throw new CommandError("conflict", "Agent tabs can't copy other tabs' links.");

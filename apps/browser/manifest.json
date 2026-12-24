@@ -2932,6 +2932,26 @@
       "handler": "ui"
     },
     {
+      "id": "browser.tabs.readGroupLater.v1",
+      "title": "Read this group later",
+      "description": "Saves the pages of the group the tab in front is in to the person's Read later list. It reads nothing back. Private tabs and tabs that are not in a group are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Saves this group's pages to Read later" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
       "id": "browser.widget.tabs.v1",
       "title": "Open tabs widget",
       "description": "The tabs that are open now (never private tabs), as a widget.",
@@ -3360,7 +3380,7 @@
     {
       "id": "browser.kept.list.v1",
       "title": "List kept things",
-      "description": "Lists bookmarks (and highlighted pages when Labs' Gathered highlights is on) as kept.items rows for Notes, newest first. Never history, open tabs or anything from a private tab.",
+      "description": "Lists bookmarks (and, for the person and Notes only, pages waiting on Read later, and highlighted pages when Labs' Gathered highlights is on) as kept.items rows for Notes, newest first. Never history, open tabs or anything from a private tab.",
       "input": {
         "type": "object",
         "properties": {

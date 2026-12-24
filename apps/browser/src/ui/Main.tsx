@@ -32,7 +32,7 @@ import { sayBookmarkRemoved, watchBookmarkPutBack } from "../bookmarkActions";
 import { canCloseDuplicateTabs, canCloseUnpinned, closeDuplicatesWithUndo, closeTabWithUndo, closeUnpinnedWithUndo } from "../closeUndo";
 import { PALETTE_ACTION_IDS, runPaletteAction } from "../paletteActions";
 import { startReadPages } from "../agentReadPages";
-import { learnMinutes, markTabRead, saveTabForLater, startReadLater, waitingRow } from "../readLater";
+import { laterReading, learnArticle, markTabRead, saveTabForLater, startReadLater, waitingRow } from "../readLater";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
 import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, searchChoice, settings, tabs, uid, wakeSnoozed } from "../state";
@@ -193,6 +193,8 @@ function findViewOf(reader: ReaderState | undefined, rewriteFront: boolean, type
   if (reader.state === "loading") return "opening";
   return rewriteFront ? "rewrite" : typeset ? "typeset" : "reader";
 }
+/** The tab shows a saved copy on the Read later page: an article of Reader's, with Reader's own finder. */
+const savedCopyOpen = (t: Tab | null | undefined): boolean => !!t && internalPage(t.url) === "readlater" && !!laterReading.value[t.id];
 const runningDownloads = computed(() => inProgress(downloads.value));
 const activeReader = computed(() => { const t = activeTab.value; return t ? readerFor(t.id) : undefined; });
 const activeBlocked = computed(() => { const t = activeTab.value; return t ? blockedTabs.value[t.id] : undefined; });
@@ -1037,7 +1039,7 @@ export function Main() {
         return;
       }
       setReader(t.id, { state: "ready", article, source: request.source, position: { top: 0 } });
-      learnMinutes(t, article.minutes);
+      learnArticle(t, article);
     } catch (e) {
       if (readerFor(t.id) !== request) return;
       setReader(t.id, null);
@@ -1047,7 +1049,8 @@ export function Main() {
 
   function openFind() {
     // History, Bookmarks, Extensions and the new tab page have a search of their own: Find goes to it.
-    if (!web) { focusPageSearch(); return; }
+    // A saved copy open on the Read later page is an article, and brings Reader's own finder.
+    if (!web && !savedCopyOpen(tab)) { focusPageSearch(); return; }
     if (!findIsCurrent()) return;
     if (findView === "opening" || (findInReader && !readerFinder.peek())) {
       quietToast("Reader is still opening. Try Find again when it’s ready.");
@@ -1080,7 +1083,7 @@ export function Main() {
   const findComposing = useRef(false);
   const findTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const findPage = findDocument(tab, info);
-  const findView = findViewOf(rd, rewriteFront, settings.value.labsTypeset);
+  const findView = savedCopyOpen(tab) ? "reader" : findViewOf(rd, rewriteFront, settings.value.labsTypeset);
   const findInReader = findView === "reader" || findView === "typeset"; // both views bring their own finder
   const findTarget = useRef({ id: tab?.id, page: findPage, view: findView });
   const showFind = find.open && findTarget.current.page === findPage && findTarget.current.view === findView;
@@ -1088,6 +1091,7 @@ export function Main() {
     const current = activeTab.peek();
     if (!current || current.id !== tab?.id || findDocument(current, pages.peek()[current.id]) !== findPage) return false;
     const currentReader = readerFor(current.id);
+    if (savedCopyOpen(current)) return findView === "reader";
     return findViewOf(currentReader, !!readerRewrite(current, currentReader)?.front, settings.peek().labsTypeset) === findView;
   }
   function typeFind(text: string, composing = findComposing.current) {
@@ -1711,8 +1715,9 @@ export function Main() {
             onOpenBackground={(u, after) => openTab(u, { after: after ?? tab?.id, activate: false })} onOpenBeside={beside} onEdit={editBookmarkAsked}
             onOpenGroup={tab?.private ? undefined : (name, urls) => openFolderAsGroup({ name, urls, viewerId: tab?.id })}
             onOpenAtChange={(u) => void openNewTabAtChange(u, tab?.profile, () => openTab(u, { after: tab?.id })).catch(toastErr)} />}
-          {internal === "readlater" && <LazyReadLaterPage viewerId={tab?.id} onOpen={(x) => void openTab(x.url, { after: tab?.id, profile: x.profile ?? null }).catch(toastErr)}
-            onOpenBackground={(x) => void openTab(x.url, { after: tab?.id, activate: false, profile: x.profile ?? null }).catch(toastErr)} onOpenBeside={beside} />}
+          {internal === "readlater" && <LazyReadLaterPage viewerId={tab?.id} viewerPrivate={!!tab?.private} onOpen={(x) => void openTab(x.url, { after: tab?.id, profile: x.profile ?? null }).catch(toastErr)}
+            onOpenBackground={(x) => void openTab(x.url, { after: tab?.id, activate: false, profile: x.profile ?? null }).catch(toastErr)} onOpenBeside={beside}
+            reader={{ prefs, onPrefs: setPrefs, gather: settings.value.labsGathered && !tab?.private }} />}
           {internal === "extensions" && <LazyExtensionsPage />}
           {/* Gathered highlights (Labs): marking passages in Reader, never on a private tab. Nothing changes with the switch off. */}
           {/* Typeset Reader (Labs): the same article set as a typeset page with notes in the margin; never marks a private tab. It scales
