@@ -464,7 +464,7 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 .bd-compare-tag:hover { background-image: linear-gradient(var(--hover), var(--hover)); }
 /* Under 720 px one thing at a time, full height: the app or the chat (the switch under the header), with the box always there. The
    side that is not shown stays loaded, so the app keeps what was typed into it. */
-.bd-work-side { flex: none; display: flex; justify-content: center; padding: var(--sp-15) var(--sp-2); border-bottom: 1px solid var(--hair); }
+.bd-work-side { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2); border-bottom: 1px solid var(--hair); }
 .bd-narrow .bd-work { --bd-stage-min: 0px; display: flex; flex-direction: column; }
 .bd-narrow .bd-work-stage { order: -1; flex: 1; padding: var(--sp-2); }
 .bd-narrow .bd-work > .bd-thread { flex: none; }
@@ -477,6 +477,10 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 /* The words say it; without the pictures the bar keeps to one row. */
 .bd-narrow .bd-stage-bar { gap: var(--sp-1); }
 .bd-narrow .bd-stage-bar .btn > [aria-hidden], .bd-narrow .bd-hint-keys { display: none; }
+/* With the no-code view the app's own tools share that row. They go with the app: the chat has only the switch back. */
+.bd-side-tools { display: flex; align-items: center; min-width: 0; }
+.bd-side-tools:empty, .bd-narrow[data-side="chat"] .bd-side-tools { display: none; }
+.bd-side-tools .bd-stage-tools .btn > [aria-hidden] { display: none; }
 .bd-eye { font-size: var(--fs-meta); letter-spacing: var(--track-body); color: var(--muted); }
 .bd-title { font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 .bd-act { display: flex; gap: var(--sp-2); }
