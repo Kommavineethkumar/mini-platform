@@ -456,5 +456,14 @@
       },
       "privacy": "private"
     }
+  ],
+  "settings": [
+    {
+      "key": "labsFocusTasks",
+      "type": "boolean",
+      "title": "Labs: Start from your tasks",
+      "description": "Before a focus block starts, lists your own open tasks from the Team board under the Start button: past their date or due within a week first, then those under way. Pressing one puts its title in the intention; you still press Start. When a block that came from a task completes, Open task opens it on the board. Focus only reads the board and never changes a task; without Team board nothing is asked or shown. Off by default; also in Settings › Labs.",
+      "default": false
+    }
   ]
 }

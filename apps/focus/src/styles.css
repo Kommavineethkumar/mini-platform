@@ -462,3 +462,25 @@ body {
   font-variant-numeric: tabular-nums;
   vertical-align: middle;
 }
+
+/* Labs (labs.ts), each only drawn while its switch is on. */
+.lab-line { margin: 0; max-width: 320px; font-size: var(--fs-sm); color: var(--muted); text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
+
+/* Start from your tasks: a quiet list under the Start button (FocusTasksView.tsx). */
+.lab-tasks { display: grid; gap: var(--sp-1); width: 100%; max-width: 320px; justify-items: start; }
+.lab-tasks h3 { margin: 0; padding-inline: var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.lab-tasks ul { width: 100%; margin: 0; padding: 0; list-style: none; }
+.lab-tasks > .mini-linkbtn { margin-inline-start: var(--sp-2); }
+.lab-task {
+  display: flex; align-items: baseline; gap: var(--sp-2);
+  width: 100%; min-height: var(--hit); padding: var(--sp-1) var(--sp-2);
+  border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent;
+  font: inherit; font-size: var(--fs-body); line-height: var(--lh-tight); text-align: start; color: var(--ink2); cursor: pointer;
+}
+.lab-task:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.lab-task[aria-pressed="true"] { background: var(--sel); color: var(--ink); }
+.lab-task:disabled { opacity: var(--op-disabled); cursor: default; }
+.lab-task:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.lab-task-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lab-task-m { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--muted); }
+@media (forced-colors: active) { .lab-task[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
