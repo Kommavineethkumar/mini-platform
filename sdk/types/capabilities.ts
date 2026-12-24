@@ -7,7 +7,7 @@ export const CAPABILITY_IDS = [
   "storage.kv", "storage.docs", "storage.person", "host.fs", "host.git", "host.pty", "host.process", "net.fetch", "host.webview", "vault", "model", "condense",
   "actions.invoke", "notify", "portal.api", "shell.views", "activity.read", "browser.data", "schedule", "speech", "device.microphone",
   "shell.sidebar", "host.service", "host.metrics", "system.read", "collab.messages",
-  "channels.read", "channels.send", "host.desktop", "skills.write", "shell.launcher",
+  "channels.read", "channels.send", "host.desktop", "skills.write", "shell.launcher", "net.listen",
 ] as const;
 
 export interface CapInfo { id: string; title: string; sentence: string; sensitive: boolean }
@@ -38,6 +38,7 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     // Not capabilities an app can ask for: what a person said always to while using one (crates/mini-host/src/net_ask.rs).
     case "net.fetch.local": return { id, title: "An address on your own network", sentence: typeof k.at === "string" ? `Reach ${k.at} on your own network` : "Reach an address on your own network", sensitive: true };
     case "vault.send": return { id, title: "Send a saved key", sentence: `Send ${typeof k.item === "string" && k.item ? `“${k.item}”` : "a saved key or password"}${typeof k.origin === "string" ? ` to ${k.origin.replace(/^https:\/\/(.*?)(?::443)?$/, "$1").replace(/^(http:.*):80$/, "$1")}` : ""}. It is never shown to the app`, sensitive: true };
+    case "net.listen": return { id, title: "Answering other programs", sentence: "Answer other programs on this computer, at an address only this computer can reach, while its window is open", sensitive: true };
     case "host.webview": return { id, title: "Web pages", sentence: "Show web pages inside Mini", sensitive: false };
     case "vault": return { id, title: "Vault", sentence: "Use saved logins and keys when you or a rule allows it. Secrets are never shown to the app", sensitive: true };
     case "model": return { id, title: "AI models", sentence: "Ask your connected AI models, using your keys", sensitive: false };
@@ -115,6 +116,8 @@ export const CAPABILITY_REACH: Record<CapId, { local: boolean; programs: boolean
   "skills.write": { local: true, programs: true },
   // A command it adds may run another app's action, which may hold a terminal, once the person agreed to it.
   "shell.launcher": { local: true, programs: true },
+  // Only this computer can ask it, and it gives what the app handed over; it reaches nothing by itself.
+  "net.listen": { local: true, programs: false },
 };
 const reachOf = (id: string) => (Object.hasOwn(CAPABILITY_REACH, id) ? CAPABILITY_REACH[id as CapId] : undefined);
 /** Whether nothing this request allows sends data over the network. False for an id this version does not know. */

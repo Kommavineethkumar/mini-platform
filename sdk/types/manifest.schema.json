@@ -275,7 +275,8 @@
               "channels.send",
               "host.desktop",
               "skills.write",
-              "shell.launcher"
+              "shell.launcher",
+              "net.listen"
             ]
           },
           "reason": {
@@ -941,7 +942,8 @@
           "channels.send",
           "host.desktop",
           "skills.write",
-          "shell.launcher"
+          "shell.launcher",
+          "net.listen"
         ]
       },
       "type": "array",

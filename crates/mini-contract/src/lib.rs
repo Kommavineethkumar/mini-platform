@@ -888,6 +888,7 @@ pub const CAPABILITIES: &[&str] = &[
     "host.desktop",
     "skills.write",
     "shell.launcher",
+    "net.listen",
 ];
 
 /// Capabilities granted without a review prompt. (`shell.views` is not here: an app may always open
