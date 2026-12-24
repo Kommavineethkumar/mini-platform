@@ -2,7 +2,7 @@
 // scanner away, and the rest are chosen so a blue signature stays blue and a red stamp red. Pure.
 import type { Raster } from "./raster";
 
-export interface Few { /** One number for each dot. */ dots: Uint8Array; w: number; h: number; /** `parts` bytes for each colour. */ colours: Uint8Array; parts: 1 | 3; /** So much of what has a colour lost it: red ink that came out grey. */ faded: number }
+export interface Few { /** One number for each dot. */ dots: Uint8Array; w: number; h: number; /** `parts` bytes for each colour. */ colours: Uint8Array; parts: 1 | 3; /** So much of what has a colour lost it: red ink that came out grey. */ faded: number; /** The part of the picture that has a colour. */ strong: number }
 
 const BITS = 5, CUT = 8 - BITS, SIDE = 1 << BITS;
 
@@ -89,7 +89,7 @@ export function inFew(raster: Raster, paper = paperOf(raster)): (most: number) =
       bright += n;
       if (Math.max(...was.map((v, p) => Math.abs(v - now[p]))) > 30) faded += n;
     }
-    return { dots, w, h, parts, faded: bright > dots.length * 0.0004 ? faded / bright : 0, colours: Uint8Array.from(middles.flatMap((at) => at.map((v) => Math.round(Math.min(255, Math.max(0, v)))))) };
+    return { dots, w, h, parts, faded: bright > dots.length * 0.0004 ? faded / bright : 0, strong: bright / Math.max(1, dots.length), colours: Uint8Array.from(middles.flatMap((at) => at.map((v) => Math.round(Math.min(255, Math.max(0, v)))))) };
   };
 }
 

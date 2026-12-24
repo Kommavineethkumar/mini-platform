@@ -151,7 +151,8 @@ describe("what a picture is", () => {
     // Sixteen greys, as an old scanner gives them, with waves that look a little like lines of words.
     const w = 1200, h = 800, sea = new Uint8Array(w * h), next = chance(5);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) sea[y * w + x] = Math.round((y < h / 2 ? 205 - (y / h) * 30 : 78) / 17) * 17;
-    for (let i = 0; i < 900; i++) { const at = (h / 2 + Math.floor(next() * (h / 2 - 6))) * w + Math.floor(next() * (w - 40)); for (let r = 0; r < 4; r++) sea.fill(136, at + r * w, at + r * w + 14 + next() * 24); }
+    for (let i = 0; i < 900; i++) { const at = (h / 2 + Math.floor(next() * (h / 2 - 6))) * w + Math.floor(next() * (w - 40)); for (let r = 0; r < 4; r++) sea.fill(102, at + r * w, at + r * w + 14 + next() * 24); }
+    for (let mast = 0; mast < 9; mast++) for (let y = 220; y < 420; y++) sea.fill(17, y * w + 90 + mast * 125, y * w + 94 + mast * 125);
     const made = await crunch(asPicture({ data: sea, w, h, parts: 1 }, { w: 330, h: 220 }), noJpeg);
     expect(made?.rungs.some(({ key }) => key.startsWith("ink"))).toBe(false);
   });
@@ -160,7 +161,8 @@ describe("what a picture is", () => {
     const page = print(1200, 1700), marks = [[200, 60, 60], [46, 125, 80], [230, 150, 40]];
     for (let row = 0; row < 30; row++) for (let y = 0; y < 18; y++) for (let x = 0; x < 90; x++) page.data.set(marks[row % 3], ((140 + row * 40 + y) * 1200 + 1090 + x) * 3);
     expect(inFew(page)(4).faded).toBeGreaterThan(0.25);
-    const few = (await kindOf(page))?.rungs.filter(({ key }) => key.startsWith("few")) ?? [];
+    const rungs = (await kindOf(page))?.rungs ?? [], few = rungs.filter(({ key }) => key.startsWith("few"));
+    expect(rungs.some(({ key }) => key.startsWith("ink"))).toBe(false);
     expect(few.length).toBeGreaterThan(0);
     for (const { write } of few) for (const mark of marks) {
       const palette = Array.from({ length: (write.palette?.length ?? 0) / 3 }, (_, i) => write.palette?.subarray(i * 3, i * 3 + 3) ?? []);

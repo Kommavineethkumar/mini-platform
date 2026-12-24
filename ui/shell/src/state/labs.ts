@@ -450,8 +450,11 @@ export type LabId =
   | "pdfpages"
   | "fillsign"
   | "collectpage"
+  | "earliertimes"
+  | "afterwards"
+  | "during"
+  | "nextSteps"
   | "smallpdf";
- "collectpage" | "earliertimes" | "afterwards" | "during" | "nextSteps";
 
 export type LabSwitch =
   | { kind: "core"; key: string }

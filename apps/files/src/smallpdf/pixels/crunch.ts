@@ -124,6 +124,8 @@ export function lookAt(raster: Raster): Look {
   return as(paper.share > 0.4 || ground.share > 0.4 ? "mixed" : "photo");
 }
 const SPOILED = 0.015;
+/** A page with more colour than this says something with it, as a list with red and green marks does. It never becomes black and white. */
+const COLOURFUL = 0.01;
 
 /** The part of the page a few colours are not enough for, and how many parts have strong colour. */
 function spoiled({ data, w, h, parts }: Raster, paper: ReturnType<typeof paperOf>, tried: Few): { share: number; tiles: number; colour: number } {
@@ -274,7 +276,7 @@ export async function crunch(picture: Picture, jpeg: OpenJpeg, rest: () => Promi
   await rest();
   // Light that falls unevenly would leave stripes in few colours. As ink it can still be read.
   const { bent } = look;
-  const two = picture.packed.how !== "jpeg" && picture.packed.bits === 1, asInk = drawn.w > 140 && drawn.h > 140 && !picture.clear && main.raster.w > 300;
+  const two = picture.packed.how !== "jpeg" && picture.packed.bits === 1, asInk = drawn.w > 140 && drawn.h > 140 && !picture.clear && main.raster.w > 300 && look.few(16).strong < COLOURFUL;
   const ladder = (two ? [INK] : bent ? [...LADDERS.mixed, INK] : LADDERS[look.kind]).filter((step) => asInk || step !== INK);
   for (const step of ladder) {
     const key = `${step.as} ${step.dpi} ${"quality" in step ? step.quality : "most" in step ? step.most : ""}`;
