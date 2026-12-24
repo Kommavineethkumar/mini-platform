@@ -30,7 +30,7 @@ import { TeamDialog } from "./TeamDialog";
 import { sayPrice, sayYear } from "./Price";
 import { LimitDialog } from "./LimitDialog";
 import { type Limit, maySetLimit } from "./limit";
-import { teamText } from "./teamFile";
+import { teamCsv, teamText } from "./teamFile";
 import { TeamHead, TeamList } from "./TeamList";
 import { TeamPage } from "./TeamPage";
 import { isLong, needsMe, type Row, subKey, type Told, yearly } from "./teamSubs";
@@ -221,6 +221,11 @@ export function App() {
     if (!(await copyText(teamText(team ?? "the team", subs.rows, today, sayPrice, sayYear, subs.limit?.limit)))) throw new Error("The list could not be copied from this window.");
     say("Copied as text");
   });
+  const exportTeam = () => attempt(async () => {
+    const name = `subscriptions-${today}.csv`;
+    if (!saveCsv(name, teamCsv(subs.rows))) throw new Error("The file could not be saved from this window.");
+    say(`Exported ${name}`);
+  });
   const exportAs = (format: "csv" | "ics") => attempt(async () => {
     const f = await bills.call("bills.export.v1", { format });
     if (format === "ics" && !f.count) throw new Error("No bill has a payment to come, so there is nothing for a calendar.");
@@ -393,6 +398,7 @@ export function App() {
         {subs.rows.some((r) => r.where !== "over") && <MenuItem icon="copy" onClick={pick(copyTeam)}>Copy as text</MenuItem>}
         {subs.can && maySetLimit(me) && <MenuItem icon="flag" sub={subs.limit && sayPrice(subs.limit.limit.amount, subs.limit.limit.currency)} onClick={pick(() => setDialog({ kind: "limit" }))}>Limit for a year</MenuItem>}
         <MenuItem icon="bell" sub={reminder.on ? clock(reminder.at) : undefined} onClick={pick(() => setDialog({ kind: "remind" }))}>Remind me in the morning</MenuItem>
+        {subs.rows.length > 0 && <><MenuSep /><MenuItem icon="download" onClick={pick(exportTeam)}>Export as CSV</MenuItem></>}
       </Popover>}
       {more && list && !onTeam && <Popover x={more.x} y={more.y} width={250} label="More" onClose={() => setMore(null)}>
         {running && <MenuItem icon="copy" onClick={pick(copy)}>Copy as text</MenuItem>}
