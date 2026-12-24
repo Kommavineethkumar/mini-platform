@@ -260,6 +260,9 @@ export function Asks({ list, now, onOpen }: AsksProps) {
   const shown = all ? views : views.slice(0, ASKS_SHOWN);
   const hidden = views.length - shown.length;
 
+  // Someone who may only look has nothing to do under an empty list, so it stays away until somebody asks.
+  if (room && rs.status !== "loading" && !canWrite && !error && !notice && views.length === 0) return null;
+
   return (
     <section class="asks" aria-labelledby={`${formId}-h`}>
       <header class="asks-head">
