@@ -2,10 +2,11 @@
 // question to them; and the tasks that wait on this one. A question is a comment on the blocker, sent only by its button.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Icon, ago, useFocusScope } from "@mini/kit";
-import { finishedNote } from "@mini/briefs/handover";
+import { finishedNote, readyNote } from "@mini/briefs/handover";
 import type { BlockedBy, BoardData, Comment, Person, Task } from "./core";
 import { boardDoneColumn } from "./core";
 import { CommentText } from "./LinkedText";
+import { reviewColumnOf } from "./reviewAsk";
 import { tellOnce, type TellApi } from "./tellOnce";
 import { askBody, holderOf, holderWords, waitingOn, type Holder } from "./whoWaits";
 import "./waits.css";
@@ -13,22 +14,29 @@ import "./waits.css";
 /** Notes longer than this open with "Show all". */
 const LONG = 320;
 
-/** "What was done": the newest finished note of a task that is in Done, with who wrote it and when. */
-export function FinishedNote({ task, data, comments }: { task: Task; data: BoardData; comments: readonly Comment[] | null }) {
+/** The newest note of one kind, with who wrote it and when. Nothing for a note without words. */
+function SaidNote({ title, read, data, comments, ready }: { title: string; read: (c: Comment) => string | undefined; data: BoardData; comments: readonly Comment[] | null; ready?: boolean }) {
   const [all, setAll] = useState(false);
-  const note = useMemo(() => (comments ?? []).filter((c) => finishedNote(c) !== undefined).sort((a, b) => b.createdAt - a.createdAt)[0], [comments]);
-  const words = note && finishedNote(note);
-  if (data.board.personal || task.column !== boardDoneColumn(data.board) || !note || !words) return null;
+  const note = useMemo(() => (comments ?? []).filter((c) => read(c) !== undefined).sort((a, b) => b.createdAt - a.createdAt)[0], [comments, read]);
+  const words = note && read(note);
+  if (!note || !words) return null;
   const long = words.length > LONG || words.split("\n").length > 5;
   return (
-    <section class="done-note mini-settle-sm" aria-label="What was done">
-      <h3 class="cap">What was done</h3>
+    <section class={`done-note mini-settle-sm${ready ? " ready" : ""}`} aria-label={title}>
+      <h3 class="cap">{title}</h3>
       <div class="done-note-words" data-cut={long && !all ? "" : undefined}><CommentText text={words} people={data.people} /></div>
       {long && <Button size="sm" kind="ghost" expanded={all} onClick={() => setAll((v) => !v)}>{all ? "Show less" : "Show all"}</Button>}
-      <div class="muted done-note-by"><Icon name="check" size={12} /> {note.author.name} · {ago(note.createdAt)}</div>
+      <div class="muted done-note-by"><Icon name={ready ? "eye" : "check"} size={12} /> {note.author.name} · {ago(note.createdAt)}</div>
     </section>
   );
 }
+interface NoteProps { task: Task; data: BoardData; comments: readonly Comment[] | null }
+/** "What was done", on a task that is in Done. */
+export const FinishedNote = ({ task, data, comments }: NoteProps) =>
+  data.board.personal || task.column !== boardDoneColumn(data.board) ? null : <SaidNote title="What was done" read={finishedNote} data={data} comments={comments} />;
+/** "What to look at", on a task that waits for a review. */
+export const ReadyNote = ({ task, data, comments }: NoteProps) =>
+  data.board.personal || task.column !== reviewColumnOf(data.board, boardDoneColumn(data.board)) ? null : <SaidNote title="What to look at" read={readyNote} data={data} comments={comments} ready />;
 
 /** Rows before "Show n more". */
 const SHOWN = 5;

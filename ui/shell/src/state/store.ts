@@ -30,6 +30,7 @@ import { takeLayoutUndo } from "./layoutUndoFirst";
 import { pageIcon, pageTitle } from "./pages";
 import { canProbeWebPop, closeThisWindow, desktopRuntimeId, desktopWindowId, discoverPopWindows, findPopInstance, forgetDesktopPop, isDesktop, isPrimary, openNativeWindow, paramsFit, parseWindowMode, popFrameId, popUrl, probeWebPop, registerWebPop, requestWindows, runtimeUrl, setWebPopRefusalHandler, shouldAnswerUi, showMainWindow, windowsMeta, windowsSupported, type WindowMode } from "./popWindows";
 import { postDesktop } from "./occlusion";
+import { protection, showsLock } from "./lock";
 import { tabDrag, setTabDrag } from "./tabDrag";
 export { tabDrag, setTabDrag } from "./tabDrag";
 import { outsideTabDrop, tabDropRequest } from "./tabDrop";
@@ -173,7 +174,9 @@ export const paletteSeed = signal("");
 export const paletteRow = signal<string | null>(null);
 /** The row the palette presses, as Return would, once it lists it (`pressLauncherRow`). Taken once; gone when the palette closes. */
 export const palettePress = signal<string | null>(null);
-paletteOpen.subscribe((open) => { if (!open) { paletteRow.value = null; palettePress.value = null; } });
+/** A list an app or an agent sent for the person to pick from (`launcher.show`), until the palette has taken it (frame/picker/shown.ts). */
+export const paletteList = signal<MiniEvent | null>(null);
+paletteOpen.subscribe((open) => { if (!open) { paletteRow.value = null; palettePress.value = null; paletteList.value = null; } });
 /** Open the launcher and press one of its rows: what a key bound to `row:<id>` does (state/shortcuts.ts). It asks what that row asks. */
 export function pressLauncherRow(row: string): void {
   batch(() => { openWorkspaceSearch(""); paletteRow.value = row; palettePress.value = row; });
@@ -1104,7 +1107,7 @@ export function deliverParams(itemId: string, params: unknown) {
   handoffTaken(itemId, params);
 }
 
-/** The frame of `itemId` has `params`: a question handed to the Agent in them leaves the pane (state/agentHandoff.ts). */
+/** The frame of `itemId` has `params`: a question handed to the Agent in them, or something sent to the phone, leaves the pane (state/agentHandoff.ts). */
 export function handoffTaken(itemId: string, params: unknown) {
   const l = layout.peek();
   const it = findItem(l, itemId);
@@ -2286,10 +2289,13 @@ export function handleEvent(ev: MiniEvent) {
       // the main window. A view in another workspace is always the main window's.
       if (context ? isRuntimeWindow : !isPrimary(isRuntimeWindow ? selfWindowId() : "main")) break;
       if (!isRuntimeWindow && windowsMeta().mainVisible === false) showMainWindow(); // a hidden main shows itself first
+      const wanted = s(ev.viewId) ?? s(ev.view), views = appById.value.get(appId)?.manifest.views;
+      // The host names the view's own default where nobody asked for a place, so a full page here is no wish to give up a split.
+      const own = s(ev.slot) === "full-page" && (wanted ? views?.find((v) => v.id === wanted) : views?.[0])?.default === "full-page";
       const req: OpenRequest = {
         appId,
-        viewId: s(ev.viewId) ?? s(ev.view),
-        slot: s(ev.slot) as Slot | undefined,
+        viewId: wanted,
+        slot: own ? undefined : s(ev.slot) as Slot | undefined,
         ...(s(ev.instance) ? { instance: s(ev.instance) } : {}),
         ...(ev.newInstance === true ? { newInstance: true } : {}),
         params: ev.params ?? undefined,
@@ -2308,6 +2314,13 @@ export function handleEvent(ev: MiniEvent) {
       if (!shownHere(ev) || !isPrimary(isRuntimeWindow ? selfWindowId() : "main")) break;
       if (!isRuntimeWindow && windowsMeta().mainVisible === false) showMainWindow();
       batch(() => { openWorkspaceSearch(s(ev.query) ?? ""); paletteRow.value = s(ev.row) ?? null; });
+      break;
+    }
+    // A list to pick from, in the same window. What the launcher shows already stays under it. Nothing comes up while Mini is locked.
+    case "launcher.show": {
+      if (!shownHere(ev) || !isPrimary(isRuntimeWindow ? selfWindowId() : "main") || showsLock(protection.peek())) break;
+      if (!isRuntimeWindow && windowsMeta().mainVisible === false) showMainWindow();
+      batch(() => { if (!paletteOpen.peek()) openWorkspaceSearch(); paletteList.value = ev; });
       break;
     }
     case "badge": {

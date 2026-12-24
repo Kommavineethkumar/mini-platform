@@ -1,7 +1,7 @@
 // Adding a chore, and changing one. The optional fields wait under "More details", open when one of them is filled in.
 import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, NumberField, Segmented, Select, TextArea } from "@mini/kit";
 import { useState } from "preact/hooks";
-import { parseRhythm, type ChoreRow } from "./core";
+import { parseRhythm, type ChoreFields, type ChoreRow } from "./core";
 import { addDays, MONTHS, type Unit } from "./days";
 import type { Idea } from "./ideas";
 import { onEnter } from "./parts";
@@ -11,7 +11,7 @@ export interface FormValues { name: string; rhythm: string; place: string; notes
 type Last = "unknown" | "today" | "date";
 const PLACES_SHOWN = 6;
 
-export function ChoreForm({ row, idea, sub, places, today, onSave, onClose }: { row?: ChoreRow; idea?: Idea; /** Who sees it, for a shared one. */ sub?: string; places: readonly string[]; today: string; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
+export function ChoreForm({ row, idea, sub, places, today, onSave, onClose }: { row?: ChoreRow; idea?: Idea; /** Who sees it, for a shared one. */ sub?: string; places: readonly string[]; today: string; /** `changed`: only what the person changed, for a chore that others change too. */ onSave: (v: FormValues, changed: ChoreFields) => Promise<void>; onClose: () => void }) {
   const from: Partial<ChoreRow> & { name: string; every: number; unit: Unit } = row ?? (idea ? { ...idea, ...parseRhythm(idea.rhythm) } : { name: "", every: 1, unit: "month" });
   const [name, setName] = useState(from.name);
   const [every, setEvery] = useState<number | null>(from.every);
@@ -21,6 +21,7 @@ export function ChoreForm({ row, idea, sub, places, today, onSave, onClose }: { 
   const [place, setPlace] = useState(from.place ?? "");
   const [notes, setNotes] = useState(from.notes ?? "");
   const [months, setMonths] = useState<number[]>(from.months ?? []);
+  const [start] = useState({ name, rhythm: `${every} ${unit}`, place, notes, months });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -30,7 +31,8 @@ export function ChoreForm({ row, idea, sub, places, today, onSave, onClose }: { 
     if (every === null) { setError("Say how often, as a number of days, weeks, months or years."); return; }
     setBusy(true); setError("");
     try {
-      await onSave({ name, rhythm: `${every} ${unit}`, place, notes, months, ...(row ? {} : { lastDone: last === "date" ? date : last }) });
+      const v = { name, rhythm: `${every} ${unit}`, place, notes, months };
+      await onSave({ ...v, ...(row ? {} : { lastDone: last === "date" ? date : last }) }, Object.fromEntries(Object.entries(v).filter(([k, x]) => String(x) !== String(start[k as keyof typeof start]))));
     } catch (e) { setError(explain(e)); setBusy(false); }
   }
   const flip = (m: number) => setMonths((all) => (all.includes(m) ? all.filter((x) => x !== m) : [...all, m].sort((a, b) => a - b)));

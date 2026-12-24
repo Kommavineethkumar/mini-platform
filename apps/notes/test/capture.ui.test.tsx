@@ -9,8 +9,8 @@ const sdk = vi.hoisted(() => ({
   params: {} as unknown, listeners: new Map<string, (a: unknown) => void>(), collab: undefined as unknown,
   call: vi.fn(async (_action: string, _input: Record<string, unknown>): Promise<unknown> => ({})), openView: vi.fn(), setTitle: vi.fn(), close: vi.fn(),
 }));
-vi.mock("@mini/sdk", () => ({
-  mini: {
+vi.mock("@mini/sdk", async (original) => ({
+  ...(await original<object>()), mini: {
     context: { workspace: "local:ws_1" }, settings: {}, view: { id: "capture", get params() { return sdk.params; }, slot: "pane" },
     get collab() { return sdk.collab; },
     call: sdk.call, typed: () => ({ call: sdk.call }), on: (name: string, cb: (a: unknown) => void) => { sdk.listeners.set(name, cb); return () => {}; },
@@ -208,6 +208,17 @@ describe("the sheet", () => {
     expect(group("Save as")?.textContent).toContain("The passages, as quotes");
     await click(button("Save"));
     expect(writes()[0]?.[1]).toMatchObject({ text: `Ring buffers\n\n${md}`, kind: "clip", url: URL_A, kinSource: { appId: "dev.mini.browser", id: "t7" } });
+  });
+
+  it("keeps a task sent from Board as the text it is, and leads back to it", async () => {
+    sdk.params = { intent: "share.text", from: "dev.mini.teamboard", data: { title: "Book the venue", text: "Task in To do\n\n- [ ] Ask for a quote", back: { view: "main", params: { task: "tsk_1" } } } };
+    await mount();
+    expect(onlyWay()).toBe("All of it");
+    await click(button("From Board"));
+    expect(sdk.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.teamboard", view: "main", params: { task: "tsk_1" } });
+    await click(button("Save"));
+    expect(writes()[0]?.[1]).toMatchObject({ text: "Book the venue\n\nTask in To do\n\n- [ ] Ask for a quote", kind: "note", app: "Board", sourceTitle: "Book the venue" });
+    expect(JSON.stringify(writes())).not.toContain("tsk_1");
   });
 
   it("saves an Agent answer as a note that cites the chat, the whole of it or the part chosen", async () => {

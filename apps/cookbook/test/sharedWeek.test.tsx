@@ -21,7 +21,7 @@ vi.mock("@mini/sdk", () => {
   };
   const on = (name: string, fn: (e: unknown) => void) => { const set = h.listeners.get(name) ?? new Set(); h.listeners.set(name, set.add(fn)); return () => set.delete(fn); };
   return { mini: {
-    call, typed: () => ({ call }), on, context: { workspace: "acc/ws" }, onViewParams: () => () => {}, ui: { setTitle: (_n: string, s?: string) => { h.title = s; } },
+    call, typed: () => ({ call }), on, cap: async () => ({}), context: { workspace: "acc/ws" }, onViewParams: () => () => {}, ui: { setTitle: (_n: string, s?: string) => { h.title = s; } },
     kv: { get: async (key: string) => h.host.kv.get(key) }, get collab() { return h.collab; },
     shared: { show: h.show, onOpen: (fn: (key: string) => void) => { h.open = fn; return () => {}; } },
   } };
@@ -330,7 +330,7 @@ describe("when the week cannot be changed or reached", () => {
   it("says so when it is offline, cannot be reached, or a change is refused", async () => {
     await dinner("a1", "Dal");
     await open();
-    team.state.refuse = Object.assign(new Error("conflict on d:a1"), { code: "collab_conflict" });
+    team.state.refuse = Object.assign(new Error("conflict on d:a1"), { code: "x", collabCode: "collab_conflict" });
     await press("I’ll cook Dal");
     expect(text()).toContain("Someone else just changed this. Look at it again, then try once more.");
     await act(async () => { team.setStatus("offline"); }); await settle();

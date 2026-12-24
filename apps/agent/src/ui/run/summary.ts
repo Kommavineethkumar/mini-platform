@@ -139,6 +139,9 @@ export function changesLine(c: RunChanges): string {
   return `${parts.join(", ")}${c.unsure ? ", some may not be listed" : ""}`;
 }
 
+/** From this many waits on, the words say that Mini is still at it: the first ones pass in a few seconds. */
+const LONG_WAIT = 3;
+
 /**
  * What a running run says while its model call is tried again after a failed one, or nothing when it is not: the last
  * recorded try follows a failed one, and nothing has come back or been done since it began.
@@ -149,6 +152,7 @@ export function retryWords(run: Pick<Run, "attempts" | "steps">): string | undef
   if (!last || last.endedAt !== undefined || !before?.error) return undefined;
   if (run.steps.some((s) => (s.endedAt ?? 0) >= last.startedAt || (s.kind !== "model" && s.startedAt >= last.startedAt))) return undefined;
   if (last.fallback) return "The model did not answer. Trying another one…";
+  if ((last.waits ?? 0) >= LONG_WAIT) return before.errorClass === "rate_limit" ? "The model is still busy. Mini keeps trying…" : "Still no answer from the model. Mini keeps trying…";
   if (before.errorClass === "rate_limit") return "The model is busy. Trying again…";
   return before.errorClass === "transient" ? "The model did not answer. Trying again…" : undefined;
 }
