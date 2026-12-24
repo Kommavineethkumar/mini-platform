@@ -2,6 +2,7 @@
 // in full what was understood, and only an app that is installed gets one. Pure: the palette runs the row through its own `verb`
 // path (an action that shares or deletes asks first), and `quickAddMade.ts` says afterwards what was made.
 import type { ActionInfo } from "@mini/types";
+import { readByTime, readingAt } from "../../state/byTime";
 import type { PaletteItem } from "../../state/rank";
 import { titleMatch } from "../../state/rank";
 import type { Field, FormValues } from "../../state/schema";
@@ -149,6 +150,8 @@ let order: ReturnType<typeof dateOrder> | null = null;
 export function quickAddItems(typed: string, actions: readonly ActionInfo[], now: number): PaletteItem[] {
   const find: Find = (id) => actions.find((a) => a.id === id);
   if (!find(EVENT_CREATE) && !find(REMINDER_SET) && !find(TASK_CREATE) && !find(FOCUS_START)) return [];
+  // "tasks due friday" asks for the ones that are; "send invoice by friday" makes one.
+  if (/^\s*(?:\S+\s+){0,2}tasks\b/i.test(typed) && readByTime(typed, readingAt(now))) return [];
   order ??= dateOrder();
   const q = parseQuickAdd(typed, { now, order });
   if (!q) return [];
