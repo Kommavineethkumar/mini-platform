@@ -350,13 +350,13 @@ pub fn domain_listed(list: &[String], host: &str, plain_includes_subdomains: boo
 
 /// The policy that applies in `ctx`: empty outside an org.
 /// Zero-clone cached effective org policy for `(ctx.account, ctx.org)`, invalidated automatically by
-/// `(kv_core_revision, account_revision)`.
+/// `(kv_org_policy_revision, account_revision)`.
 pub fn effective_arc(state: &HostState, ctx: &Context) -> std::sync::Arc<Effective> {
     static EMPTY: std::sync::OnceLock<std::sync::Arc<Effective>> = std::sync::OnceLock::new();
     let (Some(org), Some(acct)) = (ctx.org.as_deref(), ctx.account.as_deref()) else {
         return EMPTY.get_or_init(|| std::sync::Arc::new(Effective::default())).clone();
     };
-    let rev = (state.store.kv_core_revision(), state.store.account_revision());
+    let rev = (state.store.kv_org_policy_revision(), state.store.account_revision());
     if let Ok(cache) = state.caches.effective_policy.read() {
         if cache.0 == rev {
             if let Some(hit) = cache.1.iter().find(|((a, o), _)| a == acct && o == org).map(|(_, v)| v.clone()) {

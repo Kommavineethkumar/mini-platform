@@ -27,10 +27,10 @@ import { placePath } from "./starters";
 import { apps, connection, contexts } from "./store";
 
 it.skipIf(!process.env.MINI_E2E_BINARY)("one starts it, three write, one reads, and a next step is done on the board", async () => {
-  const t = await team({ people: [{ name: "Asha", role: "admin" }, "Ben", "Cy", { name: "Vera", role: "viewer" }], apps: [] });
+  const t = await team({ people: [{ name: "Asha", role: "admin" }, "Ben", "Cy", { name: "Vera", role: "viewer" }, { name: "Gia", role: "guest" }], apps: [] });
   try {
     wireAsked();
-    const [asha, ben, cy, vera] = ["Asha", "Ben", "Cy", "Vera"].map((n) => t.of(n));
+    const [asha, ben, cy, vera, gia] = ["Asha", "Ben", "Cy", "Vera", "Gia"].map((n) => t.of(n));
     const be = async (p: typeof asha) => {
       as.call = p.call as Call; localStorage.clear(); contexts.value = { active: {}, local: [], accounts: [] } as never; resetAskedForTests(); resetLooksForTests();
       connection.value = "online"; apps.value = [];
@@ -54,7 +54,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one starts it, three write, one reads, 
     scope = await be(ben);
     let l = (await now(scope)).open[0];
     expect([l.look.byName, l.look.by, waitsForWords(l, scope)]).toEqual(["Asha", asha.id, true]);
-    await shareNotes(scope, id, wrote("", "The deadline came late"), "Ben");
+    await shareNotes(scope, id, wrote("", "The deadline came late"), "Asha");
     const reviews = l.notes[2], shipped = l.notes[0];
     // Quick presses end as the last ones.
     expect(await Promise.all([pressToo(scope, id, reviews.ref), pressToo(scope, id, shipped.ref), pressToo(scope, id, shipped.ref)])).toEqual([null, null, null]);
@@ -64,6 +64,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one starts it, three write, one reads, 
     ]);
     l = (await now(scope)).open[0];
     expect([l.notes.length, l.notes[2].too, l.notes[0].too, l.people.length]).toEqual([4, [ben.id], [], 2]);
+    // Ben signed as Asha: everybody reads Ben.
+    await vi.waitFor(async () => expect((await now(scope)).open[0].notes.map((n) => n.byName)).toEqual(["Asha", "Asha", "Asha", "Ben"]));
     await expect(closeLook(scope, id)).rejects.toThrow(/not here any more/);
     await expect(changeNote(scope, id, reviews, "Mine now")).rejects.toThrow(/not here any more/);
 
@@ -78,14 +80,16 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one starts it, three write, one reads, 
     const board = (await cy.call("GET", `/portal/${scope.account}/${placePath(scope)}/board`)) as { board?: { columns: { id: string }[] }; tasks: { id: string; notes?: string }[] };
     expect(board.tasks.find((x) => x.id === l.next[0].task)).toBeTruthy();
 
-    // Vera reads all of it, and can write nothing.
-    scope = await be(vera);
-    l = (await now(scope)).open[0];
-    expect([scope.capabilities.canWrite, l.notes.length, l.notes[2].too, waitsForWords(l, scope)]).toEqual([false, 4, [ben.id], false]);
-    await expect(shareNotes(scope, id, wrote("Mine"), "Vera")).rejects.toThrow(/not change it/);
-    expect(await pressToo(scope, id, reviews.ref)).toBe("You can look at this workspace but not change it.");
-    await expect(startLook(scope, "Mine", "Vera")).rejects.toThrow(/not change it/);
-    expect((await now(scope)).open[0].notes.length).toBe(4);
+    // Vera, who only looks, and Gia, a guest, read all of it, and can write nothing.
+    for (const p of [vera, gia]) {
+      scope = await be(p);
+      l = (await now(scope)).open[0];
+      expect([scope.capabilities.canWrite, l.notes.length, l.notes[2].too, waitsForWords(l, scope)]).toEqual([false, 4, [ben.id], false]);
+      await expect(shareNotes(scope, id, wrote("Mine"), p.name)).rejects.toThrow(/not change it/);
+      expect(await pressToo(scope, id, reviews.ref)).toBe("You can look at this workspace but not change it.");
+      await expect(startLook(scope, "Mine", p.name)).rejects.toThrow(/not change it/);
+      expect((await now(scope)).open[0].notes.length).toBe(4);
+    }
 
     // Asha puts it in other words: "Me too" was said of the old ones. A note taken out comes back whole.
     scope = await be(asha);

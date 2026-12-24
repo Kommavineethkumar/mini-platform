@@ -5,7 +5,7 @@ import type { CollabScope } from "@mini/types";
 import type { CoreEntry } from "@mini/types/coreRoom";
 import { cleanAnswer, myPicks, readyQuestion, withMine } from "@mini/types/itemQuestion";
 import { POLLS_MAX, lateWith, parsePoll, pollKey, pollPickId, pollPickValue, pollValue, pollsOf, tidyPolls, type Counted, type Poll, type Polls } from "@mini/types/teamPolls";
-import { askedNews, askedRoom, readAskedAgain, writeAsked, type AskedRoom } from "./askedRoom";
+import { askedNews, askedRoom, nameIn, readAskedAgain, withName, writeAsked, type AskedRoom } from "./askedRoom";
 import { audienceContext, lockedNow } from "./audience";
 import { NotKept, whyNotKept } from "./firstStepsStore";
 import { activeTeamScope } from "./itemDiscussions";
@@ -27,8 +27,8 @@ export function pollsHere(scope: CollabScope | null): (Polls & { status: AskedRo
   const r = askedRoom.value, pressed = making.value;
   void now.value;
   if (!r || !scope || r.scope.key !== scope.key || (r.status !== "ready" && !r.entries.size)) return null;
-  const p = pollsOf(r.entries.values(), Date.now());
-  return { status: r.status, open: p.open.map((c) => mineToo(c, scope, pressed)), over: p.over };
+  const p = pollsOf(r.entries.values(), Date.now()), known = (c: Counted): Counted => ({ ...c, poll: { ...c.poll, byName: nameIn(scope, c.poll.by, c.poll.byName) } });
+  return { status: r.status, open: p.open.map((c) => mineToo(known(c), scope, pressed)), over: p.over.map(known) };
 }
 /** Can this person answer? Someone who may only look can read what others picked. */
 export const mayAnswer = (scope: CollabScope): boolean => scope.capabilities.canWrite && !!scope.self;
@@ -150,12 +150,13 @@ export async function dropPoll(scope: CollabScope, key: string): Promise<{ undo:
 export const homesUp = { n: 0 };
 /** A teammate asked something just now: one quiet line, with the way there. Not while Mini is locked or shown to others. */
 function tell(scope: CollabScope, entries: readonly CoreEntry[]): void {
-  if (activeTeamScope.peek()?.key !== scope.key || pollsSheet.peek() || homesUp.n || lockedNow.peek() || audienceContext.peek().presenting || !mayAnswer(scope)) return;
+  const held = () => activeTeamScope.peek()?.key !== scope.key || pollsSheet.peek() || homesUp.n || lockedNow.peek() || audienceContext.peek().presenting || !mayAnswer(scope);
+  if (held()) return;
   for (const e of entries) {
     const p = parsePoll(e);
     // One that was put back, or opened again, was told before.
     if (!p || p.by === scope.self?.id || p.closed || Date.now() - p.asked > 60_000) continue;
-    toast(`${p.byName} asks: ${p.question.text}`, { icon: "chat", action: "Answer", onAction: () => openPolls(scope, { at: p.key }), private: true, alsoOnPage: true });
+    withName(scope, p.by, p.byName, (name) => { if (!held()) toast(`${name} asks: ${p.question.text}`, { icon: "chat", action: "Answer", onAction: () => openPolls(scope, { at: p.key }), private: true, alsoOnPage: true }); });
   }
 }
 let wired = false;
