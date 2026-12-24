@@ -195,8 +195,8 @@ describe("composer model + effort selector", () => {
     await show(c, composerState({ models: [], model: "" }));
     expect(trigger().getAttribute("aria-label")).toBe("Model: No model, effort Medium");
     expect(trigger().textContent).toContain("No model");
-    expect(present(root.querySelector("textarea")).disabled).toBe(true);
-    expect(present(root.querySelector("textarea")).placeholder).toContain("Settings › Models");
+    expect(present(root.querySelector("textarea")).disabled).toBe(false);
+    expect(present(root.querySelector("textarea")).placeholder).toContain("waits for a model");
     await act(() => { trigger().click(); });
     const dlg = present(root.querySelector('[role="dialog"]'));
     expect(dlg.querySelectorAll('[role="radio"]').length).toBe(0);
@@ -206,9 +206,9 @@ describe("composer model + effort selector", () => {
     const settings = present([...dlg.querySelectorAll("button")].find((b) => b.textContent?.includes("Model settings")));
     await act(() => { settings.click(); });
     expect(c.mini.ui.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "core", view: "settings" }));
-    // the empty state for a new chat still offers Settings › Models
+    // the empty state for a new chat offers the ways to one
     await act(async () => { render(<NoModels c={c as never} />, root); });
-    expect(root.textContent).toContain("Open Settings › Models");
+    expect(root.textContent).toContain("Connect a model to start");
   });
 });
 

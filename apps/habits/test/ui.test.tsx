@@ -310,6 +310,38 @@ describe("a habit's own page", () => {
   });
 });
 
+describe("a habit that ticks itself", () => {
+  const offer = (...ids: string[]) => { const cap = fake.cap; fake.cap = (c, op, args) => (c === "actions.invoke" ? Promise.resolve({ actions: ids.map((id) => ({ id })) }) : cap(c, op, args)); };
+  const choose = async (label: string, value: string) => { const e = [...document.querySelectorAll("select")].find((x) => nameOf(x) === label || x.labels?.[0]?.textContent === label); if (!e) throw new Error(`no ${label}`); await act(async () => { e.value = value; e.dispatchEvent(new Event("change", { bubbles: true })); }); };
+  const answered = (n: number) => { host.ctx.invoke = async <T,>() => ({ days: [{ date: back(0), decks: [{ id: "d", name: "Spanish verbs", answers: n }] }] }) as T; };
+  it("is set in its details, is ticked at once for what was done today, and says so with a way back", async () => {
+    offer("flashcards.answered.v1"); answered(3);
+    await open();
+    await press("Add a habit"); await type("Name", "Spanish"); await press("More details");
+    expect([...document.querySelectorAll("select option")].map((o) => o.textContent)).toEqual(["No, I tick it myself", "When I answer cards in Flashcards"]);
+    await choose("Tick it for me", "flashcards"); await type("Only decks with this in their name", "spanish"); await press("Add habit"); await settle();
+    expect(heading()).toBe("1 of 1 done");
+    expect(document.body.textContent).toContain("Spanish ticked, from Flashcards.");
+    await press("Undo");
+    expect(heading()).toBe("0 of 1 done");
+    await act(async () => { window.dispatchEvent(new Event("focus")); }); await settle();
+    expect(heading()).toBe("0 of 1 done");
+    answered(4);
+    await act(async () => { window.dispatchEvent(new Event("focus")); }); await settle();
+    expect(heading()).toBe("1 of 1 done");
+    await press("Spanish");
+    expect(text()).toContain("Ticks itself when you answer cards in a deck with “spanish” in its name.");
+    await press("Edit"); await choose("Tick it for me", "none"); await press("Save changes");
+    expect(text()).not.toContain("Ticks itself");
+  });
+  it("is not offered when neither app is there", async () => {
+    offer("notes.list.v1");
+    await open();
+    await press("Add a habit"); await press("More details");
+    expect(document.querySelector("select")).toBeNull();
+  });
+});
+
 describe("the evening reminder", () => {
   it("is off until it is turned on, and turned off again", async () => {
     await run("habits.add.v1", { name: "Read" });

@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { dayTitle } from "./days";
 import { useChanged } from "./motion";
 import { costs, type Desk, type EntryOut, type GroupFull, minorOf, paidAs, personCalled } from "./shared";
-import { countWord, paymentWords } from "./words";
+import { countWord, paymentWords, questionWords } from "./words";
 
 /** Entries drawn at first; a button draws the rest. */
 const FIRST = 120;
@@ -16,7 +16,7 @@ const MENU = 200, MENU_WIDE = 260;
 
 const plain = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
-export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onSpend, onConfirm }: { desk: Desk; group: GroupFull; newest: string | null; /** Only to look at. */ fixed: boolean; onOpen: (e: EntryOut) => void; onRemove: (e: EntryOut) => void; onSpend: (e: EntryOut) => void; onConfirm: (e: EntryOut, came: boolean) => void }) {
+export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onSpend, onConfirm, onQuestion }: { desk: Desk; group: GroupFull; newest: string | null; /** Only to look at. */ fixed: boolean; onOpen: (e: EntryOut) => void; onRemove: (e: EntryOut) => void; onSpend: (e: EntryOut) => void; onConfirm: (e: EntryOut, came: boolean) => void; /** Ask about a cost, or take that back. */ onQuestion: (e: EntryOut, open: boolean) => void }) {
   const { say, today } = desk;
   const box = useRef<HTMLDivElement>(null);
   useKeepFocus(box);
@@ -37,7 +37,7 @@ export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onS
     // Who wrote it down is worth a word only when it is not the one who paid.
     const added = e.addedBy && !(e.paid?.length === 1 && e.paid[0]?.person === e.addedBy);
     const about = [[e.about, paidAs(e, g.currency, say)].filter(Boolean).join(", "), added ? `Added by ${e.addedBy}` : ""].filter(Boolean).join(". "), amount = say(minorOf(e.value, g.currency), g.currency);
-    return { e, title, about, amount, words: plain([title, about, amount, e.value, e.note, ...(e.paid ?? []).map((p) => p.person), ...(e.shares ?? []).map((s) => s.person)].join(" ")) };
+    return { e, title, about, amount, asks: e.question ? questionWords(e.question) : "", words: plain([title, about, amount, e.value, e.note, ...(e.paid ?? []).map((p) => p.person), ...(e.shares ?? []).map((s) => s.person)].join(" ")) };
   }), [g, say]);
   const wanted = plain(query).split(/\s+/).filter(Boolean);
   const found = wanted.length ? rows.filter((r) => wanted.every((w) => r.words.includes(w))) : rows;
@@ -76,10 +76,10 @@ export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onS
           <h3 class="day" data-flip-key={d}>{dayTitle(d, today)}</h3>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
           <ul class="card-list" role="list">
-            {shown.filter((r) => r.e.date === d).map(({ e, title, about, amount }) => (
+            {shown.filter((r) => r.e.date === d).map(({ e, title, about, amount, asks }) => (
               <li key={e.id} data-entry={e.id} data-flip-key={e.id} data-new={e.id === newest || undefined}>
-                <ListRow wrap aria-label={[title, amount, about, e.note].filter(Boolean).join(", ")} tabIndex={e.id === stop ? 0 : -1} aria-keyshortcuts={fixed ? undefined : "Delete"} onFocus={() => setAt(e.id)} onClick={() => onOpen(e)}
-                  lead={<Icon name={e.kind === "payment" ? "check" : "note"} size={15} />} title={title} sub={e.note ? `${about}. ${e.note}` : about}
+                <ListRow wrap aria-label={[title, amount, about, e.note, asks].filter(Boolean).join(", ")} tabIndex={e.id === stop ? 0 : -1} aria-keyshortcuts={fixed ? undefined : "Delete"} onFocus={() => setAt(e.id)} onClick={() => onOpen(e)}
+                  lead={<Icon name={e.kind === "payment" ? "check" : "note"} size={15} />} title={title} sub={<>{e.note ? `${about}. ${e.note}` : about}{asks && <>{about && ". "}<span class="asks" data-open={e.question?.kept ? undefined : ""}>{asks}</span></>}</>}
                   trail={<span class="num amount">{amount}</span>}
                   actions={!fixed && (
                     <button type="button" class="ib mini-ib" aria-label={`More for ${title}`} title="More" aria-haspopup="menu" aria-expanded={menu?.entry.id === e.id} tabIndex={e.id === stop ? 0 : -1} onFocus={() => setAt(e.id)}
@@ -97,6 +97,8 @@ export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onS
           {menu.spend === "add" && <MenuItem icon="chart" onClick={() => { setMenu(null); onSpend(menu.entry); }}>Add my share to Spending</MenuItem>}
           {menu.spend === "there" && <MenuItem icon="check" disabled>In Spending</MenuItem>}
           {menu.entry.confirmed !== undefined && menu.entry.to === mine && <MenuItem icon="check" onClick={() => { setMenu(null); onConfirm(menu.entry, !menu.entry.confirmed); }}>{menu.entry.confirmed ? "Take confirmation back" : "Confirm it came"}</MenuItem>}
+          {menu.entry.addedBy && mine && (!menu.entry.question || menu.entry.question.kept) && menu.entry.kind === "cost" && <MenuItem icon="chat" onClick={() => { setMenu(null); onQuestion(menu.entry, true); }}>Ask about this cost…</MenuItem>}
+          {menu.entry.question?.mine && <MenuItem icon="x" onClick={() => { setMenu(null); onQuestion(menu.entry, false); }}>Take question back</MenuItem>}
           <MenuItem icon="trash" danger shortcut="Delete" onClick={() => { setMenu(null); onRemove(menu.entry); }}>Delete</MenuItem>
         </Popover>
       )}

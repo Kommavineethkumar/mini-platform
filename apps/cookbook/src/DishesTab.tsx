@@ -1,9 +1,8 @@
 // The Dishes tab. In a team workspace there are two cookbooks: the person's own, and one that everyone there adds dishes to. One's
 // own dishes stay on this device until they are shared, and a shared one is a copy: one's own keeps its notes and its tags.
-import { mini } from "@mini/sdk";
 import { Avatar, BusyButton, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Field, ListRow, Skeleton, useAutoChunk, useListMotion, Waiting } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useMemo, useRef, useState } from "preact/hooks";
 import { aboutRow } from "./answers";
 import { type Desk, words } from "./api";
 import { type DishRow, findDishes } from "./dish";
@@ -13,6 +12,7 @@ import type { Side } from "./PlanDialog";
 import { counted } from "./sentences";
 import { SideSwitch } from "./SideSwitch";
 import type { TeamRow } from "./teamDishes";
+import { useOnShow } from "./told";
 import type { TeamDishes } from "./useTeamDishes";
 
 /** From this many dishes on, there is a search box. */
@@ -42,7 +42,7 @@ export function DishesTab({ yours, shared, rows, side, onSide, own, acts, onShar
 }) {
   const onShared = !!shared && side === "shared", ready = onShared && !!shared.dishes;
   // Mini draws who else has it open around the shared dishes. Nothing of one's own has a name for anyone else.
-  useEffect(() => { mini.shared?.show(ready ? { key: "dishes", title: "Dishes" } : null); return () => mini.shared?.show(null); }, [ready]);
+  useOnShow("dishes", ready ? "Dishes" : null);
   const note = onShared ? notice(shared) : "";
   return (
     <>

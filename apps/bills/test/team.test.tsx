@@ -270,6 +270,23 @@ describe("when the price changes", () => {
   });
 });
 
+it("finds one in a long list, also among those that are over", async () => {
+  for (let i = 1; i <= 7; i++) team.put("u1", `s:${i}`, { ...mail, name: `Tool ${i}` });
+  await mount();
+  await press("Studio");
+  expect(document.querySelector("input[type=search]")).toBeNull();
+  await does(() => { team.put("u1", "s:8", { ...hosting, name: "Old forum", over: "2026-11-01" }); });
+  await type("Search what Studio pays for", "forum");
+  await settle();
+  expect(group("Cancelled")).toContain("Old forum");
+  expect(group("Running")).toBe("");
+  await type("Search what Studio pays for", "tool 9");
+  await settle();
+  expect(text()).toContain("Nothing fits");
+  await press("Show all subscriptions");
+  expect(group("Running")).toContain("Tool 7");
+});
+
 describe("a teammate's link", () => {
   it("opens the subscription, or says why not", async () => {
     team.put("u1", "s:1", hosting);
