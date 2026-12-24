@@ -28,9 +28,10 @@ export function NeedHelp({ row, tasks, onOpen }: { row: ProjectRow; tasks: OrgTa
   const wanted = useMemo(() => (on ? mayBeStuck(tasks ?? [], pid) : []), [on, tasks, pid]);
   const [seen, onScreen] = useOnScreen(), [all, setAll] = useState(false);
   const comments = useComments(s.account, me, wanted.map((task) => ({ task, holder: { local: true } })), onScreen, readFew);
-  const rows = stuckRows(wanted, comments.of, Date.now()), may = mayWriteTasks(meOf(s), row.workspaceId, row.projectId);
+  const rows = stuckRows(wanted, comments.of, Date.now());
   // Nothing shows until something was read, so an unseen mark says when this part of the page is on screen.
   if (!rows.length) return wanted.length ? <span ref={seen} class="pt-help-mark" aria-hidden="true" /> : null;
+  const may = mayWriteTasks(meOf(s), row.workspaceId, row.projectId);
   return (
     <Section title="Where help is needed" sub={rows.length > STUCK_LIMIT ? `${rows.length} tasks` : undefined}>
       {may && rows.some((r) => r.stuck.by.id !== me) && <p class="muted pt-help-note">“I can help” tells the person who has the task. Everyone on the board can read it.</p>}
