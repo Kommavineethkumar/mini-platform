@@ -44,6 +44,18 @@ describe("CollabStatusPill", () => {
     expect(pop()?.textContent).toContain("You are a member here");
   });
 
+  it("is drawn in its place at once, so the keyboard goes into it and Tab stays, also with nothing to press inside", () => {
+    // A panel that is `visibility: hidden` for its first draw takes no focus in a browser (happy-dom gives it all the same).
+    let hiddenAtFirst = false;
+    const watch = vi.spyOn(HTMLElement.prototype, "focus").mockImplementationOnce(function (this: HTMLElement) { hiddenAtFirst = this.style.visibility === "hidden"; });
+    mount(<CollabStatusPill scope={personal} />);
+    act(() => pill().click());
+    expect(pop()?.style.visibility).toBe("");
+    expect(hiddenAtFirst).toBe(false);
+    expect(watch.mock.instances[0]).toBe(pop());
+    watch.mockRestore();
+  });
+
   it("keeps exceptional states and project names visible when the workspace is already named", () => {
     mount(<CollabStatusPill scope={guest} status="live" workspaceLabel="icon" />);
     expect(pill().dataset.compact).toBeUndefined();
