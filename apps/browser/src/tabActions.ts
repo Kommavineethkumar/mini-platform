@@ -1,6 +1,6 @@
 // Tab operations shared by the main view and the sidebar commands.
 import { signal } from "@preact/signals";
-import { CLOSED_CAP, closedEntry, closedGroups, closedIds, closedToday, isTabId, keptClosedIds, popClosed, pushClosed, pushClosedBatch, readClosed, takeClosed, takeClosedById, type ClosedTab } from "./core/closed";
+import { CLOSED_CAP, closedEntry, closedGroups, closedIds, closedToday, isTabId, keptClosedIds, popClosed, pushClosed, pushClosedBatch, readClosed, tabsBefore, takeClosed, takeClosedById, type ClosedTab } from "./core/closed";
 import { KIN_RECLOSE_ACTION } from "./core/sidebar";
 import { findTab, groupTail, tabName, type TabAction } from "./core/tabs";
 import { uniqueGroupName } from "./core/groupName";
@@ -58,6 +58,19 @@ export const newTab = (opts: { private?: boolean; inGroup?: boolean } = {}) => {
   const start = `${INTERNAL_SCHEME}newtab`;
   return group && tail ? openTab(start, { group, after: tail.id }) : openTab(start, { private: opts.private });
 };
+/**
+ * One of the Browser's own pages (History, Bookmarks), opened beside the tab in front and never in its group: it is a tool, not part
+ * of what the group is about. From a tab in a group it opens under the whole group, so it does not split it. It keeps the tab's profile.
+ */
+export function openToolTab(url: string): Promise<string> {
+  const state = tabs.peek();
+  const current = findTab(state.tabs, state.activeId);
+  const tail = current?.group ? groupTail(state, current.group) : undefined;
+  return openTab(url, {
+    after: (tail ?? current)?.id, group: null,
+    ...(current && !current.private && !current.agent ? { profile: current.profile ?? null } : {}),
+  });
+}
 export const newHomeTab = () => openTab(homeUrl());
 
 export async function activate(id: string) {
@@ -217,8 +230,10 @@ export async function loadClosed() {
 /** What to keep of a tab that is about to close, scroll position included. Null for tabs that are never kept. */
 async function closing(t: Tab): Promise<ClosedTab | null> {
   if (t.private || t.agent || t.peek) return null;
+  // Its place as it is now: the scroll read below is slow, and other tabs may close meanwhile.
+  const before = tabsBefore(tabs.peek().tabs, t.id, closedList.peek());
   const scroll = await scrollOf(t.id).catch(() => undefined);
-  return closedEntry(t, tabs.value.groups, scroll, Date.now());
+  return closedEntry(t, tabs.value.groups, scroll, Date.now(), before);
 }
 
 /** Pages still being closed, by tab id: a tab reopened with its own id waits for its old page to be gone first. */
@@ -454,7 +469,7 @@ export async function undoCloseTab(tabId: string): Promise<string | null> {
 
 /**
 /**
- * Open closed tabs again, each in front, in its group (made again when it is gone) and scrolled back once it has loaded, and
+ * Open closed tabs again, each in front, where it was in the list, in its group (made again when it is gone) and scrolled back once it has loaded, and
  * take them out of the ring. `ids` are the sidebar's `closed:` ids (the Earlier fold, a past hour of the ribbon, flows TAB-33
  * and TAB-11); without them the tab closed last comes back, as Shift+Cmd+T (and the menu's "Reopen closed tab") does. The last
  * one opened is the one in front. Returns each tab's id with the record it came from, newest record first.
@@ -520,6 +535,7 @@ async function reopenFromHistory(select: (list: ClosedTab[]) => ReturnType<typeo
     ...(entry.engine ? { engine: entry.engine } : {}),
     ...(entry.muted ? { muted: true } : {}),
     ...(entry.profile ? { profile: entry.profile } : {}),
+    ...(entry.before ? { before: entry.before } : {}),
     ...(kin && entry.parentId ? { parentId: entry.parentId } : {}), ...(kin && entry.openedBy ? { openedBy: entry.openedBy } : {}),
   });
   const opened: { id: string; entry: ClosedTab; group: string | null; kept: boolean }[] = [];
@@ -596,6 +612,7 @@ export async function reopenKinTab(tabId: string): Promise<{ ids: string[]; undo
     ...(entry.muted ? { muted: true } : {}),
     ...(entry.parentId ? { parentId: entry.parentId } : {}), ...(entry.openedBy ? { openedBy: entry.openedBy } : {}),
     ...(entry.profile ? { profile: entry.profile } : {}),
+    ...(entry.before ? { before: entry.before } : {}),
   });
   if (!tabs.value.tabs.some((t) => t.id === tabId && t.openedAt === now)) return null;
   if (entry.scroll) restoreScrollOnLoad(tabId, entry.scroll);
