@@ -24,7 +24,7 @@ import {
 } from "./undo";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { EVENT_KEY, type SentEvent, eventStarts, takeEvent, waitingEvent } from "./eventStart";
-import { answersFromEvent, eventCooldown, fillFor, needsEvent, startsItself } from "./events";
+import { answersFromEvent, eventCooldown, fillFor, knownEvent, needsEvent, startsItself } from "./events";
 import {
   BOT_TRIGGER,
   BUILTIN,
@@ -1461,12 +1461,14 @@ export default defineWorker<RecipesActions>({
   async "recipes.trigger.event.v1"(input, ctx) {
     const event = typeof input?.event === "string" ? input.event.trim() : "";
     if (!event) throw new Error("An event is required.");
-    const from = senderOf(ctx), by = callerOf(ctx);
+    // Mini itself says what a teammate did: the quote names them, and the run counts as an app's firing, not the person's press.
+    const known = ctx.actor.kind === "user" ? knownEvent(event) : undefined;
+    const from = known?.from ?? senderOf(ctx), by: Creator = known?.from ? `app:${known.appId}` : callerOf(ctx);
     const records: RunRecord[] = [];
     // A recipe's own step reaches here as Recipes: it never starts a routine, so routines cannot start each other in a circle.
     // A known event counts only from the app it is about (or the person, or an agent they allow).
     if (!eventStarts(event, ctx.actor)) return { records, started: 0 };
-    let started = 0;
+    let started = 0, busy = 0;
     for (const routine of await listRoutinesOnly(ctx)) {
       if (!routine.enabled || routine.triggerOnEvent !== event || (input.conversationId && routine.heartbeat?.conversationId !== input.conversationId)) continue;
       const key = `event-cooldown:${routine.id}`;
@@ -1492,9 +1494,10 @@ export default defineWorker<RecipesActions>({
       const sent: SentEvent = { event, payload: input.payload ?? {}, from, by, at: now };
       const did = await startForEvent(ctx, routine.id, sent);
       if (did === "started") started += 1;
-      else if (did !== "busy") { records.push(did); started += 1; }
+      else if (did === "busy") busy += 1;
+      else { records.push(did); started += 1; }
     }
-    return { records, started };
+    return { records, started, ...(busy ? { busy } : {}) };
   },
 
   async "recipes.routine.fire.v1"(input, ctx) {
