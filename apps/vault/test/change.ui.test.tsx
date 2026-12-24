@@ -43,6 +43,7 @@ const KEPT = "Pear Mail (ava): new password, not saved on the login yet";
 const denied = () => Object.assign(new Error("denied"), { code: "request_denied" });
 const expired = () => Object.assign(new Error("expired"), { code: "request_expired" });
 /** The secure notes the app made, by name, with the password each holds. */
+const KEPT2 = "Pear Mail (ava): new password 2, not saved on the login yet";
 let notes: Record<string, string> = {};
 const names = () => mock.items.map(i => i.name);
 const alert = () => host.querySelector('.change-card [role="alert"]')?.textContent ?? "";
@@ -121,6 +122,15 @@ it("moves to the side panel before it opens a site from the main area, and hands
   expect(card()).toBeNull();
 });
 
+it("offers to move to the side before the copy too, since the clipboard is cleared when Vault is hidden", async () => {
+  mock.slot = "full-page";
+  await start(); await open("Pear Mail"); await press("Change password"); await press("It is already open");
+  await press("Move Vault to the side");
+  expect(mock.openView.mock.calls).toEqual([[{ view: "main", slot: "sidebar-panel", params: { changePassword: "v1", at: expect.any(Number) } }]]);
+  expect(mock.send).not.toHaveBeenCalled();
+  expect(card()).toBeNull();
+});
+
 it("goes on at the second step in the side panel, and ignores a hand-over from an earlier run", async () => {
   mock.params = { changePassword: "v1", at: Date.now() - 3_600_000 };
   await start();
@@ -174,7 +184,7 @@ it("asks before the card closes on a copied password, whichever way it is left, 
   const password = await copied();
   for (const leave of [() => press("Cancel"), () => press("Close item details"), () => open("Garden"), () => act(async () => { must(document.activeElement).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); })]) {
     await leave(); await flush();
-    expect(text()).toContain(`Close without saving? Pear Mail keeps the old password. The new one stays in Vault as “${KEPT}”. Delete it only if you did not use it at pear.example.`);
+    expect(text()).toContain(`Close without saving? Pear Mail keeps the old password. The new one stays in Vault as “${KEPT}”. Delete the copy only if you did not use it at pear.example.`);
     expect(document.activeElement?.textContent).toBe("Keep it open");
     await press("Keep it open");
     expect(find("Save new password")).toBeDefined();
@@ -431,7 +441,7 @@ it("tells of a change left half way after Mini was closed, how to finish it, and
   expect(text()).toContain("in Settings, Vault, find that note under Notes, press Show and copy it. Then choose Pear Mail, Edit, and paste it as the password.");
   await press("Open Settings, Vault");
   expect(mock.openView).toHaveBeenLastCalledWith({ app: "core", view: "settings", params: { section: "vault" } });
-  await press("Show the copy");
+  await press("Go to the copy");
   expect(host.querySelector(".detail h3")?.textContent).toBe(KEPT);
   expect(text()).toContain("The new password from a password change that was not finished.");
   // Saved on the login in Settings: no more reminder, and the login says the copy can go.
@@ -454,7 +464,7 @@ it("keeps an earlier copy through a second change, gives the new one its own nam
   quit();
   await start(); await open("Pear Mail"); await press("Change password"); await press("It is already open"); await press("Copy new password");
   const second = clip;
-  expect(notes).toEqual({ [KEPT]: first, [`${KEPT} (2)`]: second });
+  expect(notes).toEqual({ [KEPT]: first, [KEPT2]: second });
   await press("Save new password");
   expect(mock.remove.mock.calls).toEqual([["n2"]]);
   expect(names()).toContain(KEPT);
@@ -474,7 +484,7 @@ it("keeps the one copied first when another is made in the same card", async () 
   await press("Make another"); await press("Copy new password");
   expect(clip).not.toBe(first);
   expect(notes[KEPT]).toBe(first);
-  expect(notes[`${KEPT} (2)`]).toBe(clip);
+  expect(notes[KEPT2]).toBe(clip);
   expect(names()).toContain(KEPT);
 });
 

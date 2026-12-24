@@ -65,14 +65,15 @@ describe("Mini's answer to a save", () => {
 describe("the copy of a new password kept in the vault", () => {
   const mine = login("1", "example.com", "ava");
   const note = (id: string, name: string, updatedAt = 5): Item => ({ id, name, kind: "note", hasTotp: false, updatedAt });
-  const base = "Login 1 (ava): new password, not saved on the login yet";
+  const numbered = (n: string) => `Login 1 (ava): new password${n}, not saved on the login yet`;
+  const base = numbered("");
   it("is named after the login, and numbered while an earlier one is there", () => {
     expect(keptName(mine, [mine])).toBe(base);
-    expect(keptName(mine, [mine, note("a", base), note("b", `${base} (2)`)])).toBe(`${base} (3)`);
+    expect(keptName(mine, [mine, note("a", base), note("b", numbered(" 2"))])).toBe(numbered(" 3"));
     expect(keptName({ ...mine, name: "x".repeat(300), username: "y".repeat(300) }, []).length).toBeLessThan(150);
   });
   it("is found again by that name, and by no other", () => {
-    const items = [mine, note("a", base), note("b", `${base} (2)`), note("c", "Login 1 (ava): door code"), note("d", "Login 2 (ava): new password, not saved on the login yet"), { ...note("e", base), kind: "api_key" }];
+    const items = [mine, note("a", base), note("b", numbered(" 2")), note("c", "Login 1 (ava): door code"), note("d", "Login 2 (ava): new password, not saved on the login yet"), { ...note("e", base), kind: "api_key" }];
     expect(keptFor(mine, items).map(i => i.id)).toEqual(["a", "b"]);
     expect(items.filter(isKept).map(i => i.id)).toEqual(["a", "b", "d"]);
     expect(keptFor(note("a", base), items)).toEqual([]);

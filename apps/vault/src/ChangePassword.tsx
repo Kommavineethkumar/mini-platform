@@ -90,7 +90,7 @@ export function ChangePassword({ change, target, earlier, asideFirst, generator,
   const goTo = (next: Step) => { setShown(false); change.set({ step: next, problem: "", bare: false }); };
   function go(url: string) { openPage(url); if (!asideFirst) goTo("copy"); }
 
-  /** Step 3 in Settings needs Vault beside it as the site does; saved here, Vault can stay where it is. */
+  /** Step 3 in Settings needs Vault beside it as the site does; saved here, Vault can stay where it is (the site may be on a phone). */
   function goOn() { if (asideFirst && !target.ok) openPage(null); else goTo("copy"); }
 
   function close() { if (!change.hold()) { change.end(); onClose(); } }
@@ -138,6 +138,7 @@ export function ChangePassword({ change, target, earlier, asideFirst, generator,
       <StepBlock n={2} title="Copy a new password" at={step}>
         {step === "copy" && <>
           {generator(store)}
+          {asideFirst && !password && <p>Is the site open in Mini? The clipboard is cleared when another app takes Vault’s place. <button type="button" class="change-link" disabled={!!busy} onClick={() => openPage(null)}>Move Vault to the side</button></p>}
           <p>Vault first keeps a copy as a secure note, so you can get it back if you leave before you save it.</p>
           <div class="change-actions"><Button kind="primary" size="sm" icon="copy" class="change-main" disabled={!store.secret} busy={busy === "keep"} onClick={() => void change.take(store.secret)}>{busy === "keep" ? "Keeping a copy…" : "Copy new password"}</Button>
             {password && <Button size="sm" kind="ghost" onClick={() => goTo("save")}>Keep the last one</Button>}</div>
@@ -181,7 +182,7 @@ export function ChangePassword({ change, target, earlier, asideFirst, generator,
       <p id="vault-change-ask">{!kept ? target.ok ? `Close without saving? Vault keeps the old password and drops the new one. If ${site} already accepted the new one, save it first.`
         : `Close? Vault drops its copy of the new password. If ${site} already accepted it, save it in Settings first.`
         : change.unchecked ? "Vault could not check that its copy is still there. Close anyway?"
-        : `Close without saving? ${login.name} keeps the old password. The new one stays in Vault as “${kept.name}”. Delete it only if you did not use it at ${site}.`}</p>
+        : `Close without saving? ${login.name} keeps the old password. The new one stays in Vault as “${kept.name}”. Delete the copy only if you did not use it at ${site}.`}</p>
       <div class="change-actions">
         <Button size="sm" describedBy="vault-change-ask" onClick={() => change.set({ asking: false })}>Keep it open</Button>
         {kept ? <>
@@ -204,7 +205,7 @@ export function KeptNote({ login, copies, openSettings, showCopy }: { login: Ite
     {copies.length > 1 && <p>There {plural(copies.length - 1, "is 1 more", `are ${copies.length - 1} more`)} from earlier tries.</p>}
     <div class="change-actions">
       <Button size="sm" onClick={openSettings}>Open Settings, Vault</Button>
-      <Button size="sm" kind="ghost" onClick={() => showCopy(newest)}>Show the copy</Button>
+      <Button size="sm" kind="ghost" onClick={() => showCopy(newest)}>Go to the copy</Button>
     </div>
   </section>;
 }
