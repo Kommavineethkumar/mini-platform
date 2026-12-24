@@ -16,11 +16,15 @@ export const SAVE_LIMITS = {
   size: 4_000_000,
   /** Bytes that may still go out while the page is closed: a browser takes 64 KB for all such calls together. */
   leaving: 60_000,
+  /** More changes than this on their way (an import) do not all go out in the moment a page has when it is closed. */
+  many: 200,
   /** A first change goes out this soon (ms); while someone types, one call every `everyMs`. */
   soonMs: 40,
   everyMs: 300,
   /** No answer for this long is said, while the call goes on. */
   slowMs: 5_000,
+  /** What was saved takes longer than this to read: the page says so. */
+  openingMs: 700,
   /** A call is given up after this long, twice as long each time, up to `patienceMax`. */
   patienceMs: 15_000,
   patienceMax: 120_000,
@@ -209,7 +213,7 @@ export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
     waiting.delete(key);
     waiting.set(key, entry);
     if (opened && tries === 0) later(Math.max(limits.soonMs, last + limits.everyMs - Date.now()));
-    if (tries > 0 || !opened) tell();
+    if (tries > 0 || !opened || waiting.size + going.size === limits.many + 1) tell();
   };
   const find = (key: string): Entry | undefined => waiting.get(key) ?? going.get(key) ?? refused.get(key)?.entry;
 
@@ -257,6 +261,8 @@ export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
         void send(part, { keepalive }).catch(() => undefined);
       }
     },
+    /** So much is on its way that closing the page now would lose some of it. */
+    much: () => opened && waiting.size + going.size > limits.many,
     watch: (fn: () => void) => void watchers.push(fn),
     state: (): SaveState => {
       const newest = Array.from(refused.values()).pop();
@@ -281,10 +287,11 @@ export type SaveNotice = ReturnType<typeof saveNotice>;
  */
 export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, retry: () => Promise<void>) {
   const doc = win.document;
-  type Note = { head: string; more: string; copy?: string; again?: boolean; reload?: boolean; got?: () => void };
+  type Note = { head: string; more: string; calm?: boolean; copy?: string; again?: boolean; reload?: boolean; got?: () => void };
   /** Said once, until the person has read it: a change that the app did not take, or that others did not get. */
   const said: Array<{ head: string; more: string; copy?: string }> = [];
   let load: { why: SaveWhy; message: string } | null = null;
+  let opening = false;
   let hidden = "";
   let busy = false;
   let copied = "";
@@ -338,6 +345,7 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
       if (load.why === "away") return { head: "What you saved isn't here yet", more: `Mini isn't answering. Nothing is lost: it opens by itself when Mini is back.`, again: true };
       return { head: "What you saved didn't open", more: `Nothing in it was changed, but what you add now isn't saved.${says}`, reload: true, ...(copy ? { copy } : {}) };
     }
+    if (opening) return { head: "Opening what you saved…", more: "", calm: true };
     if (!s.why || s.unsaved === 0) return null;
     const one = s.unsaved === 1;
     const head = one ? "Your latest change isn't saved" : "Your latest changes aren't saved";
@@ -355,6 +363,7 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
   const css = [
     ":host{all:initial;position:fixed;inset:auto 0 0 0;z-index:2147483000;display:flex;justify-content:center;padding:0 12px 12px;pointer-events:none}",
     "section{pointer-events:auto;box-sizing:border-box;width:min(560px,100%);display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 14px;border:1px solid var(--danger,#dc2626);border-radius:12px;background:var(--card,Canvas);color:var(--text,CanvasText);box-shadow:0 12px 40px rgba(0,0,0,.2);font:400 13px/1.45 var(--font-ui,system-ui,-apple-system,\"Segoe UI\",sans-serif)}",
+    "section[data-calm]{width:auto;border-color:var(--border,currentColor)}",
     "section[data-small]{width:auto;padding:0;border-radius:999px}",
     "div{flex:1 1 260px;min-width:0;overflow-wrap:anywhere}",
     "strong{display:block;font-weight:600}",
@@ -405,7 +414,7 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
   };
   function draw() {
     // The shell keeps a view with something unsaved in it, whatever else it would do with it (CONTRACT § 5, `unsaved`).
-    const now = queue.state().unsaved > 0;
+    const now = queue.state().unsaved > 0 || queue.much();
     if (now !== told) {
       told = now;
       try {
@@ -438,7 +447,8 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
     const style = doc.createElement("style");
     style.textContent = css;
     const box = doc.createElement("section");
-    box.setAttribute("role", "alert");
+    box.setAttribute("role", n.calm ? "status" : "alert");
+    if (n.calm) box.setAttribute("data-calm", "");
     if (small) {
       box.setAttribute("data-small", "");
       box.append(button("Not saved", () => { hidden = ""; draw(); }));
@@ -464,7 +474,7 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
       if (n.reload) row.append(button("Reload", () => win.location.reload(), "data-primary"));
       const { copy, got } = n;
       if (copy) row.append(button(copied === copy ? "Copied" : "Copy it", () => void copyOut(copy)));
-      row.append(got ? button("Got it", () => { got(); draw(); }) : button("Hide", () => { hidden = n.head; draw(); }, "data-hide"));
+      if (!n.calm) row.append(got ? button("Got it", () => { got(); draw(); }) : button("Hide", () => { hidden = n.head; draw(); }, "data-hide"));
       box.append(text, row);
     }
     root.replaceChildren(style, box);
@@ -481,10 +491,15 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
   if (typeof Observer === "function") new Observer(() => { if (drawn) place(); }).observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["open"] });
   // Reloading or closing the window would lose what is not saved: the browser asks first.
   win.addEventListener("beforeunload", (event) => {
-    if (queue.state().unsaved > 0 && typed()) event.preventDefault();
+    if ((queue.state().unsaved > 0 && typed()) || queue.much()) event.preventDefault();
   });
 
   return {
+    /** The app has not started: what was saved is still being read. */
+    opening: (on: boolean) => {
+      opening = on;
+      draw();
+    },
     /** What was saved before could not be read yet, or at all; null: it is here. */
     load: (why: SaveWhy | null, message = "") => {
       load = why ? { why, message } : null;

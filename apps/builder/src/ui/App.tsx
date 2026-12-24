@@ -932,7 +932,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     outcome.current = null;
     declined.current = false;
     const engine = await loadEngine();
-    const catalog = readCatalog(loadedActions);
+    const catalog = readCatalog(loadedActions, base.id);
     // Watch it work: a new turn starts with no places; the file the edits are read against is the version being changed.
     clearTimeout(watchDone.current);
     if (watchLab) showWatch([], "running");
