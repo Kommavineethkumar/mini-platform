@@ -286,6 +286,14 @@ function dayOrders(rows: string[][], columns: (Column | null)[]): (DayOrder | un
   });
 }
 
+/** Whether the first row of a pasted table says what its columns are: two headings or more that are known, and most of them. */
+export function hasHeadings(text: string): boolean {
+  const [row] = rowsOf(text, separatorOf(text), 1);
+  if (!row || row.some((c) => /@|\d{5}/.test(c))) return false;
+  const columns = columnsOf(row), known = columns.filter((c) => c && c.is !== "skip").length;
+  return known >= 2 && known * 2 > row.filter((c) => c.trim()).length && holdsPeople(columns);
+}
+
 export function readCsv(text: string, fileName: string): FileRead {
   let body = text.replace(/^\uFEFF/, "");
   // Excel's own first line, which names the separator and is no row of the table.

@@ -2,6 +2,7 @@
 import { dayWords } from "../core/days";
 import { SEARCH_MOST } from "../core/keepintouch";
 import { compareNames } from "../core/keys";
+import type { ListRead } from "../core/list";
 import { LINKED_PHOTO } from "../core/vcard";
 import { zoneName } from "../core/zones";
 import type { Contact, Draft, FileRead, ImportPlan, SamePair, TypedKind } from "../types";
@@ -65,8 +66,21 @@ export function planSaid(plan: ImportPlan, source = "this file"): string {
 const listed = (parts: string[]): string => parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 const PLURAL = (word: string, n: number) => (n === 1 || word.endsWith("s") ? word : `${word}s`);
 
+/** What was pasted, when it is several people. A contacts file as text is one even with a single person in it. */
+export const listSaid = ({ read, count, file }: ListRead): string => read.problem ?? (file ? `This is a contacts file with ${peopleSaid(count)}.` : `This looks like ${peopleSaid(count)}.`);
+export const listLook = ({ count }: ListRead): string => (count === 1 ? "Look at it" : count === 2 ? "Look at both" : `Look at all ${count}`);
+/** Under a name of a pasted list: all that was read of the line, since a line can be read wrong. */
+export const readSaid = (d: Draft): string => { const said = factsOf(d).map((f) => f.value).filter((v) => v !== shownName(d)).join(", ").replace(/\s+/g, " "); return said.length > SAID ? `${said.slice(0, SAID - 1).trimEnd()}…` : said; };
+const SAID = 160, LINES = 3, LINE = 40;
+/** Lines of a pasted list that name no one. */
+const unreadSaid = (lines: readonly string[]): string => {
+  if (!lines.length) return "";
+  const some = lines.slice(0, LINES).map((l) => `“${l.length > LINE ? `${l.slice(0, LINE - 1).trimEnd()}…` : l}”`);
+  return `${many(lines.length, "line names no one and is", "lines name no one and are")} left out: ${listed(lines.length > LINES ? [...some, `${lines.length - LINES} more`] : some)}.`;
+};
+
 /** What will not come along, in sentences; empty when everything does. */
-export function leftSaid(read: Pick<FileRead, "left" | "empty" | "shortened">, plan: Pick<ImportPlan, "joined">, source = "the file"): string[] {
+export function leftSaid(read: Pick<FileRead, "left" | "empty" | "shortened" | "unread">, plan: Pick<ImportPlan, "joined">, source = "the file"): string[] {
   const { photo = 0, [LINKED_PHOTO]: linked = 0, ...others } = read.left;
   const left = Object.entries(others).filter(([, n]) => n > 0);
   return [
@@ -76,6 +90,7 @@ export function leftSaid(read: Pick<FileRead, "left" | "empty" | "shortened">, p
     plan.joined ? `${many(plan.joined, "card", "cards")} for someone already in ${source} ${plan.joined === 1 ? "is" : "are"} joined into one.` : "",
     read.empty ? `${many(read.empty, "empty card is", "empty cards are")} skipped.` : "",
     read.shortened ? `${many(read.shortened, "very long detail is", "very long details are")} shortened.` : "",
+    unreadSaid(read.unread ?? []),
   ].filter(Boolean);
 }
 

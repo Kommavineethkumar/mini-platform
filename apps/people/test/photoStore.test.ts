@@ -59,6 +59,24 @@ describe("one person's photo", () => {
     expect(fresh.photo).toBeUndefined();
   });
 
+  it("comes with a new card or an edit as one change with one Undo, and is not left behind when that fails", async () => {
+    const h = keeping([contact(id(1), "Ben Okafor")]), before = [...h.store];
+    const made = await h.run("people.save.v1", { contact: draft("Asha Rao"), photo: A });
+    expect([made.change.label, made.change.count, h.store.get(`photo/${made.contact.photo}`), h.rest()]).toEqual(["Added Asha Rao", 1, A, []]);
+    await h.undo(made.change);
+    expect([...h.store]).toEqual(before);
+    tick();
+    const edit = await h.run("people.save.v1", { contact: { ...draft("Ben Okafor", { company: "Blue Door" }), id: id(1) }, was: 1, photo: B });
+    expect([h.shown(1), h.card(1)?.company]).toEqual([B, "Blue Door"]);
+    await h.undo(edit.change);
+    expect([...h.store]).toEqual(before);
+    expect((await thrown(h.run("people.save.v1", { contact: draft("Asha Rao"), photo: "data:image/svg+xml;base64,AAAA" }))).code).toBe("invalid_input");
+    expect((await thrown(h.run("people.save.v1", { contact: { ...draft("Ben"), id: id(1) }, was: 99, photo: A }))).code).toBe("conflict");
+    h.options.onWrite = (op, key) => { if (op === "set" && key.startsWith("p/")) throw new Error("disk full"); };
+    expect((await thrown(h.run("people.save.v1", { contact: draft("Asha Rao"), photo: A }))).message).toContain("nothing was changed");
+    expect([...h.store]).toEqual(before);
+  });
+
   it("is checked by its bytes, and nothing is written when it is refused", async () => {
     const h = keeping([contact(id(1), "Asha Rao")]);
     const before = [...h.store];

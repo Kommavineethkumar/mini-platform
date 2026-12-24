@@ -2,7 +2,7 @@
 // searches there by their name. A person is added there, a talk is noted there, and everyone there is read, only on a press.
 import { mini } from "@mini/sdk";
 import { ask, askNow, check, forget, type LoadOptions, onScreen, place, stopped, sweep, whyOf } from "./ask";
-import { cardsFrom, hasOwnName, inTouch, type InTouch, type Meant, SEARCH_MOST, type Sent, whoIs } from "./core/keepintouch";
+import { type Back, backOf, cardsFrom, hasOwnName, inTouch, type InTouch, type Meant, SEARCH_MOST, type Sent, TAKE_BACK, whoIs } from "./core/keepintouch";
 import type { Answer } from "./core/together";
 import type { Contact, FileRead } from "./types";
 
@@ -50,7 +50,12 @@ async function change<T>(action: string, input: object): Promise<T & { who: InTo
   } finally { forgetInTouch(); }
 }
 export const addThere = (sent: Sent): Promise<{ who: InTouch | null }> => change(ADD, sent);
-export const talkedToday = (id: string): Promise<{ who: InTouch | null; already?: boolean }> => change(TALKED, { id });
+/** `back`: how to take it back, when Keep in touch said so in a way that is known here. */
+export async function talkedToday(id: string): Promise<{ who: InTouch | null; already?: boolean; back: Back | null }> {
+  const r = await change<{ already?: boolean; undo?: unknown }>(TALKED, { id });
+  return { who: r.who, ...(r.already ? { already: true } : {}), back: r.already ? null : backOf(r.undo, id) };
+}
+export const takeBack = (back: Back): Promise<{ who: InTouch | null }> => change(TAKE_BACK, back);
 
 /** Opens the person there, or the app when it is not clear who is meant. */
 export function openThere(id?: string): void {
