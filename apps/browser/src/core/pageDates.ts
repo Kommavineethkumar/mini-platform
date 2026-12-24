@@ -9,7 +9,7 @@ import { cellText } from "./pageTables";
 import { isWebUrl } from "./url";
 
 /** What is read at most. `json` and `lines` keep the script's answer under the 1 MiB an engine sends back. */
-export const DATE_LIMITS = { events: 60, lines: 80, links: 20, line: 300, name: 120, title: 200, place: 200, json: 500_000, jsonOne: 250_000, elements: 60_000, ms: 4000 } as const;
+export const DATE_LIMITS = { events: 60, lines: 80, links: 20, line: 300, name: 120, title: 200, place: 200, json: 300_000, jsonOne: 200_000, elements: 60_000, ms: 4000 } as const;
 
 export interface PageRepeat { unit: "day" | "week" | "month" | "year"; every: number; /** The last day it may be on, `YYYY-MM-DD`. */ until?: string; count?: number }
 export interface PageEvent {
