@@ -382,7 +382,7 @@ export type LabId =
   | "foldercheckpoint" | "getready"
   | "cookienotices"
   | "darkpages"
-  | "filldetails";
+  | "filldetails"
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
