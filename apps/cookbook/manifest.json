@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.cookbook",
   "name": "Cookbook",
-  "version": "0.1.1",
+  "version": "0.3.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Keep the dishes you cook, plan a few dinners for the week, and get one shopping list out of it.",
+  "description": "Keep the dishes you cook, plan a few dinners for the week, and get one shopping list out of it. In a team, keep a shopping list together.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
@@ -34,6 +34,39 @@
     {
       "id": "storage.kv",
       "reason": "Keep your dishes, your plan and your shopping list, on this computer"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Put your week or your shopping list in a note, when you press for it",
+      "actions": [
+        "notes.create.v1"
+      ]
+    },
+    {
+      "id": "shell.views",
+      "reason": "Open that note in Notes when you press it"
+    }
+  ],
+  "provides": [
+    {
+      "id": "kept.items",
+      "version": "1.0.0",
+      "features": [
+        "list",
+        "about"
+      ]
+    }
+  ],
+  "intents": [
+    {
+      "intent": "share.url",
+      "title": "Save as a dish",
+      "view": "main"
+    },
+    {
+      "intent": "share.text",
+      "title": "Save as a dish",
+      "view": "main"
     }
   ],
   "actions": [
@@ -2025,6 +2058,240 @@
         "kind": "text",
         "template": "Takes back the last change"
       }
+    },
+    {
+      "id": "cookbook.kept.list.v1",
+      "title": "List dishes for Notes",
+      "description": "For Notes' shelf: the person's dishes as rows that open in Cookbook, newest first. To find or read a dish, use “Find dishes” instead.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "icon": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer"
+                },
+                "private": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "label"
+              ]
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "snippet": {
+                  "type": "string"
+                },
+                "badge": {
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "number"
+                },
+                "open": {
+                  "type": "object",
+                  "properties": {
+                    "view": {
+                      "type": "string"
+                    },
+                    "params": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "view"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "source",
+                "title",
+                "open"
+              ]
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sources",
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.kept.about.v1",
+      "title": "Dishes saved from a page",
+      "description": "For Notes' “Kept about this”: the dishes that were saved from a web page. Use it to see whether a recipe on a page is in the cookbook already. Anything but a page has none.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "chatId": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "required": [
+          "subject"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "total": {
+                  "type": "integer"
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "source": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "snippet": {
+                        "type": "string"
+                      },
+                      "badge": {
+                        "type": "string"
+                      },
+                      "updatedAt": {
+                        "type": "number"
+                      },
+                      "open": {
+                        "type": "object",
+                        "properties": {
+                          "view": {
+                            "type": "string"
+                          },
+                          "params": {
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "view"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "source",
+                      "title",
+                      "open"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "total",
+                "items"
+              ]
+            }
+          }
+        },
+        "required": [
+          "sections"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     },
     {
       "id": "cookbook.launcher.dishes.v1",

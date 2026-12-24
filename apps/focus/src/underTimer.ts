@@ -9,7 +9,9 @@
 //   5. tasks       the person's open tasks (FocusTasksView.tsx). When something above speaks they fold into one row, still a press away
 //   6. goal        the goal for the week (WeekGoal.tsx). When something above speaks it stands with the week's bars further down
 //
-// An answer to the person's own press ("Put aside for today. Undo") and what they opened themselves are not counted: they asked for it.
+// Not counted: the ways to set up a block (Plan a few blocks, Custom preset, and the row of sites that wait, SitesWait.tsx, last of all);
+// they are part of the form, as the lengths are. Nor is an answer to the person's own press ("Put aside for today. Undo"),
+// or what they opened themselves: they asked for it.
 
 export const ORDER = ["planned", "eventClose", "step", "eventLater", "tasks", "goal"] as const;
 export type Speaker = (typeof ORDER)[number];

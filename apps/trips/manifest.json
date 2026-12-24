@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.trips",
   "name": "Trips",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2566,6 +2566,82 @@
       }
     },
     {
+      "id": "trips.kept.list.v1",
+      "title": "List trips for Notes",
+      "description": "Lists the trips by name and dates, as rows for Notes (kept.items v1). Never a booking, its code or the plan. To answer a question about trips, use trips.list.v1 instead.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 16
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sources": {
+            "type": "array"
+          },
+          "items": {
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sources",
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "trips.remind.v1",
+      "title": "Send the morning reminder",
+      "description": "Scheduled once a day while the person has the morning reminder on: the day before a trip it says how much is not packed yet, and on the days of a trip how much is planned. Only Trips itself can run it.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sent"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Tells you that a trip is near and what is left to do"
+      }
+    },
+    {
       "id": "trips.widget.next.v1",
       "title": "Next trip widget",
       "description": "What the Next trip widget shows.",
@@ -2602,6 +2678,53 @@
     {
       "id": "storage.kv",
       "reason": "Keep your trips, bookings and packing lists on this device"
+    },
+    {
+      "id": "schedule",
+      "reason": "Tell you in the morning when a trip starts tomorrow, and what is planned on its days"
+    },
+    {
+      "id": "notify",
+      "reason": "Show the morning reminder"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Add something from a trip to your Schedule when you ask for it",
+      "actions": [
+        "schedule.event.create.v1"
+      ]
+    }
+  ],
+  "provides": [
+    {
+      "id": "kept.items",
+      "version": "1.0.0",
+      "features": [
+        "list"
+      ]
+    }
+  ],
+  "intents": [
+    {
+      "intent": "share.text",
+      "title": "Add to a trip",
+      "view": "main"
+    }
+  ],
+  "settings": [
+    {
+      "key": "remind",
+      "type": "boolean",
+      "title": "Remind me in the morning",
+      "description": "Says when a trip starts tomorrow and how much is left to pack, and on its days how much is planned. Only while Mini is open.",
+      "default": false
+    },
+    {
+      "key": "remindAt",
+      "type": "string",
+      "title": "Time of the reminder",
+      "description": "On a 24-hour clock, like 09:00.",
+      "default": "09:00"
     }
   ],
   "roles": [
