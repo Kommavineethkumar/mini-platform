@@ -8,7 +8,7 @@ import {
 import { currencyOf, guessCurrency, isCurrency } from "./currencies";
 import { addDays, compareDays, dateText, daysBetween, isDay, localDay, whenText } from "./days";
 import { paymentsText } from "./forNote";
-import { upcomingScreen, upcomingWidget } from "./glances";
+import { findScreen, upcomingScreen, upcomingWidget } from "./glances";
 import { type Cash, plainMoney, toDecimal } from "./money";
 import { swap, TRIES, values } from "./kv";
 import { add, averageText, type BillOut, billOut, type BillPage, billPage, type CurrencyOut, currencyOut, type Decision, type MonthOut, type Overview, overview, paymentsWord, reminderText, type Say, toComeText, year } from "./outlook";
@@ -45,6 +45,7 @@ export type Actions = {
   "bills.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "bills.launcher.upcoming.v1": { input: Record<string, never>; output: LauncherAnswer };
   "bills.team.v1": { input: Record<string, never>; output: TeamSubs };
+  "bills.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "bills.widget.upcoming.v1": { input: Record<string, never>; output: WidgetData };
 };
 
@@ -284,6 +285,12 @@ export default defineWorker<Actions>({
   async "bills.team.v1"(_input, ctx) {
     const day = today();
     return teamList(await teamHere(ctx, day), day);
+  },
+
+  // Every bill: Mini picks the ones that have the words.
+  async "bills.launcher.find.v1"(_input, ctx) {
+    const { bills, cash, decided } = await readAll(ctx);
+    return findScreen(overview(bills, cash, decided, today()), sayIn(cash));
   },
 
   async "bills.widget.upcoming.v1"(_input, ctx) {

@@ -10,9 +10,12 @@
 // The whole name goes in the "given" part of N. Splitting "Asha Rao" into family and given names would be a guess, and a
 // wrong one for many people; apps that show N still show the name as the person wrote it.
 //
+// A photo is taken out of the file only when someone asks for it: a file of a thousand photos is read as fast as one without.
+//
 // Not written: `starred`. It is the person's private mark in Mini, and a contacts file is made to be handed on. The card's id and times stay here too.
 import { LIMITS, type Contact, type Detail, type Draft, type FileRead, type NamedDay, type Related, type YearDay } from "../types";
 import { addRelated, fileWord } from "./links";
+import { pictureIn } from "./photo";
 import { zoneOf } from "./zones";
 
 // ------------------------------------------------------------------ text and limits
@@ -143,6 +146,9 @@ export function readDay(text: string, order?: DayOrder): DayRead {
 export type DetailList = "emails" | "phones" | "links" | "addresses";
 type TextField = "name" | "nickname" | "company" | "role";
 
+/** What a photo is counted as when the file has only its address on the web. */
+export const LINKED_PHOTO = "linked photo";
+
 /** Collects one card and, on `done`, adds it to `read` (or counts it as empty). Counts are the card's own until then. */
 export class Card {
   private draft: Draft;
@@ -178,6 +184,14 @@ export class Card {
     if (!v || list.some((d) => d.value === v) || this.full(list, LIMITS.details)) return;
     const l = this.fit(oneLine(label), LIMITS.short);
     list.push(l ? { value: v, label: l } : { value: v });
+  }
+  /** The first picture of a card. A link to one is never followed. */
+  picture(raw: () => string): void {
+    const found = pictureIn(raw);
+    if (found === "none") return;
+    if (typeof found === "string") this.leave(found === "link" ? LINKED_PHOTO : "photo");
+    else if (this.draft.picture) this.leave("second photo");
+    else this.draft.picture = found;
   }
   /** Someone the card names, and what they are to the person on it. */
   related(name: string, word: string): void {
@@ -223,7 +237,7 @@ export class Card {
 
 // ------------------------------------------------------------------ reading: lines
 
-interface Prop { group: string; name: string; types: string[]; params: Record<string, string>; value: string }
+interface Prop { group: string; name: string; types: string[]; params: Record<string, string>; value: string; /** The value of a photo, as it stands in the file. */ raw?: () => string }
 
 /** Splits at a separator that is not inside double quotes. */
 function splitQuoted(s: string, sep: string): string[] {
@@ -318,8 +332,8 @@ function partsOf(p: Prop, sep: ";" | ","): string[] {
 
 // ------------------------------------------------------------------ reading: cards
 
-/** Parts People does not keep, by the word the person is told. They are skipped while reading, so a photo costs nothing. */
-const LEFT: Record<string, string> = { PHOTO: "photo", SOUND: "sound", LOGO: "logo", KEY: "key", AGENT: "assistant's card" };
+/** Parts People does not keep, by the word the person is told. They are skipped while reading. */
+const LEFT: Record<string, string> = { SOUND: "sound", LOGO: "logo", KEY: "key", AGENT: "assistant's card" };
 /** One person under a property of its own, as phones, Outlook, Evolution and KDE write it: X-SPOUSE, X-MS-MANAGER, X-KADDRESSBOOK-X-AssistantsName. */
 const ONE_RELATED = /^X-(?:MS-|EVOLUTION-|KADDRESSBOOK-X-)?(SPOUSE|MANAGER|ASSISTANT|CHILD)(?:S?NAME)?$/;
 /** Android's numbers for what someone is; 0 has a word beside it. */
@@ -358,6 +372,7 @@ function fill(card: Card, props: Prop[]): void {
   let built = "", addresses = 0;
 
   for (const p of props) {
+    if (p.name === "PHOTO") { if (p.raw) card.picture(p.raw); continue; }
     if (LEFT[p.name]) { card.leave(LEFT[p.name]); continue; }
     if (/^b/i.test(p.params.ENCODING ?? "")) { card.leave("unreadable text"); continue; }
     switch (p.name) {
@@ -436,6 +451,8 @@ const relatedWord = (types: string[]): string => types.map(fileWord).find(Boolea
 
 const isGroup = (props: Prop[]): boolean => props.some((p) => (p.name === "KIND" || p.name === "X-ADDRESSBOOKSERVER-KIND") && p.value.trim().toLowerCase() === "group");
 
+const BASE64_LINE = /^[A-Za-z0-9+/]+={0,2}[ \t]*$/;
+
 export function readVcard(text: string, fileName: string): FileRead {
   const read = nothingRead();
   let props: Prop[] | null = null;
@@ -447,9 +464,10 @@ export function readVcard(text: string, fileName: string): FileRead {
     else { const card = new Card(read, fileName); fill(card, props); card.done(); }
     props = null;
   };
-  const take = (line: string) => {
+  const take = (line: string, raw?: () => string) => {
     const p = readLine(line);
     if (!p) return;
+    if (raw) p.raw = raw;
     const mark = (p.name === "BEGIN" || p.name === "END") && p.value.trim().toUpperCase() === "VCARD" ? p.name : "";
     if (mark === "BEGIN") {
       // 2.1 puts a whole card inside AGENT. Any other BEGIN inside a card means that the END was lost.
@@ -462,25 +480,35 @@ export function readVcard(text: string, fileName: string): FileRead {
   };
 
   // One logical line is gathered from its folded pieces: a piece that starts with a space goes on from the one before, and
-  // so does the piece after a quoted-printable "=" at the end. Of a photo only the start is gathered.
-  let pieces: string[] = [], quoted = false, media = false, valued = false;
-  const flush = () => { if (pieces.length) take(pieces.join("")); pieces = []; };
-  const add = (piece: string) => {
-    if (media && valued) return;
-    valued ||= piece.includes(":");
-    pieces.push(media && valued ? piece.slice(0, piece.indexOf(":") + 1) : piece);
+  // so does the piece after a quoted-printable "=" at the end. Of a photo only the start is gathered, and where its value stands.
+  let pieces: string[] = [], quoted = false, media = false, valued = false, from = 0, to = 0;
+  const flush = () => {
+    if (pieces.length) { const [a, b] = [from, to]; take(pieces.join(""), media && valued ? () => text.slice(a, b) : undefined); }
+    pieces = [];
+  };
+  /** `end`: where the piece ends in the text. */
+  const add = (piece: string, end: number) => {
+    if (media && valued) { to = end; return; }
+    const colon = media ? piece.indexOf(":") : -1;
+    if (colon < 0) { pieces.push(piece); return; }
+    valued = true;
+    from = end - piece.length + colon + 1;
+    to = end;
+    pieces.push(piece.slice(0, colon + 1));
   };
   const breaks = /\r\n|\n|\r/g;
   for (let at = 0; at <= text.length && !tooMany;) {
-    const end = breaks.exec(text);
-    const line = text.slice(at, end ? end.index : text.length);
+    const end = breaks.exec(text), stop = end ? end.index : text.length;
+    const line = text.slice(at, stop);
     at = end ? breaks.lastIndex : text.length + 1;
     const last = quoted && pieces.length ? pieces[pieces.length - 1].trimEnd() : "";
     const soft = last.endsWith("=");
     if (soft) pieces[pieces.length - 1] = last.slice(0, -1);
     // A last "=" that had nothing to join is followed by an empty line, or by the end of the card.
     if (soft && line && !/^END:VCARD\s*$/i.test(line)) pieces.push(line);
-    else if ((line[0] === " " || line[0] === "\t") && pieces.length) add(line.slice(1));
+    else if ((line[0] === " " || line[0] === "\t") && pieces.length) add(line.slice(1), stop);
+    // 2.1 may go on with a photo at the very start of a line. No other line is without a colon.
+    else if (media && valued && BASE64_LINE.test(line)) add(line, stop);
     else {
       flush();
       if (!line) continue;
@@ -488,7 +516,7 @@ export function readVcard(text: string, fileName: string): FileRead {
       media = /^(?:[\w-]+\.)?(?:PHOTO|SOUND|LOGO|KEY)[;:]/i.test(head);
       quoted = !media && /^[^:]*QUOTED-PRINTABLE/i.test(head);
       valued = false;
-      add(line);
+      add(line, stop);
     }
   }
   flush();
@@ -507,6 +535,12 @@ const escapeLink = (s: string): string => oneLine(s).replace(/\\/g, "\\\\");
 function fold(line: string): string {
   if (line.length <= 25) return line;
   const out: string[] = [];
+  // Plain ASCII, as a photo is: every character is one byte.
+  if (/^[\x20-\x7e]*$/.test(line)) {
+    out.push(line.slice(0, 75));
+    for (let i = 75; i < line.length; i += 74) out.push(line.slice(i, i + 74));
+    return out.join("\r\n ");
+  }
   let from = 0, size = 0, i = 0;
   while (i < line.length) {
     const code = line.codePointAt(i) ?? 0;
@@ -531,9 +565,10 @@ const APPLE_RELATED = new Map(["Partner", "Parent", "Child", "Friend", "Manager"
 /**
  * The people as one vCard 3.0 file. Reading it back gives the same cards, but for `starred` (see the top).
  * `short` is for a code to scan, where every byte makes the squares smaller: no PRODID, no folded lines, and a label only
- * when the format has a word for it. `relatedTo`: the names of who someone is connected to, which never go in a code.
+ * when the format has a word for it. `relatedTo`: the names of who someone is connected to, and `photoOf`: their photo as a
+ * `data:` address. Neither ever goes in a code.
  */
-export function writeVcard(people: Contact[], short = false, relatedTo?: (c: Contact) => readonly Related[]): string {
+export function writeVcard(people: Contact[], short = false, relatedTo?: (c: Contact) => readonly Related[], photoOf?: (c: Contact) => string | undefined): string {
   const out: string[] = [];
   for (const c of people) {
     let items = 0;
@@ -566,6 +601,8 @@ export function writeVcard(people: Contact[], short = false, relatedTo?: (c: Con
     if (c.zone) out.push(`TZ;VALUE=text:${escapeText(c.zone)}`);
     if (c.about) out.push(`NOTE:${escapeText(c.about)}`);
     if (c.tags.length) out.push(`CATEGORIES:${c.tags.map((t) => escapeText(oneLine(t))).join(",")}`);
+    const photo = short ? undefined : /^data:image\/(\w+);base64,(.+)$/.exec(photoOf?.(c) ?? "");
+    if (photo) out.push(`PHOTO;ENCODING=b;TYPE=${photo[1].toUpperCase()}:${photo[2]}`);
     out.push("END:VCARD");
   }
   return out.map((l) => `${short ? l : fold(l)}\r\n`).join("");

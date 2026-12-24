@@ -14,7 +14,7 @@ describe("the manifest", () => {
 
   it("tells the truth about which actions change something", () => {
     const changes = manifest.actions.filter((a: { sideEffect: string }) => a.sideEffect !== "none").map((a: { id: string }) => a.id.split(".")[1]);
-    expect(changes).toEqual(["save", "remove", "tag", "import", "merge", "connect", "disconnect", "connect", "notsame", "undo", "me"]);
+    expect(changes).toEqual(["save", "remove", "tag", "photos", "photo", "import", "merge", "connect", "disconnect", "connect", "notsame", "undo", "me"]);
   });
 
   it("takes text and contacts files from other apps in its own page only, never by an action that runs by itself", () => {

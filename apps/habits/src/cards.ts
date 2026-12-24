@@ -53,6 +53,12 @@ function rowFor(h: HabitView, today: string): LauncherItem {
   };
 }
 
+/** For the launcher's search: Return opens the habit, since a name typed in passing should tick nothing. */
+export function findScreen(habits: readonly HabitView[], today: string): LauncherAnswer {
+  const items = habits.map((h) => rowFor(h, today)).map((r) => ({ ...r, actions: [...(r.actions ?? [])].sort((a, b) => Number(b.do === "open") - Number(a.do === "open")) }));
+  return { screen: "list", placeholder: "Find a habit", items, empty: { title: "No habits yet", text: "Use Add a habit to start one." } };
+}
+
 /** In the person's own order, so a row stays where it is when it is ticked and the list is asked for again. */
 export function tickScreen(habits: readonly HabitView[], today: string): LauncherAnswer {
   const rows = (list: HabitView[]) => list.map((h) => rowFor(h, today));

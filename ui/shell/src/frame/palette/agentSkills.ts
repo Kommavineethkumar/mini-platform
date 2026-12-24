@@ -101,7 +101,7 @@ export function pickAgentFrame(frames: readonly { itemId: string; ready: boolean
 
 /** Kinds that always lead (the calculation, quicklinks), and the rows that close the list (quick verbs, the ask, the web). */
 const LEADING = new Set(["calc", "quicklink"]);
-const TRAILING = new Set(["verb", "agent", "web"]);
+const TRAILING = new Set(["typed", "verb", "agent", "web"]);
 
 /**
  * Where the skills group goes. With nothing typed, or when a skill's name starts with what was typed, it leads: after
