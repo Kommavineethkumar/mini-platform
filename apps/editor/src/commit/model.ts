@@ -166,10 +166,10 @@ export function noteOf(c: Change, doing: Doing, on: boolean): string {
 /** The branch, or what stands in for it. */
 export const branchWord = (s: { branch: string | null }): string => s.branch ?? "No branch";
 
-/** The status bar's words after the branch: "3 changed", "2 conflicts". Empty when the folder reads as it was committed. */
+/** The status bar's words after the branch: "3 changed", "2 files in conflict". Empty when the folder reads as it was committed. */
 export function countWord(changes: readonly Change[], doing: Doing, total = changes.length): string {
   const clash = changes.filter((c) => c.kind === "conflict").length;
-  if (clash) return `${clash.toLocaleString("en-US")} ${clash === 1 ? "conflict" : "conflicts"}`;
+  if (clash) return `${filesWord(clash)} in conflict`;
   const n = total.toLocaleString("en-US");
   if (doing === "merge") return total ? `merging, ${n} changed` : "merging";
   return total ? `${n} changed` : "";

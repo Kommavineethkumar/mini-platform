@@ -89,5 +89,6 @@ export function sideWords(side: "ours" | "theirs", label: string, branch: string
   return name ? `${words} (${name})` : words;
 }
 export const BASE_WORDS = "Before both changes";
+export const UNSURE_NAME = "Two versions of these lines";
 export const UNSURE_WORDS = "There is more than one ======= line in here, so settle this one by hand.";
 export const toSettle = (n: number): string => `${n.toLocaleString("en-US")} ${n === 1 ? "conflict" : "conflicts"} to settle`;

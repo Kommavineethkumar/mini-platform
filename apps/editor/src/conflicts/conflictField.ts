@@ -5,7 +5,7 @@
 import { isolateHistory } from "@codemirror/commands";
 import { type EditorState, type Extension, Prec, RangeSetBuilder, StateEffect, StateField, type Text, Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, keymap, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
-import { BASE_WORDS, type Conflict, findConflicts, type Keep, markerOf, settled, sideWords, stepTo, UNSURE_WORDS } from "./find";
+import { BASE_WORDS, type Conflict, findConflicts, type Keep, markerOf, settled, sideWords, stepTo, UNSURE_NAME, UNSURE_WORDS } from "./find";
 import "./conflicts.css";
 
 export interface ConflictCallbacks {
@@ -121,7 +121,7 @@ function draw(view: EditorView): DecorationSet {
       const tint = TINT[c.unsure && part !== "end" ? "unsure" : part];
       out.add(l.from, l.from, tint);
       if (l.from === c.from || (!c.unsure && (l.from === c.base || l.from === c.mid || l.from === c.end))) {
-        const words = part === "ours" ? sideWords("ours", c.ours, branch) : part === "theirs" ? sideWords("theirs", c.theirs, branch) : part === "base" ? BASE_WORDS : `End of conflict ${i + 1} of ${list.length}`;
+        const words = c.unsure ? UNSURE_NAME : part === "ours" ? sideWords("ours", c.ours, branch) : part === "theirs" ? sideWords("theirs", c.theirs, branch) : part === "base" ? BASE_WORDS : `End of conflict ${i + 1} of ${list.length}`;
         const bar = new Bar(part, words, c.from, i + 1, list.length, !!c.unsure);
         if (!c.unsure && !selection.ranges.some((r) => r.from <= l.to && r.to >= l.from)) out.add(l.from, l.to, Decoration.replace({ widget: bar }));
         else { out.add(l.from, l.from, Decoration.widget({ widget: bar, side: -1 })); out.add(l.from, l.to, RAW); }

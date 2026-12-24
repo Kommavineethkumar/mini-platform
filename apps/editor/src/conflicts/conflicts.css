@@ -8,6 +8,7 @@
 .ed .cm-conflict-name { min-width: 0; max-width: 44ch; margin-right: var(--sp-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); color: var(--ink); }
 .ed .cm-conflict-bar:is(.base, .end) .cm-conflict-name { font-weight: var(--fw-regular); color: var(--muted); }
 .ed .cm-conflict-bar.end { font-size: var(--fs-meta); }
+.ed .cm-conflict-bar .btn.icon { padding: 0; }
 .ed .cm-conflict-why { color: var(--muted); }
 .ed .cm-conflict-raw { margin-left: var(--sp-2); color: var(--faint); }
 .ed .cm-conflict-raw * { color: inherit; }
@@ -18,5 +19,7 @@
 .ed .status .ed-conflicts .go > span { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
 .ed .status .ed-conflicts button:hover { text-decoration: underline; }
 .ed .status .ed-conflicts button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
-.ed.compact .status:has(.ed-conflicts) :is(.sb.lang, .sb.lines, .sb.pick, .ed-problems-count, .ed-lastrun) { display: none; }
+/* A narrow status bar: what the markers are about comes before what else there is to say of a file that is not whole yet. */
+.ed.compact .status:has(.sb.ed-conflicts) .sb.ed-conflicts { display: inline-flex; }
+.ed.compact .status:has(.sb.ed-conflicts) .sb:is(.lang, .lines, .pick, .ed-problems-count, .ed-lastrun, .ed-changes-count) { display: none; }
 @media (forced-colors: active) { .ed .cm-line.cm-conflict { border-left: 3px solid CanvasText; } .ed .cm-line.cm-conflict.theirs { border-left-style: double; } }
