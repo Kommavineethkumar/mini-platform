@@ -7,6 +7,9 @@
 .term .after-line .btn { flex: none; }
 .term .after-said { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; font-variant-numeric: tabular-nums; }
 .term .after-said > svg { flex: none; }
+.term button.after-said { border: 0; padding: 0; background: none; font: inherit; cursor: pointer; }
+.term button.after-said:hover .after-words { text-decoration: underline; }
+.term button.after-said:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-strong); border-radius: var(--r-xs); }
 .term .after-said[data-kind="danger"] { color: var(--danger-ink); }
 .term .after-said[data-kind="ok"] { color: var(--ok-ink); }
 .term .after-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -1,6 +1,7 @@
 import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
+import { FoldedRows, Rare } from "@mini/kit/src/foldedRows";
 import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, textPx, useListMotion } from "@mini/kit";
 import { cmdPill, commandAlert, commandSaid, type CmdRun } from "./cmdStatus";
 import { PTY_CAP, cameBack, libraryTarget, nextTaken, ptyTakenBanner, wentAway, type AccessWord, type Held } from "./accessTaken";
@@ -130,6 +131,12 @@ const readTranscript = async (id: string): Promise<string | null> => {
 };
 const kvDelete = async (key: string) => { try { await mini.kv.delete(key); } catch { /* nothing kept */ } };
 
+/** Goes to where a session's last command started. */
+function showStart(l: LiveSession | undefined): void {
+  if (l && !l.showLastCommand()) mini.ui.toast("That command has scrolled out of the terminal");
+  l?.focus();
+}
+
 export function App() {
   const [sessions, setSessions] = useState<SessionView[] | null>(null);
   const [tabs, setTabsState] = useState<Tab[]>([]);
@@ -161,6 +168,8 @@ export function App() {
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number; key: string } | null>(null);
   const [newMenu, setNewMenu] = useState<{ x: number; y: number } | null>(null);
   const [moreMenu, setMoreMenu] = useState<{ x: number; y: number } | null>(null);
+  /** Moves on when the line after a failure comes or goes (afterFailBar.tsx): the bar's pill gives way to it. */
+  const [, setAfterLine] = useState(0);
   // Chat view: the panes drawn as a conversation with their agent instead of a terminal screen (ChatView.tsx).
   // The choice is remembered per session, and the last choice decides how the next agent session opens.
   const [chatPanes, setChatPanes] = useState<ReadonlySet<string>>(() => new Set());
@@ -448,6 +457,8 @@ export function App() {
     onLogChange: () => commandLabs.current?.changed(),
     onRunAgain: (id) => { void runAgain(id); },
     onAskLast: (id) => { last.ask(id); },
+    onShowLast: (id) => showStart(live.current.get(id)),
+    onAfterLine: () => setAfterLine((n) => n + 1),
     tellOf: (id) => same.tell(id),
     onListErrors: () => commandLabs.current?.toggleErrors(),
     onCwd: (cwd, id) => { repeat.current?.moved(id, cwd); metaRefresh(); },
@@ -1720,6 +1731,8 @@ export function App() {
     else if (was && run && was.id === activeId && was.since === run.since) setCmdSaid(commandSaid(run));
   }, [activeId, run]);
   const pill = run ? cmdPill(run, Math.max(clock, run.since)) : null;
+  // Labs, What to do after a command fails: its line says "Failed" at the foot of the pane, so the bar does not say it again.
+  const saidInLine = pill?.kind === "danger" && !!activeId && !chatPanes.has(activeId) && !!live.current.get(activeId)?.failureInLine;
   const showTerminal = (id: string) => { if (chatPanesRef.current.has(id)) setChat(id, false); };
   const broadcasting = () => !!(activeRef.current && tabOf(tabsRef.current, activeRef.current)?.broadcast);
   const team = useTeamShare({
@@ -1755,12 +1768,12 @@ export function App() {
     closeOthers: () => { if (findRef.current.open) closeFind(); setHistOpen(null); setSnipOpen(null); scripts.current?.leave(); },
   });
   sayIt.current = say;
-  const showLast = () => { const l = activeLive(); if (l && !l.showLastCommand()) mini.ui.toast("That command has scrolled out of the terminal"); l?.focus(); };
+  const showLast = () => showStart(activeLive());
   const noteLab = useSessionNote({ settings: () => settingsRef.current, session: activeLive });
   sessionNote.current = noteLab;
   const actions = (
     <>
-      {repeats.pill(pill, showLast) ?? (pill && (
+      {repeats.pill(pill, showLast) ?? (pill && !saidInLine && (
         <button type="button" class="cmdpill" title={`${pill.tip}. Show where it started.`} aria-label={`${pill.tip}. Show where it started`} onClick={showLast}>
           <Pill kind={pill.kind} dot={pill.kind === "progress"}>{pill.text}</Pill>
         </button>
@@ -2023,35 +2036,38 @@ export function App() {
 
       {moreMenu && (
         <Popover x={moreMenu.x} y={moreMenu.y} width={menuWidth()} onClose={() => setMoreMenu(null)} label="More">
+          {/* About ten rows at a time: past that the rarest, which the right-click menu, a key or New tab's menu also have, wait behind More…. */}
+          <FoldedRows>
           {activeId && <>
             <MenuItem icon="split" disabled={noStart} onClick={() => { setMoreMenu(null); void newSession({ split: "row" }); }} shortcut={sk("splitRight")}>Split right</MenuItem>
-            <MenuItem icon="dock" disabled={noStart} onClick={() => { setMoreMenu(null); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem>
-            <MenuItem icon={chatPanes.has(activeId) ? "term" : "chat"} onClick={() => { setMoreMenu(null); setChat(activeId, !chatPanes.has(activeId)); }} shortcut={sk("chatView")}>{chatPanes.has(activeId) ? "Show as terminal" : "Show as chat"}</MenuItem>
+            <Rare n={7}><MenuItem icon="dock" disabled={noStart} onClick={() => { setMoreMenu(null); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem></Rare>
+            <Rare n={9}><MenuItem icon={chatPanes.has(activeId) ? "term" : "chat"} onClick={() => { setMoreMenu(null); setChat(activeId, !chatPanes.has(activeId)); }} shortcut={sk("chatView")}>{chatPanes.has(activeId) ? "Show as terminal" : "Show as chat"}</MenuItem></Rare>
             <MenuItem icon="history" onClick={() => { setMoreMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
-            <MenuItem icon="zap" onClick={() => { setMoreMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem>
+            <Rare n={5}><MenuItem icon="zap" onClick={() => { setMoreMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem></Rare>
             {scriptsLab.row(() => setMoreMenu(null))}
-            {say.on && <MenuItem icon="agent" onClick={() => { setMoreMenu(null); say.toggle(); }} shortcut={sk("sayIt")}>Say what you want done…</MenuItem>}
-            {lists.list && <MenuItem icon="list" onClick={() => { setMoreMenu(null); lists.toggleCommands(); }} shortcut={sk("commands")}>Commands in this session</MenuItem>}
-            {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); void copyLastOutput(); }}>Copy last command's output</MenuItem>}
+            <Rare n={4}>{say.on && <MenuItem icon="agent" onClick={() => { setMoreMenu(null); say.toggle(); }} shortcut={sk("sayIt")}>Say what you want done…</MenuItem>}</Rare>
+            <Rare n={6}>{lists.list && <MenuItem icon="list" onClick={() => { setMoreMenu(null); lists.toggleCommands(); }} shortcut={sk("commands")}>Commands in this session</MenuItem>}</Rare>
+            <Rare n={10}>{cmdRuns[activeId]?.took !== undefined && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); void copyLastOutput(); }}>Copy last command's output</MenuItem>}</Rare>
             {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="refresh" onClick={() => { setMoreMenu(null); void runAgain(); }} shortcut={sk("runAgain")}>Run the last command again</MenuItem>}
             {repeats.row(() => setMoreMenu(null))}
             {changes.row(() => setMoreMenu(null))}
-            {lists.canFilter && <MenuItem icon="filter" onClick={() => { setMoreMenu(null); lists.filterLast(); }}>Filter the last output…</MenuItem>}
-            <MenuItem icon="download" onClick={() => { setMoreMenu(null); void exportSession(); }} shortcut={sk("export")}>Export output…</MenuItem>
-            {noteLab.row(() => setMoreMenu(null))}
+            <Rare n={8}>{lists.canFilter && <MenuItem icon="filter" onClick={() => { setMoreMenu(null); lists.filterLast(); }}>Filter the last output…</MenuItem>}</Rare>
+            <Rare n={12}><MenuItem icon="download" onClick={() => { setMoreMenu(null); void exportSession(); }} shortcut={sk("export")}>Export output…</MenuItem></Rare>
+            <Rare n={13}>{noteLab.row(() => setMoreMenu(null))}</Rare>
             {lists.cover && <CoverItem session={activeLive()} onDone={() => setMoreMenu(null)} />}
           </>}
-          {broadcastable && tab && <MenuItem icon="speaker" onClick={() => { setMoreMenu(null); toggleBroadcast(tab.key); }} shortcut={sk("broadcast")}>{tab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>}
-          {setupsLab.rows(() => setMoreMenu(null), noStart)}
+          <Rare n={tab?.broadcast ? 0 : 3}>{broadcastable && tab && <MenuItem icon="speaker" onClick={() => { setMoreMenu(null); toggleBroadcast(tab.key); }} shortcut={sk("broadcast")}>{tab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>}</Rare>
+          <Rare n={11}>{setupsLab.rows(() => setMoreMenu(null), noStart)}</Rare>
           {closedName() && <MenuItem icon="refresh" disabled={noStart} onClick={() => { setMoreMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
           {ended.size > 1 && <>
             <MenuItem icon="plus" disabled={noStart} onClick={() => { setMoreMenu(null); void startEnded([...ended]); }}>{`Start all ${ended.size} stopped shells`}</MenuItem>
             <MenuItem icon="x" disabled={busy} onClick={() => { setMoreMenu(null); void closeEnded(); }}>{`Close all ${ended.size} stopped shells`}</MenuItem>
           </>}
           {(activeId || broadcastable || closedName() || ended.size > 1) && <MenuSep />}
-          <MenuItem icon="gear" onClick={() => { setMoreMenu(null); setProfilesOpen(true); }}
-            sub={profilesState === "loading" ? "Loading saved Terminal profiles…" : profilesState === "unavailable" ? "Couldn’t load saved profiles. Open to retry." : undefined}>Terminal profiles…</MenuItem>
-          <MenuItem icon="agent" onClick={() => { setMoreMenu(null); setAgentsOpen(true); }}>Agent commands…</MenuItem>
+          <Rare n={profilesState === "unavailable" ? 0 : 15}><MenuItem icon="gear" onClick={() => { setMoreMenu(null); setProfilesOpen(true); }}
+            sub={profilesState === "loading" ? "Loading saved Terminal profiles…" : profilesState === "unavailable" ? "Couldn’t load saved profiles. Open to retry." : undefined}>Terminal profiles…</MenuItem></Rare>
+          <Rare n={14}><MenuItem icon="agent" onClick={() => { setMoreMenu(null); setAgentsOpen(true); }}>Agent commands…</MenuItem></Rare>
+          </FoldedRows>
         </Popover>
       )}
 
