@@ -182,6 +182,11 @@ const ADDED_RULES: readonly string[] = [
   '@media (max-resolution: 1.49dppx){:root:where([data-platform="windows"]:not([data-material="liquid"], [data-transparency="full"])) .droplet{--droplet-glass: var(--x-droplet, var(--mat-regular));}}',
   // The parts of a widget that scroll are as wide as a row's hover wash (widgets.css).
   ".wg-body, .wv-main{margin-inline: calc(-1 * var(--sp-15));padding-inline: var(--sp-15);}",
+  // A plain <details> has Mini's chevron where the browser draws its triangle (tokens.css).
+  `@media (forced-colors: none){:where(details > summary){--fold-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10' fill='none' stroke='%237b7b7b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.25 2 6.75 5.5 3.25 9'/%3E%3C/svg%3E");list-style-image: var(--fold-arrow);}}`,
+  `@media (forced-colors: none){:where([dir="rtl"] details > summary){--fold-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10' fill='none' stroke='%237b7b7b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.75 2 3.25 5.5 6.75 9'/%3E%3C/svg%3E");}}`,
+  `@media (forced-colors: none){:where(details[open] > summary){--fold-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10' fill='none' stroke='%237b7b7b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 3.75 5 7.25 8.5 3.75'/%3E%3C/svg%3E");}}`,
+  `@media (forced-colors: none){:where(details > summary)::-webkit-details-marker{width: 10px;height: 10px;color: transparent;background: var(--muted);-webkit-mask: var(--fold-arrow) center / contain no-repeat;mask: var(--fold-arrow) center / contain no-repeat;}}`,
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */
