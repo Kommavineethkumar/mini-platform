@@ -15,6 +15,9 @@ export function answerable(it: InboxItem): Answers {
   return isAppNotification(it.note) || rolesIn(it.account, it.org)?.role === "guest" ? NO_ANSWERS : answersFor(it.note, noteWords.me?.(it.account));
 }
 
+/** Whether a new row has an answer to press. */
+export const offersAnswer = (it: InboxItem): boolean => { const can = answerable(it); return can.reply || can.take || !!can.good || !!can.nod || !!picksIn(it); };
+
 /** What a row shows while it is answered, and after (`NoteWords.answer`). */
 export const answerState = (key: string): "open" | "done" | undefined => { const a = answerAt(key); return a.phase === "done" ? "done" : a.open ? "open" : undefined; };
 

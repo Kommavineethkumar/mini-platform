@@ -1,7 +1,7 @@
 // What a team's rules may say, when one fits, and how one is written (sdk/types/teamRules.ts, ruleDraft.ts).
 import { describe, expect, it } from "vitest";
-import { RUNS_MAX, RUNS_MS, cleanRule, fits, madeTitle, missingIn, needless, offFor, oldRuns, parseRule, ruleId, rulesOf, ruleValue, ruleWords, runId, runsOf, runValue, undoable, withNames, type RuleWords, type StepDone, type TaskDid } from "@mini/types/teamRules";
-import { choices, dayChoices, draftOf, ideas, newDraft, newStep, placeOf, ruleOf, sameDraft } from "./ruleDraft";
+import { RUNS_MAX, RUNS_MS, cleanRule, fits, fitsMoment, madeTitle, missingIn, needless, offFor, oldRuns, parseRule, ruleId, rulesOf, ruleValue, ruleWords, runId, runsOf, runValue, stepsFor, undoable, withNames, type RuleWords, type StepDone, type TaskDid } from "@mini/types/teamRules";
+import { choices, dayChoices, draftOf, eventDay, hourChoices, ideas, newDraft, newStep, placeOf, ruleOf, sameDraft, withOn } from "./ruleDraft";
 
 const PRIYA = { id: "u_priya", name: "Priya" }, BEN = { id: "u_ben", name: "Ben" }, REVIEW = { id: "review", name: "Review" };
 const entry = (id: string, value: unknown, by = "u_ben", at = 1000, seq = 1) => ({ id, value, by, at, seq });
@@ -15,6 +15,10 @@ describe("in words", () => {
     expect(ruleWords({ when: { on: "given", to: BEN }, does: [{ do: "task", title: "Say hello", to: "who", days: 1 }, { do: "move", column: REVIEW }, { do: "shelf" }] })).toBe("When a task is given to Ben, add a task “Say hello” for whoever did it, due the next day, move it to Review, and put it on the team shelf");
     expect(ruleWords({ when: { on: "added" }, does: [{ do: "task", title: "Tell the client", to: "none", days: 14 }] })).toBe("When a task is added, add a task “Tell the client”, due 2 weeks later");
   });
+  it("says the same of any item: a note, a page, a file", () => {
+    expect(ruleWords({ when: { on: "good" }, does: [{ do: "hand", to: PRIYA }, { do: "note", title: "Notes on" }] })).toBe("When somebody says that something looks good, hand it to Priya and start a note “Notes on”");
+    expect(ruleWords({ when: { on: "handed", to: BEN }, does: [{ do: "event", title: "Look at it", days: 1, at: 600 }] })).toBe(`When something is handed to Ben, put “Look at it” on the Schedule the next day at ${new Date(2000, 0, 1, 10).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`);
+  });
   it("names the task a rule adds after the one it is about, cut at its end", () => {
     expect(madeTitle("Check it", "Launch page", 200)).toBe("Check it: Launch page");
     expect(madeTitle("Check it", "Launch page", 14)).toBe("Check it: Lau…");
@@ -26,6 +30,11 @@ describe("what is kept", () => {
     const r = { when: { on: "moved" as const, column: REVIEW }, does: [{ do: "task" as const, title: "Check it", to: PRIYA, days: 0 }] };
     expect(parseRule(entry(ruleId("abc"), ruleValue({ ...r, on: true, by: BEN, pos: 2 })))).toMatchObject({ ...r, id: "abc", on: true, by: BEN, changedBy: "u_ben", pos: 2, at: 1000 });
     for (const bad of [{ when: { on: "moved" }, does: r.does }, { when: r.when, does: [] }, { when: r.when, does: [{ do: "give" }] }, { when: r.when, does: [{ do: "say", text: "  " }] }, { when: r.when, does: [{ do: "task", title: "x", to: "none", days: 900 }, { do: "burn" }] }, { when: r.when, does: Array(4).fill({ do: "shelf" }) }, { when: { on: "given", to: { id: "" } }, does: r.does }]) expect(cleanRule(bad)).toBeNull();
+  });
+  it("refuses to do to an item what only a task has, and what would do nothing", () => {
+    for (const [when, step] of [["kept", { do: "move", column: REVIEW }], ["good", { do: "give", to: BEN }], ["kept", { do: "shelf" }], ["handed", { do: "hand", to: BEN }], ["settled", { do: "say", text: "x" }], ["done", { do: "hand", to: BEN }], ["done", { do: "event", title: "x", days: 0, at: 5 }]] as const) expect(cleanRule({ when: { on: when }, does: [step] }), `${when} ${step.do}`).toBeNull();
+    const ok: RuleWords = { when: { on: "decided" }, does: [{ do: "task", title: "Carry out", to: "who" }, { do: "event", title: "Talk", days: 2, at: 870 }] };
+    expect(cleanRule(JSON.parse(JSON.stringify(ok)))).toEqual(ok);
   });
   it("shows a rule it does not know whole, and marks it so that it does not run", () => {
     const v = { v: 1, when: { on: "done" }, does: [{ do: "shelf" }, { do: "fly" }], on: true, by: BEN, pos: 1 };
@@ -67,9 +76,12 @@ describe("does it fit", () => {
     expect(fits({ on: "given" }, did({ given: true }, { assignee: "u_ben" }))).toBe(true);
     expect(fits({ on: "given", to: PRIYA }, did({ given: true }, { assignee: "u_ben" }))).toBe(false);
   });
+  it("goes by what was done about an item", () => {
+    expect([fitsMoment({ on: "kept" }, { m: "kept" }), fitsMoment({ on: "good" }, { m: "changes" }), fitsMoment({ on: "handed" }, { m: "handed", to: BEN }), fitsMoment({ on: "handed", to: PRIYA }, { m: "handed", to: BEN }), fitsMoment({ on: "done" }, { m: "settled" })]).toEqual([true, false, true, false, false]);
+  });
   it("leaves out a step that would change nothing", () => {
     const now = { column: "review", done: false, assignee: "u_priya" };
-    expect([needless({ do: "give", to: PRIYA }, now), needless({ do: "move", column: REVIEW }, now), needless({ do: "give", to: BEN }, now), needless({ do: "shelf" }, now)]).toEqual([true, true, false, false]);
+    expect([needless({ do: "give", to: PRIYA }, now), needless({ do: "move", column: REVIEW }, now), needless({ do: "give", to: BEN }, now), needless({ do: "shelf" }, now), needless({ do: "hand", to: PRIYA }, now), needless({ do: "hand", to: PRIYA }, null)]).toEqual([true, true, false, false, true, false]);
   });
 });
 
@@ -111,6 +123,20 @@ describe("writing one", () => {
     expect([all.columns.at(-1)?.name, all.people.at(-1)?.name]).toEqual(["QA (gone)", "Zoe (gone)"]);
     expect(ruleOf(draftOf(was), all)).not.toBeNull();
     expect(dayChoices("5").at(-1)).toEqual({ value: "5", label: "5 days later" });
+  });
+  it("keeps what still fits when something else starts it", () => {
+    const d = { ...newDraft(), on: "given" as const, steps: [{ ...newStep("give"), to: "u_ben" }, newStep("move"), newStep("shelf")] };
+    expect(withOn(d, "kept").steps.map((s) => [s.do, s.to])).toEqual([["hand", "u_ben"], ["task", ""], ["task", ""]]);
+    expect(withOn(withOn(d, "good"), "done").steps[0]?.do).toBe("give");
+    expect(withOn(d, "handed").steps.map((s) => s.do)).toEqual(["task", "task", "shelf"]);
+    for (const on of ["done", "kept", "settled"] as const) for (const s of withOn(d, on).steps) expect(stepsFor(on)).toContain(s.do);
+  });
+  it("puts an event on a day to come, at any time a teammate chose", () => {
+    const made = ruleOf({ ...newDraft(), steps: [{ ...newStep("event"), title: "Talk" }] }, place);
+    expect(made?.does).toEqual([{ do: "event", title: "Talk", days: 1, at: 600 }]);
+    expect([eventDay(""), eventDay("0"), eventDay("3")]).toEqual(["1", "1", "3"]);
+    expect(hourChoices("615").map((o) => o.value)).toContain("615");
+    expect(hourChoices("600")).toHaveLength(23);
   });
   it("starts from rules that suit the board, with only the team's own part left open", () => {
     expect(ideas(place).map((i) => i.sub)).toContain("When a task is moved to Review, tell a teammate");
