@@ -29,7 +29,18 @@ function ElapsedTime({ since }: { since: number | null }) {
     return mini.activeInterval(() => setNow(Date.now()), 500, { resume: "always" });
   }, [since]);
   const elapsed = since === null ? 0 : Math.max(0, Math.floor((now - since) / 1000));
-  return <span class="rec-time" aria-label="Recording time">{clock(elapsed)}</span>;
+  return <span class="rec-time" role="timer" aria-live="off" aria-label={`Recording time ${clock(elapsed)}`}>{clock(elapsed)}</span>;
+}
+
+function phaseSaid(st: Pick<ReturnType<typeof useSession>[1], "phase" | "draft" | "published">): string {
+  switch (st.phase) {
+    case "capturing": return "Recording. Only this view is recording, and only until you stop.";
+    case "transcribing": return "Working on your debrief…";
+    case "draft": return st.draft ? "Your draft is ready to check." : "";
+    case "cancelled": return "Draft discarded. Nothing was kept or shared.";
+    case "published": return st.published ? `Shared ${st.published.items} item${st.published.items === 1 ? "" : "s"} to ${st.published.project}.` : "";
+    default: return "";
+  }
 }
 
 export function Debrief({ platform }: { platform: DebriefPlatform }) {
@@ -47,6 +58,8 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
 
   return (
     <div class="debrief" data-phase={st.phase}>
+      {/* One sentence per step; the clock beside "Recording" is never read out as it ticks. */}
+      <div class="sr-only" role="status">{phaseSaid(st)}</div>
       {taken && (
         <Banner class="access-taken" tone="warn" role="status" icon="lock" title={`${taken.title}.`}
           attrs={{ "data-access-taken": "microphone" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>
@@ -55,14 +68,14 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
       )}
 
       {st.phase === "capturing" && (
-        <section class="vcard live" role="status" aria-live="polite">
+        <section class="vcard live">
           <Pill kind="danger" dot>Recording</Pill> <ElapsedTime since={st.recordingSince} />
           <p class="muted">Only this view is recording, and only until you stop. Nothing is sent anywhere.</p>
           <Button kind="primary" onClick={() => void s.stop()}>Stop and make a draft</Button> <Button kind="ghost" onClick={() => s.cancel()}>Cancel</Button>
         </section>
       )}
 
-      {st.phase === "transcribing" && <section class="vcard" role="status"><Spinner /> Working on your debrief…</section>}
+      {st.phase === "transcribing" && <section class="vcard"><Spinner /> Working on your debrief…</section>}
 
       {st.error && st.error.kind !== "taken" && (
         <section class="vcard err" role="alert">
@@ -73,8 +86,8 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
 
       {["idle", "cancelled", "failed", "published", "transcribe_failed"].includes(st.phase) && (
         <section class="vcard">
-          {st.phase === "published" && st.published && <p role="status">Shared {st.published.items} item{st.published.items === 1 ? "" : "s"} to {st.published.project}. The recording and draft are gone.</p>}
-          {st.phase === "cancelled" && <p role="status">Draft discarded. Nothing was kept or shared.</p>}
+          {st.phase === "published" && st.published && <p>Shared {st.published.items} item{st.published.items === 1 ? "" : "s"} to {st.published.project}. The recording and draft are gone.</p>}
+          {st.phase === "cancelled" && <p>Draft discarded. Nothing was kept or shared.</p>}
           <Button kind={st.phase === "transcribe_failed" && st.canTranscribeHere ? "" : "primary"} disabled={!platform.canRecord()} onClick={() => void s.start()}>Record a debrief</Button>
           <p class="muted">Or type or paste what you want to hand off:</p>
           <textarea aria-label="Debrief text" rows={5} value={pasted} onInput={(e) => setPasted((e.target as HTMLTextAreaElement).value)} />
@@ -84,6 +97,7 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
 
       {d && st.phase === "draft" && (
         <section class="vcard" aria-label="Draft debrief">
+          <h2 class="sr-only">Draft debrief</h2>
           <label>Title <input value={d.title} onInput={(e) => s.setTitle((e.target as HTMLInputElement).value)} /></label>
 
           <h3>Summary</h3>

@@ -134,7 +134,8 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   };
 
   return (
-    <div class="voice mini-root" data-state={s.face} data-section={section}>
+    <main class="voice mini-root" data-state={s.face} data-section={section}>
+      <h1 class="sr-only">Voice</h1>
       {section !== "settings" && (
         <div class="vhead">
           <ModeNav section={section} onSection={setSection} />
@@ -144,7 +145,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
       {section === "debrief" ? <LazyDebrief /> : section === "live"
         ? <Live v={v} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} pictures={pictures} target={target} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toastError("Could not save the voice target.")); }} onSettings={openSettings} />
         : <SettingsView v={v} host={host} cfg={cfg} save={save} err={saveErr} focus={focusRow} onDone={() => { setFocusRow(null); setSection(back); }} />}
-    </div>
+    </main>
   );
 }
 
@@ -222,10 +223,19 @@ function AgentPill({ status }: { status: string | null }) {
   }
 }
 
+/** What the talk card says aloud: its state once per change ("Listening"), with the line under it when that is Mini's
+ *  own ("I didn't catch that") or its answer. Never the words
+ *  the microphone is still hearing, which change several times a second and are the person's own. An error is its own alert. */
+export function talkSaid(s: Pick<VoiceView["state"], "phase" | "status" | "text">): string {
+  if (s.phase === "error") return "";
+  const state = s.phase === "listening" || s.phase === "thinking" || s.phase === "starting";
+  return !state && s.text ? `${s.status}: ${s.text}` : s.status;
+}
+
 function SetupCard() {
   return (
-    <section class="vcard setup" role="status">
-      <Empty icon="mic" title="Voice needs a speech model"
+    <section class="vcard setup">
+      <Empty icon="mic" title={<h2 style={{ font: "inherit", margin: 0 }}>Voice needs a speech model</h2>}
         sub="Add an OpenAI provider, or a local Whisper server that speaks the OpenAI API, in Settings › Models."
         action={<Button kind="primary" icon="gear" onClick={openModels}>Open Settings › Models</Button>} />
     </section>
@@ -262,6 +272,7 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
 
   return (
     <div class="vbody">
+      <div class="sr-only" role="status">{idle ? "" : talkSaid(s)}</div>
       {idle && agentOk === false && (
         <Banner tone="warn" role="status" action={<Button size="sm" onClick={() => mini.ui.openView({ app: "core", view: "library" })}>Open Library</Button>}>The Agent app is not installed, so there is nobody to hand your words to.</Banner>
       )}
@@ -271,7 +282,7 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
       {!idle && s.phase !== "error" && <ClosingCountdown closesAt={s.closesAt} call={v.call} />}
 
       {idle && !setup && (
-        <section class="vcard" aria-live="polite" data-mini-region="talk" data-mini-region-label="Talk card">
+        <section class="vcard" data-mini-region="talk" data-mini-region-label="Talk card">
           <div class="rowflex">
             <Orb kind="idle" label="Start talking" onClick={() => void v.call("start", { source: "home" })}><Icon name="mic" size={22} /></Orb>
             <div class="grow">
@@ -285,7 +296,7 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
       )}
 
       {!idle && s.phase !== "error" && (
-        <section class={`vcard ${s.phase === "listening" ? "live" : ""}`} aria-live="polite" data-mini-region="talk" data-mini-region-label="Talk card">
+        <section class={`vcard ${s.phase === "listening" ? "live" : ""}`} data-mini-region="talk" data-mini-region-label="Talk card">
           <div class="rowflex">
             <Orb kind={s.phase === "listening" ? "on" : s.speaking ? "ink" : "busy"} pressed={s.phase === "listening"} label={s.phase === "listening" ? "Stop listening and send" : "Talk"} onClick={() => void v.call("orb")}>
               {s.phase === "thinking" ? <Spinner size={20} /> : <Icon name={s.speaking ? "speaker" : "mic"} size={22} />}
@@ -300,7 +311,7 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
               ? <Button size="sm" kind="danger" icon="hangup" onClick={() => void v.call("end")}>Hang up</Button>
               : <Button size="sm" icon="stop" onClick={() => void v.call("done")}>{s.phase === "listening" ? "Send" : "End"}</Button>}
           </div>
-          <p class={s.soft ? "quote faint" : "quote"} aria-live="polite" data-mini-region="talk/words" data-mini-region-label="Words heard and spoken">{s.phase === "listening" && s.interim ? <>“{s.interim}”</> : s.text}</p>
+          <p class={s.soft ? "quote faint" : "quote"} data-mini-region="talk/words" data-mini-region-label="Words heard and spoken">{s.phase === "listening" && s.interim ? <>“{s.interim}”</> : s.text}</p>
           {s.phase === "thinking" && s.heard && <p class="said">“{s.heard}”</p>}
           {s.phase === "answering" && <Button size="sm" onClick={() => void openAgent(true)}>Open in Agent</Button>}
           <div class="hints"><span><Kbd>{label}</Kbd> hold to talk</span><span><Kbd>esc</Kbd> {call ? "hangs up" : "ends"}</span></div>
