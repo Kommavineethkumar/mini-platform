@@ -414,6 +414,8 @@ describe("calendar files", () => {
     await press("Undo");
     expect(text()).toContain("Where to next?");
     expect(document.body.textContent).toContain("Took back the trip “Trip in May 2027”.");
+    await settle(120);
+    expect(document.body.textContent).not.toContain("not there any more");
   });
   it("adds to the open trip, and takes it back later from the window", async () => {
     await mount({ trip: await tuscany() });

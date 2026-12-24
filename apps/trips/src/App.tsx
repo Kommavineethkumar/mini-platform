@@ -63,9 +63,10 @@ export function App() {
       quiet.current = true;
       try {
         const r = await work();
-        if (r?.deletedTrip !== undefined && r.deletedTrip === place?.trip) setPlace(null);
+        // Reads that are on their way still ask for the trip that went, so it stays no news until another one is opened.
+        if (r?.deletedTrip === undefined) quiet.current = false; else if (r.deletedTrip === place?.trip) setPlace(null);
         return r;
-      } finally { quiet.current = false; }
+      } catch (e) { quiet.current = false; throw e; }
     },
     tell: (text, undo, sub) => {
       const id: number = say({ text, ...(sub ? { sub } : {}), ...(undo ? { actions: [{ label: "Undo", run: async () => {
@@ -113,6 +114,7 @@ export function App() {
   const { screen, tab } = at.current;
   useKeepFocus(column);
   useScreenSettles(column, screen);
+  useEffect(() => { if (place) quiet.current = false; }, [place?.trip]);
   // Each page and each tab starts at its top.
   useEffect(() => page.current?.scrollTo?.(0, 0), [screen, tab]);
   // Back in the list, the keyboard is on the trip that was open.
