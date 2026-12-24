@@ -4,6 +4,8 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { askAgain } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import type { ScheduleEvent } from "../src/model";
 
 // Monday 5 February 2024, 9:30 in the morning.
@@ -73,6 +75,7 @@ afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
   vi.useRealTimers();
+  askAgain(mini);
   mock.room.mockReset();
   mock.call.mockReset();
   mock.cap.mockReset();

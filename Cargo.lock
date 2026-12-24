@@ -2763,6 +2763,7 @@ name = "mini-store"
 version = "0.1.1-beta.2"
 dependencies = [
  "hex",
+ "libc",
  "mini-contract",
  "mini-seal",
  "rusqlite",

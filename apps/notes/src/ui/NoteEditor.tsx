@@ -398,7 +398,7 @@ export function NoteEditor({
           {sharedChanges}
           <MissedNotice missed={comments?.missed ?? null} />
           <MissedNotice missed={reads?.missed ?? null} />
-          {reads && sel.kind === "note" && <AskedLine reads={reads} announce={announce} toText={() => (taRef.current ?? previewRef.current)?.focus({ preventScroll: true })} />}
+          {reads && sel.kind === "note" && <AskedLine key={sel.id} reads={reads} announce={announce} toText={() => (taRef.current ?? previewRef.current)?.focus({ preventScroll: true })} />}
           <MissedNotice missed={who?.missed ?? null} />
           {who && sel.kind === "note" && !previewing && <YourTodos key={sel.id} mine={who.mine} show={who.show} taRef={taRef} />}
           <HistoryPanel history={history} workspace={workspace} />

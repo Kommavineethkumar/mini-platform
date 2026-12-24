@@ -15,7 +15,7 @@ import { dissolveConflict, planGroupEdits, type GroupEdit } from "./core/groupEd
 import { STORE_PREFIX, profileNameOf, readProfiles, type ProjectProfile } from "./core/identity";
 import { openedJustNow, readyWords, setTabs, setsDue } from "./core/pageSets";
 import { backWords, returnsAt, validSnoozeUntil } from "./core/snooze";
-import { changedWords, keepsDateWords } from "./core/snoozeChange";
+import { keepsDateWords } from "./core/snoozeChange";
 import { emptyTabs, tabsReducer } from "./core/tabs";
 import { EXPORT_CHARS_AGENT, EXPORT_CHARS_PERSON, tabsMarkdown } from "./core/tabsMarkdown";
 import { duplicateOf } from "./core/sameTabs";
@@ -36,6 +36,8 @@ import { TEAM_PAGES_ROOM, teamUrl } from "./core/teamPages";
 import { teamRoomProblem } from "./core/teamRoom";
 import { readTeamCopy } from "./teamCopy";
 import { tendWaits } from "./snoozeWatch";
+import { keepBack } from "./watch/updates";
+import { tellDue } from "./watch/worker";
 import { cleanAsk } from "./core/teamWatches";
 import { firstLook, teamLooker } from "./teamWatchLook";
 import { runTeamWatches } from "./teamWatchRun";
@@ -211,13 +213,12 @@ async function wakeChanged(ctx: Ctx, state: TabsState): Promise<{ state: TabsSta
     return { state: hit.length ? tabsReducer(current, { type: "snoozeChanged", items: hit.map(({ id, since, back }) => ({ id, since, ...(back ? { back } : {}) })), now }) : current, result: hit };
   });
   await finish();
-  const back = hit.filter((h) => h.back), first = back[0];
-  if (first?.back) {
+  const back = hit.filter((h) => h.back);
+  if (back.length) {
     await showBack(ctx, next, back.map((h) => h.id), now);
-    const one = back.length === 1, view = { appId: "dev.mini.browser", viewId: "main", params: { tabId: first.id } };
-    const text = one ? changedWords(pageTitle(first.tab).slice(0, 40), first.back) : backWords(back.map((h) => pageTitle(h.tab)));
-    // The person waits for this one, so it also goes out as a system notification when no Mini window is in front.
-    await ctx.cap("notify", "toast", { text, action: "Open", view, deliver: true }).catch(() => {});
+    // The tab is back now. The person is told when their quiet hours let Mini, and once if they also watch the page.
+    await keepBack(ctx, back.map((h) => ({ id: h.id, since: h.since, at: h.back?.at ?? now })));
+    await tellDue(ctx).catch((e) => ctx.log?.("snooze until a change: telling comes later", String((e as { code?: string })?.code ?? "error")));
   }
   for (const h of hit) if (h.why && h.tab.snoozedUntil) await ctx.cap("notify", "toast", { text: keepsDateWords(pageTitle(h.tab).slice(0, 40), h.why, h.tab.snoozedUntil) }).catch(() => {});
   return { state: next, back: back.length };

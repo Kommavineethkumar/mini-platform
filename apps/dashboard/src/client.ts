@@ -36,6 +36,8 @@ export const DAY_ACTION = "schedule.day.v1";
 export const HOURS_ACTION = "schedule.hours.read.v1";
 /** The time the person set aside for tasks, named after them. Only `readBlocks` reads it. */
 export const BLOCKS_ACTION = "schedule.blocks.list.v1";
+/** What was decided in the person's team meetings, and their own next steps. Only `readOutcomes` reads it. */
+export const OUTCOMES_ACTION = "schedule.meetings.outcomes.v1";
 /** What became of a hand-off: `none` means no app here takes it, `cancelled` that the person closed the chooser. */
 export interface SentIntent { ok: boolean; status: string; handler?: string | null; /** What the action of the app that took it answered. */ output?: unknown; message?: string }
 /** `onPending`: Mini asks the person first. `onAllowed`: they said yes. `signal`: stop waiting for them. */
@@ -56,6 +58,8 @@ export interface HostApi {
   readHours?(input: unknown): Promise<unknown>;
   /** The time set aside for tasks and for focus, for "The week ahead" and with the same care: no tile may read it. Null when Schedule cannot say. */
   readBlocks?(input: unknown): Promise<unknown>;
+  /** What came of the person's team meetings on some days, for "Your week in review" and with the same care. Null when Schedule cannot say. */
+  readOutcomes?(input: unknown): Promise<unknown>;
   /** Run an action because the person pressed a button: waits for approvals. `o`: told while Mini asks them first, and a way to stop waiting. */
   invokePerson(action: string, input: unknown, o?: PressOptions): Promise<unknown>;
   /** What the host's widget runtime (AK19) knows of an app widget: runs it when due, applies its budgets, and says if it is stale, paused or off. */

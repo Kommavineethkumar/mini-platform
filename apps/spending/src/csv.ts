@@ -2,7 +2,7 @@
 // made, or a simple one from a bank (a date, a description and an amount), read into rows with a reason for every row that is
 // left out. What the file means is decided here; matching it with what is already kept is importPlan.ts. Pure.
 import { NOTE_MAX, type Book, categoryName, type Entry, signed } from "./book";
-import { isCurrency } from "./currencies";
+import { isCurrency } from "@mini/types/currencies";
 import { makeDay, monthFromWord } from "./days";
 import { oneLine, WHAT_MAX } from "./entryText";
 import { type Cash, decimalsToShow, readDigits } from "./money";
