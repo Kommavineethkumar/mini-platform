@@ -2,7 +2,7 @@
 // the run waits for is answered right here, in the same row as everywhere else (GlanceSections.tsx).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton } from "@mini/kit";
-import { answerBlocks, type AnswerPart, type GlanceBot, type GlanceChat, type GlanceTurn } from "../../state/glanceChat";
+import { answerBlocks, closeOpenMarks, type AnswerPart, type GlanceBot, type GlanceChat, type GlanceTurn } from "../../state/glanceChat";
 import { sendGlanceAct } from "../../state/glancePresenter";
 
 const Parts = ({ parts }: { parts: readonly AnswerPart[] }) => <>{parts.map((p, i) => (p.as === "b" ? <strong key={i}>{p.text}</strong> : p.as === "code" ? <code key={i}>{p.text}</code> : p.text))}</>;
@@ -37,7 +37,7 @@ function Turn({ t, last, again, who }: { t: GlanceTurn; last: boolean; again?: s
   if (going) {
     return (
       <>
-      {t.text && <div class="mb-mini" data-state="working"><span class="sr-only">{who?.title ?? "Mini"}: </span><Answer text={t.text} /></div>}
+      {t.text && <div class="mb-mini" data-state="working"><span class="sr-only">{who?.title ?? "Mini"}: </span><Answer text={closeOpenMarks(t.text)} /></div>}
       <div class="mb-going" data-state={t.state}>
         <span class="mb-going-dots" aria-hidden="true"><i /><i /><i /></span>
         <span class="t">{t.line}</span>
