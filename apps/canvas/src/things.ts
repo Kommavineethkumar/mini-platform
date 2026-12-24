@@ -6,7 +6,8 @@
 // How the thing is now is never written to the board: thingReads.ts asks its app, useThings.tsx keeps the answer in memory and
 // thingDraw.ts draws it. This file is the rest, and pure: the field and its strict reader, one table of the kinds, what may go on a
 // board other people can open, and the words for each state.
-import { sentAppIcon, sentAppName } from "@mini/kit";
+// The one file, not the kit: the worker reads this module too (timelineDates.ts), and it can load no screen code.
+import { sentAppIcon, sentAppName } from "@mini/kit/src/sentIn";
 import { parseSource } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import { appWords } from "@mini/types/itemDiscussion";
