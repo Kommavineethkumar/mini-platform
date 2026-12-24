@@ -54,7 +54,7 @@ const item = (items: HTMLElement[], text: string) => items.find((b) => b.textCon
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 const button = (text: string) => [...must(dialog()).querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const radio = (text: string) => must([...must(dialog()).querySelectorAll("label")].find((l) => l.textContent?.startsWith(text)));
-const stored = () => kv.get(KEY.routine + "rt_a") as Routine;
+const stored = () => kv.get(`${KEY.routine}rt_a`) as Routine;
 const writes = () => vi.mocked(mini.kv.set).mock.calls.filter(([k]) => k === `${KEY.routine}rt_a`);
 
 describe("Skip runs…", () => {
