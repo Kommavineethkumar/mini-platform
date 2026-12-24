@@ -403,6 +403,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .review-field input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .canvas-app .review-unit { color: var(--muted); }
 .canvas-app .review-hint { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-meta); }
+/* The answers to a value that changed under an edit ("Use board text", "Apply my text") stand apart from its line and from each other. */
+.canvas-app .review-section .review-hint ~ .btn, .canvas-app .review-section > .chat-input + .btn { margin: var(--sp-1) var(--sp-1) 0 0; }
 .canvas-app .review-fills { display: flex; align-items: center; gap: var(--sp-15); margin: var(--sp-1) 0; padding: 0; border: 0; min-width: 0; }
 .canvas-app .review-fills-label { flex: none; padding: 0; width: 4.5em; color: var(--muted); font-size: var(--fs-meta); }
 .canvas-app .review-swatch { width: 24px; height: 24px; padding: 0; border: 1px solid var(--faint); border-radius: var(--r-round); cursor: pointer; background: var(--raised); }
