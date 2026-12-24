@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.14.1",
+  "version": "0.16.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, who is coming, repeating events, live sessions in Mini, and what comes next. Events marked Only me stay on this device, and in a local workspace everything does. Offer a few times and see which suit before you settle on one. You can choose to let others see when you are busy, never what it is.",
+  "description": "The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, who is coming, what to talk about, repeating events, live sessions in Mini, and what comes next. Events marked Only me stay on this device, and in a local workspace everything does. Offer a few times and see which suit before you settle on one. You can choose to let others see when you are busy, never what it is.",
   "icon": "icon.svg",
   "category": "productivity",
   "kind": "app",
@@ -29,11 +29,11 @@
   "capabilities": [
     {
       "id": "storage.kv",
-      "reason": "Keep the schedule, who is coming and the busy times people share, your Only me events, which other apps' dates you show, and the changes you make offline, on this device"
+      "reason": "Keep the schedule, who is coming, what to talk about and the busy times people share, your Only me events, which other apps' dates you show, and the changes you make offline, on this device"
     },
     {
       "id": "actions.invoke",
-      "reason": "Read due dates from the Board, sessions from Focus, hour plans from Capital and, with its Labs switch on, dated to-dos from Notes to show them on the calendar, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask, and look in Notes whether an open event has notes of yours, and make them only when you press Take notes"
+      "reason": "Read due dates from the Board, sessions from Focus, hour plans from Capital and, with its Labs switch on, dated to-dos from Notes to show them on the calendar, read your open Board tasks to find time for them, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask, and look in Notes whether an open event has notes of yours, and make them only when you press Take notes"
     },
     {
       "id": "shell.views",
@@ -281,6 +281,56 @@
       "handler": "worker"
     },
     {
+      "id": "schedule.blocks.list.v1",
+      "title": "Read my time blocks",
+      "description": "Lists the time the person has set aside for their own work, for Focus, the Board and Check-ins: only blocks that Schedule made from a Board task (with the task's id) and time held with Hold focus time. No other event is ever in the answer, private or shared; use schedule.events.list.v1 for the schedule. Give from and to as local days (YYYY-MM-DD, both included, at most 31 days); leave them out for today. Other apps and agents are refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "Optional. First day, YYYY-MM-DD, local. Default today."
+          },
+          "to": {
+            "type": "string",
+            "description": "Optional. Last day, YYYY-MM-DD, local, included. Default the same day as from. At most 31 days in all."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "title": {"type": "string"},
+                "start": {"type": "number", "description": "ms time"},
+                "end": {"type": "number", "description": "ms time"},
+                "day": {"type": "string", "description": "YYYY-MM-DD, the local day it starts on"},
+                "taskId": {"type": "string", "description": "the Board task it was made for; left out for held focus time"}
+              }
+            }
+          },
+          "now": {
+            "type": "number"
+          },
+          "incomplete": {
+            "type": "boolean",
+            "description": "true when there were too many events to read them all"
+          }
+        },
+        "required": [
+          "blocks",
+          "now"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "schedule.event.create.v1",
       "title": "Add an event to my schedule",
       "description": "Adds one event to the person's Schedule as an Only me event: nobody else sees it, nobody is invited, and a team schedule is never touched (if the person shares when they are busy, others see only that they are busy then). Give a title, the local date (YYYY-MM-DD) and the start time (HH:mm, 24-hour). minutes is the length: default 30, at least 5 (use 5 for a reminder). Optional notes and an https link. Needs Schedule to be open; Mini opens it. Asking twice for the same event adds it once. If the answer says reminders are off, tell the person.",
@@ -364,6 +414,57 @@
           },
           "version": {
             "type": "number"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "created"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "schedule.event.type.v1",
+      "title": "Add an event from one line",
+      "description": "Adds one event to the person's Schedule from one line they typed, such as \"Lunch with Sam tomorrow 1pm\" or \"Standup every weekday 9:30 15 min\". The line has to say what and at what time; English words are read. It is an Only me event: nobody else sees it, a name after with stays in the title, nobody is invited, and a team schedule is never touched. To add an event from fields, use schedule.event.create.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "line": {
+            "type": "string",
+            "description": "What and when, like \"Lunch with Sam tomorrow 1pm\"."
+          }
+        },
+        "required": [
+          "line"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "created": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string"
+          },
+          "end": {
+            "type": "string"
+          },
+          "where": {
+            "type": "string"
+          },
+          "reminders": {
+            "type": "string"
           },
           "message": {
             "type": "string"
@@ -582,7 +683,7 @@
       {
         "id": "add",
         "title": "Add an event",
-        "subtitle": "Only you see it",
+        "subtitle": "Type what and when. Only you see it",
         "icon": "plus",
         "keywords": [
           "new event",
@@ -591,21 +692,11 @@
           "block time"
         ],
         "mode": "run",
-        "action": "schedule.event.create.v1",
+        "action": "schedule.event.type.v1",
         "arguments": [
           {
-            "name": "title",
-            "title": "Event",
-            "required": true
-          },
-          {
-            "name": "date",
-            "title": "Day, like 2026-12-31",
-            "required": true
-          },
-          {
-            "name": "time",
-            "title": "Time, like 14:30",
+            "name": "line",
+            "title": "Event, like lunch tomorrow 1pm",
             "required": true
           }
         ]
@@ -616,7 +707,7 @@
     {
       "id": "next",
       "title": "Up next",
-      "description": "What is running and what comes next on your schedule; with the River lab on, the next two islands of today and the free time between them. Titles of Only me events (and of a local workspace's events) stay hidden when Mini is locked.",
+      "description": "What is on and what comes next, how long until then and the free time in between. Join a call as it starts, or type an event to add it. With the River lab on it shows the next two islands of today. Titles only you can see stay hidden while Mini is locked.",
       "action": "schedule.widget.next.v1",
       "sizes": [
         "s",
@@ -636,8 +727,10 @@
       "preview": {
         "kind": "timeline",
         "title": "Up next",
+        "value": 8,
+        "subtitle": "min to go",
         "glance": {
-          "text": "Next in 25 min",
+          "text": "Next in 8 min",
           "icon": "cal"
         },
         "items": [
@@ -656,7 +749,7 @@
           {
             "id": "1-1",
             "title": "Private appointment",
-            "subtitle": "Meeting",
+            "subtitle": "45 min gap",
             "time": 1700003600000,
             "icon": "users",
             "private": true,
@@ -666,12 +759,21 @@
             }
           }
         ],
-        "footer": {
-          "text": "Open Schedule",
-          "open": {
-            "app": "dev.mini.schedule",
-            "view": "main"
+        "actions": [
+          {
+            "id": "schedule.event.join.v1",
+            "label": "Join",
+            "icon": "present",
+            "input": {
+              "id": "design-review"
+            }
           }
+        ],
+        "add": {
+          "id": "schedule.event.type.v1",
+          "label": "Add an event",
+          "field": "line",
+          "placeholder": "Add: lunch tomorrow 1pm"
         }
       }
     }
@@ -745,6 +847,13 @@
       "type": "boolean",
       "title": "Labs: To-dos from your notes",
       "description": "Open checkboxes in your notes whose line names a date, such as “- [ ] Send the photos 12 Jan”, show on that day beside your events, the way Board tasks do. A press opens the note at that line, and ticking it there takes it off the schedule. Only you see them: nothing is added to this schedule or sent to anyone, and Notes is only read. The More menu can hide them. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFitTasks",
+      "type": "boolean",
+      "title": "Labs: Fit my tasks into the week",
+      "description": "Adds “Fit my tasks” to the More menu in the Week and Day views, and one line above them when tasks of yours due that week have no time set aside. It proposes a time for each Board task you tick: on weekdays between 8 AM and 6 PM, around the events you are on, before the task is due, at most four hours a day. You can move a proposed time, choose another or leave it out; nothing is added until you press Add, and one press undoes it. The blocks are Only me events on this device: nobody is told, and the Board is only read. A block that passed while its task is still open can be moved on or dropped, and time kept for a finished task can be freed. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

@@ -76,7 +76,7 @@ A row's items come from the app (`shell.sidebar`, CONTRACT § 3.4). These apps l
 | --- | --- | --- |
 | Files | Each folder or file the person went to, one per view; going on to another folder renames it | Open another folder |
 | Reader | Each open PDF of the workspace; a pinned one keeps its pin's row only | Open a PDF |
-| Moldable | Each notebook page the person opened | New page |
+| Moldable | Each notebook page and code file the person opened, and the script in Play once it is edited or run | New page |
 | Recipes | A recipe being written or changed and not saved yet, beside the running and recent ones | New recipe |
 | Board | An open task that is not one of the person's own, which have a row already | New task |
 | Terminal | Each session, by its folder and the program that runs in it, counted when two read the same. They all keep running in one view | New session |

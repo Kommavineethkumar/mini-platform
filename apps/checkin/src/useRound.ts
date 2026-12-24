@@ -12,8 +12,18 @@ const OFFLINE = "You are offline. Try again when you are back online.";
 const FULL = "This project cannot hold a round right now.";
 /** After I leave as the last one, how long I listen for somebody who has only just joined before the round is ended. */
 const LAST_MS = 4000;
+/** How long a refused start waits for the round that was first. */
+const NEWS_MS = 3000;
 const READERS = new Set(["viewer", "guest"]);
 const codeOf = (e: unknown): string => String((e as { collabCode?: unknown } | null)?.collabCode ?? "");
+
+/** The entry once it is no longer the one at `seq`, or as it is when nothing has come for a while. */
+const newer = (room: Room<RoundValue>, seq: number) => new Promise<RoundEntry | undefined>(done => {
+  const now = () => room.get(KEY) as RoundEntry | undefined, moved = () => (now()?.seq ?? 0) !== seq;
+  if (moved()) return done(now());
+  const end = () => { clearTimeout(timer); off(); done(now()); };
+  const timer = setTimeout(end, NEWS_MS), off = room.subscribe("change", () => { if (moved()) end(); });
+});
 
 /** Null once it is done, or when somebody else was first and the page already shows it. Else why not. */
 type Went = Promise<string | null>;
@@ -170,23 +180,31 @@ export function useRound({ on, ctx, feed, refresh }: { on: boolean; ctx: Context
     if (going && entry) { enter(entry.value.id); return null; }
     const from = dayStart(Date.now()), here = self ? [{ id: self.id, name: self.name }] : [];
     const value: RoundValue = { kind: "round", id: crypto.randomUUID(), since: from, stops: whoToAsk(feed, here, from), at: 0, far: 0, name };
+    const put = async (ifSeq: number) => {
+      try { return await room.update(KEY, value, { ifSeq }); }
+      catch (e) {
+        // What is there cannot be read here (another version of this app wrote it), so it is no round of ours: written over.
+        const unread = !room.get(KEY) && codeOf(e) === "collab_conflict" ? (e as { current?: { seq?: unknown } }).current?.seq : undefined;
+        if (typeof unread !== "number") throw e;
+        return room.update(KEY, value, { ifSeq: unread });
+      }
+    };
     return flight(async () => {
-      try {
-        const put = (ifSeq: number) => room.update(KEY, value, { ifSeq });
-        const made = await put(room.get(KEY)?.seq ?? 0).catch(e => {
-          // What is there cannot be read here (another version of this app wrote it), so it is no round of ours: written over.
-          const unread = !room.get(KEY) && codeOf(e) === "collab_conflict" ? (e as { current?: { seq?: unknown } }).current?.seq : undefined;
-          if (typeof unread === "number") return put(unread);
-          throw e;
-        });
-        if (made.pending) { await room.remove(KEY).catch(() => {}); return `${what} ${OFFLINE}`; }
-        enter(value.id);
-        return null;
-      } catch (e) {
-        // Someone pressed in the same moment. Theirs is the round, and this press asked for one.
-        const theirs = room.get(KEY);
-        if (codeOf(e) === "collab_conflict" && theirs && !theirs.value.over) { enter(theirs.value.id); return null; }
-        return whyNot(e, what, FULL);
+      for (let again = true; ; again = false) {
+        const over = room.get(KEY)?.seq ?? 0;
+        try {
+          const made = await put(over);
+          if (made.pending) { await room.remove(KEY).catch(() => {}); return `${what} ${OFFLINE}`; }
+          enter(value.id);
+          return null;
+        } catch (e) {
+          // Someone pressed in the same moment. Theirs is the round, and this press asked for one. The refusal can be here before it.
+          const refused = codeOf(e) === "collab_conflict", there = refused ? await newer(room, over) : room.get(KEY);
+          if (there && there.seq !== over && !there.value.over) { enter(there.value.id); return null; }
+          // Only the last round's end came in between, so the press still stands.
+          if (refused && again && there && there.seq !== over) continue;
+          return whyNot(e, what, FULL);
+        }
       }
     });
   };
