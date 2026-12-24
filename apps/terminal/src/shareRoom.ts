@@ -4,8 +4,8 @@
 // people suggest for a shared one (suggest.ts). What people say about a command is in Mini's own discussion of it (teamShare.tsx).
 import type { CollabRoomOptions, CollabStatus, MiniCollab } from "@mini/sdk";
 import type { CollabEntry } from "@mini/types";
-import { isOldReply, isShareKey, isSnippetKey, plainName, plainText, plainWords, readShared, readSharedSnippet, shareKey, snippetKey, stored, NOTE_MAX, type SharedCommand, type SharedSnippet } from "./commandShare";
-import { looksLikeBook, markOf, readMark, readRunbook } from "./runbook";
+import { isOldReply, isShareKey, isSnippetKey, once, plainName, plainText, plainWords, readShared, readSharedSnippet, shareKey, snippetKey, stored, NOTE_MAX, type SharedCommand, type SharedSnippet } from "./commandShare";
+import { isBookKey, looksLikeBook, markOf, readMark, readRunbook, type BookDraft } from "./runbook";
 import { readNote, readRecord } from "./runThrough";
 import { runbooksOf, type RunbookRoom, type Shared } from "./runbookRoom";
 import { readSuggestion, readWorked, suggestionsOf, type SuggestRoom, type TeamSuggestion } from "./suggest";
@@ -17,6 +17,8 @@ const ENTRY_MOST = 64 * 1024;
 export const ROOM_MOST = 3.5 * 1024 * 1024;
 /** What one person keeps shared. */
 export const MINE_MOST = 20;
+/** Longer than an "Undo" stays on the screen. */
+export const UNDO_MS = 60_000;
 /** What a list shows of commands, and of runbooks. */
 export const LIST_MOST = 100;
 /** Those, and every one of mine: what I share I can always take back. */
@@ -45,6 +47,14 @@ export const newsAt = (s: TeamShare): number => (s.mine ? Math.max(0, ...s.sugge
 export interface TeamSnippet { key: string; by: string; mine: boolean; name: string; text: string; /** Kept on this device until there is a connection. */ waiting: boolean }
 export type Outgoing = Pick<SharedCommand, "command" | "output" | "left" | "run" | "note">;
 
+/** Words that the workspace did not take. `key` of a runbook: it is a change to one that is still there. */
+export interface Refused {
+  notes: { book: string; step: string; text: string }[];
+  books: BookDraft[];
+  tips: { share: string; command: string; note: string }[];
+  commands: Outgoing[];
+}
+
 export interface ShareRoom extends RunbookRoom, SuggestRoom {
   /** The workspace or project it belongs to (`CollabScope.key`). */
   readonly scope: string;
@@ -63,8 +73,8 @@ export interface ShareRoom extends RunbookRoom, SuggestRoom {
   /** Stop sharing one of mine, a command, a suggestion, a snippet or a runbook; the answer puts it back. */
   stop(key: string): Promise<() => Promise<void>>;
   onChange(f: () => void): () => void;
-  /** Something I sent while away was refused later; `f` gets the words for it, and the notes on steps that were in it. */
-  onRefused(f: (message: string, notes: { book: string; step: string; text: string }[]) => void): () => void;
+  /** Something I sent while away was refused later; `f` gets the words for it, and what I had written. */
+  onRefused(f: (message: string, back: Refused) => void): () => void;
   close(): void;
 }
 
@@ -75,13 +85,7 @@ export async function openShareRoom(collab: Pick<MiniCollab, "scope" | "room">):
   const options: CollabRoomOptions<Shared> = { scope: "team", presenceMs: 0, maxEntryBytes: ENTRY_MOST, notifySetConfirmation: true /* "waits for a connection" ends then */, validate: (id, v) => (readShared(v) || readSharedSnippet(v) || readRunbook(v) || readMark(v) || readNote(v) || readRecord(v) || readSuggestion(v) || readWorked(v) || isOldReply(id) ? null : "not a shared command") };
   const room = await collab.room<Shared, never>(SHARES_ROOM, options);
   const name = plainName(scope.self?.name) || "A teammate";
-  // A value stays the same object until it changes: reading 100 outputs again for every press of a key would be felt.
-  const known = new WeakMap<object, SharedCommand | null>();
-  const read = (e: CollabEntry<Shared>) => {
-    let s = known.get(e.value);
-    if (s === undefined) { s = readShared(e.value); known.set(e.value, s); }
-    return s;
-  };
+  const readCommand = once(readShared), readSnippet = once(readSharedSnippet);
 
   /** Whose an entry is comes from the workspace (`by`), never from what stands in it. The name in it is only what to call them. */
   const called = (id: string, name: string) => (id === me ? "You" : /^you$/i.test(name) || !name ? "A teammate" : name);
@@ -96,22 +100,17 @@ export async function openShareRoom(collab: Pick<MiniCollab, "scope" | "room">):
 
   const does = async <T>(f: () => Promise<T>): Promise<T> => { try { return await f(); } catch (e) { throw said(e); } };
   const rules = { me, name, called, since, fair, does };
-  const { leftovers, goesWith, ...books } = runbooksOf(room, rules);
-  const { leftovers: oldTips, suggestions, mineUnder, ...tipping } = suggestionsOf(room, rules);
+  const { leftovers, goesWith, hangsOn, ...books } = runbooksOf(room, rules);
+  const { leftovers: oldTips, suggestions, mineUnder, under, ...tipping } = suggestionsOf(room, rules);
 
   /** Bytes a value takes: counted once, not for every key that is pressed while a share is written. */
-  const sizes = new WeakMap<object, number>();
-  const size = (e: CollabEntry<Shared> | undefined) => {
-    if (!e) return 0;
-    let n = sizes.get(e.value);
-    if (n === undefined) { n = stored(e.value); sizes.set(e.value, n); }
-    return n + 200; // its key, who and when
-  };
+  const bytes = once(stored);
+  const size = (e: CollabEntry<Shared> | undefined) => (e ? bytes(e.value) + 200 /* its key, who and when */ : 0);
 
   const allShares = () => {
     const shares: (TeamShare & { writer: string })[] = [], tips = suggestions();
     for (const e of room.entries()) {
-      const s = isShareKey(e.id, e.by) ? read(e) : null;
+      const s = isShareKey(e.id, e.by) ? readCommand(e.value) : null;
       if (!s) continue;
       shares.push({ key: e.id, writer: e.by, by: called(e.by, s.by), mine: e.by === me, at: since(s, e), got: e.at, seq: e.seq, waiting: !!e.pending, command: s.command, output: s.output, left: s.left, run: s.run, note: s.note, suggestions: tips.get(e.id) ?? [] });
     }
@@ -121,15 +120,15 @@ export async function openShareRoom(collab: Pick<MiniCollab, "scope" | "room">):
   const snippets = (): TeamSnippet[] => {
     const all: (TeamSnippet & { writer: string; at: number; seq: number })[] = [];
     for (const e of room.entries()) {
-      const s = isSnippetKey(e.id, e.by) ? readSharedSnippet(e.value) : null;
+      const s = isSnippetKey(e.id, e.by) ? readSnippet(e.value) : null;
       if (s) all.push({ key: e.id, writer: e.by, by: called(e.by, s.by), mine: e.by === me, at: since(s, e), seq: e.seq, waiting: !!e.pending, name: s.name, text: s.text });
     }
     return fair(all.sort((a, b) => a.at - b.at || a.seq - b.seq), MY_SNIPPETS_MOST).filter((s, i, { length }) => s.mine || i >= length - SNIPPETS_MOST);
   };
 
-  const makesWay = (bytes: number): TeamShare[] => {
+  const makesWay = (more: number): TeamShare[] => {
     const mine = allShares().filter((s) => s.mine).reverse();
-    let all = room.entries().reduce((sum, e) => sum + size(e), bytes);
+    let all = room.entries().reduce((sum, e) => sum + size(e), more);
     const go: TeamShare[] = [];
     for (const s of mine) {
       if (mine.length - go.length < MINE_MOST && all <= ROOM_MOST) break;
@@ -141,6 +140,18 @@ export async function openShareRoom(collab: Pick<MiniCollab, "scope" | "room">):
 
   /** Replies I wrote in an older Terminal. A teammate's are theirs to remove. */
   const oldReplies = () => (room.status === "live" ? room.entries().filter((e) => e.by === me && isOldReply(e.id)).map((e) => e.id) : []);
+
+  /** Something of mine that was taken back: what teammates wrote on it shows nowhere, and goes once nobody can press Undo any more. */
+  const gone = new Map<string, ReturnType<typeof setTimeout>>();
+  const sweep = (keys: string[]): Promise<unknown> | null => {
+    const ids: string[] = [];
+    for (const key of keys) {
+      clearTimeout(gone.get(key));
+      gone.delete(key);
+      if (!room.get(key)) ids.push(...(looksLikeBook(key) ? hangsOn(key) : under(key)));
+    }
+    return ids.length ? room.batch(ids.map((id) => ({ op: "del" as const, id }))).catch(() => { /* each writer's own app clears it too */ }) : null;
+  };
 
   return {
     scope: scope.key,
@@ -165,21 +176,31 @@ export async function openShareRoom(collab: Pick<MiniCollab, "scope" | "room">):
       return does(async () => !!(await room.update(key, value)).pending);
     },
     stop: (key) => does(async () => {
-      // What I wrote under it goes with it. A teammate's suggestion shows nowhere then, and is theirs to remove.
+      // What I wrote under it goes with it now, so that Undo can put it back. What teammates wrote I could not put back as theirs.
       const was = [key, ...mineUnder(key)].flatMap((id) => { const e = room.get(id); return e ? [{ op: "set" as const, id, value: e.value }] : []; });
       const along = looksLikeBook(key) && was.length ? goesWith(key) : { ids: [], back: [] };
       if (was.length) await room.batch([...was.map(({ id }) => id), ...along.ids].map((id) => ({ op: "del" as const, id })));
-      return () => does(async () => { if (was.length) await room.batch([...was, ...along.back]); });
+      if (was.length && (isBookKey(key, me) || isShareKey(key, me))) { clearTimeout(gone.get(key)); gone.set(key, setTimeout(() => void sweep([key]), UNDO_MS)); }
+      return () => does(async () => { if (was.length) await room.batch([...was, ...along.back]); clearTimeout(gone.get(key)); gone.delete(key); });
     }),
     onChange(f) { const off = (["change", "access", "status", "replaced"] as const).map((t) => room.subscribe(t, () => f())); return () => { for (const o of off) o(); }; },
     onRefused(f) {
-      const offs = [room.subscribe("unsent", (e) => f(e.message, [])), room.subscribe("refused", (e) => f(e.message, e.writes.flatMap((w) => {
-        const at = w.op === "set" ? markOf(w.id, me) : null, n = readNote(w.value);
-        return at?.step && n ? [{ book: at.book, step: at.step, text: n.text }] : [];
-      })))];
+      const none: Refused = { notes: [], books: [], tips: [], commands: [] };
+      const offs = [room.subscribe("unsent", (e) => f(e.message, none)), room.subscribe("refused", (e) => {
+        const back: Refused = { notes: [], books: [], tips: [], commands: [] };
+        for (const { op, id, value } of e.writes) {
+          if (op !== "set") continue;
+          const at = markOf(id, me), n = readNote(value), b = readRunbook(value), t = readSuggestion(value), c = readShared(value);
+          if (at?.step && n) back.notes.push({ book: at.book, step: at.step, text: n.text });
+          if (b) back.books.push({ ...(room.get(id) ? { key: id } : {}), title: b.title, steps: b.steps });
+          if (t) back.tips.push({ share: t.share, command: t.command, note: t.note });
+          if (c) back.commands.push({ command: c.command, output: c.output, left: c.left, run: c.run, note: c.note });
+        }
+        f(e.message, back);
+      })];
       return () => { for (const o of offs) o(); };
     },
-    close: () => room.close(),
+    close: () => { const going = sweep([...gone.keys()]); if (going) void going.then(() => room.close()); else room.close(); },
   };
 }
 
