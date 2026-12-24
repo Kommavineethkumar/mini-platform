@@ -72,10 +72,10 @@ export function surprise(current: string, random: number = Math.random()): strin
 
 /** Follow-up asks offered under a finished turn. They only fill the chat box; nothing is sent until the person sends it. */
 export const FOLLOW_UPS: readonly string[] = [
-  "Make it look friendlier",
   "Add a search box",
-  "Make the buttons bigger",
   "Add a short summary at the top",
+  "Let me edit something after I add it",
+  "Let me save the list as a file",
 ];
 
 /** An ask as it compares with another: case, spacing and the full stop at the end do not count. */
