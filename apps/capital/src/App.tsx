@@ -150,7 +150,11 @@ export function App() {
     window.addEventListener("keydown", handler);
     return () => { off(); offVisible(); offLag(); offParams(); offSettings(); window.removeEventListener("keydown", handler); };
   }, []);
-  useEffect(() => { setTitle(tab); }, [tab]);
+  useEffect(() => {
+    setTitle(tab);
+    // Leaving Today ends a hand-off: coming back must not open that close-out again.
+    if (tab !== "Today") setCloseHourId(null);
+  }, [tab]);
   const shortcuts = useShortcutKeys(TABS, pickTab);
   // The bar knows the pane: a dry run of a change, drawn from what the view already holds (BarDryRun.tsx). Records read for
   // another workspace never count: until this one is read again, Capital says it can't tell.

@@ -280,6 +280,22 @@ boards it was put on (`boards`, `work.feedback.canvas` 1.7), so its "Where this 
 board" where the board lacks newer cards ("Where this session is" in [trail.md](trail.md)); Update on such a row opens the board with
 its own "Bring them in" offer ready ("Update from the session" in [trail.md](trail.md)). See [trail.md](trail.md).
 
+## Capital reads the day
+
+Capital's Today reads what Schedule, Board and Focus already know (`apps/capital/src/day/`). It is one way: nothing of an hour,
+the backlog or a note goes out, and nothing in the other apps changes. Each read goes through that app's own read action, only
+when the action is here (`actions.invoke` `list`, asked first), when Today or a close-out opens, the form's day changes, or the
+person comes back to the pane or uses it again after a minute, never on a timer. An app that is not here, refuses or takes more
+than 4 seconds is simply absent; an answer that comes after the workspace changed is dropped. What is read is kept in memory
+only, until the person puts it in a field and saves the hour.
+
+| Read (file) | When | What Capital sends (exact) | What it uses of the answer | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `day/sources.ts` `askEvents`: `schedule.events.list.v1` | Today, for today and tomorrow, and for the form's day when it is another one; Close out, for the hour's day | `{ from, to, limit: 100 }`, days only | title, start, end and whether it is the person's: the next open hour in the form and in "Move to …", "Design review is 10:00 to 10:45.", "Meeting: Design review." | Only me events come as a time with no words from Schedule: "Something on your schedule is 10:00 to 10:45.", and never in a close-out suggestion; events Schedule says are not the person's (`yours: false`) and events of 20 hours or more are ignored | `apps/capital/test/day.test.ts`, `day.ui.test.tsx` |
+| `day/sources.ts` `askTasks`: `teamboard.tasks.list.v1` | Today, and Close out | `{ limit: 500 }`, and `assignee: "me"` in a team workspace (a personal board has nobody to assign to) | title, due date, column, when it last changed, and whether a bot holds it (then left out): open tasks offered under the intention, "In Done, changed in this hour: …" | notes, labels, fields and people are not read; picking a task only fills the intention, Board is not told | as above |
+| `day/sources.ts` `askFocus`: `focus.digest.list.v1` | Close out, for an hour of the last 90 days | `{ sinceDays, limit: 100 }` | title, minutes, when it was completed, and the hour it was started for: "Focus: Launch plan, 45 min." | category, note and task links are not read | as above |
+| `apps/focus/src/App.tsx` `closeOutHour` | "Close out hour in Capital" when a block started from an hour ends | view params `{ closeHourId }` | Capital opens Close out for that hour, with the suggestion offered and filled in only by "Use this" | the block's title and minutes are not in the params; Capital reads them itself | `apps/focus/test/ui.test.tsx`, `apps/capital/test/day.ui.test.tsx` |
+
 ## A found thing, from the launcher
 
 Search in the launcher (⌘K) and press ⌘K again on what it found: the Actions menu does things with it without opening its app
