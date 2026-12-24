@@ -98,12 +98,15 @@
   flex: 1; display: grid; grid-template-columns: 3ch minmax(0, 1fr); align-items: center; gap: var(--sp-2); min-width: 0; height: var(--po-row);
   padding: 0 var(--sp-1); text-align: left; font-size: var(--fs-body); font-weight: var(--fw-medium);
 }
+/* a run that waits or has stopped: its sign takes a column of its own, in place of the square */
+:root[data-frame="poster"] .po-field .po-pick:has(.sb-run) { grid-template-columns: 3ch minmax(0, 1fr) auto; }
 :root[data-frame="poster"] .po-pick b { font-weight: 800; font-variant-numeric: tabular-nums; }
-:root[data-frame="poster"] .po-pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-frame="poster"] .po-pick > span:not(.frame-run) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-frame="poster"] .po-field .po-pick[aria-current="true"] { background: var(--k); color: var(--c); }
-:root[data-frame="poster"] :is(.po-row[data-st="working"], .po-row[data-st="new"]) .po-pick span::after {
+:root[data-frame="poster"] :is(.po-row[data-st="working"], .po-row[data-st="new"]) .po-pick > span:not(.frame-run)::after {
   content: ""; display: inline-block; width: 8px; height: 8px; margin-left: var(--sp-2); background: currentColor; animation: po-blink 1s steps(1) infinite;
 }
+:root[data-frame="poster"] .po-row[data-st] .po-pick:has(.sb-run) > span:not(.frame-run)::after { content: none; }
 /* The close button: the mock's 32px square, shown on hover, focus, the current row and wherever there is no hover. */
 :root[data-frame="poster"] .po-field .po-x { --hit: 32px; --draw: 32px; opacity: 0; }
 :root[data-frame="poster"][data-pointer="coarse"] .po-field .po-x { --hit: 44px; --draw: 44px; }
@@ -162,7 +165,7 @@
 :root[data-frame="poster"] .po-me span { min-width: 0; line-height: var(--lh-tight); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-frame="poster"] .po-me small { display: block; font-size: var(--fs-meta); font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; }
 /* The hover underlines come after every plain span rule above (a hover rule outranks them, so it must not precede one). */
-:root[data-frame="poster"] .po-pick:hover span { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+:root[data-frame="poster"] .po-pick:hover > span:not(.frame-run) { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 :root[data-frame="poster"] .po-work:hover span { text-decoration: underline; text-underline-offset: 3px; }
 :root[data-frame="poster"] .po-blk:hover span { text-decoration: underline; text-underline-offset: 3px; }
 :root[data-frame="poster"] :is(.po-me:hover span, .po-key:hover, .po-inbox:hover) { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
@@ -348,7 +351,7 @@
 /* The setting's mark and the system's media query cannot share a selector list; the two blocks below must stay identical. */
 :root[data-frame="poster"][data-motion="reduced"] .po-work i,
 :root[data-frame="poster"][data-motion="reduced"] .po-band[data-working]::after,
-:root[data-frame="poster"][data-motion="reduced"] .po-row[data-st] .po-pick span::after,
+:root[data-frame="poster"][data-motion="reduced"] .po-row[data-st] .po-pick > span:not(.frame-run)::after,
 :root[data-frame="poster"][data-motion="reduced"] .po-blk::after { animation: none; }
 :root[data-frame="poster"][data-motion="reduced"] .po-work i { width: 100%; }
 :root[data-frame="poster"][data-motion="reduced"] .po-band[data-working]::after { width: 100%; }
@@ -356,7 +359,7 @@
 @media (prefers-reduced-motion: reduce) {
   :root[data-frame="poster"]:not([data-motion="full"]) .po-work i,
   :root[data-frame="poster"]:not([data-motion="full"]) .po-band[data-working]::after,
-  :root[data-frame="poster"]:not([data-motion="full"]) .po-row[data-st] .po-pick span::after,
+  :root[data-frame="poster"]:not([data-motion="full"]) .po-row[data-st] .po-pick > span:not(.frame-run)::after,
   :root[data-frame="poster"]:not([data-motion="full"]) .po-blk::after { animation: none; }
   :root[data-frame="poster"]:not([data-motion="full"]) .po-work i { width: 100%; }
   :root[data-frame="poster"]:not([data-motion="full"]) .po-band[data-working]::after { width: 100%; }
@@ -375,7 +378,7 @@
     :root[data-frame="poster"] .po-field .po-blk[aria-current="true"] { border-bottom-width: 6px; }
   }
   :root[data-frame="poster"] .po-blk::after,
-  :root[data-frame="poster"] .po-row[data-st] .po-pick span::after,
+  :root[data-frame="poster"] .po-row[data-st] .po-pick > span:not(.frame-run)::after,
   :root[data-frame="poster"] .po-band[data-working]::after { forced-color-adjust: none; background: Highlight; }
   :root[data-frame="poster"] :is(.po-work, .po-me b, .po-lbtn) { border: 2px solid CanvasText; }
   :root[data-frame="poster"] .po-work i { forced-color-adjust: none; background: Highlight; }
