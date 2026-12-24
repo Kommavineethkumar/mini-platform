@@ -427,11 +427,13 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
     && !(stackLabel && browserTab && a.id === "group:new")
     && !(dialogOnly(a.id) && !renameAsk(a.id)) && !GROUP_MENU_HEADER_ONLY.includes(a.id)
     && !repeatsShellRow(a, canSnooze, canClose, beside));
-  const appActs = shownActs.filter((a) => !a.destructive);
+  // A pinned tab's tile has little else to be done with it, so Unpin does not wait behind More….
+  const unpin = e.pinned ? shownActs.find((a) => a.id === "unpin") : undefined;
+  const appActs = shownActs.filter((a) => !a.destructive && a !== unpin);
   const runAppActs = run ? runActs.filter((a) => !a.destructive) : [];
   const dangerActs = shownActs.filter((a) => a.destructive);
   const runDangerActs = run ? runActs.filter((a) => a.destructive) : [];
-  const core = [true, page, file, madeNote, fromChat, kin, front, beside, toAgent, stackLabel, linksLabel, canSnooze, canClose].filter(Boolean).length
+  const core = [true, page, file, madeNote, fromChat, kin, front, beside, toAgent, stackLabel, linksLabel, unpin, canSnooze, canClose].filter(Boolean).length
     + dangerActs.length + runDangerActs.length;
   // The app's own rows wait behind More… when the menu would run long (frame/menuFold.ts); Close and destructive rows stay last.
   const [more, showMore] = useMoreFold();
@@ -463,6 +465,7 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
       }}>{askWords(e)}</MenuItem>}
       {stackLabel && <MenuItem icon="layers" shortcut={stackKeyShown(e, sidebarLayoutEntries.value, pickedRows.value) ? chordLabel("makeStack") : undefined} onClick={() => { onClose(); makeStackAsk.value = askFor(e, sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{stackLabel}</MenuItem>}
       {linksLabel && <MenuItem icon="copy" onClick={() => { onClose(); void copyPickedLinks(sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{linksLabel}</MenuItem>}
+      {unpin && <MenuItem icon="pin" onClick={() => runAct(unpin)}>{unpin.label}</MenuItem>}
       {canSnooze && <><MenuSep /><MenuItem icon="clock" onClick={() => { onClose(); onSnooze({ ...m, snooze: true }); }}>Snooze…</MenuItem></>}
       {folded ? <><MenuSep /><MenuItem icon="more" onClick={() => { keepPlace(); showMore(); }}>{MORE_LABEL}</MenuItem></> : <>
         {appActs.length > 0 && <MenuSep />}

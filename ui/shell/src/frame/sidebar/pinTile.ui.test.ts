@@ -8,7 +8,7 @@ import { entries, sidebarEntries } from "../../state/sidebar";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
 import { must } from "../../testSupport";
 import { PinButton, usePins } from "./Arc";
-import { EntryRow } from "./rows";
+import { EntryMenu, EntryRow } from "./rows";
 import { sidebarCommand } from "./commands";
 import { dropOnPinStrip, overPinStrip, planDrop, sbAnnounce, sbDrag, sbDragAll } from "./dnd";
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn(async () => ({ ok: true })) }));
@@ -64,6 +64,15 @@ describe("the menu", () => {
     key(pin("P"), "ContextMenu");
     expect(onMenu).toHaveBeenCalledTimes(3);
   });
+});
+
+it("a pinned tab's menu offers Unpin in sight, not behind More…", () => {
+  const many = Array.from({ length: 12 }, (_, i) => ({ id: `x${i}`, label: `Row ${i}` }));
+  const e = tab("P", 0, { pinned: true, actions: [...many, { id: "unpin", label: "Unpin tab" }] });
+  act(() => render(h(EntryMenu, { m: { e, x: 0, y: 0 }, onClose: () => {}, onSnooze: () => {} }), root));
+  const words = [...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent?.trim());
+  expect(words).toContain("Unpin tab");
+  expect(words).toContain("More…");
 });
 
 describe("dragging", () => {
