@@ -3,12 +3,12 @@ import { Badge, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, IconButton, Menu
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { ChoreForm, type FormValues } from "./ChoreForm";
+import { capital } from "./days";
 import { ChoreMenu, type MenuAsk, type MenuAt } from "./ChoreMenu";
 import { ChorePage } from "./ChorePage";
 import type { ChoreRow } from "./core";
 import { DeletedDialog } from "./DeletedDialog";
 import { EntryDialog } from "./EntryDialog";
-import { capital } from "./glances";
 import { STARTERS, type Idea } from "./ideas";
 import { IdeasDialog } from "./IdeasDialog";
 import { FilteredList, focusRow, Frame, Summary, useMessages } from "./parts";
@@ -28,8 +28,13 @@ const choreOf = (params: unknown): string | null => {
   const id = (params as { chore?: unknown } | null | undefined)?.chore;
   return typeof id === "string" ? id : null;
 };
+/** A shared chore that the widget or the launcher names. */
+const sharedOf = (params: unknown): string | null => {
+  const id = (params as { shared?: unknown } | null | undefined)?.shared;
+  return typeof id === "string" && id ? id : null;
+};
 type Side = "yours" | "shared";
-const sideOf = (params: unknown): Side => ((params as { side?: unknown } | null | undefined)?.side === "shared" ? "shared" : "yours");
+const sideOf = (params: unknown): Side => ((params as { side?: unknown } | null | undefined)?.side === "shared" || sharedOf(params) ? "shared" : "yours");
 
 export function App() {
   const own = useChores();
@@ -42,11 +47,11 @@ export function App() {
   const reminding = useReminder();
   /** A chore of the person's own that the widget, the launcher or a link asked for. */
   const [asked, setAsked] = useState(() => choreOf(mini.view?.params));
-  useEffect(() => mini.on("params", (p) => { const id = choreOf(p); if (id) { setSide("yours"); setAsked(id); } else if (sideOf(p) === "shared") setSide("shared"); }), []);
-  /** A shared chore a teammate's link asked for, until the list is here. */
-  const [wanted, setWanted] = useState<string | null>(null);
+  /** A shared chore the widget, the launcher or a teammate's link asked for, until the list is here. */
+  const [wanted, setWanted] = useState(() => sharedOf(mini.view?.params));
+  useEffect(() => mini.on("params", (p) => { const id = choreOf(p); if (id) { setSide("yours"); setAsked(id); } else if (sideOf(p) === "shared") { setSide("shared"); setWanted(sharedOf(p)); } }), []);
   useEffect(() => mini.shared?.onOpen((key) => { setSide("shared"); setWanted(key); }), []);
-  const yourTurn = shared?.list?.filter((c) => c.row.status === "due" && c.turn?.id === shared.me.id && c.line.length > 1).length ?? 0;
+  const yourTurn = shared?.list?.filter((c) => c.row.status === "due" && c.turn?.id === shared.me.id && (c.line.length > 1 || c.helps)).length ?? 0;
   // In a personal workspace there is nobody to share with, and nothing here says so.
   const switcher = shared && <Segmented label="Whose chores" value={side} onChange={setSide} items={[
     { value: "yours", label: "Yours" }, { value: "shared", label: <><span class="ch-place">{shared.place}</span>{yourTurn > 0 && <span class="ch-yours"><Badge>{yourTurn}</Badge><span class="sr-only"> waiting for you</span></span>}</> }]} />;
@@ -96,6 +101,7 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
   function ask(what: MenuAsk, row: ChoreRow) {
     hold(row.id); // anything else done to it ends the wait in its old place
     if (what === "done-on" || what === "put-off" || what === "edit" || what === "share") { setDialog({ kind: what, row }); return; }
+    if (what === "ask-hand" || what === "help") return; // only of a shared one
     if (what === "pause") { void setPaused(row, row.status !== "paused"); return; }
     void attempt(async () => {
       if (what === "delete") {
@@ -165,7 +171,7 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
   }
 
   const close = () => { const id = openId; setOpenId(null); if (id) requestAnimationFrame(() => focusRow(id)); };
-  const page = open && <ChorePage key={open.id} row={open} version={version} onDone={done} onDoneOn={(row) => setDialog({ kind: "done-on", row })} onResume={(row) => void setPaused(row, false)} onMenu={setMenu} onEntry={(row, entry) => setDialog({ kind: "entry", row, entry })} />;
+  const page = open && <ChorePage key={open.id} row={open} today={today} version={version} onDone={done} onDoneOn={(row) => setDialog({ kind: "done-on", row })} onResume={(row) => void setPaused(row, false)} onMenu={setMenu} onEntry={(row, entry) => setDialog({ kind: "entry", row, entry })} />;
   const dialogs = dialog && (
     dialog.kind === "add" ? <ChoreForm idea={dialog.idea} places={list?.places ?? []} today={today} onSave={(v) => saveChore(v)} onClose={() => setDialog(null)} />
     : dialog.kind === "edit" ? <ChoreForm row={dialog.row} places={list?.places ?? []} today={today} onSave={(v) => saveChore(v, dialog.row)} onClose={() => setDialog(null)} />

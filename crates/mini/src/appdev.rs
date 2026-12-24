@@ -234,6 +234,8 @@ pub struct NewApp {
     pub script: bool,
     /// One of [`STACKS`]: an app that brings its own server.
     pub stack: Option<String>,
+    /// Apps only (`--start`): a fuller template of the kind, one of its `starts` in `kinds.json`.
+    pub start: Option<String>,
     /// A project outside the Mini repository (`--sdk`): the folder `node tools/pack-sdk.mjs --out DIR` wrote.
     pub sdk: Option<PathBuf>,
 }
@@ -306,6 +308,9 @@ fn sdk_files(dir: &Path) -> Result<Vec<(String, String)>> {
     }
     Ok(out)
 }
+
+/// What a project of its own keeps out of git. The same text as in `tools/create-app.mjs`.
+const OUTSIDE_GITIGNORE: &str = "node_modules/\ndist/\n*.minipkg\n";
 
 /// A template file for a project outside the repository: the packed packages in `package.json`, and the base options in
 /// `tsconfig.json`. The same edits as `outsideFile` in `tools/create-app.mjs`.
@@ -405,6 +410,20 @@ pub fn scaffold(app: &NewApp, parent: &Path) -> Result<(PathBuf, Vec<String>)> {
         (None, false) => String::new(),
     };
 
+    // --start: a fuller template of the same kind.
+    let start = match &app.start {
+        None => &Value::Null,
+        Some(_) if kc["starts"].is_null() => bail!("--start only applies to an app."),
+        Some(s) => match &kc["starts"][s.as_str()] {
+            Value::Null => {
+                let known: Vec<&str> = kc["starts"].as_object().map(|m| m.keys().map(String::as_str).collect()).unwrap_or_default();
+                bail!("unknown start \"{s}\": use {}, or leave --start out for a small app with one button.", known.join(" or "))
+            }
+            found => found,
+        },
+    };
+    let has_surface = |s: &str| start["surfaces"].as_array().is_some_and(|a| a.iter().any(|v| v == s));
+
     // --surfaces: what the app shows besides its views. `view` is always there for an app.
     let known: Vec<&str> = cfg["surfaces"].as_object().map(|m| m.keys().map(String::as_str).collect()).unwrap_or_default();
     let mut surfaces: Vec<&str> = Vec::new();
@@ -422,7 +441,7 @@ pub fn scaffold(app: &NewApp, parent: &Path) -> Result<(PathBuf, Vec<String>)> {
         if kc["surfaces"] != true {
             bail!("--surfaces does not apply to a {kind}.");
         }
-        if !surfaces.contains(&s) {
+        if !surfaces.contains(&s) && !has_surface(s) {
             surfaces.push(s);
         }
     }
@@ -500,13 +519,14 @@ pub fn scaffold(app: &NewApp, parent: &Path) -> Result<(PathBuf, Vec<String>)> {
     let stack = match (&app.stack, kind) {
         (None, _) => None,
         (Some(s), AppKind::App) if !STACKS.iter().any(|k| k.id == s) => bail!("unknown stack \"{s}\": use {}.", STACKS.map(|k| k.id).join(" or ")),
-        (Some(s), AppKind::App) if app.surfaces.is_empty() => STACKS.iter().find(|k| k.id == s),
-        (Some(_), _) => bail!("--stack only applies to an app, without --surfaces."),
+        (Some(s), AppKind::App) if app.surfaces.is_empty() && start.is_null() => STACKS.iter().find(|k| k.id == s),
+        (Some(_), _) => bail!("--stack only applies to an app, without --surfaces or --start."),
     };
-    let template = match stack {
-        Some(_) => "app-server",
-        None if app.script => string_of(&kc["script"], "dir"),
-        None => string_of(kc, "dir"),
+    let template = match (stack, app.script, start.is_null()) {
+        (Some(_), _, _) => "app-server",
+        (None, true, _) => string_of(&kc["script"], "dir"),
+        (None, false, false) => string_of(start, "dir"),
+        (None, false, true) => string_of(kc, "dir"),
     };
     let dir = TEMPLATES
         .get_dir(template)
@@ -558,6 +578,9 @@ pub fn scaffold(app: &NewApp, parent: &Path) -> Result<(PathBuf, Vec<String>)> {
         for (path, text) in extra {
             files.push((render(path), render(text.as_str().unwrap_or_default())));
         }
+    }
+    if sdk.is_some() {
+        files.push((".gitignore".into(), OUTSIDE_GITIGNORE.into()));
     }
     let mut written = Vec::new();
     for (rel, text) in files {
@@ -660,6 +683,7 @@ pub fn check(path: &Path) -> Result<CheckReport> {
             if o.get("description").and_then(Value::as_str).is_none_or(|d| d.trim().is_empty()) {
                 report.warnings.push("manifest.json has no description: the Library shows an empty line.".into());
             }
+            report.warnings.extend(crate::appdev_advice::advice(&m, text_in(&bytes, m["entry"]["worker"].as_str().unwrap_or_default()).as_deref()));
             // AK17 / AK9: what the person will see of the new fields (the host's parser below judges their validity).
             let strip = o.get("topbar").and_then(|t| t["actions"].as_array()).map_or(0, Vec::len);
             if strip > mini_contract::topbar::TOPBAR_MAX_VISIBLE {
@@ -740,12 +764,17 @@ fn mtime(p: &Path) -> Option<std::time::SystemTime> {
 
 /// `manifest.json` out of zip bytes, as JSON (None when it is missing or not JSON).
 fn manifest_in(bytes: &[u8]) -> Option<Value> {
+    serde_json::from_str(&text_in(bytes, "manifest.json")?).ok()
+}
+
+/// One text file out of zip bytes, up to its first 4 MB (None when it is missing or not text).
+fn text_in(bytes: &[u8], name: &str) -> Option<String> {
     use std::io::Read;
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
-    let mut f = z.by_name("manifest.json").ok()?;
-    let mut buf = Vec::new();
-    (&mut f).take(1024 * 1024).read_to_end(&mut buf).ok()?;
-    serde_json::from_slice(&buf).ok()
+    let mut f = z.by_name(name).ok()?;
+    let mut text = String::new();
+    (&mut f).take(4 * 1024 * 1024).read_to_string(&mut text).ok()?;
+    Some(text)
 }
 
 /// A stand-in package for a project that is not built: its `manifest.json`, its icon, and an empty file for each
@@ -821,6 +850,8 @@ mod tests {
         let editor = || Some("dev.mini.editor".to_string());
         let cases: Vec<TemplateCase> = vec![
             ("app", AppKind::App, Box::new(|_| {})),
+            ("app that starts as a list", AppKind::App, Box::new(|a| a.start = Some("list".into()))),
+            ("list+status", AppKind::App, Box::new(|a| { a.start = Some("list".into()); a.surfaces = vec!["widget".into(), "status".into()]; })),
             ("app+surfaces", AppKind::App, Box::new(|a| a.surfaces = vec!["widget".into(), "status".into()])),
             ("plugin", AppKind::Plugin, Box::new(move |a| { a.kind = Some(AppKind::Plugin); a.host = editor(); })),
             ("plugin+widget", AppKind::Plugin, Box::new(move |a| { a.kind = Some(AppKind::Plugin); a.host = editor(); a.surfaces = vec!["widget".into()]; })),
@@ -859,6 +890,8 @@ mod tests {
         assert!(err(&|a| { a.kind = Some(AppKind::Pack); a.host = Some("dev.mini.editor".into()); a.pack_type = Some("engine".into()); }).contains("unknown pack type"));
         assert!(err(&|a| a.title = Some("Say \"hi\"".into())).contains("quotes"));
         assert!(err(&|a| a.script = true).contains("only applies to a service"));
+        assert!(err(&|a| a.start = Some("game".into())).contains("unknown start \"game\": use list"));
+        assert!(err(&|a| { a.kind = Some(AppKind::Service); a.start = Some("list".into()); }).contains("only applies to an app"));
         assert!(err(&|a| { a.kind = Some(AppKind::Service); a.script = true; a.surfaces = vec!["widget".into()]; }).contains("does not apply to a --script service"));
     }
 
@@ -996,6 +1029,15 @@ mod tests {
     }
 
     #[test]
+    fn check_reads_the_built_worker_for_what_the_manifest_does_not_allow() {
+        let (_tmp, dir, _) = make(|a| { a.kind = Some(AppKind::Service); a.script = true; });
+        std::fs::write(dir.join("worker.js"), r#"export default{"x":async(i,c)=>c.cap("net.fetch","request",{})}"#).unwrap();
+        let r = check(&dir).unwrap();
+        assert!(r.ok(), "advice never fails a check: {:?}", r.errors);
+        assert!(r.warnings.iter().any(|w| w.contains("worker.js uses net.fetch")), "{:?}", r.warnings);
+    }
+
+    #[test]
     fn check_warns_about_unknown_fields_and_checks_a_built_dist() {
         let (_tmp, dir, _) = make(|_| {});
         // built: dist/ holds the package; the source manifest is older or equal
@@ -1110,6 +1152,7 @@ mod tests {
         let package: Value = serde_json::from_str(&package).unwrap();
         assert!(package["dependencies"]["@mini/kit"].as_str().unwrap().starts_with("file:"));
         assert_eq!(package["devDependencies"]["@types/node"], "^22");
+        assert!(std::fs::read_to_string(dir.join(".gitignore")).unwrap().contains("node_modules/"));
         assert!(std::fs::read_to_string(dir.join("tsconfig.json")).unwrap().contains("@mini/sdk/tsconfig.app.json"));
     }
 

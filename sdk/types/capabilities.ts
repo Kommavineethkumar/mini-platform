@@ -7,7 +7,7 @@ export const CAPABILITY_IDS = [
   "storage.kv", "storage.docs", "storage.person", "host.fs", "host.git", "host.pty", "host.process", "net.fetch", "host.webview", "vault", "model", "condense",
   "actions.invoke", "notify", "portal.api", "shell.views", "activity.read", "browser.data", "schedule", "speech", "device.microphone",
   "shell.sidebar", "host.service", "host.metrics", "system.read", "collab.messages",
-  "channels.read", "channels.send", "host.desktop", "skills.write", "shell.launcher",
+  "channels.read", "channels.send", "host.desktop", "skills.write", "shell.launcher", "web.pdf",
 ] as const;
 
 export interface CapInfo { id: string; title: string; sentence: string; sensitive: boolean }
@@ -51,6 +51,8 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     case "portal.api": return { id, title: "Portal", sentence: "Talk to your organisation's portal as you", sensitive: true };
     case "shell.views": return { id, title: "Other apps", sentence: "Open other apps and hand them what to do", sensitive: false };
     case "schedule": return { id, title: "Schedule", sentence: "Run its own actions on a schedule while Mini is open", sensitive: false };
+    // The same words as the host's install review (crates/mini-host/src/apps.rs).
+    case "web.pdf": return { id, title: "PDFs from the web", sentence: "Save a PDF you choose, from a public web address or your Downloads, into the PDFs folder of your workspace", sensitive: false };
     case "speech": return { id, title: "Speech on this device", sentence: "Download speech models to this computer when you ask, and remove them", sensitive: false };
     case "device.microphone": return { id, title: "Microphone", sentence: "Use your microphone while you talk to it", sensitive: true };
     case "activity.read": return { id, title: "Activity log", sentence: "Read the activity log", sensitive: true };
@@ -116,6 +118,8 @@ export const CAPABILITY_REACH: Record<CapId, { local: boolean; programs: boolean
   "skills.write": { local: true, programs: true },
   // A command it adds may run another app's action, which may hold a terminal, once the person agreed to it.
   "shell.launcher": { local: true, programs: true },
+  // It asks a site for a file. What it writes is a PDF under a new name, never a script.
+  "web.pdf": { local: false, programs: false },
 };
 const reachOf = (id: string) => (Object.hasOwn(CAPABILITY_REACH, id) ? CAPABILITY_REACH[id as CapId] : undefined);
 /** Whether nothing this request allows sends data over the network. False for an id this version does not know. */

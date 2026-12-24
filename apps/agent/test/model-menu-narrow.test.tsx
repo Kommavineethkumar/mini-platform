@@ -52,3 +52,15 @@ it("is placed again when the pane is made narrower while it is open", async () =
   window.dispatchEvent(new Event("resize"));
   expect(195 + Number.parseFloat(menu.style.left) + 300).toBeLessThanOrEqual(420);
 });
+
+it("keeps Tab inside while it is open, so Escape still closes it", async () => {
+  const { menu } = await moved(1000, 195);
+  const stops = [...menu.querySelectorAll<HTMLElement>("button:not(:disabled),[tabindex='0']")].filter((x) => x.tabIndex >= 0);
+  const last = stops[stops.length - 1] ?? menu;
+  vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as never); // no layout here: everything shows
+  last.focus();
+  const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+  await act(async () => { last.dispatchEvent(tab); });
+  expect(tab.defaultPrevented).toBe(true);
+  expect(menu.contains(document.activeElement)).toBe(true);
+});

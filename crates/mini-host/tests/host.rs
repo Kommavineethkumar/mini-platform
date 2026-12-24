@@ -2628,15 +2628,17 @@ async fn a_sandboxed_frame_of_the_local_shell_still_loads_its_app_file() {
 #[tokio::test]
 async fn the_local_shell_may_frame_itself_and_nothing_else() {
     // The theme gallery shows each pack in an iframe of the shell's own page, so `frame-ancestors` is 'self', never 'none' or a wildcard.
+    // `frame-src` keeps an app's frame on Mini: without it the app can send its own frame to any website, address and all.
+    const SHELL: &str = "frame-ancestors 'self'; frame-src 'self'";
     let t = with_notes().await;
     for path in ["/", "/index.html"] {
         let (status, _, csp) = ask_local_once(&t, path, &[]).await;
         if status == 200 {
-            assert_eq!(csp.as_deref(), Some("frame-ancestors 'self'"), "{path}");
+            assert_eq!(csp.as_deref(), Some(SHELL), "{path}");
         }
     }
     let (status, _, csp) = ask_local_once(&t, "/", &[]).await;
-    assert_eq!((status, csp.as_deref()), (200, Some("frame-ancestors 'self'")));
+    assert_eq!((status, csp.as_deref()), (200, Some(SHELL)));
     t.host.stop().await.unwrap();
 }
 

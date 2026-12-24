@@ -35,7 +35,7 @@ export function IntentionField({ value, onInput, tasks, today }: { value: string
     "aria-activedescendant": open && at >= 0 ? `${LIST}-${at}` : undefined,
   } : {};
   return <div class="intent-field">
-    <label>Intention<input id="intention" title={`Shortcut: ${formatShortcut("Mod+Shift+K")}`} aria-keyshortcuts="Control+Shift+K Meta+Shift+K" required value={value} {...combobox}
+    <label>What will you do?<input id="intention" title={`Shortcut: ${formatShortcut("Mod+Shift+K")}`} aria-keyshortcuts="Control+Shift+K Meta+Shift+K" required value={value} {...combobox}
       onInput={(e) => { const words = e.currentTarget.value; onInput(words); show(words); }}
       onFocus={() => { if (!value) show(""); }} onBlur={() => show(null)} onKeyDown={onKeyDown}/></label>
     {open && <div class="intent-tasks">

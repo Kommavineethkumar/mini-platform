@@ -19,18 +19,24 @@ no Reader installed Files says so and loses nothing else.
 ## How it is put together
 
 ```
-manifest.json        17 actions, widget, topbar, intents open.file + open.pdf + open.review, capabilities host.fs (read only) + storage.kv + portal.api (optional, reviews)
+manifest.json        21 actions, widget, topbar, intents open.file + open.pdf + open.review, capabilities host.fs (read only) + web.pdf (saves one PDF into the PDFs folder) + storage.kv + actions.invoke (files.pdf.keep.v1 only) + portal.api (optional, reviews)
 src/pdf.ts           the ONLY file that touches vendored pdf.js (blob worker, password errors, typed surface)
 src/session.ts       one open document: bytes -> pdf.js -> reading model, position, resume
 src/reading/model.ts the reflow engine: text runs -> typed blocks (pure, no DOM, no pdf.js import)
 src/reading/extract.ts pdf.js pages -> model input, outline resolution, metadata
 src/reading/queries.ts outline / text slice / search / citation over a model (UI and agent share them)
+src/cite/            the PDF as a reference: details found in it, the person's own, the style (docs/design/sources.md, "Citations")
+src/findall/         find in all PDFs from the start screen, and the text kept for it
 src/bookmarks.ts     the person's own bookmarks (pure); useBookmarks.tsx keeps them and lists them over the Contents
 src/openPdfs.ts      which PDFs have a row in Mini's sidebar (pure); useOpenPdfs.ts says them and answers a press, a close and the plus
+src/sample/          the sample document (written by sample/make.mjs) and the workspace folder's PDFs on the start screen
 src/handlers.ts      the `handler: "ui"` actions (what the Agent calls)
 src/review.ts        document reviews: share plan, anchors, links, Portal client (ReviewPanel.tsx is its panel)
+src/shelf/           the reading shelf (Labs: Projects): a project's PDFs as books on the start screen (model.ts is the rules, useShelf.ts reads the pages)
 src/live/            live reviews: who else is reading, comments that arrive by themselves, following a teammate, the review as a shared item
+src/aloud/           read aloud (Labs): what is said, the voice, the bar and the mark on the words
 src/team/            team highlights (Labs): Study's excerpts shared with a team workspace, their marks, cards and replies
+src/fill/            fill in and sign (Labs): finding lines and boxes, the drafts, the signature, and the writer of the filled copy (fill/pdf/)
 src/reviewMarks/     review notes on the page (Labs): underlined passages and their numbered markers
 src/worker.ts        library, progress, preferences, widget (QuickJS worker, no pdf.js)
 src/App.tsx          view, Chrome.tsx glass toolbar + sidebar, PageList.tsx canvases, Reflow.tsx article
@@ -81,10 +87,26 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   and an HTML table) or a CSV file, with formulas made inert. Known limits: names set over several columns go to the first of
   them, and cells closer together than about half a letter's height are read as one. A page of tens of thousands
   of words, such as a drawing, is given up on rather than hold the window.
+* **Blanks in a form** (`labsFormBlanks`, `formFields.ts`, `formReader.ts`, `BlanksPanel.tsx`). More › Blanks in this form reads each
+  page's form fields from pdf.js, from the page on screen outward, and lists the empty ones, required first. Read-only, hidden and
+  button fields never count; tick boxes and groups of choices count as one each, and an unticked box is a blank only when it is
+  required. A field goes by its own alternative text, or else the words beside it. What a field holds is looked at only to tell
+  whether it is empty, and is never kept. pdf.js does not say whether a signature is there, so one with something drawn in it is
+  listed apart, to check; so is an answer the same as the form's own default, which pdf.js also gives for a field that holds
+  nothing. A press lights the field's box (`FieldLight.tsx`), leaving the reading view for the pages. Known limits:
+  the Reader fills nothing in, XFA forms are only named as such, and printed lines to write on are not found.
 * **See what a reference points to** (`labsReferences`, `references.ts`). `Table 3`, `Section 4.2`, `Appendix B`, `footnote 7`, `[12]`
   and their like, matched to the one caption, heading, note or reference entry that carries the label. Nothing is offered for a
   label that is missing or found twice, or that names another document (`section 12 of the Act`). It has no panel and no More
   row: it shares the card, the marks and the way back of Terms explained, so the two never open two cards. English words only.
+  A part headed with a number alone is also a chapter, unless the document reads as a contract; a Chapter 11 case, filing or
+  plan is the bankruptcy code's and never points to part 11 (`chapters.ts`).
+* **Time left in this chapter** (`labsChapterTime`, `chapterTime.ts`). The reading progress also says what is left of the chapter
+  being read, and Contents how long each chapter takes, at the same 230 words a minute. Chapters are the outline the Reader
+  already shows: the PDF's bookmarks, or else the headings in its text. The level that calls its items chapters is counted, or the
+  first that splits the PDF into fair parts. A chapter starts at its heading where that is found on its page, or else with the
+  page. Nothing is added before the first chapter or in the last, where what is left is the PDF's own. Known limit: a chapter
+  whose bookmark points nowhere is counted with the one before it.
 * **Review notes on the page** (`labsReviewMarks`, `src/reviewMarks/`). With a review open, each passage with a comment is underlined and has
   a numbered marker in the margin, in the pages and in the reading view; a marker opens its comment, a comment shows its mark. No panel
   of its own: it belongs to the review panel. See [docs/design/document-review.md](../../docs/design/document-review.md).
@@ -92,6 +114,25 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   passages the person keeps in Study, and their notes, with teammates who have the same file. Theirs show on the pages, in the
   reading view and in the Study panel, with replies, and what came since the person last looked is marked New. PDFs only. Loaded only with the switch on and in a team; Study's own tools come with it. See
   [docs/design/reader-team-highlights.md](../../docs/design/reader-team-highlights.md).
+* **Fill in and sign** (`labsFillSign`, `src/fill/`). More › **Fill in and sign**, or the one line shown on a PDF with form fields or
+  that looks like a form. Real fields are typed in; on a page with only drawn lines, boxes and little squares (`drawn.ts`, `blanks.ts`)
+  a press lands on them. The original is never changed: `save.ts` appends to its bytes (field values by pdf.js, page content and
+  letters Helvetica lacks by `pdf/write.ts`) and Files keeps the result as a new file beside it (`files.pdf.keep.v1`). Drafts, details
+  from earlier forms and a signature the person chose to keep live in `storage.kv`; a draft never holds a signature, card, bank, ID,
+  health and password fields are never kept, and no action, tool or context reaches any of it. Scripts in fields are never run.
+* **Read a PDF aloud** (`labsReadAloud`, `src/aloud/`). More › Read aloud starts at the page being read, or at the selection. A bar at
+  the foot holds Pause, back and forward one sentence, speed and voice, and Stop.
+  * **The words stay on this device.** Only the browser's own `speechSynthesis`, and only a voice with `localService === true`. The list
+    is read again before every sentence, the voice is set on the utterance and read back from it, and with none nothing is handed to
+    the engine. A local voice that shares its name or `voiceURI` with one that is not is never used, and a list that changes
+    while it speaks is checked again (`engine.ts`, `voices.ts`, `speaker.ts`; `test/aloud-speaker.test.ts` holds the rule). Never `model/speak` or
+    `voice.speak.v1`, which may be set to a provider. The Reader has the engine's word for what is local, and no other.
+  * **What is said** (`passages.ts`) comes from the reading model, a page at a time, in sentences of at most 200 letters. A page with
+    no words is passed over and named; when reading is started on one, it says so and stops. A sentence that runs over a page is said in two parts.
+  * **Engines are not trusted** (`speaker.ts`): voices that come late, an end that is never reported, an engine that drops the words.
+    Pause stops the voice, and Resume says the sentence again, because `pause()` is not dependable.
+  * **The page keeps up** (`useKeepUp.ts`) only when the words are out of sight, and never pulls back someone who scrolled away.
+  * It goes on while the view is hidden, and ends with the PDF, the switch, a presentation, a review of excerpts or the view.
 
 ## Open at a passage
 
@@ -103,7 +144,24 @@ they are now, and a line names the page. Words that are gone, or a scan with no 
 light goes with the next press on the page, or Escape. A pane that has the PDF open already does the same.
 
 A selection may run from one page to the next: *Save selection to Notes*, *Ask the Agent* and *Copy citation* use the words of
-both pages (`selectionPages.ts`). The citation reads "pages 3 to 4"; the source kept with the words names the first.
+both pages (`selectionPages.ts`). The citation says "pp. 3–4"; the source kept with the words names the first.
+
+## Find in all PDFs
+
+The start screen has one search field. It lists the PDFs whose name has the words, and the PDFs that have them inside, each with up
+to three passages; a passage opens as above: at its page with its words lit. No model is asked and nothing leaves the device.
+`src/findall/`:
+
+* **What is found** (`match.ts`). Every word on one page, as the start of a word, or in quotes in that order. Case, accents, line breaks
+  and a word cut at a line's end do not matter. Of a page the place where the words stand closest is shown; of a PDF the best three.
+* **How** (`run.ts`, `read.ts`). PDFs whose text is kept first, then the others three at a time, through `session.aside`, so opening a
+  PDF never waits for a search: it ends the search, which goes on when the start screen is back. A new question ends the one before.
+  The line under the list says how many PDFs were looked in, and names the scans, the locked and the damaged ones.
+* **What is kept** (`saved.ts`). The words of each page in the Reader's own storage on this device, by workspace, for as long as the file
+  has the same size and time; the text of a PDF that is gone goes at the next search. At most 4 million letters of one PDF and 60
+  million in all: past that a PDF is still searched, but read again each time. Nothing of a locked PDF is kept but that it is locked.
+* **In Mini's launcher** (`launcherFind.ts`, "Find words in your PDFs"): from what is kept only, so it is quick. Each file is asked for
+  first, and one that is gone, changed or taken back shows no word. For the person; an agent or another app gets an empty screen.
 
 ## Bookmarks
 
@@ -121,7 +179,7 @@ fingerprint of the file (its size and a hash of its first and last 64 KiB) and t
 * The address shows in Properties, where it can be opened, copied or removed; *Open the web page* is in More only when there is
   one. *Copy citation*, *Save to Notes* and *Ask the Agent* take it along.
 * What the Reader keeps is keyed by path. When a file opens with a known fingerprint, nothing kept at its path and nothing at the
-  old one, `carry.ts` brings the excerpts, reviews, pin and page over, with Undo. Two copies are never put together, and nothing
+  old one, `carry.ts` brings the excerpts, reviews, pin and page over, with Undo, and so do the details a person wrote for its citation (`cite/kept.ts`). Two copies are never put together, and nothing
   kept at the new path is replaced.
 * Links to the old path (Notes, Canvas, the Agent) open the file where it is now (`session.renamedTo`), and a line says so. A file
   that is at the old path again is the one that opens.
@@ -159,7 +217,7 @@ open and on what page, and *Follow* keeps you on a person's page until you scrol
 the project the review was shared in). See [docs/design/document-review.md](../../docs/design/document-review.md).
 
 Outgoing, through standard intents (the sender never learns who handles them): **Ask the Agent about this page/selection**
-(`ask.agent` with the text attached, and for a workspace PDF where it is from: path, page and the words) and **Save page/selection to Notes** (`share.text`, which opens Notes' Save to Notes sheet with the path and page as the source), **Save PDF to Notes** and **Notes about this PDF** (under More › More…).
+(`ask.agent` with the text attached, and for a workspace PDF where it is from: path, page and the words) and **Save page/selection to Notes** (`share.text`, which opens Notes' Save to Notes sheet with the path and page as the source), **Save PDF to Notes** and **Where you used this PDF** (under More › More…).
 
 ## Several PDFs at once
 
@@ -186,7 +244,7 @@ The toolbar keeps the everyday controls; the rest moved, and stays reachable by 
 * **View menu → Appearance.** Scroll, Side by side (was `Spreads`), Rotate, and under More options the Hand tool and Show as.
 * **HDR → Appearance › More options › Extra contrast** (was `HDR contrast`; `H` still turns it on and off).
 * **Zoom percents → Zoom › Other sizes…** The zoom menu opens on Fit width, Fit page and Actual size.
-* **Rare More rows → More › More…** Print, Present, saved places, Save PDF to Notes, Notes about this PDF (was
+* **Rare More rows → More › More…** Print, Present, saved places, Save PDF to Notes, Where you used this PDF (was
   `Kept about this PDF`), Properties and Keyboard shortcuts.
 * **Find options** show once the field has text. **Results** shows once there is a query.
 * **Start screen:** the workspace path field and Keyboard shortcuts are under More options.

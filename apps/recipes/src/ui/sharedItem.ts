@@ -1,23 +1,25 @@
-// The shared recipe on screen, told to Mini (`mini.shared`), which then shows who else has it open, its discussion and "Hand to a
-// teammate". Only a recipe the team can open is ever named, by the title the team sees; anything else on screen is none.
+// The shared recipe or result on screen, told to Mini (`mini.shared`), which then shows who else has it open, its discussion and "Hand to a
+// teammate". Only one the team can open is ever named, by the title the team sees; anything else on screen is none.
 import { mini } from "@mini/sdk";
 import { SHARED_PARAM } from "@mini/types/sharedItem";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { TeamRecipe } from "../teamRecipes";
+import { isResultKey } from "../teamResults";
 import { openAnother } from "./drafts";
 import type { Team } from "./useTeam";
 
 /** Mini's discussion of what is on screen; absent where there is none to have. */
 export interface Discuss { count: number; open: () => void }
 
-export function useSharedItem(item: TeamRecipe | undefined): Discuss | undefined {
+export interface OnScreen { key: string; title: string; waiting?: true }
+
+export function useSharedItem(item: OnScreen | undefined): Discuss | undefined {
   const [looking, setLooking] = useState(true);
   useEffect(() => mini.onActive(setLooking), []);
   // One still on this device alone can be opened by nobody else. New changes on their way to the team do not hide one that is there.
   const there = useRef("");
   if (!item?.waiting) there.current = item?.key ?? "";
   const named = item && looking && there.current === item.key ? item : undefined;
-  const key = named?.key, title = named?.opened.recipe.title;
+  const key = named?.key, title = named?.title;
   useEffect(() => { mini.shared?.show(key && title ? { key, title } : null); }, [key, title]);
   useEffect(() => () => mini.shared?.show(null), []);
   const [info, setInfo] = useState(() => mini.shared?.info());
@@ -25,7 +27,7 @@ export function useSharedItem(item: TeamRecipe | undefined): Discuss | undefined
   return named && info?.available ? { count: info.comments, open: () => mini.shared?.discuss() } : undefined;
 }
 
-/** A teammate's link to a shared recipe. It can come before the room or the recipes have loaded, so it waits for both. */
+/** A teammate's link to a shared recipe or result. It can come before the room or the recipes have loaded, so it waits for both. */
 export function useSharedOpen({ team, ready, held, onWait, onOpen }: {
   team: Team | null; ready: boolean;
   /** Does this view hold unsaved work? Then the recipe opens in another one. */
@@ -41,13 +43,14 @@ export function useSharedOpen({ team, ready, held, onWait, onOpen }: {
     if (!wanted) return;
     if (team) { onWait(); return; }
     setWanted(null);
-    mini.ui.toastError("That recipe is shared with a team. Switch to that workspace, then open it again.");
+    mini.ui.toastError(`That ${isResultKey(wanted) ? "result" : "recipe"} is shared with a team. Switch to that workspace, then open it again.`);
   }, [wanted, !team]);
   useEffect(() => {
     if (!wanted || !ready || team?.phase !== "open") return;
     setWanted(null);
     if (held()) return; // something was started meanwhile
-    if (team.items.some((t) => t.key === wanted)) onOpen(wanted);
-    else mini.ui.toastError(team.offline ? "That recipe is not on this device yet. Open it again once you are back online." : "That recipe is not shared any more.");
+    const what = isResultKey(wanted) ? "result" : "recipe";
+    if ([...team.items, ...team.results].some((t) => t.key === wanted)) onOpen(wanted);
+    else mini.ui.toastError(team.offline ? `That ${what} is not on this device yet. Open it again once you are back online.` : `That ${what} is not shared any more.`);
   }, [wanted, ready, team]);
 }

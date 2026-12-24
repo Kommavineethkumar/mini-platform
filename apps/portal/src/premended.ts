@@ -90,7 +90,7 @@ const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : u
 /** "14:02" today, "Dec 3 at 14:02" on another day: when Mini last loaded what the page shows. */
 export function loadedWhen(at: number, now = Date.now()): string {
   const d = new Date(at);
-  const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   if (d.toDateString() === new Date(now).toDateString()) return time;
   return `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })} at ${time}`;
 }

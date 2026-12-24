@@ -19,7 +19,7 @@ export function LinkApps({ get, save, busy }: { get<T>(key: string, fallback: T)
           {fallback && <span style={{ display: "block" }}>Mini may still use the fallback after you clear a web, mail, or file choice.</span>}
         </>
         : "When more than one app can open a link, Mini asks which. \"Always use this\" there remembers the app for that kind of link."}
-      help="A link that only one app can open goes there at once. Web, mail and file links are remembered separately."
+      help="A link that only one app can open goes there at once. Web, mail and file links are remembered separately. Mini always asks before an app you made or added opens a website."
       control={choices.length ? <span style={{ display: "inline-flex", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" }}>
         {choices.map((c) => (
           <Button key={c.key} kind="ghost" disabled={busy} label={c.kind ? `Clear choice for ${c.noun}` : "Clear fallback choice for links"}

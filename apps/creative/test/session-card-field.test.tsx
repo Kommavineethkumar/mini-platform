@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Session } from "../src/Session";
-import { CardField, charsLeft, PASTE_CARDS, pastedCards, pasteGroup, pasteOffer } from "../src/CardField";
+import { CardField, charsLeft, FOOT_REST, PASTE_CARDS, pastedCards, pasteGroup, pasteOffer } from "../src/CardField";
 import { LIMITS } from "../src/model";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown }));
@@ -134,6 +134,28 @@ it("keeps the line under the field and the + in place when the field loses focus
   const { resolve } = await import("node:path");
   const css = readFileSync(resolve(__dirname, "../src/styles.css"), "utf8");
   expect(css).toContain('.creative-app .field-hint[aria-hidden="true"] { visibility: hidden; }');
+});
+
+it("stands level with the fields beside it once out of use, but never moves the + under a press", async () => {
+  await open();
+  const field = addField();
+  const foot = () => lane("Ideas").querySelector(".card-field-foot");
+  await act(() => { field.focus(); });
+  await type(field, "Idea");
+  // Pressed and held on something else: the line stays for as long as the press lasts.
+  vi.useFakeTimers();
+  try {
+    await act(() => { document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })); field.blur(); });
+    await act(() => { vi.advanceTimersByTime(FOOT_REST * 10); });
+    expect(foot()).not.toBeNull();
+    await act(() => { document.body.dispatchEvent(new Event("pointerup", { bubbles: true })); });
+    expect(foot()).not.toBeNull();
+    await act(() => { vi.advanceTimersByTime(FOOT_REST); });
+    expect(foot()).toBeNull();
+  } finally { vi.useRealTimers(); }
+  expect(field.value).toBe("Idea");
+  await act(() => { field.focus(); });
+  expect(foot()?.textContent).toContain("Shift+Enter");
 });
 
 it("saves an edited card with Enter and keeps its new lines", async () => {

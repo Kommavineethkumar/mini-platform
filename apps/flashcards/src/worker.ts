@@ -2,21 +2,23 @@
 // decks.ts and schedule.ts, storage in store.ts; here inputs are checked and answers put together.
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
-import type { WidgetData } from "@mini/types";
+import type { LauncherAnswer, WidgetData } from "@mini/types";
 import {
-  addCard, allCards, at, begin, type Book, byName, type Card, CARD_ANSWERED, CARD_GONE, cardIn, changesAt, chunkOf, cleanCards, type Deck, DECK_GONE, deckId, deckRow, type DeckRow, DECKS_MAX, FIRST_DECK,
+  addCard, allCards, ANSWER_DAYS, at, begin, type Book, byName, type Card, type CardRow, CARD_ANSWERED, CARD_GONE, cardIn, changesAt, chunkOf, cleanCards, countAnswer, type Deck, DECK_GONE, deckId, deckRow, type DeckRow, DECKS_MAX, FIRST_DECK,
   findCards, learnMore, nameProblem, newDeck, nextText, nextUp, type Pair, pairKey, pairProblem, perDay, pickDeck, planAdd, readyCards, readyIn, Refusal,
   removeCard, replaceCard, returnCard, tidy, tidyName,
 } from "./decks";
-import { capital, counted } from "./days";
+import { capital, counted, dateText } from "./days";
+import { addPart, cardsIn, imports, PART_MAX, takeBackImport } from "./importRun";
+import { findScreen } from "./glances";
 import { keptList } from "./kept";
 import { type Answer, answered, ANSWERS, cleanPlan, comesBack, type Plan, samePlan } from "./schedule";
 import type { Item } from "./session";
 import { deleteDeck, editBooks, loadDecks, readBook, restoreDeck } from "./store";
-import { bringTogether, freeName, link, type Outgoing, touched } from "./team";
+import { bringTogether, freeName, isDay, link, looked, newsOf, type Outgoing, touched } from "./team";
 
 const APP = "dev.mini.flashcards";
-const ADD_MAX = 200;
+const ADD_MAX = PART_MAX;
 const FIND_MAX = 100;
 const IDS_MAX = 2 * ADD_MAX;
 
@@ -27,13 +29,14 @@ export interface FoundCard { id: string; deck: string; deckName: string; front: 
 export type Actions = {
   "flashcards.decks.list.v1": { input: Record<string, never>; output: { decks: DeckRow[]; /** The deck used last. */ latest: string | null; ready: number; next: string | null; changesAt: number } };
   "flashcards.due.v1": { input: { deck?: string }; output: { ready: number; decks: (DeckName & { ready: number })[]; next: string | null; text: string } };
+  "flashcards.answered.v1": { input: Record<string, never>; output: { days: { date: string; answers: number; decks: (DeckName & { answers: number })[] }[] } };
   "flashcards.cards.search.v1": { input: { query?: string; deck?: string; limit?: number }; output: { cards: FoundCard[]; total: number } };
   "flashcards.cards.add.v1": { input: { deck?: string; cards?: Pair[]; front?: string; back?: string; bothWays?: boolean }; output: { deck: DeckName & { created: boolean }; added: number; skipped: Pair[]; undo?: Undo } };
   "flashcards.cards.update.v1": { input: { deck: string; card: string; front?: string; back?: string; paused?: boolean }; output: { card: Card } };
   "flashcards.cards.move.v1": { input: { deck: string; cards: string[]; to: string }; output: { deck: DeckName; cards: string[] } };
   "flashcards.cards.delete.v1": { input: { deck: string; cards: string[]; emptyDeckToo?: boolean }; output: { removed: Card[]; deckRemoved: boolean } };
   "flashcards.cards.restore.v1": { input: { deck: string; cards: Card[] }; output: { restored: number } };
-  "flashcards.deck.get.v1": { input: { deck: string }; output: { deck: DeckRow; cards: Card[] } };
+  "flashcards.deck.get.v1": { input: { deck: string }; output: { deck: DeckRow; cards: CardRow[] } };
   "flashcards.deck.rename.v1": { input: { deck: string; name: string }; output: { deck: DeckName; before: string } };
   "flashcards.deck.delete.v1": { input: { deck: string }; output: { deck: DeckName; cards: number; undo: Undo } };
   "flashcards.deck.restore.v1": { input: { deck: string }; output: { deck: DeckName } };
@@ -41,10 +44,16 @@ export type Actions = {
   "flashcards.review.answer.v1": { input: { deck: string; card: string; answer: Answer; reps: number }; output: { card: Card } };
   "flashcards.review.undo.v1": { input: { deck: string; card: string; before: Plan; after: Plan }; output: { card: Card } };
   "flashcards.review.more.v1": { input: { deck: string }; output: { deck: DeckRow } };
+  "flashcards.import.v1": { input: { import?: string; name?: string; deck: string; cards: (Pair & { paused?: boolean; plan?: Plan })[] }; output: { import?: string; deck: DeckName & { created: boolean }; added: number; alreadyHere: number; undo?: Undo } };
+  "flashcards.import.last.v1": { input: Record<string, never>; output: { last: { id: string; name: string; at: number; cards: number } | null } };
+  "flashcards.import.undo.v1": { input: { import: string }; output: { removed: number; message: string } };
   "flashcards.kept.list.v1": { input: KeptListInput; output: KeptList };
   "flashcards.team.link.v1": { input: { deck?: string; name: string; place: string; where: string; id: string; again?: boolean }; output: { deck: DeckName } };
   "flashcards.team.unlink.v1": { input: { deck: string }; output: { deck: DeckName } };
-  "flashcards.team.sync.v1": { input: { deck: string; id: string; cards: ({ id: string } & Pair)[]; all?: { ids: string[]; name: string }; write: boolean }; output: Outgoing };
+  "flashcards.team.sync.v1": { input: { deck: string; id: string; cards: ({ id: string; mine?: boolean } & Pair)[]; all?: { ids: string[]; name: string }; write: boolean }; output: Outgoing };
+  "flashcards.team.looked.v1": { input: { deck: string; cards: string[] }; output: { deck: DeckName } };
+  "flashcards.team.pace.v1": { input: { deck: string; by?: number }; output: { deck: DeckName } };
+  "flashcards.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "flashcards.widget.due.v1": { input: Record<string, never>; output: WidgetData };
 };
 
@@ -129,6 +138,16 @@ export default defineWorker<Actions>({
     return { ready, decks: rows, next, text: next ? `${first} Next: ${next}.` : first };
   },
 
+  async "flashcards.answered.v1"(_input, ctx) {
+    const { day: today } = now(), all = (await loadDecks(ctx)).sort(byName);
+    return {
+      days: Array.from({ length: ANSWER_DAYS }, (_, i) => today - i).map((day) => {
+        const decks = all.flatMap((d) => { const answers = d.answers?.[day] ?? 0; return answers ? [{ ...named(d), answers }] : []; });
+        return { date: dateText(day), answers: decks.reduce((n, d) => n + d.answers, 0), decks };
+      }),
+    };
+  },
+
   async "flashcards.cards.search.v1"(input, ctx) {
     const t = now();
     const limit = Math.min(FIND_MAX, Math.max(1, Math.round(Number(input.limit)) || 20));
@@ -203,7 +222,7 @@ export default defineWorker<Actions>({
   async "flashcards.deck.get.v1"(input, ctx) {
     const { id } = await deckOf(ctx, input.deck);
     const book = await readBook(ctx, id);
-    return { deck: deckRow(book.deck, now(), perDay(ctx.settings)), cards: allCards(book) };
+    return { deck: deckRow(book.deck, now(), perDay(ctx.settings)), cards: allCards(book).map((c) => { const news = newsOf(book.deck.team, c.shared?.id); return news ? { ...c, news } : c; }) };
   },
 
   async "flashcards.deck.rename.v1"(input, ctx) {
@@ -250,6 +269,7 @@ export default defineWorker<Actions>({
       const book = oneBook(books), was = cardIn(book, cardId), t = now();
       if (was.plan.reps !== input.reps) throw new Refusal(CARD_ANSWERED, "conflict");
       if (was.plan.k === "new") begin(book.deck, t, 1);
+      countAnswer(book.deck, t.day, 1);
       return { card: replaceCard(book, { ...was, plan: answered(was.plan, input.answer, cardId, t) }) };
     });
   },
@@ -260,7 +280,9 @@ export default defineWorker<Actions>({
     return editBooks(ctx, [{ id: text(input.deck), chunks: chunksOf([cardId]) }], (books) => {
       const book = oneBook(books), was = cardIn(book, cardId);
       if (!samePlan(was.plan, cleanPlan(input.after))) throw new Refusal("That card changed since, so it was left as it is.", "conflict");
-      if (before.k === "new") begin(book.deck, now(), -1);
+      const t = now();
+      if (before.k === "new") begin(book.deck, t, -1);
+      countAnswer(book.deck, t.day, -1);
       return { card: replaceCard(book, { ...was, plan: before }) };
     });
   },
@@ -274,6 +296,26 @@ export default defineWorker<Actions>({
       learnMore(deck, t, limit);
       return { deck: deckRow(deck, t, limit) };
     });
+  },
+
+  async "flashcards.import.v1"(input, ctx) {
+    const pairs = pairsOf(Array.isArray(input.cards) ? input : { cards: [] });
+    const cards = pairs.map((p, i) => { const given = input.cards[i], plan = cleanPlan(given?.plan); return { ...p, ...(given?.paused === true ? { paused: true as const } : {}), ...(plan.k === "new" ? {} : { plan }) }; });
+    // What a person has learned is theirs to bring: an agent may add cards, and they begin as new ones.
+    if (cards.some((c) => c.plan)) onlyThePerson(ctx);
+    if (!text(input.deck)) throw new Refusal("Say which deck, by its name or its id.");
+    const { deck, create } = await deckToFill(ctx, text(input.deck)), name = tidyName(input.name).slice(0, 120) || "a file";
+    const { id, added, known } = await addPart(ctx, { ...(input.import === undefined ? {} : { import: text(input.import) }), name, deck, create, cards });
+    return { deck: { ...named(deck), created: create }, added, alreadyHere: known, ...(id ? { import: id, undo: { action: "flashcards.import.undo.v1", input: { import: id }, title: `Take back the cards from ${name}`.slice(0, 80) } } : {}) };
+  },
+
+  async "flashcards.import.last.v1"(_input, ctx) {
+    const [last] = await imports(ctx);
+    return { last: last ? { id: last.id, name: last.name, at: last.at, cards: cardsIn(last) } : null };
+  },
+
+  async "flashcards.import.undo.v1"(input, ctx) {
+    return takeBackImport(ctx, input.import);
   },
 
   async "flashcards.team.link.v1"(input, ctx) {
@@ -308,7 +350,8 @@ export default defineWorker<Actions>({
   async "flashcards.team.sync.v1"(input, ctx) {
     onlyThePerson(ctx);
     const id = text(input.deck);
-    const cards = cleanCards({ cards: input.cards }).map(({ id: card, front, back }) => ({ id: card, front, back }));
+    const own = new Set((Array.isArray(input.cards) ? input.cards : []).flatMap((c) => (c?.mine === true ? [c.id] : [])));
+    const cards = cleanCards({ cards: input.cards }).map(({ id: card, front, back }) => ({ id: card, front, back, mine: own.has(card) }));
     const all = input.all && { ids: (Array.isArray(input.all.ids) ? input.all.ids : []).filter((i) => typeof i === "string"), name: tidyName(input.all.name) };
     if (all && nameProblem(all.name)) throw new Refusal("The shared deck has no name.");
     const taken = all ? (await loadDecks(ctx)).filter((d) => d.id !== id).map((d) => d.name) : [];
@@ -319,9 +362,38 @@ export default defineWorker<Actions>({
     });
   },
 
+  async "flashcards.team.looked.v1"(input, ctx) {
+    onlyThePerson(ctx);
+    const seen = new Set((Array.isArray(input.cards) ? input.cards : []).map(text));
+    return editBooks(ctx, [{ id: text(input.deck), chunks: () => [] }], (books) => {
+      const { deck } = oneBook(books);
+      if (deck.team) looked(deck.team, seen);
+      return { deck: named(deck) };
+    });
+  },
+
+  async "flashcards.team.pace.v1"(input, ctx) {
+    onlyThePerson(ctx);
+    const { by } = input;
+    if (by !== undefined && !isDay(by)) throw new Refusal("Choose a day.");
+    return editBooks(ctx, [{ id: text(input.deck), chunks: () => [] }], (books) => {
+      const { deck } = oneBook(books);
+      if (!deck.team) throw new Refusal("This deck is not shared any more.", "conflict");
+      if (by === undefined) delete deck.team.by; else deck.team.by = by;
+      return { deck: named(deck) };
+    });
+  },
+
   async "flashcards.kept.list.v1"(input, ctx) {
     const t = now(), limit = perDay(ctx.settings);
     return keptList(await loadDecks(ctx), (d) => readyIn(d, t, limit), input ?? {});
+  },
+
+  async "flashcards.launcher.find.v1"(input, ctx) {
+    const query = text(input?.query).slice(0, 200), cards: { deck: Deck; card: Card }[] = [];
+    const decks = query ? (await loadDecks(ctx)).sort(byName) : [];
+    for (const deck of decks) for (const card of findCards(allCards(await readBook(ctx, deck.id)), query).slice(0, FIND_MAX - cards.length)) cards.push({ deck, card });
+    return findScreen(decks, cards, query);
   },
 
   async "flashcards.widget.due.v1"(_input, ctx) {
@@ -333,13 +405,10 @@ export default defineWorker<Actions>({
       const words = !decks.length ? "No cards yet. Make your first deck in Flashcards." : next ? `Nothing to review now. ${capital(next)}.` : "Nothing to review now.";
       return { kind: "empty", title: "Flashcards", empty: { text: words }, glance: { text: "Nothing to review", icon: "check" } };
     }
-    const ready = counted(rows.reduce((n, d) => n + d.ready, 0), "card");
-    // A card draws how many rows there are, large, with `subtitle` after it: "3" and "decks, 12 cards".
+    const count = rows.reduce((n, d) => n + d.ready, 0), ready = counted(count, "card");
     return {
-      kind: "list", title: "Flashcards", subtitle: `${rows.length === 1 ? "deck" : "decks"}, ${ready}`, glance: { text: ready, icon: "layers" },
+      kind: "list", title: "Flashcards", value: count, unit: count === 1 ? "card" : "cards", glance: { text: ready, icon: "layers" },
       items: rows.slice(0, 20).map((d) => ({ id: d.id, title: d.name, badge: String(d.ready), icon: "layers", open: { app: APP, view: "main", params: { review: true, deck: d.id } } })),
-      // The whole count, so a card says "+3 more" for the decks it has no room for.
-      value: rows.length,
       footer: { text: `Review ${ready}`, open: { app: APP, view: "main", params: { review: true } } },
     };
   },

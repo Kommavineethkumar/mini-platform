@@ -25,6 +25,7 @@
 .inbox-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 /* The last thing used was a key: WebKit does not call the row it moved to focus-visible when the inbox was opened with a click. */
 .inbox[data-keys] .inbox-row:focus { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.inbox[data-keys] .inbox-more button:focus { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 /* Unread: a dot on the picture and a heavier title. The words "New" and "Unread" say it too. */
 .inbox-lead { position: relative; flex: none; display: inline-flex; margin-top: var(--sp-05); }
 .inbox-dot { position: absolute; top: -4px; right: -4px; box-sizing: border-box; width: 12px; height: 12px; border: 2px solid var(--pop); border-radius: var(--r-round); background: var(--sys-accent); }
@@ -39,19 +40,25 @@
 /* What they wrote, in the row: two lines, or all of it while it is answered. */
 .inbox-said { margin: var(--sp-05) 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink2); }
 .inbox-said[data-whole] { display: block; max-height: 9lh; overflow-y: auto; }
+.inbox-talk { list-style: none; margin: var(--sp-05) 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); max-height: 9lh; overflow-y: auto; overflow-wrap: anywhere; font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
+.inbox-talk > li:not([data-here]) { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; flex: none; }
+.inbox-talk b { font-weight: var(--fw-medium); color: var(--ink2); }
+.inbox-talk > [data-here] { color: var(--ink); }
+.inbox-talk > [data-here] b { color: var(--ink); }
 /* A row of the team's work: the thing and its buttons on top, and under them what was said, where and when, and the answers, across the row's width. */
 .inbox-work { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--sp-25); row-gap: 0; }
 .inbox-work .inbox-text { display: contents; font-size: var(--fs-body); }
 .inbox-work .inbox-lead { grid-row: 1 / span 4; }
 .inbox-work .inbox-line, .inbox-work .inbox-title { grid-column: 2; }
 .inbox-work .inbox-actions { grid-area: 1 / 3 / span 2 / 4; align-self: start; }
-.inbox-work .inbox-said, .inbox-foot { grid-column: 2 / -1; }
+.inbox-work .inbox-said, .inbox-work .inbox-talk, .inbox-foot { grid-column: 2 / -1; }
 .inbox-row.unread .inbox-title, .inbox-row.agent-needs .inbox-title { font-weight: var(--fw-semibold); }
 .inbox-row.agent-needs .inbox-actions { flex-direction: column; align-items: stretch; }
 /* Answering where it is: the choices at the end of the last line, and the box a reply is written in under it. */
-.inbox-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: var(--sp-2); }
-.inbox-foot > .inbox-meta { flex: 1 1 0; min-width: min-content; }
-.inbox-answers { display: flex; flex: none; gap: var(--sp-1); }
+.inbox-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-05) var(--sp-2); }
+/* Three answers leave the line above to where and when, and keep to the same edge. */
+.inbox-foot > .inbox-meta { flex: 1 1 17ch; min-width: min-content; }
+.inbox-answers { display: flex; flex: none; gap: var(--sp-1); margin-inline-start: auto; }
 .inbox-say, .inbox-foot > .mini-error-note { flex: 1 0 100%; }
 .inbox-say { display: flex; flex-direction: column; gap: var(--sp-15); margin-top: var(--sp-15); }
 .inbox-say textarea { width: 100%; padding: var(--sp-15) var(--sp-2); box-sizing: border-box; resize: none; field-sizing: content; min-height: 3.6lh; max-height: 9lh; }
@@ -60,12 +67,18 @@
 .inbox-done { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--ink2); }
 /* While a reply is written the row's own buttons step aside, so there is one Send and nothing else to press by mistake. */
 .inbox-row:has(.inbox-say) .inbox-actions { visibility: hidden; }
-/* What to mute, offered in the row. */
-.inbox-mutes { flex: 1 0 100%; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-1); min-width: 0; margin: var(--sp-15) 0 0; padding: 0; border: 0; scroll-margin-bottom: var(--sp-5); }
-/* What is muted: one quiet line at the end, and under it each mute with what it kept back. */
-.inbox-muted { margin: var(--sp-1) var(--sp-1) 0; }
-.inbox-muted .mini-disc-title { font-size: var(--fs-sm); color: var(--muted); }
-.inbox-muted .mini-disc-body { padding: 0; }
-.inbox-muted-note { margin: 0 var(--sp-2) var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
-/* Unmute is what this list is for, so it does not wait for the pointer. */
-.inbox-muted .mini-lr-actions { opacity: 1; }
+/* When to have it back and what to mute, offered in the row: a word, then its choices. */
+.inbox-more { flex: 1 0 100%; display: grid; row-gap: var(--sp-2); min-width: 0; margin: var(--sp-15) 0 var(--sp-1); padding: 0; border: 0; scroll-margin-bottom: var(--sp-5); }
+.inbox-more-line { display: grid; grid-template-columns: 4em minmax(0, 1fr); align-items: baseline; font-size: var(--fs-sm); }
+.inbox-more-name { color: var(--muted); }
+.inbox-more-set { display: flex; flex-wrap: wrap; gap: var(--sp-15); min-width: 0; }
+/* What is snoozed and what is muted: a quiet line each at the end, and under it what is away. */
+.inbox-aside { margin: var(--sp-1) var(--sp-1) 0; }
+.inbox-aside .mini-disc-title { font-size: var(--fs-sm); color: var(--muted); }
+.inbox-aside .mini-disc-body { padding: 0; }
+.inbox-aside-note { margin: 0 var(--sp-2) var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
+/* Bring back and Unmute are what these lists are for, so they do not wait for the pointer. */
+.inbox-aside .mini-lr-actions { opacity: 1; }
+/* Waiting on others: a date that is past is said in the row's words, and stands out. */
+.inbox-late { color: var(--warn-ink); }
+.inbox-aside .inbox-say { margin: 0 var(--sp-2) var(--sp-2); }

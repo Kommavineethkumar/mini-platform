@@ -2,12 +2,13 @@
 // and in which words. Pure; sections/SinceLooked.tsx keeps, reads and draws it.
 //
 // It compares with what was there and never with `updatedAt`, so an edited note is not news: only tasks that were open and are
-// finished, new tasks, new check-ins and closed milestones. "New" is told by the portal's own times, not by this device's clock.
+// finished, new tasks, new check-ins and closed milestones. A task that was only changed, and an item somebody shared, are in the
+// project's own line (`movedSince`) and never in the count on its card. "New" is told by the portal's own times, not by this device's clock.
 // The person's own new tasks and check-ins are left out; who finished a task or closed a milestone is not in the data, so those
 // count for everybody and are never said to be anybody's.
 import { bare } from "./util";
 import type { ProjectRow } from "./projects";
-import type { Milestone, OrgTask, ProjectUpdate } from "./types";
+import type { Milestone, OrgTask, ProjectUpdate, SnapshotMeta } from "./types";
 
 /** Open tasks kept for one project; on a larger board the longest unchanged are left out and never claimed as finished. */
 export const OPEN_CAP = 200;
@@ -80,17 +81,29 @@ export function projectNews(seen: Looked, row: Row, tasks: readonly OrgTask[], m
   return { finished, fresh, checkin, closed, total: finished.length + fresh.length + (checkin ? 1 : 0) + closed };
 }
 
+/** What the project's line says beside its news: open tasks changed since `seen`, the last changed first, and what others shared.
+ *  The portal does not say who changed a task, so this holds the person's own changes too. */
+export function movedSince(seen: Looked, tasks: readonly OrgTask[], shared: readonly SnapshotMeta[], meId: string): { changed: OrgTask[]; shared: SnapshotMeta[] } {
+  const was = new Set(seen.open);
+  return {
+    changed: tasks.filter((t) => !t.done && (was.has(t.id) || (t.createdAt ?? 0) <= seen.newest) && (t.updatedAt ?? 0) > seen.at).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)),
+    shared: shared.filter((m) => m.createdAt > seen.at && bare(m.authorId) !== bare(meId)),
+  };
+}
+
 /** The milestones that `n` more closed ones most likely are: those changed last. */
 export const closedLately = (list: readonly Milestone[], n: number): Milestone[] =>
   list.filter((m) => m.status === "closed").sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).slice(0, n);
 
 const some = (n: number, one: string, many: string) => (n ? `${n} ${n === 1 ? one : many}` : "");
 /** "3 tasks finished, 1 new check-in, 1 milestone closed". Empty when there is nothing new. */
-export const newsWords = (n: ProjectNews, checkins = n.checkin ? 1 : 0): string => [
+export const newsWords = (n: ProjectNews, checkins = n.checkin ? 1 : 0, moved: { changed: readonly unknown[]; shared: readonly unknown[] } = { changed: [], shared: [] }): string => [
   some(n.finished.length, "task finished", "tasks finished"),
   some(n.fresh.length, "new task", "new tasks"),
+  some(moved.changed.length, "task changed", "tasks changed"),
   some(checkins, "new check-in", "new check-ins"),
   some(n.closed, "milestone closed", "milestones closed"),
+  some(moved.shared.length, "new shared item", "new shared items"),
 ].filter(Boolean).join(", ");
 
 /** "Since today at 14:10", "Since yesterday", "Since Tuesday", "Since Mar 5". */

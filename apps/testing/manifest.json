@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.testing",
   "name": "Tests",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Send a request to a web API, read the answer, and turn what you see into checks that pass or fail. Then run the whole set again with one press.",
   "icon": "icon.svg",
@@ -38,6 +38,17 @@
       "output": { "type": "object", "properties": { "message": { "type": "string" }, "ok": { "type": "boolean" }, "passed": { "type": "integer" }, "total": { "type": "integer" }, "requests": { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "passed": { "type": "boolean" } }, "required": ["name", "passed"] } } }, "required": ["message", "ok", "passed", "total"] },
       "sideEffect": "external",
       "preview": { "kind": "text", "template": "Sends every request of this collection to its server, runs its page checks in the Browser, and keeps which ones passed" },
+      "handler": "worker",
+      "timeoutMs": 600000
+    },
+    {
+      "id": "testing.watch.run.v1",
+      "title": "Run a collection by itself",
+      "description": "Called by Mini's own schedule for a collection the person set to run by itself. Sends its requests, only ones that read, and tells the person when it started failing or works again. Nobody else can call it: not agents, other apps or the person.",
+      "input": { "type": "object", "properties": { "collection": { "type": "string", "maxLength": 80, "description": "The collection's id" } }, "required": ["collection"] },
+      "output": { "type": "object", "properties": { "ran": { "type": "boolean" }, "told": { "type": "boolean" } }, "required": ["ran", "told"] },
+      "sideEffect": "external",
+      "preview": { "kind": "text", "template": "Sends the requests of a collection you set to run by itself" },
       "handler": "worker",
       "timeoutMs": 600000
     },
@@ -90,11 +101,36 @@
       ] }
     }
   ],
+  "settings": [
+    {
+      "key": "labsRows",
+      "type": "boolean",
+      "title": "Labs: Run once for each row",
+      "description": "Give a collection a table of values, pasted from a spreadsheet or from a .csv file, and Run all goes through it once for each row. The result is a grid, and one sentence says what the failing rows have in common, when they do. Up to 200 rows, with a stop button. Passwords and keys in a table are not kept. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCompare",
+      "type": "boolean",
+      "title": "Labs: Compare two servers",
+      "description": "Send the same collection to two servers, such as the test server and the live one, and see which answers differ and how, in sentences. Answers are compared by what they mean, and what changes on every call is left out by itself. Only requests that read are sent, unless you say yes to the others each time. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsWatchTests",
+      "type": "boolean",
+      "title": "Labs: Tests that run by themselves",
+      "description": "Let a collection run every few minutes, hours or once a day while Mini is open, and hear only when it starts failing or works again. Only requests that read are sent. One that changes data, or that Mini would have to ask you about, is named and never sent with nobody there. No agent and no model is used. Off by default; also in Settings › Labs.",
+      "default": false
+    }
+  ],
   "capabilities": [
     { "id": "net.fetch", "hosts": ["*", "localhost", "127.0.0.1", "::1"], "askLocal": true, "reason": "Send the requests you write to the addresses you type. Mini asks you once for each address on your own network" },
     { "id": "vault", "reason": "Sign a request in with a key from your Vault. Tests never sees the key, and Mini asks you for each key and site" },
     { "id": "actions.invoke", "actions": ["browser.checks.list.v1", "browser.checks.run.v1"], "reason": "List the page checks you recorded in the Browser, and run the ones you add to a collection when you press Run" },
     { "id": "shell.views", "reason": "Open the Browser to show what a page check did, and Vault when it is locked" },
+    { "id": "schedule", "reason": "Run a collection by itself at the times you choose, while Mini is open" },
+    { "id": "notify", "reason": "Tell you when a collection that runs by itself starts failing or works again" },
     { "id": "storage.kv", "reason": "Keep your requests, checks and the last results on this device. Passwords and keys you type are not kept" }
   ],
   "roles": ["desktop", "server"],

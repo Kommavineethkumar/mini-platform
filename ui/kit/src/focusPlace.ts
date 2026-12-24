@@ -161,12 +161,13 @@ const LEAVES_WITHIN_MS = 10_000;
 /**
  * Focus goes back to where an overlay was opened from. When that is about to leave as well (the row a confirm just deleted), it
  * goes on to its neighbour once it has left, as long as the keyboard is still on it and nothing else has taken it.
- * `leaving` is the overlay on its way out: focus still inside it is as good as nowhere.
+ * `leaving` is the overlay on its way out: focus still inside it is as good as nowhere, and focus a person or the app has since
+ * put on something else stays there.
  */
 export function giveBack(place: FocusPlace | null, leaving?: Element | null): void {
   if (!place) return;
   const there = place.el.isConnected && canFocus(place.el);
-  if (!there && !focusFree() && !leaving?.contains(document.activeElement)) return;
+  if ((leaving || !there) && !focusFree() && !leaving?.contains(document.activeElement)) return;
   if (!focusNear(place) || document.activeElement !== place.el || typeof MutationObserver === "undefined") return;
   const el = place.el;
   let t: ReturnType<typeof setTimeout> | undefined;

@@ -102,16 +102,24 @@ const LOCALE = ((): boolean => {
   try { return "é".localeCompare("f", "en", { sensitivity: "base" }) < 0 && "a".localeCompare("B", "en", { sensitivity: "base" }) < 0; } catch { return false; }
 })();
 
+/** Made once: `localeCompare` with options makes one for every two names, which is most of the time a long list takes. */
+const COLLATOR = ((): Intl.Collator | null => {
+  try { return LOCALE ? new Intl.Collator("en", { sensitivity: "base", numeric: true }) : null; } catch { return null; }
+})();
+
 const codes = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** Two names in the order of a list. Always the English order, so that the letters of `initialOf` stay together in any language. */
 export const compareNames = (a: string, b: string): number =>
-  (LOCALE ? a.localeCompare(b, "en", { sensitivity: "base", numeric: true }) : 0) || codes(fold(a), fold(b));
+  (COLLATOR ? COLLATOR.compare(a, b) : LOCALE ? a.localeCompare(b, "en", { sensitivity: "base", numeric: true }) : 0) || codes(fold(a), fold(b));
 
-/** People in the order of the list: by letter, "#" last, each letter in one run, and as they came where the names are the same. */
-export function byName<T extends { name: string }>(people: readonly T[]): T[] {
-  return people.map((person) => ({ person, initial: initialOf(person) }))
-    .sort((a, b) => (a.initial === b.initial ? compareNames(a.person.name, b.person.name)
+/**
+ * People in the order of the list: by letter, "#" last, each letter in one run, and as they came where the names are the same.
+ * `textOf`: what they are ordered by, when it is not the whole name.
+ */
+export function byName<T extends { name: string }>(people: readonly T[], textOf: (person: T) => string = (person) => person.name): T[] {
+  return people.map((person) => { const name = textOf(person); return { person, name, initial: initialOf({ name }) }; })
+    .sort((a, b) => (a.initial === b.initial ? compareNames(a.name, b.name)
       : a.initial === "#" ? 1 : b.initial === "#" ? -1 : compareNames(a.initial, b.initial) || codes(a.initial, b.initial)))
     .map((row) => row.person);
 }

@@ -1,7 +1,8 @@
 // `{{name}}` in an address, a header or a body: which names a text uses, and the text with the values in.
 import type { Collection, Req, ValueSet } from "./types";
 
-export type Lookup = (name: string) => string | undefined;
+/** What a name stands for. `empty`: it is there and holds nothing on purpose (an empty cell in a row of values). */
+export type Lookup = ((name: string) => string | undefined) & { empty?: (name: string) => boolean };
 const PLACE = /\{\{\s*([^{}]*?)\s*\}\}/g;
 
 /** The names a text uses, in order, once each. */
@@ -16,7 +17,7 @@ export function fill(text: string, look: Lookup, missing: string[], write: (valu
   return text.replace(PLACE, (all, name: string, at: number) => {
     if (!name) return all;
     const v = look(name);
-    if (v === undefined || v === "") { if (!missing.includes(name)) missing.push(name); return all; }
+    if (v === undefined || (v === "" && !look.empty?.(name))) { if (!missing.includes(name)) missing.push(name); return all; }
     return write(v, at);
   });
 }

@@ -162,7 +162,7 @@ it("lets only one Team Board approval action claim the selected task", async () 
   try {
     await act(async () => render(<TaskSheet task={task} data={data} api={{ ...api, approveTask, rejectTask }} today="2026-12-12" meId="me" agents={[]} canApprove
       onClose={close} onSaved={saved} onCommented={() => {}} onDeleted={() => {}} />, root));
-    const approve = must(button("Approve for Agent")), reject = must(button("Reject"));
+    const approve = must(button("Approve for Agent")), reject = must(button("Send back"));
     await act(() => { approve.click(); reject.click(); approve.click(); });
     expect(approveTask).toHaveBeenCalledExactlyOnceWith(task.id, task.updatedAt);
     expect(rejectTask).not.toHaveBeenCalled();
@@ -480,10 +480,9 @@ it.each(["confirmed", "refused"] as const)("locks draft editing until a pending 
   }
 });
 
-it.each([
-  { action: "Approve for Agent", route: "approve", status: "approved" },
-  { action: "Reject", route: "reject", status: "rejected" },
-] as const)("binds $action to the exact task version the person reviewed", async ({ action, route, status }) => {
+// Sending back binds to it the same way: test/approvalwords.ui.test.tsx.
+it("binds an approval to the exact task version the person reviewed", async () => {
+  const action = "Approve for Agent", route = "approve", status = "approved" as const;
   const personal = personalApi({ get: async () => undefined, set: async () => {} }, { workspace: "local:fixture" });
   const base = await personal.board();
   const reviewed = { ...must(base.tasks[0]), approvalStatus: "pending" as const, risk: "high" as const, updatedAt: 40 };
@@ -550,7 +549,7 @@ it.each(["new decision", "new revision with the same decision", "late acknowledg
     }
 
     expect(panel().textContent).toContain(outcome === "new revision with the same decision"
-      ? "Approved for an agent run by Reviewer." : "An approver declined an agent run.");
+      ? "Approved for an agent run by Reviewer." : "An approver sent this back.");
     expect(panel().textContent).not.toContain(oldReceipt);
     expect(approveTask).toHaveBeenCalledExactlyOnceWith(pending.id, pending.updatedAt);
     expect(onSaved).toHaveBeenCalledExactlyOnceWith(approved);
@@ -671,8 +670,8 @@ it.each(["empty", "another task", "different decision"])("does not claim task ap
   expect(saved).not.toHaveBeenCalled();
   expect(root.textContent).not.toContain("Approved. An agent may run this task now.");
   expect(approve.disabled).toBe(true);
-  expect(must(button("Reject")).disabled).toBe(true);
-  await act(() => { approve.click(); must(button("Reject")).click(); });
+  expect(must(button("Send back")).disabled).toBe(true);
+  await act(() => { approve.click(); must(button("Send back")).click(); });
   expect(approveTask).toHaveBeenCalledExactlyOnceWith(task.id, 40);
 });
 

@@ -19,7 +19,7 @@ export interface Board {
 
 export interface CanvasWidget {
   kind: "list" | "empty";
-  title: string; updatedAt: number; private: true; value?: number; subtitle?: string;
+  title: string; updatedAt: number; private: true; value?: number; unit?: string; subtitle?: string;
   items?: { id: string; title: string; subtitle: string; time?: number; icon: string; private: true; open: { app: string; view: string; params?: Record<string, string> } }[];
   footer?: { text: string; open: { app: string; view: string } };
   empty?: { text: string };
@@ -72,7 +72,8 @@ export function summarizeBoard(kind: BoardKind, entries: unknown[], keyCount: nu
   return { kind, shapes, frames, texts, capped, editedAt, ...(last ? { last } : {}) };
 }
 
-const LABEL: Record<BoardKind, string> = { personal: "Personal canvas", workspace: "Team canvas", project: "Project canvas" };
+/** What a board nobody named is called, by whose it is. */
+export const BOARD_LABEL: Record<BoardKind, string> = { personal: "Personal canvas", workspace: "Team canvas", project: "Project canvas" };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** "12 shapes · 2 frames" (counts only: a shape's text is never shown). */
@@ -98,13 +99,13 @@ export function boardsWidget(boards: Board[], now = Date.now()): CanvasWidget {
   const anyCapped = used.some((b) => b.capped);
   const onlyShared = used.filter((b) => !b.own).length <= 1;
   const items = used.slice(0, MAX_ROWS).map((b, i) => ({
-    id: b.own?.id ?? `${b.kind}-${i}`, title: b.own?.title ?? LABEL[b.kind], subtitle: describeBoard(b), ...(b.editedAt ? { time: b.editedAt } : {}),
+    id: b.own?.id ?? `${b.kind}-${i}`, title: b.own?.title ?? BOARD_LABEL[b.kind], subtitle: describeBoard(b), ...(b.editedAt ? { time: b.editedAt } : {}),
     icon: "lay1", private: true as const, open: openAt(b, onlyShared),
   }));
   return {
     kind: "list", title: used.length > 1 ? "Recent boards" : "Canvas", updatedAt: now, private: true, items,
-    // One board is told by what is on it, several by how many there are.
-    ...(used.length > 1 ? { value: used.length, subtitle: "boards" } : total > 0 && !anyCapped ? { value: total, subtitle: total === 1 ? "shape" : "shapes" } : { value: 1, subtitle: "board" }),
+    // One board is told by what is on it (a `unit`: it does not count the rows), several by how many there are.
+    ...(used.length > 1 ? { value: used.length, subtitle: "boards" } : total > 0 && !anyCapped ? { value: total, unit: total === 1 ? "shape" : "shapes" } : { value: 1, subtitle: "board" }),
     footer: { text: used.length > MAX_ROWS ? `${used.length - MAX_ROWS} more` : "Open Canvas", open },
     glance: { text: total === 0 ? "Count unavailable" : `${total}${anyCapped ? "+" : ""} ${total === 1 && !anyCapped ? "shape" : "shapes"}`.slice(0, 24), icon: "lay1" },
   };

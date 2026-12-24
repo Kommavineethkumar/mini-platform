@@ -123,7 +123,7 @@ describe("with the lab on", () => {
   });
 
   it("lists its commands, opens Rewind the desk, and unfolds and folds Tape", () => {
-    expect(tapeCmds()).toEqual(["Rewind the desk", "Tape", "Forget this hour of the tape", "Forget today's tape"]);
+    expect(tapeCmds()).toEqual(["Rewind the desk", "Desk history", "Forget this hour of the desk history", "Forget today's desk history"]);
     expect(runCommand("tape.rewind")).toBe(true);
     expect(rewindOpen.value).toBe(true);
     sidebarLayout.value = "rooms";

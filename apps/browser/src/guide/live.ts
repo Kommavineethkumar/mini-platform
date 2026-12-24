@@ -24,7 +24,8 @@ import { activeTab, tabs } from "../state";
 import { activate } from "../tabActions";
 import { wv } from "../webview";
 import { COVERS_SCRIPT, listenScript, pollScript, quietScript, readCovers, readPoll, type Poll, type Press } from "./listen";
-import { fileName, noteInput, pageHtml, pictureNameFor, stepsText, type From, type GuidePicture } from "./out";
+import { BOARD_APP, boardTaskId } from "../core/boardTask";
+import { fileName, noteInput, pageHtml, pictureNameFor, stepsText, TASK_TITLE_MAX, taskNotes, taskTitle, titleOf, type From, type GuidePicture, type TaskNotes } from "./out";
 import { add, addLate, MAX_STEPS, openStep, partAround, pickShot, placeIn, sameWords, shows, suggestTitle, titleHost, wentThere, type Did, type Guide, type ShotFacts, type Step } from "./steps";
 
 export type GuideShot = Shot & ShotFacts;
@@ -39,11 +40,14 @@ export interface GuideState {
   history: History<Guide>;
   /** Why it stopped by itself. */
   why?: string;
-  busy?: "notes" | "page" | "copy";
+  busy?: "notes" | "page" | "copy" | "task";
+  /** "Add as a task…" is open: what the person chose there, and where they were when it said who sees the board. */
+  task?: { title: string; pictures: boolean; at: string };
   /** How far along, while pictures are being kept. */
   far?: { n: number; of: number };
   problem?: { text: string; bare?: true };
-  done?: { text: string };
+  /** `task`: Board made it, in the place `at`. */
+  done?: { text: string; task?: { id: string; at: string } };
   /** The note it was saved as, and what was in it. */
   note?: { id: string; of: Guide };
   /** What was last saved, so leaving does not ask about it. */
@@ -73,6 +77,10 @@ export interface GuideDeps {
   picture(shot: GuideShot, doc: Doc, most: number): Promise<GuidePicture | null>;
   keep(input: KeepInput): Promise<unknown>;
   note(input: ReturnType<typeof noteInput>): Promise<unknown>;
+  task(data: { title: string; notes: string }): Promise<{ ok: boolean; handler?: string | null; output?: unknown; status?: string; error?: { message?: string } }>;
+  /** The account, workspace and project the person is in. */
+  place(): string;
+  open(view: { app: string; view: string; params: Record<string, unknown> }): void;
   file(name: string, html: string): boolean;
   copy(text: string): Promise<boolean>;
   say(text: string): void;
@@ -107,6 +115,9 @@ const live: GuideDeps = {
   },
   keep: keepInFiles,
   note: (input) => invokeWaiting("notes.create.v1", input),
+  task: (data) => mini.intents.send({ intent: "create.task", data }),
+  place: () => { const c = mini.context; return JSON.stringify([c?.account, c?.workspace, c?.project]); },
+  open: (view) => { mini.ui.openView(view); },
   file: (name, html) => saveBlob(name, html, "text/html;charset=utf-8"),
   copy: (text) => copyText(text),
   say: (text) => { quietToast(text); },
@@ -388,11 +399,12 @@ export function setPicture(index: number, doc: Doc): number {
 // ---------------------------------------------------------------- saving
 
 /** Pictures Files already has, so that trying again keeps none twice. */
-const kept = new Map<string, { doc: Doc; path: string }>();
+const kept = new Map<string, { doc: Doc; path: string; at: string }>();
 const quiet = <T,>(p: Promise<T>): Promise<T | null> => p.catch(() => null);
 const NOTE_PICTURE = 3_000_000, PAGE_PICTURE = 1_400_000;
 
-function begin(busy: NonNullable<GuideState["busy"]>): { g: GuideState; doc: Guide; mine(): boolean } | null {
+interface Saving { g: GuideState; doc: Guide; mine(): boolean }
+function begin(busy: NonNullable<GuideState["busy"]>): Saving | null {
   const g = guide.peek();
   if (g?.phase !== "edit" || g.busy || !g.history.now.steps.length) return null;
   const doc = g.history.now;
@@ -401,26 +413,40 @@ function begin(busy: NonNullable<GuideState["busy"]>): { g: GuideState; doc: Gui
 }
 const end = (by: Partial<GuideState>) => change({ busy: undefined, far: undefined, ...by });
 
-/** "Save to Notes": each picture goes to Files (its Pictures folder), then the note says where they are. */
-export async function saveToNotes(withPictures = true, d: GuideDeps = run?.d ?? live): Promise<void> {
-  const s = begin("notes");
-  if (!s) return;
-  const { doc, g } = s, paths: (string | null)[] = doc.steps.map(() => null);
-  const all = withPictures ? doc.steps.flatMap((x, i) => { const shot = x.shot && !x.bare ? g.shots[x.shot] : undefined; return shot ? [{ x, i, shot }] : []; }) : [];
+const MOVED = "You changed workspace or project, so Mini stopped. Look where you are now, then try again. Your guide is still here.";
+/** The person went to another workspace meanwhile: what they asked for was meant for the one before. */
+const moved = (d: GuideDeps) => { const t = guide.peek()?.task; end({ problem: { text: MOVED }, ...(t ? { task: { ...t, at: d.place() } } : {}) }); return null; };
+/** Each picture to Files (its Pictures folder), and where it is. Null when it could not be: the guide says why, unless it is gone. */
+async function keepPictures(s: Saving, d: GuideDeps): Promise<(string | null)[] | null> {
+  const { doc, g } = s, at = d.place(), paths: (string | null)[] = doc.steps.map(() => null);
+  const all = doc.steps.flatMap((x, i) => { const shot = shotOf(g, x); return shot ? [{ x, i, shot }] : []; });
   for (const [n, { x, i, shot }] of all.entries()) {
     change({ far: { n: n + 1, of: all.length } });
     const had = kept.get(x.id);
-    if (had?.doc === x.doc) { paths[i] = had.path; continue; }
+    if (had?.doc === x.doc && had.at === at) { paths[i] = had.path; continue; }
     const p = await quiet(d.picture(shot, x.doc, NOTE_PICTURE));
-    if (!s.mine()) return;
-    if (!p) { end({ problem: { text: `The picture of step ${i + 1} could not be made. Leave it out, or try again.`, bare: true } }); return; }
+    if (!s.mine()) return null;
+    if (!p) { end({ problem: { text: `The picture of step ${i + 1} could not be made. Leave it out, or try again.`, bare: true } }); return null; }
+    // Files keeps it where the person is now: another workspace is not where they asked for it.
+    if (d.place() !== at) return moved(d);
     let answer: unknown, failed: unknown;
     try { answer = await d.keep({ name: pictureNameFor(doc, i + 1, p.mediaType), mediaType: p.mediaType, data: p.data }); } catch (e) { failed = e; }
-    if (!s.mine()) return;
+    if (!s.mine()) return null;
     const file = readKept(answer);
-    if (!file) { end({ problem: { text: `Couldn’t keep the pictures in Files. ${keepProblem(failed)} Your guide is still here.`, bare: true } }); return; }
-    kept.set(x.id, { doc: x.doc, path: file.path }); paths[i] = file.path;
+    if (!file) { end({ problem: { text: `Couldn’t keep the pictures in Files. ${keepProblem(failed)} Your guide is still here.`, bare: true } }); return null; }
+    kept.set(x.id, { doc: x.doc, path: file.path, at }); paths[i] = file.path;
+    if (d.place() !== at) return moved(d);
   }
+  return paths;
+}
+const shotOf = (g: GuideState, x: Step): GuideShot | undefined => (x.shot && !x.bare ? g.shots[x.shot] : undefined);
+
+/** "Save to Notes": each picture goes to Files, then the note says where they are. */
+export async function saveToNotes(withPictures = true, d: GuideDeps = run?.d ?? live): Promise<void> {
+  const s = begin("notes");
+  if (!s) return;
+  const { doc, g } = s, paths = withPictures ? await keepPictures(s, d) : doc.steps.map(() => null);
+  if (!paths) return;
   let made: unknown;
   try { made = await d.note(noteInput(doc, paths, g.from)); } catch (e) {
     if (s.mine()) end({ problem: { text: `Couldn’t save the note. ${keepProblem(e, "Notes")} Your guide is still here.` } });
@@ -432,13 +458,62 @@ export async function saveToNotes(withPictures = true, d: GuideDeps = run?.d ?? 
 }
 export const openNote = (id: string): void => { mini.ui.openView({ app: "dev.mini.notes", view: "main", params: { noteId: id, mode: "preview" } }); };
 
+// ---------------------------------------------------------------- a task
+
+/** "Add as a task…": show what would go. Nothing has gone anywhere yet. */
+export function askTask(d: GuideDeps = run?.d ?? live): void {
+  const g = guide.peek(), now = editing();
+  if (g && now?.steps.length && !g.busy) change({ task: { title: titleOf(now), pictures: now.steps.some((x) => shotOf(g, x)), at: d.place() }, problem: undefined, done: undefined });
+}
+export function setTask(by: { title?: string; pictures?: boolean }): void {
+  const g = guide.peek();
+  if (g?.task && !g.busy) change({ task: { ...g.task, ...by, ...(by.title === undefined ? {} : { title: by.title.slice(0, TASK_TITLE_MAX) }) }, problem: undefined });
+}
+export const closeTask = (): void => { if (guide.peek()?.task && !guide.peek()?.busy) change({ task: undefined, problem: undefined }); };
+
+/** What the task will say. Files names a picture as it keeps it, and adds a number when that name is taken: until then there is room for one. */
+export function taskAsIs(g: GuideState): TaskNotes {
+  const doc = g.history.now;
+  return taskNotes(doc, doc.steps.map((x, i) => (g.task?.pictures && shotOf(g, x) ? `Pictures/${pictureNameFor(doc, i + 1, "image/png")} (999)` : null)), g.from);
+}
+
+/** "Add task", in the dialog that shows it: the pictures to Files when they are wanted, then the task by Mini's own chooser. */
+export async function addAsTask(d: GuideDeps = run?.d ?? live): Promise<void> {
+  const asked = guide.peek()?.task, s = asked && begin("task");
+  if (!asked || !s) return;
+  const { doc, g } = s, at = d.place(), plan = taskAsIs(g);
+  // The dialog said who sees the board of another place. It says it anew, and the person decides again.
+  if (asked.at !== at) { end({ task: { ...asked, at }, problem: { text: MOVED_BOARD } }); return; }
+  if (!plan.fits || !plan.steps.length) { end({}); return; }
+  const paths = plan.steps.some((x) => x.picture) ? await keepPictures(s, d) : [];
+  if (!paths) return;
+  const out = taskNotes(doc, paths, g.from);
+  let r: Awaited<ReturnType<GuideDeps["task"]>>;
+  try { r = await d.task({ title: taskTitle(doc, asked.title), notes: out.notes }); } catch {
+    if (s.mine()) end({ problem: { text: "Mini couldn’t confirm that the task was added. Your guide is still here. Look at your tasks before trying again." } });
+    return;
+  }
+  if (!s.mine()) return;
+  if (r.ok) {
+    const id = boardTaskId(r);
+    end({ task: undefined, sent: doc, done: { text: out.noRoom ? "Task added. It had no room to say where the pictures are. They are in Files." : "Task added", ...(id ? { task: { id, at } } : {}) } });
+  } else if (r.status === "pending") end({ task: undefined, sent: doc, done: { text: "The task is waiting for your answer in Requests" } });
+  else end(r.status === "cancelled" ? {} : { problem: { text: `${r.error?.message ?? "Couldn’t add the task."} Your guide is still here.` } });
+}
+const MOVED_BOARD = "You changed workspace or project, so the task was not added. Look at who sees the board here, then add it.";
+/** "Open the task". Its id means nothing on the board of another workspace. */
+export function openTask(task: { id: string; at: string }, d: GuideDeps = run?.d ?? live): void {
+  if (d.place() !== task.at) { d.say("That task is on the board of another workspace or project. Go back there to open it."); return; }
+  d.open({ app: BOARD_APP, view: "main", params: { task: task.id } });
+}
+
 /** "Save as a page": one file with the pictures in it. */
 export async function saveAsPage(d: GuideDeps = run?.d ?? live): Promise<void> {
   const s = begin("page");
   if (!s) return;
   const pictures: (GuidePicture | null)[] = [];
   for (const x of s.doc.steps) {
-    const shot = x.shot && !x.bare ? s.g.shots[x.shot] : undefined;
+    const shot = shotOf(s.g, x);
     const p = shot ? await quiet(d.picture(shot, x.doc, PAGE_PICTURE)) : null;
     if (!s.mine()) return;
     if (shot && !p) { end({ problem: { text: `The picture of step ${pictures.length + 1} could not be made. Leave it out, or try again.` } }); return; }

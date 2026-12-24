@@ -210,3 +210,24 @@ it("shows on the run page after the halted card, and beside the error note of a 
   expect(root.textContent).toContain("Boom");
   d.dispose();
 });
+
+const why = () => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "What went wrong?");
+
+it("offers What went wrong? beside Details, and opens it on this run", async () => {
+  const c = { ...fake(), openDiagnose: vi.fn(async () => {}) };
+  await show(run(), c);
+  expect(c.openDiagnose).not.toHaveBeenCalled();
+  await click(why());
+  expect(c.openDiagnose).toHaveBeenCalledExactlyOnceWith("r1");
+});
+
+it("keeps What went wrong? on a failed run with nothing noticed, and not on a finished one or while run health is off", async () => {
+  const none = { ...fake({ state: "none" }), openDiagnose: vi.fn(async () => {}) };
+  await show(run({ status: "error", error: "x" }), none);
+  expect(why()).toBeDefined();
+  expect(details()).toBeUndefined();
+  await show(run(), none);
+  expect(why()).toBeUndefined();
+  await show(run({ status: "error", error: "x" }), { ...fake({ state: "none" }, false), openDiagnose: vi.fn() });
+  expect(why()).toBeUndefined();
+});

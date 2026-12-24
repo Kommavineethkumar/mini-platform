@@ -43,6 +43,7 @@ export function skillSource(name: string, skills: readonly SkillInfo[]): string 
 export function slashSkillFilter(items: SlashSuggestion[], skills: readonly SkillInfo[], filter: SlashFilter): SlashSuggestion[] {
   if (filter === "all") return items;
   return items.filter((it) => {
+    if (it.kind === "team") return filter === "team";
     if (it.kind !== "skill") return false;
     const k = skillNamed(it.name, skills);
     return !!k && isTeamSkill(k) === (filter === "team");

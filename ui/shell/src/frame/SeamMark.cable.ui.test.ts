@@ -70,7 +70,7 @@ describe("a cable's crossing on the seam's ledger", () => {
     draw(); open();
     expect(undos()).toHaveLength(1);
     expect(must(undos()[0]).getAttribute("aria-label")).toBe("Undo: take this text back out of Notes");
-    expect(must(root.querySelector(".lg-what")).textContent).toMatch(/^Text carried by a cable from Browser,/);
+    expect(must(root.querySelector(".lg-what")).textContent).toMatch(/^Text carried by a connection from Browser,/);
     expect(calls.map((c) => c.name)).toEqual(["cable.in"]); // nothing is asked until the press
   });
 

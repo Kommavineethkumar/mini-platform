@@ -80,9 +80,10 @@ export function coveredLines(lines: readonly string[], found: readonly (readonly
   });
 }
 
+/** Read as it goes: a character that cannot be seen would hide a value here, and be gone from it there. */
 export function coverText(text: string): { text: string; n: number } {
-  const lines = coveredLines(text.split("\n"));
-  return { text: lines.map((l) => l.text).join("\n"), n: lines.reduce((sum, l) => sum + l.n, 0) };
+  const lines = coveredLines(plainText(text).split("\n")), n = lines.reduce((sum, l) => sum + l.n, 0);
+  return { text: n ? lines.map((l) => l.text).join("\n") : text, n };
 }
 
 /** A covered value with the name or the flag before it. */
@@ -92,7 +93,7 @@ const ALREADY = /(?:\bauthorization\s*:\s*)?(?:\S+\s+)?\S*<covered>\S*/gi;
 export const secretsIn = (command: string, output: string): number => {
   const inCommand = coverText(command).n;
   // history.ts asks about names alone (TOKEN=), so a word that is covered already is not asked about again.
-  return (inCommand || (isSecretLine(command.replace(ALREADY, "")) ? 1 : 0)) + coverText(output).n;
+  return (inCommand || (isSecretLine(plainText(command).replace(ALREADY, "")) ? 1 : 0)) + coverText(output).n;
 };
 
 /** secretCover.ts reads a line that begins with a name as a setting, whose value is all the rest. In a command it ends at the next space. */
@@ -161,10 +162,10 @@ export function problemWith(command: string, output: string): string | null {
 
 // ---- coming in
 
-const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+export const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const whole = (v: unknown, max: number): number | null => (typeof v === "number" && Number.isInteger(v) && Math.abs(v) <= max ? v : null);
 
-const readAt = (v: unknown): number => (typeof v === "number" && v > 0 && v < 1e14 ? v : 0);
+export const readAt = (v: unknown): number => (typeof v === "number" && v > 0 && v < 1e14 ? v : 0);
 
 function readRun(v: unknown): Run | null {
   if (!isRec(v)) return null;
@@ -196,10 +197,10 @@ export function readShared(v: unknown): SharedCommand | null {
 
 // ---- keys. The last part is who wrote it, so nobody can write under a teammate's name (shareRoom.ts checks it against the server's word).
 
-const newId = (): string => crypto.randomUUID().replaceAll("-", "").slice(0, 16);
+export const newId = (): string => crypto.randomUUID().replaceAll("-", "").slice(0, 16);
 export const shareKey = (me: string) => `s~${newId()}~${me}`;
 export const snippetKey = (me: string) => `p~${newId()}~${me}`;
-const wroteKey = (key: string, by: string) => /^.~[a-z0-9]{8,20}~([\s\S]+)$/.exec(key)?.[1] === by;
+export const wroteKey = (key: string, by: string) => /^.~[a-z0-9]{8,20}~([\s\S]+)$/.exec(key)?.[1] === by;
 export const isShareKey = (key: string, by: string): boolean => key.startsWith("s~") && wroteKey(key, by);
 export const isSnippetKey = (key: string, by: string): boolean => key.startsWith("p~") && wroteKey(key, by);
 /** Terminal 1.16 kept replies beside the shares. Mini's discussion has their place; each writer's own go when they share again. */

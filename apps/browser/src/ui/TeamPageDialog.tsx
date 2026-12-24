@@ -3,9 +3,9 @@
 // teammate added already it says who and why in place of adding it twice.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Icon, TextArea } from "@mini/kit";
-import { WHY_MAX, teamPageName } from "../core/teamPages";
+import { WHY_MAX, teamPageName, type Offer } from "../core/teamPages";
 import { useOcclusion } from "../tabActions";
-import { addTeamPage, changeTeamPage, discussTeamPage, removeTeamPage, teamAsk, teamPlace } from "../teamPages";
+import { addAndSend, addTeamPage, changeTeamPage, discussTeamPage, removeTeamPage, teamAsk, teamPlace } from "../teamPages";
 import { addedWords } from "./teamWords";
 import "./TeamPages.css";
 
@@ -14,7 +14,17 @@ export function TeamPageDialog() {
   return ask && <Ask key={ask.row?.id ?? ask.offer.url} {...ask} />;
 }
 
-function Ask({ offer, row }: NonNullable<typeof teamAsk.value>) {
+/** A line for each thing about an address that is worth a look before it goes. */
+export function OfferNotes({ offer }: { offer: Offer }) {
+  const look = [
+    offer.cut && "Sign-in details were taken out of this address, so check that it still opens the page.",
+    offer.code && "This address holds a long code. If it opens the page for anyone who has it, the team can use it too.",
+    offer.nearby && "Only people on the same network as you can open this page.",
+  ].filter((x): x is string => !!x);
+  return look.length ? <ul class="tp-look">{look.map((x) => <li key={x}><Icon name="warn" size={14} />{x}</li>)}</ul> : null;
+}
+
+function Ask({ offer, row, send }: NonNullable<typeof teamAsk.value>) {
   useOcclusion(true, "team-page");
   const { name: place } = teamPlace.value;
   const [title, setTitle] = useState(row?.title ?? offer.title);
@@ -47,19 +57,15 @@ function Ask({ offer, row }: NonNullable<typeof teamAsk.value>) {
     </Dialog>
   );
 
-  const save = () => void run(() => (row ? changeTeamPage(row.id, title, why) : addTeamPage(offer, title, why)));
-  const look = [
-    offer.cut && "Sign-in details were taken out of this address, so check that it still opens the page.",
-    offer.code && "This address holds a long code. If it opens the page for anyone who has it, the team can use it too.",
-    offer.nearby && "Only people on the same network as you can open this page.",
-  ].filter((x): x is string => !!x);
+  const save = () => void run(() => (row ? changeTeamPage(row.id, title, why) : send ? addAndSend(offer, title, why) : addTeamPage(offer, title, why)));
   return (
-    <Dialog title={row ? "Edit page" : "Add to team reading list"} sub={`Everyone in ${place} sees this.`} width={400} onClose={close}
+    <Dialog title={row ? "Edit page" : send ? "Send to a teammate" : "Add to team reading list"}
+      sub={send ? `It goes on the reading list, which everyone in ${place} sees. Then you pick who to tell.` : `Everyone in ${place} sees this.`} width={400} onClose={close}
       footer={<>
         {row && <Button kind="danger" disabled={busy} onClick={() => void run(() => removeTeamPage(row.id))}>Remove</Button>}
         <span style={{ flex: 1 }} />
         <Button disabled={busy} onClick={close}>Cancel</Button>
-        <Button kind="primary" disabled={busy} onClick={save}>{row ? "Save" : "Add"}</Button>
+        <Button kind="primary" disabled={busy} onClick={save}>{row ? "Save" : send ? "Add and pick who" : "Add"}</Button>
       </>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a shortcut for Add; the button itself is in the footer */}
       <div ref={body} class="tp-ask" onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); save(); } }}>
@@ -68,7 +74,7 @@ function Ask({ offer, row }: NonNullable<typeof teamAsk.value>) {
           <div class="tp-url muted" title={offer.url}><span class="sr-only">Address: </span>{offer.url}</div>
         </div>
         <TextArea label="Why it’s worth reading" value={why} onInput={setWhy} rows={2} maxLength={WHY_MAX} disabled={busy} hint="Optional. Teammates see it when they open the page." />
-        {look.length > 0 && <ul class="tp-look">{look.map((x) => <li key={x}><Icon name="warn" size={14} />{x}</li>)}</ul>}
+        <OfferNotes offer={offer} />
         {error && <ErrorNote error={error} />}
       </div>
     </Dialog>

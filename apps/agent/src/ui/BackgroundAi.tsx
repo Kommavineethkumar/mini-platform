@@ -1,6 +1,6 @@
 // The Issues tab's Background AI block: the switch (with a consent step that shows the model and its price), the model
 // Mini suggests (applied only when the person presses Use), and a preview of the digest a background read would send.
-// Nothing here calls a model: the words say so.
+// Nothing here calls a model: that is the person's own press, on a run (Diagnose.tsx).
 import { Button, Select, Toggle } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Controller, UiState } from "./controller";
@@ -60,7 +60,7 @@ export function BackgroundAi({ c, s }: { c: Controller; s: UiState }) {
   }, [c, ready]);
   const b = s.background;
   const terms = ready && b?.chosen && !b.on && !b.loading
-    ? JSON.stringify([b.chosen.key, b.chosen.label, b.chosen.rates, b.chosen.judge, b.capUsd]) : undefined;
+    ? JSON.stringify([b.chosen.key, b.chosen.label, b.chosen.rates, b.chosen.call, b.capUsd]) : undefined;
   useLayoutEffect(() => () => { consent.current = undefined; }, [c, terms]);
   if (!ready || !b) return null;
   const reviewed = confirming && confirming === consent.current && confirming.terms === terms;
@@ -95,11 +95,11 @@ export function BackgroundAi({ c, s }: { c: Controller; s: UiState }) {
       <div class="muted">{SWITCH_NOTE}</div>
       <div ref={modelArea} tabIndex={-1} style={{ display: "grid", gap: "var(--sp-2)" }}>
         {b.loading ? <div class="muted">Loading…</div> : null}
-        {!b.loading && b.chosen ? <div>Model: {b.chosen.label} · {b.chosen.rates} · {b.chosen.judge}</div> : null}
+        {!b.loading && b.chosen ? <div>Model: {b.chosen.label} · {b.chosen.rates} · {b.chosen.call}</div> : null}
         {!b.loading && !b.chosen && b.chosenProblem ? <div class="muted">{noModelWords[b.chosenProblem]}</div> : null}
         {!b.loading && !b.chosen && suggestion ? (
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)" }}>
-            <span>Mini would suggest {suggestion.label} · {suggestion.judge}.</span>
+            <span>Mini would suggest {suggestion.label} · {suggestion.call}.</span>
             <Select ariaLabel="Model" value={suggestion.key} options={b.options.map((o) => ({ value: o.key, label: o.label }))} onChange={setPick} />
             <Button size="sm" onClick={() => void use(suggestion.key)}>{`Use ${suggestion.label}`}</Button>
           </div>

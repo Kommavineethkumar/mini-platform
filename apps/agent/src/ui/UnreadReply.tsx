@@ -2,6 +2,7 @@
 import { Button, Skeleton } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Controller } from "./controller";
+import { messageBox } from "./keyFocus";
 
 /** The unread replies on screen in each view, top first. What keeps one from being read mostly keeps them all: "Retry" on one tries each. */
 const unread = new WeakMap<object, Set<() => void>>();
@@ -11,6 +12,16 @@ export function UnreadReply({ c, id }: { c: Controller; id: string }) {
   // Several are written each in its place and said aloud once, by the first.
   const [unavailable, setUnavailable] = useState<"said" | "quiet" | undefined>();
   const retry = useRef<() => void>();
+  // Retry goes while the reply is read again: the keyboard comes back to it if that fails, and goes to the message box once the reply is there.
+  const box = useRef<HTMLDivElement>(null);
+  const pressed = useRef(false);
+  const free = () => document.hasFocus() && (!document.activeElement || document.activeElement === document.body);
+  useEffect(() => {
+    if (!unavailable || !pressed.current) return;
+    pressed.current = false;
+    if (free()) box.current?.querySelector("button")?.focus({ preventScroll: true });
+  }, [unavailable]);
+  useEffect(() => () => { if (pressed.current) queueMicrotask(() => { if (free()) messageBox()?.focus({ preventScroll: true }); }); }, []);
   useEffect(() => {
     let here = true, pending = false;
     const all = unread.get(c) ?? new Set<() => void>();
@@ -32,9 +43,9 @@ export function UnreadReply({ c, id }: { c: Controller; id: string }) {
     return () => { here = false; all.delete(read); retry.current = undefined; };
   }, [c, id]);
   return unavailable
-    ? <div class="ag-unread">
+    ? <div ref={box} class="ag-unread">
       <p role={unavailable === "said" ? "status" : undefined}>This saved reply could not be read.</p>
-      <Button size="sm" kind="ghost" onClick={() => retry.current?.()}>Retry reading reply</Button>
+      <Button size="sm" kind="ghost" onClick={(e) => { pressed.current = document.activeElement === e.currentTarget; retry.current?.(); }}>Retry reading reply</Button>
     </div>
     : <Skeleton width="50%" />;
 }

@@ -49,15 +49,15 @@ export function makeSpace() {
         windows.add(heard);
         const batch = async (ops: Op[]) => {
           await Promise.resolve();
-          if (!at.capabilities.canWrite) throw Object.assign(new Error("read only"), { code: "collab_forbidden" });
-          if (refuse) throw Object.assign(new Error("refused"), { code: refuse });
+          if (!at.capabilities.canWrite) throw Object.assign(new Error("read only"), { code: "x", collabCode: "collab_forbidden" });
+          if (refuse) throw Object.assign(new Error("refused"), { code: "x", collabCode: refuse });
           batches.push({ by: me, ops });
           write(key, me, ops);
         };
         const room = {
           name, scope: at, readOnly: !at.capabilities.canWrite,
           get status() { return status; },
-          get: (id: string) => doc(key).get(id), entries: () => [...doc(key).values()], arrangement: () => ({}), presence: () => [],
+          get: (id: string) => doc(key).get(id), entries: () => [...doc(key).values()], arrangement: () => ({}), presence: () => [], setPresence: () => {},
           batch, remove: (id: string) => batch([{ op: "del", id }]),
           subscribe(e: string, cb: () => void) { const s = subs.get(e) ?? new Set(); subs.set(e, s.add(cb)); return () => { s.delete(cb); }; },
           become(s: Status) { status = s; fire("status"); if (s === "live") fire("change"); },
@@ -111,12 +111,12 @@ export interface Page {
   leave(): Promise<void>;
 }
 
-/** The Reader as one person, with the PDF of their folder open. Their file may have any name. */
-export async function openReader(mini: object, path: string, bytes: Uint8Array = PDF): Promise<Page> {
+/** The Reader as one person, with the PDF of their folder open. Their file may have any name. `params`: opened at something else. */
+export async function openReader(mini: object, path: string, bytes: Uint8Array = PDF, params: object = { path }, first = ".pages"): Promise<Page> {
   vi.resetModules();
   const picked = { line: 0 }, jumps: unknown[] = [];
   const fs = { stat: async () => ({ kind: "file", size: bytes.byteLength, mtime: 1 }), read: async () => Buffer.from(bytes).toString("base64") };
-  const seen = new Proxy(mini, { get: (t, k) => (k === "fs" ? fs : k === "view" ? { ...Reflect.get(t, k) as object, params: { path } } : Reflect.get(t, k)) });
+  const seen = new Proxy(mini, { get: (t, k) => (k === "fs" ? fs : k === "view" ? { ...Reflect.get(t, k) as object, params } : Reflect.get(t, k)) });
   vi.doMock("@mini/sdk", async (load) => ({ ...await load<object>(), mini: seen }));
   vi.doMock("../src/view/PageScroller", async () => {
     const [{ useLayoutEffect }, { h }] = await Promise.all([import("preact/hooks"), import("preact")]);
@@ -140,7 +140,7 @@ export async function openReader(mini: object, path: string, bytes: Uint8Array =
   });
   const [{ render, h }, { act }, { App }] = await Promise.all([import("preact"), import("preact/test-utils"), import("../src/App")]);
   // Fetched on demand in the app; here before the next person's modules take the place of these.
-  await import("../src/team/TeamMarks");
+  await Promise.all([import("../src/team/TeamMarks"), import("../src/ReviewPanel"), import("../src/looks/Looks"), import("../src/looks/ReviewsHere")]);
   const root = document.createElement("div");
   document.body.append(root);
   await act(async () => { render(h(App, {}), root); });
@@ -169,6 +169,6 @@ export async function openReader(mini: object, path: string, bytes: Uint8Array =
     said: () => all('[aria-live="polite"], [role="status"]').map((e) => e.textContent).join(" | "),
     leave: async () => { await act(async () => { render(null, root); }); root.remove(); },
   };
-  await wait("pages", () => root.querySelector(".pages"));
+  await wait("pages", () => root.querySelector(first));
   return page;
 }

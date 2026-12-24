@@ -1,6 +1,7 @@
 import { checkWidgetData } from "@mini/sdk";
 import { parseKeptList } from "@mini/sdk/kept";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
+import { checkLauncherScreen, launcherActionAllowed, launcherSearchOf } from "@mini/types/launcher";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import { SAMPLE, SAMPLE_NAME } from "../src/sample";
@@ -28,7 +29,7 @@ function wrong(s: Schema, v: unknown, at = "output"): string | null {
 async function run<K extends keyof Actions & string>(action: K, input: Actions[K]["input"], caller?: Caller): Promise<Actions[K]["output"]> {
   const out = await host.run<Actions[K]["output"]>(worker, action, input, caller);
   const def = manifest.actions.find((a) => a.id === action);
-  if (action !== "flashcards.widget.due.v1") expect(wrong(def?.output as unknown as Schema, JSON.parse(JSON.stringify(out)))).toBeNull();
+  if (!action.includes("widget") && !action.includes("launcher")) expect(wrong(def?.output as unknown as Schema, JSON.parse(JSON.stringify(out)))).toBeNull();
   return out;
 }
 const pairs = (n: number, from = 1) => Array.from({ length: n }, (_, i) => ({ front: `front ${i + from}`, back: `back ${i + from}` }));
@@ -82,6 +83,15 @@ describe("the manifest and the worker", () => {
   it("name the same actions, and every action that changes something says so", () => {
     expect(Object.keys(worker).sort()).toEqual(manifest.actions.map((a) => a.id).sort());
     for (const a of manifest.actions) if (a.sideEffect !== "none") expect(["local", "destructive"]).toContain(a.sideEffect);
+  });
+  it("finds decks and cards for the launcher's search, and never shows a card's back on its row", async () => {
+    await run("flashcards.cards.add.v1", { deck: "Spanish", cards: [{ front: "hola\namigo", back: "hello friend" }, { front: "adiós", back: "goodbye" }] });
+    expect(launcherSearchOf(manifest)?.action).toBe("flashcards.launcher.find.v1");
+    const find = async (query: string) => { const s = await run("flashcards.launcher.find.v1", { query }); expect(checkLauncherScreen(s)).toBeNull(); return "items" in s ? s.items : []; };
+    expect(await find("friend")).toMatchObject([{ title: "hola amigo", subtitle: "Spanish", detail: { text: "hello friend" }, actions: [{ do: "open", title: "Open deck" }, { do: "copy", text: "hello friend" }] }]);
+    expect(await find("spanish")).toMatchObject([{ title: "Spanish", subtitle: "2 cards", actions: [{ do: "open", view: "main" }, { title: "Review this deck" }] }]);
+    expect(await find("")).toEqual([]);
+    for (const a of (await find("a")).flatMap((i) => i.actions ?? [])) expect(launcherActionAllowed(manifest, a)).toBe(true);
   });
   it("the launcher opens the review, and adds a card with what was typed", async () => {
     const [open, addCard] = manifest.launcher.commands;
@@ -290,6 +300,22 @@ describe("reviewing", () => {
     expect((await run("flashcards.review.undo.v1", undo)).card).toEqual(item.card);
     expect((await list()).ready).toBe(10);
     await expect(run("flashcards.review.undo.v1", undo)).rejects.toThrow("That card changed since, so it was left as it is.");
+  });
+  it("tells how much was answered on each of the last 7 days, and in which decks, but never how it went", async () => {
+    const at0 = async () => (await run("flashcards.answered.v1", {})).days;
+    expect((await at0()).map((d) => d.answers)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    await add("A", 3); await add("B", 1);
+    const [item] = await review("A");
+    if (!item) throw new Error("nothing to review in A");
+    const { card } = await answer(item, "again");
+    for (const other of (await review("B")).slice(0, 1)) await answer(other, "easy");
+    expect((await at0())[0]).toMatchObject({ date: "2026-12-24", answers: 2, decks: [{ name: "A", answers: 1 }, { name: "B", answers: 1 }] });
+    await run("flashcards.review.undo.v1", { deck: item.deck, card: item.card.id, before: item.card.plan, after: card.plan });
+    expect((await at0())[0]).toMatchObject({ answers: 1, decks: [{ name: "B" }] });
+    host.clock.advance(3 * DAY);
+    expect((await at0()).map((d) => d.answers)).toEqual([0, 0, 0, 1, 0, 0, 0]);
+    host.clock.advance(4 * DAY);
+    expect((await at0()).every((d) => d.answers === 0)).toBe(true);
   });
   it("two windows do not answer the same card twice", async () => {
     await add("A", 1);

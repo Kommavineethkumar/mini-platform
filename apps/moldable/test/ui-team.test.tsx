@@ -8,6 +8,7 @@ import { Session } from "../src/core/session";
 import { listPages, savePage } from "../src/pages";
 import type { TeamAccess } from "../src/services";
 import { openTeamBook, type TeamBook } from "../src/teamBook";
+import { openTeamPins } from "../src/teamPins";
 import { openTeamViews } from "../src/teamViews";
 import { App } from "../src/ui/App";
 import { Notebook } from "../src/ui/Notebook";
@@ -27,7 +28,7 @@ async function open({ role = "member" as CollabRole, workspace = "Design", mine 
   const dev = device(teamScope(role, "Sam", workspace), net), ran = vi.fn(async () => "file");
   const team: TeamAccess = {
     where: () => ({ key: dev.scope().key, name: dev.scope().label.workspace }), onWhere: (f) => dev.onScope(f),
-    open: () => openTeamBook(dev), openViews: () => openTeamViews(dev), session: () => new Session({ readFile: ran }), ...over,
+    open: () => openTeamBook(dev), openViews: () => openTeamViews(dev), openPins: () => openTeamPins(dev), session: () => new Session({ readFile: ran }), ...over,
   };
   const t = makeProps({ team });
   for (const p of mine) await savePage(t.store, p);
@@ -109,6 +110,28 @@ describe("a notebook in a team", () => {
     await saved();
     expect(kim.pages[0].title).toBe("Plan");
     expect((await listPages(t.store)).map((p) => p.title)).toEqual(["Diary"]);
+  });
+
+  it("shares no page that holds what looks like a secret", async () => {
+    await open({ mine: [own("Diary", `password: hunter22`)] });
+    await more();
+    await click(menuItem("Share a copy"));
+    expect(dialog()).toContain("Line 1 of snippet 1 looks like a secret");
+    expect(button("Share the copy")?.hasAttribute("disabled")).toBe(true);
+    expect(net.entries.size).toBe(0);
+  });
+
+  it("runs no more of a page once the person has left it", async () => {
+    const first: string[] = [], id = await kim.share({ title: "Plan", snippets: [newSnippet("script", "await wait()"), newSnippet("script", `ran("second")`), newSnippet("example", `example("e", () => ran("example"))`)] });
+    let go = () => {};
+    const t = await open({ over: { session: () => new Session({ wait: () => new Promise<void>((r) => { go = r; }), ran: (x: string) => { first.push(x); } }) } });
+    await click(t.ui.byText('[role="option"]', "Plan"));
+    await click(button("Run page"));
+    await settle();
+    await click(t.ui.byText('[role="option"]', "Diary"));
+    go();
+    await settle();
+    expect([kim.page(id)?.title, first]).toEqual(["Plan", []]);
   });
 
   it("keeps a pin to the person's own list", async () => {
@@ -514,7 +537,7 @@ describe("the page on show, named to Mini", () => {
   async function app({ role = "member" as CollabRole, over = {} as Partial<TeamAccess>, link = "" } = {}) {
     const dev = device(teamScope(role, "Sam"), net), items = miniItems();
     if (link) items.link(link);
-    const team: TeamAccess = { where: () => ({ key: dev.scope().key, name: "Design" }), onWhere: (f) => dev.onScope(f), open: () => openTeamBook(dev), openViews: () => openTeamViews(dev), session: () => new Session(), items, ...over };
+    const team: TeamAccess = { where: () => ({ key: dev.scope().key, name: "Design" }), onWhere: (f) => dev.onScope(f), open: () => openTeamBook(dev), openViews: () => openTeamViews(dev), openPins: () => openTeamPins(dev), session: () => new Session(), items, ...over };
     const t = makeProps({ team });
     await savePage(t.store, own("Diary", "Dear diary"));
     current = mount(<App services={t.services} />);

@@ -13,10 +13,12 @@ import { LATER_COPIES_MAX, isWaiting, laterOrderOf, midSentence, minutesWords, o
 import { SAVE_LATER_KEY } from "../core/tabMenuKeys";
 import { mini } from "../mini";
 import { changeReadLater, laterPrefs, laterReading, loadReadLater, readLater, readLaterStatus, setLaterPrefs, setLaterReading, shownName } from "../readLater";
-import { askTeamPage, laterSide, newTeamPages, teamPagesStatus, teamPlace } from "../teamPages";
+import { askTeamPage, laterSide, teamPagesStatus, teamPlace } from "../teamPages";
+import { teamNewsCount } from "../teamPassages";
 import { TeamPages } from "./TeamPages";
 import { Found, Popup, SiteTile, anchorBelow, placeOf } from "./common";
 import { focusFell } from "./focusFell";
+import { ProjectOnlyRow, pageOf, useProjectOnly } from "./ProjectOnly";
 import { LaterReading, type LaterReader } from "./LaterReading";
 import { ListFilterField } from "./ListFilterField";
 import { ROW_MENU_WIDTH, bookmarkSearchText, copyAddress, middleOpens, openPage, pageRowTitle, type OpenWays } from "./Pages";
@@ -50,7 +52,7 @@ export function ReadLaterPage(props: Opens & { onOpenTeam(url: string, behind?: 
     return <LaterReading key={`${viewerId}\u0001${reading.id}`} item={reading} reader={reader} keepPlace={!props.viewerPrivate} onBack={() => setLaterReading(viewerId, null)} onOpen={(url) => props.onOpen({ ...reading, url })}
       onMark={(to) => changeReadLater((s) => setLaterRead(s, reading.id, to ? Date.now() : null)).then(() => true, () => { mini.ui.toastError("Couldn’t save that. Check Read later before trying again."); return false; })} />;
   }
-  const waiting = side === "team" ? newTeamPages.value : readLaterStatus.value === "ready" ? readLater.value.items.filter(isWaiting).length : 0;
+  const waiting = side === "team" ? teamNewsCount.value : readLaterStatus.value === "ready" ? readLater.value.items.filter(isWaiting).length : 0;
   return (
     <div class="int"><div class="int-in rl-page" data-testid="read-later">
       <PageHead icon="book" title={<span ref={heading} tabIndex={-1}>Read later</span>} count={waiting || undefined}
@@ -64,8 +66,10 @@ export function ReadLaterPage(props: Opens & { onOpenTeam(url: string, behind?: 
 }
 
 function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, heading, cameFrom }: Opens & { heading: RefObject<HTMLSpanElement>; cameFrom: { current: string | undefined } }) {
-  const all = readLater.value.items, status = readLaterStatus.value, { order } = laterPrefs.value;
-  const waiting = all.filter(isWaiting).length, copies = all.filter((x) => x.copyAt).length;
+  // Labs, Projects: only the pages of the project the person is in. Unread, the search and the order then work inside it.
+  const project = useProjectOnly(readLater.value.items, pageOf);
+  const all = project.list, status = readLaterStatus.value, { order } = laterPrefs.value;
+  const waiting = all.filter(isWaiting).length, copies = readLater.value.items.filter((x) => x.copyAt).length;
   // The choice is there only while it is one: something still waits and something has been read.
   const both = waiting > 0 && waiting < all.length;
   const [picked, setPicked] = useState<"unread" | "all">("unread");
@@ -78,21 +82,21 @@ function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, hea
     return words.every((w) => text.includes(w));
   }), order), [all, view, words, order]);
   const [limit, setLimit] = useState(ROWS_STEP);
-  useEffect(() => { setLimit(ROWS_STEP); }, [view, search, order]);
+  useEffect(() => { setLimit(ROWS_STEP); }, [view, search, order, project.on]);
   const shown = rows.slice(0, limit);
 
   const [said, setSaid] = useState<Said | null>(null);
   const [problem, setProblem] = useState("");
   useEffect(() => mini.on("context", () => { setSaid((s) => (s && s.workspace !== mini.context?.workspace ? null : s)); setProblem(""); }), []);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number; opener: HTMLElement } | null>(null);
-  const menuRow = menu ? all.find((x) => x.id === menu.id) : undefined;
+  const menuRow = menu ? readLater.value.items.find((x) => x.id === menu.id) : undefined;
   const closeMenu = () => { const opener = menu?.opener; setMenu(null); if (opener?.isConnected) opener.focus({ preventScroll: true }); };
 
   // Shown in another tab, the list starts afresh.
   useEffect(() => { setSaid(null); setProblem(""); setMenu(null); }, [viewerId]);
 
   const list = useRef<HTMLUListElement>(null);
-  useListMotion(list, rows.map((x) => x.id), { ready: status === "ready", view: [view, search, order].join("\u0001") });
+  useListMotion(list, rows.map((x) => x.id), { ready: status === "ready", view: [view, search, order, project.on].join("\u0001") });
 
   // A row that goes takes its own button with it: focus goes to the row now in its place, and to the heading after the last one.
   const gone = useRef<{ at: number; button: "done" | "trash" }>();
@@ -175,6 +179,7 @@ function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, hea
     <>
       {slow && <p role="status">Loading your list…</p>}
       {status === "unavailable" && <div><p role="alert">Couldn’t load your Read later list.</p><Button size="sm" onClick={() => { heading.current?.focus({ preventScroll: true }); void loadReadLater(); }}>Try again</Button></div>}
+      <ProjectOnlyRow project={project} noun={["page", "pages"]} />
       {(both || all.length > 1) && (
         <div class="rl-tools">
           {both && <Segmented label="Show" value={view} onChange={setPicked} items={[{ value: "unread", label: "Unread" }, { value: "all", label: "All" }]} />}
@@ -187,8 +192,10 @@ function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, hea
       {problem && <p role="alert">{problem}</p>}
       {status === "ready" && !waiting && all.length > 0 && !isSearching && <p class="muted">Nothing is waiting. These are the pages you have read.</p>}
       {status === "ready" && !rows.length && (isSearching
-        ? <Empty icon="search" title="No matching pages" sub={view === "unread" ? "Only pages you haven’t read were searched." : "Try fewer words."}
+        ? project.on ? <Empty icon="search" title="No matching pages" sub={project.emptySub(true)} action={<Button size="sm" onClick={project.showAll}>Look in everything</Button>} />
+        : <Empty icon="search" title="No matching pages" sub={view === "unread" ? "Only pages you haven’t read were searched." : "Try fewer words."}
             action={<Button size="sm" onClick={() => { if (view === "unread") setPicked("all"); else setSearch(""); }}>{view === "unread" ? "Search all pages" : "Show all pages"}</Button>} />
+        : project.on ? <Empty icon="book" title={project.emptyTitle} sub={project.emptySub(false)} action={<Button size="sm" onClick={project.showAll}>Show everything</Button>} />
         : <Empty icon="book" title="Nothing to read later yet" sub={`Press ${formatShortcut(SAVE_LATER_KEY)} on a page, or choose “Read page later” in More. Its words are saved with it, so you can close the tab and read offline.`} />)}
       {menu && menuRow && (
         <Popup x={menu.x} y={menu.y} width={ROW_MENU_WIDTH} label="Page actions" onClose={closeMenu}>

@@ -13,3 +13,11 @@ export const words = (v: unknown, most: number): string =>
 export const ownerOf = (id: string): string => id.slice(id.lastIndexOf("~") + 1);
 /** A new id's own part. */
 export const newId = (): string => [...globalThis.crypto.getRandomValues(new Uint8Array(9))].map((b) => b.toString(36).padStart(2, "0")).join("");
+
+/** A part of an app that someone means: what it is called, and where it is in the page. */
+export interface TeamPart { label: string; path: string; /** All its words, for whoever selected it here; the team gets none of this. */ words?: string }
+export function readPart(raw: unknown): TeamPart | undefined {
+  if (!isRecord(raw) || typeof raw.path !== "string" || !raw.path || raw.path.length > 600) return undefined;
+  const label = line(raw.label, 80);
+  return label ? { label, path: raw.path } : undefined;
+}

@@ -66,7 +66,7 @@ export function PhonePad({ digest, online, send, haptic, newId = newCmdId }: Pho
       </div>
       <strong class="pp-title">{pad.line ?? pad.title}</strong>
       {pad.line && <span class="pp-of">{pad.title}</span>}
-      {pad.notes && <section ref={words} class="pp-notes" aria-label="Your notes">{pad.notes}</section>}
+      {pad.notes && <section ref={words} class="pp-notes" aria-label="Notes">{pad.notes}</section>}
       {steps && (
         <div class="pp-steps">
           <button type="button" class="tb-btn pp-step" disabled={!online || !pad.back} onClick={() => press("back")}><Icon name="left" size={18} />Back</button>

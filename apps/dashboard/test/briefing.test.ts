@@ -67,6 +67,12 @@ describe("Daily briefing aggregation", () => {
     expect(by(b, "recipes").headline).toBe("Next: Morning briefing · 8:00 · 1 routine failed last time");
   });
 
+  it("says how many routines ran by themselves today, when the widget's foot does", () => {
+    const say = (text: string) => by(buildBriefing({ ...full(), recipes: src({ kind: "list", items: [{ title: "Morning log", badge: "9:00" }], footer: { text } }) }), "recipes").headline;
+    expect(say("5 runs by themselves today")).toBe("Next: Morning log · 9:00 · 5 runs by themselves today");
+    expect(say("Open Recipes")).toBe("Next: Morning log · 9:00");
+  });
+
   it("adds up what needs the person into one headline", () => {
     expect(buildBriefing(full())).toMatchObject({ attention: 7, headline: "7 things need you" });
     const one = buildBriefing({ requests: { ok: true, requests: [req("a", "low")] }, runs: [] });

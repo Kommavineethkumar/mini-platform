@@ -23,6 +23,7 @@ export function copyFor(s: Session, f: Face, wake: Wake): Copy {
   if (call && f === "starting") return { status: named(`Calling ${call.title}`), text: "Getting the voice ready…", soft: true, action: null, muteLabel };
   if (call && f === "ready") return { status: "On a call", text: "I didn't catch that. Tap the microphone to talk again.", soft: true, action: null, muteLabel };
   if (s.leaving && f === "listening") return { status: named(`Message for ${s.leaving.title}`), text: s.interim || "Say your message, then press Send.", soft: !s.interim, action: null, muteLabel };
+  if (s.dictating && f === "listening") return { status: "Listening", text: s.interim || "Say it. You read the words before they go anywhere.", soft: !s.interim, action: null, muteLabel };
   if (s.follow && !s.muted && f === "listening") return { status: "Listening", text: s.interim || "Go ahead. Mini remembers what you asked before.", soft: !s.interim, action: null, muteLabel };
   switch (f) {
     case "off": return { status: "", text: "", soft: true, action: null, muteLabel };

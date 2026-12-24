@@ -2,7 +2,7 @@
 // sidebar folded to a rail or out of sight, a menu's opener was in the view its command closed. The next Tab would then start
 // from the top of the window. The keeper remembers what had focus; when that is gone and focus has fallen to the page, it puts
 // focus on the nearest thing that is still there: in a sidebar list the same row where it is now, else the row that took its
-// place; elsewhere in the sidebar its first control; otherwise the view in front.
+// place; elsewhere in the sidebar its first control; otherwise the view in front, or the home page when none is open.
 import { focused } from "../state/store";
 import { noteFocus } from "./focusReturn";
 import { LISTS, stopAt, stopsOf } from "./sidebar/listStops";
@@ -55,6 +55,16 @@ function frontView(settle: boolean): HTMLElement | null {
   return pane && shown(pane) ? pane : null;
 }
 
+/**
+ * Where focus goes with no view open. The home page is what shows then, so someone using the keyboard goes on from its question
+ * (its first tile when there is no Agent). After a press it is the shell's own first control: a text field would bring up a
+ * touch keyboard nobody asked for.
+ */
+function noViewStop(): HTMLElement | null {
+  const home = byKey ? [...document.querySelectorAll<HTMLElement>(".home-ask-input, .home-app")].find(shown) : null;
+  return home ?? firstStop(document.querySelector(".topband")) ?? firstStop(document.querySelector(".sidebar"));
+}
+
 /** How long a view that is being opened may take to be drawn before focus goes to the shell's own controls instead. */
 export const FRONT_VIEW_WAIT_MS = 1000;
 
@@ -101,7 +111,7 @@ export function focusFront(until = Date.now() + FRONT_VIEW_WAIT_MS): void {
   const to = frontView(!waiting || !focused.peek());
   if (to) giveFocus(to);
   else if (waiting && focused.peek()) requestAnimationFrame(() => focusFront(until));
-  else giveFocus(firstStop(document.querySelector(".topband")) ?? firstStop(document.querySelector(".sidebar")));
+  else giveFocus(noViewStop());
 }
 
 /** Watch `root` (the shell). Returns the function that stops. */
@@ -134,7 +144,7 @@ export function installFocusKeeper(root: HTMLElement = document.body): () => voi
     const to = frontView(!waiting);
     if (to) { giveFocus(to); return; }
     if (waiting) { later(() => toFront(until)); return; }
-    giveFocus(firstStop(document.querySelector(".topband")) ?? firstStop(document.querySelector(".sidebar")));
+    giveFocus(noViewStop());
   };
   const check = () => {
     queued = false;

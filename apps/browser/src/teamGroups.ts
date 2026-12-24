@@ -9,16 +9,17 @@ import {
   TEAM_GROUPS_MAX, TEAM_GROUP_PAGES_MAX, arrivals, arrivedWords, canShareGroup, cleanGroupName, follows, groupEntryId, groupPageEntryId, unshared,
   type TeamGroup, type TeamGroupPage, type TeamGroupRow,
 } from "./core/teamGroups";
+import { choiceEntryId } from "./core/teamPicks";
 import { uniqueGroupName } from "./core/groupName";
 import { teamOffer, type Offer } from "./core/teamPages";
 import type { Group } from "./core/types";
 import { mini } from "./mini";
 import { dispatch, tabs, uid } from "./state";
 import { activate, openTab } from "./tabActions";
-import { TEAM_CLOSED, teamGroups, teamHere, teamPagesStatus, teamPlace, teamWhy } from "./teamPages";
+import { TEAM_CLOSED, askOfTeam, teamGroups, teamHere, teamPagesStatus, teamPlace, teamWhy } from "./teamPages";
 
 /** The dialog is asked about this group. */
-export const teamGroupAsk = signal<{ groupId: string } | null>(null);
+export const teamGroupAsk = askOfTeam<{ groupId: string }>();
 
 const FULL = `The team has ${TEAM_GROUPS_MAX} shared tab groups already. Stop sharing one, then share this one.`;
 const localGroup = (id: string): Group | undefined => tabs.value.groups.find((g) => g.id === id);
@@ -117,7 +118,7 @@ export async function stopTeamGroup(groupId: string): Promise<string | null> {
   try {
     if (room.get(groupEntryId(groupId))) await room.remove(groupEntryId(groupId));
   } catch (e) { return teamWhy(e, "The group is still shared."); }
-  await Promise.allSettled(room.entries().filter((e) => e.id.startsWith(`t:${groupId}:`)).map((e) => room.remove(e.id)));
+  await Promise.allSettled(room.entries().filter((e) => e.id.startsWith(`t:${groupId}:`) || e.id === choiceEntryId(groupId)).map((e) => room.remove(e.id)));
   await dispatch({ type: "leaveTeam", groupId });
   return null;
 }

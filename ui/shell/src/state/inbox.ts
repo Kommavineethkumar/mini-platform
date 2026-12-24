@@ -6,12 +6,14 @@ import { computed, effect, signal } from "@preact/signals";
 import type { AppNotification, MiniEvent } from "@mini/types";
 import { api, explain } from "../api/client";
 import { announce } from "./announce";
-import { arrivalSentence, arrivals, applyPresence, markRead, mergeOrg, onlineIn, pruneBook, isDiscussion, sameWork, targetOf, toItems, unreadCount, type InboxItem, type InboxNote, type PresenceBook, type PresenceEvent } from "./inboxLogic";
-import { keepBack } from "./inboxMuteLogic";
+import { arrivalSentence, arrivals, applyPresence, hush, markRead, mergeOrg, onlineIn, pruneBook, isDiscussion, noteTitle, sameWork, targetOf, toItems, unreadCount, workKey, type InboxItem, type InboxNote, type PresenceBook, type PresenceEvent } from "./inboxLogic";
+import { inSight, keepBack, muteInSight } from "./inboxMuteLogic";
 import { mutes, wireMutes } from "./inboxMutes";
+import { backWords, beyond, putAway } from "./inboxSnoozeLogic";
+import { snoozeNow, snoozes, unsnooze, wireSnoozes } from "./inboxSnoozes";
 import { noteWords, openDiscussed } from "./itemDiscussions";
 import { resolveContext, sameContext } from "./contextSwitch";
-import { appById, contexts, eventTaps, openView, failToast, windowAttended } from "./store";
+import { appById, contexts, eventTaps, openView, failToast, toast, windowAttended } from "./store";
 import { visibleInterval } from "./visibleInterval";
 import { focusDimActive } from "./focusDimSignals";
 
@@ -36,9 +38,18 @@ export const inboxTeam = computed(() => {
   return acct && org ? { account: acct.id, org: org.id, orgName: org.name } : null;
 });
 
-/** This organisation's mutes, and the rows they leave and keep back. What rings, counts or shows outside the Muted group reads `inboxHeard`. */
-export const inboxMutes = computed(() => { const t = inboxTeam.value; return t ? mutes.value.filter((m) => m.account === t.account && bareId(m.org) === bareId(t.org)) : []; });
-const sorted = computed(() => keepBack(inboxItems.value, inboxMutes.value, (account) => noteWords.me?.(account)));
+/** What is snoozed, taken out first: what the person set aside themselves is not kept back by a mute when it is due. */
+const awake = computed(() => putAway(inboxItems.value, snoozes.value, snoozeNow.value));
+export const inboxSnoozed = computed(() => awake.value.away);
+/** The work (`workKey`) that is back from a snooze and not looked at yet. */
+export const inboxBack = computed(() => awake.value.back);
+/** This organisation's mutes, and the rows they leave and keep back. What rings, counts or shows outside the Snoozed and Muted groups reads `inboxHeard`. */
+export const inboxMutes = computed(() => { const t = inboxTeam.value; return t ? mutes.value.filter((m) => m.account === t.account && bareId(m.org) === bareId(t.org) && muteInSight(contexts.value, m)) : []; });
+const sorted = computed(() => {
+  const { here, back } = awake.value, due = back.size ? here.filter((i) => back.has(workKey(i))) : [];
+  const { heard, held } = keepBack(due.length ? here.filter((i) => !back.has(workKey(i))) : here, inboxMutes.value, (account) => noteWords.me?.(account));
+  return { heard: [...due, ...heard], held };
+});
 export const inboxHeard = computed(() => sorted.value.heard);
 export const inboxHeld = computed(() => sorted.value.held);
 export const inboxUnread = computed(() => unreadCount(inboxHeard.value));
@@ -58,10 +69,11 @@ export async function refreshInbox(): Promise<void> {
   try {
     const r = await api.portal<{ notifications?: InboxNote[] }>(team.account, "GET", `orgs/${encodeURIComponent(team.org)}/notifications?apps=1`);
     if (seq !== reading || inboxTeam.peek()?.org !== team.org) return;
-    const incoming = toItems(team.account, team.org, team.orgName, Array.isArray(r.notifications) ? r.notifications : []);
+    const incoming = hush(toItems(team.account, team.org, team.orgName, Array.isArray(r.notifications) ? r.notifications : []), noteWords.me?.(team.account));
     const merged = mergeOrg(inboxItems.peek(), team.account, team.org, incoming, locallyRead);
     const fresh = arrivals(known, incoming.filter((i) => !locallyRead.has(i.key)));
     known = new Set(merged.map((i) => i.key));
+    merged.push(...beyond(incoming, snoozes.peek(), team.account, team.org).filter((i) => inSight(contexts.peek(), i)));
     inboxItems.value = merged;
     inboxError.value = null;
     const heard = new Set(inboxHeard.peek().map((i) => i.key)), aloud = fresh.filter((i) => heard.has(i.key));
@@ -81,6 +93,8 @@ export async function refreshInbox(): Promise<void> {
  * across reopen, reconnect and other devices.
  */
 export async function markInboxRead(key: string, upTo = Number.POSITIVE_INFINITY): Promise<void> {
+  const it = inboxItems.peek().find((i) => i.key === key);
+  if (it) void unsnooze(workKey(it));
   const unread = sameWork(inboxItems.peek(), key).filter((i) => i.note.readAt === null && i.note.createdAt <= upTo);
   if (!unread.length) return;
   const at = Date.now();
@@ -147,13 +161,18 @@ export function wireInbox(): void {
   if (wired) return;
   wired = true;
   wireMutes();
+  wireSnoozes();
+  const soon = (): void => { clearTimeout(readTimer); readTimer = setTimeout(() => { void refreshInbox(); }, 400); };
   eventTaps.add((ev: MiniEvent) => {
     if (ev.type === "portal.event") {
       const team = inboxTeam.peek();
-      if (team && ev.account === team.account && typeof ev.orgId === "string" && bareId(ev.orgId) === bareId(team.org)) {
-        clearTimeout(readTimer);
-        readTimer = setTimeout(() => { void refreshInbox(); }, 400);
-      }
+      if (team && ev.account === team.account && typeof ev.orgId === "string" && bareId(ev.orgId) === bareId(team.org)) soon();
+    } else if (ev.type === "portal.resync" || ev.type === "events.lagged" || ev.type === "contexts.changed") {
+      // News was missed, or what this person can see is not what it was: the list may hold what is no longer theirs.
+      if (!ev.account || inboxTeam.peek()?.account === ev.account) soon();
+    } else if (ev.type === "inbox.read") {
+      // A conversation was read in an app, and its rows with it.
+      if (inboxTeam.peek()?.account === ev.account) soon();
     } else if (ev.type === "portal.collab.presence") {
       book.value = applyPresence(book.peek(), ev as unknown as PresenceEvent, Date.now());
     }
@@ -170,6 +189,15 @@ export function wireInbox(): void {
     inboxError.value = null;
     if (!team) inboxOpen.value = false;
     if (team) void refreshInbox();
+  });
+  // A row whose time has come is said once, in the window that is in front. One that came back because something new arrived is that news.
+  let away = new Set<string>();
+  effect(() => {
+    const now = new Set(inboxSnoozed.value.map((a) => a.snooze.item.key)), was = away;
+    away = now;
+    const due = snoozes.peek().filter((s) => was.has(s.item.key) && !now.has(s.item.key) && s.until <= snoozeNow.peek() && snoozeNow.peek() - s.until < 60_000); // later than that, the person was away: inboxCatchUp.ts says it
+    if (!due.length || inboxOpen.peek() || !windowAttended() || focusDimActive.peek()) return;
+    toast(backWords(noteTitle(due[0].item, noteWords), due.length - 1), { icon: "clock", private: true, ttl: 12_000, action: due.length > 1 ? "Open inbox" : "Open", onAction: () => { if (due.length > 1) openInbox(); else openInboxItem(due[0].item.key); } });
   });
   // Presence ages out only for someone looking at it: paused while the window is hidden, caught up when it is shown.
   visibleInterval(() => {

@@ -8,6 +8,7 @@ import { BotImportError, writeBotImport } from "../../core/bot-import";
 import { BOT_LIMITS } from "../../core/bot-limits";
 import { BOT_IMPORT_FIELDS, BOT_PACK_SCHEMA, MAX_BOT_TEST_CASES, duplicateBotPack, exportBotPack, importBotPack, slugifyBotTitle, type BotImportPlanEntry, type BotImportResult } from "../../core/bot-pack";
 import { deleteBotMemoryEntry, patchBotMemoryObject, readBotMemoryDoc, setBotMemoryEntry } from "../../core/bot-state";
+import type { SideSetup } from "../../core/bot-check";
 import { runBotSandboxTest } from "../../core/bot-test";
 import { outsideAgentOf } from "../../core/rehearsal";
 import { stricterMode } from "../../core/guard";
@@ -15,7 +16,7 @@ import type { RunStamp } from "../../core/run-health";
 import { readStamps } from "../../core/run-health-strip";
 import { readSettings } from "../../core/settings";
 import { parseModelKey } from "../../core/tools";
-import type { AgentPlatform, BotHealth, BotMemoryDoc, BotMemoryEntry, BotPackV2, BotRunEntry, BotTestCase, BotTestInput, BotTestOutput, BotTrigger, Conversation, ModelInfo, RunOptions } from "../../core/types";
+import type { AgentPlatform, BotHealth, BotMemoryDoc, BotMemoryEntry, BotPackV2, BotRunEntry, BotTestCase, BotTestInput, BotTestOutput, BotTrigger, Conversation, ModelInfo } from "../../core/types";
 import { windowFor } from "../../platform/common";
 import { createUiPlatform } from "../../platform/ui";
 import type { Controller, UiState } from "../controller";
@@ -235,36 +236,45 @@ const testModelKey = (s: Pick<UiState, "model">, conv: Pick<Conversation, "botTr
 /** The outside agent a test of this bot would start, which it cannot (core/rehearsal.ts); undefined when it can be tested. */
 export const untestable = (s: Pick<UiState, "model" | "models">, conv: Conversation): ModelInfo | undefined => outsideAgentOf(s.models ?? [], testModelKey(s, conv));
 
+/** The view's settings for a sandbox run of this bot. Its own mode, never looser than the mode the person works in. */
+export function sandboxSetup(c: Controller, bot: Conversation, asked?: string): SideSetup {
+  const s = c.state;
+  const cfg = readSettings(c.mini.settings);
+  const startModel = asked || testModelKey(s, bot) || cfg.model || undefined;
+  const mainModel = bot.botModel ?? (s.model || cfg.model || undefined);
+  const { provider, model } = parseModelKey(startModel);
+  const stepCap = bot.botMaxSteps ? Math.max(1, Math.min(200, Math.floor(bot.botMaxSteps))) : Math.min(100, cfg.maxSteps);
+  const fallbackModel = bot.botFallbackModel?.trim().slice(0, BOT_LIMITS.model) || s.fallbackModel || cfg.fallbackModel || undefined;
+  return {
+    startModel, mainModel,
+    options: {
+      mode: stricterMode(s.mode, bot.botMode ?? "read"),
+      provider,
+      model,
+      primaryModel: mainModel,
+      research: false,
+      maxSteps: stepCap,
+      thinking: bot.botThinking ?? s.thinking,
+      contextWindow: windowFor(s.models, provider, model),
+      tokenBudget: typeof bot.botTokenBudget === "number" ? bot.botTokenBudget : cfg.tokenBudget,
+      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices,
+      autoCompact: cfg.autoCompact,
+      memoryConfig: cfg.memoryConfig,
+      context: { workspace: c.mini.context?.workspace, project: c.mini.context?.project, org: c.mini.context?.org },
+      origin: "worker",
+      ...(fallbackModel ? { fallbackModel } : {}),
+    },
+  };
+}
+
 /**
  * Run a bot once in the sandbox with the view's settings: nothing it writes leaves the sandbox, and nothing it would
  * send is sent. The bot's own mode, never looser than the mode the person works in.
  */
 export async function runSandbox(c: Controller, conv: Conversation, input: Omit<BotTestInput, "botId">, signal?: AbortSignal): Promise<BotTestOutput> {
-  const s = c.state;
-  const cfg = readSettings(c.mini.settings);
   const fresh = (await c.store.getConversation(conv.id).catch(() => undefined)) ?? conv;
   if (!fresh.bot) throw new Error("That bot does not exist.");
-  const key = input.model?.trim() || testModelKey(s, fresh) || cfg.model || undefined;
-  const { provider, model } = parseModelKey(key);
-  const stepCap = fresh.botMaxSteps ? Math.max(1, Math.min(200, Math.floor(fresh.botMaxSteps))) : Math.min(100, cfg.maxSteps);
-  const fallbackModel = fresh.botFallbackModel?.trim().slice(0, BOT_LIMITS.model) || s.fallbackModel || cfg.fallbackModel || undefined;
-  const baseOpts: Partial<RunOptions> = {
-    mode: stricterMode(s.mode, fresh.botMode ?? "read"),
-    provider,
-    model,
-    primaryModel: fresh.botModel ?? (s.model || cfg.model || undefined),
-    research: false,
-    maxSteps: stepCap,
-    thinking: fresh.botThinking ?? s.thinking,
-    contextWindow: windowFor(s.models, provider, model),
-    tokenBudget: typeof fresh.botTokenBudget === "number" ? fresh.botTokenBudget : cfg.tokenBudget,
-    costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices,
-    autoCompact: cfg.autoCompact,
-    memoryConfig: cfg.memoryConfig,
-    context: { workspace: c.mini.context?.workspace, project: c.mini.context?.project, org: c.mini.context?.org },
-    origin: "worker",
-    ...(fallbackModel ? { fallbackModel } : {}),
-  };
+  const baseOpts = sandboxSetup(c, fresh, input.model?.trim()).options;
   const ac = new AbortController();
   const stop = () => ac.abort();
   signal?.addEventListener("abort", stop, { once: true });

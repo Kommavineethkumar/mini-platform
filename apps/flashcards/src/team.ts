@@ -22,6 +22,12 @@ export const listEntry = (id: string): string => `d:${id}`;
 export const liveEntry = (id: string): string => `r:${id}`;
 /** Beside it, when somebody set a time for a live round. */
 export const planEntry = (id: string): string => `t:${id}`;
+/** Beside it, while people answer some of its cards in their own time (round.ts). */
+export const ownEntry = (id: string): string => `o:${id}`;
+/** Beside it, when somebody set a day by which people want to know its cards. */
+export const byEntry = (id: string): string => `b:${id}`;
+/** Beside it, how many of its cards somebody asks about (checks.ts). */
+export const askedEntry = (id: string): string => `q:${id}`;
 /** A room holds 2,000 entries: this many cards and some room to spare. */
 export const TEAM_CARDS_MAX = 1900;
 /** How many cards one answer of the worker sends on. */
@@ -29,6 +35,8 @@ export const PUSH_MAX = 200;
 /** How many cards that were taken out by others keep how well the person knew them, for when they are put back. */
 const PAST_MAX = 50;
 const WHO_MAX = 80;
+/** Of more than this, the ones that came last are news. */
+export const NEWS_MAX = 300;
 
 /** Which card of the shared deck a card is, and what it said when both sides last agreed. "" when they never did. */
 export interface Mark { id: string; as: string }
@@ -40,12 +48,25 @@ export interface TeamLink {
   /** Cards deleted here that the workspace still has. */
   gone: string[];
   past: { id: string; plan: Plan; paused?: true }[];
+  /** Cards that others added or changed since the person last looked at this deck. Left out until the whole of it was read once: what
+   *  was there by then is no news. */
+  news?: News;
+  /** The day by which the person wants to have begun every card. It is theirs, and set when they said so (decks.ts, `newADay`). */
+  by?: number;
 }
+/** Cards by their ids in the workspace's deck. */
+export interface News { added: string[]; changed: string[] }
 /** The entries. `from` and `who` are the person who shared it. */
 export interface Head { name: string; from: string; who: string }
 export interface Listed extends Head { cards: number }
 /** A live round that is on, or one that is to be: `at` is when it began, or when it is to begin. */
 export interface Live extends Head { at: number }
+/** `day` is a day of the calendar, the same one for people in different places (days.ts). */
+export interface KnowBy extends Head { day: number }
+/** `day` is the last one to answer on, `tag` the round's own. */
+export interface Own extends Head { tag: string; day: number; cards: number }
+/** `asked`: how many cards of it wait for somebody to say that they are right, or to change them. */
+export interface Asked extends Head { asked: number }
 export interface TeamCard extends Pair { who: string }
 
 export const TAG = /^[a-z0-9]{6,24}$/;
@@ -58,9 +79,14 @@ export const shortWho = (v: unknown): v is string => short(v, WHO_MAX);
 export function indexProblem(id: string, v: unknown): string | null {
   if (id.startsWith("r:")) return TAG.test(id.slice(2)) && isHead(v) && Number.isFinite(v.at) ? null : "not a live round";
   if (id.startsWith("t:")) return TAG.test(id.slice(2)) && isHead(v) && isMoment(v.at) ? null : "not a time for a live round";
+  if (id.startsWith("o:")) return TAG.test(id.slice(2)) && isHead(v) && typeof v.tag === "string" && TAG.test(v.tag) && isDay(v.day) && Number.isInteger(v.cards) && (v.cards as number) > 0 ? null : "not a round in one's own time";
+  if (id.startsWith("b:")) return TAG.test(id.slice(2)) && isHead(v) && isDay(v.day) ? null : "not a day to know a deck by";
+  if (id.startsWith("q:")) return TAG.test(id.slice(2)) && isHead(v) && Number.isInteger(v.asked) && (v.asked as number) > 0 ? null : "not how many cards are asked about";
   const good = id.startsWith("d:") && TAG.test(id.slice(2)) && isHead(v) && Number.isInteger((v as unknown as Listed).cards) && (v as unknown as Listed).cards >= 0;
   return good ? null : "not a shared deck";
 }
+/** A day that a calendar here can name. */
+export const isDay = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0 && (v as number) < 100_000;
 /** A moment a clock can show. */
 const isMoment = (v: unknown) => Number.isInteger(v) && Math.abs(v as number) <= 8.64e15;
 const isHead = (v: unknown): v is Record<string, unknown> => isObj(v) && short(v.name, NAME_MAX) && tidyName(v.name) === v.name && short(v.from, 200) && short(v.who, WHO_MAX);
@@ -91,7 +117,8 @@ export function cleanTeam(v: unknown): TeamLink | undefined {
   if (!isObj(v) || !short(v.place, 500) || typeof v.id !== "string" || !TAG.test(v.id) || typeof v.name !== "string" || typeof v.as !== "string") return undefined;
   const ids = (list: unknown) => (Array.isArray(list) ? list.filter((i): i is string => typeof i === "string" && TAG.test(i)) : []);
   const past = (Array.isArray(v.past) ? v.past : []).flatMap((p) => (isObj(p) && typeof p.id === "string" && TAG.test(p.id) ? [{ id: p.id, plan: cleanPlan(p.plan), ...(p.paused === true ? { paused: true as const } : {}) }] : []));
-  return { place: v.place, id: v.id, where: typeof v.where === "string" ? v.where : "", name: v.name, as: v.as, edits: Number.isSafeInteger(v.edits) ? (v.edits as number) : 0, gone: ids(v.gone), past: past.slice(-PAST_MAX) };
+  const news = isObj(v.news) ? { added: ids(v.news.added).slice(-NEWS_MAX), changed: ids(v.news.changed).slice(-NEWS_MAX) } : undefined;
+  return { place: v.place, id: v.id, where: typeof v.where === "string" ? v.where : "", name: v.name, as: v.as, edits: Number.isSafeInteger(v.edits) ? (v.edits as number) : 0, gone: ids(v.gone), past: past.slice(-PAST_MAX), ...(news ? { news } : {}), ...(isDay(v.by) ? { by: v.by } : {}) };
 }
 
 // ---------------------------------------------------------------- what the person changes (decks.ts calls these)
@@ -118,6 +145,19 @@ export function link(book: Book, to: { place: string; id: string; where: string;
   book.deck.team = { ...to, as: book.deck.name, edits: 1, gone: [], past: [] };
 }
 
+/** What somebody else did to a card. One that is new to the person stays new when it is changed after that. */
+function hear(team: TeamLink, id: string, what: keyof News): void {
+  const { news } = team;
+  if (!news || news.added.includes(id) || news.changed.includes(id)) return;
+  news[what] = [...news[what], id].slice(-NEWS_MAX);
+}
+export const newsOf = (team: TeamLink | undefined, id: string | undefined): keyof News | undefined =>
+  !id ? undefined : team?.news?.added.includes(id) ? "added" : team?.news?.changed.includes(id) ? "changed" : undefined;
+/** The person has seen these. Others may have come in since the page was drawn: they stay news. */
+export function looked(team: TeamLink, ids: ReadonlySet<string>): void {
+  if (team.news) for (const what of ["added", "changed"] as const) team.news[what] = team.news[what].filter((id) => !ids.has(id));
+}
+
 /** A name that none of the person's other decks has. */
 export function freeName(name: string, where: string, taken: readonly string[]): string {
   const has = new Set(taken.map((t) => t.toLowerCase()));
@@ -132,7 +172,7 @@ export function freeName(name: string, where: string, taken: readonly string[]):
 
 export interface Incoming {
   /** Cards of the shared deck that are new or changed since the last time, in any number of parts. */
-  cards: readonly ({ id: string } & Pair)[];
+  cards: readonly ({ id: string; /** The person wrote it, on another computer it may be. */ mine?: boolean } & Pair)[];
   /** With the last part: every card the shared deck has now, and its name. */
   all?: { ids: readonly string[]; name: string };
   /** False for someone who may only look: then nothing is sent. */
@@ -159,11 +199,11 @@ export function bringTogether(book: Book, { cards, all, write, taken, newId }: I
       const twin = alone.get(pairKey(theirs)), past = team.past.find((p) => p.id === theirs.id);
       if (twin) { alone.delete(pairKey(theirs)); own.set(theirs.id, remark(book, twin, mark, theirs)); continue; }
       const card = insertCard(book, { front: theirs.front, back: theirs.back, shared: mark, ...(past ? { plan: past.plan, ...(past.paused ? { paused: true as const } : {}) } : {}) });
-      if (past) team.past = team.past.filter((p) => p !== past);
+      if (past) team.past = team.past.filter((p) => p !== past); else if (!theirs.mine) hear(team, theirs.id, "added");
       own.set(theirs.id, card);
     } else if (mine.shared?.as !== as) {
       if (saying(mine) === as) own.set(theirs.id, remark(book, mine, mark));
-      else if (mine.shared?.as) own.set(theirs.id, remark(book, mine, mark, theirs));
+      else if (mine.shared?.as) { own.set(theirs.id, remark(book, mine, mark, theirs)); if (!theirs.mine) hear(team, theirs.id, "changed"); }
     }
   }
   const out: Outgoing = { set: [], del: [], here: 0 };
@@ -178,6 +218,7 @@ export function bringTogether(book: Book, { cards, all, write, taken, newId }: I
       team.past = [...team.past, { id: mark.id, plan: mine.plan, ...(mine.paused ? { paused: true as const } : {}) }].slice(-PAST_MAX);
     }
     team.gone = team.gone.filter((id) => there.has(id));
+    team.news = { added: (team.news?.added ?? []).filter((id) => there.has(id)), changed: (team.news?.changed ?? []).filter((id) => there.has(id)) };
     if (all.name === book.deck.name) { team.name = all.name; team.as = all.name; }
     else if (all.name !== team.name) { team.name = all.name; book.deck.name = team.as = freeName(all.name, team.where, taken); }
     else if (write && book.deck.name !== team.as) out.name = book.deck.name;

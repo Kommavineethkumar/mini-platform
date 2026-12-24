@@ -21,6 +21,9 @@ import { HARNESS_LINES, RUNTIME_PRESETS, ownDetails, protocolOf, technicalError,
 import { Choice, ChoiceGroup, MoreOptions, RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { SettingsNone } from "./SettingsNone";
 import { ProviderKeyDialog } from "./ProviderKeyDialog";
+import { ProviderModelsDialog } from "./ProviderModelsDialog";
+import { canRestore, clearRoutes, movesOnRemoval, restoreProvider, routesLost, voiceUse } from "./providerUse";
+import { VOICE_APP_ID } from "./voiceModel";
 import { keyWhen, takesKey } from "./providerKey";
 import { QuotaMeters } from "./QuotaMeters";
 import { needsQuotaRefresh, quotaExpired, quotaReading, quotaText } from "./quotaMeter";
@@ -40,6 +43,7 @@ export function Models(props: PageProps) {
   // A preset picked under Agent harness › Set up another opens the Add an assistant dialog with it filled in.
   const [preset, setPreset] = useState<RuntimePreset>();
   const [keying, setKeying] = useState<ModelProvider | undefined>();
+  const [editing, setEditing] = useState<ModelProvider | undefined>();
   // When each key was last changed is in the vault's own list, which names no key; a locked vault says nothing.
   const anyKey = !!providers.data?.some((p) => p.apiKeyItem);
   const keys = useLoad(() => (anyKey ? api.vaultItems().catch(() => []) : Promise.resolve([])), [anyKey]);
@@ -58,6 +62,27 @@ export function Models(props: PageProps) {
   const seen = labPremended.value && providers.data && registrations.data && routing.data
     ? { routing: routing.data, providers: providers.data, registrations: registrations.data } : undefined;
   const inOrg = !!contexts.value?.active?.org;
+  const moves = removing ? movesOnRemoval(removing.id, providers.data ?? [], routing.data ?? {}, inOrg) : [];
+  // Voice can be told to use one provider for speech. Read when a removal is asked for; not known, nothing is said of it.
+  const voice = useLoad(() => (removing && appById.peek().has(VOICE_APP_ID) ? api.settings(VOICE_APP_ID).catch(() => undefined) : Promise.resolve(undefined)), [removing?.id]);
+  const spoken = removing ? voiceUse(removing.id, voice.data) : undefined;
+  const remove = async (gone: ModelProvider) => {
+    const before = providers.data ?? [], routes = routing.data ?? {}, name = kindLabel(gone.kind);
+    const lost = routesLost(routes, before, before.filter((p) => p.id !== gone.id));
+    const ok = await rm.run(async () => {
+      await api.deleteProvider(gone.id);
+      // The host leaves the routes to it as they are, and they would fail: they go back to the default.
+      await clearRoutes(lost);
+    });
+    if (ok === undefined) return;
+    setRemoving(undefined);
+    const again = () => { void providers.reload(); void routing.reload(); };
+    again();
+    if (!canRestore(gone)) { props.toast(`${name} was removed.`); return; }
+    props.toast(`${name} was removed.`, { label: "Undo", run: () => {
+      void restoreProvider(gone, before, Object.fromEntries(lost.map((k) => [k, routes[k] ?? ""]))).then(() => props.toast(`${name} is back.`), () => props.toast(`${name} could not be put back. Add it again with Add provider.`, undefined, "error")).then(again);
+    } });
+  };
   const updateRouting = async (change: (current: Record<string, string>) => Record<string, string>) => {
     const next = change(await api.routing()); await api.saveRouting(next); routing.set(next);
   };
@@ -116,7 +141,7 @@ export function Models(props: PageProps) {
                   { key: "m", title: "Models", render: (p) => <span title={p.models.join(", ")}>{modelsText(p.models)}</span> },
                   { key: "x", title: "", align: "right", width: 150, render: (p) => <span class="set-row-acts">
                     {takesKey(p) && <Button size="sm" label={`${p.apiKeyItem ? "Change key" : "Add key"} for ${kindLabel(p.kind)}`} onClick={() => setKeying(p)}>{p.apiKeyItem ? "Change key" : "Add key"}</Button>}
-                    <RowMenu label={`More for ${kindLabel(p.kind)}`} items={[{ text: "Remove", icon: "trash", danger: true, run: () => { rm.setError(undefined); setRemoving(p); } }]} />
+                    <RowMenu label={`More for ${kindLabel(p.kind)}`} items={[{ text: "Edit models", icon: "edit", run: () => setEditing(p) }, { text: "Remove", icon: "trash", danger: true, run: () => { rm.setError(undefined); setRemoving(p); } }]} />
                   </span> },
                 ]} />
             )}
@@ -153,10 +178,20 @@ export function Models(props: PageProps) {
         setKeying(undefined);
         void providers.reload(); void keys.reload();
       }} />}
+      {editing && <ProviderModelsDialog provider={editing} providers={providers.data ?? []} routing={routing.data ?? {}} onClose={() => setEditing(undefined)} onSaved={() => {
+        props.toast(`The models from ${kindLabel(editing.kind)} are saved.`);
+        setEditing(undefined);
+        void providers.reload(); void routing.reload();
+      }} />}
       {removing && (
-        <ConfirmDialog title={`Remove ${kindLabel(removing.kind)}?`} sub="Tasks that use its models move to another provider." confirm="Remove" danger
+        <ConfirmDialog title={`Remove ${kindLabel(removing.kind)}?`} sub={moves.length || spoken ? undefined : "No kind of task uses it now."} confirm="Remove" danger
           busy={rm.busy} error={rm.error} onClose={() => setRemoving(undefined)}
-          onConfirm={async () => { const ok = await rm.run(() => api.deleteProvider(removing.id)); if (ok !== undefined) { setRemoving(undefined); props.toast("Provider removed"); void providers.reload(); void routing.reload(); } }}>
+          onConfirm={() => void remove(removing)}>
+          {moves.length > 0 && <div style={{ fontSize: "var(--fs-body)" }}>
+            <p style={{ margin: "0 0 var(--sp-1)" }}>{moves.some((m) => m.to) || inOrg ? "It answers these now. Afterwards they use:" : "It answers these now. No other provider is set up, so they stop working until you add one:"}</p>
+            <ul class="pm-moves" aria-label="What uses it">{moves.map((m) => <li key={m.key}><span>{m.title}</span>{(m.to || inOrg) && <span class="muted">{m.to ?? "Your organisation's default"}</span>}</li>)}</ul>
+          </div>}
+          {spoken && <p style={{ margin: 0, fontSize: "var(--fs-body)" }}>Voice uses it to {spoken}. Afterwards Voice picks another way by itself, if there is one.</p>}
           {removing.apiKeyItem && <div style={{ fontSize: "var(--fs-body)" }}>Its key is deleted from the vault too.</div>}
         </ConfirmDialog>
       )}

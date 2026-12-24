@@ -85,11 +85,10 @@ function Viewer({ initial }: { initial: string }) {
 }
 const waitText = (text: string) => vi.waitFor(() => expect(root.textContent).toContain(text));
 const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
-// The snapshot filters: the kinds are chips over the list, "Where" sits in the "More options" fold (still mounted).
-const whereSelect = () => {
-  const label = [...root.querySelectorAll("label")].find((l) => l.textContent === "Where");
-  return label ? root.querySelector<HTMLSelectElement>(`select[id="${label.getAttribute("for")}"]`) : null;
-};
+// The snapshot filters: the kinds are chips over the list, and who and where are one sentence of quiet selects.
+const whereSelect = () => root.querySelector<HTMLSelectElement>('select[aria-label="Where"]');
+const sentence = () => root.querySelector<HTMLElement>('fieldset[aria-label="Shared by whom, and where"]');
+const sentenceWords = () => [...(sentence()?.querySelectorAll(".portal-quiet > [aria-hidden]:first-child") ?? [])].map((e) => e.textContent).join(" ");
 async function click(label: string) {
   const btn = button(label);
   expect(btn, label).toBeDefined();
@@ -277,22 +276,22 @@ function fixtureRequest() {
 it("opens an exact older snapshot and never offers to open an unavailable one", async () => {
   await act(async () => { render(h(Viewer, { initial: "snap_2" }), root); });
   await waitText("Most recent");
-  expect(root.textContent).toContain("Viewing revision 2");
+  expect(root.textContent).toContain("Viewing version 2");
   expect(root.textContent).toContain("Unavailable");
-  expect(button("Open revision 3")).toBeUndefined();
+  expect(button("Open version 3")).toBeUndefined();
   expect(root.textContent).toContain("Exact excerpt number 2");
-  await click("Older revisions");
-  await waitText("Open revision 1");
+  await click("Older versions");
+  await waitText("Open version 1");
   expect(fx.request).toHaveBeenCalledWith("reader-account", "GET", `${history}?before=2`, undefined);
-  await click("Open revision 1");
+  await click("Open version 1");
   await waitText("Exact excerpt number 1");
   expect(root.textContent).not.toContain("Exact excerpt number 2");
-  expect(root.textContent).toContain("Viewing revision 1");
+  expect(root.textContent).toContain("Viewing version 1");
   expect(fx.request).toHaveBeenCalledWith("reader-account", "GET", "/snapshots/snap_1", undefined);
   expect(fx.request.mock.calls.every((c) => c[1] === "GET")).toBe(true);
 });
 
-it("returns just one newer packet page when Newer revisions is clicked twice before repaint", async () => {
+it("returns just one newer packet page when Newer versions is clicked twice before repaint", async () => {
   const original = fixtureRequest();
   fx.request.mockImplementation(async (...args) => args[2] === history
     ? { packetId: packet, revisions: [item(6, true), item(4, true)], nextBefore: 4 }
@@ -302,19 +301,19 @@ it("returns just one newer packet page when Newer revisions is clicked twice bef
   const onOpen = vi.fn();
   await act(() => render(h(PacketHistory, { account: "reader-account", project: "project",
     lineage: { packetId: packet, revision: 5 }, opened: "snap_5", onOpen }), root));
-  await waitText("Open revision 6");
-  await click("Older revisions");
-  await waitText("Open revision 3");
-  await click("Older revisions");
-  await waitText("Open revision 1");
+  await waitText("Open version 6");
+  await click("Older versions");
+  await waitText("Open version 3");
+  await click("Older versions");
+  await waitText("Open version 1");
 
-  const newer = need(button("Newer revisions"), "Newer revisions");
+  const newer = need(button("Newer versions"), "Newer versions");
   await act(async () => { newer.click(); newer.click(); });
-  await waitText("Open revision 3");
-  expect(button("Open revision 6")).toBeUndefined();
-  await click("Newer revisions");
-  await waitText("Open revision 6");
-  expect(button("Newer revisions")).toBeUndefined();
+  await waitText("Open version 3");
+  expect(button("Open version 6")).toBeUndefined();
+  await click("Newer versions");
+  await waitText("Open version 6");
+  expect(button("Newer versions")).toBeUndefined();
   expect(onOpen).not.toHaveBeenCalled();
   expect(fx.request.mock.calls.map(([, method, path]) => [method, path])).toEqual([
     ["GET", history], ["GET", `${history}?before=4`], ["GET", `${history}?before=2`],
@@ -332,7 +331,7 @@ it("keeps focused packet paging at the history heading without moving later focu
   try {
     await act(() => render(h("div", {}, h("button", { type: "button" }, "Outside history"),
       h(PacketHistory, { account: "reader-account", project: "project", lineage: { packetId: packet, revision: 2 }, opened: "snap_2", onOpen })), root));
-    await waitText("Older revisions");
+    await waitText("Older versions");
     const heading = [...root.querySelectorAll("h3")].find(el => el.textContent === "Packet version history");
     const outside = need(button("Outside history"), "outside focus target");
     const page = async (label: string) => {
@@ -342,19 +341,19 @@ it("keeps focused packet paging at the history heading without moving later focu
       await act(() => { control.click(); });
       expect(document.activeElement?.closest("h3")).toBe(heading);
     };
-    await page("Older revisions");
+    await page("Older versions");
     await vi.waitFor(() => expect(fx.request).toHaveBeenCalledWith("reader-account", "GET", `${history}?before=2`, undefined));
-    expect(button("Open revision 1")).toBeUndefined();
+    expect(button("Open version 1")).toBeUndefined();
     outside.focus();
     await act(async () => { release(previous); await older; });
-    await waitText("Open revision 1");
+    await waitText("Open version 1");
     expect(document.activeElement).toBe(outside);
 
-    await page("Newer revisions");
-    await waitText("Older revisions");
+    await page("Newer versions");
+    await waitText("Older versions");
     outside.focus();
-    await act(() => { need(button("Older revisions"), "Older revisions").dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })); });
-    await waitText("Open revision 1");
+    await act(() => { need(button("Older versions"), "Older versions").dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })); });
+    await waitText("Open version 1");
     expect(document.activeElement).toBe(outside);
     expect(onOpen).not.toHaveBeenCalled();
     expect(fx.openView).not.toHaveBeenCalled();
@@ -378,14 +377,14 @@ it("does not infer a version history from lineage-shaped data embedded in a lega
 
 it("does not offer stale open buttons after the history stops being available", async () => {
   await act(async () => { render(h(Viewer, { initial: "snap_2" }), root); });
-  await waitText("Older revisions");
+  await waitText("Older versions");
   unavailable = true;
   await act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["snapshots"] } })); });
   await waitText("History not available.");
-  expect(button("Older revisions")).toBeUndefined();
+  expect(button("Older versions")).toBeUndefined();
 });
 
-it("lets only the author of the newest readable version open a Browser revision draft", async () => {
+it("lets only the author of the newest readable version open a Browser version draft", async () => {
   latestReadable = true;
   await act(async () => { render(h(Viewer, { initial: "snap_2" }), root); });
   await waitText("Most recent");
@@ -401,27 +400,27 @@ it("lets only the author of the newest readable version open a Browser revision 
   expect(fx.request.mock.calls.every((c) => c[1] === "GET")).toBe(true);
 });
 
-it("compares two explicitly chosen revisions from different pages and clears a revoked comparison", async () => {
+it("compares two explicitly chosen versions from different pages and clears a revoked comparison", async () => {
   await act(async () => { render(h(Viewer, { initial: "snap_2" }), root); });
-  await waitText("Older revisions");
-  expect(button("Compare with revision 3")).toBeUndefined();
+  await waitText("Older versions");
+  expect(button("Compare with version 3")).toBeUndefined();
   expect(fx.request.mock.calls.some((c) => c[2] === "/snapshots/snap_1")).toBe(false);
-  await click("Older revisions");
-  await waitText("Compare with revision 1");
+  await click("Older versions");
+  await waitText("Compare with version 1");
   const readsBefore = fx.request.mock.calls.length;
-  await click("Compare with revision 1");
+  await click("Compare with version 1");
   await waitText("Excerpt changed");
-  const comparison = () => root.querySelector('[aria-label="Packet revision comparison"]');
+  const comparison = () => root.querySelector('[aria-label="Packet version comparison"]');
   expect(comparison()?.textContent).toContain("Before: Exact excerpt number 1");
   expect(comparison()?.textContent).toContain("After: Exact excerpt number 2");
   expect(comparison()?.querySelector("a")).toBeNull();
-  expect(root.textContent).toContain("Viewing revision 2");
+  expect(root.textContent).toContain("Viewing version 2");
   expect(fx.request.mock.calls.slice(readsBefore).map(([account, method, path]) => [account, method, path])).toEqual([
     ["reader-account", "GET", "/snapshots/snap_1"], ["reader-account", "GET", "/snapshots/snap_2"],
   ]);
   revokeRevisionOne = true;
   await act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["snapshots"] } })); });
-  await waitText("Revision 1 is unavailable or could not be confirmed.");
+  await waitText("Version 1 is unavailable or could not be confirmed.");
   expect(comparison()?.textContent).not.toContain("Exact excerpt number 1");
   expect(comparison()?.textContent).not.toContain("Exact excerpt number 2");
   expect(fx.request.mock.calls.every((c) => c[1] === "GET")).toBe(true);
@@ -440,8 +439,8 @@ it.each(["keyboard", "pointer", "unfocused"] as const)(
     try {
       await act(() => render(h("div", {}, h("button", { type: "button" }, "Outside history"),
         h(PacketHistory, { account: "reader-account", project: "project", lineage: { packetId: packet, revision: 2 }, opened: "snap_2", onOpen })), root));
-      await waitText("Compare with revision 1");
-      const opener = need(button("Compare with revision 1"), "comparison opener");
+      await waitText("Compare with version 1");
+      const opener = need(button("Compare with version 1"), "comparison opener");
       const outside = need(button("Outside history"), "outside focus target");
       const initiallyFocused = trigger === "unfocused" ? outside : opener;
       initiallyFocused.focus();
@@ -449,9 +448,9 @@ it.each(["keyboard", "pointer", "unfocused"] as const)(
         if (trigger === "pointer") opener.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
         else opener.click();
       });
-      const comparison = need(root.querySelector('[aria-label="Packet revision comparison"]'), "comparison");
+      const comparison = need(root.querySelector('[aria-label="Packet version comparison"]'), "comparison");
       const heading = need(comparison.querySelector("h3"), "exact comparison heading");
-      expect(heading.textContent).toBe("Revision 1 compared with revision 2");
+      expect(heading.textContent).toBe("Version 1 compared with version 2");
       expect(comparison.textContent).not.toContain("Exact excerpt number 1");
       expect(document.activeElement).toBe(trigger === "keyboard" ? heading : initiallyFocused);
       expect(fx.request.mock.calls.map(([account, method, path]) => [account, method, path])).toEqual([
@@ -477,7 +476,7 @@ it.each(["keyboard", "pointer", "unfocused"] as const)(
   },
 );
 
-it.each(["keyboard", "opener without focus", "focus moved", "revision unavailable", "pointer close"] as const)(
+it.each(["keyboard", "opener without focus", "focus moved", "version unavailable", "pointer close"] as const)(
   "handles comparison Close focus after %s without adding reads", async (scenario) => {
     latestReadable = true;
     const request = fixtureRequest();
@@ -489,14 +488,14 @@ it.each(["keyboard", "opener without focus", "focus moved", "revision unavailabl
     try {
       await act(() => render(h("div", {}, h("button", { type: "button" }, "Outside history"),
         h(PacketHistory, { account: "reader-account", project: "project", lineage: { packetId: packet, revision: 2 }, opened: "snap_2", onOpen })), root));
-      await waitText("Compare with revision 1");
-      const opener = need(button("Compare with revision 1"), "exact comparison opener");
+      await waitText("Compare with version 1");
+      const opener = need(button("Compare with version 1"), "exact comparison opener");
       const outside = need(button("Outside history"), "outside focus target");
       if (scenario === "opener without focus") outside.focus();
       else opener.focus();
       await act(() => { opener.click(); });
       await waitText("Excerpt changed");
-      if (scenario === "revision unavailable") {
+      if (scenario === "version unavailable") {
         hideOpener = true;
         await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["snapshots"] } })); });
         await waitText("Unavailable");
@@ -511,7 +510,7 @@ it.each(["keyboard", "opener without focus", "focus moved", "revision unavailabl
         if (scenario === "pointer close") close.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
         else close.click();
       });
-      expect(root.querySelector('[aria-label="Packet revision comparison"]')).toBeNull();
+      expect(root.querySelector('[aria-label="Packet version comparison"]')).toBeNull();
       expect(document.activeElement).toBe(scenario === "keyboard" ? opener : scenario === "focus moved" ? outside : document.body);
       expect(fx.request.mock.calls.length).toBe(readsBeforeClose);
       expect(onOpen).not.toHaveBeenCalled();
@@ -538,10 +537,10 @@ it("describes relative packet order changes even when a matched position stays t
     return request(account, method, path, body);
   });
   await act(() => render(h(Viewer, { initial: "snap_2" }), root));
-  await waitText("Compare with revision 1");
+  await waitText("Compare with version 1");
   const before = fx.request.mock.calls.length;
-  await click("Compare with revision 1");
-  const comparison = () => root.querySelector('[aria-label="Packet revision comparison"]');
+  await click("Compare with version 1");
+  const comparison = () => root.querySelector('[aria-label="Packet version comparison"]');
   await vi.waitFor(() => expect(comparison()?.querySelector('[aria-label="Changed entries"]')).not.toBeNull());
   const changed = [...(comparison()?.querySelectorAll('[aria-label="Changed entries"] > li') ?? [])];
   const line = (label: string) => changed.find(row => row.querySelector("b")?.textContent === label)?.querySelector("p")?.textContent;
@@ -565,8 +564,8 @@ it("rechecks the exact comparison on return even when the Portal event was misse
     return request(account, method, path, body);
   });
   await act(async () => { render(h(Viewer, { initial: "snap_2" }), root); });
-  await waitText("Compare with revision 1");
-  await click("Compare with revision 1");
+  await waitText("Compare with version 1");
+  await click("Compare with version 1");
   await waitText("Excerpt changed");
   revokeRevisionOne = true;
   const before = fx.request.mock.calls.length;
@@ -574,13 +573,13 @@ it("rechecks the exact comparison on return even when the Portal event was misse
     window.dispatchEvent(new Event("focus"));
     document.dispatchEvent(new Event("visibilitychange"));
   });
-  const comparison = () => root.querySelector('[aria-label="Packet revision comparison"]');
+  const comparison = () => root.querySelector('[aria-label="Packet version comparison"]');
   expect(comparison()?.textContent).not.toContain("Exact excerpt");
   expect(fx.request.mock.calls.slice(before).map(([account, method, path]) => [account, method, path])).toEqual([
     ["reader-account", "GET", "/snapshots/snap_1"], ["reader-account", "GET", "/snapshots/snap_2"],
   ]);
   finish();
-  await waitText("Revision 1 is unavailable or could not be confirmed.");
+  await waitText("Version 1 is unavailable or could not be confirmed.");
   expect(comparison()?.textContent).not.toContain("Exact excerpt");
   expect(fx.openView).not.toHaveBeenCalled();
 });
@@ -620,12 +619,12 @@ it("does not compare a readable response from a different project or packet", as
     return request(account, method, path, body);
   });
   await act(async () => { render(h(Viewer, { initial: "snap_2" }), root); });
-  await waitText("Compare with revision 1");
-  await click("Compare with revision 1");
-  await waitText("Revision 1 is unavailable or could not be confirmed.");
-  const comparison = root.querySelector('[aria-label="Packet revision comparison"]');
+  await waitText("Compare with version 1");
+  await click("Compare with version 1");
+  await waitText("Version 1 is unavailable or could not be confirmed.");
+  const comparison = root.querySelector('[aria-label="Packet version comparison"]');
   expect(comparison?.textContent).not.toContain("Exact excerpt number 1");
-  expect(root.textContent).toContain("Viewing revision 2");
+  expect(root.textContent).toContain("Viewing version 2");
 });
 
 it("drops an in-flight comparison on account change and does not repeat it in the new account", async () => {
@@ -638,20 +637,20 @@ it("drops an in-flight comparison on account change and does not repeat it in th
     return request(account, method, path, body);
   });
   await act(async () => { render(h(Viewer, { initial: "snap_2" }), root); });
-  await waitText("Compare with revision 1");
-  await click("Compare with revision 1");
-  expect(root.querySelector('[aria-label="Packet revision comparison"]')).toBeTruthy();
+  await waitText("Compare with version 1");
+  await click("Compare with version 1");
+  expect(root.querySelector('[aria-label="Packet version comparison"]')).toBeTruthy();
   fx.account = "other-account";
   setAccount(fx.account);
   await act(async () => { render(h(Viewer, { initial: "snap_2" }), root); });
   finish();
-  await waitText("Viewing revision 2");
-  expect(root.querySelector('[aria-label="Packet revision comparison"]')).toBeNull();
+  await waitText("Viewing version 2");
+  expect(root.querySelector('[aria-label="Packet version comparison"]')).toBeNull();
   expect(root.textContent).not.toContain("Exact excerpt number 1");
   expect(fx.request.mock.calls.some(([account, , path]) => account === "other-account" && path === "/snapshots/snap_1")).toBe(false);
 });
 
-it("stops showing both excerpts when the loaded revision expires without an event from Portal", async () => {
+it("stops showing both excerpts when the loaded version expires without an event from Portal", async () => {
   latestReadable = true;
   const now = Date.now();
   const clock = vi.spyOn(Date, "now").mockReturnValue(now);
@@ -665,21 +664,21 @@ it("stops showing both excerpts when the loaded revision expires without an even
   });
   try {
     await act(async () => { render(h(Viewer, { initial: "snap_2" }), root); });
-    await waitText("Compare with revision 1");
-    await click("Compare with revision 1");
+    await waitText("Compare with version 1");
+    await click("Compare with version 1");
     await waitText("Before: Exact excerpt number 1");
     const reads = fx.request.mock.calls.length;
     clock.mockReturnValue(now + 60_001);
     await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
-    await waitText("Revision 1 expired. No comparison is shown.");
-    const comparison = root.querySelector('[aria-label="Packet revision comparison"]');
+    await waitText("Version 1 expired. No comparison is shown.");
+    const comparison = root.querySelector('[aria-label="Packet version comparison"]');
     expect(comparison?.textContent).not.toContain("Exact excerpt");
-    expect(root.textContent).toContain("Viewing revision 2");
+    expect(root.textContent).toContain("Viewing version 2");
     expect(fx.request.mock.calls).toHaveLength(reads);
   } finally { clock.mockRestore(); }
 });
 
-it("shows each unpaired duplicate's saved evidence under its own revision", async () => {
+it("shows each unpaired duplicate's saved evidence under its own version", async () => {
   latestReadable = true;
   const request = fixtureRequest();
   fx.request.mockImplementation(async (account, method, path, body) => {
@@ -695,8 +694,8 @@ it("shows each unpaired duplicate's saved evidence under its own revision", asyn
     return request(account, method, path, body);
   });
   await act(async () => { render(h(Viewer, { initial: "snap_2" }), root); });
-  await waitText("Compare with revision 1");
-  await click("Compare with revision 1");
+  await waitText("Compare with version 1");
+  await click("Compare with version 1");
   await waitText("Same address appears more than once.");
   const details = (label: string) => {
     const group = root.querySelector<HTMLDetailsElement>(`ul[aria-label="${label}"] details`);
@@ -706,8 +705,8 @@ it("shows each unpaired duplicate's saved evidence under its own revision", asyn
   const added = details("Added entries"), removed = details("Removed entries");
   expect(added.open).toBe(false);
   expect(removed.open).toBe(false);
-  expect(added.querySelector("summary")?.textContent).toContain("revision 2, entry 2");
-  expect(removed.querySelector("summary")?.textContent).toContain("revision 1, entry 2");
+  expect(added.querySelector("summary")?.textContent).toContain("version 2, entry 2");
+  expect(removed.querySelector("summary")?.textContent).toContain("version 1, entry 2");
   expect(added.querySelector("dl")?.textContent).toContain("New separate claim");
   expect(added.querySelector("dl")?.textContent).toContain("Unverified claim");
   expect(removed.querySelector("dl")?.textContent).toContain("Removed quote");
@@ -717,7 +716,7 @@ it("shows each unpaired duplicate's saved evidence under its own revision", asyn
   expect(root.querySelector('ul[aria-label="Changed entries"]')).toBeNull();
 });
 
-it.skipIf(!process.env.MINI_P92_FIXTURE)("compares published packets, then drops an unavailable revision on a real Portal", async () => {
+it.skipIf(!process.env.MINI_P92_FIXTURE)("compares published packets, then drops an unavailable version on a real Portal", async () => {
   const f = JSON.parse(process.env.MINI_P92_FIXTURE ?? "{}") as Record<"base" | "first" | "second" | "reader" | "author" | "uid" | "org", string> & { expire?: boolean; details?: boolean };
   const base = new URL(f.base);
   if (base.protocol !== "http:" || base.hostname !== "127.0.0.1") throw new Error("The packet fixture must use loopback.");
@@ -736,25 +735,25 @@ it.skipIf(!process.env.MINI_P92_FIXTURE)("compares published packets, then drops
     return portal("GET", path, f.reader);
   });
   await act(async () => { render(h(Viewer, { initial: f.second }), root); });
-  await waitText("Compare with revision 1");
-  await click("Compare with revision 1");
+  await waitText("Compare with version 1");
+  await click("Compare with version 1");
   await waitText("Excerpt changed");
-  const comparison = () => root.querySelector('[aria-label="Packet revision comparison"]');
+  const comparison = () => root.querySelector('[aria-label="Packet version comparison"]');
   expect(comparison()?.textContent).toContain("Before: Exact saved excerpt one");
   expect(comparison()?.textContent).toContain("After: Exact saved excerpt two");
   expect(comparison()?.querySelector("a")).toBeNull();
   if (f.details) {
     const added = comparison()?.querySelector('ul[aria-label="Added entries"] details');
     const removed = comparison()?.querySelector('ul[aria-label="Removed entries"] details');
-    expect(added?.querySelector("summary")?.textContent).toContain("revision 2, entry 3");
+    expect(added?.querySelector("summary")?.textContent).toContain("version 2, entry 3");
     expect(added?.textContent).toContain("New same-address claim");
     expect(added?.textContent).toContain("Unverified claim");
-    expect(removed?.querySelector("summary")?.textContent).toContain("revision 1, entry 3");
+    expect(removed?.querySelector("summary")?.textContent).toContain("version 1, entry 3");
     expect(removed?.textContent).toContain("Retired same-address quote");
   }
   if (f.expire) {
     const calls = fx.request.mock.calls.length;
-    await vi.waitFor(() => expect(comparison()?.textContent).toContain("Revision 1 expired. No comparison is shown."), { timeout: 8500 });
+    await vi.waitFor(() => expect(comparison()?.textContent).toContain("Version 1 expired. No comparison is shown."), { timeout: 8500 });
     expect(fx.request.mock.calls).toHaveLength(calls);
     await expect(portal("GET", `/snapshots/${f.first}`, f.reader)).rejects.toMatchObject({ status: 404 });
   } else {
@@ -765,10 +764,10 @@ it.skipIf(!process.env.MINI_P92_FIXTURE)("compares published packets, then drops
     await vi.waitFor(() => expect(fx.request.mock.calls.slice(reads).map(([,method,path]) => [method,path])).toEqual([
       ["GET", `/snapshots/${f.first}`], ["GET", `/snapshots/${f.second}`],
     ]));
-    await waitText("Revision 1 is unavailable or could not be confirmed.");
+    await waitText("Version 1 is unavailable or could not be confirmed.");
   }
   expect(comparison()?.textContent).not.toContain("Exact saved excerpt");
-  expect(root.textContent).toContain("Viewing revision 2");
+  expect(root.textContent).toContain("Viewing version 2");
   expect(fx.openView).not.toHaveBeenCalled();
 }, 12000);
 
@@ -805,13 +804,13 @@ it.skipIf(!process.env.MINI_P150_FIXTURE)("recovers a private packet correction 
   };
   await show("reader-account", f.uid);
   await click("Read correction requests");
-  await waitText("No correction requests on this revision.");
+  await waitText("No correction requests on this version.");
   await waitText("Review correction request");
   const note = "Please check the date in the release comparison.";
   const edit = need(root.querySelector("textarea"), "textarea");
   await act(async () => { edit.value = note; edit.dispatchEvent(new Event("input", { bubbles:true })); });
   await click("Review correction request");
-  await waitText("about revision 1");
+  await waitText("about version 1");
   expect(posts).toBe(0);
   await click("Send correction request");
   await waitText("Check the saved correction before sending again.");
@@ -822,7 +821,7 @@ it.skipIf(!process.env.MINI_P150_FIXTURE)("recovers a private packet correction 
   await show("neighbor-account", f.neighborId);
   expect(button("Check saved correction")).toBeUndefined();
   await click("Read correction requests");
-  await waitText("No correction requests on this revision.");
+  await waitText("No correction requests on this version.");
   expect(root.textContent).not.toContain(note);
 
   await show("reader-account", f.uid);
@@ -866,12 +865,12 @@ it.skipIf(!process.env.MINI_P150_FIXTURE)("recovers a private packet correction 
   await http(f.author, "POST", f.path, { baseRevision:1,submissionId:"p150-rendered-next-revision",
     title:"Research",entries:[{title:"Source", url:"https://fixture.test/next"}] });
   await click("Read correction requests");
-  await waitText("This is an earlier revision.");
+  await waitText("This is an earlier version.");
   expect(root.textContent).toContain(note);
   const newer = (await http(f.author,"GET",f.path)).revisions[0].snapshotId;
   await show("author-account", f.ownerId, newer);
   await click("Read correction requests");
-  await waitText("No correction requests on this revision.");
+  await waitText("No correction requests on this version.");
   expect(root.textContent).not.toContain(note);
   expect((await http(f.author,"GET",`/snapshots/${f.snapshot}`)).content).toEqual(original.content);
   expect(posts).toBe(1);
@@ -938,20 +937,20 @@ it.skipIf(!process.env.MINI_P154_READ_FIXTURE)("opens one verified correction fo
   };
   const countChecks = () => fx.request.mock.calls.filter(([, , path]) => path.includes("/follow-up?")).length;
   const choose = async () => {
-    await click("Choose follow-up revision");
-    const choiceSelector = '[aria-label="Review follow-up revision"] select';
+    await click("Choose follow-up version");
+    const choiceSelector = '[aria-label="Review follow-up version"] select';
     await vi.waitFor(() => expect(root.querySelector(choiceSelector)).not.toBeNull());
     const select = root.querySelector<HTMLSelectElement>(choiceSelector);
     expect(select).toBeDefined();
     expect([...need(select, "follow-up select").options].map(o => o.value)).toEqual(["",f.latest,f.followUp]);
     await act(async () => { const sel = need(select, "follow-up select"); sel.value = f.followUp; sel.dispatchEvent(new Event("change",{bubbles:true})); });
-    await waitText("correction on revision 1 to revision 2 for review");
+    await waitText("correction on version 1 to version 2 for review");
     await click("Confirm follow-up");
   };
   try {
     if (f.authorFlow) {
       await show("author-account",f.ownerId);
-      await waitText("Choose follow-up revision");
+      await waitText("Choose follow-up version");
       await choose();
 
       await waitText("Check the saved follow-up before trying again");
@@ -980,10 +979,10 @@ it.skipIf(!process.env.MINI_P154_READ_FIXTURE)("opens one verified correction fo
           await show("reader-account",f.uid);
           await waitText("Acknowledged. This response did not edit the packet.");
           await click("Read saved follow-up");
-          await waitText("No follow-up revision has been recorded.");
-          expect(button("Open follow-up revision 2")).toBeUndefined();
+          await waitText("No follow-up version has been recorded.");
+          expect(button("Open follow-up version 2")).toBeUndefined();
           await show("author-account",f.ownerId);
-          await waitText("Choose follow-up revision");
+          await waitText("Choose follow-up version");
           await choose();
           await waitText("Follow-up saved. The packet is unchanged.");
         } else {
@@ -1002,7 +1001,7 @@ it.skipIf(!process.env.MINI_P154_READ_FIXTURE)("opens one verified correction fo
         await click("Check saved follow-up");
         await waitText("Check the saved follow-up before trying again");
         expect(fx.store.size).toBe(1);
-        expect(button("Open follow-up revision 2")).toBeUndefined();
+        expect(button("Open follow-up version 2")).toBeUndefined();
         wrongTarget = false;
         await click("Check saved follow-up");
         await waitText("Follow-up saved. The packet is unchanged.");
@@ -1014,26 +1013,26 @@ it.skipIf(!process.env.MINI_P154_READ_FIXTURE)("opens one verified correction fo
     await show("reader-account",f.uid);
     await waitText("Acknowledged. This response did not edit the packet.");
     expect(countChecks()).toBe(priorChecks);
-    expect(button("Choose follow-up revision")).toBeUndefined();
+    expect(button("Choose follow-up version")).toBeUndefined();
     wrongSource = true;
     await click("Read saved follow-up");
     await waitText("This follow-up is unavailable or could not be verified.");
-    expect(button("Open follow-up revision 2")).toBeUndefined();
+    expect(button("Open follow-up version 2")).toBeUndefined();
     wrongSource = false;
     await click("Read saved follow-up");
-    await waitText("The author pointed to revision 2 for review.");
+    await waitText("The author pointed to version 2 for review.");
     expect(root.textContent).toContain("This does not confirm the correction was applied.");
     wrongTarget = true;
-    await click("Open follow-up revision 2");
+    await click("Open follow-up version 2");
     await waitText("This follow-up is unavailable or could not be verified.");
-    expect(root.textContent).toContain("Viewing revision 1");
+    expect(root.textContent).toContain("Viewing version 1");
     expect(root.textContent).not.toContain("A later version, not the follow-up");
     wrongTarget = false;
     await click("Read saved follow-up");
-    await waitText("Open follow-up revision 2");
-    await click("Open follow-up revision 2");
-    await waitText("Revision the author wants reviewed");
-    expect(root.textContent).toContain("Viewing revision 2");
+    await waitText("Open follow-up version 2");
+    await click("Open follow-up version 2");
+    await waitText("Version the author wants reviewed");
+    expect(root.textContent).toContain("Viewing version 2");
     expect(fx.request).toHaveBeenCalledWith("reader-account","GET",`/snapshots/${f.followUp}`,undefined);
     expect(root.textContent).not.toContain("Private: please check this claim.");
     expect(root.textContent).not.toContain("A later version, not the follow-up");
@@ -1045,23 +1044,20 @@ it.skipIf(!process.env.MINI_P154_READ_FIXTURE)("opens one verified correction fo
     await seen;
     setAccount("neighbor-account");
     await act(async () => { release(); });
-    expect(button("Open follow-up revision 2")).toBeUndefined();
+    expect(button("Open follow-up version 2")).toBeUndefined();
     await show("neighbor-account",f.neighborId);
-    await waitText("No correction requests on this revision.");
+    await waitText("No correction requests on this version.");
     expect(button("Read saved follow-up")).toBeUndefined();
     expect(fx.request.mock.calls.filter(([,method]) => method !== "GET")).toHaveLength(f.race === "close-first" ? 3 : f.race === "save-first" ? 2 : f.authorFlow ? 1 : 0);
     expect(fx.openView).not.toHaveBeenCalled();
   } finally { release(); }
 }, 15000);
 
-it("keeps the Where and Only mine snapshot filters reachable inside More options", async () => {
+it("offers nothing to filter by while nothing is shared", async () => {
   fx.request.mockImplementation(async () => ({ snapshots: [] }));
   await act(async () => { render(h(Shared, {}), root); });
-  const fold = need(root.querySelector("#fold-shared-snapshot-filters"), "More options fold");
-  expect(fold.textContent).toContain("More options");
-  expect(fold.textContent).toContain("Only mine");
-  expect(fold.contains(whereSelect())).toBe(true);
-  // Nothing is shared, so there is nothing to find and no kind to pick.
+  await waitText("Nothing shared yet");
+  expect(sentence()).toBeNull();
   expect(root.querySelector('input[type="search"]')).toBeNull();
   expect(root.querySelector('[role="group"][aria-label="Kind"]')).toBeNull();
 });
@@ -1309,6 +1305,8 @@ it.skipIf(!process.env.MINI_AGENT_ANSWER_READ_FIXTURE && !process.env.MINI_P428_
 
 it("does not reopen a dismissed snapshot launch when a list filter changes", async () => {
   fx.navParams = { tab: "snapshots", snapshot: "snap_2" };
+  const base = fixtureRequest(), listed = (id: string) => ({ id, title: `Listed ${id}`, kind: "note", createdAt: 1_760_000_000_000 });
+  fx.request.mockImplementation(async (account, method, path) => path.startsWith("/orgs/org/snapshots") ? { snapshots: [listed("one"), listed("two")] } : base(account, method, path));
   await act(async () => { render(h(Shared, {}), root); });
   await waitText("Exact excerpt number 2");
   const close = need(root.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]'), "snapshot close");
@@ -1488,13 +1486,13 @@ it("caps packet review bodies and ignores other project or non-note snapshots fr
     return { snapshot: rows.find(m => m.id === id), content: id === "note-0" ? {
       type: "evidence-review", packetId: "snap_1", entry: 0, url: "https://example.test", verdict: "disputed", note: "Exact visible dispute.",
     } : id === "note-1" ? {
-      type: "evidence-review", packetId: "snap_2", entry: 0, url: "https://example.test", verdict: "verified", note: "Wrong revision result.",
+      type: "evidence-review", packetId: "snap_2", entry: 0, url: "https://example.test", verdict: "verified", note: "Wrong version result.",
     } : "Unrelated team note" };
   });
   await act(() => render(h(Viewer, { initial: "snap_1" }), root));
   await waitText("Exact visible dispute.");
   expect(root.textContent).toContain("Review history may be incomplete");
-  expect(root.textContent).not.toContain("Wrong revision result.");
+  expect(root.textContent).not.toContain("Wrong version result.");
   expect(root.textContent).not.toMatch(/Not reviewed|Verified|Disputed/);
   expect(fx.request.mock.calls.filter(([, , path]) => path.startsWith("/snapshots/note-"))).toHaveLength(50);
   expect(fx.request.mock.calls.some(([, , path]) => ["/snapshots/other-project", "/snapshots/another-report", "/snapshots/note-50"].includes(path))).toBe(false);
@@ -1549,7 +1547,8 @@ it.each([false, true])("keeps stale snapshot contents hidden until a failed read
     return held;
   });
   const show = (id: string) => render(h(SnapshotSheet, { id, onOpen: vi.fn(), onClose: vi.fn(), onDelete: vi.fn(async () => false) }), root);
-  const copy = () => [...root.querySelectorAll("button")].find(btn => btn.getAttribute("aria-label") === "Copy contents" || btn.textContent?.trim() === "Copy contents");
+  // Copying sits in the "Use in…" menu (use-shared.ui.test.tsx), so no contents can be copied while its button is gone.
+  const copy = () => button("Use in…");
   try {
     await act(() => show("original"));
     await waitText(first.snapshot.title);
@@ -1745,35 +1744,29 @@ it.each(["online auto-retry", "explicit button", "explicit pointer"] as const)(
   }
 });
 
-it("shows the selected snapshot filters after closing More options without clearing them", async () => {
-  fx.request.mockResolvedValue({ snapshots: [] });
-  await act(() => render(h(Shared, {}), root));
-  await waitText("Nothing shared yet");
-  const fold = need(root.querySelector("#fold-shared-snapshot-filters"), "More options fold");
-  const head = need(fold.querySelector<HTMLButtonElement>(".mini-disc-head"), "More options button");
-  expect(head.querySelector(".mini-disc-sub")?.textContent).toBe("Where it was shared, and only yours");
-  await act(() => head.click());
-  const where = need(whereSelect(), "Where filter");
-  await act(() => {
-    where.value = "ws:beta";
-    where.dispatchEvent(new Event("change", { bubbles: true }));
+it("says who shared and where as one sentence, narrows by it, and Clear puts it back", async () => {
+  const row = (id: string) => ({ id, title: `Page ${id}`, kind: "note", createdAt: 1_760_000_000_000, createdBy: { id: "by_ana", name: "Ana" } });
+  fx.request.mockImplementation(async (_account, _method, path) => ({ snapshots: String(path).includes("workspace=") ? [] : [row("s1"), row("s2")] }));
+  await act(async () => render(h(Shared, {}), root));
+  await waitText("Page s2");
+  expect(sentenceWords()).toBe("anyone, anywhere");
+  expect(button("Clear")).toBeUndefined();
+  const pick = (select: HTMLSelectElement, value: string) => act(async () => {
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  const mine = need(fold.querySelector<HTMLInputElement>('input[type="checkbox"]'), "Only mine filter");
-  await act(() => {
-    mine.checked = true;
-    mine.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  await pick(need(whereSelect(), "Where filter"), "ws:beta");
+  await pick(need(root.querySelector<HTMLSelectElement>('select[aria-label="Shared by"]'), "Shared by filter"), "you");
   await vi.waitFor(() => expect(fx.request).toHaveBeenCalledTimes(3));
   await waitText("Nothing matches");
-  await act(() => head.click());
-  expect(head.getAttribute("aria-expanded")).toBe("false");
-  expect(head.querySelector(".mini-disc-sub")?.textContent).toBe("Where: Beta workspace · Only mine");
-  expect(where.value).toBe("ws:beta");
-  expect(mine.checked).toBe(true);
+  expect(sentenceWords()).toBe("you, in Beta workspace");
   expect(fx.request.mock.calls).toEqual([
     ["reader-account", "GET", "/orgs/org/snapshots?limit=50", undefined],
     ["reader-account", "GET", "/orgs/org/snapshots?workspace=beta&limit=50", undefined],
     ["reader-account", "GET", "/orgs/org/snapshots?workspace=beta&mine=1&limit=50", undefined],
   ]);
+  await click("Clear");
+  await waitText("Page s2");
+  expect(sentenceWords()).toBe("anyone, anywhere");
   expect(fx.openView).not.toHaveBeenCalled();
 });
