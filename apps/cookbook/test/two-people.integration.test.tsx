@@ -162,7 +162,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one cookbook, and who would like what",
 
     // Asha shares another one, and Ben fills the week with it: today has something already, so it goes on tomorrow.
     await asha.press("Share your dishes"); await inDialog("Soup"); await inDialog("Share 1 dish"); await vic.says("Soup");
-    await ben.press("This week"); await ben.press("More");
+    await ben.press("The shared dishes"); await ben.press("This week"); await ben.press("More");
     (await until("the way to fill it", () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.includes("Fill the empty days")))).click();
     await inDialog("Plan 1 dinner");
     await vic.says("Planned for tomorrow"); await asha.press("This week"); await until("both dinners at Asha's", () => asha.control("More for Soup") && asha.control("More for Dal"));
