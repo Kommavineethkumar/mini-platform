@@ -154,6 +154,20 @@ it("Done for today folds it until tomorrow, keeps the focus, and can be opened a
   expect(card()).not.toBeNull();
 });
 
+it("does not call the day clear while a to-do in Notes was for today, and asks only a Notes that can say", async () => {
+  const h = host(); h.answers["teamboard.tasks.list.v1"] = { board: { columns: [{ id: "z", name: "Done" }] }, tasks: [] }; h.answers["agent.runs.list.v1"] = { runs: [] };
+  store = (await mountLab(root, { host: h, settings: ON })).store;
+  expect(card()?.textContent).toContain("Nothing was left open for today.");
+  expect(h.reads.map((r) => r.action)).not.toContain("notes.todos.dated.v1");
+  render(null, root); store.dispose();
+  h.answers["notes.todos.dated.v1"] = { todos: [{ noteId: "n", note: "Home", text: "Call the baker", due: "2026-01-14", open: "3:Call the baker 14 Jan" }], more: false };
+  h.actions = async () => [{ id: "notes.todos.dated.v1", appId: "dev.mini.notes", title: "", sideEffect: "none" }];
+  store = (await mountLab(root, { host: h, settings: ON })).store;
+  expect(card()?.textContent).toContain("1 to-do due in NotesCall the baker");
+  expect(card()?.textContent).not.toContain("Nothing was left open");
+  expect(h.reads.find((r) => r.action === "notes.todos.dated.v1")?.input).toEqual({ today: "2026-01-14", from: "2025-12-31", to: "2026-01-14" });
+});
+
 it("one thing for tomorrow: kept, shown the next morning, ticked off and unticked", async () => {
   const m = await mountLab(root, { host: host(), settings: ON });
   store = m.store;

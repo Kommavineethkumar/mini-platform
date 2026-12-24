@@ -59,6 +59,17 @@ describe("what got done", () => {
 });
 
 describe("what is open, and tomorrow", () => {
+  it("names the to-dos in Notes that were for today in one line, and none that are for later or may not be shown", () => {
+    const notes = { installed: true, out: { todos: [], more: false } };
+    const todo = (text: string, due: string, noteId = "n1") => ({ noteId, note: "Errands", text, due, open: `3:${text}` });
+    const waits = (todos: unknown[], n: object = notes) => buildWrap(input({ notes: n as typeof notes, dated: { todos } }), NOW).waits;
+    expect(waits([todo("Pay the deposit", "2026-01-13"), todo("Call the baker", "2026-01-14"), todo("Buy tape", "2026-01-15")]))
+      .toEqual([{ id: "todos", icon: "note", text: "2 to-dos due in Notes", note: "Pay the deposit, Call the baker", open: { app: "dev.mini.notes", view: "main", params: { noteId: "n1" } } }]);
+    expect(waits([todo("Call the baker", "2026-01-14")])[0]).toMatchObject({ text: "1 to-do due in Notes", open: { params: { noteId: "n1", todo: "3:Call the baker" } } });
+    expect(waits([todo("A", "2026-01-14"), todo("B", "2026-01-14", "n2")])[0]?.open).toEqual({ app: "dev.mini.notes", view: "main" });
+    expect([waits([todo("A", "2026-01-15")]), waits([todo("A", "2026-01-14")], { ...notes, hidden: true }), waits([todo("A", "2026-01-14")], off), buildWrap(input({ notes, dated: null }), NOW).waits]).toEqual([[], [], [], []]);
+  });
+
   it("has the person's tasks for today to settle, and what waits for them beside it", () => {
     const b = board([task("t1", { due: "2026-01-14" }), task("t2", { due: "2026-01-10" }), task("t5", { due: "2026-01-15" }), task("t6", { due: "2026-01-14", columnId: "ok" })], "ok");
     const w = buildWrap(input({ board: b, runs: { installed: true, out: { runs: [{ status: "waiting" }] } }, requests: { ok: true, requests: [{ id: "r", kind: "action", summary: "x", risk: "low", createdAt: 1 }] } }), NOW);
