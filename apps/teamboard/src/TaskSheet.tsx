@@ -8,7 +8,7 @@ import { botLabel, loadBotPictures, loadBots, myBotAddress } from "./bots";
 import { applyDecisionTemplate, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "./decisions";
 import type { BotInfo } from "./bots";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, BotAvatar, Button, DateField, Dialog, Disclosure, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, Pill, Popover, Sheet, Skeleton, WentTo, ago, modKey, modPressed, useBringUp, useMakeApp, useWentTo } from "@mini/kit";
+import { Avatar, BotAvatar, Button, DateField, Dialog, Disclosure, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, Pill, Popover, Sheet, Skeleton, WentTo, ago, modKey, modPressed, useBringUp, useMakeApp, useWentTo, ADD_TO_PROJECT, addToProject, useCanAddToProject, useProjectHere } from "@mini/kit";
 import { botLookOf, userAddress } from "@mini/types";
 import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, isEmptyValue, labelKind, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
 import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValue, FieldValues, Milestone, Risk, Task } from "./core";
@@ -36,6 +36,8 @@ import { FromNotes } from "./FromNotes";
 import { useFocusTask } from "./FocusOnTask";
 import { proposalPending } from "./proposalPending";
 import { addLabel, labelChoices } from "./labelPick";
+import { projectRowId } from "./inProject";
+import { shownTask } from "./openTasks";
 import { useHandOver } from "./HandOver";
 import { useHowGoing } from "./AskProgress";
 import { ApprovalSaid, useApprovalWords } from "./ApprovalWords";
@@ -892,6 +894,14 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
     requestLeave(() => { retire(); onMoveTo(nextColumn.id); });
   }) } : null;
   const bringUp = useBringUp(mini);
+  // "Add to project…" (Labs: Projects): Mini asks which of the person's own projects, and Board is not told.
+  const canAddToProject = useCanAddToProject(), projectHere = useProjectHere();
+  const askProject = () => {
+    // Asked while the menu is still drawn: Mini's picker takes its place.
+    const problem = addToProject([{ id: projectRowId(shownTask(task, data.board, meId), projectHere), title: task.title }]);
+    closeSheetMenu();
+    if (problem) mini.ui.toastError(problem);
+  };
   const copyTitle = () => {
     closeSheetMenu();
     const text = task.title;
@@ -932,6 +942,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
             closeSheetMenu();
             bringUp.ask({ text: task.title, from: { app: "dev.mini.teamboard", label: "Board", params: { task: task.id } } }, { ...sheetMenu, up: true });
           }}>Bring up in a meeting…</MenuItem>}
+          {canAddToProject && meId && <MenuItem icon="folder" onClick={askProject}>{ADD_TO_PROJECT}</MenuItem>}
           {recipesHere && onThisBoard(task, !!data.board.personal, project) && <MenuItem icon="wand" disabled={dirty || saving} onClick={() => { closeSheetMenu(); openRecipesFor(task); }}>Run a recipe on this…</MenuItem>}
           {makeApp && onThisBoard(task, !!data.board.personal, project) && <MenuItem icon="puzzle" disabled={dirty || saving || steps.busy()} onClick={() => { closeSheetMenu(); makeAppThis(taskSeed(task)); }}>{MAKE_APP_LABEL}</MenuItem>}
           <MenuItem icon="copy" onClick={copyTitle}>Copy title</MenuItem>

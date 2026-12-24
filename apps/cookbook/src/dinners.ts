@@ -31,7 +31,7 @@ export interface EatValue { name: string; date: string; in: boolean }
 export interface BringValue { name: string; date: string; what: string }
 export type DinnersValue = DinnerValue | SharedDish | CookValue | EatValue | BringValue | ShoppedValue;
 export interface DinnersEntry { id: string; value: DinnersValue; by: string; at: number }
-export type DinnersOp = { op: "set"; id: string; value: DinnersValue; base?: DinnersValue } | { op: "del"; id: string };
+export type DinnersOp = { op: "set"; id: string; value: DinnersValue; base?: DinnersValue; ifSeq?: number } | { op: "del"; id: string; ifSeq?: number };
 
 export const dinnerKey = (id: string): string => `d:${id}`;
 export const dishKey = (id: string): string => `r:${id}`;

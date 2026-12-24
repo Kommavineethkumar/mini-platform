@@ -6,7 +6,7 @@
 // panel only hides buttons the reader cannot use.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, DateField, EmptyPanel, ErrorNote, Pill, ago } from "@mini/kit";
+import { Button, Checkbox, DateField, EmptyPanel, ErrorNote, Pill, ago, useTeamWords } from "@mini/kit";
 import { explain } from "./core";
 import type { Person, Task } from "./core";
 import { dayLabel } from "./plan";
@@ -34,10 +34,11 @@ function Evidence({ items }: { items: DecisionEvidenceView[] }) {
 }
 
 function VersionBody({ v }: { v: DecisionVersion }) {
+  const mark = useTeamWords(mini.words), seen = new Set<string>();
   return (
     <div class="dr-body">
-      <div><b>{v.outcome}</b></div>
-      {v.rationale && <div class="dr-rationale">{v.rationale}</div>}
+      <div><b>{mark(v.outcome, seen)}</b></div>
+      {v.rationale && <div class="dr-rationale">{mark(v.rationale, seen)}</div>}
       <div class="muted">Owner {v.owner.name} · written by {v.createdBy.name} {ago(v.createdAt)}{v.reviewDate ? ` · review by ${fullDay(v.reviewDate)}` : ""}</div>
       <Evidence items={v.evidence} />
     </div>

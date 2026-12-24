@@ -33,6 +33,7 @@ import { startAskDialog } from "./askDialog";
 import { startHighlightsLive } from "./highlightsLive";
 import { startDuplicate } from "./duplicate";
 import { startWindowMemory } from "./windowMemory";
+import { startRefreshOnSave } from "./refreshOnSave";
 import { startPdfLinks } from "./pdfLinks";
 import { startOpenPdf } from "./openPdf";
 import { startTellingRecipes } from "./tellRecipes";
@@ -155,6 +156,7 @@ async function start() {
     startHighlightsLive();
     startDuplicate();
     startWindowMemory();
+    startRefreshOnSave();
     startPdfLinks();
     startOpenPdf();
     startTellingRecipes();
