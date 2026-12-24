@@ -277,3 +277,32 @@ describe("the list", () => {
     expect(has("Mark Rent as paid")).toBe(true);
   });
 });
+
+describe("motion", () => {
+  const rows = () => [...root.querySelectorAll<HTMLElement>("li[data-flip-key]")].map((r) => r.dataset.flipKey ?? "");
+  it("a bill keeps its key when it goes to its next date, and is another row once it is over", async () => {
+    const { bill } = await add("Rent", 900, { payMyself: true });
+    await add("Music", 11);
+    await mount();
+    expect(new Set(rows()).size).toBe(2);
+    await press("Mark Rent as paid");
+    await press("Dismiss"); await settle(400);
+    expect(group("Next month and after")).toContain("Rent");
+    expect(rows()).toContain(bill.id);
+    await run("bills.cancel.v1", { id: bill.id });
+    send("storage.changed", { appId: "dev.mini.bills", workspace: "local:ws_1", key: "bill:x" });
+    await settle(80);
+    expect(rows()).toContain(`over ${bill.id}`);
+  });
+  it("a total that a press changed is right at once, and one plain text again after its roll", async () => {
+    await add("Rent", 900, { payMyself: true });
+    await add("Music", 11);
+    await mount();
+    await press("Mark Rent as paid");
+    const sum = root.querySelector(".bi-to-come");
+    expect(sum?.textContent).toBe("₹11 still to come in December");
+    await settle(800);
+    expect(sum?.querySelectorAll(".figure > span")).toHaveLength(0);
+    expect(sum?.textContent).toBe("₹11 still to come in December");
+  });
+});

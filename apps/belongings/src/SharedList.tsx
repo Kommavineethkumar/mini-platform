@@ -1,9 +1,10 @@
 // What the team shares: what waits for this person, what they have now, and everything there is. A row opens its thing; where one press
 // is all it needs, the press is in the row.
-import { Button, EmptyPanel, Field, ListRow, Skeleton, useAutoChunk, useKeepFocus } from "@mini/kit";
+import { Button, EmptyPanel, Field, ListRow, Skeleton, useAutoChunk, useKeepFocus, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { has, needsMe, type AskRow, type Row, rowText, search, stateText, sumText } from "./equipment";
+import { useOpensRest } from "./motion";
 import { moveRows } from "./ThingList";
 import type { Equipment } from "./useEquipment";
 
@@ -34,6 +35,13 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
   useKeepFocus(groups);
   const shown = useMemo(() => search(rows, query), [rows, query]);
   const chunk = useAutoChunk(shown.length, { resetKey: query });
+  const looking = !!query.trim();
+  const waiting = looking ? [] : rows.filter((r) => needsMe(r, me, today));
+  const withMe = looking ? [] : rows.filter((r) => has(r.item, me) && !waiting.includes(r));
+  // What was taken or handed over is seen to go from one group to the other.
+  const waits = useRef<HTMLUListElement>(null);
+  useListMotion(groups, ([["waiting", waiting], ["mine", withMe], ["all", shown]] as const).flatMap(([section, all]) => all.map((r) => `${section}:${r.key}`)), { view: query, ready: state === "ready" });
+  useOpensRest(waits, allWaiting, SHOWN);
   if (state === "opening") return <div class="bl-wait" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>;
   if (state !== "ready") return <TeamNote shared={shared} />;
 
@@ -43,9 +51,6 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
     <TeamNote shared={shared} />
   </>;
 
-  const looking = !!query.trim();
-  const waiting = looking ? [] : rows.filter((r) => needsMe(r, me, today));
-  const withMe = looking ? [] : rows.filter((r) => has(r.item, me) && !waiting.includes(r));
   const lineOf = (row: Row, section: "waiting" | "mine" | "all") => {
     const why = section === "waiting" ? needsMe(row, me, today) : null;
     if (why === "asks") { const [a, ...more] = row.asks.filter((x) => x.id !== me.id); return `${a?.name} asks for it${a?.note ? `: ${a.note}` : ""}${more.length ? ` · ${more.length} more` : ""}`; }
@@ -61,8 +66,8 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
       : why === "free" ? <Button size="sm" label={`Take ${row.item.name}`} onClick={() => onTake(row)}>Take it</Button>
       : <Button size="sm" label={`${row.item.name} is back`} onClick={() => onBack(row)}>It's back</Button>}</span>;
   };
-  const list = (all: readonly Row[], section: "waiting" | "mine" | "all") => <ul class="bl-card">{all.map((r) => (
-    <li key={r.key} data-id={section === "all" ? r.key : undefined}>
+  const list = (all: readonly Row[], section: "waiting" | "mine" | "all") => <ul ref={section === "waiting" ? waits : undefined} class="bl-card">{all.map((r) => (
+    <li key={r.key} data-flip-key={`${section}:${r.key}`} data-id={section === "all" ? r.key : undefined}>
       <ListRow size="lg" wrap selected={r.key === openKey} data-col="open" onClick={(e) => onOpen(r, keyboard(e))} title={r.item.name} sub={lineOf(r, section).replaceAll(" · ", "\u00a0· ")}
         lead={<span class="bl-thumb" data-out={r.item.holder ? "" : undefined} aria-hidden="true">{[...r.item.name][0]?.toUpperCase()}</span>} actions={act(r, section)} />
     </li>))}</ul>;

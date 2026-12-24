@@ -24,9 +24,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bl-groups { display: flex; flex-direction: column; gap: var(--sp-5); }
 .bl-group:where(h2, h3) { padding: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .bl-group[data-first] { color: var(--ink); }
-.bl-card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
+.bl-card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+/* It does not clip, so that a row can be seen on its way in from another card: the rows at its ends take its corners. */
+.bl-card > li:first-child { border-top-left-radius: var(--c-card-r, var(--r-lg)); border-top-right-radius: var(--c-card-r, var(--r-lg)); }
+.bl-card > li:last-child { border-bottom-left-radius: var(--c-card-r, var(--r-lg)); border-bottom-right-radius: var(--c-card-r, var(--r-lg)); }
 .bl-card > li + li { border-top: 1px solid var(--hair-0); }
-.bl-card .mini-lr, .bl-card .mini-lr-main { border-radius: 0; }
+.bl-card .mini-lr, .bl-card .mini-lr-main { border-radius: inherit; }
 .bl-card .mini-lr-actions, .bl-deleted .mini-lr-actions { gap: var(--sp-1); opacity: 1; }
 .bl-thumb { display: grid; place-items: center; flex: none; width: 36px; height: 36px; overflow: hidden; border-radius: var(--r-md); background: var(--fill2); color: var(--muted); font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
 .bl-thumb img, .bl-photo img, .bl-picked img { display: block; width: 100%; height: 100%; object-fit: cover; }

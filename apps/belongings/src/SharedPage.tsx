@@ -1,8 +1,8 @@
 // One shared thing: who has it, what can be done about that now, who asks for it, and who had it before.
-import { Button, IconButton, MenuItem, MenuSep, Popover, useKeepFocus } from "@mini/kit";
+import { Button, IconButton, MenuItem, MenuSep, Popover, useKeepFocus, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { dateText, fullDate } from "./days";
-import { askWhom, type AskRow, has, looksAfter, mayHand, mayTake, type Row, stateText } from "./equipment";
+import { askWhom, type AskRow, type Had, has, looksAfter, mayHand, mayTake, type Row, stateText } from "./equipment";
 import type { Equipment } from "./useEquipment";
 
 const MENU = 230;
@@ -27,7 +27,8 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
     ["Kept in", item.place], ["Looked after by", item.owner.id === me.id ? "You" : item.owner.name],
     ["To take it", item.ask ? (item.owner.id === me.id ? "People ask you first" : `Ask ${item.owner.name} first`) : "Anyone takes it when it is free"],
   ].filter(([, v]) => v);
-  const whom = askWhom(item);
+  const whom = askWhom(item), past = item.had ?? [], hadKey = (h: Had) => `${h.id} ${h.since} ${h.until}`;
+  useListMotion(page, [...others.map((a) => a.key), ...past.map(hadKey)]);
   return (
     <div ref={page} class="bl-page">
       <p class="bl-state" data-first>{stateText(item, me, today)}</p>
@@ -42,7 +43,7 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
       </div>}
       {others.length > 0 && <section>
         <h3 class="bl-group">Asked for by</h3>
-        <ul class="bl-asks">{others.map((a) => <li key={a.key} class="bl-asker">
+        <ul class="bl-asks">{others.map((a) => <li key={a.key} data-flip-key={a.key} class="bl-asker">
           <span class="bl-ask"><b>{a.name}</b>{a.note && <span>{a.note}</span>}</span>
           {can && decides && <span class="bl-acts"><Button size="sm" label={`Hand it to ${a.name}`} onClick={() => onHand(row, a)}>Hand it over</Button><Button size="sm" kind="ghost" label={`Not now, ${a.name}`} onClick={() => onNotNow(row, a)}>Not now</Button></span>}
         </li>)}</ul>
@@ -50,9 +51,9 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
       </section>}
       <dl class="bl-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       {item.about && <section><h3 class="bl-group">Good to know</h3><p class="bl-notes">{item.about}</p></section>}
-      {!!item.had?.length && <section>
+      {past.length > 0 && <section>
         <h3 class="bl-group">Had it before</h3>
-        <ul class="bl-past">{item.had.map((h, i) => <li key={i} class="bl-loan"><span>{h.id === me.id ? "You" : h.name}</span><span class="muted">{h.since === h.until ? fullDate(h.since) : `${dateText(h.since, h.until)} to ${fullDate(h.until)}`}</span></li>)}</ul>
+        <ul class="bl-past">{past.map((h, i) => <li key={i} data-flip-key={hadKey(h)} class="bl-loan"><span>{h.id === me.id ? "You" : h.name}</span><span class="muted">{h.since === h.until ? fullDate(h.since) : `${dateText(h.since, h.until)} to ${fullDate(h.until)}`}</span></li>)}</ul>
       </section>}
       <p class="hint">{`Everyone in ${team} sees this page.`}</p>
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${item.name}`} onClose={() => setMenu(null)}>

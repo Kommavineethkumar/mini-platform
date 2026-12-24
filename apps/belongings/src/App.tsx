@@ -1,5 +1,6 @@
 import { mini } from "@mini/sdk";
-import { Badge, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButton, MenuItem, Popover, Select, Sheet, Skeleton, Tabs, ToastStack, type StackToast } from "@mini/kit";
+import { Badge, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButton, MenuItem, Popover, Select, Sheet, SETTLE_SM, Skeleton, Tabs, ToastStack, useListMotion, useSettle, type StackToast } from "@mini/kit";
+import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { belongings, explain } from "./api";
 import { currencyOf } from "./currencies";
@@ -27,6 +28,8 @@ const SEARCH_FROM = 8;
 const STARTERS = ["Washing machine", "Laptop", "Bicycle", "Drill"];
 const FILTER_WORDS: readonly [Exclude<Filter, "gone">, string][] = [["warranty", "Under warranty"], ["lent", "Lent out"], ["returnable", "Can still be returned"]];
 
+const NONE: readonly string[] = [];
+
 type Open = { kind: "add"; name?: string } | { kind: "edit" | "lend"; row: ThingRow } | { kind: "insurance" | "currency" | "deleted" }
   | { kind: "tell"; thing?: ThingRow } | { kind: "retell" | "day" | "ask"; shared: SharedRow };
 
@@ -35,6 +38,13 @@ const thingOf = (params: unknown): string | null => {
   return typeof id === "string" ? id : null;
 };
 const focusRow = (id: string | undefined) => requestAnimationFrame(() => (id && document.querySelector<HTMLElement>(`li[data-id="${CSS.escape(id)}"] button`) || document.querySelector<HTMLElement>("[data-page-scroll] .btn.primary"))?.focus());
+
+/** What the second column holds. The column itself comes and goes beside the list; another thing in it settles into its place. */
+function BesideCard({ id, children }: { id: string; children: ComponentChildren }) {
+  const card = useRef<HTMLDivElement>(null);
+  useSettle(card, id, SETTLE_SM);
+  return <div ref={card} class="bl-beside-card">{children}</div>;
+}
 
 export function App() {
   const { list, version, error, reload } = useThings();
@@ -64,6 +74,10 @@ export function App() {
   const { team, me } = shared, teamTab = !!team && onTeam;
   const open = teamTab ? undefined : rows.find((r) => r.id === openId), openShared = teamTab && sharedKey ? shared.rowOf(sharedKey) : undefined;
   const forMe = shared.rows.filter((r) => needsMe(r, me, today)).length;
+  // The list moves aside for the thing opened beside it, and back; the first thing takes the place of the empty page.
+  const all = useRef<HTMLElement>(null), first = useRef<HTMLDivElement>(null);
+  useListMotion(all, wide && (open ?? openShared) ? ["list", "beside"] : ["list"], { selector: ":scope > :is(.bl-main, .bl-beside)", ready: !!list });
+  useListMotion(first, NONE, { view: teamTab ? "team" : rows.length ? "" : "none", ready: !!list });
 
   useEffect(() => mini.on("params", (p) => { const id = thingOf(p); if (id) setOpenId(id); }), []);
   useEffect(() => {
@@ -218,10 +232,10 @@ export function App() {
   const searching = rows.length >= SEARCH_FROM || !!query;
 
   return (
-    <main class="mini-root belongings" data-beside={wide && shownPage ? "" : undefined} data-page-scroll>
+    <main ref={all} class="mini-root belongings" data-beside={wide && shownPage ? "" : undefined} data-page-scroll>
       <h1 class="sr-only">{TITLE}</h1>
       {!list ? (error ? <ErrorNote error={error} /> : <div class="bl-main" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
-        : <div class="bl-main">
+        : <div ref={first} class="bl-main">
           {team && <Tabs label="Whose things" value={teamTab ? "team" : "mine"} onChange={(v) => setOnTeam(v === "team")} items={[{ value: "mine", label: "My things" }, { value: "team", label: <span class="bl-tab">{team}{forMe > 0 && <><Badge>{forMe}</Badge><span class="sr-only"> for you</span></>}</span> }]} />}
           {error && <ErrorNote error={error} />}
           {teamTab ? <SharedList shared={shared} today={today} openKey={wide ? sharedKey : null} {...onShared} /> : rows.length === 0 ? (
@@ -248,7 +262,7 @@ export function App() {
       {wide && shownPage && (
         // Escape puts the thing away, as it does the sheet a narrow pane shows it in.
         <aside ref={beside} tabIndex={-1} class="bl-beside" aria-label={shownName} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) closePage(); }}>
-          <div class="bl-beside-card"><header class="bl-beside-head"><h2>{shownName}</h2><IconButton icon="x" label="Close" onClick={closePage} /></header>{shownPage}</div>
+          <BesideCard id={open?.id ?? sharedKey ?? ""}><header class="bl-beside-head"><h2>{shownName}</h2><IconButton icon="x" label="Close" onClick={closePage} /></header>{shownPage}</BesideCard>
         </aside>
       )}
       {!wide && shownPage && <Sheet title={shownName} width={420} scrim onClose={closePage}>{shownPage}</Sheet>}

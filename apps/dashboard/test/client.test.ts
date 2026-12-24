@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NO_AGENT_ID, activityTitle, asDashError, explain, hasApp, parseActions, parseActivity, parseAgentId, parseDecl, parseRequests, parseWidgets, widgetsFromApps } from "../src/client";
+import { NO_AGENT_ID, activityBy, activityTitle, asDashError, explain, hasApp, parseActions, parseActivity, parseAgentId, parseDecl, parseRequests, parseWidgets, widgetsFromApps } from "../src/client";
 
 describe("widget declarations", () => {
   it("reads GET /api/v1/widgets", () => {
@@ -59,6 +59,13 @@ describe("other host data", () => {
     const [a] = parseActivity({ events: [{ id: "e1", at: 9, kind: "action", summary: "dev.mini.notes: Create a note", result: "ok", actor: { kind: "agent" }, appId: "dev.mini.notes" }] });
     expect(a).toMatchObject({ id: "e1", at: 9, actorKind: "agent" });
     expect(activityTitle(a)).toBe("Create a note");
+  });
+  it("activity says each thing once: who did it, what, and that it failed", () => {
+    const row = (summary: string, kind = "action", result = "ok", actor = "user") => ({ id: summary, at: 1, kind, summary, result, actor: { kind: actor } });
+    const rows = parseActivity([row("You: Create a note"), row("Notes worker logged 1 line", "worker.log"), row("You: Add an event to my schedule failed", "action", "error"), row("Sync notes", "action", "error"), row("You: Send mail", "action", "denied"), row("Installed Notes 1.17.0 (user)", "app.install"), row("You: a quote", "action", "ok", "agent")]);
+    expect(rows.map((r) => [activityTitle(r), activityBy(r)])).toEqual([
+      ["Create a note", "You"], ["Add an event to my schedule failed", "You"], ["Sync notes", "You · failed"], ["Send mail", "You · denied"], ["Installed Notes 1.17.0", "You"], ["You: a quote", "Agent"],
+    ]);
   });
 });
 
