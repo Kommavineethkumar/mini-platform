@@ -56,6 +56,7 @@ import { frameIdentities, frameIdentity, setFrameReuseCheck } from "./frameLru";
 import { hydrateSidebarPrefs, seedSidebar } from "./sidebar";
 import { firstRunAgent, firstRunChoices, firstRunForced, isTrueFirstRun, resumeSummary, type ResumeInfo } from "./resumeModel";
 import { noteRestore } from "./restoreFocus";
+import { noteGlowPane, takeGlowAsk } from "./glowOpen";
 import { glassSnapshot, materialField, syncGlassPrefs } from "./glass";
 import { parseOpenContext } from "./bridgeMsg";
 import { PREVIEW } from "./packPreview";
@@ -838,6 +839,8 @@ export interface OpenRequest {
   /** Target a mounted instance, or insert a new column at this index. */
   instance?: string;
   index?: number;
+  /** An app asked that the pane, if this open adds one, arrives with the light (state/glowOpen.ts). */
+  arrive?: "glow";
 }
 
 let switchSeq = 0;
@@ -905,6 +908,8 @@ export function openView(req: OpenRequest): string | null {
       return req.params === undefined ? openItemOf(layout.peek(), q.appId, q.viewId)?.id ?? null : retargetOpenView(q.appId, q.viewId, req.params);
     }
   }
+  // Asked for by a frame, through the host (state/glowOpen.ts): this is the open it asked for.
+  if (req.appId !== CORE && takeGlowAsk(req.appId, req.viewId)) req = { ...req, arrive: "glow" };
   if (req.context) {
     if (!sameContext(resolveContext(contexts.value, req.context), activeContext.peek())) {
       // Another workspace is the main window's to open (it switches there); a runtime window asks the host.
@@ -1020,6 +1025,7 @@ export function openView(req: OpenRequest): string | null {
   // Opening a view that is already open re-focuses it; its running iframe read `init.view.params` once, so hand it the new ones.
   const reopened = req.appId !== CORE && req.params !== undefined && !req.newInstance && (r.id === reuse || layout.value.items.some((i) => i.id === r.id));
   if (req.appId !== CORE) noteFrameAsk(r.id);
+  if (req.arrive && slot === "pane" && !layout.value.items.some((i) => i.id === r.id)) noteGlowPane(r.id);
   commit(r.layout, r.closed, r.id);
   if (req.appId !== CORE) recordOpen(req.appId); // AK10: a count on this device, nothing else
   sidebarSheet.value = false;

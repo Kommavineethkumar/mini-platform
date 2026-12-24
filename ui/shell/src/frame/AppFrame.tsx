@@ -9,6 +9,7 @@ import { api, entryUrlMissing, expectsEntryUrl, explain, hostUrl, type ShellApp 
 import { useIconLayers } from "./launcher/tileIcon";
 import type { AppMessage, MenuSpec } from "../state/bridgeMsg";
 import { materialField } from "../state/glass";
+import { expectGlowOpen } from "../state/glowOpen";
 import { registerGlassFrame, scheduleGlass } from "../state/glassBridge";
 import { applyIsland } from "../state/island";
 import { findItem, type ViewItem } from "../state/layout";
@@ -631,7 +632,11 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           // Kin: a hand-off names its sender's own entry (`kinFrom`); who the sender is comes from here, never from the app.
           const params = stampKinSource(msg.params, a.id);
           // `undoName` (AGT-11): the shell says what opened in a pane, with Undo (`openViewUndoable`).
-          const open = (req: Parameters<typeof openView>[0]) => (msg.undoName ? openViewUndoable(req, msg.undoName, a.manifest.name) : openView(req));
+          // `arrive`: a pane this adds arrives with the light (state/glowOpen.ts).
+          const open = (asked: Parameters<typeof openView>[0]) => {
+            const req = msg.arrive ? { ...asked, arrive: msg.arrive } : asked;
+            return msg.undoName ? openViewUndoable(req, msg.undoName, a.manifest.name) : openView(req);
+          };
           // "Only if open" (CONTRACT § 5): new params for a view that is open, never an open or a focus change. Nothing open: nothing.
           if (msg.ifOpen) {
             const appId = msg.app ?? a.id;
@@ -658,9 +663,12 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           // Another app's view: the host checks the `shell.views` grant and that the app is in the target workspace.
           else {
             const appId = msg.app;
+            // The host's own `view.open` does not say how the pane arrives, so the ask waits for it here.
+            const unasked = msg.arrive ? expectGlowOpen(appId, msg.view) : undefined;
             void tokenR.then((initial) => {
               if (!gone) return api.openViewAs(renewedToken ?? initial.token, { appId, viewId: msg.view, params, ...routing });
-            }).catch((e) => failToast(e));
+              unasked?.();
+            }).catch((e) => { unasked?.(); failToast(e); });
           }
           break;
         }
