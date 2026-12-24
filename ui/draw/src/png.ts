@@ -18,7 +18,7 @@ const LEN_MORE = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4,
 const DIST_BASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
 
 /** zlib data: each place is matched with the pixel before it and with the row above, whichever runs longer. */
-function squeeze(raw: Uint8Array, row: number): Uint8Array {
+function squeeze(raw: Uint8Array, row: number, wide: number): Uint8Array {
   const out: number[] = [0x78, 0x01];
   let hold = 0, held = 0;
   const put = (value: number, bits: number) => { hold |= value << held; held += bits; while (held >= 8) { out.push(hold & 255); hold >>>= 8; held -= 8; } };
@@ -28,9 +28,9 @@ function squeeze(raw: Uint8Array, row: number): Uint8Array {
   const run = (at: number, back: number): number => { if (back > at) return 0; let n = 0; while (n < 258 && at + n < raw.length && raw[at + n] === raw[at + n - back]) n++; return n; };
   put(1, 1); put(1, 2);
   for (let i = 0; i < raw.length;) {
-    const near = run(i, 3), above = row <= 32768 ? run(i, row) : 0, len = Math.max(near, above);
+    const near = run(i, wide), above = row <= 32768 ? run(i, row) : 0, len = Math.max(near, above);
     if (len < 4) { symbol(raw[i++]); continue; }
-    const back = above >= near ? row : 3;
+    const back = above >= near ? row : wide;
     let l = LEN_BASE.length - 1; while (LEN_BASE[l] > len) l--;
     symbol(257 + l); put(len - LEN_BASE[l], LEN_MORE[l]);
     let d = DIST_BASE.length - 1; while (DIST_BASE[d] > back) d--;
@@ -45,10 +45,18 @@ function squeeze(raw: Uint8Array, row: number): Uint8Array {
   return Uint8Array.from(out);
 }
 
-/** An opaque picture as a PNG file. */
-export function png({ w, h, data }: Pixels): Uint8Array {
-  const row = w * 3 + 1, raw = new Uint8Array(row * h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 3; c++) raw[y * row + 1 + x * 3 + c] = data[(y * w + x) * 4 + c];
+/**
+ * A picture as a PNG file: opaque, or with `clear` see-through where nothing was drawn. A see-through one is kept, not only shown once, so
+ * each row is written as its difference from the row above, which makes a gradient nearly free.
+ */
+export function png({ w, h, data }: Pixels, clear = false): Uint8Array {
+  const wide = clear ? 4 : 3, row = w * wide + 1, raw = new Uint8Array(row * h);
+  // Nothing shows in a see-through place, so its colour is dropped: it would only cost room.
+  const value = (x: number, y: number, c: number) => { const i = (y * w + x) * 4; return clear && data[i + 3] === 0 ? 0 : data[i + c]; };
+  for (let y = 0; y < h; y++) {
+    if (clear && y) raw[y * row] = 2;
+    for (let x = 0; x < w; x++) for (let c = 0; c < wide; c++) raw[y * row + 1 + x * wide + c] = value(x, y, c) - (clear && y ? value(x, y - 1, c) : 0);
+  }
   const parts: Uint8Array[] = [Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10])];
   const four = (n: number) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
   const chunk = (name: string, body: ArrayLike<number>) => {
@@ -57,8 +65,8 @@ export function png({ w, h, data }: Pixels): Uint8Array {
     inner.set(body, 4);
     parts.push(Uint8Array.from(four(body.length)), inner, Uint8Array.from(four(crc(inner))));
   };
-  chunk("IHDR", [...four(w), ...four(h), 8, 2, 0, 0, 0]);
-  chunk("IDAT", squeeze(raw, row));
+  chunk("IHDR", [...four(w), ...four(h), 8, clear ? 6 : 2, 0, 0, 0]);
+  chunk("IDAT", squeeze(raw, row, wide));
   chunk("IEND", []);
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;

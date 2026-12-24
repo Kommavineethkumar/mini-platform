@@ -7,7 +7,7 @@ import { dateText, rhythmText, spokenDates, whenText } from "./days";
 import { Figures } from "./motion";
 import { capital } from "./outlook";
 import { Price, sayPrice, sayYear } from "./Price";
-import { byText, changeText, countText, holds, howOften, keeperText, looksAfter, newPrice, type Row, search, stateText, usersText, yearly } from "./teamSubs";
+import { byText, changeText, countText, holds, howOften, keeperText, looksAfter, newPrice, type Row, search, stateText, useText, yearly } from "./teamSubs";
 import type { TeamSubs } from "./useTeamSubs";
 import { type WishRow, wishText, wouldText } from "./wishes";
 
@@ -74,7 +74,7 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
   const line = (words: readonly string[]) => words.filter(Boolean).map((w, i) => <span key={i} class="bi-fact">{i ? w : capital(w)}</span>).flatMap((w, i) => (i ? [" · ", w] : [w]));
 
   const plain = (r: Row) => {
-    const words = r.where === "over" ? [stateText(r, today), howOften(r.sub)] : [`renews ${whenText(r.next, today)}`, howOften(r.sub), rise(r), keeperText(r.sub, me), usersText(r.users)];
+    const words = r.where === "over" ? [stateText(r, today), howOften(r.sub)] : [`renews ${whenText(r.next, today)}`, howOften(r.sub), rise(r), keeperText(r.sub, me), useText(r)];
     return (
       <li key={r.key} data-id={r.key} data-flip-key={r.where === "over" ? `over ${r.key}` : r.key}>
         <ListRow size="lg" wrap selected={r.key === openKey} title={r.sub.name} data-col="open" aria-label={spokenDates([r.sub.name, spoken(r), ...words].filter(Boolean).join(", "))} onClick={() => onOpen(r.key)} sub={line(words)} actions={price(r)} />
@@ -84,7 +84,7 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
   const asks = (r: Row) => {
     const mine = can && looksAfter(r.sub, me), { name } = r.sub;
     const what = r.where === "cancel" ? (r.by < today ? `Cancel ${name}: the last day was ${dateText(r.by, today)}` : `Cancel ${name} ${byText(r.by, today)}`) : `Keep or cancel ${name} ${byText(r.by, today)}`;
-    const words = [`Renews ${dateText(r.renewal, today)} for ${sayPrice(r.sub.amount, r.sub.currency, r.sub.varies)}${rise(r) && `, ${rise(r)}`}`, keeperText(r.sub, me), usersText(r.users)];
+    const words = [`Renews ${dateText(r.renewal, today)} for ${sayPrice(r.sub.amount, r.sub.currency, r.sub.varies)}${rise(r) && `, ${rise(r)}`}`, keeperText(r.sub, me), useText(r)];
     return (
       <li key={r.key} class="bi-decide" data-id={r.key} data-flip-key={r.key}>
         <ListRow size="lg" wrap selected={r.key === openKey} data-col="open" onClick={() => onOpen(r.key)}
@@ -96,7 +96,7 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
     );
   };
   const uses = (r: Row) => {
-    const { name } = r.sub, words = [`${r.question?.by.name} asks`, `renews ${dateText(r.renewal, today)} for ${sayPrice(r.sub.amount, r.sub.currency, r.sub.varies)}`, usersText(r.users)];
+    const { name } = r.sub, words = [`${r.question?.by.name} asks`, `renews ${dateText(r.renewal, today)} for ${sayPrice(r.sub.amount, r.sub.currency, r.sub.varies)}`, useText(r)];
     return (
       <li key={r.key} class="bi-decide" data-id={r.key} data-flip-key={r.key}>
         <ListRow size="lg" wrap selected={r.key === openKey} data-col="open" onClick={() => onOpen(r.key)} title={name} aria-label={spokenDates([`Do you use ${name}`, ...words].filter(Boolean).join(", "))} sub={line(words)} />
