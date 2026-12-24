@@ -46,6 +46,7 @@ import { labSiteCards } from "../state/labSignals";
 import { CardOffer } from "./sidebar/CardOffer";
 import { TapeList, TimeRibbon } from "./sidebar/Tape";
 import { InboxList } from "./sidebar/Inbox";
+import { packIcon } from "../state/iconPacks";
 import { sidebarLayoutEntries as entries, lensFor, lensIsAuto, now, rowShow } from "../state/sidebar";
 import { horizontalTabApps, sidebarTabsFor, toolbarStates } from "../state/toolbar";
 import { currentPeekEdge } from "../state/sidebarPeek";
@@ -223,7 +224,7 @@ function PendingAppButton({ a, big, tab }: { a: SetupApp; big?: boolean; tab?: 0
   return (
     <span class="app-wrap sb-pending" data-state={a.state} data-grid-cell="">
       <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={`${a.name}: ${busy ? "downloading" : "downloads when setup finishes"}`} title={a.name} aria-disabled="true" tabIndex={tab} data-grid-focus="">
-        <AppIcon src={a.icon ?? ""} size={big ? 28 : 18} fallback={a.glyph ?? "box"} />
+        <AppIcon src={packIcon(a.id) ?? a.icon ?? ""} size={big ? 28 : 18} fallback={a.glyph ?? "box"} />
       </button>
       <span class="upd-btn upd-corner sb-pending-mark" data-state={busy ? "busy" : undefined} aria-hidden="true">
         {busy ? <Spinner size={10} /> : <Icon name="download" size={12} />}

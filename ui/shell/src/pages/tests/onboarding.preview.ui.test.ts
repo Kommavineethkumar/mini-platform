@@ -3,8 +3,12 @@
 // step shows the part of Mini it is about, and it stays a picture: hidden from screen readers, with nothing to press.
 import { readFileSync } from "node:fs";
 import { h, render } from "preact";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { setIconProbeForTests } from "../../../../kit/src/iconLoad";
 import { greeting, Preview, type PreviewApp, previewView } from "../onboarding/Preview";
+import { Sidebar } from "../../frame/Sidebar";
+import { packIcon } from "../../state/iconPacks";
+import { setupDraft } from "../../state/setupDraft";
 import { AppIcon } from "../common/ui";
 import { appLine, DEFAULT_APPS } from "../onboarding/logic";
 
@@ -83,4 +87,14 @@ describe("the starter apps' one line", () => {
   it("is the first sentence of the description for an app Mini has no words for", () => {
     expect(appLine({ packageId: "com.acme.desk", name: "Desk", description: "Book a desk. Works in every office." })).toBe("Book a desk");
   });
+});
+
+it("the sidebar beside setup draws a picked app with the icon it will have there", async () => {
+  setIconProbeForTests(async () => true);
+  host = document.body.appendChild(document.createElement("div"));
+  setupDraft.value = { apps: [{ id: "dev.mini.files", name: "Files", icon: "data:image/svg+xml;utf8,own", state: "queued" }] };
+  try {
+    render(h(Sidebar, { locked: true }), host);
+    await vi.waitFor(() => expect(host?.querySelector(".sb-pending img")?.getAttribute("src")).toBe(packIcon("dev.mini.files")));
+  } finally { setupDraft.value = null; setIconProbeForTests(); }
 });
