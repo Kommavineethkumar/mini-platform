@@ -3,6 +3,7 @@ import { Avatar, Button, Disclosure, EmptyPanel, Icon, IconButton, MenuItem, Pil
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BookingForm, PasteBooking } from "./BookingForm";
 import { CopyButton, dots, TypeIcon } from "./parts";
+import type { TripCosts } from "./costs";
 import { ToSchedule } from "./dialogs";
 import { bookingEvent, TYPE_NAMES, type TripEvent } from "./plan";
 import type { Someone } from "./people";
@@ -33,7 +34,7 @@ function BookingCard({ b, people = [], desk, onBooked, onMenu }: { b: BookingOut
   );
 }
 
-export function BookingsTab({ data, desk, show, onShown }: { data: TripOut; desk: Desk; /** The booking to bring into sight. */ show: string | null; onShown: () => void }) {
+export function BookingsTab({ data, desk, costs, show, onShown }: { data: TripOut; desk: Desk; /** Where its costs are kept, while Shared costs is here. */ costs?: TripCosts | null; /** The booking to bring into sight. */ show: string | null; onShown: () => void }) {
   const { trip, bookings } = data, { fixed } = desk;
   const [open, setOpen] = useState<{ kind: "add" | "paste" } | { kind: "edit"; booking: BookingOut; made?: Made; claim?: boolean } | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; booking: BookingOut } | null>(null);
@@ -89,6 +90,7 @@ export function BookingsTab({ data, desk, show, onShown }: { data: TripOut; desk
     {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${menu.booking.title}`} onClose={() => setMenu(null)}>
       <MenuItem icon="edit" onClick={() => { setMenu(null); edit(menu.booking); }}>Edit…</MenuItem>
       {timed && <MenuItem icon="cal" onClick={() => { setMenu(null); setEvent(timed); }}>Add to Schedule…</MenuItem>}
+      {costs && !menu.booking.open && <MenuItem icon="users" onClick={() => { setMenu(null); costs.add(menu.booking); }}>Add its cost…</MenuItem>}
       <MenuItem icon="trash" danger onClick={() => { setMenu(null); void remove(menu.booking); }}>Delete</MenuItem>
     </Popover>}
     {event && <ToSchedule event={event} onClose={() => setEvent(null)} onAdded={() => { setEvent(null); desk.tell(`Added to Schedule: ${event.title}`); }} />}
