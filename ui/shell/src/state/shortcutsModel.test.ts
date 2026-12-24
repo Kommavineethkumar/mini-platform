@@ -175,7 +175,7 @@ describe("recording", () => {
     expect(checkChord("J", "closeView", "key", {}, mac).kind).toBe("invalid");
     expect(checkChord("Shift+J", "closeView", "key", {}, mac).kind).toBe("invalid");
     const alt = checkChord("Alt+J", "closeView", "key", {}, mac);
-    expect(alt.kind === "invalid" && alt.reason).toContain("Copy as call");
+    expect(alt.kind === "invalid" && alt.reason).toContain("shows the command behind an action");
     expect(checkChord("Alt+Shift+J", "closeView", "key", {}, win).kind).toBe("invalid");
     expect(checkChord("Escape", "closeView", "key", {}, mac).kind).toBe("invalid");
     expect(checkChord("F6", "closeView", "key", {}, mac).kind).toBe("ok");
@@ -199,7 +199,7 @@ describe("recording", () => {
     expect(DEFAULT_KEYS["commons.toggle"]).toBe("Mod+Shift+H");
     expect(formatChord("Mod+Shift+H", "mac")).toBe("⇧⌘H");
     expect(formatChord("Mod+Shift+H", "windows")).toBe("Ctrl+Shift+H");
-    expect(buildCatalog([], () => true, []).find((e) => e.cmd === "commons.toggle")).toMatchObject({ group: "Layout", title: "Stand in the Commons, or go back to the panes" });
+    expect(buildCatalog([], () => true, []).find((e) => e.cmd === "commons.toggle")).toMatchObject({ group: "Layout", title: "Show panes standing around you, or go back" });
   });
 
   it("names the action that holds a taken chord, so it can be moved", () => {

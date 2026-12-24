@@ -17,6 +17,7 @@ export interface RemoteBootstrapMeta {
 import type { SayDigest } from "./sayland";
 import type { HandDigest } from "./remotehand";
 import type { RunCardDigest } from "./runcard";
+import type { ToPhone } from "./tophone";
 import type { PadDigest } from "./phonepad";
 import type { TeamDigest } from "./teamcard";
 
@@ -313,6 +314,11 @@ export interface RemoteSnapshot {
    * there (title, pane or app, step titles and progress only). Taken out of `shell.statusItems` (as `RUNCARD_STATUS`).
    */
   runcard?: RunCardDigest | null;
+  /**
+   * Send to my phone: the few links and texts the person sent to their phone, held by the desktop shell until Done or for three
+   * days. Taken out of `shell.statusItems` (as `TOPHONE_STATUS`), so the top bar never shows it. Checked again as it arrives.
+   */
+  tophone?: ToPhone | null;
   /** The pad an app on the computer puts on the paired phone (`mini.phone`). Taken out of `shell.statusItems` (as `PHONEPAD_STATUS`). */
   phonepad?: PadDigest | null;
   /** What teammates handed to the person, and who asks them to join. Taken out of `shell.statusItems` (as `TEAM_STATUS`). */
@@ -387,6 +393,10 @@ export interface PairingStatus {
   localPortalRunning: boolean;
   availablePortals: { id: string; url: string; status: string }[];
   devices: PairedDeviceInfo[];
+  /** What the paired phones may do (absent while nothing is shared, and on an older host). */
+  scope?: string;
+  /** How long a phone stays paired from when it paired (absent while nothing is shared). */
+  deviceTtlMinutes?: number;
 }
 
 export interface StartPairingRequest {

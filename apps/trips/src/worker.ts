@@ -1,4 +1,5 @@
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
+import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { nextWidget, openScreen, type Glimpse } from "./cards";
@@ -7,6 +8,8 @@ import {
   bringsOf, type Booking, type BookingFields, type Contents, type PackFields, type PackItem, type PlanFields, type PlanItem, type Trip, type TripFields, type TripRow,
 } from "./core";
 import { addDays, dateText, daysBetween, dayTitle, localDay, localTime } from "./days";
+import { datesOut, type DatesOut } from "./dates";
+import { tripDates } from "./forSchedule";
 import { keptTrips } from "./kept";
 import { nextTrip, type NextOut } from "./nextTrip";
 import { EXTRAS, groupsOf, missing, NIGHTS_MAX, progressOf, suggest, usualGroup, type Answers, type Packable, type PackGroup, type Progress } from "./packs";
@@ -32,7 +35,7 @@ type Covered = Omit<BookingOut, "code" | "place" | "phone" | "note">;
 /** On a shared trip: whether the code and phone number of a booking stay with the person, and who booked it (an id or a name; "" for
  *  nobody yet). */
 interface OnShared { onlyMe?: boolean; bookedBy?: string }
-export interface TripOut extends Layout { today: string; trip: TripRow; bookings: BookingOut[]; packing: Progress & { groups: PackGroup[] }; /** On a shared trip. */ people?: Someone[]; bring?: BringOut[] }
+export interface TripOut extends Layout { today: string; trip: TripRow; bookings: BookingOut[]; packing: Progress & { groups: PackGroup[] }; /** On a shared trip. */ people?: Someone[]; bring?: BringOut[]; /** On a shared trip that has none yet: the ones that were suggested. */ dates?: DatesOut[] }
 export interface TripList { today: string; trips: TripRow[]; next?: { id: string; plan: Entry[]; packing: Progress }; deleted: { id: string; name: string; when: string }[] }
 export interface Lists { lists: { id: string; name: string; count: number }[]; trips: { id: string; name: string; dates?: string; count: number }[] }
 export type StartFrom = { from: "questions"; nights?: number; weather?: Answers["weather"]; plane?: boolean; extras?: string[] } | { from: "trip" | "list"; source: string };
@@ -61,6 +64,7 @@ export type Actions = {
   "trips.remove.v1": { input: Which & { items: string[] }; output: { removed: string[]; undo: Undo } };
   "trips.putback.v1": { input: { trip: string; key: string }; output: { trip: string } };
   "trips.kept.list.v1": { input: KeptListInput; output: KeptList };
+  "trips.dates.list.v1": { input: DatesInput; output: DatesList };
   "trips.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "trips.widget.next.v1": { input: Record<string, never>; output: WidgetData };
   "trips.launcher.open.v1": { input: { query?: string }; output: LauncherAnswer };
@@ -182,7 +186,7 @@ export default defineWorker<Actions>({
       today: day, trip: row, days: l.days.map((d) => ({ ...d, entries: d.entries.map(show) })), outside: l.outside.map(show), ideas: l.ideas,
       bookings: [...c.bookings].sort(byStart).map((b) => outOf(b, day, self)).map((b) => (open ? b : covered(b))),
       packing: { ...progressOf(c.packing), groups: groupsOf(c.packing) },
-      ...(trip.team ? { people: peopleOf(trip, c), bring: c.bring.map(({ by: _by, who, ...b }): BringOut => ({ ...b, ...(who ? { who: who.id } : {}) })) } : {}),
+      ...(trip.team ? { people: peopleOf(trip, c), bring: c.bring.map(({ by: _by, who, ...b }): BringOut => ({ ...b, ...(who ? { who: who.id } : {}) })), ...(!trip.from && c.dates.length ? { dates: datesOut(c.dates, trip.team.self.id, day) } : {}) } : {}),
     };
   },
 
@@ -362,6 +366,14 @@ export default defineWorker<Actions>({
   async "trips.kept.list.v1"(input, ctx) {
     const day = today();
     return keptTrips((await readTrips(ctx)).map((t) => rowOf(t, day)).sort(compareTrips), input);
+  },
+
+  async "trips.dates.list.v1"(input, ctx) {
+    if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
+    const range = parseDatesInput(input);
+    // Only what is inside the trips that touch these days is opened.
+    const trips = (await readTrips(ctx)).filter((t) => t.from && t.to && t.from <= range.to && t.to >= range.from), inside = await readIn(ctx, trips.map((t) => t.id));
+    return { icon: "map", dates: datesInRange(tripDates(trips.map((trip) => ({ trip, contents: inside.get(trip.id) ?? emptyContents() }))), range) };
   },
 
   async "trips.remind.v1"(_input, ctx) {
