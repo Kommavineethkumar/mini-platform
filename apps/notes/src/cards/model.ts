@@ -61,9 +61,11 @@ const depthOf = (indent: string): number => Math.min(3, Math.floor(indent.replac
 
 /** The most blocks a card can show; a note is read no further than that. */
 const BLOCKS = 14;
-/** What a card asks room for, and what it goes on to show where its row leaves it more. */
-const CODE_LINES = 4, CODE_MOST = 9;
-const TABLE_ROWS = 4, TABLE_MOST = 9;
+/** What a card asks room for, and the most it shows where its row leaves it more. */
+export const CODE_LINES = 4;
+const CODE_MOST = 9;
+export const TABLE_ROWS = 4;
+const TABLE_MOST = 9;
 /** A table's columns past these are hinted by a fade. */
 const TABLE_COLUMNS = 3;
 /** A line longer than this is cut: no card shows more of it, and a pasted page may be one line. */
@@ -93,7 +95,7 @@ function matchLine(lines: readonly string[], from: number, looked: readonly stri
 /** `line` from a little before the first word that was looked for, when that stands too far in for a card to reach. */
 function nearMatch(line: string, looked: readonly string[]): string {
   if (!looked.length || line.length < 120) return line;
-  const low = line.toLowerCase(), at = Math.min(...looked.map((w) => low.indexOf(w)).filter((i) => i >= 0));
+  const low = said(line).toLowerCase(), at = Math.min(...looked.map((w) => low.indexOf(w)).filter((i) => i >= 0));
   if (!Number.isFinite(at) || at < 90) return line;
   const from = line.indexOf(" ", at - 40);
   return `…${line.slice(from > 0 && from < at ? from + 1 : at)}`;
@@ -260,7 +262,7 @@ export function groupCards(notes: readonly NoteView[], { by, now, rank = (n) => 
 export const SIZE = {
   /** The least a column is wide, the most columns, and the most a card is wide. */
   column: 216, columns: 5, widest: 380,
-  gap: 12, group: 20, head: 34, foot: 24,
+  gap: 12, /* style-ok: counted with, not styled with */ group: 20, head: 34,
   padX: 14, padY: 26, title: 19, titleLines: 2, short: 22, shortLines: 5, line: 18, block: 5, code: 4, bodyTop: 5, footRow: 26,
   /** The most lines of a note on a card, and on one with a picture. */
   lines: 9, linesUnder: 4, picture: 104,

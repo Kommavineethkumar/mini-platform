@@ -68,7 +68,7 @@ export function NoteListHead({ query, setQuery, room, sortBy, toggleSort, readOn
       <Field value={query} onInput={setQuery} placeholder={ask?.placeholder ?? "Search notes"} icon="search" trailing={query ? undefined : <span class="search-key" aria-hidden="true" title="Press / to search"><Kbd>/</Kbd></span>} />
     </div>
     {/* "sliders", not the funnel: the chips below are the filters, and this one changes the order. Keyed, so leaving Trash turns its back button into New note (keeping focus) rather than into this one. */}
-    {(cards?.wide && cards.arrange) || <IconButton key="sort" icon="sliders" label={room ? (sortBy() === "title" ? "Sort my view by most recent" : "Sort my view by title") : (sortBy() === "title" ? "Sort by most recent" : "Sort by title")} onClick={() => void toggleSort()} />}
+    {cards?.wide ? cards.arrange : <IconButton key="sort" icon="sliders" label={room ? (sortBy() === "title" ? "Sort my view by most recent" : "Sort my view by title") : (sortBy() === "title" ? "Sort by most recent" : "Sort by title")} onClick={() => void toggleSort()} />}
     {cards?.toggle}
     {cards?.wide && !compact
       ? <Button kind="primary" icon={readOnly ? "lock" : "plus"} title={readOnly ? "View only: you can't add notes here" : undefined} onClick={startNew} disabled={readOnly}>New note</Button>

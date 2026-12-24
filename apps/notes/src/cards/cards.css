@@ -43,10 +43,10 @@
 .notes .item.note-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .notes .card-in { flex: 1; min-height: 0; display: flex; flex-direction: column; box-sizing: border-box; padding: var(--sp-35) var(--sp-35) var(--sp-3); }
 .notes .card-top { flex: none; display: flex; align-items: flex-start; gap: var(--sp-15); }
-.notes .item.note-card .title { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; overflow-wrap: anywhere; font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: calc(19px * var(--text-scale)); letter-spacing: -0.01em; }
+.notes .item.note-card .title { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; overflow-wrap: anywhere; font-size: var(--fs-body); font-weight: var(--fw-semibold); text-align: start; line-height: calc(19px * var(--text-scale)); letter-spacing: -0.01em; }
 .notes .item.note-card .pin, .notes .item.note-card .since-dot { height: calc(19px * var(--text-scale)); align-items: center; }
-.notes .item.note-card .since-dot { height: 7px; margin-top: calc(6px * var(--text-scale)); }
-.notes .card-body { flex: 1; min-height: 0; display: block; margin-top: 5px; /* style-ok: SIZE.bodyTop */ overflow: hidden; color: var(--ink2); line-height: calc(18px * var(--text-scale)); }
+.notes .item.note-card .since-dot { height: 7px; margin-top: var(--sp-15); }
+.notes .card-body { flex: 1; min-height: 0; display: block; margin-top: 5px; /* style-ok: SIZE.bodyTop */ overflow: hidden; color: var(--ink2); text-align: start; line-height: calc(18px * var(--text-scale)); }
 .notes .card-body[data-cut] { -webkit-mask-image: linear-gradient(#000 calc(100% - 26px), transparent); mask-image: linear-gradient(#000 calc(100% - 26px), transparent); /* style-ok: a mask, no colour is drawn */ }
 /* A note of a few words has the card to itself. */
 .notes .item.note-card[data-short] .title { -webkit-line-clamp: 5; font-size: var(--fs-lead); font-weight: var(--fw-medium); line-height: calc(22px * var(--text-scale)); }
@@ -79,7 +79,7 @@
 .notes .cb-cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: inset 0 -1px 0 var(--hair-0); font-variant-numeric: tabular-nums; }
 .notes .cb-th { color: var(--muted); }
 .notes .card-body :is(strong) { font-weight: var(--fw-semibold); color: var(--ink); }
-.notes .card-body code { font-family: var(--mono); font-size: .92em; color: var(--muted); }
+.notes .card-body code { font-family: var(--mono); font-size: var(--fs-meta); color: var(--muted); }
 .notes .card-body .cw-link { color: var(--ink2); text-decoration: underline; text-decoration-color: var(--hair3); text-underline-offset: 2px; }
 .notes .card-body .cw-tag { color: var(--muted); }
 
@@ -104,7 +104,7 @@
 .notes .cards-wide .list-foot { padding-inline: var(--sp-2); }
 
 /* While the notes are read. */
-.notes .cards-wait { display: grid; grid-template-columns: repeat(auto-fill, minmax(216px, 1fr)); gap: var(--sp-3); padding: calc(34px * var(--text-scale)) var(--sp-4) var(--sp-4); }
+.notes .cards-wait { display: grid; grid-template-columns: repeat(auto-fill, minmax(216px, 1fr)); gap: var(--sp-3); padding: var(--sp-8) var(--sp-4) var(--sp-4); }
 .notes .cards-ghost { display: flex; flex-direction: column; gap: var(--sp-25); min-height: 132px; box-sizing: border-box; padding: var(--sp-35); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 
 @media (prefers-contrast: more) { .notes .item.note-card { box-shadow: inset 0 0 0 1px var(--hair3); } }

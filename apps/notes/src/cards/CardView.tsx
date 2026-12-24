@@ -7,7 +7,7 @@ import { agentsOnlyRead, words, type NoteView } from "../core";
 import { KIND_ICON, KIND_LABEL } from "../kinds";
 import { pictureName } from "../pictures/model";
 import { useNear, usePicture } from "../pictures/shown";
-import { CLAMP, apart, cardOf, nextTask, type Block, type Piece } from "./model";
+import { CLAMP, CODE_LINES, TABLE_ROWS, apart, cardOf, nextTask, type Block, type Piece } from "./model";
 
 export type NoteRowPeer = CollabPeerLike;
 export type TickTask = (note: NoteView, task: Extract<Block, { k: "task" }>, done: boolean) => void;
@@ -36,17 +36,17 @@ function Body({ blocks, re, next, ticks, roomy }: { roomy: boolean; blocks: read
   return <>{blocks.map((b, i) => {
     const gap = apart(blocks[i - 1], b) ? " cb-gap" : "";
     switch (b.k) {
-      case "item": return <span key={i} class={`cb cb-item${gap}`} style={inset(b.depth)}><i class="cb-mark" aria-hidden="true">{b.mark}</i><span class="cb-words" dir="auto" style={clamp(b.k, roomy)}><Words text={b.text} re={re} /></span></span>;
+      case "item": return <span key={i} class={`cb cb-item${gap}`} dir="auto" style={inset(b.depth)}><i class="cb-mark" dir="ltr" aria-hidden="true">{b.mark}</i><span class="cb-words" style={clamp(b.k, roomy)}><Words text={b.text} re={re} /></span></span>;
       case "task": return (
-        <span key={i} class={`cb cb-item cb-task${gap}`} style={inset(b.depth)} data-done={b.done ? "" : undefined}>
+        <span key={i} class={`cb cb-item cb-task${gap}`} dir="auto" style={inset(b.depth)} data-done={b.done ? "" : undefined}>
           <i class="cb-box" data-tick={ticks && b.raw ? i : undefined} data-next={ticks && b === next ? "" : undefined} aria-hidden="true">{b.done && <Icon name="check" size={10} />}</i>
-          <span class="sr-only">{b.done ? "Done: " : "To do: "}</span><span class="cb-words" dir="auto" style={clamp(b.k, roomy)}>{b.text.length ? <Words text={b.text} re={re} /> : "Empty to-do"}</span>
+          <span class="sr-only" dir="ltr">{b.done ? "Done: " : "To do: "}</span><span class="cb-words" style={clamp(b.k, roomy)}>{b.text.length ? <Words text={b.text} re={re} /> : "Empty to-do"}</span>
         </span>
       );
-      case "code": return <span key={i} class={`cb cb-code${gap}`} dir="ltr">{b.lines.map((l, k) => <span key={k}>{l || " "}</span>)}</span>;
+      case "code": return <span key={i} class={`cb cb-code${gap}`} dir="ltr">{(roomy ? b.lines : b.lines.slice(0, CODE_LINES)).map((l, k) => <span key={k}>{l || " "}</span>)}</span>;
       case "table": return (
         <span key={i} class={`cb cb-table${gap}`} data-wide={b.wide ? "" : undefined} style={{ gridTemplateColumns: `repeat(${b.rows[0]?.length ?? 1}, minmax(0, auto))` }}>
-          {b.rows.map((r, y) => (b.rows[0] ?? []).map((_, x) => <span key={`${y}:${x}`} class={y ? "cb-cell" : "cb-cell cb-th"} dir="auto"><Words text={r[x] ?? []} re={re} /></span>))}
+          {(roomy ? b.rows : b.rows.slice(0, TABLE_ROWS)).map((r, y) => (b.rows[0] ?? []).map((_, x) => <span key={`${y}:${x}`} class={y ? "cb-cell" : "cb-cell cb-th"} dir="auto"><Words text={r[x] ?? []} re={re} /></span>))}
         </span>
       );
       default: return <span key={i} class={`cb cb-${b.k}${gap}`} dir="auto" style={clamp(b.k, roomy)}><Words text={b.text} re={re} /></span>;

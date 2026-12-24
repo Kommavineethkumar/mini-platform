@@ -121,6 +121,7 @@ function Placed(p: CardGridProps & { size: Size }) {
     let frame = 0;
     const look = () => {
       frame = 0;
+      spot.current.top = el.scrollTop;
       const { layout: l, p: now } = live.current, next = range(l);
       setSeen((s) => (s?.[0] === next?.[0] && s?.[1] === next?.[1] ? s : next));
       keepAnchor(l);

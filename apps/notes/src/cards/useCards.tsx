@@ -122,7 +122,7 @@ export function useCards({ workspace, readOnlyRef, selRef }: NotesRefs, host: Ca
   const hold = (n: NoteView) => { if (!heldNow.current.has(n.id)) setHeld((h) => (h.has(n.id) ? h : new Map(h).set(n.id, n.updatedAt))); };
 
   const made = useMemo(() => {
-    if (!active || !shown) return null;
+    if (!wide || !shown) return null;
     // A search ranks its answer itself.
     if (looked) return { groups: [{ id: "found", label: "", items: shown }], rows: shown };
     const rank = (n: NoteView) => held.get(n.id) ?? n.updatedAt;
@@ -135,11 +135,12 @@ export function useCards({ workspace, readOnlyRef, selRef }: NotesRefs, host: Ca
     const groups = groupCards(sortCards(all, sort, rank, !host.own), { by, now: Date.now(), sort, rank, ...(first ? { first: { label: first.label, ...(first.color ? { color: first.color } : {}), ids: new Set(first.items.map((n) => n.id)) } } : {}) });
     // Under two tags a note has two cards, and is still one note to pick.
     return { groups, rows: by === "tag" ? [...new Set(groups.flatMap((g) => g.items))] : groups.flatMap((g) => g.items) };
-  }, [active, shown, notes, host.trash, past.notes, held, looked, by, sort, kind, tag, quick, host.own, host.first]);
+  }, [wide, shown, notes, host.trash, past.notes, held, looked, by, sort, kind, tag, quick, host.own, host.first]);
 
-  // While a search is on its way the cards of a moment ago stay, set back, so that typing does not make the page blink.
+  // While a search is on its way the cards of a moment ago stay, set back, so that typing does not make the page blink; and
+  // while a note is open they are not worked out again with each of its saves.
   const before = useRef(made);
-  if (made || !host.searching || !active) before.current = made;
+  if (made || !active || (wide && !host.searching)) before.current = made;
   const cards = before.current;
 
   // ---- to a note and back
@@ -201,10 +202,11 @@ export function useCards({ workspace, readOnlyRef, selRef }: NotesRefs, host: Ca
   const press = useRef<(n: NoteView, trash: boolean) => void>(() => {});
   const open = useCallback((n: NoteView) => { hold(n); press.current(n, false); }, []);
 
-  const arrange = wide && <>
+  // A search has an order of its own.
+  const arrange = wide && !looked && <>
     {host.compact
       ? <IconButton icon="sliders" label="Arrange the cards" haspopup="menu" expanded={!!menu} onClick={(e) => openMenu(e)} />
-      : <Button kind="ghost" icon="sliders" class="cards-by" haspopup="menu" expanded={!!menu} label={`Arrange the cards, now by ${GROUP_LABEL[by].toLowerCase()}`} onClick={(e) => openMenu(e)}>{looked ? "Best match" : `By ${GROUP_LABEL[by].toLowerCase()}`}<Icon name="down" size={12} /></Button>}
+      : <Button kind="ghost" icon="sliders" class="cards-by" haspopup="menu" expanded={!!menu} label={`Arrange the cards, now by ${GROUP_LABEL[by].toLowerCase()}`} onClick={(e) => openMenu(e)}>{`By ${GROUP_LABEL[by].toLowerCase()}`}<Icon name="down" size={12} /></Button>}
     {menu && <Popover x={menu.x} y={menu.y} width={200} label="Arrange the cards" onClose={() => setMenu(undefined)}>
       <div class="cap cards-cap" aria-hidden="true">Group by</div>
       {(["day", "tag", "kind"] as const).map((g) => <MenuItem key={g} icon={GROUP_ICON[g]} check={by === g} onClick={() => { setMenu(undefined); keep({ on: true, by: g }); host.announce(`Grouped by ${GROUP_LABEL[g].toLowerCase()}.`); }}>{GROUP_LABEL[g]}</MenuItem>)}
