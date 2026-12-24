@@ -50,7 +50,7 @@ describe("a page that is not to be trusted", () => {
     [{ "@type": "Product", name: "A".repeat(100_000), offers: Array.from({ length: 5000 }, () => ({ price: "1e999", priceCurrency: "INR" })) }],
     [{ "@type": "Product", name: { name: { name: "x" } }, offers: { offers: { offers: { price: -5, priceCurrency: "ZZZ" } } } }],
     [{ "@type": ["Product"], name: null, offers: [null, 5, "₹5", { price: { value: 5 }, priceCurrency: ["INR"] }] }],
-    ["{\"@type\":\"Product\",\"offers\":" + "[".repeat(5000)],
+    [`{"@type":"Product","offers":${"[".repeat(5000)}`],
   ])("makes no price of broken data", (d) => { expect(readShop({ url: "https://x.example/", lines: ["Thing"], data: [d] }).price).toBeNull(); });
   it("goes by the tab's address, not the one the page gives", () => { expect(shopPage({ v: 1, url: "https://other.example", lines: ["x"] }, "https://mine.example/")?.url).toBe("https://mine.example/"); });
   it("is no page when it answers nonsense", () => { for (const x of [null, 1, "a", [], {}, { v: 1 }, { v: 1, lines: "a" }]) expect(shopPage(x, "https://x.example/")).toBeNull(); });
