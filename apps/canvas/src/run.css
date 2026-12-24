@@ -1,8 +1,8 @@
 /* What runs the agent on its own chat's board (useRun.tsx). The paper and the keys are the kit's own: paper stays paper in the dark. */
 .canvas-app .run-note { position: absolute; z-index: 5; width: 150px; padding: 8px 11px 7px; border-radius: 4px; background: #ffe37a; color: #17181c; box-shadow: 0 3px 0 rgb(0 0 0 / .18); transform-origin: 0 0; pointer-events: none; animation: run-in var(--dur-slow) var(--ease) backwards; } /* style-ok: a slip of the kit's paper, in board units */
 .canvas-app .run-note[data-file] { background: #d6eaff; } /* style-ok: the kit's blue paper */
-.canvas-app .run-note p { margin: 0; font-size: 14px; line-height: 18px; font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; } /* style-ok: board units */
-.canvas-app .run-note small { display: flex; align-items: center; gap: 6px; margin-top: 5px; font-size: 11.5px; line-height: 14px; } /* style-ok: board units */
+.canvas-app .run-note p { margin: 0; font-size: calc(14px * var(--text-scale)); line-height: calc(18px * var(--text-scale)); font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; } /* style-ok: board units */
+.canvas-app .run-note small { display: flex; align-items: center; gap: 6px; margin-top: 5px; font-size: calc(11.5px * var(--text-scale)); line-height: calc(14px * var(--text-scale)); } /* style-ok: board units */
 .canvas-app .run-note i { flex: none; width: 9px; height: 9px; border-radius: var(--r-round); background: #ff8a3d; } /* style-ok: the kit's own orange, on paper */
 .canvas-app .run-note[data-state="taken"] i { background: #12a566; } /* style-ok: the kit's own green, on paper */
 .canvas-app .run-note[data-state="lost"] i { background: #8a8672; } /* style-ok: on paper */
