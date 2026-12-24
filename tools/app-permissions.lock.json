@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.66.1",
+    "version": "1.67.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -90,7 +90,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.62.0",
+    "version": "1.63.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -137,7 +137,7 @@
     }
   },
   "dev.mini.canvas": {
-    "version": "0.24.0",
+    "version": "0.25.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -364,7 +364,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.57.0",
+    "version": "1.58.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -487,7 +487,7 @@
     }
   },
   "dev.mini.reader": {
-    "version": "1.20.0",
+    "version": "1.21.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -495,6 +495,9 @@
           "files.picture.keep.v1",
           "files.create.v1",
           "files.folder.create.v1",
+          "notes.beside.find.v1",
+          "notes.beside.add.v1",
+          "notes.beside.undo.v1",
           "teamboard.task.create.v1",
           "teamboard.tasks.list.v1",
           "schedule.event.create.v1",
