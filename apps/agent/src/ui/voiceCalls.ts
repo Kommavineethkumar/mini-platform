@@ -20,7 +20,8 @@ export class Calls {
   }
   call(name: string, args?: unknown): Promise<unknown> { return this.link ? this.link.call(name, args) : Promise.reject(new Error("Voice is not running.")); }
   private open() {
-    const link = this.link = this.mini.link?.consume(VOICE_SESSION_LINK, { range: "^1.0.0" });
+    const link = this.mini.link?.consume(VOICE_SESSION_LINK, { range: "^1.0.0" });
+    this.link = link;
     if (!link) return;
     const status = (s: LinkConsumer["status"]) => {
       const ready = s.state === "up" && !!s.peer?.features.includes("calls");
@@ -29,7 +30,7 @@ export class Calls {
     this.offs = [link.on("status", status), link.on("state", (d) => { const v = parseVoiceSession(d); if (v) this.set({ ready: this.state.ready, on: v.phase === "error" ? null : v.call }); })];
     status(link.status);
   }
-  private close() { this.offs.forEach((f) => f()); this.offs = []; this.link?.close(); this.link = undefined; this.state = NO_CALL; }
+  private close() { for (const off of this.offs) off(); this.offs = []; this.link?.close(); this.link = undefined; this.state = NO_CALL; }
   private set(next: CallState) {
     // Voice publishes with every word heard; only what the buttons show is news here.
     if (next.ready === this.state.ready && next.on?.since === this.state.on?.since && next.on?.title === this.state.on?.title) return;
@@ -39,4 +40,8 @@ export class Calls {
 }
 const shared = new WeakMap<Mini, Calls>();
 /** The calls of this frame. */
-export const callsOf = (mini: Mini): Calls => { let c = shared.get(mini); if (!c) shared.set(mini, c = new Calls(mini)); return c; };
+export function callsOf(mini: Mini): Calls {
+  const calls = shared.get(mini) ?? new Calls(mini);
+  shared.set(mini, calls);
+  return calls;
+}
