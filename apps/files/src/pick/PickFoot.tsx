@@ -15,8 +15,8 @@ export const pickedWords = (rows: readonly { kind: string; size: number }[]) => 
   return { count: `${rows.length} picked`, size: files.length ? formatBytes(bytes) : "" };
 };
 
-export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopyNames, onClear, onCompare, onReady, onZip, onPapers, pages, share }: {
-  picks: Picks; busy: boolean; onMove: () => void; onCopy: () => void; onRename: () => void; onTrash: () => void; onCopyNames: () => void; onClear: () => void; onCompare?: () => void; onReady?: () => void; onZip?: () => void; onPapers?: () => void; /** Their pages in one PDF (pdfpages/). */ pages?: { label: string; open: () => void }; share?: { label: string; open: () => void };
+export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopyNames, onClear, onCompare, onReady, onZip, onPapers, pages, smaller, share }: {
+  picks: Picks; busy: boolean; onMove: () => void; onCopy: () => void; onRename: () => void; onTrash: () => void; onCopyNames: () => void; onClear: () => void; onCompare?: () => void; onReady?: () => void; onZip?: () => void; onPapers?: () => void; /** Their pages in one PDF (pdfpages/). */ pages?: { label: string; open: () => void }; /** Make the picked PDFs smaller (smallpdf/). */ smaller?: { label: string; open: () => void }; share?: { label: string; open: () => void };
 }) {
   const { count, size } = pickedWords(picks.picked);
   return <fieldset class="pick-bar" aria-label="Picked items" data-mini-region="file-column/picked" data-mini-region-label="Picked items"
@@ -28,6 +28,7 @@ export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopy
       <MoreMenu label="More for picked items" menuLabel="Picked items" groups={[[
         { key: "copy-names", label: "Copy names", icon: "copy", onSelect: onCopyNames },
         ...(pages ? [{ key: "pdf-pages", label: pages.label, icon: "layers", disabled: busy, onSelect: pages.open }] : []),
+        ...(smaller ? [{ key: "smaller-pdf", label: smaller.label, icon: "sliders", disabled: busy, onSelect: smaller.open }] : []),
         ...(onZip ? [{ key: "zip", label: "Make a zip", icon: "box", disabled: busy, onSelect: onZip }] : []),
         { key: "pick-all", label: "Pick all shown", icon: "list", onSelect: picks.all },
       ]]} />

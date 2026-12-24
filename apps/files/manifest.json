@@ -227,6 +227,13 @@
       "default": false
     },
     {
+      "key": "labsSmallPdf",
+      "type": "boolean",
+      "title": "Labs: Make a PDF smaller",
+      "description": "Adds “Make it smaller…” to a PDF's More menu, and to picked PDFs. Choose what the copy is for: reading on a screen, a form that allows only so many MB, or the same quality with nothing left over in the file. You see the real size of each before anything is saved, and can compare a page before and after. Text, links and forms stay as they are. Everything happens on this device, your own file is never touched, and one Undo takes the copy away. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsAskFolder",
       "type": "boolean",
       "title": "Labs: Ask this folder",

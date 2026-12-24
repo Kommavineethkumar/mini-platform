@@ -21,7 +21,7 @@ const PIECE = 4 * 1024 * 1024;
 
 export interface Opened { file: PdfFile; bytes: number; facts: Facts; /** What is drawn. */ shown: PdfDocument; close: () => void }
 
-async function readAll(path: string, size: number, go: () => boolean, far: (share: number) => void): Promise<Uint8Array> {
+export async function readAll(path: string, size: number, go: () => boolean, far: (share: number) => void): Promise<Uint8Array> {
   const out = new Uint8Array(size);
   let next = 0, got = 0;
   // A few pieces at a time: most of the wait is on the way here.
@@ -54,9 +54,9 @@ function inTurn<T>(work: () => Promise<T>): Promise<T> {
   gate = mine.catch(() => {});
   return mine;
 }
-const show = (pieces: Pieces) => inTurn(() => openPdf(asSource(pieces)));
+export const show = (pieces: Pieces) => inTurn(() => openPdf(asSource(pieces)));
 /** A close that never ends does not hold up what comes after it. */
-const putAway = (doc: PdfDocument) => inTurn(() => Promise.race([doc.destroy().catch(() => {}), new Promise<void>((ok) => { setTimeout(ok, 3000); })]));
+export const putAway = (doc: PdfDocument) => inTurn(() => Promise.race([doc.destroy().catch(() => {}), new Promise<void>((ok) => { setTimeout(ok, 3000); })]));
 
 /** Opens a PDF, or a picture as a PDF of one page. `held` is what the others take already. */
 export async function openFile(path: string, held: number, go: () => boolean, far: (share: number) => void): Promise<Opened> {
@@ -84,7 +84,7 @@ export async function openFile(path: string, held: number, go: () => boolean, fa
 }
 
 export interface Drawn { url: string; w: number; h: number }
-async function draw(shown: PdfDocument, at: number, long: number): Promise<{ canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; page: Awaited<ReturnType<PdfDocument["getPage"]>> }> {
+export async function draw(shown: PdfDocument, at: number, long: number): Promise<{ canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; page: Awaited<ReturnType<PdfDocument["getPage"]>> }> {
   const page = await shown.getPage(at + 1), whole = page.getViewport({ scale: 1 }), viewport = page.getViewport({ scale: Math.min(6, long / Math.max(whole.width, whole.height, 1)) });
   const canvas = document.createElement("canvas"), ctx = canvas.getContext("2d", { willReadFrequently: true });
   canvas.width = Math.max(1, Math.round(viewport.width)); canvas.height = Math.max(1, Math.round(viewport.height));
