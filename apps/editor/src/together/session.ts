@@ -88,7 +88,7 @@ export class Session {
   constructor(readonly info: SessionInfo, readonly room: Room, private readonly buffers: Buffers, at: { base: Text; v: number; seen: Record<string, number> }, private readonly hosted: () => boolean, private readonly changed: () => void, private readonly tooLong: (typed: boolean) => void) {
     this.path = info.path;
     this.port = new RoomPort(room, () => !this.stopped);
-    this.open = info.mine || !room.readOnly;
+    this.open = info.mine || !this.readOnly;
     this.seenHost = Date.now();
     const state = buffers.state(this.path), copy = copyAt(at.base, at.v);
     if (!state) throw new Error("the text is not open");
@@ -123,7 +123,8 @@ export class Session {
   get offline(): boolean { return this.room.status === "offline" || this.room.status === "loading"; }
   get shut(): boolean { return this.room.status === "access-removed" || this.room.status === "closed"; }
   get ended(): boolean { return this.engine.ended || this.shut; }
-  get readOnly(): boolean { return this.room.readOnly; }
+  /** They may not write here, or their Mini is too old to. */
+  get readOnly(): boolean { return !this.port.writable(); }
   get aside(): string | null { return this.engine.aside; }
   letGo(): void { this.engine.aside = null; this.changed(); }
   /** Typing that nobody else has yet. */
@@ -164,7 +165,7 @@ export class Session {
     const here = (p: CollabPeer) => p.id === this.info.owner.id && (p.live as { h?: unknown } | undefined)?.h === 1;
     if (this.info.mine || peers.some(here) || this.hosted()) this.seenHost = now;
     this.away = !this.info.mine && this.room.status === "live" && now > this.seenHost + AWAY_MS && now > this.liveSince + (this.liveSince ? AWAY_BACK_MS : 0);
-    const open = this.info.mine || (!this.away && !this.ended && !this.room.readOnly);
+    const open = this.info.mine || (!this.away && !this.ended && !this.readOnly);
     if (open !== this.open) { this.open = open; this.buffers.change(this.path, mayType(open)); }
 
     const known = new Set(this.people.map((p) => p.session)), mine = unsent(copy), was = new Map(peersNow(state).map((p) => [p.session, p]));

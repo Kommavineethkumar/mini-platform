@@ -47,7 +47,7 @@ export interface Snap {
 }
 interface Kept { files: Record<string, string>; ending: string[] }
 
-const KEPT = "mini.editor.together.v1:", OFFER_MS = 1_500, SWEEP_MS = 1_500, OPS = 50, PARTS = 8;
+const KEPT = "mini.editor.together.v1:", OFFER_MS = 1_500, SWEEP_MS = 1_500, BEAT_MS = 25_000, SIGN_MS = 75_000, OPS = 50, PARTS = 8;
 const api = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
 const readKept = (x: unknown): Kept => {
   const r = (typeof x === "object" && x !== null ? x : {}) as { files?: unknown; ending?: unknown };
@@ -72,12 +72,26 @@ export class Desk {
   private wanted: string | null = null;
   private ui: Pick<Snap, "dialog" | "busy" | "error"> = { dialog: null, busy: false, error: null };
   private told = "";
+  /** When the entry of a file last changed, as far as is known: its owner writes it anew while their Editor is out of sight. */
+  private signs = new Map<string, { seq: number; at: number }>();
+  private hidden = false;
+  private beating: ReturnType<typeof setInterval>;
+  private stopVisible: () => void;
   snap: Snap = { team: null, others: [], bar: null, offer: null, dialog: null, busy: false, error: null };
 
   constructor(private readonly host: EditorHost) {
     const c = api();
     if (c) this.stopScope = c.onScope((s) => { if (s.key !== this.scope?.key || this.lobby?.status === "closed") void this.enter(); else { this.scope = s; this.changed(); } });
+    // Out of sight, a room says no more who is there. The others would take that for having left, and stop typing.
+    this.stopVisible = mini.on("visibility", (v) => { this.hidden = v === false; this.beat(); });
+    this.beating = setInterval(() => this.beat(), BEAT_MS);
     void this.enter();
+  }
+  private beat(): void { if (this.hidden && this.online) for (const s of this.sessions.values()) if (s.info.mine && !s.ended) void this.list(s.info.id, s.path); }
+  /** Write, or write anew, the entry others find a file by. */
+  private async list(id: string, path: string): Promise<void> {
+    const self = this.self, e = this.lobby?.get(liveId(id)), was = e ? readLive(liveId(id), e.value, e.by) : null, now = Date.now();
+    if (self) try { await this.lobby?.update(liveId(id), { t: "file", name: basename(path), by: { id: self.id, name: self.name }, at: was?.at ?? now, sign: now }); } catch { /* the next sign tries again */ }
   }
   subscribe = (fn: () => void): (() => void) => { this.subs.add(fn); return () => { this.subs.delete(fn); }; };
 
@@ -85,7 +99,8 @@ export class Desk {
   stop(): void {
     this.stopped = true;
     this.gen++;
-    this.stopScope();
+    this.stopScope(); this.stopVisible();
+    clearInterval(this.beating);
     this.leave();
     nameShared("together", null);
   }
@@ -97,7 +112,7 @@ export class Desk {
     for (const s of this.sessions.values()) s.close();
     this.sessions.clear();
     if (this.lobby && this.lobby.status !== "closed") this.lobby.close();
-    this.lobby = null; this.told = ""; this.mayOffer = false; this.joining.clear(); this.clearing.clear();
+    this.lobby = null; this.told = ""; this.mayOffer = false; this.joining.clear(); this.clearing.clear(); this.signs.clear();
     this.kept = { files: {}, ending: [] };
     this.ui = { dialog: null, busy: false, error: null };
   }
@@ -116,8 +131,10 @@ export class Desk {
       if (gen !== this.gen) { room.close(); return; }
       this.kept = readKept(raw);
       this.lobby = room;
-      const again = () => { if (this.lobby === room) { this.finish(); this.wantedNow(); this.changed(); } };
-      this.offs = [room.subscribe("change", again), room.subscribe("access", again), room.subscribe("status", again), room.subscribe("presence", again)];
+      const again = () => { if (this.lobby === room) { this.watch(room); this.finish(); this.wantedNow(); this.changed(); } };
+      this.offs = [room.subscribe("change", again), room.subscribe("access", again), room.subscribe("status", again), 
+        // Who just came would hear only with the next sign what can be joined: this one comes at once.
+        room.subscribe("presence", (e) => { if (e.joined?.length && this.told) { this.told = "?"; } again(); })];
       // Another window of this Mini may have the file: it says so within a moment.
       setTimeout(() => { if (this.lobby === room) { this.mayOffer = true; this.changed(); } }, OFFER_MS);
       again();
@@ -133,7 +150,15 @@ export class Desk {
     this.told = key;
     try { this.lobby.setPresence({ live: ids.length ? { h: ids } : null }); } catch { this.told = "?"; }
   }
-  private hosted(id: string, by: string): boolean {
+  private watch(room: Room): void {
+    for (const e of room.entries()) {
+      const was = this.signs.get(e.id), now = Date.now();
+      if (was?.seq !== e.seq && !e.pending) this.signs.set(e.id, { seq: e.seq, at: was ? now : now - Math.abs(now - e.at) });
+    }
+  }
+  /** Whether the Editor of the one whose file it is has it going now. */
+  private hosted(id: string, by: string): boolean { return this.seen(id, by) || (this.signs.get(liveId(id))?.at ?? 0) > Date.now() - SIGN_MS; }
+  private seen(id: string, by: string): boolean {
     return (this.lobby?.freshPresence?.() ?? this.lobby?.presence() ?? []).some((p) => { const h = (p.live as { h?: unknown } | undefined)?.h; return p.id === by && Array.isArray(h) && h.includes(id); });
   }
   private all(): Live[] { return this.lobby && !["closed", "access-removed"].includes(this.lobby.status) ? this.lobby.entries().flatMap((e) => readLive(e.id, e.value, e.by) ?? []) : []; }
@@ -148,7 +173,7 @@ export class Desk {
     const front = this.host.front(), s = [...this.sessions.values()].find((x) => x.path === front), me = this.self?.id;
     this.tellHosting();
     const others = team ? this.all().filter((l) => l.by.id !== me && !this.sessions.has(l.id) && this.hosted(l.id, l.by.id)).sort((a, b) => b.at - a.at) : [];
-    const left = this.mayOffer && this.online && me ? Object.entries(this.kept.files).find(([id]) => !this.sessions.has(id) && !this.kept.ending.includes(id) && !this.hosted(id, me)) : undefined;
+    const left = this.mayOffer && this.online && me ? Object.entries(this.kept.files).find(([id]) => !this.sessions.has(id) && !this.kept.ending.includes(id) && !this.seen(id, me)) : undefined;
     const next: Snap = { team, others, bar: s ? this.barOf(s) : null, offer: left ? { id: left[0], name: basename(left[1]) } : null, ...this.ui };
     nameShared("together", s && !s.ended ? { key: KEY + s.info.id, title: s.info.mine ? `${basename(s.path)}, together` : `${s.info.name}, together` } : null);
     if (JSON.stringify(next) === JSON.stringify(this.snap)) return;
@@ -214,8 +239,9 @@ export class Desk {
       const path = this.kept.files[id];
       if (!path || !this.host.state(path)) throw new Error("the file was closed");
       this.begin(new Session({ id, path, name: basename(path), mine: true, owner: self }, room, this.host, { base: doc, v: 0, seen: {} }, () => true, () => this.changed(), (typed) => this.tooLong(id, typed)));
-      await lobby.update(liveId(id), { t: "file", name: basename(path), by: { id: self.id, name: self.name }, at: Date.now() });
+      await this.list(id, path);
       if (gen !== this.gen) return;
+      if (!lobby.get(liveId(id))) throw new Error("not listed");
       this.ui = { dialog: null, busy: false, error: null };
       this.changed();
     } catch {
@@ -301,9 +327,8 @@ export class Desk {
       this.kept.files[id] = next;
       if (!s) continue;
       s.path = next;
-      const e = this.lobby?.get(liveId(id)), was = e ? readLive(liveId(id), e.value, e.by) : null, self = this.self;
       if (!mayHaveComments(next)) { this.stopFile(id); mini.ui.toast(`${basename(next)} may hold keys, so editing it together has stopped`); }
-      else if (was && self) void this.lobby?.update(liveId(id), { t: "file", name: basename(next), by: { id: self.id, name: self.name }, at: was.at }).catch(() => {});
+      else void this.list(id, next);
     }
     if (any) { void this.keep(); this.changed(); }
   }
@@ -381,8 +406,7 @@ export class Desk {
       const step = between(state.doc, found.base);
       if (!step.empty) this.host.change(path, { changes: step, userEvent: "input.together" });
       this.begin(new Session({ id, path, name: basename(path), mine: true, owner: self }, room, this.host, found, () => true, () => this.changed(), (typed) => this.tooLong(id, typed)));
-      const e = this.lobby?.get(liveId(id));
-      if (!e) await this.lobby?.update(liveId(id), { t: "file", name: basename(path), by: { id: self.id, name: self.name }, at: Date.now() });
+      await this.list(id, path);
       if (!step.empty) mini.ui.toast(`${basename(path)} has what was typed together. Undo brings back your own.`);
     } catch {
       room?.close();

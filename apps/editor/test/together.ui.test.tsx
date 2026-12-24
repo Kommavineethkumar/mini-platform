@@ -277,6 +277,13 @@ describe("one's own file", () => {
     await type(0, "Ada ");
     await until(() => expect(ben.text).toBe(`Ada Ben ${PLAN}`));
   });
+  it("still says that it is there while Mini is out of sight", async () => {
+    await mount(); await start();
+    const entry = () => [...team.space("w:ws-a|together").values()][0], was = entry()?.seq;
+    await say("visibility", false);
+    await until(() => expect(entry()?.seq).toBeGreaterThan(was ?? 0));
+    expect(JSON.stringify(entry()?.value)).toContain("plan.txt");
+  });
   it("can also stop it then", async () => {
     await mount(); const ben = await start(); ben.go();
     act(() => render(null, root)); root.remove();
@@ -360,6 +367,16 @@ describe("a teammate's file", () => {
     expect(doc()).toBe(PLAN);
     await act(async () => { new Ben("benstext01", true); });
     await until(() => expect(editor().state.readOnly).toBe(false));
+  }, 15_000);
+  it("goes on while its owner's Editor is only out of sight", async () => {
+    const { ben, lobby } = await joined(), space = team.space("w:ws-a|together"), e = space.get("f.benstext01");
+    if (!e) throw new Error("no entry");
+    await act(async () => { lobby.close(); ben.go(); });
+    space.set(e.id, { ...e, value: { ...(e.value as object), sign: 1 }, seq: ++team.seq });
+    await act(async () => { team.tell("change", "w:ws-a|together"); });
+    await settle(8_000);
+    expect(text(bar())).not.toContain("away");
+    expect(editor().state.readOnly).toBe(false);
   }, 15_000);
   it("says when its owner stopped, and keeps the text", async () => {
     const { ben, lobby } = await joined();
