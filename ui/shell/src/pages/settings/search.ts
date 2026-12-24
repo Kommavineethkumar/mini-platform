@@ -160,10 +160,11 @@ export function searchSettings(sections: readonly SearchableSection[], q: string
     let best = { score: byName, match: undefined as string | undefined };
     // An experiment's name is often an everyday word ("Pair"), so the settings that mean it come before the experiment.
     const share = s.value === "labs" ? 0.7 : 0.9;
+    const same = (k: string) => k.toLowerCase() === query.toLowerCase();
     for (const k of kws) {
       const sc = Math.round(score(k) * share);
       // As good as another one, but the very words typed ("run tests"): those are the ones meant.
-      if (sc > best.score || (sc > 0 && sc === best.score && k.toLowerCase() === query.toLowerCase())) best = { score: sc, match: k };
+      if (sc > best.score || (sc > 0 && sc === best.score && same(k) && !!best.match && !same(best.match))) best = { score: sc, match: k };
     }
     // A nav word that names no row ("history") only says why the section is here, so it is not shown as if it were a setting.
     const navOnly = best.match && !(s.keywords ?? SECTION_KEYWORDS[s.value] ?? []).includes(best.match) && !ROW_IDS[s.value]?.[best.match.toLowerCase()];
