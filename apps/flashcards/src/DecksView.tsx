@@ -11,9 +11,11 @@ import { More, Words } from "./parts";
 const about = (d: DeckRow) => [counted(d.cards, "card"), d.paused ? `${grouped(d.paused)} paused` : "", d.team ? `With ${d.team.where}` : ""].filter(Boolean).join(" · ");
 
 /** The first screen: what is ready, and every deck. */
-export function DecksView({ library, focusDeck, limit, tell, onReview, onOpen, onAdd, onNewDeck, onSample, onLimit, children }: {
+export function DecksView({ library, focusDeck, limit, tell, onReview, onOpen, onAdd, onNewDeck, onSample, onLimit, live, children }: {
   library: Library | null; focusDeck: string | null; limit: number; tell: Tell;
   onReview: (deck?: string) => void; onOpen: (id: string) => void; onAdd: (how: "one" | "list") => void; onNewDeck: (how: "one" | "list") => void; onSample: () => void; onLimit: () => void;
+  /** The live rounds that are on. */
+  live?: ComponentChildren;
   /** The decks that others share in the workspace. */
   children?: ComponentChildren;
 }) {
@@ -33,6 +35,7 @@ export function DecksView({ library, focusDeck, limit, tell, onReview, onOpen, o
   if (!library.decks.length) {
     return (
       <div class="column first" ref={root}>
+        {live}
         <Empty level={1} icon="layers" title="Make your first deck" sub="Write a question on one side and the answer on the other. Review a few cards a day, and each one comes back when it is time to see it again."
           action={<Button kind="primary" onClick={() => onNewDeck("one")}>Make a deck</Button>} />
         <div class="starters">
@@ -64,6 +67,7 @@ export function DecksView({ library, focusDeck, limit, tell, onReview, onOpen, o
         </div>
         {!nothing && <Button kind="primary" size="lg" onClick={() => onReview()}>{`Review ${counted(library.ready, "card")}`}</Button>}
       </section>
+      {live}
       <ul class="rows decks" ref={list} aria-label="Decks">
         {library.decks.map((d) => (
           <li key={d.id} data-flip-key={d.id}>

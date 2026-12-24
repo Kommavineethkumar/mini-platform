@@ -123,7 +123,6 @@ button.mk-metric-pill:active { transform: scale(var(--press-scale)); }
 .mk-setup-item.done .mk-setup-text .t { color: var(--muted); }
 /* Each step's button keeps one width, so "Ask" lines up with the "Open"s above it. */
 .mk-setup-item > .btn { flex: none; min-width: 48px; }
-.mk-setup.complete .mk-setup-list { opacity: .7; }
 
 /* ---------------------------------------------------------------- reduced motion: morphs become cross-fades */
 :root[data-motion="reduced"] .mk-swap-icon { transform: none !important; filter: none !important; transition-property: opacity; }
