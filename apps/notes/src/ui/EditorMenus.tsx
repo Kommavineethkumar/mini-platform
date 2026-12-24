@@ -30,13 +30,15 @@ export function focusMore() {
 
 type At = { x: number; y: number };
 
-export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, onShareBrief, onDelete, changeKind, setAgentAccess }: {
+export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess }: {
   sel: Sel; current: NoteView | undefined; draft: string; readOnly: boolean; team: boolean; personalCopy: boolean; deleting: string | null;
   /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
   board: boolean;
   /** The note as a file, and files as notes. `files.pick` is absent where importing does not apply. */
   files: Pick<NoteFiles, "exportAs" | "exportSlides" | "pick">;
-  surface: Surface; copy: () => Promise<boolean>; onShareBrief: () => void; onDelete: () => void; changeKind: (kind: NoteKind) => Promise<void>;
+  surface: Surface; copy: () => Promise<boolean>; onShareBrief: () => void; onDelete: () => void;
+  /** Offer "Publish to your organisation…": in a team workspace, whose organisation the page is for. */
+  onPublish?: () => void; changeKind: (kind: NoteKind) => Promise<void>;
   setAgentAccess?: (access: AgentAccess) => Promise<void>;
 }) {
   const [at, setAt] = useState<At | null>(null);
@@ -75,6 +77,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {files.pick && <MenuItem icon="upload" onClick={() => { close(); files.pick?.(); }}>Import Markdown files…</MenuItem>}
           {canAlso && <MenuItem icon="link" disabled={!current} onClick={() => { close(); setFollow("also"); setAlsoMenu({ x: at.x, y: at.y }); }}>Also on…</MenuItem>}
           {canShare && <MenuItem icon="note" disabled={!draft.trim()} onClick={() => { close(); onShareBrief(); }}>Share as project brief…</MenuItem>}
+          {onPublish && current && <MenuItem icon="org" disabled={!draft.trim()} onClick={() => { close(); onPublish(); }}>Publish to your organisation…</MenuItem>}
           {board && <MenuItem icon="kanban" onClick={() => { close(); void mini.ui.openView({ app: "dev.mini.teamboard", view: "main" }); }}>Open Team board</MenuItem>}
           {setAgentAccess && current && <MenuItem icon="lock" check={agentsOnlyRead(current)} disabled={deleting !== null}
             onClick={() => { close(); void setAgentAccess(agentsOnlyRead(current) ? "change" : "read"); }}>Agents can only read</MenuItem>}

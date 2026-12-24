@@ -24,7 +24,7 @@ export interface DockProps {
 /** The pill's visible-in-the-tooltip and spoken hint while a hold opens the shell's controls (the shell's own island says the same). */
 export const HOLD_HINT = "Hold for controls";
 
-const tintVar = (t: string) => (t === "ok" ? "var(--ok-ink)" : t === "warn" ? "var(--warn-ink)" : t === "danger" ? "var(--danger-ink)" : t === "agent" ? "var(--agent-ink)" : "var(--accent)");
+const tintVar = (t: string) => (t === "ok" ? "var(--ok-ink)" : t === "warn" ? "var(--warn-ink)" : t === "danger" ? "var(--danger-ink)" : t === "agent" ? "var(--agent-ink)" : "var(--accent-text)");
 
 function Face({ a, now }: { a: PresentedActivity; now: number }) {
   const p = pill(a, now);
@@ -33,7 +33,7 @@ function Face({ a, now }: { a: PresentedActivity; now: number }) {
   return (
     <>
       {dot && p.live ? <span class="d-rec" aria-hidden="true" /> : <span class="d-ic" style={{ color: tintVar(p.tint) }}><Icon name={p.ended ? (a.icon ?? "check") : icon} size={13} /></span>}
-      <span class="d-title" style={p.stale ? { opacity: 0.6 } : undefined}>{p.title}</span>
+      <span class="d-title" data-stale={p.stale ? "1" : undefined}>{p.title}</span>
       {p.trailing && <span class="d-num" style={{ color: tintVar(p.tint) }}>{p.trailing}</span>}
       {p.progress !== undefined && !percentOnly(p) && <span class="d-line" aria-hidden="true"><i style={{ width: `${Math.round(p.progress * 100)}%` }} /></span>}
       {p.progress === undefined && p.live && a.kind === "progress" && <span class="d-line ind" aria-hidden="true"><i /></span>}

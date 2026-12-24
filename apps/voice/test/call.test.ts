@@ -229,6 +229,19 @@ describe("leaving a message", () => {
     expect(r.log.recordings).toBe(1);
   });
 
+  it("does not end the next call: a message kept before says nothing about it", async () => {
+    const r = rig({ heard: ["Move the review."], leave: async () => {} });
+    void r.ctl.leaveMessage(scout, "home");
+    await flush();
+    await r.ctl.stop();
+    await flush(200);
+    r.ctl.end();
+    await r.ctl.call(scout, "home");
+    await flush(200);
+    expect(r.log.spoken.at(-1)).toBe(pickUpLine(scout));
+    expect(r.ctl.s).toMatchObject({ phase: "listening", call: { title: "Scout" } });
+  });
+
   it("says when the message could not be kept", async () => {
     const r = rig({ heard: ["Hello"], leave: async () => { throw new Error("The disk is full."); } });
     await r.ctl.leaveMessage(scout, "home");

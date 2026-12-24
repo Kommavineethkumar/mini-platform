@@ -9,7 +9,7 @@ import { api } from "../api/client";
 import type { LabGuestApp, LabPart } from "./labPlaces";
 import { appById, appInventoryRefresh, boot, eventTaps, isAuxiliaryWindow, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "flow" | "lantern" | "ports" | "loops" | "tallies" | "gaps" | "sprout" | "turn" | "borrow" | "cursorchat" | "laser" | "edgemarks" | "follow" | "spotlight" | "rollcall" | "framehop" | "mapfaces" | "cheer" | "peek" | "boardtimer" | "measure" | "focusframe" | "dotvote" | "tidyup" | "boardfind" | "listnotes" | "speakernotes" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "nocode" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "invite" | "lightup" | "catchmeup" | "catchup" | "pins" | "reactions" | "stacks" | "marks" | "round" | "play" | "occasions" | "helper" | "holdmove" | "together" | "lanelife" | "thumbreach" | "pour" | "pourcreative" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "practice" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "look" | "ideas" | "another" | "apppics" | "appnotes" | "otherways" | "versions" | "askabout" | "allsizes" | "lineup" | "wherechanged" | "watchwork" | "plansteps" | "timesplit" | "planactual" | "costsplit" | "awayrecap" | "spendpace" | "liveboard" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "togetherbuilder" | "molt" | "trailcanvas" | "trailcreative" | "trailbuilder" | "unfold" | "tabcards" | "tilt" | "fledge" | "study" | "studyreview" | "liveahead" | "findtime" | "holdfocus" | "secondclock" | "focustasks" | "parkthought" | "besthours" | "walkboard" | "whohasroom" | "quietcards" | "leftoff" | "blockersstay" | "healthweeks" | "todos" | "todaynote" | "quickinsert" | "outline" | "filepreviews" | "filetables" | "pickseveral" | "filespace" | "grid" | "parts" | "bothviews" | "filechanges" | "roundup" | "whosin" | "sayitshort" | "nextstep" | "blockplan" | "quietdial" | "typeevent" | "dayload" | "endearly";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "flow" | "lantern" | "ports" | "loops" | "tallies" | "gaps" | "sprout" | "turn" | "borrow" | "cursorchat" | "laser" | "edgemarks" | "follow" | "spotlight" | "rollcall" | "framehop" | "mapfaces" | "cheer" | "peek" | "boardtimer" | "measure" | "focusframe" | "dotvote" | "tidyup" | "boardfind" | "listnotes" | "speakernotes" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "nocode" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "invite" | "lightup" | "catchmeup" | "catchup" | "pins" | "reactions" | "stacks" | "marks" | "round" | "play" | "occasions" | "helper" | "holdmove" | "together" | "lanelife" | "thumbreach" | "pour" | "pourcreative" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "practicerun" | "routineweek" | "rundetail" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "practice" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "cmdlist" | "openerrors" | "stickycmd" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "look" | "ideas" | "another" | "apppics" | "appnotes" | "otherways" | "versions" | "askabout" | "allsizes" | "lineup" | "wherechanged" | "watchwork" | "plansteps" | "timesplit" | "planactual" | "costsplit" | "awayrecap" | "spendpace" | "liveboard" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "togetherbuilder" | "molt" | "trailcanvas" | "trailcreative" | "trailbuilder" | "unfold" | "tabcards" | "tilt" | "fledge" | "study" | "studyreview" | "pdfchanges" | "keyfacts" | "termsexplained" | "liveahead" | "findtime" | "holdfocus" | "secondclock" | "focustasks" | "parkthought" | "besthours" | "walkboard" | "whohasroom" | "quietcards" | "leftoff" | "blockersstay" | "healthweeks" | "todos" | "todaynote" | "quickinsert" | "outline" | "filepreviews" | "filetables" | "pickseveral" | "filespace" | "grid" | "parts" | "bothviews" | "filechanges" | "roundup" | "whosin" | "sayitshort" | "nextstep" | "blockplan" | "quietdial" | "typeevent" | "dayload" | "endearly" | "wrapup" | "lookcloser" | "calmboard" | "sinceyou" | "tasksfromlist" | "columnroom";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -33,6 +33,8 @@ export interface Lab {
   defaultOn?: boolean;
   /** Another lab this one builds on, in Mini or in another app: it does nothing until that one is on too, and Labs says so and offers to turn it on. */
   alsoNeeds?: LabId;
+  /** Another lab that does as well as `alsoNeeds`: with either one on, this lab works. */
+  orNeeds?: LabId;
   /** When only part of this lab builds on `alsoNeeds`, that part ("arrows and scribbles"): Labs says only it waits, and the rest works. */
   alsoNeedsFor?: string;
 }
@@ -51,12 +53,14 @@ export const MOLDABLE_APP = "dev.mini.moldable";
 export const REMOTE_APP = "dev.mini.remote";
 export const VOICE_APP = "dev.mini.voice";
 export const READER_APP = "dev.mini.reader";
+export const RECIPES_APP = "dev.mini.recipes";
 export const EDITOR_APP = "dev.mini.editor";
 export const FILES_APP = "dev.mini.files";
 export const NOTES_APP = "dev.mini.notes";
 export const FOCUS_APP = "dev.mini.focus";
 export const TEAMBOARD_APP = "dev.mini.teamboard";
 export const CHECKIN_APP = "dev.mini.checkin";
+export const DASHBOARD_APP = "dev.mini.dashboard";
 /** Builder's id under the name First look uses (FirstLook.tsx). */
 export const BUILDER_LAB_APP = BUILDER_APP;
 
@@ -64,7 +68,7 @@ export const BUILDER_LAB_APP = BUILDER_APP;
  * The apps that own a lab switch, by the name Mini shows them under. A lab's switch can only name an app listed here
  * (`LabApp`), so a lab in a new app does not compile until the app has a name to show.
  */
-export const LAB_APP_NAMES = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [CREATIVE_APP]: "Creative", [MOLDABLE_APP]: "Moldable", [PORTAL_APP]: "Portal", [TERMINAL_APP]: "Terminal", [CAPITAL_APP]: "Capital", [SCHEDULE_APP]: "Schedule", [SYSMON_APP]: "System Monitor", [REMOTE_APP]: "Remote", [VOICE_APP]: "Voice", [READER_APP]: "Reader", [EDITOR_APP]: "Editor", [FILES_APP]: "Files", [NOTES_APP]: "Notes", [FOCUS_APP]: "Focus", [TEAMBOARD_APP]: "Board", [CHECKIN_APP]: "Check-ins" } as const;
+export const LAB_APP_NAMES = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [CREATIVE_APP]: "Creative", [MOLDABLE_APP]: "Moldable", [PORTAL_APP]: "Portal", [TERMINAL_APP]: "Terminal", [CAPITAL_APP]: "Capital", [SCHEDULE_APP]: "Schedule", [SYSMON_APP]: "System Monitor", [REMOTE_APP]: "Remote", [VOICE_APP]: "Voice", [READER_APP]: "Reader", [EDITOR_APP]: "Editor", [FILES_APP]: "Files", [NOTES_APP]: "Notes", [FOCUS_APP]: "Focus", [TEAMBOARD_APP]: "Board", [CHECKIN_APP]: "Check-ins", [DASHBOARD_APP]: "Dashboard", [RECIPES_APP]: "Recipes" } as const;
 export type LabApp = keyof typeof LAB_APP_NAMES;
 
 /** A group on the Labs page: a part of Mini itself, or an app. */
@@ -501,6 +505,8 @@ export const LABS: readonly Lab[] = [
     sentence: "After Edge marks takes you to a teammate, follow them: your view moves with theirs until you move the board.",
     where: "Canvas, the board",
     switch: { kind: "app", app: CANVAS_APP, key: "labsFollow" },
+    alsoNeeds: "edgemarks",
+    orNeeds: "rollcall",
   },
   {
     id: "spotlight",
@@ -755,6 +761,27 @@ export const LABS: readonly Lab[] = [
     where: "Reader, Review in the Study panel",
     switch: { kind: "app", app: READER_APP, key: "labsRecall" },
     alsoNeeds: "study",
+  },
+  {
+    id: "pdfchanges",
+    name: "What changed between two PDFs",
+    sentence: "Compare the PDF you have open with another version of it and read what changed as a list: what was reworded, added or taken out. Press a change to go to its place on the page. Both files stay on this device.",
+    where: "Reader, More › Compare with another version…",
+    switch: { kind: "app", app: READER_APP, key: "labsCompare" },
+  },
+  {
+    id: "keyfacts",
+    name: "Dates, amounts and duties",
+    sentence: "See the dates and deadlines, amounts, duties and contacts in a PDF as short lists, each one press from its sentence. Copy a list into a spreadsheet or save it to Notes. Found by rules on this device, so it can miss some.",
+    where: "Reader, More › Dates, amounts and duties",
+    switch: { kind: "app", app: READER_APP, key: "labsKeyFacts" },
+  },
+  {
+    id: "termsexplained",
+    name: "Terms explained",
+    sentence: "Rest on a term a PDF defines, or a short form such as SLA, to see the PDF's own words for it, the page they are on and the way back.",
+    where: "Reader, point at a term, and More › Terms in this PDF",
+    switch: { kind: "app", app: READER_APP, key: "labsTerms" },
   },
   // Frontier (frontier.html#quiet-hour): a timed Do Not Disturb with an honest account at the end.
   {
@@ -1086,6 +1113,27 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsRiver" },
   },
   {
+    id: "wrapup",
+    name: "Wrap up the day",
+    sentence: "From 4 PM until midnight, a card shows what your apps recorded as finished today, what is still open and what is first tomorrow, with one line you can write for the next day.",
+    where: "The top of the Dashboard, from 4 PM",
+    switch: { kind: "app", app: DASHBOARD_APP, key: "labsWrapup" },
+  },
+  {
+    id: "lookcloser",
+    name: "Look closer",
+    sentence: "Widgets that hold more than fits get a Look closer button that opens them large, with every row, a bigger chart and its values, Refresh and a way to their app.",
+    where: "On a Dashboard widget, the magnifier beside Refresh",
+    switch: { kind: "app", app: DASHBOARD_APP, key: "labsLookcloser" },
+  },
+  {
+    id: "calmboard",
+    name: "Only what changed",
+    sentence: "Adds an Only what changed button that softens widgets saying the same as when you last looked today and marks the others with the word Changed.",
+    where: "The Dashboard's bar, beside Refresh",
+    switch: { kind: "app", app: DASHBOARD_APP, key: "labsCalmboard" },
+  },
+  {
     id: "leftoff",
     name: "Pick up where you left off",
     sentence: "The Up next and Blockers lines of your own last check-in wait above the form, so you can mark each one done, still going or dropped as you write the new one.",
@@ -1147,6 +1195,27 @@ export const LABS: readonly Lab[] = [
     sentence: "A started card that nobody has edited or moved for a while says so, such as No change in 9 days, and Filters gets a Gone quiet chip while there is one. You choose 3, 5, 7 or 14 days.",
     where: "Board, on the cards and under Filters",
     switch: { kind: "app", app: TEAMBOARD_APP, key: "labsQuietCards" },
+  },
+  {
+    id: "sinceyou",
+    name: "Since you last looked",
+    sentence: "When you come back to a board after half an hour or more, one line says what changed since this device last had it open, and Show them keeps only those cards on screen.",
+    where: "At the top of a board you come back to",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsSinceYou" },
+  },
+  {
+    id: "tasksfromlist",
+    name: "Tasks from a list",
+    sentence: "Paste or type several lines, check them as tasks, and add up to 50 at a time to a column you choose, with @name and due Fri at the end of a line read as who and when.",
+    where: "On a board you can change: More, then Add from a list",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsTasksFromList" },
+  },
+  {
+    id: "columnroom",
+    name: "Room in a column",
+    sentence: "Say how many cards a column should hold at once, and its header says when it holds more. Nothing is blocked, and the number is yours alone on this device.",
+    where: "On the board, press the number beside a column's name",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsColumnRoom" },
   },
   {
     id: "focustasks",
@@ -1451,6 +1520,27 @@ export const LABS: readonly Lab[] = [
     where: "Command bar: \"Record a recipe\" (needs the Recipes app and the classic top bar)",
     switch: { kind: "core", key: "labs.recdo" },
     place: "commands",
+  },
+  {
+    id: "practicerun",
+    name: "Practice run",
+    sentence: "Go through a recipe without changing anything: steps that Mini knows only read are really read, and every other step shows exactly what it would send. Nothing goes to the Agent and nothing is kept in the history.",
+    where: "Recipes, open a recipe: Practice beside Run",
+    switch: { kind: "app", app: RECIPES_APP, key: "labsPractice" },
+  },
+  {
+    id: "routineweek",
+    name: "Your week of routines",
+    sentence: "See the next seven days of routines at a glance, with what ran today and how it ended, and which ones start together.",
+    where: "Recipes, Routines: Week",
+    switch: { kind: "app", app: RECIPES_APP, key: "labsRoutineWeek" },
+  },
+  {
+    id: "rundetail",
+    name: "What this run found",
+    sentence: "Open one of a routine's runs to see what each step returned, and what is new, gone or different since the last run that worked.",
+    where: "Recipes, Routines: open a routine and press a run",
+    switch: { kind: "app", app: RECIPES_APP, key: "labsRunDetail" },
   },
   // Hub: "From sentence to app" (portal.html#sentence). It lives entirely in Builder, so its switch is Builder's own setting.
   {
@@ -1799,6 +1889,27 @@ export const LABS: readonly Lab[] = [
     sentence: "Drop files on a terminal and their paths are pasted at the prompt, each quoted for that shell (spaces, quotes and accents included) and separated by spaces, so you can edit the command or run it; nothing runs until you press Enter. Only the paths go in: the files are never read or sent anywhere. Dropped text goes in like a paste, with the usual question before several lines; an item with no file path on this computer pastes nothing and says so.",
     where: "Terminal, drop a file on the prompt",
     switch: { kind: "app", app: TERMINAL_APP, key: "labsTermDrop" },
+  },
+  {
+    id: "cmdlist",
+    name: "Commands in this session",
+    sentence: "See every command you ran in a terminal, how it ended and how long it took. Go back to any of them, copy what it printed, put it at the prompt again, or save several as a snippet. Kept in memory only, and lines that look like secrets are left out.",
+    where: "Terminal, More › Commands in this session, or ⌘⇧O (Ctrl+Shift+O)",
+    switch: { kind: "app", app: TERMINAL_APP, key: "labsCommandList" },
+  },
+  {
+    id: "openerrors",
+    name: "Errors you can open",
+    sentence: "When a command fails, a button says how many errors it named. Press it for a list of the files and lines, and press one to open it in the Editor at that line.",
+    where: "Terminal, the button beside the status pill after a command fails",
+    switch: { kind: "app", app: TERMINAL_APP, key: "labsOpenErrors" },
+  },
+  {
+    id: "stickycmd",
+    name: "Keep the command in sight",
+    sentence: "While you scroll back through long output, one line at the top says which command printed it and how it ended. Press it to go to where that command starts.",
+    where: "Terminal, scroll back inside long output",
+    switch: { kind: "app", app: TERMINAL_APP, key: "labsStickyCommand" },
   },
   // Portal flow LIB-23: App blocked by an admin or yanked (portal.html, FLOWS.md LIB-23). Core, not the Portal's own setting,
   // because the card it changes is the shell's Library (pages/library). Words only: who blocked or yanked it and when, and a
@@ -2242,7 +2353,7 @@ export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id ===
 /** The lab this one builds on (`alsoNeeds`) when that one is off, so this one does nothing yet; null otherwise or before the switches are read. */
 export function labWaitsOn(lab: Lab, on: Partial<Record<LabId, boolean>> | undefined): Lab | null {
   if (!lab.alsoNeeds || !on) return null;
-  return on[lab.alsoNeeds] === true ? null : labById(lab.alsoNeeds) ?? null;
+  return on[lab.alsoNeeds] === true || (lab.orNeeds && on[lab.orNeeds] === true) ? null : labById(lab.alsoNeeds) ?? null;
 }
 
 /** A switch value as stored: a boolean is what the person chose; anything else reads as the lab's default. */

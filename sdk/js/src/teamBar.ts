@@ -11,8 +11,10 @@ export interface BarView { icon: "mine" | "team"; text: string; more?: string; c
 const n = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
 
 /** What the line says and offers, as plain data. */
-export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<TeamRecords, "share" | "join" | "leave" | "stop" | "dismiss">): BarView | null {
+export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<TeamRecords, "share" | "join" | "leave" | "stop" | "dismiss" | "resend" | "letGo">): BarView | null {
   const cancel: Choice = { label: "Cancel", go: "none" };
+  const lost: Choice[] = s.unsent ? [{ label: "Send again", primary: true, run: () => team.resend() }, { label: "Let them go", danger: true, run: () => team.letGo() }] : [];
+  if (s.notice && lost.length) return { icon: s.using, text: s.notice, choices: [...lost, { label: "Later", run: async () => team.dismiss() }] };
   if (s.notice) return { icon: s.using, text: s.notice, choices: [{ label: "Got it", run: async () => team.dismiss() }] };
   if (s.removed) return { icon: "mine", text: `You can no longer see the records shared in ${s.workspace}.`, more: "You are using your own records on this device.", choices: [] };
   if (!s.available) return null;
@@ -36,8 +38,8 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
         cancel,
       ],
     };
-    const tail = s.opening ? "Opening the records…" : s.offline ? "You are offline. Changes are sent when you are back." : s.readOnly ? "You can look but not change them." : undefined;
-    return { icon: "team", text: `Shared with ${s.workspace}`, ...(tail ? { more: tail } : {}), choices: [{ label: "Manage", go: "manage" }] };
+    const tail = s.opening ? "Opening the records…" : s.unsent ? `${n(s.unsent, "change")} ${s.unsent === 1 ? "is" : "are"} waiting on this device.` : s.offline ? "You are offline. Changes are sent when you are back." : s.readOnly ? "You can look but not change them." : undefined;
+    return { icon: "team", text: `Shared with ${s.workspace}`, ...(tail ? { more: tail } : {}), choices: [...(s.offline ? [] : lost), { label: "Manage", go: "manage" }] };
   }
   if (s.shared && s.undecided) return {
     icon: "team", text: `${s.sharedBy ?? "Someone"} shares this app's records with ${s.workspace}.`,

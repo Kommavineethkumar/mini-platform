@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -201,7 +201,19 @@
           "events": {
             "type": "array",
             "items": {
-              "type": "object"
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "title": {"type": "string"},
+                "start": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"},
+                "end": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"},
+                "day": {"type": "string", "description": "YYYY-MM-DD"},
+                "people": {"type": "array", "items": {"type": "string"}},
+                "host": {"type": "string"},
+                "notes": {"type": "string"},
+                "link": {"type": "string"},
+                "busy": {"type": "boolean", "description": "true for a private event"}
+              }
             }
           },
           "from": {
@@ -310,8 +322,92 @@
       },
       "sideEffect": "local",
       "handler": "ui"
+    },
+    {
+      "id": "schedule.launcher.next.v1",
+      "title": "Show what's next in the launcher",
+      "description": "The coming events as a screen of Mini's launcher. To read the schedule, use schedule.events.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
+  "launcher": {
+    "commands": [
+      {
+        "id": "next",
+        "title": "Show what's next",
+        "subtitle": "Your next two weeks, with Join on what is starting",
+        "icon": "cal",
+        "keywords": [
+          "calendar",
+          "agenda",
+          "upcoming",
+          "meetings",
+          "today"
+        ],
+        "mode": "screen",
+        "action": "schedule.launcher.next.v1"
+      },
+      {
+        "id": "join",
+        "title": "Join my next meeting",
+        "icon": "present",
+        "keywords": [
+          "call",
+          "meeting",
+          "join"
+        ],
+        "mode": "run",
+        "action": "schedule.event.join.v1"
+      },
+      {
+        "id": "add",
+        "title": "Add an event",
+        "subtitle": "Only you see it",
+        "icon": "plus",
+        "keywords": [
+          "new event",
+          "calendar",
+          "reminder",
+          "block time"
+        ],
+        "mode": "run",
+        "action": "schedule.event.create.v1",
+        "arguments": [
+          {
+            "name": "title",
+            "title": "Event",
+            "required": true
+          },
+          {
+            "name": "date",
+            "title": "Day, like 2026-12-31",
+            "required": true
+          },
+          {
+            "name": "time",
+            "title": "Time, like 14:30",
+            "required": true
+          }
+        ]
+      }
+    ]
+  },
   "widgets": [
     {
       "id": "next",

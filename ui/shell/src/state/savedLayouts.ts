@@ -19,6 +19,7 @@ import {
   CORE, DEFAULT_DOCK, MIN_DOCK, columnSlots, columns, dockOf, emptyLayout, setMode as lSetMode, sidePanelOf, weights as colWeights, type Mode, type ShellLayout, type ViewItem,
 } from "./layout";
 import { api } from "../api/client";
+import { restingParams } from "./agentHandoff";
 import { sameLayout } from "./layoutHistory";
 import { noteRestore } from "./restoreFocus";
 import { appliedSummary } from "./resumeModel";
@@ -180,7 +181,7 @@ const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const safeView = (appId: string, viewId: string) => SAFE_ID.test(appId) && SAFE_ID.test(viewId);
 /** How a kind keeps a view: a bundle with its params, a recipe without them (and only with plain ids). */
 const keepView = <T extends { appId: string; viewId: string }>(kind: SavedLayoutKind, o: T, p: unknown): T | null =>
-  kind === "recipe" ? (safeView(o.appId, o.viewId) ? o : null) : withParams(o, p);
+  kind === "recipe" ? (safeView(o.appId, o.viewId) ? o : null) : withParams(o, restingParams(o.appId, p));
 
 /** Turn the arrangement on screen into a saved layout: its shape (structure), with its views (bundle), or with its views and no params (recipe). */
 export function captureLayout(l: ShellLayout, maxCols: Mode, o: { id: string; name: string; kind: SavedLayoutKind; pinned: boolean; now: number; createdAt?: number }): SavedLayout {

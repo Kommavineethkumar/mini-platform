@@ -289,6 +289,9 @@ function inputFields(schema: unknown): string[] {
     .map(([name, s]) => `${oneLine(name, 30)}${required.includes(name) ? "*" : ""} ${oneLine(typeName(s), 60)}`);
 }
 
+/** A field's own words, when they are short enough to stand beside its name: `updatedAt (ms time)`. */
+const hint = (s: unknown): string => (isObject(s) && typeof s.description === "string" && s.description.length <= 40 ? ` (${oneLine(s.description, 40)})` : "");
+
 /** An output schema as a shape the model can read fields from: `{notes: [{id, title}], total}`. Two levels deep. */
 function shape(schema: unknown, depth: number): string {
   if (!isObject(schema)) return "";
@@ -302,7 +305,7 @@ function shape(schema: unknown, depth: number): string {
     .slice(0, 10)
     .map(([name, s]) => {
       const inner = depth < 2 ? shape(s, depth + 1) : "";
-      return inner ? `${oneLine(name, 30)}: ${inner}` : oneLine(name, 30);
+      return inner ? `${oneLine(name, 30)}: ${inner}` : `${oneLine(name, 30)}${hint(s)}`;
     });
   return `{${keys.join(", ")}}`;
 }

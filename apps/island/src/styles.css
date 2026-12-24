@@ -4,7 +4,7 @@ body { background: transparent; }
 .boot-error { margin: 24px; color: var(--muted); max-width: 420px; }
 
 .vi { position: absolute; inset: 0; overflow: hidden; --chip-r: 296px; --st: 52%; --cap-l: 58px; --bar-a: 1; color: var(--ink); user-select: none; -webkit-user-select: none; cursor: default;
-  font-family: var(--font, system-ui, sans-serif); font-size: 13px; line-height: 1.38; font-kerning: normal; font-feature-settings: var(--font-features); text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; }
+  font-family: var(--font, system-ui, sans-serif); font-size: var(--fs-body); line-height: 1.38; font-kerning: normal; font-feature-settings: var(--font-features); text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; }
 .vi canvas { position: absolute; display: block; pointer-events: none; }
 .vi-base { position: absolute; left: 0; right: 0; top: 0; height: 48px; background: linear-gradient(180deg, rgba(12, 13, 22, 0.96), rgba(8, 9, 16, 0.98)); box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.08); }
 .vi-night { left: 0; top: 0; width: 100%; height: 100%; }
@@ -22,13 +22,13 @@ body { background: transparent; }
 /* ---- the bar */
 .vi-bar { position: absolute; left: 0; right: 0; top: 0; height: 48px; display: flex; align-items: center; color: #f2f3f7; }
 .vi-cap { position: absolute; left: var(--cap-l); right: calc(var(--chip-r) + 12px); top: 0; height: 48px; display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; white-space: nowrap; }
-/* The wave's glow runs behind the caption and lifts the surface under it. Two things keep the words at 4.5:1 through its loudest
+/* The wave keeps clear of the caption (waveSpan), but the light behind the bar still lifts the surface under it. Two things keep the words at 4.5:1 through its loudest
    moment: the quieter inks are quiet by size and weight, not by fading (.88; at .64 / .66 they fell to 3.4:1), and the words carry a
    soft shade of the bar's own colour, because at the glow's peak even full white ink measured 3.8:1 on it. */
 .vi-status, .vi-text { border-radius: 8px; background: rgba(9, 10, 18, .34); box-shadow: 0 0 6px 5px rgba(9, 10, 18, .34); }
 .vi-text:empty { box-shadow: none; }
-.vi-status { flex: none; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: rgba(242, 243, 247, .88); }
-.vi-text { min-width: 0; overflow: hidden; font-size: 14px; font-weight: 500; letter-spacing: -.005em; color: #f2f3f7; }
+.vi-status { flex: none; font-size: var(--fs-sm); font-weight: 500; letter-spacing: 0; text-transform: none; color: rgba(242, 243, 247, .88); }
+.vi-text { min-width: 0; overflow: hidden; font-size: var(--fs-title); font-weight: 500; letter-spacing: -.005em; color: #f2f3f7; }
 .vi[data-soft] .vi-text { color: rgba(242, 243, 247, .88); font-weight: 400; }
 .vi[data-face="error"] .vi-text { color: #ffb4b0; }
 .vi[data-face="error"] .vi-text, .vi[data-face="error"] .vi-st-words { white-space: normal; }
@@ -36,7 +36,7 @@ body { background: transparent; }
 .w { display: inline-block; white-space: pre; animation: vi-word 220ms cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * 14ms); }
 @keyframes vi-word { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
-.vi-btn { height: 26px; padding: 0 10px; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); display: inline-flex; align-items: center; gap: 6px; font-weight: 500; font-size: 12px; line-height: 1; font-family: inherit; color: #f2f3f7; background: rgba(255, 255, 255, .1); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14);
+.vi-btn { min-height: 26px; padding: 0 10px; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); display: inline-flex; align-items: center; gap: 6px; font-weight: 500; font-size: var(--fs-sm); line-height: 1; font-family: inherit; color: #f2f3f7; background: rgba(255, 255, 255, .1); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14);
   cursor: pointer; transition: background-color var(--t-swap, 0ms); -webkit-tap-highlight-color: transparent; }
 .vi-btn:hover { background: rgba(255, 255, 255, .17); }
 .vi-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -52,18 +52,18 @@ body { background: transparent; }
 /* ---- the stage (matte dark hardware view) */
 .vi-stage { position: absolute; inset: 0; color: #f4f4f6; opacity: 0; }
 .vi-st-text { position: absolute; left: 0; right: 0; top: var(--st); padding: 0 32px; text-align: center; max-width: 720px; margin: 0 auto; }
-.vi-st-status { font-size: 12.5px; font-weight: 500; letter-spacing: 0; text-transform: none; color: rgba(244, 244, 246, .58); }
-.vi-st-words { margin: 10px 0 0; font-size: clamp(20px, 3vw, 28px); line-height: 1.3; font-weight: 500; letter-spacing: -.015em; max-height: 34vh; overflow: hidden; }
+.vi-st-status { font-size: calc(12.5px * var(--text-scale)); font-weight: 500; letter-spacing: 0; text-transform: none; color: rgba(244, 244, 246, .58); }
+.vi-st-words { margin: 10px 0 0; font-size: clamp(calc(20px * var(--text-scale)), 3vw, calc(28px * var(--text-scale))); line-height: 1.3; font-weight: 500; letter-spacing: -.015em; max-height: 34vh; overflow: hidden; }
 .vi[data-soft] .vi-st-words { color: rgba(244, 244, 246, .6); font-weight: 400; }
-.vi[data-face="error"] .vi-st-words { color: #ffb4b0; font-size: clamp(16px, 2.2vw, 20px); font-weight: 500; }
+.vi[data-face="error"] .vi-st-words { color: #ffb4b0; font-size: clamp(calc(16px * var(--text-scale)), 2.2vw, calc(20px * var(--text-scale))); font-weight: 500; }
 .vi-st-btns { position: absolute; left: 0; right: 0; bottom: 52px; display: flex; justify-content: center; gap: 10px; }
-.vi-big { height: 36px; padding: 0 18px; border-radius: var(--c-btn-r, var(--r-md)); font-size: 13px; font-weight: 500; color: #f4f4f6; background: rgba(255, 255, 255, .09); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); }
+.vi-big { min-height: 36px; padding: 0 18px; border-radius: var(--c-btn-r, var(--r-md)); font-size: var(--fs-body); font-weight: 500; color: #f4f4f6; background: rgba(255, 255, 255, .09); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); }
 .vi-big:hover { background: rgba(255, 255, 255, .15); }
 .vi-big[aria-pressed="true"] { background: rgba(255, 112, 107, .2); color: #ffb4b0; box-shadow: none; }
 .vi-big.vi-primary, .vi-big.vi-primary:hover { background: #f4f4f6; color: #111113; box-shadow: none; }
 /* The hint is the smallest text on the stage: quiet by size, not by fading it to the 4.5:1 line (.48 measured 4.6:1 on the bare stage and under it wherever the wave's glow reached). */
-.vi-st-hint { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; font-size: 11.5px; color: rgba(244, 244, 246, .66); }
-.vi-st-hint kbd { font-family: var(--mono, inherit); font-size: 11px; padding: 1px 6px; border-radius: var(--r-xs); background: rgba(255, 255, 255, .09); color: rgba(244, 244, 246, .82); }
+.vi-st-hint { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; font-size: calc(11.5px * var(--text-scale)); color: rgba(244, 244, 246, .66); }
+.vi-st-hint kbd { font-family: var(--mono, inherit); font-size: var(--fs-meta); padding: 1px 6px; border-radius: var(--r-xs); background: rgba(255, 255, 255, .09); color: rgba(244, 244, 246, .82); }
 .vi-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* What can be seen can be used; what cannot, cannot. (data-fold is set by the scene on every frame.) */
@@ -74,16 +74,19 @@ body { background: transparent; }
 .vi[data-fold="moving"] .vi-orb, .vi[data-fold="mid"] .vi-orb { pointer-events: none; }
 .vi[data-face="off"] .vi-orb { pointer-events: none; }
 
+/* Less motion, by the system's setting or Mini's own: words fade in where they stand instead of rising one after another. */
+@keyframes vi-fade { from { opacity: 0; } to { opacity: 1; } }
+:root[data-motion="reduced"] .w { animation: vi-fade var(--dur-enter) linear both; animation-delay: 0ms; }
+:root[data-motion="reduced"] :is(.vi-btn, .vi-toggle, .vi-orb .vi-orb-canvas) { transition: none; }
 @media (prefers-reduced-motion: reduce) {
-  .w { animation: vi-fade 160ms linear both; animation-delay: 0ms; }
-  @keyframes vi-fade { from { opacity: 0; } to { opacity: 1; } }
-  .vi-btn, .vi-toggle, .vi-orb .vi-orb-canvas { transition: none; }
+  :root:not([data-motion="full"]) .w { animation: vi-fade var(--dur-enter) linear both; animation-delay: 0ms; }
+  :root:not([data-motion="full"]) :is(.vi-btn, .vi-toggle, .vi-orb .vi-orb-canvas) { transition: none; }
 }
 
 /* ---- the docked pill and card (src/ui/Dock.tsx). The frame is exactly as big as the content reports; the page is transparent. */
 .surface { position: absolute; inset: 0; }
 .surface[hidden], .docked[hidden] { display: none; }
-.docked { position: absolute; inset: 0; overflow: hidden; color: var(--ink); font-family: var(--font, system-ui, sans-serif); font-size: 13px; line-height: 1.38; font-kerning: normal; font-feature-settings: var(--font-features); text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; }
+.docked { position: absolute; inset: 0; overflow: hidden; color: var(--ink); font-family: var(--font, system-ui, sans-serif); font-size: var(--fs-body); line-height: 1.38; font-kerning: normal; font-feature-settings: var(--font-features); text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; }
 .dock-in { display: inline-flex; flex-direction: column; align-items: stretch; width: max-content; max-width: 560px; min-width: 140px; }
 .dock[data-open] .dock-in { max-width: min(560px, 100vw); min-width: min(140px, 100vw); }
 .pill-wrap {
@@ -100,7 +103,7 @@ body { background: transparent; }
   max-width: min(100%, 100vw);
   box-sizing: border-box;
 }
-.pill { position: relative; height: 28px; padding: 0 12px; border: 0; border-radius: var(--c-row-r, 14px); background: transparent; color: inherit; font: inherit; font-size: 12.5px; display: flex; align-items: center; gap: 8px; white-space: nowrap; min-width: 0; flex: 1; cursor: default; }
+.pill { position: relative; height: 28px; padding: 0 12px; border: 0; border-radius: var(--c-row-r, 14px); background: transparent; color: inherit; font: inherit; font-size: calc(12.5px * var(--text-scale)); display: flex; align-items: center; gap: 8px; white-space: nowrap; min-width: 0; flex: 1; cursor: default; }
 button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .pill:focus-visible, .vbtn:focus-visible, .act:focus-visible, .x:focus-visible, .row-more:focus-visible, .row-rest:focus-visible, .row-main:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .pill .d-title { overflow: hidden; text-overflow: ellipsis; min-width: 0; font-weight: 600; }
@@ -109,7 +112,7 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .pill.idle { color: var(--ink2); }
 .pill.idle:hover { color: var(--ink); }
 .d-ic { display: inline-flex; flex: none; }
-.d-num { flex: none; font-family: var(--mono, inherit); font-variant-numeric: tabular-nums; font-weight: 500; font-size: 12px; }
+.d-num { flex: none; font-family: var(--mono, inherit); font-variant-numeric: tabular-nums; font-weight: 500; font-size: var(--fs-sm); }
 .d-rec { width: 7px; height: 7px; border-radius: 50%; background: var(--agent); box-shadow: none; flex: none; animation: d-rec 1.6s ease-in-out infinite; }
 @keyframes d-rec { 50% { opacity: .4; } }
 .d-line { position: absolute; left: 14px; right: 14px; bottom: 2px; height: 1.5px; background: var(--hair2); border-radius: 1px; overflow: hidden; pointer-events: none; }
@@ -121,8 +124,8 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .pill[data-urgent] { box-shadow: inset 0 0 0 1px var(--hair3); }
 .d-more { display: inline-flex; align-items: center; gap: 4px; margin-left: 2px; color: var(--muted); flex: none; }
 .d-dot { display: inline-flex; }
-.d-n { font-family: var(--mono, inherit); font-size: 11px; font-variant-numeric: tabular-nums; }
-.vbtn { position: relative; height: 28px; border: 0; background: transparent; display: flex; align-items: center; gap: 5px; padding: 0 12px 0 10px; color: var(--ink2); font: inherit; font-size: 12px; font-weight: 500; border-radius: 0 14px 14px 0; flex: none; cursor: pointer; }
+.d-n { font-family: var(--mono, inherit); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.vbtn { position: relative; height: 28px; border: 0; background: transparent; display: flex; align-items: center; gap: 5px; padding: 0 12px 0 10px; color: var(--ink2); font: inherit; font-size: var(--fs-sm); font-weight: 500; border-radius: 0 14px 14px 0; flex: none; cursor: pointer; }
 .vbtn::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 1px; background: var(--hair); }
 .vbtn:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
 /* Under Liquid Glass the pill is one of the band's glass capsules (data-glass, Dock.tsx): as tall as they are, with
@@ -142,7 +145,7 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 :root[data-material="liquid"] .vbtn { font-weight: 600; }
 
 .card {
-  margin-top: 8px;
+  margin-top: var(--sp-2);
   width: 420px;
   max-width: 100%;
   box-sizing: border-box;
@@ -163,56 +166,62 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 @keyframes d-in { from { opacity: 0; transform: translateY(-2px); } to { opacity: 1; transform: none; } }
 .dock .row { height: auto; flex-shrink: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 3px 4px; border-radius: var(--c-row-r, var(--r-md)); transition: background var(--t-swap, 0ms); }
 .dock .row:hover { background: var(--c-row-hov-c, var(--hover)); }
-.row[data-stale] { opacity: .6; }
 .row-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; border: 0; background: transparent; padding: 6px; border-radius: var(--c-row-r, var(--r-sm)); text-align: left; color: inherit; font: inherit; cursor: default; }
 .row-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.row-app { font-size: 11px; color: var(--muted); }
+.row-app { font-size: var(--fs-meta); color: var(--muted); }
 .row-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.row-sub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.row-end { flex: none; font-family: var(--mono, inherit); font-size: 12px; color: var(--ink2, var(--ink)); font-variant-numeric: tabular-nums; }
+/* Out of date says so in words at the row's end; the title goes quiet with it, never the whole row (its small text fell to 2.7:1). */
+.row[data-stale] .row-title, .d-title[data-stale] { color: var(--muted); font-weight: 500; }
+.row-sub { font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-end { flex: none; font-family: var(--mono, inherit); font-size: var(--fs-sm); color: var(--ink2, var(--ink)); font-variant-numeric: tabular-nums; }
 .row[data-ended] .row-end { color: var(--muted); }
 .row-bar { flex-basis: 100%; height: 2px; margin: 0 8px 4px 34px; border-radius: 1px; background: var(--hair2); overflow: hidden; }
 .row-bar i { display: block; height: 100%; background: var(--ink2); transition: width 240ms cubic-bezier(.2, .8, .2, 1); }
-.act { height: 24px; padding: 0 10px; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--fill2); box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair)); color: var(--ink); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
+.act { min-height: 24px; padding: 0 10px; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--fill2); box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair)); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: 500; cursor: pointer; }
 .act:hover { background: var(--hover); }
-.act:disabled { opacity: .45; pointer-events: none; }
-.x, .row-more { width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); display: grid; place-items: center; background: transparent; color: var(--muted); cursor: pointer; }
+.act:disabled { opacity: var(--op-disabled); pointer-events: none; }
+.x, .row-more { width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); display: grid; place-items: center; background: transparent; color: var(--muted); cursor: pointer; }
 .x:hover, .row-more:hover { background: var(--hover); color: var(--ink); }
 .row-more[aria-expanded="true"] svg { transform: rotate(180deg); }
 /* At rest a row shows itself and its first action. More actions, Dismiss (when the row has an action) and the details toggle
    appear on hover or keyboard focus inside the row, and always on touch. Opacity only: the layout and the frame size never move. */
 .dock .row .act-more, .dock .row .x[data-quiet], .dock .row .row-more:not([aria-expanded="true"]) { opacity: 0; transition: opacity var(--t-swap, 0ms); }
 .dock .row:hover :is(.act-more, .x, .row-more), .dock .row:focus-within :is(.act-more, .x, .row-more) { opacity: 1; }
-@media (hover: none) { .dock .row :is(.act-more, .x, .row-more) { opacity: 1; } .dock .row .act-more:disabled { opacity: .45; } }
-.dock .row:hover .act-more:disabled, .dock .row:focus-within .act-more:disabled { opacity: .45; }
+@media (hover: none) { .dock .row :is(.act-more, .x, .row-more) { opacity: 1; } .dock .row .act-more:disabled { opacity: var(--op-disabled); } }
+.dock .row:hover .act-more:disabled, .dock .row:focus-within .act-more:disabled { opacity: var(--op-disabled); }
 .row-rest { flex-shrink: 0; display: block; width: 100%; border: 0; background: transparent; padding: 6px 10px 6px 34px; text-align: left; font: inherit; font-size: var(--fs-sm); color: var(--muted); border-radius: var(--c-row-r, var(--r-md)); cursor: pointer; } /* style-ok: the left padding lines the text up with the row titles past their icon */
 .row-rest:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
-.row-body { flex-basis: 100%; padding: 0 8px 4px 34px; font-size: 12px; color: var(--muted); }
-.row-kv { flex-basis: 100%; display: flex; justify-content: space-between; gap: 12px; padding: 0 8px 2px 34px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.row-body { flex-basis: 100%; padding: 0 8px 4px 34px; font-size: var(--fs-sm); color: var(--muted); }
+.row-kv { flex-basis: 100%; display: flex; justify-content: space-between; gap: 12px; padding: 0 8px 2px 34px; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .row-kv span:first-child { color: var(--muted); }
 
+:root[data-motion="reduced"] :is(.card, .d-rec, .d-line.ind i) { animation: none; }
+:root[data-motion="reduced"] :is(.d-line i, .row-bar i, .dock .row, .dock .row :is(.act-more, .x, .row-more)) { transition: none; }
 @media (prefers-reduced-motion: reduce) {
-  .card { animation: none; }
-  .d-line i, .row-bar i, .dock .row, .dock .row :is(.act-more, .x, .row-more) { transition: none; }
-  .d-rec, .d-line.ind i { animation: none; }
+  :root:not([data-motion="full"]) :is(.card, .d-rec, .d-line.ind i) { animation: none; }
+  :root:not([data-motion="full"]) :is(.d-line i, .row-bar i, .dock .row, .dock .row :is(.act-more, .x, .row-more)) { transition: none; }
 }
 
 /* ---- the main view */
 /* The page fills the window, so its ground reaches both edges; the words keep a 512px column in the middle. */
 .ih { box-sizing: border-box; height: 100%; overflow: auto; padding: 24px max(24px, calc((100% - 512px) / 2)); display: flex; flex-direction: column; gap: 14px; background-color: var(--ground); background-image: none; color: var(--ink); }
-.ih h1 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -.015em; }
-.ih .lead { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
-.ih .note { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); font-size: 12.5px; color: var(--muted); }
+.ih h1 { margin: 0; font-size: calc(17px * var(--text-scale)); font-weight: 600; letter-spacing: -.015em; }
+.ih .lead { margin: 0; color: var(--muted); font-size: var(--fs-body); line-height: 1.5; }
+.ih .note { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); font-size: calc(12.5px * var(--text-scale)); color: var(--muted); }
 .ih .note > span { flex: 1; min-width: 0; }
 .ih .note strong { color: var(--ink); font-weight: 600; }
 .ih .keys { margin: 0; font-size: var(--fs-sm); line-height: 1.6; color: var(--muted); }
-.ih kbd { display: inline-block; min-width: 18px; padding: 1px var(--sp-15); border-radius: var(--r-xs); font: 500 11px/16px var(--font, system-ui, sans-serif); text-align: center; color: var(--ink); background: var(--raised); box-shadow: 0 0 0 1px var(--hair), 0 1px 0 var(--hair); }
+.ih kbd { display: inline-block; min-width: 18px; padding: 1px var(--sp-15); border-radius: var(--r-xs); font: 500 var(--fs-meta)/1.45 var(--font, system-ui, sans-serif); text-align: center; color: var(--ink); background: var(--raised); box-shadow: 0 0 0 1px var(--hair), 0 1px 0 var(--hair); }
 .ih .note.warn { background: var(--warn-wash); box-shadow: none; color: var(--warn-ink); }
 
 @media (forced-colors: active) {
   .pill-wrap, .card, .act, .ih .note { border: 1px solid CanvasText; box-shadow: none; }
-  .d-rec { box-shadow: none; }
+  /* The recording dot and the progress lines are only fills: they take the system's highlight. */
+  .d-rec, .d-line i, .row-bar i { background: Highlight; }
+  .d-line, .row-bar { background: GrayText; }
+  .vi-btn { border: 1px solid ButtonText; }
+  .vi-btn[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }
 
 /* Under a look these buttons rest on --fill2, a stronger tint than --hover, so their hover read as a fade; hover takes the stronger --sel-strong tint instead. */
