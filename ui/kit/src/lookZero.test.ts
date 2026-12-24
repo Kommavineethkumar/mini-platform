@@ -265,6 +265,8 @@ const ADDED_RULES: readonly string[] = [
   ".mini-toast .tl{overflow: hidden;display: -webkit-box;-webkit-line-clamp: 2;-webkit-box-orient: vertical;}",
   ".mini-toast.acts .tl{-webkit-line-clamp: 3;}",
   ".mini-toast .tt:has(> .tl), .mini-toast.acts .tt:has(> .tl){display: block;}",
+  // Dialogs and sheets: the close button is level with the title's first line (tokens.css).
+  ":is(.mini-dialog, .mini-sheet) > .dh > .mini-ib{margin-top: calc(1px + round((var(--fs-lead) * 1.3 - var(--icon-hit)) / 2, 1px));}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */
