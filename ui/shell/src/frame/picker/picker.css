@@ -76,5 +76,5 @@
 .lp-alias { flex: none; padding: 0 var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-sm); color: var(--muted); font-size: var(--fs-meta); }
 @media (max-width: 760px) { .lp-crumb { max-width: 60%; } }
 /* A tag; on the selected row, where that is filled with the accent, in its ink (a Pill sets its own colours on itself). */
-.lp-tag { display: inline-flex; flex: none; }
-:where(:root:not([data-look~="row-sel-ink"])) .lp .pal-item[aria-selected="true"] .lp-tag > span { color: var(--on-accent) !important; background: color-mix(in srgb, var(--on-accent) 18%, transparent) !important; box-shadow: none !important; }
+.lp-item-tag { display: inline-flex; flex: none; }
+:where(:root:not([data-look~="row-sel-ink"])) .lp .pal-item[aria-selected="true"] .lp-item-tag > span { color: var(--on-accent) !important; background: color-mix(in srgb, var(--on-accent) 18%, transparent) !important; box-shadow: none !important; }
