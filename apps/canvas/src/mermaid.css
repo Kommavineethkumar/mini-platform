@@ -1,6 +1,6 @@
 /* Import Mermaid (MermaidImport.tsx): what the text would add, why it cannot be read, and what was left out. */
 .canvas-app .canvas-mermaid-count { margin: var(--sp-2) 0 0; color: var(--muted); font-size: var(--fs-meta); min-height: 1lh; }
-.canvas-app .canvas-mermaid-error { margin: var(--sp-1) 0 0; color: var(--danger); font-size: var(--fs-sm); }
+.canvas-app .canvas-mermaid-error { margin: var(--sp-1) 0 0; color: var(--danger-ink); font-size: var(--fs-sm); }
 .canvas-app .canvas-mermaid-warnings { margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--warn-wash); color: var(--warn-ink); font-size: var(--fs-meta); }
 .canvas-app .canvas-mermaid-warnings p { margin: 0 0 var(--sp-1); font-weight: var(--fw-semibold); }
 .canvas-app .canvas-mermaid-warnings ul { margin: 0; padding: 0; list-style: none; max-height: 8lh; overflow-y: auto; }

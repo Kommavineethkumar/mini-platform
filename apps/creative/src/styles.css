@@ -177,7 +177,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .session-search { margin: 0 var(--sp-3) var(--sp-1); max-width: 420px; animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
 .creative-app .no-match { animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
 /* A session on now: a small dot beside the word Live (never the dot alone), its time left, and a Join pill. */
-.creative-app .live-mark { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--danger); font-weight: var(--fw-semibold); }
+.creative-app .live-mark { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--danger-ink); font-weight: var(--fw-semibold); }
 .creative-app .live-dot { position: relative; width: 7px; height: 7px; border-radius: var(--r-round); background: var(--danger); }
 .creative-app .live-dot::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-round); background: var(--danger); opacity: 0; }
 /* White ink sits on --accent-fill (the kit's accent, darkened where it is too light for white), never on the bare accent. */
@@ -489,7 +489,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .recap-top .muted, .creative-app .recap-lanes .muted, .creative-app .recap-foot .muted, .creative-app .recap-cols p { font-size: var(--fs-sm); }
 .creative-app .recap-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .creative-app .recap-said { font-size: var(--fs-sm); color: var(--ok-ink); }
-.creative-app .recap-said.bad { color: var(--danger); }
+.creative-app .recap-said.bad { color: var(--danger-ink); }
 .creative-app .recap-said:not(:empty) { animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
 /* The result moment: the rows come in one after another (six at most; the rest with the sixth), and each vote count
    counts up from 0 on screen. The number itself is the text from the first frame, so a screen reader hears it at once;
