@@ -2,7 +2,7 @@
  "schema": "mini.app/v1",
  "id": "dev.mini.sharedcosts",
  "name": "Shared costs",
- "version": "0.10.0",
+ "version": "0.11.0",
  "publisher": {
   "id": "mini",
   "name": "Mini"
@@ -5750,6 +5750,70 @@
    }
   },
   {
+   "id": "sharedcosts.dates.list.v1",
+   "title": "Give Schedule its dates",
+   "description": "For the person's Schedule: when each cost that comes every month comes next, by what it is for and its group. Never an amount or who pays. Schedule asks only when the person picked Shared costs there; other apps and assistants are refused. To answer a question, use sharedcosts.costs.list.v1 instead.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "from": {
+      "type": "string",
+      "description": "First day, YYYY-MM-DD, local."
+     },
+     "to": {
+      "type": "string",
+      "description": "Last day, YYYY-MM-DD, local, included. At most 400 days in all."
+     }
+    },
+    "required": [
+     "from",
+     "to"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "icon": {
+      "type": "string"
+     },
+     "dates": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "title": {
+         "type": "string"
+        },
+        "day": {
+         "type": "string"
+        },
+        "detail": {
+         "type": "string"
+        },
+        "open": {
+         "type": "object"
+        }
+       },
+       "required": [
+        "id",
+        "title",
+        "day",
+        "open"
+       ]
+      }
+     }
+    },
+    "required": [
+     "dates"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
    "id": "sharedcosts.launcher.balances.v1",
    "title": "Who owes whom, for the launcher",
    "description": "The groups in use as a launcher screen.",
@@ -5778,6 +5842,12 @@
    },
    "sideEffect": "none",
    "handler": "worker"
+  }
+ ],
+ "provides": [
+  {
+   "id": "dates.items",
+   "version": "1.0.0"
   }
  ],
  "intents": [

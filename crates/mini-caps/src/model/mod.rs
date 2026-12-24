@@ -856,7 +856,28 @@ pub(crate) fn local_agent_turn(request: &Request) -> MiniResult<LocalTurn> {
         ),
         conversation: request.prompt_cache_key.clone(),
         messages,
+        project: None,
     })
+}
+
+/// The app that may give a local agent a project folder: the person picks the folder for a chat there.
+const AGENT_APP: &str = "dev.mini.agent";
+
+/// The project folder a request names for a local agent (`project: { folder, edit }`), found in the workspace. Any app may use
+/// a model, so only the Agent app may name one: a folder means files changed on this computer.
+fn local_project(asked: &Value, app: Option<&str>, env: &dyn HostEnv, context: &Context) -> MiniResult<Option<LocalProject>> {
+    if asked.is_null() {
+        return Ok(None);
+    }
+    if app != Some(AGENT_APP) {
+        return Err(MiniError::forbidden("Only the Agent app can give a coding agent a project folder."));
+    }
+    let name = asked["folder"].as_str().ok_or_else(|| MiniError::invalid("`project.folder` must be the name of a folder"))?;
+    let workspace = env.workspace_folder(context).ok_or_else(|| MiniError::invalid("this workspace has no folder"))?;
+    Ok(Some(LocalProject {
+        folder: crate::roots::project_folder(&workspace, name)?,
+        edit: asked["edit"].as_bool() == Some(true),
+    }))
 }
 
 impl Capability for ModelCap {
@@ -1017,7 +1038,9 @@ impl Capability for ModelCap {
                         if !provider.models.contains(&model) {
                             return Err(MiniError::invalid("Refresh this account's catalog and select one of its models."));
                         }
-                        let turn = local_agent_turn(&req)?;
+                        let mut turn = local_agent_turn(&req)?;
+                        let (asked, app, env, context) = (call.args["project"].clone(), call.app_id.clone(), call.env.clone(), call.context.clone());
+                        turn.project = blocking(move || local_project(&asked, app.as_deref(), env.as_ref(), &context)).await?;
                         let result = call
                             .env
                             .local_model_complete(
@@ -1033,6 +1056,9 @@ impl Capability for ModelCap {
                         use futures_util::StreamExt;
                         let CapOutput::Stream(stream) = result else { return Ok(result) };
                         return json(collect(stream.collect().await)?);
+                    }
+                    if !call.args["project"].is_null() {
+                        return Err(MiniError::invalid("Only a coding agent works in a project folder. Choose one for this chat."));
                     }
                     let plan = plan_for(provider, &model, req, call.env.as_ref(), !text_only)?;
 
@@ -1191,6 +1217,30 @@ mod local_agent_tests {
     fn a_local_turn_without_a_cache_key_names_no_conversation() {
         let turn = turn(json!({ "messages": [{ "role": "user", "content": "Hello" }] })).unwrap();
         assert_eq!(turn.conversation, None);
+    }
+
+    #[test]
+    fn only_the_agent_app_gives_a_local_agent_a_project_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("stock")).unwrap();
+        let env = crate::testutil::FakeEnv::temp();
+        *env.workspace.lock().unwrap() = Some(dir.path().to_path_buf());
+        let context = crate::testutil::ctx("local:test");
+        let ask = |project: Value, app: Option<&str>| local_project(&project, app, env.as_ref(), &context);
+        let agent = Some("dev.mini.agent");
+        let found = ask(json!({"folder":"stock"}), agent).unwrap().unwrap();
+        assert!(found.folder.ends_with("stock") && !found.edit, "changing files without asking has to be asked for: {found:?}");
+        assert!(ask(json!({"folder":"stock","edit":true}), agent).unwrap().unwrap().edit);
+        assert!(!ask(json!({"folder":"stock","edit":"yes"}), agent).unwrap().unwrap().edit);
+        assert_eq!(ask(Value::Null, Some("dev.other.app")).unwrap(), None, "a turn without a folder is as before");
+        for app in [None, Some("dev.other.app"), Some("dev.mini.builder")] {
+            assert_eq!(ask(json!({"folder":"stock"}), app).unwrap_err().code, ErrorCode::Forbidden, "{app:?}");
+        }
+        for project in [json!({}), json!("stock"), json!({"folder":"../stock"}), json!({"folder":7})] {
+            assert_eq!(ask(project.clone(), agent).unwrap_err().code, ErrorCode::InvalidInput, "{project}");
+        }
+        *env.workspace.lock().unwrap() = None;
+        assert!(ask(json!({"folder":"stock"}), agent).is_err(), "a workspace without a folder has no projects");
     }
 
     #[test]

@@ -354,7 +354,7 @@ export async function revokeOneGrant(api: Pick<RevokeApi, "revokeGrant" | "revok
 }
 
 /** What an app's settings say once their Revoke struck a grant through the Trust ledger (round two hundred and sixty-two). */
-export const REVOKED_RESTORABLE = "Permission revoked. You can restore it from the Trust ledger for 30 days.";
+export const REVOKED_RESTORABLE = "Permission revoked. You can restore it from What you've allowed for 30 days.";
 
 /**
  * Revoke what a lit tile holds. Restorable grants go through the Trust ledger (a 30-day tombstone on the host); the rest,

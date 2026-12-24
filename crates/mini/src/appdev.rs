@@ -233,7 +233,7 @@ pub struct NewApp {
     pub pack_type: Option<String>,
     /// Services only (`--script`): one plain `worker.js` and a manifest, nothing to install or build.
     pub script: bool,
-    /// One of [`STACKS`]: an app that brings its own server.
+    /// One of [`STACKS`]: an app as a project of many files, most with a server of their own.
     pub stack: Option<String>,
     /// Apps only (`--start`): a fuller template of the kind, one of its `starts` in `kinds.json`.
     pub start: Option<String>,
@@ -329,20 +329,23 @@ fn outside_file(rel: &str, mut text: String, sdk: &[(String, String)]) -> String
     }
 }
 
-/// An app that brings its own server (docs/design/advanced-apps.md): what the server is written in. The template is `app-server` with
+/// An app as a project of many files (docs/design/advanced-apps.md): what it is written in. The template is `app-server` with
 /// `app-<id>` over it, and needs no Mini checkout.
 pub struct Stack {
     pub id: &'static str,
-    command: &'static str,
-    /// The server's file in the built app's `server/`.
-    server: &'static str,
+    /// The program that runs the server, and the server's file in the built app's `server/`. None: the app is a page and a worker.
+    server: Option<(&'static str, &'static str)>,
     test: &'static str,
 }
 
-pub const STACKS: [Stack; 2] = [
-    Stack { id: "react-python", command: "python3", server: "app.py", test: "python3 -m unittest discover -s server" },
-    Stack { id: "react-node", command: "node", server: "app.mjs", test: "node --test server/app.test.ts" },
+pub const STACKS: [Stack; 3] = [
+    Stack { id: "react-python", server: Some(("python3", "app.py")), test: "python3 -m unittest discover -s server" },
+    Stack { id: "react-node", server: Some(("node", "app.mjs")), test: "node --test server/app.test.ts" },
+    Stack { id: "react-web", server: None, test: "node --test \"src/**/*.test.ts\"" },
 ];
+
+/// The files of `app-server` that are the way to a server.
+const SERVER_ONLY: [&str; 2] = ["src/api.ts", "src/worker.js"];
 
 /// Write `<parent>/<name>` from the template of the kind. Returns the folder and the files written.
 pub fn scaffold(app: &NewApp, parent: &Path) -> Result<(PathBuf, Vec<String>)> {
@@ -519,7 +522,7 @@ pub fn scaffold(app: &NewApp, parent: &Path) -> Result<(PathBuf, Vec<String>)> {
     }
     let stack = match (&app.stack, kind) {
         (None, _) => None,
-        (Some(s), AppKind::App) if !STACKS.iter().any(|k| k.id == s) => bail!("unknown stack \"{s}\": use {}.", STACKS.map(|k| k.id).join(" or ")),
+        (Some(s), AppKind::App) if !STACKS.iter().any(|k| k.id == s) => bail!("unknown stack \"{s}\": use {}.", STACKS.map(|k| k.id).join(", ")),
         (Some(s), AppKind::App) if app.surfaces.is_empty() && start.is_null() => STACKS.iter().find(|k| k.id == s),
         (Some(_), _) => bail!("--stack only applies to an app, without --surfaces or --start."),
     };
@@ -555,6 +558,9 @@ pub fn scaffold(app: &NewApp, parent: &Path) -> Result<(PathBuf, Vec<String>)> {
             .unwrap_or(f.path())
             .to_string_lossy()
             .replace('\\', "/");
+        if SERVER_ONLY.contains(&rel.as_str()) && stack.is_some_and(|k| k.server.is_none()) {
+            continue;
+        }
         // Mini's library for the page is kept packed, for the size of this program.
         if let Some(plain) = rel.strip_suffix(".gz") {
             let mut text = String::new();
@@ -567,7 +573,10 @@ pub fn scaffold(app: &NewApp, parent: &Path) -> Result<(PathBuf, Vec<String>)> {
             .ok_or_else(|| anyhow!("template file {rel} is not text"))?;
         let mut text = render(text);
         if let Some(k) = stack {
-            text = text.replace("__COMMAND__", k.command).replace("__SERVER__", k.server).replace("__TEST__", k.test);
+            let (command, server) = k.server.unwrap_or_default();
+            text = text.replace("__COMMAND__", command).replace("__SERVER__", server);
+            // In package.json the command is inside a JSON string.
+            text = text.replace("__TEST__", &k.test.replace('"', "\\\""));
         }
         let text = match &sdk {
             Some(sdk) => outside_file(&rel, text, sdk),
@@ -1072,17 +1081,28 @@ mod tests {
         for k in &STACKS {
             let app = NewApp { name: k.id.into(), stack: Some(k.id.into()), ..Default::default() };
             let (dir, files) = scaffold(&app, tmp.path()).unwrap();
+            // What a coding agent reads: the rules once, and Claude Code's file only points to them.
+            assert!(std::fs::read_to_string(dir.join("AGENTS.md")).unwrap().contains(k.test));
+            assert_eq!(std::fs::read_to_string(dir.join("CLAUDE.md")).unwrap(), "@AGENTS.md\n");
             assert!(files.iter().any(|f| f == "src/mini.js") && !files.iter().any(|f| f.ends_with(".gz")), "{files:?}");
             for f in files.iter().filter(|f| *f != "src/mini.js") {
                 let text = std::fs::read_to_string(dir.join(f)).unwrap();
-                assert!(!["__COMMAND__", "__SERVER__", "__TEST__", "__TITLE__", "__ID__"].iter().any(|p| text.contains(p)), "{f} still has a placeholder");
+                assert!(!["__COMMAND__", "__SERVER__", "__TEST__", "__TITLE__", "__ID__", "__NS__"].iter().any(|p| text.contains(p)), "{f} still has a placeholder");
             }
             let manifest: Value = serde_json::from_slice(&std::fs::read(dir.join("manifest.json")).unwrap()).unwrap();
-            assert_eq!(manifest["capabilities"][0]["commands"], json!([k.command]));
+            let package: Value = serde_json::from_slice(&std::fs::read(dir.join("package.json")).unwrap()).unwrap();
+            assert_eq!(package["scripts"]["test"], k.test);
+            match k.server {
+                Some((command, _)) => assert_eq!(manifest["capabilities"][0]["commands"], json!([command])),
+                None => {
+                    assert_eq!(manifest["capabilities"].as_array().map(|c| c.iter().map(|c| c["id"].clone()).collect::<Vec<_>>()), Some(vec![json!("storage.kv")]));
+                    assert!(!files.iter().any(|f| f.starts_with("server/") || SERVER_ONLY.contains(&f.as_str())), "{files:?}");
+                }
+            }
             assert!(check(&dir).unwrap().ok(), "{:?}", check(&dir).unwrap().errors);
         }
         let e = scaffold(&NewApp { name: "nope".into(), stack: Some("cobol".into()), ..Default::default() }, tmp.path()).unwrap_err().to_string();
-        assert!(e.contains("react-python or react-node"), "{e}");
+        assert!(e.contains("react-python, react-node, react-web"), "{e}");
     }
 
     #[test]

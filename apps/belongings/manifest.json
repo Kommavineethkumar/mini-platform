@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.belongings",
   "name": "Belongings",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2854,6 +2854,14 @@
                 "wrong": {
                   "type": "string",
                   "description": "Only when it does not work: who said so, when, and what is wrong"
+                },
+                "lastSeen": {
+                  "type": "string",
+                  "description": "The last day somebody said where it is, and who"
+                },
+                "notFound": {
+                  "type": "string",
+                  "description": "Only when somebody looked for it and did not find it: who, and when"
                 },
                 "keptIn": {
                   "type": "string"
