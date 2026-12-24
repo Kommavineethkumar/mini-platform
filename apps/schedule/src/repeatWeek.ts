@@ -3,6 +3,7 @@
 //
 // A copy is a new event at the same time on the clock, the same weekday, hosted by this person. A series is never copied: it
 // comes back by itself, or not, as its own repeat says. Answers, and what was to be talked about, belong to the old event.
+import { aboutThing } from "./about";
 import { overlaps, samePerson, takesTimeOf } from "./freeTime";
 import { LIMITS, addDays, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, expandEvents, minuteOfDay, startOfDay, startOfWeek, type Occurrence, type Person, type ScheduleEvent, type Span, type Stored, type WeekStart } from "./model";
 
@@ -35,8 +36,10 @@ export interface Copy {
   over: string | null;
   /** Who hosts it, when that is somebody else. */
   hostedBy: string | null;
-  /** The time was set aside for a task, which the next week need not have. */
+  /** The time was set aside for a task, or a note on a Canvas board, which the next week need not have. */
   forTask: boolean;
+  /** Which of the two, in one word. */
+  forThing?: string;
 }
 
 /** What of the week is not in the list. A series counts once. */
@@ -108,7 +111,7 @@ export function planWeek({ stored, from, into, me, allMine, shared, own, now }: 
       ofSeries: !isThere && seriesThere.some((t) => t.private === o.private && sameTitle(t.value.title) === sameTitle(value.title) && skippedNear(t.value, day)),
       over: at === null || isThere ? null : inTheWay.find((t) => overlaps(t.value, at))?.value.title ?? null,
       hostedBy: allMine || samePerson(o.value.host, me) ? null : o.value.host.name.trim() || "Someone else",
-      forTask: about !== undefined,
+      forTask: about !== undefined, ...(about ? { forThing: aboutThing(about) } : {}),
     });
   }
   return { copies, left: { repeats: again.size, repeatsElse: other.size, notMine: foreign.size, before } };
@@ -175,7 +178,7 @@ export function copyNotes(c: Copy): { text: string; warn: boolean }[] {
   if (c.ofSeries) out.push({ text: "One changed time of a repeating event, which is in that week already.", warn: false });
   if (c.over) out.push({ text: `Overlaps with “${c.over}”.`, warn: true });
   if (c.hostedBy) out.push({ text: `${c.hostedBy} hosts this one. You would host the copy.`, warn: false });
-  if (c.forTask) out.push({ text: "This time was set aside for one task. The copy is not linked to it.", warn: false });
+  if (c.forTask) out.push({ text: `This time was set aside for one ${c.forThing ?? "task"}. The copy is not linked to it.`, warn: false });
   return out;
 }
 

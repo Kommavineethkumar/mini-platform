@@ -405,3 +405,8 @@ body { overflow: hidden; background: var(--ground); }
   :root:not([data-motion="reduced"]) .notes .preview [data-place-lit] { transition: background var(--dur-slow) var(--ease), box-shadow var(--dur-slow) var(--ease); }
   :root:not([data-motion="reduced"]) .notes-place-lit { transition: opacity var(--dur-slow) var(--ease); }
 }
+
+/* Live windows (Labs): a Creative session linked on a line of its own, drawn as a small live window (kit LiveWindow). */
+.md .md-block { margin: var(--sp-2) 0; }
+.livewin-unseen { display: flex; align-items: center; gap: var(--sp-2); max-width: 440px; padding: var(--sp-2) var(--sp-3); border: 1px dashed var(--line); border-radius: var(--r-lg); color: var(--muted); font-size: var(--fs-meta); }
+.livewin-unseen > span { flex: 1; }

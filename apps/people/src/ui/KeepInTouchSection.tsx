@@ -4,8 +4,8 @@ import { Button, LinkButton, Skeleton, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { explain } from "../client";
-import { hasOwnName, type InTouch, sentFor, sentWords } from "../core/keepintouch";
-import { addThere, forgetInTouch, loadInTouch, openThere, talkedToday, wasHere } from "../keepintouch-client";
+import { type Back, hasOwnName, type InTouch, sentFor, sentWords } from "../core/keepintouch";
+import { addThere, forgetInTouch, loadInTouch, openThere, takeBack, talkedToday, wasHere } from "../keepintouch-client";
 import type { Contact } from "../types";
 import { dayOf } from "./days";
 import { useWhileShown } from "./useWhileShown";
@@ -25,22 +25,24 @@ export function KeepInTouchSection({ contact: c, today, onSay }: KeepInTouchProp
   const again = () => { forgetInTouch(); read(true); };
 
   /** A press: what changed there shows here, and the way back is there. The button that was pressed may go, so focus stays in the section. */
-  const press = async (run: () => Promise<{ who: InTouch | null; said: string; back?: string }>) => {
+  const press = async (run: () => Promise<{ who: InTouch | null; said: string; back?: string; undo?: Back | null }>) => {
     if (busy) return;
     setBusy(true);
     try {
-      const { who, said, back } = await run();
+      const { who, said, back, undo } = await run();
       if (who) put({ at: "found", who }); else again();
-      onSay(said, { ...(back ? { sub: back } : {}), ...(who ? { actions: [{ label: "Open", run: () => openThere(who.id) }] } : {}) });
+      onSay(said, { ...(back ? { sub: back } : {}), ...(undo ? { actions: [{ label: "Undo", run: () => untalk(undo) }] } : who ? { actions: [{ label: "Open", run: () => openThere(who.id) }] } : {}) });
     } catch (e) { onSay(explain(e), { kind: "danger" }); again(); }
     finally {
       setBusy(false);
       requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) root.current?.querySelector<HTMLElement>("button")?.focus(); });
     }
   };
+  const untalk = (back: Back) => press(async () => ({ who: (await takeBack(back)).who, said: `Taken back. The talk with ${c.name} is no longer noted` }));
   const talked = (id: string) => press(async () => {
-    const { who, already } = await talkedToday(id);
-    return already ? { who, said: "That was noted already" } : { who, said: `You talked to ${c.name} today`, back: "Noted in Keep in touch. To take it back, open it there." };
+    const { who, already, back } = await talkedToday(id);
+    if (already) return { who, said: "That was noted already" };
+    return { who, said: `You talked to ${c.name} today`, back: back ? "Noted in Keep in touch." : "Noted in Keep in touch. To take it back, open it there.", undo: back };
   });
   const add = () => press(async () => ({ who: (await addThere(sentFor(c, today))).who, said: `${c.name} is in Keep in touch`, back: "To take it back, delete them there." }));
 

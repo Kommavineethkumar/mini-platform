@@ -63,5 +63,10 @@ A line that names no place (`Source: Voice`, a chat, a page number without a fil
   is written there; every other kind is taken off each edit before it is written and kept on this device, by board and shape
   (`mini.canvas.sources.v1`, the newest 500). Reading follows the same rule, so a path another build wrote on a shared board is never
   offered. A shape whose source does not read stands without one.
+* **Creative** (`apps/creative/src/cardSource.ts`): the optional field `source` on a card, `{ app, title?, ref?, back? }`: the sending
+  app, a `SourceRef` when the place is one, else the view params that open it there (`parseIntentBack`). In a session other people can
+  open only two are written on the card: a `page`, and a task of the team's Board, exactly
+  `{ app: "dev.mini.teamboard", back: { view: "main", params: { task } } }`. Every other is kept on this device, by workspace, person and
+  card (`mini.creative.sources.v1`, the newest 500). Reading follows the same rule. A card whose source does not read stands without one.
 * **Stickies** put on a board from the Browser, the Reader, Notes and the Agent each carry the place they came from
   (cross-app-flow.md, "Put on a board from research apps").
