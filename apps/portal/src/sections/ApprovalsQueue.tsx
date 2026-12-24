@@ -1,7 +1,7 @@
 // PTL-37: the kinds of request the Approvals queue gathers beside agent requests — listings, devices, joint runs and
 // project access — as chips with counts, the rows under each, and the decision for a listing. Each kind is decided
 // through the endpoint its own page already uses; joint runs open on the Runs with partners page, which holds the money check.
-import type { ComponentChildren, RefObject } from "preact";
+import type { RefObject, VNode } from "preact";
 import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, Field, Kbd, ListRow, Tile, ago, useGrantReady } from "@mini/kit";
@@ -134,7 +134,7 @@ export function ListingDecision({ listing, onDecided, isCurrent = () => true, bo
  */
 function RequestPanel({ id, icon, title, by, since, now, facts, gets, refused, busy, hint, guard = false, onDeny, onApprove }: {
   id: string; icon: string; title: string; by: string; since: number | null | undefined; now?: number;
-  facts: [string, ComponentChildren][]; gets: string; refused: string; busy: boolean; hint: string; guard?: boolean; onDeny: () => void; onApprove: () => void;
+  facts: [string, string][]; gets: string; refused: string; busy: boolean; hint: string; guard?: boolean; onDeny: () => void; onApprove: () => void;
 }) {
   const box = useRef<HTMLElement>(null);
   const ready = useGrantReady(id);
@@ -161,7 +161,7 @@ function RequestPanel({ id, icon, title, by, since, now, facts, gets, refused, b
 }
 
 /** The panel in the page's own right side (`side`), or under the list where there is none. Under the list, a pick brings it into sight. */
-const beside = (side: HTMLElement | null | undefined, panel: ComponentChildren) => (side ? createPortal(<>{panel}</>, side) : panel);
+const beside = (side: HTMLElement | null | undefined, panel: VNode) => (side ? createPortal(panel, side) : panel);
 const showSide = (side: HTMLElement | null | undefined) => requestAnimationFrame(() => side?.scrollIntoView?.({ block: "nearest" }));
 
 type RowsProps<T> = { now?: number; list: T[]; onDecided: () => unknown; /** Where the chosen request is shown. */ side?: HTMLElement | null };

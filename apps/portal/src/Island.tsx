@@ -31,7 +31,7 @@ export function IslandView() {
         if (!org || !live) return;
         orgKey = bare(org.id);
         if (!seesAdminGroup(String(org.role))) { setText(org.name); setN(0); return; }
-        const total = waitingTotal(await readWaiting(bare(org.id), ctx.account!, String(org.role)));
+        const total = waitingTotal(await readWaiting(bare(org.id), ctx.account ?? "", String(org.role)));
         if (!live) return;
         setN(total);
         setText(total > 0 ? approvalsText(total) : `${org.name} portal`);
