@@ -731,8 +731,8 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
           {supportsSavedCheck && <Button size="sm" onClick={() => void readCreation()}>Retry saved template check</Button>}
         </Note>}
       {conflict && <div role="status">
-        <p>{triedRefresh && !changed ? "Portal has not returned a newer revision. Your draft is still here." :
-          "Portal refused the old revision. Refresh the current template before trying again."}</p>
+        <p>{triedRefresh && !changed ? "Portal has not returned a newer version. Your draft is still here." :
+          "Portal refused the old version. Refresh the current template before trying again."}</p>
         <Button disabled={busy} onClick={() => mutate(undefined, onSaved, undefined, () => setTriedRefresh(true))}>Refresh current template</Button>
       </div>}
       {changed && <Section title="Current Portal template" sub="Your unsaved draft is below. No change has been sent.">
@@ -747,7 +747,7 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
             setCleanItems(incoming.items);
             setConflict(false);
             setTriedRefresh(false);
-          }}>Keep my draft against this revision</Button>
+          }}>Keep my draft against this version</Button>
           : <Note>This is not the same reviewed template. Reopen this target to edit the current template.</Note>}
       </Section>}
       {items.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{existing ? "This template has no apps." : "No template yet. Add apps below and save to create one."}</div> : (
