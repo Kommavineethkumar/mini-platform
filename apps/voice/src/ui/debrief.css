@@ -97,7 +97,7 @@
 /* What is new, and what is read aloud (Listening.tsx). While something is read it stays in view: at the top of the lists, under an open one. */
 .voice .li-root { min-width: 0; }
 .voice .li-root[data-at="none"] { position: absolute; }
-.voice .li-root:is([data-at="top"], [data-at="foot"]) { position: sticky; z-index: 1; }
+.voice .li-root:is([data-at="top"], [data-at="foot"]) { position: sticky; z-index: 1; /* style-ok: over the lists that scroll under it, inside this page */ }
 .voice .li-root[data-at="top"] { top: 0; }
 .voice .li-root[data-at="foot"] { bottom: 0; }
 .voice .li-root:is([data-at="top"], [data-at="foot"]) > .li-now { box-shadow: var(--card-lift); }

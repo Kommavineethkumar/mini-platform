@@ -230,11 +230,11 @@ function Question({ h, team, canWrite, answers, act, note, point, reads, speech,
       <div class="ho-line"><span class="ho-text" dir="auto"><Read on={reads === pointOf("question", q.id)}>{q.text}</Read></span><Pill kind={q.open ? "progress" : "ok"}>{q.open ? "Open" : q.answers.length ? "Answered" : "Settled"}</Pill></div>
       <Answers list={q.answers.filter((a) => !(editing && a.mine))} to={q.text} canWrite={canWrite} onChange={() => onEdit(true)} onRemove={(a) => void act(q.id, () => team.removeAnswer(a), "Your answer is removed.")} />
       {editing ? (
-        <div class="ho-form" onKeyDown={keys}>
+        <form class="ho-form" onSubmit={(e) => e.preventDefault()} onKeyDown={keys}>
           <SpeakBox label={`Your answer to “${q.text}”`} focus={bySpeech ? "speak" : true} value={text} max={ANSWER_MOST} speech={speech} disabled={busy} onStart={onSpeak} onBusy={setSpeaking} onText={write} />
           <p class="sub">Everyone in {team.name} can read it. Only the words go, never a recording.</p>
           <div class="btns"><Button size="sm" kind={text.trim() ? "primary" : ""} disabled={!text.trim() || busy || speaking} busy={busy} onClick={() => void save()}>Share answer</Button><Button size="sm" kind="ghost" onClick={() => { answers.delete(place); onEdit(false); }}>Cancel</Button></div>
-        </div>
+        </form>
       ) : canWrite && (!mine || h.mine) && (
         <div class="ho-acts">
           {!mine && <Button size="sm" label={`${started ? "Finish your answer to" : "Answer"} “${q.text}”`} onClick={() => onEdit(true)}>{started ? "Finish your answer" : "Answer"}</Button>}

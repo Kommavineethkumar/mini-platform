@@ -25,7 +25,7 @@ vi.mock("@mini/sdk", async (original) => {
 });
 vi.mock("../src/ui/useVoice", () => ({ useVoice: () => ({ state: h.state, status: { state: "up" }, level: { current: 0 }, call: async (n: string, a: unknown) => { h.calls.push([n, a]); return h.answers[n]; } }) }));
 vi.mock("../src/platform/mic", () => ({ listInputs: async () => [] }));
-vi.mock("../src/platform/debrief-host", () => ({ createDebriefPlatform: () => ({ now: () => 0, newId: () => "d1", after: () => () => {}, canRecord: () => true, startRecording: async () => { throw new Error("no"); }, projects: async () => [], members: async () => [] }) as unknown as DebriefPlatform }));
+vi.mock("../src/platform/debrief-host", () => ({ createDebriefPlatform: () => ({ now: () => 0, newId: () => "d1", after: () => () => {}, canRecord: () => true, startRecording: async () => ({ stop: async () => ({ durationMs: 1000, peak: 1 }), cancel() {} }), projects: async () => [], members: async () => [] }) as unknown as DebriefPlatform }));
 const { Main } = await import("../src/ui/Main");
 const { openSayTeam } = await import("../src/session/sayTeam");
 const { openHandoffTeam } = await import("../src/session/handoffTeam");
@@ -338,6 +338,11 @@ describe("what is new, all of it", () => {
     await press("Pause"); await act(async () => { await kim.stop("h~usr_kim~k2"); }); await settled(); expect(voice.now).toBe("");
     await act(async () => { await kim.share("k3", NOTES); }); await settled(); expect(voice.now).toBe("");
     await press("Listen to what is new"); expect(voice.now).not.toBe(""); await act(() => c.setScope(PERSONAL)); await settled(); expect(voice.now).toBe("");
+  });
+
+  it("falls silent when a debrief is recorded, and does not go on over it", async () => {
+    await shares(); await show(); await press("Debrief"); await press("Listen to what is new"); expect(voice.now).not.toBe("");
+    await press("Record a debrief"); expect(said()).toContain("Recording"); expect(voice.now).toBe(""); expect(button("Go on")).toBeUndefined();
   });
 
   it("someone who may only look hears it all and is not offered to answer", async () => {
