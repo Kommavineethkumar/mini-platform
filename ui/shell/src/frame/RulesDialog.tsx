@@ -1,12 +1,14 @@
 // What happens by itself in a workspace or project (docs/design/team-rules.md): the team's rules with a switch for each, the form that
 // adds or changes one, and what they did, with who set it off. Whoever can only look reads all of it and changes nothing.
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, IconButton, ListRow, Segmented, Select, Skeleton, Toggle, agoInline } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
-import { RULES_MAX, missingIn, ruleWords, startsWithTask, stepsFor, undoable, withNames, type Rule, type Run } from "@mini/types/teamRules";
+import { RULES_MAX, missingIn, ruleWords, startsByDay, startsWithTask, stepsFor, undoable, withNames, type Rule, type Run } from "@mini/types/teamRules";
 import { openItemOf } from "../state/itemDiscussions";
-import { choices, dayChoices, draftOf, eventDay, hourChoices, ideas, labelChoices, maySay, newDraft, newStep, ruleOf, sameDraft, typedLabel, typedText, typedTitle, withOn, type Do, type Draft, type On, type Place, type StepDraft } from "../state/ruleDraft";
+import { appChoices, choices, dayChoices, draftOf, eventDay, hourChoices, ideas, labelChoices, maySay, newDraft, newStep, ruleOf, sameDraft, setChoices, setOf, typedLabel, typedText, typedTitle, withOn, withSet, type Do, type Draft, type On, type Place, type StepDraft } from "../state/ruleDraft";
 import { placesNear } from "../state/ruleElsewhere";
+import { openLooks } from "../state/lookBackStore";
 import { placeName, placeWord } from "../state/starters";
 import { toast } from "../state/store";
 import { closeRules, rulesHeard, rulesSheet } from "../state/teamRulesOpen";
@@ -23,7 +25,7 @@ export function RulesDialog() {
 }
 
 /** What a rule that was just saved or switched on is for. */
-const onFor = (on: On): string => `The rule is on, for ${on === "late" ? "what becomes late" : "what is done"} from now on`;
+const onFor = (on: On): string => `The rule is on, for ${startsByDay(on) ? `what becomes ${on === "late" ? "late" : "due soon"}` : "what is done"} from now on`;
 
 /** The first thing to do in the dialog, for the keyboard, when what it was on is gone. */
 const FIRST = ".rules-list h3, .rules-ideas button, .rules-add";
@@ -134,6 +136,14 @@ function One({ rule, place, last, me, may, busy, onTurn, onChange }: { rule: Rul
   );
 }
 
+/** What can be done about a run: see the look back it started, and take it all back. */
+function Acts({ look, scope, children }: { look: string | undefined; scope: CollabScope; children: ComponentChildren }) {
+  return look || children ? <div class="rules-acts">
+    {look && <Button size="sm" kind="ghost" onClick={() => { closeRules(); openLooks(scope, { at: look }); }}>Open the look back</Button>}
+    {children}
+  </div> : null;
+}
+
 const SHOWN = 20;
 function Did({ scope, runs, busy, onUndo }: { scope: CollabScope; runs: readonly Run[]; busy: boolean; onUndo: (r: Run) => void }) {
   const [all, setAll] = useState(false), me = scope.self?.id;
@@ -145,8 +155,10 @@ function Did({ scope, runs, busy, onUndo }: { scope: CollabScope; runs: readonly
         <h3 tabIndex={-1}><Button class="rules-item" kind="ghost" size="sm" onClick={() => open(r)}>{r.item.title}</Button></h3>
         <ul class="rules-steps">{r.steps.map((s) => <li key={s.words} data-not={s.ok ? undefined : ""}>{s.words}</li>)}</ul>
         {r.state === "doing" && <p>Began, and did not say how it went</p>}
-        <p title={r.words}>{r.state === "undone" ? "Taken back. " : ""}{r.late ? `It was late, and ${r.who.id === me ? "you" : r.who.name} had it. The rule ran` : r.who.id === me ? "You set it off" : `${r.who.name} set it off`} {agoInline(r.at)}</p>
-        {r.who.id === me && scope.capabilities.canWrite && undoable(r) && <div class="rules-acts"><Button size="sm" kind="ghost" icon="undo" label={`Take back what the rule did for “${r.item.title}”`} disabled={busy} onClick={() => onUndo(r)}>Take it back</Button></div>}
+        <p title={r.words}>{r.state === "undone" ? "Taken back. " : ""}{r.day ? `It was ${r.day === "late" ? "late" : "due soon"}, and ${r.who.id === me ? "you" : r.who.name} had it. The rule ran` : r.who.id === me ? "You set it off" : `${r.who.name} set it off`} {agoInline(r.at)}</p>
+        <Acts look={r.state === "undone" ? undefined : r.steps.map((s) => s.back).find((b) => b?.kind === "look")?.id} scope={scope}>
+          {r.who.id === me && scope.capabilities.canWrite && undoable(r) && <Button size="sm" kind="ghost" icon="undo" label={`Take back what the rule did for “${r.item.title}”`} disabled={busy} onClick={() => onUndo(r)}>Take it back</Button>}
+        </Acts>
       </li>
     ))}</ul>
     {!all && runs.length > SHOWN && <Button class="rules-out" size="sm" kind="ghost" onClick={() => setAll(true)}>Show {runs.length - SHOWN} more</Button>}
@@ -154,12 +166,12 @@ function Did({ scope, runs, busy, onUndo }: { scope: CollabScope; runs: readonly
 }
 
 const WHEN: { value: On; label: string }[] = [
-  { value: "done", label: "A task is finished" }, { value: "moved", label: "A task is moved to a column" }, { value: "added", label: "A task is added" }, { value: "given", label: "A task is given to somebody" }, { value: "late", label: "A task is late" },
+  { value: "done", label: "A task is finished" }, { value: "all", label: "All tasks of a milestone or label are finished" }, { value: "moved", label: "A task is moved to a column" }, { value: "added", label: "A task is added" }, { value: "given", label: "A task is given to somebody" }, { value: "soon", label: "A task is due soon" }, { value: "late", label: "A task is late" },
   { value: "kept", label: "Something is put on the team shelf" }, { value: "handed", label: "Something is handed to somebody" }, { value: "good", label: "Somebody says it looks good" }, { value: "changes", label: "Somebody asks for changes" },
   { value: "decided", label: "Something is decided in a discussion" }, { value: "settled", label: "A discussion is resolved" },
 ];
 const THEN: { value: Do; label: string }[] = [
-  { value: "task", label: "Add a task" }, { value: "say", label: "Write a comment on it" }, { value: "give", label: "Give it to somebody" }, { value: "move", label: "Move it to a column" }, { value: "label", label: "Add a label" }, { value: "hand", label: "Hand it to somebody" }, { value: "shelf", label: "Put it on the team shelf" },
+  { value: "task", label: "Add a task" }, { value: "say", label: "Write a comment on it" }, { value: "give", label: "Give it to somebody" }, { value: "move", label: "Move it to a column" }, { value: "label", label: "Add a label" }, { value: "due", label: "Make it due" }, { value: "hand", label: "Hand it to somebody" }, { value: "shelf", label: "Put it on the team shelf" }, { value: "look", label: "Start a look back" },
   { value: "note", label: "Start a note" }, { value: "event", label: "Put a time on the Schedule" },
 ];
 type Option = { value: string; label: string };
@@ -173,6 +185,7 @@ function Form({ scope, draft, place, busy, me, onChange }: { scope: CollabScope;
   const [labels, setLabels] = useState<string[]>([]);
   // Without them the form still works: it offers the one the rule has.
   useEffect(() => { let on = true; readLabels(scope).then((l) => { if (on) setLabels(l); }, () => undefined); return () => { on = false; }; }, [scope.key]);
+  const sets = setChoices(place, labels, draft.label);
   const list = useRef<HTMLOListElement>(null), [focus, setFocus] = useState<number | null>(null);
   useEffect(() => { if (focus !== null) { list.current?.querySelector<HTMLElement>(`[data-step="${focus}"] select`)?.focus(); setFocus(null); } }, [focus]);
   return (
@@ -182,8 +195,13 @@ function Form({ scope, draft, place, busy, me, onChange }: { scope: CollabScope;
         <Select ariaLabel="What starts the rule" value={draft.on} options={WHEN} disabled={busy} onChange={(on) => onChange(withOn(draft, on))} />
         {draft.on === "moved" && <Select ariaLabel="Which column" value={draft.column} options={need(draft.column, columns(draft.column), "Choose a column")} disabled={busy} onChange={(column) => onChange({ ...draft, column })} />}
         {(draft.on === "given" || draft.on === "handed") && <Select ariaLabel={draft.on === "given" ? "Given to whom" : "Handed to whom"} value={draft.who} options={[{ value: "", label: "Anybody" }, ...people]} disabled={busy} onChange={(who) => onChange({ ...draft, who })} />}
-        {startsWithTask(draft.on) && (labels.length > 0 || draft.label) && <Select ariaLabel="Which tasks" value={draft.label} options={labelChoices(labels, draft.label)} disabled={busy} onChange={(label) => onChange({ ...draft, label })} />}
-        {draft.on === "late" && <p class="rules-hint">The Mini of whoever has the task sees to it, once the day it was due has passed. A task nobody has is left alone.</p>}
+        {draft.on === "all" && (sets.length
+          ? <Select ariaLabel="Which tasks" value={setOf(draft)} options={need(setOf(draft), sets, "Choose a milestone or a label")} disabled={busy} onChange={(v) => onChange(withSet(draft, v))} />
+          : <p class="rules-hint">Give the tasks a label or a milestone on the Board first. Then choose it here.</p>)}
+        {draft.on === "all" && sets.length > 0 && <p class="rules-hint">It runs when somebody finishes the last one that is still open.</p>}
+        {draft.on !== "all" && startsWithTask(draft.on) && (labels.length > 0 || draft.label) && <Select ariaLabel="Which tasks" value={draft.label} options={labelChoices(labels, draft.label)} disabled={busy} onChange={(label) => onChange({ ...draft, label })} />}
+        {!startsWithTask(draft.on) && ((place.apps?.length ?? 0) > 1 || draft.app) && <Select ariaLabel="In which app" value={draft.app} options={appChoices(place)} disabled={busy} onChange={(app) => onChange({ ...draft, app })} />}
+        {startsByDay(draft.on) && <p class="rules-hint">The Mini of whoever has the task sees to it, {draft.on === "late" ? "once the day it was due has passed" : "from the day before it is due"}. A task nobody has is left alone.</p>}
       </fieldset>
       <fieldset class="rules-then" disabled={busy}>
         <legend>Do this</legend>
@@ -198,7 +216,7 @@ function Form({ scope, draft, place, busy, me, onChange }: { scope: CollabScope;
               {s.do === "task" && <>
                 <Field ariaLabel={`Name of the new task${n}`} placeholder="Check it" value={s.title} disabled={busy} onInput={(v) => step(s.key, { title: typedTitle(v) })} />
                 <div class="rules-pair">
-                  <Select label="For" value={s.for} options={need(s.for, [{ value: "none", label: "Nobody yet" }, { value: "who", label: draft.on === "late" ? "Whoever has it" : "Whoever did it" }, ...people], "Choose somebody")} disabled={busy} onChange={(v) => step(s.key, { for: v })} />
+                  <Select label="For" value={s.for} options={need(s.for, [{ value: "none", label: "Nobody yet" }, { value: "who", label: startsByDay(draft.on) ? "Whoever has it" : "Whoever did it" }, ...people], "Choose somebody")} disabled={busy} onChange={(v) => step(s.key, { for: v })} />
                   <Select label="Due" value={s.days} options={dayChoices(s.days)} disabled={busy} onChange={(days) => step(s.key, { days })} />
                 </div>
               </>}
@@ -207,6 +225,11 @@ function Form({ scope, draft, place, busy, me, onChange }: { scope: CollabScope;
                 <Select ariaLabel={`Whom to tell${n}`} value={s.to} options={[{ value: "", label: "Tell nobody in particular" }, ...people.map((p) => ({ ...p, label: `Tell ${p.label}` }))]} disabled={busy} onChange={(to) => step(s.key, { to })} />
               </>}
               {s.do === "label" && <Field ariaLabel={`The label${n}`} placeholder="Needs a look" value={s.label} disabled={busy} onInput={(v) => step(s.key, { label: typedLabel(v) })} />}
+              {s.do === "due" && <>
+                <Select ariaLabel={`When it is due${n}`} value={s.days || "1"} options={dayChoices(s.days || "1").filter((d) => d.value)} disabled={busy} onChange={(days) => step(s.key, { days })} />
+                <p class="rules-hint">A task that has a day keeps it.</p>
+              </>}
+              {s.do === "look" && <p class="rules-hint">Everybody here is asked what went well, what was hard, and what to change.</p>}
               {s.do === "note" && <Field ariaLabel={`Name of the note${n}`} placeholder="Notes on" value={s.title} disabled={busy} onInput={(v) => step(s.key, { title: typedTitle(v) })} />}
               {s.do === "event" && <>
                 <Field ariaLabel={`Name of the event${n}`} placeholder="Look at it together" value={s.title} disabled={busy} onInput={(v) => step(s.key, { title: typedTitle(v) })} />

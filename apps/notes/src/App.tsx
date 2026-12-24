@@ -221,14 +221,6 @@ export function App() {
   const openId = sel.kind === "note" ? sel.id : null;
   const laidOut = useMemo(() => handed !== null && handed === openId && noteBlocks(draft).some((b) => b.kind === "table"), [handed, openId]);
   useEffect(() => { if (handed !== null && handed !== openId) setHanded(null); }, [openId]);
-  const mode: Mode = laidOut && ownMode === "write" ? "preview" : ownMode;
-  const setMode: typeof paintMode = next => {
-    if (composingNote()) return;
-    // What comes next follows from what is on screen.
-    const shown = laidOut && selRef.current.kind === "note" && selRef.current.id === handed;
-    setHanded(null);
-    paintMode((own) => (typeof next === "function" ? next(shown && own === "write" ? "preview" : own) : next));
-  };
   const previewRef = useRef<HTMLDivElement>(null);
   /** Pins as places: the sidebar's place actions for a pinned note (`place`, `spot`, `forgetSpot`), set each render below. */
   const placeActs = useRef<(id: string, action: string) => Promise<unknown>>(async () => ({ done: false }));
@@ -302,6 +294,19 @@ export function App() {
   const [publishing, setPublishing] = useState<PublishTarget | null>(null);
   const readOnly = team && !personalCopy && (room ? rs.readOnly : !scope.capabilities.canWrite);
   const readOnlyRef = useRef(readOnly); readOnlyRef.current = readOnly;
+  // Someone who may only read opens a note laid out, not as its Markdown. A note they were writing in when that changed stays as it
+  // is, with their words in it, and a mode they pick is kept.
+  const [picked, setPicked] = useState(false);
+  const toRead = useMemo(() => readOnly, [openId]) && readOnly && !picked;
+  const mode: Mode = (laidOut || toRead) && ownMode === "write" ? "preview" : ownMode;
+  const setMode: typeof paintMode = next => {
+    if (composingNote()) return;
+    // What comes next follows from what is on screen.
+    const shown = (laidOut && selRef.current.kind === "note" && selRef.current.id === handed) || toRead;
+    setHanded(null);
+    if (readOnlyRef.current) setPicked(true);
+    paintMode((own) => (typeof next === "function" ? next(shown && own === "write" ? "preview" : own) : next));
+  };
 
   const openingRead = useRef<NoteReading>();
   const drawnOpeningRead = useRef<NoteReading>();
@@ -1712,7 +1717,7 @@ export function App() {
           onPublish={publishOrg ? () => { if (current && publishOrg) setPublishing({ id: current.id, title: (draftTitle || "Untitled").slice(0, 200), text: withoutFilePlaces(draft), org: publishOrg, workspace: mini.context?.workspace }); } : undefined}
           onAddToTask={canAddWork({ at: ctx, saved: !!current && sel.kind === "note", teamNote: team && !personalCopy && !!room }) ? () => void addToTask() : undefined}
           onShareBrief={() => { setBriefShare({ title: draftTitle || "Untitled", text: withoutFilePlaces(draft) }); setBriefOwner(briefIdentity); }}
-          surface={surface} baton={baton} history={history} actionItems={actionItems} handOff={handOff} changeTicked={(...change) => { cards.forget(); listAgain.change(...change); }} tickTodo={todos.tick} onConnections={connections.show}
+          surface={surface} baton={baton} history={history} actionItems={actionItems} handOff={handOff} changeWithUndo={(...change) => { cards.forget(); return listAgain.change(...change); }} tickTodo={todos.tick} onConnections={connections.show}
           taskTitleCopy={<TaskTitleCopy source={taskTitleSource()} readSource={taskTitleSource} />}
           dayStrip={<>{today.strip ?? teamToday.strip}{bringBack.strip}</>} onBringBack={bringBack.start} going={goThrough.way}
           sharedChanges={since.line && !conflict ? <SinceRead key={since.line.id} line={since.line} draft={draft} onClose={closeSince} /> : shownChanges && <SharedNoteChanges key={navigation.current} pair={shownChanges} readPair={readChanges} />}

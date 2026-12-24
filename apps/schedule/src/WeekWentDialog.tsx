@@ -2,7 +2,7 @@
 // Nothing is kept or sent; "Copy as text" puts what is shown on the clipboard.
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Spinner } from "@mini/kit";
-import { copyText } from "./copyText";
+import { copyText } from "@mini/kit/src/copyText";
 import { addDays, expandEvents, type Occurrence, type Person, type Stored } from "./model";
 import { weekWords } from "./repeatWeek";
 import type { OnlyMeRead } from "./shareFree";
