@@ -80,7 +80,7 @@ export type Actions = {
   "platform.team.people.v1": { input: { limit?: number }; output: TeamPeople };
   "platform.team.recap.v1": { input: { since?: string; hours?: number; person?: string }; output: TeamRecap };
   "platform.team.search.v1": { input: { query: string; person?: string; limit?: number }; output: TeamFound };
-  "platform.team.screen.v1": { input: { query?: string }; output: LauncherAnswer };
+  "platform.team.screen.v1": { input: { query?: string; filter?: string }; output: LauncherAnswer };
   "platform.team.discussion.read.v1": { input: Asked & { limit?: number; before?: number }; output: TeamDiscussion };
   "platform.team.discussion.join.v1": { input: Asked; output: { joined: boolean } };
   "platform.team.discussion.reply.v1": { input: ItemInput & { text: string; mention?: string[]; replyTo?: number; answering?: string }; output: { sent: true; seq: number; notReached?: string[]; note?: string } };

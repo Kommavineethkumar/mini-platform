@@ -82,11 +82,11 @@ describe("the list", () => {
 });
 
 it("hears an app say that it did nothing, without an error", () => {
-  expect(saysNotDone({ created: false, message: "That time has already passed." })).toBe("That time has already passed.");
-  expect(saysNotDone({ removed: false, message: "That event is no longer on your schedule." })).toContain("no longer");
-  expect(saysNotDone({ created: false, id: "e1", message: "That is already on your schedule." })).toBeUndefined();
-  expect(saysNotDone({ created: true, id: "e2", message: "Added." })).toBeUndefined();
-  expect(saysNotDone({ removed: false })).toBeUndefined();
+  const add = (output: unknown) => saysNotDone("schedule.event.create.v1", { title: "Dentist" }, output);
+  expect(add({ created: false, message: "That time has already passed." })).toBe("That time has already passed.");
+  expect(add({ created: false, id: "e1", message: "That is already on your schedule." })).toBeUndefined();
+  expect(add({ created: true, id: "e2", title: "Dentist" })).toBeUndefined();
+  expect(saysNotDone("schedule.event.undo.v1", { id: "e1" }, { removed: false, message: "That event is no longer on your schedule." })).toContain("no longer");
 });
 
 describe("all of it", () => {

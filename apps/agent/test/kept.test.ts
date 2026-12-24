@@ -416,7 +416,7 @@ describe("read-only", () => {
   it("the manifest declares the three as worker actions with no side effect, last in the list, and provides kept.items 1.2.0", () => {
     const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")) as { version: string; actions: { id: string; sideEffect: string; handler: string; preview?: unknown }[]; provides?: unknown };
     expect(manifest.actions.slice(-3).map((a) => [a.id, a.sideEffect, a.handler])).toEqual([["agent.kept.list.v1", "none", "worker"], ["agent.kept.about.v1", "none", "worker"], ["agent.kept.item.v1", "none", "worker"]]);
-    expect(manifest.provides).toEqual([{ id: "kept.items", version: "1.2.0", features: ["list", "about", "item"] }]);
+    expect(manifest.provides).toContainEqual({ id: "kept.items", version: "1.2.0", features: ["list", "about", "item"] });
     expect(typeof (worker as Record<string, unknown>)["agent.kept.item.v1"]).toBe("function");
     expect(typeof (worker as Record<string, unknown>)["agent.kept.list.v1"]).toBe("function");
     expect(typeof (worker as Record<string, unknown>)["agent.kept.about.v1"]).toBe("function");

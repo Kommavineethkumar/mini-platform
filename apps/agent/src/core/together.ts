@@ -4,6 +4,7 @@
 // Mini has no transaction over several apps, so "not at all" is as good as each app's own way back: a kept copy of a file or a note,
 // or the action its answer named (`undo`). What has no way back goes last, and stays when a later one fails; that is said on the list
 // before the yes, and again after. The run itself is in loop.ts (`execTogether`); this file decides and puts back.
+import { checkChange } from "./change-held";
 import { sameAppHint } from "./undo-hint";
 import { restoreSnapshots } from "./rewind-files";
 import { answerOf, wayBack } from "./replay-inverse";
@@ -180,15 +181,11 @@ export function planTogether(asked: readonly (AskedChange & { action: ActionInfo
   };
 }
 
-/** What an app says of a change it made or did not make (Schedule: `created: false`, with why in `message`). */
-const DONE_WORDS = ["created", "added", "changed", "removed", "saved"];
-/** An answer that came back but says the thing was not done. One that names the thing (`id`) says that it was there already. */
-export function saysNotDone(output: unknown): string | undefined {
-  if (!isObj(output)) return undefined;
-  const refused = output.id === undefined && typeof output.message === "string" && DONE_WORDS.some((w) => output[w] === false);
-  if (!refused && output.ok !== false && output.isError !== true && typeof output.error !== "string") return undefined;
-  const why = [output.error, output.reason, output.message].find((x): x is string => typeof x === "string" && !!x.trim());
-  return why ?? "The app said it was not done.";
+/** An answer that came back but says the thing was not done (core/change-held.ts reads what apps say). */
+export function saysNotDone(action: string, input: unknown, output: unknown): string | undefined {
+  const no = isObj(output) && (output.isError === true || typeof output.error === "string"), check = checkChange(action, input, output).check;
+  if (!no && check?.state !== "nothing") return undefined;
+  return (no && typeof output.error === "string" && output.error.trim()) || check?.why || "The app said it was not done.";
 }
 
 // ---- putting back
@@ -222,7 +219,7 @@ export async function putBack(p: UndoPlatform, made: MadeChange, ctx: RunContext
     const res = await p.invoke(hint.action, hint.input, task, undefined, ctx);
     if (res.status === "pending") return { ok: false, reason: "It waits for an answer in Requests." };
     if (res.status === "denied") return { ok: false, reason: oneLine(res.error?.message || "Not allowed.", MAX_REASON) };
-    const not = saysNotDone(res.output);
+    const not = saysNotDone(hint.action, hint.input, res.output);
     return not ? { ok: false, reason: oneLine(not, MAX_REASON) } : { ok: true };
   } catch (e) {
     const o = e as { message?: unknown; error?: { message?: unknown } } | undefined;

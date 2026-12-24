@@ -4153,6 +4153,9 @@
         "properties": {
           "query": {
             "type": "string"
+          },
+          "filter": {
+            "type": "string"
           }
         }
       },
