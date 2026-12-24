@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { Badge, Button, Dialog, Empty, ErrorNote, Icon, ListRow, ago } from "@mini/kit";
 import type { BoardData, Ctx } from "./core";
 import { formWords, type RequestForm } from "./forms";
+import { RefusedRow } from "./RefusedRow";
 import { MOST_BOARDS, openOther, readAsked, readOthers, whereWords, type Asked, type OtherBoard, type Others } from "./otherForms";
 
 /** With more forms than this there is a field to find one. */
@@ -60,7 +61,7 @@ export function OtherTeams({ ctx, onPick, onOpen, onBack, onClose }: {
         ); })}
         {asked.length > 0 && <section class="rf-mine" aria-labelledby="rf-asked-t">
           <h3 id="rf-asked-t" class="cap">Your requests to other teams</h3>
-          <ul class="rf-list">{asked.map((r) => (
+          <ul class="rf-list">{asked.map((r) => r.no ? <RefusedRow key={`${r.target.key}|${r.task.id}`} title={r.task.title} sub={`${whereWords(r.target, ctx)} · ${r.form} · ${ago(r.at)}`} no={r.no} /> : (
             <li key={`${r.target.key}|${r.task.id}`}><ListRow icon={r.done ? "check" : "kanban"} title={r.task.title} sub={`${whereWords(r.target, ctx)} · ${r.form} · ${ago(r.at)}`} trail={<Badge kind={r.done ? "ok" : "neutral"}>{r.column}</Badge>} onClick={() => onOpen(r)} /></li>
           ))}</ul>
         </section>}

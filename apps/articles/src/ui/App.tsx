@@ -1,6 +1,9 @@
 // Articles: the list and the article, side by side when there is room and one over the other when there is not.
 import { Button, ErrorNote, IconButton, MenuItem, MenuSep, Tabs, ToastStack, UNDO_WINDOW_MS } from "@mini/kit";
+import { useBrought, windowOpen } from "@mini/bring/brought";
+import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { call, keepTextSize, openAddress, readTextSize } from "../api";
 import { articleId, type Highlight, type MarkedArticle } from "../core/highlights";
@@ -50,7 +53,15 @@ export function App() {
   const state = useStore(store);
   const bringer = useMemo(() => new Bringer(store), []);
   const bring = useBringer(bringer);
-  const [bringing, setBringing] = useState(false);
+  const [bringing, setBringing] = useState(false), [brought, setBrought] = useState<BroughtFile[]>();
+  useBrought((take) => onBroughtFiles(mini, take), (files) => {
+    if (!state.ready) return false;
+    if (bringer.busy) return "Articles is still bringing in the sites from before.";
+    if (!bringing && windowOpen()) return "Finish what is open in Articles first.";
+    setBrought(files);
+    setBringing(true);
+    return undefined;
+  });
   const root = useRef<HTMLElement>(null), list = useRef<HTMLDivElement>(null);
   const size = useSize(root);
   const wide = size === "l" || size === "xl";
@@ -376,8 +387,8 @@ export function App() {
         : wide && !bare && state.ready && !state.error && <Cover state={state} tab={tab} onPost={openPost} onPage={openPage} />}
       {add && <AddDialog store={store} state={state} start={add.url} page={add.page} onClose={() => setAdd(null)}
         onSite={(id) => { setTab("sites"); setSiteId(id); setReading(null); }} onSaved={(id) => { setTab("saved"); setSiteId(null); openPage({ id }); }} />}
-      {bringing && !bringer.busy && <BringDialog sites={state.sites} onClose={() => setBringing(false)}
-        onFollow={(picked) => { setBringing(false); setTab("sites"); setSiteId(null); void bringer.start(picked); }} />}
+      {bringing && !bringer.busy && <BringDialog sites={state.sites} brought={brought} onClose={() => { setBringing(false); setBrought(undefined); }}
+        onFollow={(picked) => { setBringing(false); setBrought(undefined); setTab("sites"); setSiteId(null); void bringer.start(picked); }} />}
       {state.fewer && <Fewer key={state.fewer.id} store={store} state={state} post={state.fewer} />}
       {keys && <Shortcuts onClose={() => setKeys(false)} />}
       <p class="sr-only" role="status">{state.said}</p>

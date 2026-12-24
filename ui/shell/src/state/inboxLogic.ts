@@ -227,7 +227,7 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   const asks = isAppNotification(n) ? undefined : askedOf(n, me)?.asks;
   const request = isAppNotification(n) ? null : requestIn(n);
   const action = request ? `asks you to ${request.to}` : came ? CAME[came] : asks ? ASKS[asks] : isAppNotification(n) ? did : handedOver(n, me) ? "handed you" : isQuestion(n) ? "asked you in" : did;
-  const via = action === "handed you" ? words?.via?.(item)?.trim() : undefined, by = via ? `${who} via ${via}` : who;
+  const via = action === "handed you" ? words?.via?.(item)?.trim() : n.kind === "task_assigned" && typeof n.via === "string" ? n.via.trim() : undefined, by = via ? `${who} via ${via}` : who;
   const said = isAppNotification(n) ? undefined : saidIn(n, me);
   const title = request?.what ?? noteTitle(item, words);
   const where = placeText(tree, item);

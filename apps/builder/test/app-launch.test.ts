@@ -23,7 +23,7 @@ const page = (tables: unknown, script = 'const customers = mini.table("customers
   `<!doctype html><html><head><title>Shop</title></head><body><main></main><script type="application/json" data-mini-tables>${JSON.stringify(tables)}</script><script>${script}</script></body></html>`;
 const draft = (html = page(TABLES), more: Partial<Draft> = {}): Draft =>
   ({ ...draftOf("live"), id: "com.acme.shop", name: "Shop", teamKey: "k3y9k3y9", app: { html, header: { name: "Shop", description: "Customers", icon: "users", permissions: [] }, turns: [], head: 0 }, ...more }) as unknown as Draft;
-type Manifest = { launcher?: { commands: Array<Record<string, any>>; search?: string }; actions: Array<Record<string, any>> };
+type Manifest = { launcher?: { commands: Array<Record<string, unknown>>; search?: string }; actions: Array<Record<string, unknown>> };
 const manifest = (d = draft()) => draftToManifest(d) as unknown as Manifest;
 
 /** The worker as the host reads it, over one pretend storage. */

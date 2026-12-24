@@ -167,7 +167,7 @@ const handable = (kind: Kind, size: number): Kind => (kind.together === CHATS_TO
 const TAKES_ZIP: readonly Taker[] = ["notes", "schedule", "cookbook", "belongings", "habits"];
 
 /** Apps whose import window reads a table out of a spreadsheet (`readTableText`). */
-const TAKES_SHEETS: readonly Taker[] = ["spending", "bills", "chores", "sharedcosts", "belongings", "habits", "flashcards", "board", "people", "workouts", "watchread", "vehicles"];
+const TAKES_SHEETS: readonly Taker[] = ["spending", "bills", "chores", "sharedcosts", "belongings", "habits", "flashcards", "board", "people", "workouts", "watchread", "vehicles", "contacts"];
 
 /** A spreadsheet is what its table is, as long as the app for that can read it. Otherwise it is kept whole. */
 async function kindOfSheet(bytes: Uint8Array): Promise<Kind> {

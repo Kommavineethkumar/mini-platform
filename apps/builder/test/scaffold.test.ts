@@ -78,7 +78,7 @@ describe("applyPlan", () => {
 
   it("the tailored worker runs and returns valid widget data under the new titles", async () => {
     const api = previewRuntime(previewConfig(d, { theme: "light", endpointUp: true }), { post: () => {}, globals: {}, onMessage: () => {} });
-    const list: any = await api.run("release.widget.open.v1", {});
+    const list: unknown = await api.run("release.widget.open.v1", {});
     expect(list).toMatchObject({ kind: "list", title: "Release checklist tracker: open" });
     expect(checkWidgetData(list)).toEqual([]);
     expect(await api.run("release.widget.done.v1", {})).toMatchObject({ kind: "metric", title: "Release checklist tracker: done" });
