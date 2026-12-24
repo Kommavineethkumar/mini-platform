@@ -8,9 +8,9 @@ import type { WholeMini } from "./whole";
 type Obj = Record<string, unknown>;
 /** What a person looks at in each app that a job can change. */
 const LOOKS: Record<string, Obj[]> = {
-  "belongings.list.v1": [{}], "bills.list.v1": [{}], "chores.list.v1": [{}], "cookbook.shopping.list.v1": [{}], "cookbook.week.get.v1": [{ from: "2026-03-12" }], "flashcards.decks.list.v1": [{}],
-  "habits.list.v1": [{}], "keepintouch.people.export.v1": [{}], "notes.list.v1": [{}], "platform.reminder.list.v1": [{}], "schedule.events.list.v1": [{ from: "2026-03-01", to: "2026-03-31" }, { from: "2026-04-01", to: "2026-04-30" }, { from: "2026-05-01", to: "2026-05-31" }], "sharedcosts.balances.v1": [{}],
-  "spending.month.v1": [{}], "teamboard.tasks.list.v1": [{}], "trips.list.v1": [{}], "trips.export.v1": [{}],
+  "belongings.list.v1": [{}], "bills.list.v1": [{}], "chores.list.v1": [{}], "countdowns.list.v1": [{}], "cookbook.shopping.list.v1": [{}], "cookbook.week.get.v1": [{ from: "2026-03-12" }], "flashcards.decks.list.v1": [{}],
+  "habits.list.v1": [{}], "invoices.list.v1": [{}], "keepintouch.people.export.v1": [{}], "notes.list.v1": [{}], "platform.reminder.list.v1": [{}], "schedule.events.list.v1": [{ from: "2026-03-01", to: "2026-03-31" }, { from: "2026-04-01", to: "2026-04-30" }, { from: "2026-05-01", to: "2026-05-31" }], "sharedcosts.balances.v1": [{}],
+  "spending.month.v1": [{}], "teamboard.tasks.list.v1": [{}], "trips.list.v1": [{}], "trips.export.v1": [{}], "vehicles.list.v1": [{}], "vehicles.export.v1": [{}], "watchread.list.v1": [{}], "workouts.export.v1": [{}], "workouts.plan.list.v1": [{}],
 };
 /** When something was touched or looked at, how many are in a bin, and that a first amount settled the currency: none of it is what the person keeps. */
 const ASIDE = new Set(["now", "updatedAt", "editedBy", "deleted", "decided", "undo", "lastImport"]);

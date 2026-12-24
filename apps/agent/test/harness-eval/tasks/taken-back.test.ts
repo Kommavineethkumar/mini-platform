@@ -1,7 +1,7 @@
 /**
  * Several changes to one thing in one app, then all of them taken back, the last one first: after each step the app is as it was
- * before that change. An app that keeps one way back only, or whose undo counts as a new change, fails here (Bills, Keep in touch,
- * Schedule and Board did). Jobs across apps have the same check at their end (run.ts).
+ * before that change. An app that keeps one way back only, or whose undo counts as a new change, fails here (Bills, Invoices, Keep
+ * in touch, Schedule and Board did). Jobs across apps have the same check at their end (run.ts).
  */
 import { describe, expect, it } from "vitest";
 import { differences, lookOver, takeAllBack } from "./taken-back";
@@ -16,9 +16,11 @@ const CHAINS: Record<string, Step[]> = {
   Board: [["teamboard.task.create.v1", { title: "Van" }], ["teamboard.task.update.v1", { id: ID, title: "The van" }], ["teamboard.task.update.v1", { id: ID, column: "Done", due: "2026-04-01" }], ["teamboard.task.update.v1", { id: ID, title: "Our van", labels: ["Trip"] }]],
   Chores: [["chores.add.v1", { name: "Sweep", rhythm: "every week" }], ["chores.update.v1", { id: ID, name: "Sweep it" }], ["chores.update.v1", { id: ID, notes: "Under the bed", place: "Hall" }], ["chores.done.v1", { id: ID }], ["chores.delete.v1", { id: ID }]],
   Cookbook: [["cookbook.dish.add.v1", { name: "Stew", serves: 2, ingredients: ["2 carrots"] }], ["cookbook.dish.update.v1", { id: ID, serves: 4 }], ["cookbook.dish.update.v1", { id: ID, notes: "Slow" }], ["cookbook.week.plan.v1", { dish: ID, date: "2026-03-14" }], ["cookbook.shopping.add.v1", { text: "Salt" }], ["cookbook.shopping.add.v1", { text: "Pepper" }], ["cookbook.dish.delete.v1", { id: ID }]],
+  Countdowns: [["countdowns.add.v1", { name: "Goa", date: "2026-04-10" }], ["countdowns.update.v1", { id: ID, note: "Pack" }], ["countdowns.update.v1", { id: ID, name: "Goa trip" }], ["countdowns.update.v1", { id: ID, date: "2026-04-11" }], ["countdowns.delete.v1", { id: ID }]],
   Files: [["files.write.v1", { path: "a.md", content: "1" }], ["files.write.v1", { path: "a.md", content: "2" }], ["files.rename.v1", { path: "a.md", name: "b.md" }], ["files.write.v1", { path: "b.md", content: "3" }], ["files.trash.v1", { path: "b.md" }]],
   Flashcards: [["flashcards.cards.add.v1", { deck: "Verbs", cards: [{ front: "a", back: "b" }] }], ["flashcards.cards.add.v1", { deck: "Verbs", cards: [{ front: "c", back: "d" }] }]],
   Habits: [["habits.add.v1", { name: "Swim" }], ["habits.update.v1", { id: ID, times: 3 }], ["habits.tick.v1", { id: ID }], ["habits.update.v1", { id: ID, paused: true }], ["habits.update.v1", { id: ID, name: "Swim more" }], ["habits.delete.v1", { id: ID }]],
+  Invoices: [["invoices.create.v1", { client: "Acorn", lines: [{ what: "Design", quantity: 2, price: 50 }] }], ["invoices.update.v1", { id: ID, set: { due: "2026-04-10" } }], ["invoices.update.v1", { id: ID, set: { client: "Acorn Ltd" } }], ["invoices.sent.v1", { id: ID }], ["invoices.paid.v1", { id: ID, amount: 40 }], ["invoices.paid.v1", { id: ID }], ["invoices.create.v1", { client: "Birch", lines: [{ what: "Print", price: 10 }] }]],
   "Keep in touch": [
     ["keepintouch.person.add.v1", { name: "Mia" }], ["keepintouch.person.update.v1", { id: ID, phone: "1" }], ["keepintouch.note.add.v1", { id: ID, text: "Likes tea" }], ["keepintouch.gift.add.v1", { id: ID, idea: "Book" }],
     ["keepintouch.promise.add.v1", { id: ID, text: "Send the photo" }], ["keepintouch.talked.v1", { id: ID }], ["keepintouch.person.update.v1", { id: ID, email: "mia@example.com" }], ["keepintouch.person.delete.v1", { id: ID }],
@@ -35,6 +37,9 @@ const CHAINS: Record<string, Step[]> = {
     ["trips.add.v1", { name: "Oslo", from: "2026-05-01", to: "2026-05-04" }], ["trips.update.v1", { trip: ID, name: "Oslo in May" }], ["trips.update.v1", { trip: ID, from: "2026-05-02", to: "2026-05-05" }], ["trips.todo.add.v1", { trip: ID, text: "Visa" }],
     ["trips.packing.add.v1", { trip: ID, items: ["Coat"] }], ["trips.plan.add.v1", { trip: ID, text: "Museum", day: "2026-05-02" }], ["trips.booking.add.v1", { trip: ID, title: "Hotel", type: "stay", from: "2026-05-02", to: "2026-05-05" }], ["trips.delete.v1", { trip: ID }],
   ],
+  Vehicles: [["vehicles.vehicle.v1", { name: "Swift", kind: "car", distance: "km" }], ["vehicles.fill.v1", { vehicle: "Swift", odometer: 1000, amount: 30, cost: 3000 }], ["vehicles.fill.v1", { vehicle: "Swift", odometer: 1500, amount: 28, cost: 2900 }], ["vehicles.paper.v1", { vehicle: "Swift", what: "Insurance", until: "2026-06-01" }], ["vehicles.vehicle.v1", { id: ID, name: "Red Swift" }], ["vehicles.delete.v1", { id: ID }]],
+  "Watch and read": [["watchread.add.v1", { name: "Dune", kind: "book", pages: 600 }], ["watchread.update.v1", { id: ID, by: "Frank Herbert" }], ["watchread.move.v1", { id: ID, to: "underway" }], ["watchread.move.v1", { id: ID, to: "finished", verdict: "loved" }], ["watchread.update.v1", { id: ID, notes: "Again" }], ["watchread.delete.v1", { id: ID }]],
+  Workouts: [["workouts.log.v1", { name: "Morning", text: "Squat 3x5 60" }], ["workouts.update.v1", { id: ID, note: "Hard" }], ["workouts.update.v1", { id: ID, name: "Early" }], ["workouts.plan.save.v1", { name: "Legs", exercises: [{ name: "Squat", sets: 3, reps: 5 }] }], ["workouts.delete.v1", { id: ID }]],
 };
 
 /** The id in an answer, wherever the app has it, but for the one in its way back. */

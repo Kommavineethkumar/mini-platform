@@ -27,7 +27,7 @@ export function EntryLine({ desk, text, setText, inputRef, onAdded }: { desk: De
       const r = await call("workouts.log.v1", { text });
       setText("");
       setError(null);
-      desk.tell(r.message, r.undo);
+      desk.tell(r.message, r.undo ?? undefined);
       onAdded(r.workout.id);
       await desk.refresh();
     } catch (e) { setError(messageOf(e)); } finally { busy.current = false; inputRef.current?.focus(); }

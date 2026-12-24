@@ -15,7 +15,7 @@ import { ImportVehicle } from "./ImportVehicle";
 import { toKept } from "./money";
 import { useBook } from "./useBook";
 import { sayMoney } from "./viewMoney";
-import type { Changed, Undo } from "./worker";
+import type { Added, Undo } from "./worker";
 
 const TITLE = "Car and bike";
 const TOAST_MS = 8000;
@@ -60,13 +60,13 @@ export function App() {
   const close = () => setDialog(null);
   const drop = (id: StackToast["id"]) => setToasts((all) => all.filter((t) => t.id !== id));
   const failed = (e: unknown) => setToasts((all) => [...all, { id: ++toastId.current, text: explain(e), kind: "warn", duration: TOAST_MS }]);
-  function tell(text: string, { undo, vehicle }: Changed) {
+  function tell(text: string, { undo, vehicle }: Added) {
     const id = ++toastId.current;
     const back = async () => {
       drop(id);
-      try { await vehicles.call("vehicles.restore.v1", { id: String(undo.input.id) }); setWanted(vehicle); await reload(vehicle); } catch (e) { failed(e); }
+      try { await vehicles.call("vehicles.restore.v1", { id: String(undo?.input.id) }); setWanted(vehicle); await reload(vehicle); } catch (e) { failed(e); }
     };
-    setToasts((all) => [...all, { id, text, duration: TOAST_MS, actions: [{ label: "Undo", run: () => void back() }] }]);
+    setToasts((all) => [...all, { id, text, duration: TOAST_MS, ...(undo ? { actions: [{ label: "Undo", run: () => void back() }] } : {}) }]);
   }
   /** An import is taken back by its own action, which says what stayed. */
   async function brought(text: string, vehicle: string | undefined, undo?: Undo): Promise<void> {
