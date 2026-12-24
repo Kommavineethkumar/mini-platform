@@ -5,13 +5,14 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { parseProjectHere, setProjectHere } from "@mini/kit";
 import { Empty } from "../src/App";
-import { docKey, type DocRecord } from "../src/core";
+import { docKey, KEPT_KEY, type DocRecord } from "../src/core";
 import { SHELF_VIEW_KEY } from "../src/shelf/useShelf";
+import { addExcerpt, EMPTY_STUDY, studyKey, writeStudy } from "../src/study/model";
 import manifest from "../manifest.json";
 
-const fx = vi.hoisted(() => ({ store: new Map<string, unknown>(), gets: [] as [string, string | undefined][], sets: [] as unknown[][], refuse: false }));
+const fx = vi.hoisted(() => ({ store: new Map<string, unknown>(), gets: [] as [string, string | undefined][], sets: [] as unknown[][], refuse: false, settings: {} as Record<string, unknown> }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  context: { workspace: "ws-a" }, on: () => () => {}, ui: { toast: () => {} }, typed: () => ({ call: async () => ({}) }),
+  context: { workspace: "ws-a" }, get settings() { return fx.settings; }, on: () => () => {}, ui: { toast: () => {} }, typed: () => ({ call: async () => ({}) }),
   kv: {
     get: async (k: string, ws?: string) => { fx.gets.push([k, ws]); if (fx.refuse) throw new Error("busy"); return fx.store.get(k); },
     set: async (...a: unknown[]) => { fx.sets.push(a); fx.store.set(a[0] as string, a[1]); },
@@ -32,7 +33,7 @@ const line = () => host.querySelector(".shelf-line")?.textContent;
 const press = (label: string) => act(async () => { [...host.querySelectorAll("button")].find((b) => b.textContent === label)?.click(); });
 const key = (k: string, more = {}) => act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...more })); });
 
-beforeEach(() => { fx.store.clear(); fx.gets = []; fx.sets = []; fx.refuse = false; onOpen.mockClear(); });
+beforeEach(() => { fx.store.clear(); fx.gets = []; fx.sets = []; fx.refuse = false; fx.settings = {}; onOpen.mockClear(); });
 afterEach(() => { act(() => render(null, host)); setProjectHere(null); });
 
 it("shows every PDF of the project, one out of the recents and one never saved too, and the rest under Continue reading", async () => {
@@ -50,7 +51,7 @@ it("shows every PDF of the project, one out of the recents and one never saved t
 it("is not there without a project, reads nothing then, and goes when the project does", async () => {
   await show([rec("lease.pdf", 1, 9)]);
   expect(host.querySelector(".shelf")).toBeNull();
-  expect(fx.gets).toEqual([]);
+  expect([fx.gets, fx.sets]).toEqual([[], []]);
   await enter(["lease.pdf"]);
   expect(books()).toHaveLength(1);
   await act(async () => { setProjectHere(null); });
@@ -60,7 +61,7 @@ it("is not there without a project, reads nothing then, and goes when the projec
 it("reads only the project's own PDFs, in this workspace, and there is no action that hands them out", async () => {
   await enter(["a.pdf", "../x.pdf", "open:b.pdf"]);
   await show();
-  expect(new Set(fx.gets.map(([k]) => k))).toEqual(new Set([SHELF_VIEW_KEY, docKey("a.pdf"), docKey("b.pdf")]));
+  expect(new Set(fx.gets.map(([k]) => k))).toEqual(new Set([SHELF_VIEW_KEY, KEPT_KEY, docKey("a.pdf"), docKey("b.pdf")]));
   expect(fx.gets.every(([, ws]) => ws === "ws-a")).toBe(true);
   expect(manifest.actions.filter((a) => /shelf|records/i.test(a.id))).toEqual([]);
 });
@@ -109,7 +110,7 @@ describe("with the keyboard and the pointer", () => {
     await press("Show as a list");
     expect(books()).toEqual([]);
     expect([...host.querySelectorAll(".recent .rm")].map((r) => r.textContent)).toEqual(["Page 2 of 10", "Page 3 of 10", "Page 5 of 5"]);
-    expect(fx.sets).toEqual([[SHELF_VIEW_KEY, "list", "ws-a"]]);
+    expect(fx.sets).toEqual([[KEPT_KEY, ["a.pdf", "b.pdf", "c.pdf"], "ws-a"], [SHELF_VIEW_KEY, "list", "ws-a"]]);
     act(() => render(null, host));
     await show();
     expect(books()).toEqual([]);
@@ -135,4 +136,30 @@ it("says so when the pages could not be read, and still opens the books", async 
   expect(names()).toEqual(["a, reading, page 2 of 9, 22%", "b, no page saved yet"]);
   await act(async () => { books()[1]?.click(); });
   expect(onOpen).toHaveBeenCalledWith("b.pdf");
+});
+
+describe("what is marked in them", () => {
+  const marked = (path: string, ...pages: number[]) => fx.store.set(studyKey("ws-a", path), writeStudy(pages.reduce((s, page, i) =>
+    addExcerpt(s, { page, quote: `Words ${i}`, rects: [], rot: 0, chapter: "" }, `x${String(i).padStart(10, "0")}`, i + 1), EMPTY_STUDY)));
+  const flags = () => books().map((b) => [...b.querySelectorAll<HTMLElement>(".shelf-flag")].map((f) => f.style.top));
+  beforeEach(async () => {
+    keep(rec("a.pdf", 2, 10));
+    marked("a.pdf", 2, 2, 9); marked("b.pdf", 4); marked("elsewhere.pdf", 1);
+    await enter(["a.pdf", "b.pdf"]);
+  });
+  it("stands on the spine as flags and in the words, with Study on", async () => {
+    fx.settings = { labsStudy: true };
+    await show();
+    expect(flags()).toEqual([["15.0%", "85.0%"], []]); // no page is saved of b, so where page 4 is isn't known
+    expect(names()).toEqual(["a, reading, page 2 of 10, 20%, 3 passages marked", "b, no page saved yet, 1 passage marked"]);
+    await act(async () => { books()[0]?.focus(); });
+    expect(line()).toBe("aPage 2 of 10 · 3 passages marked");
+    expect(fx.gets.some(([k]) => k === studyKey("ws-a", "elsewhere.pdf"))).toBe(false);
+  });
+  it("is not read or shown with Study off", async () => {
+    await show();
+    expect(flags()).toEqual([[], []]);
+    expect(names()[0]).toBe("a, reading, page 2 of 10, 20%");
+    expect(fx.gets.filter(([k]) => k.includes("study"))).toEqual([]);
+  });
 });

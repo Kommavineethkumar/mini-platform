@@ -2,7 +2,7 @@
 // (shelf/) lists a project's PDFs with the same rows; one the Reader has no page of has no pages (0).
 import { useRef } from "preact/hooks";
 import type { Context } from "@mini/types";
-import { Icon, IconButton } from "@mini/kit";
+import { Icon, IconButton, useProjectHere } from "@mini/kit";
 import { activeContext, api, explain, sameWorkspace } from "./api";
 import type { DocRecord } from "./core";
 import { offerAction } from "./toastActions";
@@ -35,6 +35,7 @@ export function useRemoveRecent({ docs, take, reload, problem }: {
   reload: () => void;
   problem: (text: string) => void;
 }): { remove: (doc: DocRecord) => void } {
+  const project = useProjectHere();
   const now = useRef({ reload, problem });
   now.current = { reload, problem };
   const putBack = (doc: DocRecord, index: number, context: Context | undefined) => void api.putBack(doc, index, context).then(
@@ -46,7 +47,7 @@ export function useRemoveRecent({ docs, take, reload, problem }: {
     if (index < 0) return;
     take(doc.path);
     void api.forget(doc.path, context).then(
-      () => { offerAction(`Removed ${doc.title} from the list`, "Undo", () => putBack(doc, index, context)); },
+      () => { offerAction(project ? `Removed ${doc.title} from the list, with the page you were on` : `Removed ${doc.title} from the list`, "Undo", () => putBack(doc, index, context)); },
       (e: unknown) => {
         if (!sameWorkspace(context, activeContext())) return;
         problem(`Could not remove ${doc.title}. ${explain(e)}`);

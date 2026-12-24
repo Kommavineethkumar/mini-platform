@@ -3,7 +3,7 @@
 // the view. The agent-facing text/outline/search actions are `handler: "ui"` actions answered by the Reader view.
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { cleanPrefs, cleanRotation, DEFAULT_PREFS, docKey, MAX_RECENT, PREFS_KEY, RECENT_KEY, type DocRecord, type Prefs, type Rotation } from "./core";
+import { cleanPrefs, cleanRotation, DEFAULT_PREFS, docKey, MAX_RECENT, PREFS_KEY, RECENT_KEY, type DocRecord, type Prefs, type Rotation, KEPT_KEY, MAX_KEPT } from "./core";
 import { basename, hostPath, requirePdfPath } from "./policy";
 import { continueWidget, type ContinueWidget } from "./continueWidget";
 import { readingScreen } from "./launcherScreen";
@@ -169,7 +169,7 @@ export default defineWorker<ReaderActions>({
     const key = docKey(path);
     // The record is read and guarded with the list: the title and the rotation a save keeps come from it, so a save planned on a
     // record another save has since replaced must be planned again.
-    return change(ctx, [key, RECENT_KEY], ([stored, recentRaw]) => {
+    return change(ctx, [key, RECENT_KEY, KEPT_KEY], ([stored, recentRaw, keptRaw]) => {
       const previous = stored as DocRecord | null;
       // Undo of a forget: the line goes back where it was. Opened again since, the newer place stays.
       const back = Number.isSafeInteger(input.back?.index) && Number.isFinite(input.back?.updatedAt) ? input.back : undefined;
@@ -180,17 +180,21 @@ export default defineWorker<ReaderActions>({
       const saved: DocRecord = { path, title, page, pages, progress: progressOf(page, pages), updatedAt: Math.min(Date.now(), back?.updatedAt ?? Number.POSITIVE_INFINITY), ...(rotation === undefined ? {} : { rotation }) };
       const next = [...new Set(pathsOf(recentRaw).filter((p) => p !== path))];
       next.splice(Math.max(0, back?.index ?? 0), 0, path);
-      const dropped = next.slice(MAX_RECENT).map(docKey).filter((k) => k !== key);
-      return { entries: { [key]: saved, [RECENT_KEY]: next.slice(0, MAX_RECENT) }, deleteKeys: dropped, result: { saved } };
+      const recent = next.slice(0, MAX_RECENT);
+      // A PDF of a project keeps its record without being a recent one (shelf/keep.ts). Past the most that are kept, the oldest go here.
+      const listed = pathsOf(keptRaw), kept = listed.slice(0, MAX_KEPT), stays = new Set([path, ...recent, ...kept]);
+      const dropped = [...next.slice(MAX_RECENT), ...listed.slice(MAX_KEPT)].filter((p) => !stays.has(p)).map(docKey);
+      return { entries: { [key]: saved, [RECENT_KEY]: recent, ...(listed.length > MAX_KEPT ? { [KEPT_KEY]: kept } : {}) }, deleteKeys: [...new Set(dropped)], result: { saved } };
     });
   },
 
   async "reader.forget.v1"(input, ctx) {
     const path = requirePdfPath(input?.path);
     // Guarding the list is enough: forgetting reads nothing from the record, and a save that brings the document back changes the list.
-    return change(ctx, [RECENT_KEY], ([recentRaw]) => {
-      const recent = pathsOf(recentRaw);
-      return { entries: { [RECENT_KEY]: recent.filter((p) => p !== path) }, deleteKeys: [docKey(path)], result: { forgotten: recent.includes(path) } };
+    // The page goes even for a PDF on a project's shelf: a removal is the person's word, and Undo brings it back.
+    return change(ctx, [RECENT_KEY, KEPT_KEY], ([recentRaw, keptRaw]) => {
+      const recent = pathsOf(recentRaw), kept = pathsOf(keptRaw), was = kept.includes(path);
+      return { entries: { [RECENT_KEY]: recent.filter((p) => p !== path), ...(was ? { [KEPT_KEY]: kept.filter((p) => p !== path) } : {}) }, deleteKeys: [docKey(path)], result: { forgotten: recent.includes(path) || was } };
     });
   },
 

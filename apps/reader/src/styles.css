@@ -674,7 +674,7 @@ button.reader-at:hover { background: var(--hover); }
 .studyDot::after { content: ""; position: absolute; inset: -8px; }
 
 .side.study { left: auto; right: 0; width: min(340px, 92%); border-right: 0; border-left: 1px solid var(--hair); }
-.study-title { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.study-title { margin: 0; flex: none; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .study-count { flex: 1; color: var(--muted); font-size: var(--fs-sm); }
 .study-body { display: flex; flex-direction: column; gap: var(--sp-2); }
 .study-empty { color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
