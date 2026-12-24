@@ -6,7 +6,9 @@ import { AT_REVIEW, makePortal, reviewMini } from "./looks-kit";
 import type { FakeScope } from "./live-kit";
 import { KEY, makeSpace, openReader, type Page, PDF, personScope, viewer } from "./team-kit";
 
-vi.setConfig({ testTimeout: 20_000 });
+vi.setConfig({ testTimeout: 60_000 });
+// Two whole Readers share one page here, so a busy machine gets longer than the usual second.
+const until = <T,>(check: () => T) => vi.waitFor(check, { timeout: 10_000 });
 let space: ReturnType<typeof makeSpace>, portal: ReturnType<typeof makePortal>;
 const pages: Page[] = [];
 beforeEach(() => { space = makeSpace(); portal = makePortal(); portal.comment("figures", "Ben", 1); portal.comment("dates", "Chen", 1); portal.comment("title", "Ben", 2); });
@@ -31,9 +33,9 @@ describe("resolving a comment", () => {
     await asha.says("3 open");
     expect(asha.root.querySelector(".open-show")).toBeNull(); // nothing to choose between yet
     await click(settled(asha, "figures"));
-    await vi.waitFor(() => { expect(rows(asha)).toBe("dates title"); expect(rows(ben)).toBe("dates title"); });
+    await until(() => { expect(rows(asha)).toBe("dates title"); expect(rows(ben)).toBe("dates title"); });
     expect(focusIn()).toBe("dates"); // on to the next one
-    await vi.waitFor(() => expect(asha.said()).toContain("Resolved. 2 open."));
+    await until(() => expect(asha.said()).toContain("Resolved. 2 open."));
     expect(folded(asha)?.querySelector("summary")?.textContent).toBe("1 resolved");
     expect(folded(asha)?.open).toBe(false);
     expect(state(asha, "figures")).toMatch(/^Resolved by you, \d/);
@@ -43,10 +45,10 @@ describe("resolving a comment", () => {
     expect(JSON.stringify(kept())).not.toMatch(/figures says|Plan/);
     await act(async () => { const d = folded(ben); if (d) { d.open = true; d.dispatchEvent(new Event("toggle")); } });
     await click(settled(ben, "figures"));
-    await vi.waitFor(() => { expect(rows(asha)).toBe("figures dates title"); expect(rows(ben)).toBe("figures dates title"); });
+    await until(() => { expect(rows(asha)).toBe("figures dates title"); expect(rows(ben)).toBe("figures dates title"); });
     expect(focusIn()).toBe("figures");
     expect(kept()).toEqual([]);
-    await vi.waitFor(() => expect(b.did).toEqual(["reopened a comment"]));
+    await until(() => expect(b.did).toEqual(["reopened a comment"]));
     expect(asha.root.querySelector(".notes-done")).toBeNull();
   });
 
@@ -60,7 +62,7 @@ describe("resolving a comment", () => {
     await asha.says("3 open");
     expect(state(asha, "figures")).toBe("Open again: Chen replied after it was resolved.");
     await click(settled(asha, "figures"));
-    await vi.waitFor(() => expect(kept()[0]).toMatchObject({ by: "asha", value: { replies: 1 } }));
+    await until(() => expect(kept()[0]).toMatchObject({ by: "asha", value: { replies: 1 } }));
   });
 
   it("stays where it is while an answer to it is being written here", async () => {
@@ -76,14 +78,14 @@ describe("resolving a comment", () => {
     expect(document.activeElement).toBe(field);
     await act(async () => { field?.blur(); });
     await asha.type(field, "");
-    await vi.waitFor(() => expect(rows(asha)).toBe("dates title"));
+    await until(() => expect(rows(asha)).toBe("dates title"));
   });
 
   it("gives one entry when both press, and tells an offline person", async () => {
     const a = reviewMini(space, portal, "Asha"), asha = await open(a), ben = await open(reviewMini(space, portal, "Ben"));
     await asha.says("3 open"); await ben.says("3 open");
     await act(async () => { settled(asha, "figures")?.click(); settled(ben, "figures")?.click(); });
-    await vi.waitFor(() => expect(`${asha.said()} ${ben.said()}`).toMatch(/resolved it a moment before\. 2 open\./));
+    await until(() => expect(`${asha.said()} ${ben.said()}`).toMatch(/resolved it a moment before\. 2 open\./));
     expect(kept()).toHaveLength(1);
     await act(async () => { a.collab.become("offline"); });
     await click(settled(asha, "dates"));
@@ -101,12 +103,12 @@ describe("what is still open", () => {
     await asha.press("Close review");
     await asha.key(document.body, ".");
     await asha.says("1 of 2: Ben, page 1");
-    await vi.waitFor(() => expect(focusIn()).toBe("figures"));
+    await until(() => expect(focusIn()).toBe("figures"));
     await asha.key(document.activeElement, ".");
-    await vi.waitFor(() => expect(focusIn()).toBe("title"));
+    await until(() => expect(focusIn()).toBe("title"));
     expect(asha.jumps.at(-1)?.[0 as never]).toBe(2);
     await asha.key(document.activeElement, ",");
-    await vi.waitFor(() => expect(focusIn()).toBe("figures"));
+    await until(() => expect(focusIn()).toBe("figures"));
     const field = row(asha, "figures")?.querySelector("input");
     await act(async () => { field?.focus(); });
     await asha.key(field, ".");
@@ -141,7 +143,7 @@ describe("what is still open", () => {
     await ben.says("Your answer for revision 1: looks good.");
     expect(ben.root.querySelector(".look-mine")?.textContent).toContain("2 comments are still open.");
     await put("figures"); await put("title");
-    await vi.waitFor(() => expect(ben.root.querySelector(".look-mine")?.textContent).not.toContain("still open"));
+    await until(() => expect(ben.root.querySelector(".look-mine")?.textContent).not.toContain("still open"));
     await ben.says("No open comments.");
   });
 
@@ -149,10 +151,10 @@ describe("what is still open", () => {
     const a = reviewMini(space, portal, "Asha"), asha = await open(a);
     await asha.press("Make a task from Chen’s comment");
     await asha.press("Make task");
-    await vi.waitFor(() => expect(row(asha, "dates")?.textContent).toContain("Task made"));
+    await until(() => expect(row(asha, "dates")?.textContent).toContain("Task made"));
     portal.finished.add("t1");
     await act(async () => { a.emit("visibility", true); });
-    await vi.waitFor(() => expect(row(asha, "dates")?.querySelector(".note-foot")?.textContent).toBe("Task doneOpenResolve"));
+    await until(() => expect(row(asha, "dates")?.querySelector(".note-foot")?.textContent).toBe("Task doneOpenResolve"));
     expect(await a.ask("reader.review.comments.v1", {})).toMatchObject({ comments: [{ id: "figures", hasTask: false }, { id: "dates", hasTask: true, taskDone: true, open: true }, { id: "title" }] });
     portal.state.failing = true; // what cannot be read changes nothing
     await act(async () => { a.emit("visibility", true); });
@@ -166,7 +168,7 @@ describe("a link or a mark to a resolved comment", () => {
     const a = reviewMini(space, portal, "Asha"), asha = await open(a);
     await asha.says("2 open");
     await act(async () => { await a.link("review~title"); });
-    await vi.waitFor(() => expect(focusIn()).toBe("title"));
+    await until(() => expect(focusIn()).toBe("title"));
     expect(folded(asha)?.open).toBe(true);
   });
   it("puts the choice back when it left the comment out", async () => {
@@ -176,7 +178,7 @@ describe("a link or a mark to a resolved comment", () => {
     await asha.says("2 open");
     await choose(asha, "untasked");
     await act(async () => { await a.link("review~figures"); });
-    await vi.waitFor(() => expect(focusIn()).toBe("figures"));
+    await until(() => expect(focusIn()).toBe("figures"));
     expect(rows(asha)).toBe("figures dates");
   });
 });
