@@ -1,7 +1,7 @@
 // "Bring sites from another reader": the file another reader wrote, what is in it, and which of those sites to follow. Nothing is
 // followed, and no site is asked anything, before the person presses Follow here.
 import { Button, Checkbox, Dialog, Disclosure, ErrorNote, Icon, TextArea } from "@mini/kit";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { LIST, type ListedSite, listedName, readSiteList, type SiteList, textOfFile, TOO_BIG } from "../core/siteList";
 import { LIMITS, type Site } from "../core/types";
 import { addressKey, siteOf } from "../core/url";
@@ -9,11 +9,21 @@ import { plural } from "./words";
 
 const hasFiles = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes("Files");
 
+/**
+ * False while a dialog opens and true once it is there. The kit's Dialog compares what a form holds with what it held as it opened,
+ * so what should count as typed from the start is given to it only then: the list that was read, and the text when it opens again.
+ */
+function useOpened(on = true): boolean {
+  const [opened, setOpened] = useState(false);
+  useLayoutEffect(() => setOpened(on), [on]);
+  return opened;
+}
+
 export function BringDialog({ sites, onClose, onFollow }: { sites: readonly Site[]; onClose: () => void; onFollow: (picked: ListedSite[]) => void }) {
   const [list, setList] = useState<{ list: SiteList; n: number } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [text, setText] = useState("");
-  const [over, setOver] = useState(false);
+  const [over, setOver] = useState(false), opened = useOpened(!list);
   const input = useRef<HTMLInputElement>(null), turn = useRef(0);
 
   const show = (words: string) => {
@@ -42,7 +52,7 @@ export function BringDialog({ sites, onClose, onFollow }: { sites: readonly Site
 
   if (list) return <Found key={list.n} list={list.list} sites={sites} onClose={onClose} onBack={() => setList(null)} onFollow={onFollow} />;
   return (
-    <Dialog title="Bring sites from another reader" width={460} onClose={onClose}>
+    <Dialog title="Bring sites from another reader" width={460} typed={[opened ? text : ""]} onClose={onClose}>
       <div class="bring">
         <p>Your other reader can save the sites you follow as a file. Look for “Export” in its settings, then choose that file here.</p>
         <div class="bring-drop" data-over={over ? "" : undefined}>
@@ -73,7 +83,7 @@ function Found({ list, sites, onClose, onBack, onFollow }: { list: SiteList; sit
   const [on, setOn] = useState<ReadonlySet<string>>(() => new Set(fresh.slice(0, room).map((s) => s.feed)));
   const head = useRef<HTMLParagraphElement>(null);
   useEffect(() => { head.current?.focus({ preventScroll: true }); }, []);
-  const full = on.size >= room;
+  const full = on.size >= room, opened = useOpened();
   const turn = (feed: string, to: boolean) => setOn((was) => { const next = new Set(was); if (to) next.add(feed); else next.delete(feed); return next; });
   const picked = fresh.filter((s) => on.has(s.feed));
   const notes = [
@@ -85,7 +95,7 @@ function Found({ list, sites, onClose, onBack, onFollow }: { list: SiteList; sit
     : room === 0 ? `You follow ${LIMITS.sites} sites, which is the most Articles can keep. Unfollow some first.`
     : `Articles can keep ${LIMITS.sites} sites, and there is room for ${room} more. ${room === 1 ? "The first one is" : `The first ${room} are`} ticked. Untick some to choose others.`;
   return (
-    <Dialog title="Bring sites from another reader" width={460} onClose={onClose} footer={<>
+    <Dialog title="Bring sites from another reader" width={460} typed={fresh.length ? [[...on].sort(), opened] : []} onClose={onClose} footer={<>
       <Button kind="ghost" onClick={onBack}>Choose another file</Button>
       <span class="grow" />
       {fresh.length ? <Button kind="primary" disabled={!picked.length} onClick={() => onFollow(picked)}>{picked.length ? `Follow ${plural(picked.length, "site")}` : "Follow sites"}</Button> : <Button onClick={onClose}>Close</Button>}
