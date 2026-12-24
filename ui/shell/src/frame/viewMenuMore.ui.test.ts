@@ -42,7 +42,7 @@ const row = (text: string) => [...menu().querySelectorAll<HTMLElement>('[role="m
 const open = (item: ViewItem) => act(() => render(h(PaneMenu, { item, x: 0, y: 0, onClose }), root));
 
 /** The rows that wait behind More… with every lab on, in the order they show. */
-const REST = ["Move left", "Move right", "Move to Studio", "Lend or copy this pane…", "Lent and copied panes", "Hide the top bar…", "What Notes can touch", "Trust ledger for Notes", "Move to workspace…"];
+const REST = ["Move left", "Move right", "Move to Studio", "Lend or copy this pane…", "Lent and copied panes", "Hide the top bar…", "What Notes can touch", "What you've allowed in Notes", "Move to workspace…"];
 
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
@@ -98,7 +98,7 @@ describe("the View options menu keeps inside its budget", () => {
     labTouch.value = true; labPaper.value = true; labChromeOnDemand.value = true;
     open(pane("v1"));
     act(() => must(row(VIEW_MENU_MORE)).click());
-    act(() => must(row("Trust ledger for Notes")).click());
+    act(() => must(row("What you've allowed in Notes")).click());
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(paneTrustFor.value).toEqual({ appId: APP });
     expect(paneTouchFor.value).toBeNull();
