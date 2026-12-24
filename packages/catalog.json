@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.86.0",
+    "version": "1.87.0",
     "sha256": "c2ac1c7bb8d101eaa1922c1594608155cf9b9d9c1bf5754d3e8eff0aef3eca95",
     "size": 2492159,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.86.0",
+      "version": "1.87.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -83266,14 +83266,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.79.0",
+    "version": "0.79.1",
     "sha256": "9f9c0d3be876fdc781ddd813c8f6a8c0fc9f3d7fbc97b384771e5feeb057d1e8",
     "size": 582976,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.79.0",
+      "version": "0.79.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -84416,7 +84416,7 @@
         {
           "id": "schedule.event.undo.v1",
           "title": "Take back an event that was just added",
-          "description": "Takes back the Only me event an app added for one of its own tasks (that app asks), or the one a person just had added (they ask), only while it is exactly as it was added. Also puts back an event that schedule.event.change.v1 or schedule.event.remove.v1 just changed or took off, with the id and version from their undo. An event that was moved or edited since is left alone. No other event can be named.",
+          "description": "Takes back the Only me event an app added for one of its own tasks (that app asks), or the one a person just had added (they ask), only while it is exactly as it was added. For an assistant: only an event it just added, changed or took off, with the id and version from that answer's undo. An event that was moved or edited since is left alone. No other event can be named.",
           "input": {
             "type": "object",
             "properties": {

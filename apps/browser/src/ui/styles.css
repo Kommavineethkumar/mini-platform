@@ -264,6 +264,8 @@ b, strong { font-weight: var(--fw-semibold); }
 .br-dialog-from[data-auth-open] .br-dialog-from-ic { color: inherit; }
 /* Lines about where a sign-in goes stand clear of each other and of the first field. */
 .br-dialog-from[data-auth-from], .br-dialog-from[data-auth-open] { margin-bottom: var(--sp-2); }
+/* The sign-in dialog's spoken line is there before it has words, so they are read out; empty, it takes no row (and no gap) in the dialog. */
+.br-dialog-status:empty { position: absolute; }
 .br-dialog-from[data-known="no"] { background: none; padding: 0; color: var(--muted); }
 /* Round twenty-nine: the page is held while the request waits; one quiet line under where it asked from says so. */
 .ask-held { margin-top: var(--sp-1); font-size: var(--fs-sm); }
@@ -566,7 +568,7 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 .reader mark.hl.hl-flash { animation: hl-flash 1.4s ease-out; }
 @keyframes hl-flash { 0%, 40% { outline: 4px solid var(--hl); } 100% { outline: 0 solid var(--hl); } }
 @media (prefers-reduced-motion: reduce) { .reader mark.hl.hl-flash { animation: none; outline: 2px solid var(--hl); } }
-.hl-bar { position: absolute; z-index: var(--z-hl-bar, 5); transform: translate(-50%, -100%); display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2);
+.hl-bar { position: absolute; z-index: 5; /* style-ok: over the article it marks, inside the Reader only */ transform: translate(-50%, -100%); display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2);
   border-radius: var(--r-pill); background: var(--c-pop-c, var(--pop)); color: var(--ink); box-shadow: var(--pop-shadow); font-family: var(--sans); }
 .hl-dot { width: 20px; height: 20px; border-radius: var(--r-round); border: 1px solid var(--line); background: var(--hl); cursor: pointer; padding: 0; }
 .hl-dot[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 2px; }
@@ -609,11 +611,11 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 button.hl-from-link { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 button.hl-from-link:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: var(--r-2xs); }
 /* "Back to top" stays over the article, not over the rail's own buttons. */
-.reader.gathered .reader-top-row { right: calc(288px + var(--sp-3)); } /* style-ok: the rail's width */
+.reader.gathered .reader-top-lane { --reader-rail: 288px; } /* style-ok: the rail's width */
 /* A narrow pane: the highlights gather under the article instead of beside it. */
 @container (max-width: 900px) {
-  .reader.gathered .reader-top-row { right: var(--sp-3); }
-  .reader.gathered .hl-rail { grid-column: 1; width: auto; position: static; max-height: none; max-width: 680px; margin: 0 auto; padding: 0 var(--sp-6) var(--sp-12); }
+  .reader.gathered .reader-top-lane { --reader-rail: 0px; }
+  .reader.gathered .hl-rail { grid-column: 1; width: 100%; position: static; max-height: none; max-width: 680px; margin: 0 auto; padding: 0 var(--sp-6) var(--sp-12); }
 }
 @supports not (container-type: inline-size) { .reader.gathered { display: block; } .reader.gathered .hl-rail { width: auto; position: static; max-height: none; max-width: 680px; margin: 0 auto; padding: 0 var(--sp-6) var(--sp-12); } }
 .swatch { width: 26px; height: 26px; border-radius: var(--r-sm); border: 0; padding: 0; box-shadow: inset 0 0 0 1px var(--hair2); flex: none; }
@@ -1049,10 +1051,10 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 
 /* The web, rewritten for you (Labs, ui/Rewrite.tsx): the rewrite in front of Reader, the original beside it with the passage a
    sentence came from lit, and what was dropped under it. A narrow pane keeps the original as a strip at the bottom. */
-.rw-entry { position: absolute; right: var(--sp-5); bottom: var(--sp-5); z-index: var(--z-hl-bar, 5); font-family: var(--sans); }
+.rw-entry { position: absolute; right: var(--sp-5); bottom: var(--sp-5); z-index: 5; /* style-ok: over the article, inside the page only */ font-family: var(--sans); }
 .rw-entry .btn { box-shadow: var(--pop-shadow); }
 .reader.rw { container-type: inline-size; font-family: var(--sans); }
-.rw-bar { position: sticky; top: 0; z-index: var(--z-hl-bar, 5); display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4);
+.rw-bar { position: sticky; top: 0; z-index: 5; /* style-ok: over the rewrite that scrolls under it */ display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4);
   background: inherit; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); }
 .rw-h { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .rw-by { color: var(--reader-soft); }
