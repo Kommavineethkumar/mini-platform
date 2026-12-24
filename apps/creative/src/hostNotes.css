@@ -1,0 +1,72 @@
+/* How it went, for the host (Labs; hostNotes.ts, HostNotesDialog.tsx). Each part of the notes settles in one after another; the
+   faces gather, the beam finds its lean and the tide rises bar by bar. Transform and opacity only, from the kit's timing
+   tokens; under reduced motion everything is simply there. */
+/* The dialog may sit outside the app's own element, so it carries the session's colour itself. */
+.creative-host-notes.meeting { --k: var(--progress); --k-wash: var(--progress-wash); --k-ink: var(--progress-ink); }
+.creative-host-notes.brainstorm { --k: var(--agent); --k-wash: var(--agent-wash); --k-ink: var(--agent-ink); }
+.creative-host-notes.build { --k: var(--ok); --k-wash: var(--ok-wash); --k-ink: var(--ok-ink); }
+.creative-host-notes.review { --k: var(--warn-ink); --k-wash: var(--warn-wash); --k-ink: var(--warn-ink); }
+.creative-host-notes .hn-body { display: flex; flex-direction: column; gap: var(--sp-4); }
+.creative-host-notes .hn-part { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; animation: hn-part-in var(--dur-enter) var(--ease-pop, var(--ease)) both; animation-delay: calc(var(--i, 0) * var(--t-stagger, var(--dur-fast))); }
+.creative-host-notes h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.creative-host-notes p { margin: 0; }
+.creative-host-notes .hn-lead { font-size: var(--fs-lead); line-height: var(--lh-tight); color: var(--ink); }
+@keyframes hn-part-in { from { opacity: 0; transform: translateY(var(--sp-2)); } to { opacity: 1; transform: none; } }
+
+/* The faces: the order people joined in, each a little larger for what they brought; someone who watched is a ring. */
+.creative-host-notes .hn-faces { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.creative-host-notes .hn-face { --size: calc(var(--sp-6) + var(--sp-4) * var(--w, 0)); box-sizing: border-box; display: inline-grid; place-items: center; width: var(--size); height: var(--size); border: 1.5px solid var(--raised); border-radius: var(--r-round); background: var(--peer); color: var(--on-peer); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-flat); animation: hn-face-in var(--dur-enter) var(--ease-pop, var(--ease)) both; animation-delay: calc(var(--dur-fast) + var(--i, 0) * var(--dur-fast) / 2); }
+.creative-host-notes .hn-face.watched { border: 1.5px dashed var(--peer); background: none; color: var(--muted); }
+@keyframes hn-face-in { from { opacity: 0; transform: scale(.5) translateY(var(--sp-1)); } to { opacity: 1; transform: none; } }
+
+/* Balance: a beam that settles at its lean. The heavier pan is the session's colour. */
+.creative-host-notes .hn-balance { flex-direction: row; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--wash); }
+.creative-host-notes .hn-beam { flex: none; }
+.creative-host-notes .hn-beam-stand { fill: var(--hair); }
+.creative-host-notes .hn-beam-arm { transform-box: view-box; transform-origin: 48px 19px; transition: transform calc(var(--dur-slow) * 3) var(--ease-pop, var(--ease)); fill: var(--muted); }
+.creative-host-notes .hn-pan { fill: var(--hair); }
+.creative-host-notes .hn-pan.heavy { fill: var(--k, var(--agent)); }
+.creative-host-notes .hn-balance[data-level="even"] .hn-pan, .creative-host-notes .hn-balance[data-level="spread"] .hn-pan { fill: var(--k, var(--agent)); }
+
+/* What drew people in: one dot for each person who gathered around the card, up to six. */
+.creative-host-notes .hn-drew { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.creative-host-notes .hn-drew li { display: grid; grid-template-columns: auto 1fr; grid-template-areas: "dots text" "dots meta"; column-gap: var(--sp-3); align-items: start; }
+.creative-host-notes .hn-drew-n { grid-area: dots; display: grid; grid-template-columns: repeat(3, var(--sp-2)); gap: var(--sp-05); padding-top: var(--sp-1); }
+.creative-host-notes .hn-dot { width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-round); background: var(--k, var(--agent)); animation: hn-face-in var(--dur-enter) var(--ease-pop, var(--ease)) both; animation-delay: calc(var(--dur-slow) + var(--i, 0) * var(--dur-fast) / 3); }
+.creative-host-notes .hn-drew-text { grid-area: text; color: var(--ink); overflow-wrap: anywhere; }
+.creative-host-notes .hn-drew-meta { grid-area: meta; font-size: var(--fs-sm); }
+
+/* The tide: cards at the foot of each bar in the session's colour, votes and reactions on top, rising one after another. */
+.creative-host-notes .hn-tide { position: relative; display: grid; grid-template-columns: repeat(12, 1fr); align-items: end; gap: var(--sp-05); height: calc(var(--sp-12) + var(--sp-4)); padding-bottom: var(--sp-4); }
+.creative-host-notes .hn-bar { display: flex; flex-direction: column; justify-content: flex-end; height: 100%; border-radius: var(--r-xs); background: var(--wash); overflow: hidden; transform-origin: bottom; animation: hn-rise calc(var(--dur-slow) * 2) var(--ease-pop, var(--ease)) both; animation-delay: calc(var(--dur-slow) + var(--i, 0) * var(--dur-fast) / 2); }
+.creative-host-notes .hn-bar-c { flex: none; height: calc(var(--c, 0) * 100%); background: var(--k, var(--agent)); }
+.creative-host-notes .hn-bar-v { flex: none; height: calc(var(--v, 0) * 100%); background: var(--k-wash, var(--agent-wash)); }
+.creative-host-notes .hn-tide-ends { position: absolute; inset: auto 0 0; display: flex; justify-content: space-between; color: var(--muted); font-size: var(--fs-micro); }
+@keyframes hn-rise { from { opacity: 0; transform: scaleY(0); } to { opacity: 1; transform: none; } }
+.creative-host-notes .hn-legend { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-micro); }
+.creative-host-notes .hn-key { display: inline-block; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-2xs); }
+.creative-host-notes .hn-key.c { background: var(--k, var(--agent)); }
+.creative-host-notes .hn-key.v { margin-inline-start: var(--sp-2); background: var(--k-wash, var(--agent-wash)); }
+.creative-host-notes .hn-moments, .creative-host-notes .hn-next ul { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.creative-host-notes .hn-moments li::before { content: "·"; margin-inline-end: var(--sp-1); color: var(--muted); }
+.creative-host-notes .hn-next li { display: flex; gap: var(--sp-2); align-items: flex-start; }
+.creative-host-notes .hn-next li > :first-child { flex: none; margin-top: var(--sp-05); color: var(--k-ink, var(--agent-ink)); }
+.creative-host-notes .hn-said { color: var(--muted); font-size: var(--fs-sm); }
+.creative-host-notes .hn-said.bad { color: var(--danger-ink, var(--muted)); }
+
+/* The recap's "How it went" button arrives once, with a soft ring in the session's colour. */
+.creative-app .hn-open { position: relative; }
+.creative-app .hn-open::after { content: ""; position: absolute; inset: -2px; border-radius: inherit; outline: 2px solid var(--k); opacity: 0; pointer-events: none; animation: hn-ready calc(var(--dur-slow) * 4) var(--ease, ease-out) 1 both; }
+@keyframes hn-ready { 0% { opacity: 0; transform: scale(.96); } 30% { opacity: 1; } 100% { opacity: 0; transform: scale(1.12); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .creative-host-notes .hn-part, .creative-host-notes .hn-face, .creative-host-notes .hn-dot, .creative-host-notes .hn-bar, .creative-app .hn-open::after { animation: none; }
+  .creative-host-notes .hn-beam-arm { transition: none; }
+}
+:root[data-motion="reduced"] :is(.creative-host-notes .hn-part, .creative-host-notes .hn-face, .creative-host-notes .hn-dot, .creative-host-notes .hn-bar, .creative-app .hn-open::after) { animation: none; }
+:root[data-motion="reduced"] .creative-host-notes .hn-beam-arm { transition: none; }
+@media (forced-colors: active) {
+  .creative-host-notes .hn-face { border: 1px solid CanvasText; }
+  .creative-host-notes .hn-bar { border: 1px solid CanvasText; }
+  .creative-host-notes .hn-bar-c, .creative-host-notes .hn-dot, .creative-host-notes .hn-key.c, .creative-host-notes .hn-pan.heavy { background: Highlight; fill: Highlight; }
+}
