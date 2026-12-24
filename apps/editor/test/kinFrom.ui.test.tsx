@@ -35,7 +35,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
   sidebar: { set: async (rows: typeof sidebar.all) => {
     const had = sidebar.all.some((r) => r.actions.some((a) => a.id === "unpin"));
     sidebar.all = rows;
-    const pinned = rows.filter((r) => r.actions.some((a) => a.id === "unpin")).map(({ state: _s, ...r }) => ({ ...r, actions: r.actions.filter((a) => a.id !== "closeFile") }));
+    const pinned = rows.filter((r) => r.actions.some((a) => a.id === "unpin")).map(({ state: _s, ...r }) => ({ ...r, actions: r.actions.filter((a) => a.id !== "close") }));
     return pinned.length || had ? sidebar.set(pinned) : 0;
   }, on: (cmd: string, fn: (args: { id: string }) => unknown) => { sidebar.handlers.set(cmd, fn); return () => { sidebar.handlers.delete(cmd); }; } },
   on: (event: string, cb: (data: unknown) => void) => { listeners.set(event, cb); return () => { listeners.delete(event); }; },

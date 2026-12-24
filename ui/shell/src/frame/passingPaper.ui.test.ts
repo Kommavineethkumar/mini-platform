@@ -180,7 +180,7 @@ describe("passing to a room on this device", () => {
     click(must([...rooms.querySelectorAll<HTMLLabelElement>(".sl-opt")].find((l) => l.textContent === "Client Birch")).querySelector("input"));
     click(byText("button", "Hand across"));
     expect($('[role="dialog"]')).toBeNull();
-    expect(paper.value.passes[0]).toMatchObject({ mode: "lend", holder: { userId: "room:rm_bbbb2222", name: "Client Birch" }, place: { roomId: "rm_bbbb2222", key: "c1" }, from: { name: "your Loose panes" } });
+    expect(paper.value.passes[0]).toMatchObject({ mode: "lend", holder: { userId: "room:rm_bbbb2222", name: "Client Birch" }, place: { roomId: "rm_bbbb2222", key: "c1" }, from: { name: "your panes outside a room" } });
     expect(roomsState.value.rooms[0]?.layout.panes?.map((p) => p.appId)).toEqual(["term", item.appId]);
     expect(layout.value.items.map((i) => i.id)).toEqual(["n1"]);
     expect(must(toasts.value.at(-1)).text).toBe("Lent Notes: Venue shortlist to Client Birch.");

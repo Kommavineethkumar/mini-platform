@@ -4,7 +4,7 @@ import { batch, computed, effect, signal, untracked, type Signal } from "@preact
 import { DashError, asDashError, type ActivityRow, type HostApi, type RequestsResult } from "./client";
 import { ACTIVITY_CAP, INVOKE_CAP, heard, libraryTarget, pressRefused, refusedAccess, stoppedPart, takenIn, takenLine, tileNeeds, type AccessWord, type FollowedCap, type Taken, type TakenRecord } from "./core/accessTaken";
 import { applyMap } from "./core/mapping";
-import { normalizeWidgetData, emptyData } from "./core/data";
+import { normalizeWidgetData, emptyData, undoAnswer } from "./core/data";
 import { DOC_KEY, MAX_ITEMS, addInstance, appKey, defaultDoc, dropUnusedCustoms, newCustom, placeFromCatalog, reconcilePristine, removeInstance, sanitizeDoc, setInput, setOrder, setSize, setTileStyle, uid, upsertCustom } from "./core/doc";
 import { NotYet, firstAnswer, stillComing } from "./core/firstAnswer";
 import type { Cols } from "./core/grid";
@@ -13,6 +13,8 @@ import { INBOX_KEY, INBOX_PREFIX, applyInbox } from "./core/inbox";
 import { builtinSpec } from "./core/builtins";
 import { AGENT_APP, BRIEFING_SOURCES, type AppSource, type BriefingInput, type BriefingRun } from "./core/briefing";
 import { DayParts } from "./dayPartsState";
+import { Pins } from "./pinState";
+import { pinOf, pinTitle } from "./core/pins";
 import { addCommandCenter, presetDoc, presetOf, type PresetId } from "./core/presets";
 import { NO_POLICY, chooseDoc, parsePolicy, parseTeamLayout, resolveInline, type DashPolicy, type TeamLayout } from "./core/orgPolicy";
 import { labOn } from "./core/labs";
@@ -75,6 +77,8 @@ export class Store {
   readonly takenAreas = signal<TakenRecord>({});
   /** A dashboard for each part of the day (Labs, `labsDayparts`): the tiles kept for another part are neither drawn nor refreshed. */
   readonly dayParts: DayParts;
+  /** Pin to Dashboard: what other apps send here. */
+  readonly pins: Pins;
   private stopParts: () => void;
   /** The dashboard on screen is the team's, not yet the person's own (it is not saved until they change something). */
   private fromTeam = false;
@@ -163,6 +167,7 @@ export class Store {
     this.clock = o.clock ?? realClock;
     this.scheduler = new Scheduler({ clock: o.clock });
     this.dayParts = new DayParts(this, () => this.now());
+    this.pins = new Pins(this);
     // A tile set aside stops refreshing, and one that comes back reads at once.
     this.stopParts = effect(() => { void this.dayParts.aside.value; untracked(() => this.schedule()); });
   }
@@ -226,6 +231,7 @@ export class Store {
     if (inbox || this.pending.has(workspace)) this.saveSoon();
     this.sync();
     if (!this.hidden) this.scheduler.resume();
+    this.pins.loaded();
   }
 
   /** When the apps' widgets were last asked for: coming back to the window re-asks, but at most every 20 seconds. */
@@ -358,6 +364,26 @@ export class Store {
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => { this.saveTimer = null; void this.flush(); }, this.saveDelay);
   }
+  /** Another view wrote the dashboard while this one was off screen: read it on show. */
+  docOwed = false;
+  /**
+   * The dashboard as another view of it left it (a second pane, a popped-out window): read again when it changed there, when this one
+   * comes back in sight and before something sent here is added, so a view that was open all along never writes its old copy over what
+   * the other one added. Not while a change made here still waits to be written.
+   */
+  async adopt(): Promise<void> {
+    this.docOwed = false;
+    const ws = this.loadedWorkspace, epoch = this.epoch, mine = this.doc.peek();
+    const busy = () => this.fixed.peek() || this.workspace() !== ws || this.epoch !== epoch || this.pending.has(ws) || this.saveTimer !== null || this.doc.peek() !== mine;
+    if (!mine || busy()) return;
+    const there = sanitizeDoc(await this.kv.get(DOC_KEY, ws).catch(() => null));
+    if (!there || busy()) return;
+    if (this.fromTeam) { await this.load(); return; } // made their own in the other view
+    if (JSON.stringify(there) === JSON.stringify(sanitizeDoc(structuredClone(mine)))) return;
+    this.history.value = carry(this.history.peek(), mine, there) ?? NO_HISTORY;
+    this.doc.value = there;
+    this.sync();
+  }
   /** Write now (also on hide), one write at a time, last one wins. */
   flush(): Promise<void> {
     if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
@@ -449,7 +475,8 @@ export class Store {
     this.edit((d) => addInstance(custom ? upsertCustom(d, custom) : d, { ...inst, id }), { said: `${inst.title ?? custom?.title ?? this.titleOf({ ...inst, id })} taken off again.` });
     return id;
   }
-  remove(id: string): void { this.edit((d) => dropUnusedCustoms(removeInstance(d, id)), { said: `${this.name(id)} is back.`, tile: id }); }
+  /** `called`: what Undo calls the tile, when its own name must not be read out now. */
+  remove(id: string, called = this.name(id)): void { this.edit((d) => dropUnusedCustoms(removeInstance(d, id)), { said: `${called} is back.`, tile: id }); }
   /** Put a removed tile back at its old place (an Undo); a widget of your own comes back with its definition. False when it can't. */
   restore(inst: Instance, index: number, custom?: CustomWidget): boolean {
     const d = this.doc.value;
@@ -458,6 +485,20 @@ export class Store {
     this.focusId = inst.id;
     this.edit((x) => addInstance(custom ? upsertCustom(x, custom) : x, inst, Math.max(0, Math.min(index, x.items.length))), { said: `${this.titleOf(inst)} taken off again.` });
     return true;
+  }
+  /** This dashboard is the team's layout, and the person has not made it their own by changing it. */
+  followsTeam(): boolean { return this.fromTeam && this.doc.peek()?.edited === false; }
+  /**
+   * What a person ticks inside a tile is not a change to their layout: it is no step of its own to take back, and taking back one from
+   * before it keeps the tick.
+   */
+  keepInput(id: string, input: Record<string, unknown>): void {
+    const had = this.history.peek(), put = (d: Doc): Doc => (d.items.some((i) => i.id === id) ? setInput(d, id, input) : d);
+    this.edit(put, { said: "" });
+    if (this.fixed.peek()) return;
+    const all = (list: Step[]) => list.map((s) => ({ ...s, before: put(s.before) }));
+    this.history.value = { undo: all(had.undo), redo: all(had.redo) };
+    this.kept = false;
   }
   /** Dashboard that writes itself (labs.dashwrite): told when the person presses something in a tile. Set by main.tsx. */
   writer: { press(id: string): void } | null = null;
@@ -583,7 +624,7 @@ export class Store {
   }
   titleOf(inst: Instance): string {
     if (inst.title) return inst.title;
-    if (inst.ref.t === "builtin") return builtinSpec(inst.ref.id)?.title ?? "Widget";
+    if (inst.ref.t === "builtin") { const pin = pinOf(inst); return pin ? pinTitle(pin) : builtinSpec(inst.ref.id)?.title ?? "Widget"; }
     if (inst.ref.t === "app") return this.decl(inst)?.title ?? "Widget";
     if (inst.ref.t === "action") return inst.ref.label;
     return this.custom(inst)?.title ?? "Widget";
@@ -650,6 +691,8 @@ export class Store {
     if (inst && this.stoppedTile(inst)) { void this.lookAgain(id); return; }
     this.dedupeCache.clear(); this.forced.add(id); this.scheduler.refresh(id);
   }
+  /** Read an app's tiles again: something was just sent to it from here, and the tile that shows it should not wait its turn. */
+  refreshApp(app: string): void { for (const i of this.doc.peek()?.items ?? []) if (i.ref.t === "app" && i.ref.app === app) this.refresh(i.id); }
   refreshAll(): void { this.dedupeCache.clear(); for (const id of this.registered.keys()) this.forced.add(id); this.scheduler.refreshAll(); void this.pullInbox(); }
 
   private async load1(id: string): Promise<void> {
@@ -795,12 +838,22 @@ export class Store {
   async runAction(instId: string, a: ActionRef): Promise<boolean> {
     if (this.stopped(INVOKE_CAP)) { this.say(pressRefused(), "warn"); return false; }
     try {
-      await this.host.invokePerson(a.id, a.input ?? {});
+      const output = await this.host.invokePerson(a.id, a.input ?? {});
       this.refresh(instId);
-      const back = a.undo;
+      const back = a.undo ?? (a.done ? await this.undoOf(a.id, output) : undefined);
       if (a.done) this.say(a.done, "check", undefined, back ? () => { void this.runAction(instId, { id: back.id, input: back.input, label: "Undo" }); } : undefined);
       return true;
     } catch (e) { this.say(asDashError(e).message, "warn"); return false; }
+  }
+
+  /** The way back an action answered with, when it is another action of the same app and sends nothing out of Mini. */
+  private async undoOf(actionId: string, output: unknown): Promise<ActionRef["undo"]> {
+    const u = undoAnswer(output);
+    if (!u) return undefined;
+    const defs = this.actionDefs ?? await this.host.actions().catch(() => null);
+    this.actionDefs = defs;
+    const app = defs?.find((d) => d.id === actionId)?.appId;
+    return app && defs?.some((d) => d.id === u.id && d.appId === app && d.sideEffect !== "external") ? u : undefined;
   }
 
   /** A pinned action is waiting for the person to confirm it (destructive actions ask every time). */
@@ -883,6 +936,17 @@ export class Store {
     return stop ? Promise.reject(stop) : this.host.invokeRead(action, input);
   }
 
+  /** The person's days with their titles, or null: then `readOther` with the list every app may read says it, busy blocks and all. */
+  readDay(input: unknown): Promise<unknown> {
+    return this.stopped(INVOKE_CAP) || !this.host.readDay ? Promise.resolve(null) : this.host.readDay(input).catch(() => null);
+  }
+
+  /** Another app's action that changes something, on the person's press, unless other apps' actions were taken back. `asked`: it waits for their yes. */
+  changeOther(action: string, input: unknown, asked?: () => void): Promise<unknown> {
+    const stop = this.stopped(INVOKE_CAP);
+    return stop ? Promise.reject(stop) : this.host.invokePerson(action, input, asked);
+  }
+
   /** For a tile: the line it shows while stopped, or undefined. Reads the record, so the tile redraws when it comes or goes. */
   takenText(inst: Instance, st: WState): string | undefined {
     const cap = tileNeeds(inst.ref);
@@ -940,7 +1004,7 @@ export class Store {
       this.lastResumeAt = this.now();
       this.dayParts.follow(); // before the catch-up, so it reads the tiles of this part of the day
       this.scheduler.resume();
-      void this.pullInbox();
+      if (this.docOwed) void this.adopt().then(() => this.pullInbox()); else void this.pullInbox();
       void this.refreshDecls(true, false);
       void this.portalChanged(true);
     }

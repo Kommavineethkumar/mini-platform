@@ -29,6 +29,16 @@ export const editorSend = (path: string, line?: number): Sent => ({
 /** A terminal at its prompt in the folder of a file, or in the folder itself. No command goes with it. */
 export const terminalSend = (path: string, kind: string): Sent => ({ intent: "open.terminal", data: { cwd: sentPath(kind === "dir" ? path : parentPath(path)) } });
 
+/** The most a file may weigh when it goes with what is in it: 2 MB, the host's limit for `share.file`, as base64. */
+export const MAX_SENT_BASE64 = Math.ceil((2 * 1024 * 1024) / 3) * 4;
+const CONTACT_TYPES: Record<string, string> = { vcf: "text/vcard", vcard: "text/vcard", csv: "text/csv" };
+/** The type of a contacts file or a table, or null for any other file and for one Files keeps closed. */
+export const contactsType = (path: string): string | null => (pathSafety(path).blocked ? null : CONTACT_TYPES[ending(path)] ?? null);
+/** The file itself, by name: where it is does not travel. */
+export const contactsSend = (path: string, base64: string): Sent => ({
+  intent: "share.file", data: { name: path.slice(path.lastIndexOf("/") + 1), mime: contactsType(path) ?? "application/octet-stream", base64 },
+});
+
 /** The most text the Agent takes with one attachment (its MAX_ATTACHMENT_TEXT), the fence around it included. */
 export const MAX_ASK_TEXT = 40_000;
 /** The Agent shows this much of an attachment's name. */
@@ -44,7 +54,7 @@ function clipped(text: string, max: number): { text: string; lines?: [shown: num
 }
 
 /** In a fence longer than any run of backticks inside, so the text cannot close it early. */
-function fenced(text: string, lang: string): string {
+export function fenced(text: string, lang: string): string {
   const fence = "`".repeat(Math.max(3, 1 + Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length))));
   return `${fence}${lang}\n${text.replace(/\n+$/, "")}\n${fence}`;
 }
