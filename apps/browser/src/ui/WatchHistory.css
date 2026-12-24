@@ -10,7 +10,7 @@
 .wh-step { position: relative; padding-inline-start: var(--sp-5); padding-block-end: var(--sp-3); }
 .wh-step::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 4px; width: 1px; background: var(--line); }
 .wh-days section:last-child li:last-child::before { inset-block-end: auto; height: 14px; }
-.wh-step::after { content: ""; position: absolute; inset-block-start: 14px; inset-inline-start: 0; width: 9px; height: 9px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--muted); background: var(--ground); }
+.wh-step::after { content: ""; position: absolute; inset-block-start: 14px; inset-inline-start: 0; width: 9px; height: 9px; box-sizing: border-box; border-radius: var(--r-round); border: 1.5px solid var(--muted); background: var(--ground); }
 .wh-step[data-told]::after { border-color: var(--accent); background: var(--accent); }
 .wh-step[data-base]::after { border-style: dashed; }
 .wh-line { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-05); box-sizing: border-box; width: 100%; padding: var(--sp-15) var(--sp-6) var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: inherit; font: inherit; text-align: start; }
