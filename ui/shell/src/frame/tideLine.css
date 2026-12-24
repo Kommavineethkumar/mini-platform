@@ -23,7 +23,7 @@
 .tide-count:hover, .tide.open .tide-count { color: var(--ink); }
 /* Urgency (TideLine.tsx `tideTone`): the count, and the line under it, take the tone of the most urgent missed notice. */
 .tide[data-tone="act"] .tide-count { color: var(--accent-text); }
-.tide[data-tone="warn"] .tide-count { color: var(--danger); }
+.tide[data-tone="warn"] .tide-count { color: var(--danger-ink); }
 .tide[data-tone="warn"] .tide-line { background: color-mix(in srgb, var(--danger) 55%, transparent); }
 .tide-count:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
