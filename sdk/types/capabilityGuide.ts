@@ -105,7 +105,7 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
     build: '{"id":"web.pdf","reason":"…"}; in a view mini.capStream("web.pdf","get",{url},{signal}) gives {type:"progress",received,total?} then {type:"done",path,name,size,reused,url} or {type:"error",error}; mini.cap("web.pdf","keep",{path}) takes a PDF from Downloads. Needs host.fs to read it.',
   },
   "actions.invoke": {
-    id: "actions.invoke", title: "Other apps' actions", does: "Calls any app's actions through the dispatcher, with its rules and approvals.",
+    id: "actions.invoke", title: "Other apps", does: "Calls any app's actions through the dispatcher, with its rules and approvals.",
     when: "This is how every tool call you make runs. Prefer an app's own action (Notes, Files, Browser) over a raw platform tool when both fit.",
     tools: ["*"],
     build: '{"id":"actions.invoke","reason":"…","actions":["notes.create.v1"]}; ctx.invoke(actionId,input) or mini.invoke in a view.',
