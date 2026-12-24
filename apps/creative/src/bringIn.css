@@ -1,0 +1,29 @@
+/* "Bring in from other apps…" (BringIn.tsx): what the other apps have, as calm rows to tick. A ticked row turns into a small paper card, as in "Add to
+   a session" (addToSession.css). The list keeps one height, so another tab, a search or a slow app does not move what is under it; in a short window it
+   gives way first, so the lane stays in sight. */
+.creative-bring .offer { min-height: 0; }
+.creative-bring .offer > * { flex: none; }
+.creative-bring .offer > .bring-box { flex: 0 1 min(42vh, 320px); min-height: 124px; display: flex; flex-direction: column; min-width: 0; }
+.creative-bring .bring-list { flex: 1; min-height: 0; max-height: none; box-sizing: border-box; margin-inline: calc(-1 * var(--sp-1)); padding: var(--sp-1); gap: var(--sp-1); }
+.creative-bring .bring-list li { min-width: 0; display: flex; }
+.creative-bring .bring-list .mini-check { flex: 1; min-width: 0; min-height: var(--row); box-sizing: border-box; padding: var(--sp-15) var(--sp-2); border-radius: var(--c-card-r, var(--r-sm)); cursor: pointer; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.creative-bring .bring-list .mini-check > span:last-child { min-width: 0; }
+.creative-bring .bring-list .mini-check.disabled { cursor: default; }
+.creative-bring .bring-list .mini-check:has(input:checked) { background: var(--ground-solid); box-shadow: var(--card-shadow); }
+.creative-bring .bring-list .mini-check:has(input:focus-visible) { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -1px; }
+.creative-bring .bring-list .mini-check input:focus-visible + .box { outline: none; }
+@media (hover: hover) { .creative-bring .bring-list .mini-check:not(.disabled):not(:has(input:checked)):hover { background: var(--hover); } }
+.creative-bring .bring-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: var(--lh, 1.4); }
+.creative-bring :is(.bring-said, .bring-none) { margin: 0; text-align: center; text-wrap: pretty; }
+.creative-bring .bring-said { margin: auto; padding: var(--sp-3); display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); overflow-wrap: anywhere; }
+.creative-bring .bring-said > p { margin: 0; }
+.creative-bring .bring-none { padding: var(--sp-4) 0; }
+/* The shapes of rows come in only when an app takes its time. */
+.creative-bring .bring-wait { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2); animation: creative-fade var(--dur-enter) var(--ease, ease-out) var(--dur-base) both; }
+.creative-bring .bring-wait > span { display: flex; align-items: center; gap: var(--sp-2); min-height: calc(var(--row) - var(--sp-1)); }
+.creative-bring .bring-foot { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
+.creative-bring .bring-foot .link-quiet { flex: none; margin-inline-start: auto; }
+@media (pointer: coarse) { .creative-bring .bring-list .mini-check { min-height: 44px; align-items: center; } }
+@media (forced-colors: active) { .creative-bring .bring-list .mini-check:has(input:checked) { outline: 1px solid ButtonText; outline-offset: -1px; } }
+@media (prefers-reduced-motion: reduce) { .creative-bring .bring-list .mini-check { transition: none; } }
+:root[data-motion="reduced"] .creative-bring .bring-list .mini-check { transition: none; }
