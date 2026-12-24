@@ -58,7 +58,7 @@ describe("an Excalidraw drawing", () => {
       el({ id: "t", type: "text", x: 0, y: 0, width: 10, height: 10, text: "<img src=x onerror=alert(1)>\u202e\u0000", containerId: "t" }),
       el({ id: "a", type: "arrow", x: 0, y: 0, points: [[0, 0], [5, 5]], startBinding: { elementId: "d" }, endBinding: { elementId: "d" } }),
       el({ id: "b", type: "arrow", x: 0, y: 0, points: "no" }),
-      el({ id: "w", type: "freedraw", points: [["a", {}], [1e999, 2]], strokeColor: '"/><script>' }),
+      el({ id: "w", type: "freedraw", points: [["a", {}], [Number.POSITIVE_INFINITY, 2]], strokeColor: '"/><script>' }),
       el({ id: "f", type: "frame", x: 0, y: 0, width: 5, height: 5, frameId: "f" }),
     ]);
     for (const [id, s] of b.doc) expect([id, validShape(id, s)]).toEqual([id, null]);

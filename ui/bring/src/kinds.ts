@@ -81,8 +81,9 @@ function tasksIn(v: unknown): number | null {
 function kindOfJson(v: unknown, name: string): Kind | null {
   const r = rec(v), first = firstRec(v);
   if (r) {
-    if (own(r, "format") === "mini.canvas.board") return kind("Board from Canvas", "canvas", { amount: word(list(own(r, "shapes"))?.length ?? 0, "shape") });
-    if (own(r, "type") === "excalidraw" && Array.isArray(own(r, "elements"))) return kind("Excalidraw drawing", "canvas", { amount: word((own(r, "elements") as unknown[]).filter((e) => rec(e)?.isDeleted !== true).length, "shape") });
+    // Not how many shapes: the words in a box and the strokes of one drawing are counted another way once they are on a board.
+    if (own(r, "format") === "mini.canvas.board") return kind("Board from Canvas", "canvas");
+    if (own(r, "type") === "excalidraw" && Array.isArray(own(r, "elements"))) return kind("Excalidraw drawing", "canvas");
     if (Array.isArray(own(r, "cards")) && Array.isArray(own(r, "lists"))) return kind("Trello board", "board", { amount: word((own(r, "cards") as unknown[]).filter((c) => rec(c)?.closed !== true).length, "card") });
     // Bitwarden: `encrypted` stands beside the items, or alone with the locked data.
     if (typeof own(r, "encrypted") === "boolean" && (Array.isArray(own(r, "items")) || own(r, "encrypted") === true)) {
@@ -143,6 +144,7 @@ function kindOfTable(rows: string[][]): Kind | null {
   // Mini's own files next, then tools by columns that only they have.
   if (all("title", "status", "boardtask")) return kind("Tasks from Board", "board", rowsOf("task"));
   if (keys.length === 2 && all("content", "createdby")) return kind("Sticky notes from FigJam", "canvas", rowsOf("note"));
+  if (any("frame", "framename") && any("text", "content", "note", "sticky", "stickynote")) return kind("Sticky notes", "canvas", rowsOf("note"));
   if (all("deck", "front", "back")) return kind("Flashcards", "flashcards", rowsOf("card"));
   if (all("name", "howoften", "nextpayment")) return kind("Bills", "bills", rowsOf("bill"));
   if (all("name", "howoften", "lastdone")) return kind("Chores", "chores", rowsOf("chore"));

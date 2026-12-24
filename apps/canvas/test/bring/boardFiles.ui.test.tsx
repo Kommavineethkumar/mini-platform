@@ -31,7 +31,6 @@ import { createCollabRoom, type SidebarEntry, type CollabHost, type CollabRoomOp
 import { App } from "../../src/App";
 import { validShape, type BoxShape as Shape } from "../../src/model";
 import { moreRow } from "../fixtures/boardMenus";
-import { boardsKey, type Boards } from "../../src/boards";
 
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);
@@ -91,26 +90,10 @@ const canvas = () => must(host.querySelector("canvas"), "canvas");
 /** A row of the board's More menu (Zoom, Layers and Pin live there). */
 const row = (label: string) => moreRow(label, host);
 const click = async (b: Element | null) => { expect(b).toBeTruthy(); await act(async () => { (b as HTMLElement).click(); }); await settle(); };
-const kept = () => appKv.store.get(boardsKey("local:ws_1")) as Boards | undefined;
-const command = async (cmd: string, args: { id: string; action?: string }) => {
-  let out: unknown;
-  await act(async () => { out = await must(mocks.handlers.get(cmd), cmd)(args); });
-  await settle();
-  return out;
-};
 const toasts = () => mocks.toast.mock.calls.map((c) => c[0]);
 
 const label = () => canvas().getAttribute("aria-label");
 const titles = () => [...mocks.rows.values()].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map((r) => r.title);
-const active = () => [...mocks.rows.values()].filter((r) => r.state?.active).map((r) => r.title);
-const nameField = () => host.querySelector<HTMLInputElement>('input[aria-label="Board name"]');
-const typeName = async (t: string) => {
-  const f = must(nameField(), "the name field");
-  await act(async () => { f.value = t; f.dispatchEvent(new Event("input", { bubbles: true })); });
-  await act(async () => { f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
-  await settle();
-};
-const own = (title: string) => must([...mocks.rows.values()].find((r) => r.title === title), title);
 
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 const press = async (label: string) => { await click([...(dialog() ?? document).querySelectorAll("button")].find((b) => b.textContent?.trim() === label) ?? null); };
