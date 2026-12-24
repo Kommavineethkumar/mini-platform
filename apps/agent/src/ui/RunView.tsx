@@ -90,7 +90,7 @@ function Trace({ c, run }: { c: Controller; run: Run }) {
   // A real table for assistive tech: each row wraps its cells (`display: contents` keeps the shared grid), and what the
   // bar shows (when, how long, how many tokens) is also there as text.
   return (
-    <div class="trace" role="table" aria-label="Trace" style={{ gridTemplateColumns: "minmax(110px, 180px) minmax(60px, 1fr) fit-content(45%)" }}>
+    <div class="trace" role="table" aria-label="Trace" style={{ gridTemplateColumns: "fit-content(180px) minmax(60px, 1fr) fit-content(45%)" }}>
       <div role="row" class="visually-hidden">
         <span role="columnheader">Step</span>
         <span role="columnheader">When</span>
@@ -632,7 +632,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const reversible = runReversibility(run, reach);
   const receipt = receiptRows({ started: fmtTime(run.startedAt),
     finished: finishedAt === undefined ? undefined : fmtTime(finishedAt), lastRecorded,
-    cost: costLabel(run.cost, run.costBudgetUsd), tokens: `${kTokens(run.tokens.inputTokens + run.tokens.outputTokens)} tokens`, t: reach, checkpoint: !!run.checkpointId, grants: run.grantsUsed.length });
+    cost: costLabel(run.cost, run.costBudgetUsd), t: reach, checkpoint: !!run.checkpointId, grants: run.grantsUsed.length });
 
   return (
     <div class="run"><div class="run-body">
@@ -691,7 +691,8 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
         {run.escalatedAt && <Banner role="note" icon="zap">Escalated to the primary model{run.escalationReason ? `: ${run.escalationReason}` : "."}</Banner>}
         {run.guard?.flagged && (
           <Banner tone="warn" role="alert" icon="shield">
-            {whoTried(run.guard.source)} tried to give the agent instructions ({run.guard.reasons.slice(0, 3).join(", ") || "flagged"}). The run went from {run.guard.downgradedFrom ?? "its mode"} to Ask for the rest of the task.
+            {whoTried(run.guard.source)} tried to give the agent instructions. {run.mode === "read" ? "The agent was told to ignore them." : "Mini asks you before each change for the rest of this task."}
+            {run.guard.reasons.length > 0 && <details><summary>What it said</summary>{run.guard.reasons.slice(0, 3).map((r) => <div key={r}>{r}</div>)}</details>}
           </Banner>
         )}
         {run.todo && run.todo.length > 0 && (planOn ? <PlanTodoList run={run} /> : <TodoList items={run.todo} expanded />)}
@@ -714,6 +715,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
 
         <section style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           <div style={{ display: "flex", alignItems: "center" }}>
+            {/* The one place the run's tokens are counted; the receipt says what it cost. */}
             <span class="cap">Trace</span>
             <span style={{ flex: 1 }} />
             <span class="muted num" style={{ fontSize: textPx(12.5) }}>{elapsed || "Duration unavailable"} · {kTokens(run.tokens.inputTokens)} tokens in{run.tokens.cachedInputTokens ? ` (${kTokens(run.tokens.cachedInputTokens)} cached)` : ""} · {kTokens(run.tokens.outputTokens)} out{run.tokens.reasoningTokens ? ` (${kTokens(run.tokens.reasoningTokens)} reasoning)` : ""}{run.thinking ? ` · thinking ${run.thinking}` : ""}</span>
