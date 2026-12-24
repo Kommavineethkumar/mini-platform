@@ -7,6 +7,7 @@ import type { Mini, SharedItem } from "@mini/sdk";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { newSnippet, type SnippetKind } from "../src/core/notebook";
 import { openTeamBook, PAGES_ROOM, type TeamBook } from "../src/teamBook";
+import { VIEWS_ROOM } from "../src/teamViews";
 import { team, until } from "../../../tools/e2e/two-people";
 
 const APP = "dev.mini.moldable";
@@ -35,8 +36,8 @@ const text = (source: string) => newSnippet("text", source), script = (source: s
 const words = (b: TeamBook, id: string) => b.page(id)?.snippets.map((s) => s.source);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** Moldable's own page as this person, on its Notebook. Every page has its own copy of the app. */
-async function openPage(mini: Mini) {
+/** Moldable's own page as this person, on its Notebook or its Tools. Every page has its own copy of the app. */
+async function openPage(mini: Mini, tab = "Notebook") {
   // What Mini's own window hears of an item and passes on from a teammate: the test plays that part.
   let named: SharedItem | null = null;
   const openers = new Set<(key: string) => unknown>(), { show, onOpen } = mini.shared;
@@ -72,7 +73,7 @@ async function openPage(mini: Mini) {
     },
     close: () => { render(null, root); root.remove(); },
   };
-  await press("Notebook", '[role="tab"]');
+  await press(tab, '[role="tab"]');
   // What the page loads later has to be loaded before the next person's copy of the app takes its place.
   await page.says("Nothing shared yet");
   return page;
@@ -213,6 +214,66 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("shared notebook pages with a real
     await until("Ben's copy", () => ben.root.querySelector('[role="listbox"][aria-label="Page list"]')?.textContent === "Launch");
     await ben.says("Nothing shared yet");
     expect(raw.entries()).toEqual([]);
+    raw.close();
+    for (const p of [asha, ben, vic]) p.close();
+  }, 120_000);
+
+  it("Asha shares a view, Ben and Vic read it and add copies that run only once turned on, and a new version waits for Ben", async () => {
+    const minis = [await t.of("Asha").mini(APP), await t.of("Ben").mini(APP), await t.of("Vic").mini(APP)] as const;
+    const raw = await minis[1].collab.room<{ title: string; about: string; source: string }>(VIEWS_ROOM, { presenceMs: 0 });
+    const asha = await openPage(minis[0], "Tools"), ben = await openPage(minis[1], "Tools"), vic = await openPage(minis[2], "Tools");
+    const script = (page: typeof asha) => page.root.querySelector<HTMLTextAreaElement>(".sf-tool-edit .mo-editor-input");
+    /** Types, and lets the page draw it, as it has long done when a person presses the next button. */
+    const write = async (el: HTMLInputElement | HTMLTextAreaElement, value: string) => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); await new Promise((r) => setTimeout(r, 0)); };
+    const views = (page: typeof asha) => page.root.querySelector('section[aria-label="Shared with Studio"]')?.textContent ?? "";
+    const pick = async (page: typeof asha) => (await until("the shared view", () => page.root.querySelector<HTMLButtonElement>(".sf-shared-row"))).click();
+    const V1 = 'defineView({ title: "Counted", when: (v) => Array.isArray(v), build: (v) => text("one " + v.length) });';
+
+    // She writes one and shares it; nothing went before the press.
+    asha.root.querySelector<HTMLButtonElement>('ul[aria-label="Templates"] button')?.click();
+    const name = await until("the name", () => asha.root.querySelector<HTMLInputElement>(".sf-tool-edit input"));
+    await write(name, "Counted"); await write(await until("the script", () => script(asha)), V1);
+    await asha.press("Save");
+    await asha.press("More", ".sf-tool-edit button"); await asha.item("Share with Studio…");
+    const about = await until("the words about it", () => document.querySelector<HTMLInputElement>('[role="dialog"] input'));
+    await write(about, "How many there are");
+    expect(raw.entries()).toEqual([]);
+    await asha.inDialog("Share the view");
+    await until("the entry", () => raw.entries().length === 1);
+    expect(raw.entries()[0]?.value).toEqual({ v: 1, title: "Counted", about: "How many there are", source: V1, by: "Asha" });
+    const key = raw.entries()[0]?.id ?? "";
+    expect(key.split("/")[1]).toBe(raw.entries()[0]?.by);
+
+    // Ben reads it, by a link, adds it, and it is off; Vic, who may only look, can do the same and no more.
+    ben.link(key); await ben.says("Shared by Asha. Read the script before you add it.");
+    expect(ben.named()).toEqual({ key, title: "Counted" });
+    await pick(vic); await vic.says("How many there are");
+    for (const page of [ben, vic]) {
+      expect(page.find("Stop sharing…")).toBeUndefined();
+      await page.press("Add a copy");
+      await until("a copy that is off", () => page.root.querySelector('[role="switch"]')?.getAttribute("aria-checked") === "false");
+      await until("no name for it", () => !page.named());
+    }
+    await vic.press("More", ".sf-tool-edit button");
+    expect([...document.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent?.trim())).not.toContain("Share with Studio…");
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    ben.root.querySelector<HTMLButtonElement>('[role="switch"]')?.click();
+    await until("Ben's copy on", () => ben.root.querySelector('[role="switch"]')?.getAttribute("aria-checked") === "true");
+
+    // Her next version reaches the team on her press, and Ben's copy on his.
+    await write(await until("the script", () => script(asha)), V1.replace("one", "two")); await asha.press("Save");
+    await asha.press("Share the new version…"); await asha.inDialog("Share the new version");
+    await ben.says("Asha shared a newer version of this view.");
+    expect(script(ben)?.value).toBe(V1);
+    await ben.press("See it"); await ben.says("Your copy is on, so the new script is used at once.");
+    await ben.press("Update my copy");
+    await until("the new script", () => script(ben)?.value === V1.replace("one", "two"));
+
+    // She stops: it leaves the list, and the copies stay.
+    await asha.press("More", ".sf-tool-edit button"); await asha.item("Stop sharing…"); await asha.inDialog("Stop sharing");
+    await until("an empty room", () => raw.entries().length === 0);
+    await until("empty lists", () => [ben, vic].every((page) => views(page).includes("Nothing shared yet")));
+    expect([script(ben)?.value, script(vic)?.value]).toEqual([V1.replace("one", "two"), V1]);
     raw.close();
     for (const p of [asha, ben, vic]) p.close();
   }, 120_000);

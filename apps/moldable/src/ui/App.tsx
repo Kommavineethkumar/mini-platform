@@ -148,7 +148,11 @@ export function App({ services, labs, open }: { services: Services; labs?: Labs;
   useEffect(() => services.openPages?.onOpen(setSurface), [services]);
   // A teammate's link, from Mini. The section it opens in waits for the team's room; nothing being written elsewhere is lost, since
   // every section keeps what was typed in it.
-  useEffect(() => services.team?.items?.onOpen((key) => { requestNav({ surface: "notebook", pageId: key, linked: true }); setSurface("notebook"); }), [services]);
+  useEffect(() => services.team?.items?.onOpen((key) => {
+    const view = key.startsWith("v/");
+    requestNav(view ? { surface: "tools", toolId: key } : { surface: "notebook", pageId: key, linked: true });
+    setSurface(view ? "tools" : "notebook");
+  }), [services]);
 
   const shown = dock.open && dock.panes.length > 0;
   const focusSurface = () => root.current?.querySelector<HTMLElement>('[data-region="surface"]')?.focus();

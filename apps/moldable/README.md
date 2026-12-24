@@ -71,6 +71,13 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
   Play, no examples in the Examples tab, and a view one defines is saved as a tool only by "Add to my Tools". Results stay in this
   view and are never sent. A result says when its script has changed since. What comes from the room is checked, bounded and
   cleaned of characters that hide or reorder text.
+- **A shared view is text until you add it and turn it on.** In a team workspace Tools has a second group, the views the team shares
+  (`src/teamViews.ts`, `src/core/teamViews.ts`, a room of their own). Sharing one sends its name, a line about it, its script and the
+  sharer's name, as the dialog shows them, and nothing that was accepted by talking; anything in it that looks like a secret stops it. A teammate reads
+  the script and presses "Add a copy": the copy is a view like one they wrote, switched off, so nothing runs until they turn it on,
+  and then in an interpreter of its own with the view builders only. A newer version is offered, never taken by itself, and a script
+  that changes while it is being read stays as it was until the person asks for the new one. The key of an
+  entry holds who wrote it and is checked against the room's word; the name shown is the one their Mini gave.
 
 - **Moldable by talking (Labs, `labsMoldTalk`, off by default).** In Tools, say how a saved table, list, bar chart or tree view
   should change (move, hide, rename, sort or group columns and rows; sort, filter, cut or mark items and bars; open a tree to a
@@ -90,8 +97,11 @@ native array methods). UI bundle: see the build output (JS about 215 kB, 73 kB g
 - `await` is not allowed inside callbacks run by built-ins (`map`, `forEach`, `sort`); use a `for` loop.
 - Work done inside built-in functions is not counted or stoppable: `"x".repeat(1e9)` or a catastrophic regular expression can
   freeze the UI tab (the Agent worker has a memory limit and timeout). Shortcut: acceptable for a person's own scripts; upgrade
-  by running the playground in a Worker, all the more now that a shared page can hold a script someone else wrote: nothing of it
-  runs before the press on Run, and what was typed is saved within half a second, but the tab has to be opened again.
+  by running the playground in a Worker, all the more now that a shared page or view can hold a script someone else wrote: nothing of it
+  runs before the press on Run, or before the copy is turned on, and what was typed is saved within half a second, but the tab has to
+  be opened again. A view that freezes as it is turned on is off again after that.
+- A view that is on is shown every value that is inspected, a shared one like one's own, and what it draws is also read by the Agent's
+  `moldable.eval.v1`. It has no way to send any of it out.
 - Frames are exact for synchronous code and best effort after an `await`.
 - A tool is the text of its `defineView` functions, so it cannot use variables of the script that made it; if it does, the
   Tools surface shows "View turned off after an error: x is not defined" and you inline it.

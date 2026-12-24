@@ -36,6 +36,7 @@ Breakpoints (container width):
 |Examples|toolbar; list (status, name, time, depends on); detail|Run all|Row icons: Run, Inspect result (once passed); Failed only (once something failed)|"No examples yet" + Open Notebook|"{n} failed. First: {name} — {message}."|
 |Code|`Segmented` Files/Outline/Imports/History; symbol search; content|Inspect file (with a file open)|More: Size map, Copy path, Open in Play|"No workspace folder yet" + Open Workspace settings|"Could not read {path}."|
 |Tools|list (switch, title, applies to); editor; preview|New view (templates in its menu) while empty, then Save|editor More: Duplicate, Delete view|"No views yet. Start from a template."|"View turned off after an error: {message}."|
+|Tools in a team|two groups in the list: Only you, Shared with {team} (name, who shared it, "newer version" or "you have a copy"); a shared view to read: about, script with wrapped lines, Discuss|Add a copy, then Open my copy, or Update my copy when there is a newer version|own view More: Share with {team}…, Stop sharing…; own view after a change: Share the new version…|"Nothing shared yet."|"The shared views could not be opened." + Try again; "Line {n} looks like a secret, so this cannot be shared."; "That view is no longer shared"|
 |Spotter|input; grouped results|open result|Mod+Enter inspects|"Search pages, examples, views, files, actions."|"No matches."|
 |Debugger|message; frames; locals; source with marked line|Inspect local|More: Copy error, Inspect error (Run is the toolbar's)|—|"Stopped after {n} steps. The script may loop forever."|
 
