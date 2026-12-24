@@ -7,7 +7,7 @@ import { draftOf } from "../src/core/blueprints";
 import { carryOn, carryWord } from "../src/core/carried";
 import { CARRIED_KEY, copiesOf, type KvAll, parcelOf, takeApp, type TakeInput } from "../src/core/carry";
 import { revive } from "../src/core/edit";
-import { movedTo } from "../src/core/naming";
+import { movedTo, named } from "../src/core/naming";
 import { Store } from "../src/core/persist";
 import type { Draft } from "../src/core/types";
 import worker from "../src/worker";
@@ -137,7 +137,7 @@ describe("builder.app.copies.v1", () => {
 });
 
 describe("who may call them", () => {
-  const run = (action: "builder.app.take.v1" | "builder.app.copies.v1", input: unknown, kv: KvAll, actor: unknown) => {
+  const run = (action: "builder.app.take.v1" | "builder.app.copies.v1" | "builder.app.parcel.v1", input: unknown, kv: KvAll, actor: unknown) => {
     const cap = async (_c: string, op: string, a: { key: string; entries: Record<string, unknown> }) => (op === "get" ? { value: await kv.get(a.key) } : kv.setAll(a.entries));
     return (worker as unknown as Record<string, (i: unknown, c: unknown) => Promise<unknown>>)[action]?.(input, { cap, actor });
   };
@@ -152,6 +152,18 @@ describe("who may call them", () => {
     const out = await run("builder.app.take.v1", input, kv, { kind: "user" });
     expect(await run("builder.app.copies.v1", { workspace: "personal", app: "p1" }, kv, { kind: "user" })).toMatchObject({ copies: [{ project: (out as { project: string }).project }] });
     expect(kept.has(CARRIED_KEY)).toBe(true);
+  });
+  it("reads one of the apps here for the person alone, just as Builder hands it over", async () => {
+    const { kept, kv } = memory(), d = await made();
+    kept.set("builder:projects:v2", [{ id: "p1", name: "Tally", blueprint: "focus", updatedAt: 1 }, { id: "p2", name: "Not built", blueprint: "focus", updatedAt: 1 }]);
+    kept.set("project:p1", structuredClone(d)); kept.set("project:p2", { ...draftOf("focus"), projectId: "p2" }); kept.set("project:p3", structuredClone(d));
+    for (const actor of [{ kind: "app", appId: "dev.mini.builder" }, { kind: "agent", runId: "r", appId: "dev.mini.agent" }, { kind: "external", agentId: "x", name: "x" }, { kind: "system" }, undefined])
+      await expect(run("builder.app.parcel.v1", { app: "p1" }, kv, actor)).rejects.toMatchObject({ code: "forbidden" });
+    const got = await run("builder.app.parcel.v1", { app: "p1" }, kv, { kind: "user" });
+    expect(got).toEqual(await parcelOf(d));
+    for (const word of ["A tally, please", "Secret first idea", "my own note"]) expect(JSON.stringify(got)).not.toContain(word);
+    // Nothing built yet, not in the list any more, or no such app.
+    for (const app of ["p2", "p3", "nope", "", 3]) await expect(run("builder.app.parcel.v1", { app }, kv, { kind: "user" })).rejects.toMatchObject({ code: "not_found" });
   });
 });
 
@@ -169,5 +181,210 @@ describe("the small parts", () => {
     const own = globalThis.crypto, want = await snapshotSha("Tally é");
     Object.defineProperty(globalThis, "crypto", { value: { randomUUID: () => "u" }, configurable: true });
     try { expect(await snapshotSha("Tally é")).toBe(want); } finally { Object.defineProperty(globalThis, "crypto", { value: own, configurable: true }); }
+  });
+});
+
+// Two workspaces or more, each with a Builder of its own, and Mini's window between them.
+describe("the two of them, both ways", () => {
+  type Side = { ws: string; kv: KvAll; kept: Map<string, unknown>; store: Store };
+  let clock = 100;
+  const side = (ws: string): Side => { const m = memory(); return { ws, ...m, store: new Store(m.kv) }; };
+  const list = (top = "one", middle = "two", end = "three") => page(`${top}</h1>\n<p>a</p>\n<p>b</p>\n<h2>${middle}</h2>\n<p>c</p>\n<p>d</p>\n<h3>${end}</h3>\n<h1>`);
+  /** An app made in `at`. */
+  const start = async (at: Side) => { await at.store.save(await made(list())); return "p1"; };
+  const htmlOf = (at: Side, id: string) => draftAt(at.kept, id).app?.html;
+  const change = async (at: Side, id: string, html: string) => { const d = await at.store.project(id); await at.store.save(withApp(d, await commit(d.app, { html, ask: "A change", status: "done", at: ++clock }))); };
+  const back = async (at: Side, id: string) => { const d = await at.store.project(id); if (!d.app) throw new Error("no app"); await at.store.save(movedTo(d, undo(d.app))); };
+  const given = async (a: Side, id: string, b: Side) => {
+    const p = await parcelOf(await a.store.project(id));
+    if (!p) throw new Error("no parcel");
+    return { p, input: { name: p.name, header: p.header, html: p.html, ...(p.icon ? { icon: p.icon } : {}), took: p.took.filter((t) => t.workspace === b.ws), since: p.since, ...(p.origin?.workspace === b.ws ? { origin: p.origin.app } : {}) } };
+  };
+  const look = async (a: Side, id: string, b: Side) => { const { p, input } = await given(a, id, b); return (await copiesOf(b.kv, { ...input, workspace: a.ws, app: id, version: p.version })).copies; };
+  /** Send it, onto what is there (or as another copy), the way the window does. */
+  const send = async (a: Side, id: string, b: Side, how: "bring" | "both" | "another" = "bring") => {
+    const { p, input } = await given(a, id, b), row = how === "another" ? undefined : (await look(a, id, b))[0];
+    return (await takeApp(b.kv, { ...input, from: { workspace: a.ws, app: id, number: p.number, version: p.version }, ...(row ? { onto: row.project, at: row.at } : {}), ...(how === "both" ? { both: true } : {}) }, ++clock)).project;
+  };
+  const state = async (a: Side, id: string, b: Side) => { const [r] = await look(a, id, b); return r && { source: r.source === true, changed: r.changed, news: r.news, both: r.both, newer: r.newer?.number }; };
+  const pair = async () => { const home = side("home"), team = side("acc/team"), app = await start(home); return { home, team, app, copy: await send(home, app, team) }; };
+  const SAME = { changed: false, news: false }, MINE = { changed: false, news: true }, THEIRS = { changed: true, news: false }, BOTH = { changed: true, news: true };
+
+  it("there and back unchanged: both have it already", async () => {
+    const { home, team, app, copy } = await pair();
+    expect(await state(team, copy, home)).toMatchObject({ source: true, ...SAME });
+    expect(await state(home, app, team)).toMatchObject({ source: false, ...SAME });
+  });
+  it("changed only here: it goes back as the next version of the app it came from, and both know that", async () => {
+    const { home, team, app, copy } = await pair();
+    await change(team, copy, list("ONE"));
+    expect(await state(team, copy, home)).toMatchObject({ source: true, ...MINE });
+    expect(await send(team, copy, home)).toBe(app);
+    const now = draftAt(home.kept, app);
+    expect([now.app?.html, now.app?.turns.length, now.name, now.carried]).toEqual([list("ONE"), 3, "Tally", undefined]);
+    expect(await home.store.projects()).toHaveLength(1);
+    expect([await state(team, copy, home), await state(home, app, team)]).toMatchObject([SAME, SAME]);
+    // And on from there, either way, with nothing in between to ask about.
+    await change(home, app, list("ONE", "TWO"));
+    expect(await state(home, app, team)).toMatchObject(MINE);
+    await send(home, app, team);
+    await change(team, copy, list("ONE", "TWO", "THREE"));
+    expect(await state(team, copy, home)).toMatchObject(MINE);
+  });
+  it("changed only there: the page from there comes here as the next version, by the same action", async () => {
+    const { home, team, app, copy } = await pair();
+    await change(home, app, list("ONE"));
+    expect(await state(team, copy, home)).toMatchObject({ source: true, ...THEIRS, newer: 3 });
+    expect(await send(home, app, team)).toBe(copy);
+    expect(htmlOf(team, copy)).toBe(list("ONE"));
+    // The copy goes on, and the first app has nothing of its own.
+    await change(team, copy, list("ONE", "TWO"));
+    expect(await state(home, app, team)).toMatchObject({ source: false, ...THEIRS, newer: 3 });
+  });
+  it("both changed, and it fits: one version with both, which can then come back whole", async () => {
+    const { home, team, app, copy } = await pair();
+    await change(home, app, list("one", "two", "HOME"));
+    await change(team, copy, list("TEAM"));
+    expect(await state(team, copy, home)).toMatchObject({ ...BOTH, both: true });
+    await send(team, copy, home, "both");
+    const now = draftAt(home.kept, app);
+    expect(now.app?.html).toBe(list("TEAM", "two", "HOME"));
+    expect(now.app?.turns).toHaveLength(4);
+    expect(now.app?.turns.at(-1)).toMatchObject({ ask: expect.stringContaining("Put together what was changed here"), say: expect.stringContaining("Try it before you use it.") });
+    // The app there is ahead now, and only it.
+    expect(await state(team, copy, home)).toMatchObject(THEIRS);
+    expect(await state(home, app, team)).toMatchObject(MINE);
+    // Another change to the very lines that were sent: they were in common, so nothing is in the way.
+    await change(home, app, list("TEAM and home", "two", "HOME"));
+    await change(team, copy, list("TEAM", "TWO"));
+    expect(await state(home, app, team)).toMatchObject({ ...BOTH, both: true });
+    expect(await state(team, copy, home)).toMatchObject({ ...BOTH, both: true });
+    await send(home, app, team, "both");
+    expect(htmlOf(team, copy)).toBe(list("TEAM and home", "TWO", "HOME"));
+    await send(team, copy, home);
+    expect([await state(team, copy, home), await state(home, app, team)]).toMatchObject([SAME, SAME]);
+    // Undo takes what was put together back.
+    await back(home, app);
+    expect(htmlOf(home, app)).toBe(list("TEAM and home", "two", "HOME"));
+  });
+  it("both changed the same lines: not offered, refused when asked for, and one of them goes on top", async () => {
+    const { home, team, app, copy } = await pair();
+    await change(home, app, list("HOME"));
+    await change(team, copy, list("TEAM"));
+    expect(await state(team, copy, home)).toMatchObject({ ...BOTH, both: false });
+    await expect(send(team, copy, home, "both")).rejects.toMatchObject({ code: "conflict" });
+    expect(htmlOf(home, app)).toBe(list("HOME"));
+    await send(team, copy, home);
+    expect(htmlOf(home, app)).toBe(list("TEAM"));
+    await back(home, app);
+    expect(htmlOf(home, app)).toBe(list("HOME"));
+  });
+  it("Undo there takes the version back out, so that it can still be put together", async () => {
+    const { home, team, app, copy } = await pair();
+    await change(home, app, list("one", "two", "HOME"));
+    await change(team, copy, list("TEAM"));
+    await send(team, copy, home);
+    await back(home, app);
+    expect(await state(team, copy, home)).toMatchObject({ ...BOTH, both: true });
+  });
+  it("Undo of a version that was sent goes along as a change like any other", async () => {
+    const { home, team, app, copy } = await pair();
+    await change(home, app, list("ONE"));
+    await send(home, app, team);
+    await back(home, app);
+    expect(await state(home, app, team)).toMatchObject(MINE);
+    await send(home, app, team);
+    expect(htmlOf(team, copy)).toBe(list());
+  });
+  it("the version in common is no longer kept: nothing is put together, and it can still go on top", async () => {
+    const { home, team, app, copy } = await pair();
+    for (let i = 0; i < 40; i++) await change(home, app, list("one", "two", `HOME ${i}`));
+    await change(team, copy, list("TEAM"));
+    expect(await state(team, copy, home)).toMatchObject({ ...BOTH, both: false });
+    await send(team, copy, home);
+    expect(htmlOf(home, app)).toBe(list("TEAM"));
+    // Of a very long history the turn that took it in goes too: what was in common before that is never used in its place.
+    for (let i = 0; i < 110; i++) await change(home, app, list("TEAM", "two", `HOME ${i}`));
+    await change(team, copy, list("TEAM 2"));
+    expect(await state(team, copy, home)).toMatchObject({ ...BOTH, both: false });
+    expect(await state(home, app, team)).toMatchObject({ ...BOTH, both: false });
+  });
+  it("the app it came from was deleted: it is a new one there, and that one is found the next time", async () => {
+    const { home, team, app, copy } = await pair();
+    const row = (await look(team, copy, home))[0], { p, input } = await given(team, copy, home);
+    await home.store.remove(app);
+    expect(await look(team, copy, home)).toEqual([]);
+    await expect(takeApp(home.kv, { ...input, from: { workspace: team.ws, app: copy, number: p.number, version: p.version }, onto: row?.project })).rejects.toMatchObject({ code: "not_found", message: expect.stringContaining("That app is not there") });
+    const again = await send(team, copy, home);
+    expect(again).not.toBe(app);
+    await change(team, copy, list("ONE"));
+    expect(await send(team, copy, home)).toBe(again);
+    // From there, the copy is the app that this one came from.
+    expect(await state(home, again, team)).toMatchObject({ source: true, ...SAME });
+  });
+  it("the copy was deleted: a new copy is made", async () => {
+    const { home, team, app, copy } = await pair();
+    await change(team, copy, list("ONE"));
+    await send(team, copy, home);
+    await team.store.remove(copy);
+    expect(await look(home, app, team)).toEqual([]);
+    expect(await send(home, app, team)).not.toBe(copy);
+  });
+  it("three workspaces: what goes between two of them says nothing about the third", async () => {
+    const { home, team, app, copy } = await pair(), side3 = side("acc/third"), third = await send(home, app, side3);
+    await change(team, copy, list("TEAM"));
+    await change(side3, third, list("one", "two", "THIRD"));
+    await send(team, copy, home);
+    expect(await state(home, app, side3)).toMatchObject({ ...BOTH, both: true });
+    await send(side3, third, home, "both");
+    expect(htmlOf(home, app)).toBe(list("TEAM", "two", "THIRD"));
+    expect([await state(home, app, team), await state(home, app, side3)]).toMatchObject([MINE, MINE]);
+    // The two copies know nothing of each other.
+    expect(await look(team, copy, side3)).toEqual([]);
+  });
+  it("a page that is cleaned on the way is still the same version to both", async () => {
+    const home = side("home"), team = side("acc/team"), raw = list().replace("</head>", '<base href="https://x.example"></head>');
+    await home.store.save(await made(raw));
+    const copy = await send(home, "p1", team);
+    expect(htmlOf(team, copy)).not.toBe(raw);
+    expect(await state(home, "p1", team)).toMatchObject(SAME);
+    expect(await state(team, copy, home)).toMatchObject({ source: true, ...SAME });
+    await change(team, copy, list("TEAM"));
+    await change(home, "p1", raw.replace("three", "HOME"));
+    expect(await state(team, copy, home)).toMatchObject(BOTH);
+  });
+  it("a name given there since stays when both are put together, and a copy's own name does not go back", async () => {
+    const { home, team, app, copy } = await pair();
+    await change(home, app, list("one", "two", "HOME"));
+    const d = await home.store.project(app);
+    await home.store.save(await named(d, { name: "Our tally" }));
+    await change(team, copy, list("TEAM"));
+    await team.store.rename(copy, "Tally copy");
+    await new Promise((r) => setTimeout(r, 2));
+    await send(team, copy, home, "both");
+    expect(draftAt(home.kept, app).name).toBe("Our tally");
+    const other = await pair();
+    await other.team.store.rename(other.copy, "Tally copy");
+    await change(other.team, other.copy, list("TEAM"));
+    await send(other.team, other.copy, other.home);
+    expect(draftAt(other.home.kept, other.app).name).toBe("Tally");
+  });
+  it("is refused when the app there was changed after the person was asked", async () => {
+    const { home, team, app, copy } = await pair();
+    await change(team, copy, list("TEAM"));
+    const at = (await look(team, copy, home))[0]?.at, { p, input } = await given(team, copy, home), from = { workspace: team.ws, app: copy, number: p.number, version: p.version };
+    await change(home, app, list("HOME"));
+    await expect(takeApp(home.kv, { ...input, from, onto: app, at })).rejects.toMatchObject({ code: "conflict" });
+    // Nor can it name an app that the copy did not come from.
+    await expect(takeApp(home.kv, { ...input, origin: undefined, from, onto: app })).rejects.toMatchObject({ code: "not_found" });
+  });
+  it("a copy made before its turns said what they took in still knows its version", async () => {
+    const { home, team, app, copy } = await pair(), key = `project:${copy}`, old = team.kept.get(key) as { app: { turns: { took?: unknown }[] } };
+    for (const t of old.app.turns) delete t.took;
+    team.kept.set(key, old);
+    await change(home, app, list("one", "two", "HOME"));
+    await change(team, copy, list("TEAM"));
+    expect(await state(team, copy, home)).toMatchObject({ ...BOTH, both: true });
+    expect(await state(home, app, team)).toMatchObject({ ...BOTH, both: true });
   });
 });

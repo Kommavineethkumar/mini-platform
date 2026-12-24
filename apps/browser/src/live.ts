@@ -4,6 +4,7 @@ import { MAX_DOWNLOADS, applyDownload, canOpenInReader, canRetry, cleanName, dow
 import { addPrompt, dropExpired, dropForTab, dropPrompt, forgetOne, remember, remembered, type Prompt, type SitePerms, type Waiting } from "./core/prompts";
 import { grantPermit, hasPermit, permitKey, type Permits } from "./core/agentPrompts";
 import { noteForAgent } from "./agentNotes";
+import { readKeepId, readKept, type Kept } from "./core/keepDownload";
 import { KV } from "./core/types";
 import { readAskFrom, type AskFrom } from "./core/askAnchor";
 import { mini } from "./mini";
@@ -59,9 +60,16 @@ const rid = () => `d_${Date.now().toString(36)}${Math.random().toString(36).slic
 /** Told of every change a live download event makes to this view's list (not of the saved list being read back). Downloads land uses it. */
 export const downloadChanges = new Set<(before: Download[], after: Download[]) => void>();
 
+/** Set while files are saved together (pageFiles.ts): says whether a download that just started is one of them. */
+export const batchClaim: { take?: (row: Download) => boolean } = {};
+
 export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?: string; wvId?: string; now?: number; blocked?: boolean; pageUrl?: string }) {
   const before = downloads.value;
-  const next = applyDownload(before, e, { now: ctx.now ?? Date.now(), id: rid, private: ctx.private, tabId: ctx.tabId, wvId: ctx.wvId, blocked: ctx.blocked, pageUrl: ctx.pageUrl });
+  let next = applyDownload(before, e, { now: ctx.now ?? Date.now(), id: rid, private: ctx.private, tabId: ctx.tabId, wvId: ctx.wvId, blocked: ctx.blocked, pageUrl: ctx.pageUrl });
+  if (batchClaim.take) {
+    const mine = next.find((d) => !before.some((b) => b.id === d.id));
+    if (mine && batchClaim.take(mine)) next = next.map((d) => (d === mine ? { ...d, batch: true } : d));
+  }
   downloads.value = next;
   for (const fn of downloadChanges) { try { fn(before, next); } catch { /* a listener never breaks the list */ } }
   const previousRows = new Set(before);
@@ -264,7 +272,17 @@ function readSavedDownloadRows(raw: unknown): SavedDownload[] | undefined {
 
 function missingSavedDownloads(saved: readonly SavedDownload[], live: readonly Download[]): Download[] {
   return saved.filter(d => !live.some(row => row.id === d.id || !!d.downloadId && row.downloadId === d.downloadId))
-    .map(d => ({ ...d, url: d.url ?? "", name: cleanName(d.name) || "Download" }));
+    .map(({ keepId, kept, ...d }) => {
+      const id = readKeepId(keepId), copy = readKept(kept);
+      return { ...d, url: d.url ?? "", name: cleanName(d.name) || "Download", ...(id ? { keepId: id } : {}), ...(copy ? { kept: copy } : {}) };
+    });
+}
+
+/** Remember the copy that was made of a download, with its row. A row taken off the list meanwhile keeps nothing. */
+export function noteKept(id: string, kept: Kept): void {
+  if (!downloads.peek().some(d => d.id === id && !d.private)) return;
+  downloads.value = downloads.peek().map(d => d.id === id ? { ...d, kept } : d);
+  void saveDownloadHistory();
 }
 
 export async function loadDownloads(): Promise<boolean> {

@@ -54,6 +54,8 @@ the workspace, and nothing of a folder anywhere else. Coming into a project open
 
 The shell tells each of these apps only its own ids (`frame/projectFrames.ts`, `@mini/kit` `projectHere.ts`),
 says nothing to an app with nothing in the project, and takes it back while presenting, locked or watched. The Agent is not told.
+The Browser also hears the folder of the project's environment, as a path from the workspace's folder and only when it is in there, so a
+copy of a download from one of the project's pages can go in its `downloads` folder.
 
 **An app made in Builder for a project** goes in it:
 
@@ -253,6 +255,38 @@ The owner's rule: a team sees only what someone presses Share on, one thing at a
   shown while presenting, locked, or with someone beside the person. No app and no agent is told of it.
 * **From a project of one's own** in a team's workspace the same press asks which of the team's projects it goes in.
 
+## Copying a project to another workspace
+
+A project lives in one workspace. "Copy to another workspace…" in its menu, or "Copy Trip to another workspace…" in the palette, takes it to
+another one, so nobody starts over by hand. It is there only with another workspace, and not while presenting, locked, or with someone beside
+the person. A person's side of a team's project can be copied too, as a project of their own.
+
+| Goes along | Stays |
+| --- | --- |
+| Its name, colour and what it is for | Notes, chats, boards, files and the rest: they belong to that workspace |
+| Its pages, as links: the cleaned address and the name | The tabs themselves |
+| Its apps made in Builder, as copies ([builder-carry.md](builder-carry.md)) | What people put in those apps, the chats with Builder and earlier versions |
+| Its other apps, when they are on there | Apps that are off or not there, named in the window |
+| How the Agent should work in it | Which copies a team has, the team it belongs to, and the projects it may ask |
+| Its folder, variables and setup commands, on their own tick | |
+
+* **The window says it first.** Pages, apps and the environment each have a tick. The folder, variables and commands belong to the work on this
+  computer, so their tick starts off for a team's workspace and on for a personal one. What stays is counted by name. Nothing is written
+  before **Copy to Garden**.
+* **A project with that name there**, the team's own among them: "Add to it" puts in only what is missing and leaves that project's own words,
+  colour and environment. "Make another" gets "Trip 2".
+* **Apps** need the Builder setting `labsCarry` here and Builder on there. Without the setting they are only counted under what stays. With Builder
+  off there the window says so. A copy that is there already is brought to this version. One that was changed there is left as it is, put in
+  the project, and named afterwards.
+* **One that fails undoes nothing.** The project and its pages are kept first, then the apps one by one. When something did not go, the window
+  stays, lists what was copied and what was not, and "Try again" copies only what failed. Else it closes with "Trip is in Garden too" and
+  "Open it there".
+* **Who sees it.** Only the person. In a team's workspace it is on this device like every project, until they press Share on a thing.
+* **What is never written.** A file from a newer Mini there stays as it is, and the limits hold (60 projects, 300 things in one).
+
+Code: `state/carryProject.ts` (what goes and the words), `receiveProject` in `state/projects.ts`, `carryProjectTo` in `state/projectsStore.ts`,
+`frame/CarryProject.tsx`, and `builder.app.parcel.v1` in Builder's worker. Checked end to end by `tools/e2e/project-carry.e2e.mjs`.
+
 ## The sidebar
 
 * **The shelf.** Each project is a row: a tile in its own colour, with a line inside for each app, and under its name a band whose
@@ -275,6 +309,10 @@ The owner's rule: a team sees only what someone presses Share on, one thing at a
   press to add it. It is never put in by itself.
 * **Its pages together.** The project's menu closes its open pages, with one Undo, and opens the closed ones again. They stay in the
   project either way, and a pinned page is left open. See "Picked up as it was left".
+* **Its widgets.** "Widgets for this project…" in its menu keeps a set of sidebar widgets for it, set to the project's own board, note
+  and event where Board, Notes and Schedule offer that. They show while the person is in the project, and what was there comes back when
+  they leave. A set they have can be given to a project too, beside its set times (CONTRACT § 3.7). The set keeps the project's id, and
+  the one made here also its name, in Mini's settings.
 * **Asking the Agent.** "Ask the Agent about it" in the project's menu, or in the palette, opens the Agent with the project as a
   chip in its composer: its name, what it is for, and the names and addresses of up to 60 things in it. It is only made on that
   press, the person sees it before anything is sent, and it says nothing of what is inside a thing: the Agent asks for that as

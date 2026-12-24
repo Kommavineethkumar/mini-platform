@@ -18,7 +18,9 @@ describe("manifest", () => {
   });
   it("answers every worker action, and says honestly what each does", () => {
     const actions = manifest.actions as { id: string; handler: string; sideEffect: string }[];
-    expect(actions.filter((a) => a.handler === "worker").map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
+    // `describeCall` is no action: only the host calls it, before it asks the person about the Agent's run.
+    expect(actions.filter((a) => a.handler === "worker").map((a) => a.id).sort()).toEqual(Object.keys(worker).filter((k) => k !== "describeCall").sort());
+    expect(manifest.actions.filter((a) => "asks" in a).map((a) => [a.id, a.asks])).toEqual([["testing.run.v1", "every-time"]]);
     expect(Object.fromEntries(actions.map((a) => [a.id, a.sideEffect]))).toMatchObject({ "testing.collections.v1": "none", "testing.results.v1": "none", "testing.run.v1": "external", "testing.request.open.v1": "local" });
   });
   it("has commands and a widget Mini can draw", () => {

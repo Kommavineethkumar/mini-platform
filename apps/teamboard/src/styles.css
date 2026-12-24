@@ -18,7 +18,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .tb-bar { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; flex-wrap: wrap; }
 .tb-pad { padding: var(--sp-4) var(--sp-5); max-width: 520px; }
 /* The Filters row sits under the toolbar, hidden until "Filters" is pressed or a filter is on. */
-.tb-filters { padding-top: var(--sp-2); border-top: 1px solid var(--hair); gap: var(--sp-2); }
+.tb-filters { gap: var(--sp-2); }
 .tb-filters[hidden] { display: none; }
 .tb-team { display: flex; gap: var(--sp-25); align-items: center; flex-wrap: wrap; }
 .tb-notice-more { padding: 0 var(--sp-5) var(--sp-2); }
@@ -147,6 +147,11 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .kv .due-row > :not(:first-child) { flex: none; }
 .plan-words { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .plan-words > svg { color: var(--muted); }
+/* A meeting after the due date: one line, its name cut before what is said about it. Takes no room while there is nothing to say. */
+.due-cell > .meet-due { flex-wrap: nowrap; min-width: 0; color: var(--muted); }
+.due-cell > .meet-due:empty { display: none; }
+.meet-due > * { flex: none; }
+.meet-due > .meet-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
 /* A quiet button that starts the line has its words, not its padding, in line with the fields. */
 .hand-line > .btn { margin-left: calc(-1 * var(--sp-2)); }
 .kv select.inp, .kv input.inp { height: 30px; }
@@ -290,7 +295,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .bs-title { display: flex; align-items: center; gap: var(--sp-2); }
 .bs-row { display: flex; align-items: center; gap: var(--sp-3); }
 .bs-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
-.bs-list li { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-2); border-radius: var(--c-row-r, var(--r-md)); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); min-height: 36px; box-sizing: border-box; }
+.bs-list li { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-2); border-radius: var(--c-row-r, var(--r-md)); background: var(--fill); min-height: 36px; box-sizing: border-box; }
 .bs-list li.off .n { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--faint); }
 .bs-ico { color: var(--muted); display: inline-flex; flex: none; width: 20px; }
 .bs-name { flex: 1; min-width: 0; text-align: left; border: 0; background: transparent; color: var(--ink); font: inherit; padding: var(--sp-05) var(--sp-1); border-radius: var(--c-row-r, var(--r-sm)); display: flex; flex-direction: column; gap: 1px; cursor: pointer; }
@@ -477,8 +482,8 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 :root[data-motion="reduced"] .tb > .mini-sheet[data-step] > :is(.dh, .db, .df) { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .tb > .mini-sheet[data-step] > :is(.dh, .db, .df) { animation-name: mini-fade; } }
 .ms-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
-.ms-row { display: flex; align-items: center; gap: var(--sp-25); width: 100%; box-sizing: border-box; padding: 9px var(--sp-3); border: 0; border-radius: var(--c-row-r, var(--r-md)); background-color: var(--wash); color: var(--ink); font: inherit; text-align: left; box-shadow: inset 0 0 0 1px var(--hair); }
-.ms-row:hover { background: var(--c-row-hov-c, var(--hover)); }
+.ms-row { display: flex; align-items: center; gap: var(--sp-25); width: 100%; box-sizing: border-box; padding: 9px var(--sp-3); border: 0; border-radius: var(--c-row-r, var(--r-md)); background-color: var(--fill); color: var(--ink); font: inherit; text-align: left; }
+.ms-row:hover { background: var(--c-row-hov-c, var(--fill2)); }
 .ms-row > svg { color: var(--faint); flex: none; }
 .ms-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .ms-name { font-weight: var(--fw-medium); font-size: var(--fs-body); overflow-wrap: anywhere; text-wrap: pretty; }
@@ -531,6 +536,8 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .work-list .work-t, .work-thing .work-t, .work-row .work-t { display: flex; align-items: baseline; gap: var(--sp-15); white-space: nowrap; }
 .work-list .work-t > *, .work-thing .work-t > *, .work-row .work-t > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .work-meta { flex-shrink: 3; color: var(--muted); font-size: var(--fs-sm); }
+/* When a meeting is matters as much as its name, so neither is cut first. */
+.work-meta.work-when { flex-shrink: 1; font-variant-numeric: tabular-nums; }
 .work-add { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 .work-thing { padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--wash); }
 .work-hint { margin: 0; font-size: var(--fs-sm); }
@@ -583,7 +590,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .tl-row { display: flex; border-top: 1px solid var(--hair); }
 .tl-head-row { border-top: 0; position: sticky; top: 0; z-index: 3; background: var(--wash); }
 .tl-row:first-child { border-top: 0; }
-.tl-label { position: sticky; left: 0; z-index: 2; flex: none; width: var(--label); box-sizing: border-box; padding: var(--sp-2) var(--sp-25); display: flex; flex-direction: column; gap: var(--sp-1); justify-content: center; background: var(--wash); border-right: 1px solid var(--hair); }
+.tl-label { position: sticky; left: 0; z-index: 2; flex: none; width: var(--label); box-sizing: border-box; padding: var(--sp-2) var(--sp-25); display: flex; flex-direction: column; gap: var(--sp-1); justify-content: center; background: var(--wash); border-right: 1px solid var(--hair); margin-right: -1px; } /* over the first week's own line */
 .tl-corner { min-height: 30px; }
 .tl-name { font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .tl-name-btn { border: 0; background: transparent; padding: 0; color: var(--ink); font: inherit; font-weight: var(--fw-semibold); text-align: left; border-radius: var(--c-btn-r, var(--r-xs)); }
@@ -666,7 +673,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 @media (forced-colors: active) {
   .col, .task, .col-count { border: 1px solid CanvasText; }
   .task.sel { outline: 2px solid Highlight; }
-  .note-link { border: 1px solid CanvasText; }
+  .note-link, .bs-list li, .ms-row { border: 1px solid CanvasText; }
   /* The open task in the table and the timeline, and the chosen template, type and option, were a tint or a ring of shadow. */
   .tv tr.sel td { border-top: 2px solid Highlight; border-bottom: 2px solid Highlight; }
   .tl-pill, .tl-chip, .tl-ag, .tpl, .ty, .opt { border: 1px solid CanvasText; }

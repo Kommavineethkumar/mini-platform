@@ -94,7 +94,7 @@ export const TASKS_MAX = 500;
 export const EVENTS_MAX = 100;
 
 /** Board's list, for the marks on that board. */
-export function taskStatuses(answer: unknown, marks: readonly Mark[]): Map<string, Status> {
+export function taskStatuses(answer: unknown, marks: readonly Pick<Mark, "id" | "item">[]): Map<string, Status> {
   const out = new Map<string, Status>(), { tasks, board } = rec(answer);
   if (!Array.isArray(tasks)) return out;
   const b = rec(board), columns = Array.isArray(b.columns) ? b.columns : [];

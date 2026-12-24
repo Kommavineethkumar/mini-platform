@@ -42,6 +42,7 @@ import { ZoomDeskMount } from "./ZoomDesk";
 import { SayItMount } from "./SayItBar";
 import { RecdoMount } from "./Recdo";
 import { DeskTabMount } from "./DeskTab";
+import { keptShown } from "../state/keptWidgets"; // widgets kept on screen (labs.keepwidget)
 import { RoomsSheetMount } from "./TabletRooms";
 import { PaneFanMount } from "./PhoneShell"; // The shell at phone widths: the commands fan (labs.phoneshell)
 import { PhoneHomeMount } from "./PhoneHome"; // The shell at phone widths: the home screen, the Rooms miniature (labs.phoneshell)
@@ -57,6 +58,7 @@ import { ProjectPickMount } from "./sidebar/ProjectPanels"; // Projects (labs.pr
 import { EnvironmentSheetMount } from "./sidebar/ProjectEnvironment";
 import { ProjectAsksMount } from "./sidebar/ProjectAsks";
 import { ProjectShareMount } from "./sidebar/ProjectShare";
+import { carrySheet } from "../state/projectsStore";
 import { MakeStackMount } from "./sidebar/MakeStack"; // "Make a stack…" (flow TAB-05)
 import { RenameTabMount } from "./sidebar/RenameTab"; // "Rename tab…"
 import { setAsk } from "../state/mySetsStore"; // a set of sidebar widgets: its name and its times
@@ -84,6 +86,7 @@ const WorkspaceEditDialog = lazyComponent(() => import("../pages/settings/Worksp
 // Settings › Models' shortest ways to a model, over the app that asked (`settings {section: "models", connect}`).
 const ConnectModelMount = lazyComponent(() => import("./ConnectModel").then((m) => m.ConnectModelMount));
 const AppReview = lazyComponent(() => import("./AppReview").then((m) => m.AppReview));
+const CarryProjectMount = lazyComponent(() => import("./CarryProject").then((m) => m.CarryProjectMount));
 const BuilderDialog = lazyComponent(() => import("./BuilderDialog").then((m) => m.BuilderDialog));
 const MenubarCustomize = lazyComponent(() => import("./MenubarCustomize").then((m) => m.MenubarCustomize));
 const SwitchSheet = lazyComponent(() => import("./voice/SwitchSheet").then((m) => m.SwitchSheet));
@@ -107,6 +110,7 @@ const TeamShelf = lazyComponent(() => import("./TeamShelf").then((m) => m.TeamSh
 const TeamActivity = lazyComponent(() => import("./TeamActivity").then((m) => m.TeamActivity));
 // Widgets at a glance (labs.widgetglance)
 const WidgetGlance = lazyComponent(() => import("./WidgetGlance").then((m) => m.WidgetGlance));
+const KeptWidgetsMount = lazyComponent(() => import("./KeptWidgets").then((m) => m.KeptWidgetsMount));
 const Launcher = lazyComponent(() => import("./Launcher").then((m) => m.Launcher));
 
 /** A shared item's discussion, in any window that shows one. What the team has said is read once the window is quiet. */
@@ -142,6 +146,7 @@ export function Overlays() {
   return (
     <>
       <OcclusionLayer />
+      {keptShown.value.length > 0 && <KeptWidgetsMount />}
       {paletteOpen.value && <Palette />}
       <SayItMount />
       <RecdoMount />
@@ -180,6 +185,7 @@ export function Overlays() {
       <EnvironmentSheetMount />
       <ProjectShareMount />
       <ProjectAsksMount />
+      {carrySheet.value && <CarryProjectMount />}
       <RenameTabMount />
       {setAsk.value && <WidgetSetDialogs />}
       {choiceAsk.value && <WidgetChoices />}

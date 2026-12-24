@@ -80,7 +80,7 @@ export function commandRun(input: { command?: unknown; args?: unknown; cwd?: unk
 
 /** Programs a project may run, held to its folder with no network (`host.process` `confined`). `mini` checks and packs. */
 export const PROJECT_COMMANDS = ["node", "npm", "python3", "mini"] as const;
-export const STACKS = ["react-python", "react-node"] as const;
+export const STACKS = ["react-python", "react-node", "react-web"] as const;
 const PROJECT = /^[a-z][a-z0-9-]{1,38}[a-z0-9]$/;
 /** npm's own rule for a name, with an optional version: never an address, a path or an option. */
 const PACKAGE = /^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*(@[\^~]?[0-9a-z][0-9a-z.+-]*)?$/;
