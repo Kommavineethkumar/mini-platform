@@ -5,7 +5,6 @@ import * as MINI from "@mini/types/appIds";
 import "./contents.css";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, Empty, Field, Icon, IconButton, MenuItem, MenuSep, PageHead, Popover } from "@mini/kit";
-import { sidebarCreateLabel } from "@mini/types";
 import { api } from "../../api/client";
 import { sidebarCommand } from "../../frame/sidebar/commands";
 import { shareMenuFor } from "../../frame/sidebar/projectMenu";
@@ -25,6 +24,7 @@ import { shareTarget, teamShares } from "../../state/projectShareStore";
 import { currentProject, enterProject, onlyYou, openKept, projects, projectsLocked, removeFromProject } from "../../state/projectsStore";
 import { appName, entries } from "../../state/sidebar";
 import { activeContext, appById } from "../../state/store";
+import { newLabel } from "../../state/teamWrites";
 import { type PageProps, shellToast } from "../common/shell";
 import { Body, Page } from "../common/ui";
 
@@ -210,7 +210,7 @@ function ChapterOf({ c, facts, now, stop, onStop, onOpen, onMenu, onTakeOut }: {
 /** Nothing in it yet: a few things to begin with. What they make goes in the project. */
 function Starters({ p }: { p: Project }) {
   const begin = [NOTES_APP, MINI.browser, AGENT_APP].flatMap((id) => {
-    const app = appById.value.get(id), words = app?.enabled ? sidebarCreateLabel(app.manifest) : null;
+    const app = appById.value.get(id), words = app?.enabled ? newLabel(app) : null;
     return words ? [{ id, words }] : [];
   });
   return (

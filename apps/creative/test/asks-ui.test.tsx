@@ -18,7 +18,7 @@ vi.mock("@mini/sdk", async original => {
   return {
     ...sdk,
     mini: {
-      collab: { scope: () => ({ kind: "team", key: "k", label: { workspace: "k" }, capabilities: { isPersonal: false, canWrite: true, canRead: true, canInvite: false } }), onScope: () => () => {}, room: async () => fx.room },
+      collab: { scope: () => ({ kind: "team", key: "k", label: { workspace: "k" }, capabilities: { isPersonal: false, canWrite: true, canRead: true, canInvite: false } }), onScope: () => () => {}, room: async () => { if (fx.room instanceof Error) throw fx.room; return fx.room; } },
       get settings() { return fx.settings; },
       on: () => () => {},
       ui: { setTitle: () => {} },
@@ -127,5 +127,14 @@ describe("open asks", () => {
     expect(asks.update).toHaveBeenCalledWith(A, expect.objectContaining({ session }));
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ session }));
     expect(root.querySelector(".ask-card.live")).not.toBeNull();
+  });
+
+  it("says out loud when the asks could not be opened", async () => {
+    fx.settings = { labsAsks: true };
+    fx.room = new Error("offline");
+    await act(() => render(<Home room={listRoom} state={state} error={null} now={NOW} onOpen={vi.fn()} />, root));
+    await settle();
+    expect(root.querySelector('.asks [role="alert"]')?.textContent).toBeTruthy();
+    expect(root.querySelector(".asks")?.textContent).not.toContain("Opening…");
   });
 });

@@ -6,7 +6,7 @@ import { IDLE_FALLBACK_MS } from "./idle";
 
 const s = vi.hoisted(() => ({}) as { boot: { value: { state: string } }; win: { value: unknown }; opens: { value: unknown[] }; aux: boolean });
 vi.mock("./store", () => ({ get boot() { return s.boot; }, get isAuxiliaryWindow() { return s.aux; } }));
-vi.mock("../windowModule", () => ({ get windowModule() { return s.win; } }));
+vi.mock("./windowLoaded", () => ({ get windowModule() { return s.win; } }));
 vi.mock("./frameTiming", () => ({ get frameOpens() { return s.opens; } }));
 
 const quiet = (ms = IDLE_FALLBACK_MS) => vi.advanceTimersByTimeAsync(ms);

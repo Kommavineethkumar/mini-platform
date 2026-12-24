@@ -2,10 +2,10 @@
 // features. `whenIdle` alone cannot place it: WebKit has no `requestIdleCallback`, so its short delay ends while the window is
 // still waiting for the host, and that code is then read before the first screen instead of after it.
 import { effect } from "@preact/signals";
-import { windowModule } from "../windowModule";
 import { frameOpens } from "./frameTiming";
 import { whenIdle } from "./idle";
 import { boot, isAuxiliaryWindow } from "./store";
+import { windowModule } from "./windowLoaded";
 
 /** How long a window that is up waits for the app in front of it to finish opening. A page of Mini's own never says so, and an app may hang. */
 export const FIRST_APP_WAIT_MS = 1500;

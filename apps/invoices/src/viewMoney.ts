@@ -1,5 +1,6 @@
 // Amounts as the person's own computer writes them: `Intl` of the browser, in their language. Where it cannot (a currency it
 // does not know, no `Intl` at all) the worker's plain form stands in, so an amount is never missing.
+import { homeNumbers } from "@mini/types/region";
 import { currencyOf } from "@mini/types/currencies";
 import { decimalsToShow, digitsOf, plainMoney, toDecimal } from "./money";
 import type { Writer } from "./words";
@@ -7,7 +8,7 @@ import type { Writer } from "./words";
 /** English written elsewhere groups rupees in thousands; people who use rupees read lakhs. */
 const localeFor = (code: string, language: string): string => (code === "INR" && /^en\b/.test(language) ? "en-IN" : language);
 
-export function writerIn(language: string = typeof navigator === "undefined" ? "en" : navigator.language): Writer {
+export function writerIn(language: string = homeNumbers() ?? "en"): Writer {
   const formats = new Map<string, Intl.NumberFormat | null>();
   const format = (code: string, decimals: number, style: "currency" | "decimal"): Intl.NumberFormat | null => {
     const key = `${code} ${decimals} ${style}`;

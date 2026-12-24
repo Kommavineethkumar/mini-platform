@@ -66,6 +66,7 @@ export const LOCAL_BUILD = {
   renamed: (from: string, to: string) => (from === to ? `${to} has its new icon` : `${from} is now ${to}`),
   note: "Installed on this computer only. Not signed, not shared.",
   next: "To give it to other people, press Share in Builder.",
+  updated: "Updated on this computer only. If you shared it, press Share in Builder to send people this version.",
 } as const;
 
 export function InstallFlow(props: {
@@ -580,7 +581,7 @@ export function LocalDoneDialog(props: { app: InstalledApp; had?: ShellApp["mani
       </>}>
       <div data-testid="install-local" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", fontSize: "var(--fs-sm)" }}>
         <AppIcon appId={props.app?.id} name={name} category={props.app?.manifest?.category} size={44} />
-        <div class="muted" style={{ flex: 1, minWidth: 0 }}>{LOCAL_BUILD.note} {LOCAL_BUILD.next}</div>
+        <div class="muted" style={{ flex: 1, minWidth: 0 }}>{props.had ? LOCAL_BUILD.updated : `${LOCAL_BUILD.note} ${LOCAL_BUILD.next}`}</div>
       </div>
       {props.app?.id && <SettleIn appId={props.app.id} had={props.had} />}
     </Dialog>

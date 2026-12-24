@@ -65,7 +65,7 @@ describe("the yes", () => {
     await press("Allow and watch");
     expect(signedWatches.value).toMatchObject([{ url: URL_, host: "shop.example", refresh: false, rule: { kind: "change" } }]);
     expect(watched.value).toEqual([]);
-    expect(watchLabel(URL_)).toBe("Change how this page is watched…");
+    expect(watchLabel(URL_)).toBe("Edit this watch…");
   });
   it("is asked once for a site, and again after it was taken back", async () => {
     await show(); await press("Allow and watch");
