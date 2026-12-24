@@ -645,7 +645,30 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .tt-all { display: inline-flex; margin-inline-start: calc(-1 * var(--sp-15)); }
 .tt-next { padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
 .tt-quiet { color: var(--muted); }
-:root[data-motion="reduced"] :is(.tt, .tt-line) { animation: none; }
+:root[data-motion="reduced"] :is(.tt, .tt-line, .cu-line) { animation: none; }
 @media (max-width: 400px) { .tt { padding-inline: var(--sp-3); } .tt-own:not(.tt-form) { flex-wrap: wrap; } .tt-mine { flex-basis: 100%; } }
 @media (prefers-contrast: more) { .tt { box-shadow: 0 0 0 1px var(--hair3); } }
 @media (forced-colors: active) { .tt { border: 1px solid CanvasText; } }
+
+/* Coming up for the team (ui/TeamDates.tsx): a short card beside Team today where there is room, under it where there is not. */
+.tops { max-width: 1400px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: stretch; gap: 0 var(--sp-3); }
+.tops > .tt { flex: 3 1 420px; min-width: 0; margin-inline: 0; }
+.tops > .cu { flex: 2 1 300px; }
+.cu-head { display: flex; align-items: center; gap: var(--sp-2); }
+.cu-head > .tt-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cu > .tt-lines { gap: var(--sp-05); }
+/* The day counts stand in a rail of their own, so the names line up; every row is as high as its button, and wraps from the top. */
+.cu-line { display: flex; align-items: baseline; gap: var(--sp-2); }
+.cu-left, .cu-what { padding-block: calc((var(--icon-hit) - var(--lh) * var(--fs-body)) / 2); }
+.cu-left { flex: 0 1 5.8em; min-width: min-content; color: var(--muted); font-size: var(--fs-body); line-height: var(--lh); }
+.cu-near { color: var(--ink); font-weight: var(--fw-semibold); }
+.cu-what { flex: 1 1 9em; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); font-size: var(--fs-body); line-height: var(--lh); }
+.cu-what > .tt-text { max-width: 100%; }
+.cu-day { max-width: 100%; font-size: var(--fs-sm); color: var(--muted); }
+.cu-more { flex: none; align-self: flex-start; display: inline-flex; }
+/* With a mouse a row's menu waits until the row is pointed at or has the keyboard; on touch, and with more contrast, it always shows. */
+@media (hover: hover) and (pointer: fine) and (not (prefers-contrast: more)) {
+  :root:not([data-contrast="more"]) .cu-line:not(:hover, :focus-within) > .cu-more:not(:has([aria-expanded="true"])) { opacity: 0; }
+}
+.cu-more { transition: opacity var(--dash-hover) ease; }
+.cu-note { margin: 0; font-size: var(--fs-sm); color: var(--muted); }

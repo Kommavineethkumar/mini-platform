@@ -4,7 +4,7 @@
 import { defineWorker } from "@mini/sdk/worker";
 import type { Actor, WorkerCtx } from "@mini/sdk/worker";
 import { assignedTo, assigneeUserId, bare, dayString, findField, inOrganisation, isBotAssignee, isBotTask, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
-import type { Comment, Ctx, FieldDef, Person, SlimTask, Task } from "./core";
+import type { BoardData, Comment, Ctx, FieldDef, Person, SlimTask, Task } from "./core";
 import { NoBoardError, boardApi, workspaceProjects } from "./portal";
 import { portfolioApi } from "./portfolio-model";
 import { readPortfolioSchedule, type PortfolioScheduleInput, type PortfolioScheduleView } from "./portfolio-schedule";
@@ -228,10 +228,10 @@ function dueOf(v: unknown): string | null | undefined {
 }
 
 /** Run a widget on the context's board; outside an organisation it says so instead of failing. */
-async function widget(ctx: WorkerCtx, title: string, assignee: string | undefined, draw: (d: Awaited<ReturnType<ReturnType<typeof boardApi>["board"]>>) => TaskWidget): Promise<TaskWidget> {
+async function widget(ctx: WorkerCtx, title: string, assignee: string | undefined, draw: (d: BoardData) => TaskWidget | Promise<TaskWidget>): Promise<TaskWidget> {
   let api;
   try { api = need(ctx); } catch (e) { if (e instanceof NoBoardError) return notInOrganisation(title); throw e; }
-  try { return draw(await api.board(assignee ? { assignee } : {})); }
+  try { return await draw(await api.board(assignee ? { assignee } : {})); }
   catch (e) {
     if (e instanceof NoBoardError) return notInOrganisation(title);
     // a personal board that cannot be read (storage not granted) is not worth a broken widget
@@ -242,18 +242,25 @@ async function widget(ctx: WorkerCtx, title: string, assignee: string | undefine
 
 export default defineWorker<Actions>({
   "teamboard.widget.due.v1"(input, ctx) {
-    return widget(ctx, "Due soon", undefined, (d) => dueSoonWidget(d, input));
+    return widget(ctx, "Due soon", undefined, async (d) => {
+      const now = Date.now();
+      // Whose tasks may be ticked: asked for only when somebody is on one. Without an answer theirs have no tick box, no more.
+      const named = !isPersonal(ctx) && d.can.write && dueSoonWidget(d, input, now).items?.some((i) => !i.action);
+      const meId = named ? await makeMe(ctx)("me").catch(() => "") : PERSONAL_ME.id;
+      return dueSoonWidget(d, input, now, meId);
+    });
   },
 
   "teamboard.widget.mine.v1"(input, ctx) {
-    return widget(ctx, "My open tasks", "me", (d) => myOpenWidget(d, input));
+    // a personal board is read whole: a task added there names nobody, and is this person's all the same (`mineOf`)
+    return widget(ctx, "My open tasks", isPersonal(ctx) ? undefined : "me", (d) => myOpenWidget(d, input));
   },
 
   /** "Search tasks" and "My open tasks" in Mini's launcher. Both sorts of board filter by `q` themselves. */
   async "teamboard.launcher.tasks.v1"(input, ctx) {
     const query = typeof input?.query === "string" ? input.query.trim() : "";
     const mine = input?.mine === true;
-    return tasksScreen(await need(ctx).board({ ...(query ? { q: query } : {}), ...(mine ? { assignee: "me" } : {}) }), { query, mine, personal: isPersonal(ctx) });
+    return tasksScreen(await need(ctx).board({ ...(query ? { q: query } : {}), ...(mine && !isPersonal(ctx) ? { assignee: "me" } : {}) }), { query, mine, personal: isPersonal(ctx) });
   },
 
   async "teamboard.tasks.list.v1"(input, ctx) {

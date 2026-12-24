@@ -3,7 +3,8 @@
 //
 // Stored (persist.ts): `builder:projects:v2` = [{id, name, blueprint, updatedAt}] and `project:<id>` = the Draft. Builder keeps no
 // record of an export or a build, so the widget shows drafts only.
-import type { Draft, SurfaceId } from "./core/types";
+import type { WidgetAdd } from "@mini/types";
+import type { Draft } from "./core/types";
 
 export const APP_ID = "dev.mini.builder";
 export const PROJECTS_KEY = "builder:projects:v2";
@@ -13,7 +14,6 @@ export const MAX_ROWS = 5;
 
 export interface ProjectRow { id: string; name: string; updatedAt: number }
 
-const SURFACE_LABEL: Record<SurfaceId, string> = { main: "view", widget: "widget", command: "actions", skill: "skill", background: "background", bot: "bot" };
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -26,39 +26,44 @@ export function projectRows(raw: unknown): ProjectRow[] {
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-/** "view, widget · 3 permissions · v1.0.0" from a stored draft (any shape: a draft that is not one is described by its name alone). */
-export function describeDraft(raw: unknown): string {
+/** What is next for a draft, in words, from the draft as stored (any shape: one that is not a draft says nothing). */
+export function nextStep(raw: unknown): string {
   if (!raw || typeof raw !== "object") return "";
   const d = raw as Partial<Draft>;
-  const parts: string[] = [];
-  const surfaces = Array.isArray(d.surfaces) ? d.surfaces.filter((s): s is SurfaceId => typeof s === "string" && s in SURFACE_LABEL) : [];
-  if (surfaces.length) parts.push(surfaces.map((s) => SURFACE_LABEL[s]).join(", "));
-  const caps = Array.isArray(d.capabilities) ? d.capabilities.length : 0;
-  parts.push(caps ? plural(caps, "permission") : "no permissions");
-  if (typeof d.version === "string" && d.version) parts.push(`v${clip(d.version, 16)}`);
-  return parts.join(" · ");
+  if (!d.app) return typeof d.asked === "string" && d.asked.trim() && !d.visual ? "Ready: press Make it" : "Look it over, then add it";
+  const turns = Array.isArray(d.app.turns) ? d.app.turns : [], at = turns[d.app.head], last = turns[turns.length - 1];
+  if (last?.status === "failed") return "Last change failed. Try again";
+  if (last?.status === "stopped") return "Last change was stopped";
+  const sent = Array.isArray(d.sent) ? d.sent[0] : undefined;
+  if (!sent) return "Built. Add it to Mini";
+  return sent.turn === at?.id ? "Up to date" : "Changed since you added it";
 }
 
+type Open = { app: string; view: string; params?: { project: string } };
 export interface BuilderWidget {
   kind: "list" | "empty";
-  title: string; updatedAt: number; private: true;
-  items?: { id: string; title: string; subtitle?: string; time: number; icon: string; private: true; open: { app: string; view: string } }[];
-  footer?: { text: string; open: { app: string; view: string } };
+  title: string; updatedAt: number; private: true; value?: number; subtitle?: string;
+  items?: { id: string; title: string; subtitle?: string; icon: string; private: true; open: Open }[];
+  footer?: { text: string; open: Open };
   empty?: { text: string };
+  add: WidgetAdd;
   glance: { text: string; icon: string };
 }
+/** Say what an app should do: the words are kept as a draft and nothing is built until the person presses Make it in Builder. */
+const DESCRIBE: WidgetAdd = { id: "builder.draft.create.v1", label: "Describe an app", field: "sentence", placeholder: "Describe an app", done: "Draft kept. Open it and press Make it" };
 
-/** The drafts, newest first. `drafts` holds the stored draft of each shown project by id (missing: the row has only its name). */
+/** The drafts, newest first, each with what is next for it. `drafts` holds the stored draft of each shown project by id (missing: only its name). */
 export function draftsWidget(rows: ProjectRow[], drafts: Record<string, unknown>, now = Date.now()): BuilderWidget {
-  if (!rows.length) return { kind: "empty", title: "Drafts", updatedAt: now, private: true, empty: { text: "No drafts yet. Start from a blueprint and it shows up here." }, glance: { text: "No drafts", icon: "puzzle" } };
+  const home = { app: APP_ID, view: "main" };
+  if (!rows.length) return { kind: "empty", title: "Drafts", updatedAt: now, private: true, empty: { text: "No drafts yet. Say what you need and an app starts here." }, add: DESCRIBE, footer: { text: "Open Builder", open: home }, glance: { text: "No drafts", icon: "puzzle" } };
   const items = rows.slice(0, MAX_ROWS).map((r) => {
-    const sub = describeDraft(drafts[r.id]);
-    return { id: r.id, title: clip(r.name.trim() || "Untitled app", 60), ...(sub ? { subtitle: sub } : {}), time: r.updatedAt, icon: "puzzle", private: true as const, open: { app: APP_ID, view: "main" } };
+    const sub = nextStep(drafts[r.id]);
+    return { id: r.id, title: clip(r.name.trim() || "Untitled app", 60), ...(sub ? { subtitle: sub } : {}), icon: "puzzle", private: true as const, open: { ...home, params: { project: r.id } } };
   });
   const rest = rows.length - items.length;
   return {
-    kind: "list", title: "Drafts", updatedAt: now, private: true, items,
-    footer: { text: rest > 0 ? `${rest} more` : "Open Builder", open: { app: APP_ID, view: "main" } },
+    kind: "list", title: "Drafts", updatedAt: now, private: true, value: rows.length, subtitle: rows.length === 1 ? "draft" : "drafts", items, add: DESCRIBE,
+    footer: { text: rest > 0 ? `${rest} more` : "Open Builder", open: home },
     glance: { text: plural(rows.length, "draft"), icon: "puzzle" },
   };
 }

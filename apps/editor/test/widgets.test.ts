@@ -6,7 +6,8 @@ import manifest from "../manifest.json";
 import worker from "../src/worker";
 import { WALK, isNoWorkspaceError, projectWidget, scanChanged, type FsListEntry } from "../src/widgets";
 
-const NOW = 1_800_000_000_000;
+// Noon on the machine's own clock: "today" is the local day.
+const NOW = new Date(2027, 0, 15, 12).getTime();
 const H = 3600_000;
 const valid = (d: unknown) => expect(checkWidgetData(d)).toBeNull();
 const rec = (d: any) => d as Record<string, any>;
@@ -62,7 +63,7 @@ describe("projectWidget", () => {
     const w = rec(projectWidget({ name: "proj", now: NOW, files: [{ path: "old.json", mtime: NOW - 3 * 24 * H }, { path: "src/a.ts", mtime: NOW - H }, { path: "README.md", mtime: NOW - 2 * H }, { path: "x/y/z.rs", mtime: NOW - 30 * H }] }));
     valid(w);
     expect(w.title).toBe("proj");
-    expect(w.subtitle).toBe("2 files changed today");
+    expect([w.value, w.subtitle]).toEqual([2, "changed today"]);
     expect(w.items.map((i: any) => i.title)).toEqual(["a.ts", "README.md", "z.rs", "old.json"]);
     expect(w.items[0]).toMatchObject({ subtitle: "src", icon: "code", time: NOW - H, private: true, open: { app: "dev.mini.editor", view: "main", params: { path: "src/a.ts" } } });
     expect(w.items[1].icon).toBe("doc");
@@ -72,13 +73,12 @@ describe("projectWidget", () => {
     expect(w.footer.text).toBe("4 files");
   });
   it("one file, nothing today, truncated, many files, hostile names", () => {
-    expect(rec(projectWidget({ name: "p", now: NOW, files: [{ path: "a", mtime: NOW - H }] })).subtitle).toBe("1 file changed today");
+    expect(rec(projectWidget({ name: "p", now: NOW, files: [{ path: "a", mtime: NOW - H }] }))).toMatchObject({ value: 1, subtitle: "changed today" });
     const none = rec(projectWidget({ name: "p", now: NOW, files: [{ path: "a", mtime: 1 }] }));
-    expect(none.subtitle).toBe("Nothing changed today");
-    expect(none.glance.text).toBe("No changes today");
+    expect(none).toMatchObject({ value: 1, subtitle: "file", glance: { text: "No changes this week" } });
     const t = rec(projectWidget({ name: "p", now: NOW, truncated: true, files: [{ path: "a", mtime: NOW }] }));
     valid(t);
-    expect(t.subtitle).toBe("1+ files changed today");
+    expect(t).toMatchObject({ value: 1, subtitle: "or more today", glance: { text: "1+ changed today" } });
     expect(t.glance.text.length).toBeLessThanOrEqual(24);
     const many = rec(projectWidget({ name: "n".repeat(300) + "\n\u0000", now: NOW, files: Array.from({ length: 500 }, (_, i) => ({ path: `dir/${"l".repeat(300)}${i}.ts`, mtime: NOW - i })) }));
     valid(many);
@@ -87,6 +87,14 @@ describe("projectWidget", () => {
     expect(many.items.every((i: any) => i.title.length <= 80 && i.subtitle.length <= 80 && i.id.length <= 100)).toBe(true);
     expect(JSON.stringify(many).length).toBeLessThan(50 * 1024);
     valid(projectWidget({ name: "<script>", now: NOW, files: [{ path: "a/<img onerror=x>.ts", mtime: NOW }, null as any, { path: 4 as any, mtime: 1 }] }));
+  });
+  it("counts today from midnight, and this week when nothing changed today", () => {
+    const early = new Date(2026, 11, 24, 9).getTime(), evening = new Date(2026, 11, 23, 22).getTime(), monday = new Date(2026, 11, 18, 0, 5).getTime();
+    const w = rec(projectWidget({ name: "p", now: early, files: [{ path: "a", mtime: evening }, { path: "b", mtime: monday }, { path: "c", mtime: monday - 24 * H }] }));
+    valid(w);
+    expect(w).toMatchObject({ value: 2, subtitle: "this week", glance: { text: "2 changed this week" } });
+    expect(rec(projectWidget({ name: "p", now: early, files: [{ path: "a", mtime: evening }, { path: "b", mtime: early - H }] }))).toMatchObject({ value: 1, subtitle: "changed today" });
+    expect(rec(projectWidget({ name: "p", now: early, truncated: true, files: [{ path: "a", mtime: evening }] })).glance.text.length).toBeLessThanOrEqual(24);
   });
   it("recognises the host's no-workspace answers", () => {
     expect(isNoWorkspaceError({ detail: { reason: "no_workspace_folder" } })).toBe(true);
