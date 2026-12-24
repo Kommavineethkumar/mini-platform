@@ -250,5 +250,5 @@ describe("putting back", () => {
 it("the manifest says honestly what each action does, and asks for no new permission", () => {
   const effect = (name: string) => manifest.actions.find((a) => a.id === `files.folder.checkpoint.${name}.v1`)?.sideEffect;
   expect(["create", "restore", "undo", "list", "compare", "delete"].map(effect)).toEqual(["local", "local", "local", "none", "none", "destructive"]);
-  expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.fs", "host.git", "storage.kv", "actions.invoke", "shell.sidebar"]);
+  expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.fs", "host.git", "storage.kv", "actions.invoke", "shell.views", "shell.sidebar"]); // shell.views: Where a file is used
 });

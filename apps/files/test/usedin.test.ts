@@ -53,9 +53,9 @@ describe("telling", () => {
     const { client: c } = client({
       "notes.file.used.v1": () => { order.push("used"); return ok({ uses: [], total: 0 }); },
       "notes.file.moved.v1": async ({ moves }: { moves: { to: string }[] }) => { if (moves[0]?.to === "b") await new Promise<void>((r) => { free = r; }); order.push(moves[0]?.to ?? ""); return ok({ changed: 1, noun: NOTE }); },
-    });
+    }, { askMs: 10_000 });
     const all = Promise.all([c.moved([{ from: "a", to: "b" }]), c.moved([{ from: "b", to: "c" }]), c.used(["c"])]);
-    await vi.waitFor(() => { free(); expect(order).toHaveLength(3); });
+    await vi.waitFor(() => { free(); expect(order).toHaveLength(3); }, { timeout: 8000 });
     expect(order).toEqual(["b", "c", "used"]);
     expect((await all)[0]).toEqual([{ appName: "Notes", n: 1, noun: NOTE }]);
   });

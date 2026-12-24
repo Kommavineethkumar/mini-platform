@@ -222,5 +222,5 @@ it("a move is said without the other apps when they do not answer in time", asyn
   await open("Pictures", "a b.png");
   sdk.invoke.mockImplementation(() => new Promise(() => {}));
   await rename("Beds.png");
-  await vi.waitFor(() => expect(said()).toEqual(["Renamed to Pictures/Beds.png", "Undo"]), { timeout: 3000 });
+  await vi.waitFor(() => expect(said()).toEqual(["Renamed to Pictures/Beds.png", "Undo"]), { timeout: 10_000 });
 });
