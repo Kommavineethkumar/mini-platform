@@ -41,7 +41,7 @@ function Compare({ row, onBack, onDelete, openSettings }: { row: TidyRow; onBack
             <Button size="sm" kind="danger" onClick={() => onDelete(item)}>Confirm delete</Button>
             <Button size="sm" kind="ghost" class="tidy-keep" onClick={() => setAsking(null)}>Cancel</Button>
           </div>
-        </> : <div class="change-actions"><Button size="sm" kind="ghost" icon="trash" class="danger-text" label={`Delete this one: ${item.name}, changed ${item.updatedAt === undefined ? "at an unknown time" : changedAgo(item.updatedAt)}`} onClick={() => setAsking(item.id)}>Delete this one</Button></div>}
+        </> : <div class="change-actions"><Button size="sm" kind="ghost" icon="trash" label={`Delete this one: ${item.name}, changed ${item.updatedAt === undefined ? "at an unknown time" : changedAgo(item.updatedAt)}`} onClick={() => setAsking(item.id)}>Delete this one</Button></div>}
       </li>)}
     </ul>
     <div class="form-actions">
