@@ -1049,6 +1049,20 @@ line that was there already.
 |---|---|---|---|---|---|
 | `apps/schedule/src/stepStands.ts` `useStands`, `teamboard.tasks.list.v1` | something that lists steps is on screen (an open event, Next steps, Catch up, Getting ready, the meeting beside), and at least one step here is a task; then every two minutes while the window is in sight | `{ limit: 500 }`. Kept from the answer, in memory: each task's id, column, whether that is the last one, and due day | Board, a read | titles, notes, people, labels and comments are dropped; nothing about the meeting is sent | `apps/schedule/test/step-stands.test.ts`, `came-of-it.ui.test.tsx`, `two-people.integration.test.tsx` |
 
+
+## Schedule and Board: what falls in days away
+
+Labs, Schedule's `labsAway`, off by default. Whole days of the person's own can be marked "I'm away then"; Schedule then lists what falls
+inside: meetings, time they planned, and Board tasks of theirs due then. The mark is an event id under `schedule.away.v1/<schedule>` in
+storage on this device, never in the event, so teammates, older versions and assistants see the event as before. Nothing is sent or
+changed without a press, and every press has an Undo that leaves alone what changed since.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/schedule/src/useBoardTasks.ts` | the list, or the line about it above the week, is in sight (then as the other Labs read it: back in view, and every five minutes); never when Board is not here | `teamboard.tasks.list.v1` `{ limit: 500 }`, in a team also `{ assignee: "me", limit: 500 }` | Board | that the person is away, which days, and why it asks | `apps/schedule/test/days-away.ui.test.tsx` |
+| `apps/schedule/src/useDaysAway.ts` `setDue`, and its Undo | "Before I go" or "Due when I'm back" on a task, where the board says this person may change it; the list says before it that everyone on the Board sees the new date | `teamboard.task.get.v1` `{ id }`, and only while the date is still the one shown `teamboard.task.update.v1` `{ id, due }` | Board | as above | the same |
+| `apps/schedule/src/RepliesView.tsx` `decline`, `putBack` | "I can't come" on a meeting, or on all of them; the list says before it who sees the answer | the answer Schedule always writes, for exactly the dates inside: `{ answer: "no", start, of, name }` | the answers beside the shared schedule | the event the person is away for, and that there is one | the same |
+
 ## Schedule and Canvas: a board for a meeting
 
 "Open its board" on an event, beside "Take notes", opens the board of the same workspace or project at a frame for that meeting.
