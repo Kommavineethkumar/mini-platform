@@ -39,6 +39,12 @@ describe("a task handed from one person to another", () => {
     rows.push(say(ben, handoverBody(cy.id, {})));
     expect(handoverState(rows, cy.id)).toMatchObject({ answer: "waiting", handover: { by: ben, to: "usr_c" } });
   });
+  it("counts how it is going as an answer, from the one who has it", () => {
+    const gave = say(asha, handoverBody(ben.id, {}));
+    for (const body of [trackBody(asha.id, "Doing"), stuckBody(asha.id, "no paper", "Doing")]) expect(handoverState([gave, say(ben, body)], ben.id).answer).toBe("taken");
+    expect(handoverState([gave, say(asha, trackBody(ben.id, "Doing"))], ben.id).answer).toBe("waiting");
+    expect(handoverState([gave, say(ben, trackBody(asha.id, "Doing")), say(ben, giveBackBody(asha.id))], ben.id).answer).toBe("waiting");
+  });
   it("says why it came back", () => {
     const rows = [say(asha, handoverBody(ben.id, {})), say(ben, giveBackBody(asha.id, "Away until Monday"))];
     expect(handoverState(rows, asha.id)).toMatchObject({ answer: "returned", why: "Away until Monday" });
@@ -208,7 +214,7 @@ describe("how is it going", () => {
       const gave = say(asha, handoverBody(ben.id, {})), c = say(ben, body);
       expect([handoverOf(c), finishedNote(c), readyNote(c), askedNote(c), sentBackNote(c), outcomeNote(body, asha.id)]).toEqual(Array(6).fill(undefined));
       expect([isHandoverNote(body), wantsBack(c)]).toEqual([false, false]);
-      expect(handoverState([gave, c], ben.id).answer).toBe("waiting");
+      expect(handoverState([gave, c], ben.id).answer).toBe(progressNote(c) ? "taken" : "waiting");
       expect(handoverState([gave, say(ben, takeBody(asha.id)), c], ben.id).answer).toBe("taken");
     }
     expect(progressNote(say(ben, stuckBody(asha.id, words)))?.kind).toBe("stuck");

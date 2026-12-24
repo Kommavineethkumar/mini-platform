@@ -119,7 +119,8 @@ export function requestNote(body: string, me: string): { asks: "review" | "retur
 
 /**
  * Where the newest hand-over stands, for the person who holds the task now. Without a written hand-over (the task was only
- * assigned), `taken` still says that its holder answered "I have this".
+ * assigned), `taken` still says that its holder answered "I have this". Saying how the work goes says that too: nobody who
+ * answered "On track" is still waited for.
  */
 export function handoverState(comments: readonly HandoverComment[], holder: string | undefined): HandoverState {
   const byTime = [...comments].sort((a, b) => a.createdAt - b.createdAt);
@@ -133,8 +134,8 @@ export function handoverState(comments: readonly HandoverComment[], holder: stri
     // Somebody passed it on without a note: the old hand-over says nothing about the person who holds it now.
     if (holder !== to) { handover = undefined; }
   }
-  const took = holder ? after.filter(c => c.author.id === holder && (TOOK.test(c.body) || BACK.test(c.body))).at(-1) : undefined;
-  const taken = took && TOOK.test(took.body);
+  const took = holder ? after.filter(c => c.author.id === holder && (TOOK.test(c.body) || BACK.test(c.body) || progressNote(c))).at(-1) : undefined;
+  const taken = took && !BACK.test(took.body);
   return { ...(handover ? { handover } : {}), answer: taken ? "taken" : "waiting", ...(taken ? { answeredAt: took.createdAt } : {}) };
 }
 
