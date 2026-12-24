@@ -8,6 +8,7 @@
 // so the store can offer to take it back; a reverse runs here, an action's through the host's ordinary path, so approvals apply.
 import type { ActionInfo } from "@mini/types";
 import { api } from "../api/client";
+import { personSaid } from "../state/agentHandoff";
 import { announce } from "../state/announce";
 import { columns } from "../state/layout";
 import { isPrivateView } from "../state/layoutRecall";
@@ -104,7 +105,7 @@ export function runStep(step: SayStep): Promise<readonly SayRan[] | null> | unde
       const ag = agentApp.peek();
       if (!ag) { toast("Install an agent app to ask it things.", { icon: "agent" }); return; }
       // No `send` and not the palette's source: the Agent puts the words in its message box and sends nothing.
-      openView({ appId: ag.id, params: { prefill: step.text, source: "sayit" }, placement: "beside" });
+      openView({ appId: ag.id, params: personSaid({ prefill: step.text, source: "sayit" }), placement: "beside" });
     }
   }
 }

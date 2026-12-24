@@ -1432,6 +1432,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const edits = useRef(0);
   /** Holds a message handed over to be sent, while there is no model to send it to. */
   const holdPrefill = useRef<(at: number) => void>();
+  /** The text at which what is held is what another app handed over, untouched: then it is not the person who sends it. */
+  const handedAt = useRef<number>();
   const picker = useRef<HTMLInputElement>(null);
   const docPicker = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
@@ -1556,7 +1558,10 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         edits.current++;
         setText(next);
         c.saveDraft(convId, next);
-        if (pre.send && next === pre.text) holdPrefill.current?.(edits.current);
+        if (pre.send && next === pre.text) {
+          holdPrefill.current?.(edits.current);
+          if (pre.handedOver) handedAt.current = edits.current;
+        }
         if (!retry || focusDraft) el?.focus();
         if (pre.skill) { setCaret(next.length); if (el) requestAnimationFrame(() => { if (el.ownerDocument.activeElement === el) el.setSelectionRange(next.length, next.length); }); }
         c.consumePrefill(pre.n);
@@ -1643,7 +1648,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
    *  `chosen` is the answer picked on the steer-or-queue choice. A message that would steer or queue with no answer yet
    *  and the setting on Ask each time is not sent: the choice is put up at the composer (typed text only; a starter
    *  chip has no box to ask over, so it waits its turn, the run's own default). */
-  const sendText = (value: string, { flip = false, fromBox = false, chosen, skillValues }: { flip?: boolean; fromBox?: boolean; chosen?: "queue" | "steer"; skillValues?: Record<string, string> } = {}) => {
+  const sendText = (value: string, { flip = false, fromBox = false, chosen, skillValues, handedOver = false }: { flip?: boolean; fromBox?: boolean; handedOver?: boolean; chosen?: "queue" | "steer"; skillValues?: Record<string, string> } = {}) => {
     if (!value.trim() || s.failedSend || noModels || (fromBox && !draftWritable())) return;
     const skillNamed = (name: string) => name === "compact" || (name !== "goal" && name !== "resume" && usable(s.skills ?? []).some((k) => k.name === name));
     const pending = running && !chosen ? sendWhileRunning(followUp, flip) : undefined;
@@ -1658,7 +1663,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     setAsking(undefined);
     const how = running ? (chosen ?? (pending === "ask" ? "queue" : pending)) : undefined;
     const submitted = value;
-    const cmd = !s.recoveredDraftModel && typeof c.setInteractionMode === "function" ? SLASH_LINE.exec(submitted.trim()) : null;
+    const cmd = !handedOver && !s.recoveredDraftModel && typeof c.setInteractionMode === "function" ? SLASH_LINE.exec(submitted.trim()) : null;
     if (cmd) {
       const name = cmd[1]!.toLowerCase();
       const arg = (cmd[2] ?? "").trim();
@@ -1692,7 +1697,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     // A queued follow-up starts its own turn, so Ensemble applies; a message that steers the running turn stays plain.
     const ensemble = !!s.ensemble && how !== "steer";
     const at = edits.current;
-    void c.send(ensembleText(value, ensemble), { ...(how ? { how } : {}), ...(skillValues ? { skillValues } : {}), ...(fromBox ? { fromDraft: true } : { attachments: [] }) }).then((sent) => {
+    void c.send(ensembleText(value, ensemble), { ...(how ? { how } : {}), ...(skillValues ? { skillValues } : {}), ...(fromBox ? { fromDraft: true } : { attachments: [] }), ...(handedOver ? { literal: true, handedOver } : {}) }).then((sent) => {
       if (!sent) return;
       // Ensemble is for one message: the next one is an ordinary turn again unless the chip is pressed again.
       if (ensemble) c.setEnsemble?.(false);
@@ -1707,11 +1712,12 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const submitNow = (flip = false) => sendText(text, { flip, fromBox: true });
   // Sent with no model: the words wait in the box, and go by themselves once there is one (NoModel.tsx).
   const holdFor = noModels && !modelCheckFailed;
-  const { held, hold, drop } = useHeldMessage({ edit: edits.current, ready: s.models.length > 0 && !draftLocked && !s.failedSend, send: () => submitNow() });
+  const { held, hold, drop } = useHeldMessage({ edit: edits.current, ready: s.models.length > 0 && !draftLocked && !s.failedSend, send: () => { if (handedAt.current === edits.current) sendText(text, { fromBox: true, handedOver: true }); else submitNow(); } });
   holdPrefill.current = holdFor ? hold : undefined;
   const submit = (flip = false) => {
     if (!holdFor) { submitNow(flip); return; }
     if (!text.trim() || !draftWritable()) return;
+    handedAt.current = undefined;
     hold(edits.current);
     connectModel(c);
   };

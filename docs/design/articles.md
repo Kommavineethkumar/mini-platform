@@ -208,9 +208,49 @@ your words today", which shows them with the word that did it.
 * **How it stays quick.** Which words a post mentions is kept with the post, so taking a word away is instant. A new word is looked for in
   the posts of the last two weeks: every title, and up to 1,500 texts while there is time.
 * Only posts that come after a site was followed are left out, counted or put first. What was there before never came as new.
-* The words stay on this device, 100 at most, and are not in the file of sites. No agent can read or change them.
+* The words stay on this device, 100 at most, and are not in the file of sites. No agent can read or change them, and Mini's Agent does not
+  see the posts they leave out.
 * **No notices.** A notice for a watched word was planned. The `notify` capability is granted without asking and cannot be declined, so
   Articles does not ask for it. When it can be optional, it can be offered for each word, off by default.
+
+## Mini's Agent
+
+The person decided it: Mini's own Agent may look in what they follow and saved **when they ask it something that needs it**, and what it
+finds goes to their model for that question. **Let Mini's Agent look here when you ask** in Articles' settings (`agentLooks`, on) takes it back.
+
+* **Two reads** (`core/look.ts`). `articles.look.v1` answers short rows: what is new, what is saved, or where words stand (title, site, date,
+  address, the line). `articles.look.read.v1` gives the plain text of one, 6,000 characters at a time. Nothing is marked as read, no place is
+  moved, no site is asked and no words are made for the search. Everything else in Articles stays closed to every agent.
+* **What is not in it:** posts that the person's words leave out (also by their id, and by the copy kept offline), sites they stopped
+  following, their highlights and notes, their words, and a list of the sites they follow. An address goes without what can carry a session.
+* **Only when they ask.** The host says which app calls and in which run. Whether the person's own question started that run only the
+  Agent can know: its chat session marks a message the person sent, and the loop writes `unattended: false` into the call, dropping what the
+  model wrote there (`apps/agent/src/core/asked.ts`, the same as for People's lookup). It is only written when the mark is there, so a kind of
+  run nobody thought of is refused.
+  Refused, and not even offered: runs of the worker (another app, routines, Remote, outside agents), commands scheduled in a chat, bots in
+  their own chat or in the person's, bots' mail and tasks, the night crew, sub-agents, and a prompt another app hands over ready to send. Such a
+  prompt does not join a run that the person's own question started, and words sent into that run from outside the chat close it to these reads.
+  A run that goes on by itself toward a goal is refused from then on. The person is refused here too: they have Articles itself.
+* **How the worker gets to its store.** `storage.kv` belongs to the app whose worker runs, whoever called the action (`namespace` in
+  `crates/mini-caps/src/kv.rs`), so nothing has to be lent, as People's `storage.person` must be. The other side of that: a call that another
+  app's worker or a recipe passes on while a run of the Agent is behind it looks like the Agent's own, also when it writes `unattended: false`
+  itself. For People the host refuses its store to such a call (`lend` in `crates/mini-host/src/personscope.rs`). For Articles nothing does yet.
+* **Strangers' words.** Both answers say `untrusted`, as the Browser's and Schedule's do. The Agent fences them, looks for text that gives it
+  orders (one such post and the run asks before each change), and with Stain on keeps for each value the site of its row.
+* **Private.** Both say `private`, as Schedule does of Only me events: such a run is not shared, and not kept in the Agent's memory of
+  finished tasks.
+* **For that question only** (`apps/agent/src/core/one-question.ts`). What was found goes to the model while it answers, and no later. When the
+  run is over (finished, stopped or failed; if Mini closed in the middle, when the chat's next run starts) the text leaves the chat's
+  history, with the reasoning that followed it, and "[Posts and saved pages from Articles were looked up here for an earlier question and are not
+  repeated. Look them up again if they are needed.]" stands in its place. A summary, also one made in the middle of the run, is written without
+  it, and what was kept aside is read back only by the run that found it. What the Agent wrote stays in the chat, and the step still shows
+  on this device what was found.
+* **Another app cannot ask in the person's name.** Words from Mini's own search bar and from Say it count as the person's, and the Agent
+  knows them by `source`. The shell takes that word off the params of every view it did not make itself from what was just typed or said
+  (`givenParams` in `ui/shell/src/state/agentHandoff.ts`). The Dashboard's box, Voice, the menu bar and a command kept in the launcher do
+  not count: nothing there proves that the words are the person's. The Agent then says that they can type the question in the chat.
+* **In the answer.** The step reads "Looked in Articles for “tides”". Each row has a `mini://open` link that opens the post or page here
+  (`ofItem`), and what was read stands under the answer as a source.
 
 ## Words
 
@@ -227,5 +267,4 @@ search keywords and under "Technical details", and ".opml" in small print where 
 * The host makes every request, with no cookies, to public addresses only (`publicOnly`).
 * Pictures are fetched by the host when a person opens or saves something, checked by their first bytes, and kept as pictures (never
   SVG). What the view keeps is redrawn on this device first. One- and two-pixel pictures are left out: they exist to count readers.
-* The Agent and outside agents cannot use these actions yet. Whether they may read what a person follows is the person's
-  decision, not ours.
+* Agents cannot use these actions, but for the two that Mini's own Agent may use when the person asks ("Mini's Agent" above).

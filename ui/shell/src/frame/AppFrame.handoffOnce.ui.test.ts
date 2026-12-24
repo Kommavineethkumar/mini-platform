@@ -10,10 +10,11 @@ import { frameById } from "./bridge";
 import { api } from "../api/client";
 import * as client from "../api/client";
 import type { ShellLayout } from "../state/layout";
-import { deliverParams, layout, winW } from "../state/store";
+import { personSaid } from "../state/agentHandoff";
+import { apps, deliverParams, handleEvent, layout, winW } from "../state/store";
 
 const appId = "dev.mini.agent";
-const asked = { prompt: "Tidy my notes", send: true, source: "palette", conversationId: "c1" };
+const asked = personSaid({ prompt: "Tidy my notes", send: true, source: "palette", conversationId: "c1" });
 const app = { id: appId, version: "1.0.0", enabled: true, manifest: { name: "Agent", entry: { ui: "ui/index.html" }, views: [{ id: "main", slots: ["pane"] }], capabilities: [], actions: [] } } as unknown as InstalledApp;
 let root: HTMLElement, posted: { type?: string; view?: { params?: unknown } }[];
 const inits = () => posted.filter((m) => m.type === "init").map((m) => m.view?.params);
@@ -54,4 +55,18 @@ it("takes a question handed to an open pane off it as well", async () => {
   deliverParams("a1", next);
   expect(JSON.stringify(posted.at(-1))).toContain("And the week?");
   expect(now().params).toBeUndefined();
+});
+
+it("does not let another app say that the person asked: in a new pane, in an open one, or through the host", async () => {
+  const claim = (prompt: string) => ({ prompt, source: "palette", send: true });
+  layout.value = { ...layout.value, items: [{ ...now(), params: claim("One") }] };
+  await draw();
+  await hello("d1");
+  expect(inits()).toEqual([{ prompt: "One", send: true }]);
+  deliverParams("a1", claim("Two"));
+  apps.value = [app];
+  await act(async () => { handleEvent({ type: "view.open", appId, viewId: "main", instance: "a1", params: claim("Three") } as never); });
+  const sent = posted.slice(1).filter((m) => (m as { name?: string }).name === "view.params").map((m) => (m as unknown as { args: { params: unknown } }).args.params);
+  expect(sent).toEqual([{ prompt: "Two", send: true }, { prompt: "Three", send: true }]);
+  expect(JSON.stringify(posted)).not.toContain("palette");
 });

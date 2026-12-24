@@ -130,6 +130,17 @@ export function addressKey(url: string): string {
 }
 
 /** "example.com" for "https://www.example.com/blog". */
+/** Query fields that can carry a session, a password or a key: the ones `sourceUrl` in the SDK leaves out, which needs a browser's URL. */
+const SECRET = /^(?:access[_-]?token|id[_-]?token|refresh[_-]?token|token|api[_-]?key|apikey|key|secret|client[_-]?secret|password|passwd|pwd|auth|authorization|session|sessionid|sid|sig|signature|code|x-amz-.*|x-goog-.*)$/i;
+/** An address fit to hand on: without what only says where a reader came from, what no server is sent, and what can carry a session. */
+export function withoutSecrets(url: string): string | undefined {
+  const p = split(withoutTracking(withoutHash(url)));
+  if (!p) return undefined;
+  const name = (q: string) => { try { return decodeURIComponent(q.split("=")[0] ?? ""); } catch { return "key"; } };
+  const kept = p.query.slice(1).split("&").filter((q) => q && !SECRET.test(name(q)));
+  return `${p.scheme}://${p.host}${p.path}${kept.length ? `?${kept.join("&")}` : ""}`;
+}
+
 export const siteOf = (url: string): string => (split(url)?.host ?? "").replace(/^www\./i, "");
 
 /** "https://example.com" for any address on it. */

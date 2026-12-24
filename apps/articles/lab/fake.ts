@@ -10,7 +10,8 @@ import { LINES } from "./short";
 import { DOWN } from "./lists";
 import { searchIn } from "./search";
 
-type Handlers = { [K in keyof Actions]: (input: Actions[K]["input"]) => Actions[K]["output"] | Promise<Actions[K]["output"]> };
+/** The view never asks what Mini's Agent asks. */
+type Handlers = { [K in Exclude<keyof Actions, `articles.look.${string}`>]: (input: Actions[K]["input"]) => Actions[K]["output"] | Promise<Actions[K]["output"]> };
 /** The highlights are kept by the worker's own code, over a storage in memory. */
 function memory(kept: Map<string, unknown>, data: Sample): Ctx {
   // biome-ignore lint/suspicious/noExplicitAny: a double of the host's untyped call
@@ -23,7 +24,7 @@ function memory(kept: Map<string, unknown>, data: Sample): Ctx {
   return { cap };
 }
 type From = (sel: { editable: boolean }) => { url?: string; title?: string } | null | undefined;
-export interface Fake { mini: Record<string, unknown> & { call: (action: string, input: unknown) => Promise<unknown> }; calls: [string, unknown][]; opened: string[]; /** What was handed to other apps. */ shared: unknown[]; titles: string[]; /** Asks the view where selected text is from, as the SDK does. */ from: { now: From | null }; emit: (event: string, value: unknown) => void; go: (params: unknown) => void; fail: Map<string, Error>; data: Sample }
+export interface Fake { mini: Record<string, unknown> & { call: (action: string, input: unknown) => Promise<unknown> }; calls: [string, unknown][]; opened: string[]; /** What was handed to other apps. */ shared: unknown[]; titles: string[]; /** Asks the view where selected text is from, as the SDK does. */ from: { now: From | null }; emit: (event: string, value: unknown) => void; go: (params: unknown) => void; /** A link to one post or page was pressed somewhere in Mini. */ openItem: (key: string) => void; fail: Map<string, Error>; data: Sample }
 
 const NEW_DAYS = 14 * 86_400_000;
 export function makeFake(data: Sample, o: { wait?: number; params?: unknown; picture?: (src: string) => Promise<string>; settings?: Record<string, unknown> } = {}): Fake {
@@ -31,7 +32,7 @@ export function makeFake(data: Sample, o: { wait?: number; params?: unknown; pic
   const shared: unknown[] = [], calls: [string, unknown][] = [], opened: string[] = [], titles: string[] = [], from: Fake["from"] = { now: null }, fail = new Map<string, Error>();
   const heard = new Map<string, Set<(v: unknown) => void>>(), kv = new Map<string, unknown>();
   const highlights = memory(new Map(Object.entries(data.marks ?? {})), data);
-  let onParams: ((p: unknown) => void) | null = null, made = 0;
+  let onParams: ((p: unknown) => void) | null = null, onItem: ((key: string) => void) | null = null, made = 0;
   const need = <T,>(v: T | undefined): T => { if (v === undefined) throw new Error("It is not here any more."); return v; };
   const site = (id: string) => need(data.sites.find((s) => s.id === id));
   const page = (id: string) => need(data.saved.find((p) => p.id === id));
@@ -120,10 +121,11 @@ export function makeFake(data: Sample, o: { wait?: number; params?: unknown; pic
     call, settings: o.settings ?? {}, view: { id: "main", params: o.params }, ready: async () => {},
     on: (event: string, f: (v: unknown) => void) => { const set = heard.get(event) ?? new Set(); heard.set(event, set.add(f)); return () => { set.delete(f); }; },
     onViewParams: (f: (p: unknown) => void) => { onParams = f; if (o.params) f(o.params); return () => { onParams = null; }; },
+    shared: { onOpen: (f: (key: string) => void) => { onItem = f; return () => { onItem = null; }; } },
     onActive: (f: (on: boolean) => void) => { f(true); return () => {}; },
     ui: { setTitle: (t: string) => { titles.push(t); }, selectionFrom: (f: From) => { from.now = f; return () => { if (from.now === f) from.now = null; }; } },
     intents: { send: async (req: { intent: string; data: { url: string } }) => { if (req.intent === "open.url") opened.push(req.data.url); else shared.push(req); return { ok: true, handler: "dev.mini.browser" }; } },
     kv: { get: async (k: string) => { const m = /^savedpic:(.+):(\d+)$/.exec(k); return (m ? data.pictures[`${m[1]}:${m[2]}`] : kv.get(k)) ?? null; }, set: async (k: string, v: unknown) => { kv.set(k, v); } },
   };
-  return { mini, calls, opened, shared, titles, from, fail, data, emit: (event, value) => { for (const f of heard.get(event) ?? []) f(value); }, go: (p) => onParams?.(p) };
+  return { mini, calls, opened, shared, titles, from, fail, data, emit: (event, value) => { for (const f of heard.get(event) ?? []) f(value); }, go: (p) => onParams?.(p), openItem: (key) => onItem?.(key) };
 }

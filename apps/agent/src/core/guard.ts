@@ -16,7 +16,7 @@
 //
 // The host stays the enforcer: this file only decides which `mode` the run sends and when to ask. Pure, no I/O.
 import { findOrders } from "./orders";
-import { StainTable, recordHistory, stainFlag, type StainFlag } from "./stain";
+import { StainTable, recordFound, recordHistory, stainFlag, type StainFlag } from "./stain";
 import type { ActionInfo, Mode, RiskClass } from "./types";
 
 /** The stricter of the current mode and a requested mode; callers cannot make a run less restrictive. */
@@ -519,6 +519,11 @@ export class RunGuard {
    */
   seedStain(history: Parameters<typeof recordHistory>[1]): number {
     return this.s.stains ? recordHistory(this.s.stains, history) : 0;
+  }
+
+  /** The same for what earlier runs found for one question only, from their steps on this device. */
+  seedFound(runs: Parameters<typeof recordFound>[1]): number {
+    return this.s.stains ? recordFound(this.s.stains, runs) : 0;
   }
 
   /**

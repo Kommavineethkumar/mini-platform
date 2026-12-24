@@ -10,7 +10,7 @@
 // It only marks more: plain text on the clipboard is exactly what was copied, a paste without the flavour is unchanged, a
 // flavour that names a value the pasted text does not hold adds nothing, and nothing here unmarks, washes or changes a call.
 // Pure, no I/O.
-import { StainTable, isLowerHost, normalizeStain, recordHistory } from "./stain";
+import { StainTable, isLowerHost, normalizeStain, recordFound, recordHistory } from "./stain";
 import { amountOf } from "./stain-amount";
 import { CLIPBOARD_VIA, carriedIn, carryable, holdsValue, personTexts, recentToolTexts, type CarriedStain } from "./stain-carry";
 import type { ModelMessage } from "./types";
@@ -41,11 +41,12 @@ function clipValue(raw: unknown): string | undefined {
 /**
  * The table a new run in this chat would start with: the page text still in its history with its sites, the values its tool
  * results read back from Mini's own apps (`markHistory`), and the values the person pasted with the flavour that their own
- * messages hold (`markPrompt`).
+ * messages hold (`markPrompt`). `runs`: the chat's runs, for what they found for one question only.
  */
-export function chatStainTable(history: readonly ModelMessage[], carried: readonly CarriedStain[], workspace: string): StainTable {
+export function chatStainTable(history: readonly ModelMessage[], carried: readonly CarriedStain[], workspace: string, runs: Parameters<typeof recordFound>[1] = []): StainTable {
   const table = new StainTable();
   recordHistory(table, history);
+  recordFound(table, runs);
   const tools = recentToolTexts(history);
   if (tools.length) for (const e of carriedIn(carried.filter((c) => c.via !== CLIPBOARD_VIA), workspace, tools)) table.recordCarried(e.origin, e.value, e.via);
   const own = personTexts(history).filter((t) => t.trim());

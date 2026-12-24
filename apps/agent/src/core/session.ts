@@ -88,6 +88,8 @@ export interface Queued {
   liveBoard?: LiveBoardOptions;
   /** The person typed this message in the composer and sent it unchanged (`RunOptions.typed`). Never set on a steering message handed back as a queued one. */
   typed?: boolean;
+  /** The person sent it, by typing or by a press in the chat (`RunOptions.personAsked`). */
+  asked?: boolean;
   queuedAt?: number;
 }
 
@@ -115,6 +117,8 @@ export interface SendOptions {
   admit?: Admit;
   /** The person typed this message in the composer and sent it unchanged: its run may count toward a skill offer. */
   typed?: boolean;
+  /** The person sent it, by typing or by a press in the chat. Left out for what another app handed over ready to send. */
+  asked?: boolean;
 }
 
 export interface SessionState {
@@ -172,6 +176,8 @@ export class AgentSession {
   // A retried remote press belongs only to this run. It cannot turn into a new queued prompt.
   private remoteSteersSeen: { runId: string; keys: Set<string> } | undefined;
   private readonly runBoundRemoteSteers = new WeakSet<Steer>();
+  /** The person's own question started the run going (`Queued.asked`): what they did not send waits for a turn of its own. */
+  private runningAsked = false;
   private runningInteractionMode: InteractionMode | undefined;
 
   constructor(
@@ -251,10 +257,12 @@ export class AgentSession {
       ...(o.reviewedModelRoute ? { reviewedModelRoute: o.reviewedModelRoute } : {}),
       ...(o.liveBoard ? { liveBoard: o.liveBoard } : {}),
       ...(o.typed ? { typed: true } : {}),
+      ...(o.asked ? { asked: true } : {}),
       queuedAt: this.p.now ? this.p.now() : Date.now(),
     };
-    // A message for another mode or another bot, or one with board choices, is a turn of its own: it never steers the running one.
-    if (how === "steer" && !o.interactionMode && !o.targetBotId && !o.contextReview && !o.reviewedGoalRoute && !o.reviewedModelRoute && !o.liveBoard && interactionMode === this.runningInteractionMode && this.canSteer()) {
+    // A message for another mode or another bot, one with board choices, or one that the person did not send while their own question runs,
+    // is a turn of its own: it never steers the running one.
+    if (how === "steer" && !o.interactionMode && !o.targetBotId && !o.contextReview && !o.reviewedGoalRoute && !o.reviewedModelRoute && !o.liveBoard && interactionMode === this.runningInteractionMode && (o.asked || !this.runningAsked) && this.canSteer()) {
       if (admit) this.steerAdmitted(q, admit);
       else this.steer(q);
       return q;
@@ -292,7 +300,7 @@ export class AgentSession {
 
   /** Hand an admitted message to the run going, as a steer it keeps the id of. */
   private steer(q: Queued) {
-    const s: Steer = { text: q.text, attachments: q.attachments };
+    const s: Steer = { text: q.text, attachments: q.attachments, ...(q.asked ? { asked: true } : {}) };
     this.steerIds.set(s, q.id);
     this.inRun.push(q.id);
     this.set({ steered: this.steeredIds() });
@@ -344,7 +352,7 @@ export class AgentSession {
     const current = this.state.queue[at];
     if (current.reviewedGoalRoute || (current.reviewedModelRoute && patch.how === "steer")) return false;
     const next: Queued = { ...current, ...(typeof patch.text === "string" && patch.text.trim() ? { text: patch.text } : {}), ...(patch.how ? { how: patch.how } : {}) };
-    if (next.how === "steer" && !next.explicitInteractionMode && !next.targetBotId && !next.contextReview && next.interactionMode === this.runningInteractionMode && this.canSteer()) {
+    if (next.how === "steer" && !next.explicitInteractionMode && !next.targetBotId && !next.contextReview && next.interactionMode === this.runningInteractionMode && (next.asked || !this.runningAsked) && this.canSteer()) {
       const admit = this.admits.get(id);
       this.admits.delete(id);
       this.set({ queue: this.state.queue.filter((q) => q.id !== id) });
@@ -410,6 +418,7 @@ export class AgentSession {
     this.halt = false;
     this.failed = false;
     this.runningInteractionMode = undefined;
+    this.runningAsked = false;
     this.set({ running: true, waiting: !!this.slots, runId, error: undefined, uncertain: undefined, pauseRequested: false });
     const work = async () => {
       const release = this.slots ? await this.slots.acquire(runId, signal) : () => {};
@@ -427,6 +436,7 @@ export class AgentSession {
       try {
         const result = await (resumeMod ?? await loadResume()).resumeRun(this.p, runId, { options: { control: ctl, ownerView: this.options().ownerView }, signal, onRun: (run, conv) => {
           this.runningInteractionMode = run.interactionMode ?? "act";
+          this.runningAsked = run.resume?.options?.personAsked === true;
           this.set({ runId: run.id, conversationId: conv.id });
         } });
         saved = result.run.status !== "error";
@@ -436,7 +446,7 @@ export class AgentSession {
         throw e;
       } finally {
         release();
-        const late = ctl.takeSteers().filter((st) => !this.runBoundRemoteSteers.has(st)).map((st): Queued => ({ id: this.steerIds.get(st) ?? `q${++this.seq}`, text: st.text, attachments: st.attachments, how: "queue", interactionMode: this.runningInteractionMode, queuedAt: this.p.now ? this.p.now() : Date.now() }));
+        const late = ctl.takeSteers().filter((st) => !this.runBoundRemoteSteers.has(st)).map((st): Queued => ({ id: this.steerIds.get(st) ?? `q${++this.seq}`, text: st.text, attachments: st.attachments, how: "queue", ...(st.asked ? { asked: true } : {}), interactionMode: this.runningInteractionMode, queuedAt: this.p.now ? this.p.now() : Date.now() }));
         const back = new Set(late.map((q) => q.id));
         const uncertain = saved ? [] : this.inRun.filter((id) => !back.has(id));
         this.inRun = [];
@@ -493,6 +503,7 @@ export class AgentSession {
     if (q.liveBoard) o = { ...o, liveBoard: q.liveBoard };
     // a message to a bot runs under that bot's role and actions, so it is not the person's own work
     if (q.typed && !q.targetBotId) o = { ...o, typed: true };
+    if (q.asked && !q.targetBotId) o = { ...o, personAsked: true };
     if (q.targetBotId) {
       const bot = await new AgentStore(this.p.store).getConversation(q.targetBotId).catch(() => undefined);
       if (!bot?.bot) throw Object.assign(new Error("That bot no longer exists."), { code: "not_found", detail: { conversation: q.targetBotId } });
@@ -535,6 +546,7 @@ export class AgentSession {
       const next = editing?.message ?? this.state.queue[0]!;
       const rest = editing ? this.state.queue : this.state.queue.slice(1);
       this.runningInteractionMode = next.interactionMode;
+      this.runningAsked = !!editing || !!next.asked;
       this.controller = new AbortController();
       const signal = this.controller.signal;
       this.ctl = undefined;
@@ -597,7 +609,8 @@ export class AgentSession {
           conversationId: this.state.conversationId,
           mustExist: !!this.state.conversationId,
           journalId: next.id.startsWith("out_") ? next.id : undefined,
-          options: { ...(editing?.options ?? await this.optionsFor(next)), control: ctl },
+          // An edit that is sent again is the person's press, like the message it replaces.
+          options: { ...(editing ? { ...editing.options, personAsked: true } : await this.optionsFor(next)), control: ctl },
           ...(editing ? { reviewedEdit: { ...editing.edit, stillHere: () => !signal.aborted && editing.edit.stillHere() } } : {}),
           signal,
           // The chat's identity is known from its first save: a new chat's session is that chat's from here on, so a
@@ -638,7 +651,7 @@ export class AgentSession {
       }
       // Steering messages that arrived as the run ended go out as ordinary messages, first in line, under their own ids
       // (already admitted). Those it took are saved with the chat if it ended well; otherwise it is not known.
-      const late = ctl.takeSteers().filter((st) => !this.runBoundRemoteSteers.has(st)).map((st): Queued => ({ id: this.steerIds.get(st) ?? `q${++this.seq}`, text: st.text, attachments: st.attachments, how: "queue", interactionMode: next.interactionMode, queuedAt: this.p.now ? this.p.now() : Date.now() }));
+      const late = ctl.takeSteers().filter((st) => !this.runBoundRemoteSteers.has(st)).map((st): Queued => ({ id: this.steerIds.get(st) ?? `q${++this.seq}`, text: st.text, attachments: st.attachments, how: "queue", ...(st.asked ? { asked: true } : {}), interactionMode: next.interactionMode, queuedAt: this.p.now ? this.p.now() : Date.now() }));
       const back = new Set(late.map((q) => q.id));
       const taken = this.inRun.filter((id) => !back.has(id));
       this.inRun = [];
