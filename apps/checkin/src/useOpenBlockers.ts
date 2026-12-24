@@ -11,7 +11,7 @@ import { useNames, useRoom, whyNot, type Room, type RoomSpec } from "./useRoom";
 const WAY: RoomSpec = { name: ROOM, validate: wayProblem, failed: "What is in the way could not be opened." };
 const FULL = "This project’s list holds as much as it can right now.";
 const LOST = "Something you pressed while offline could not be saved. The list shows what the project has.";
-const NONE: WayList = { open: [], cleared: new Set() };
+const NONE: WayList = { open: [], cleared: new Set() }, NO_ENTRIES: WayEntry[] = [];
 const codeOf = (e: unknown): string => String((e as { collabCode?: unknown } | null)?.collabCode ?? "");
 
 /** Null once it is on its way, else why it is not. */
@@ -19,6 +19,8 @@ type Went = Promise<string | null>;
 export interface Way extends WayList {
   /** The room can be read, so what is cleared is known. */
   ready: boolean; canWrite: boolean; offline: boolean;
+  /** What the list goes by, and what the project calls someone. */
+  entries: readonly WayEntry[]; nameOf(id: string): string | undefined;
   /** What everyone who sees it is in: "Launch", or "this project". */
   place: string;
   /** The room did not open, and there are blockers it is needed for. */
@@ -34,7 +36,7 @@ export interface Way extends WayList {
 export function useOpenBlockers({ on, ctx, client, feed }: { on: boolean; ctx: Context; client: Client; feed: Update[] | null }): Way {
   const { room, problem, retry } = useRoom<WayValue>(on, ctx, WAY);
   const state = useCollabRoom<WayValue, never>(room);
-  const same = !!room && state.room === room, entries = same ? state.entries as WayEntry[] : [];
+  const same = !!room && state.room === room, entries = same ? state.entries as WayEntry[] : NO_ENTRIES;
   const self = room?.scope.self, me = self?.id ?? "me";
   const names = useNames(ctx, client, feed, entries.filter(e => e.value.kind === "help").map(e => e.by), self);
   const minute = Math.floor(Date.now() / 60_000);
@@ -92,7 +94,7 @@ export function useOpenBlockers({ on, ctx, client, feed }: { on: boolean; ctx: C
   };
   const about = (b: OpenBlocker, kind: WayValue["kind"]): WayValue => ({ kind, who: b.who, words: b.words, name: nameToKeep(self?.name) });
   return {
-    ...list, ready, canWrite, offline: state.status === "offline",
+    ...list, entries, nameOf: id => names.get(id), ready, canWrite, offline: state.status === "offline",
     place: room?.scope.label.project || "this project",
     problem: list.open.length ? problem : null, retry,
     help: (b, yes) => put(helpId(b.key, me), yes ? about(b, "help") : null, yes ? "The others were not told that you can help." : "You are still down as helping."),
