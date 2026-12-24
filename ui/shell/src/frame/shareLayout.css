@@ -1,17 +1,23 @@
 /* Share a layout with a person, or make it a team layout (frame/ShareLayoutDialog.tsx; shareable layouts). */
 .sl-modal { position: fixed; inset: 0; z-index: var(--z-modal-scrim); display: grid; place-items: center; background: var(--scrim-modal); }
-.sl-dialog { width: min(420px, calc(100vw - 32px)); max-height: calc(100 * var(--dvh) - 48px - var(--bottom-inset, 0px)); overflow: auto; display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-4); border-radius: var(--c-dlg-r, var(--r-xl));
+/* The width is the text's: its padding and border come on top, so a phone keeps 16px on each side. */
+.sl-dialog { width: min(420px, calc(100vw - 34px - 2 * var(--sp-4))); max-height: calc(100 * var(--dvh) - 48px - var(--bottom-inset, 0px)); overflow: auto; display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-4); border-radius: var(--c-dlg-r, var(--r-xl));
   background: var(--sheet, var(--raised)); color: var(--ink); border: 1px solid transparent; box-shadow: var(--c-pop-sh, var(--pop-shadow)); font-size: var(--fs-sm); }
 .sl-dialog h2 { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .sl-sub { color: var(--muted); line-height: var(--lh); }
 .sl-h { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
-.sl-people { display: flex; flex-direction: column; gap: 1px; max-height: 160px; overflow: auto; }
+.sl-people { display: flex; flex-direction: column; gap: 1px; max-height: 160px; padding-bottom: var(--sp-1); overflow: auto; } /* the space below: the press area of the last radio, which drew a scroll bar beside three rows */
+/* The kit's radios and boxes in these lists are as tall as a small control, as the plain rows beside them are. */
+.sl-people > :is(.mini-radio, .mini-check) { flex: none; min-height: var(--hit-sm); align-items: center; }
 .sl-opt { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; padding: 0 var(--sp-15); border-radius: var(--c-row-r, var(--r-md)); }
 .sl-opt:hover { background: var(--c-row-hov-c, var(--hover)); }
 .sl-opt input { margin: 0; accent-color: var(--sys-accent); }
 .sl-opt small { color: var(--muted); margin-left: auto; }
 .sl-ft { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); }
 .sl-ft .grow { flex: 1; }
+/* A dialog taller than the window scrolls as one: its parts keep their height (a list or a field was squeezed flat before), and its buttons stay in sight. */
+.sl-dialog > * { flex: none; }
+.sl-dialog > .sl-ft { position: sticky; bottom: calc(-1 * var(--sp-4)); margin: 0 calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4)); padding: var(--sp-15) var(--sp-4) var(--sp-4); background: inherit; }
 .sl-btn { min-height: var(--hit, 28px); padding: 0 var(--sp-3); border: 0; border-radius: var(--c-btn-r, var(--r-md)); background: transparent; color: var(--ink); font: inherit; white-space: nowrap; box-shadow: inset 0 0 0 1px var(--hair2, var(--hair)); cursor: default; }
 .sl-btn.primary { background: var(--accent-fill); color: var(--on-accent, #fff); box-shadow: none; font-weight: var(--fw-semibold); }
 .sl-btn:hover:not(:disabled) { background: var(--hover); }

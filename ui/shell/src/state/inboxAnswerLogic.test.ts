@@ -51,6 +51,8 @@ it("offers a reply to words and I have this for what was given", () => {
   expect(answersFor(task("Ready for review. @{me}\nThe second page"), "me")).toEqual({ reply: true, take: false, back: false, good: true });
   expect(answersFor(task("Ready for review. @{zed} and @{me}"), "zed").good).toBe(true);
   expect(answersFor(task("Ready for review. @{zed}\ncc @{me}"), "me").good).toBeUndefined();
+  expect(answersFor(task("@{me} How is this going?"), "me")).toEqual({ reply: true, take: false, back: false, how: true });
+  expect([answersFor(task("@{zed} How is this going?"), "me").how, answersFor(task("@{me} How is this going? Well?"), "me").how, answersFor(msg("@{me} How is this going?"), "me").how]).toEqual([undefined, undefined, undefined]);
   const nod = (body: string) => answersFor(task(body), "me").nod;
   expect([nod("@{me} the room is booked"), nod("Finished. @{me}\nIt is printed"), nod("Looks good. @{me}"), nod(trackBody("me")), nod(takeBackBody("me"))]).toEqual(["Got it", "Thanks", "Thanks", "Got it", "Got it"]);
   for (const asks of ["Can I have this back? @{me}", "Ready for review. @{me}", "Handed over to @{me}.", "I have this. @{me}", "Giving this back. @{me}", stuckBody("me", "no paper")]) expect(nod(asks), asks).toBeUndefined();

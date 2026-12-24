@@ -64,6 +64,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .tb-center { padding-left: max(0px, var(--tb-pill-x, 0px) * 2); padding-right: max(0px, var(--tb-pill-x, 0px) * -2); }
 /* An island with nothing to say rests as a quiet pill (never gone: it is the way into Voice) and wakes when the pointer or the keyboard reaches it (frame/TopBand.tsx islandIdle). */
 .tb-center.idle:not(:focus-within):not(:hover) { opacity: .66; }
+/* The resting Voice pill is quiet in its own ink: paler still, its word is hard to read. */
+.tb-center.idle:has(.island.rest):not(:focus-within):not(:hover) { opacity: 1; }
 /* Zero redundancy: a lone view's name is the band's breadcrumb, its controls sit at the band's right (.tb-view). */
 .tb-title.solo { display: flex; align-items: center; }
 /* Declared before the .phead.tb-crumb .app rules below so the lower-specificity selector comes first (the docked strip, frame/BandDock.tsx, is not inside .phead). */
@@ -84,6 +86,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .phead .ph-state[data-kind="needs"] { color: var(--agent-ink); }
 .phead .sub::before { content: "·"; margin-right: var(--sp-15); color: var(--faint); }
 .tb-view { display: flex; align-items: center; gap: var(--sp-1); }
+/* A link drawn as a button (the update sheet, Settings › About) reads as the buttons beside it, not as a link inside a button. */
+a.btn { text-decoration: none; }
 /* Flat, crisp icon buttons: no boxed well. The current pane count and an open picker read as a selected button. */
 .tb-layouts { display: flex; align-items: center; gap: var(--sp-1); }
 .tb-layouts .ib, .tb-layouts .lp-btn { border-radius: var(--c-btn-r, var(--r-sm)); color: var(--ink2); }
@@ -101,6 +105,7 @@ button { -webkit-tap-highlight-color: transparent; }
 /* A button whose menu is open stays lit while the pointer is in the menu, in the band and in a pane's header alike. */
 :is(.tb-right, .tb-view, .phead) .ib[aria-haspopup][aria-expanded="true"] { background: var(--sel); color: var(--ink); }
 .tb-ctl { position: relative; display: inline-flex; }
+.tb-ctl-picks { --motion-shift: 0px; } /* choices fade in where they stand: a row on its way down would pass under the resting pointer and light up */
 .tb-controls { position: relative; }
 .tb-ctl-dot { position: absolute; right: 4px; top: 4px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--agent); box-shadow: 0 0 0 1.5px var(--ground); }
 /* One chip shape on the band (offline, widgets, the status slot): a filled pill without a border and with small medium text.
@@ -131,15 +136,18 @@ button { -webkit-tap-highlight-color: transparent; }
   .island .isl-act { display: none; }
 }
 /* With no sidebar and no title beside it, it is centred between the buttons, not in the window: at the window's middle it lay over the
-   bell on a phone, and on a tablet the row of buttons left it room for its last word only ("Review"). */
+   bell on a phone, and on a tablet the row of buttons left it room for its last word only ("Review"). With the Browser's bar on the
+   left it stays in the middle: from the edge it lay over Back, Reload and the address. */
 @media (max-width: 900px) {
-  .shell.nosb:not(.traffic) .topband:not(:has(.tb-title.solo)) .tb-center { inset-inline: 58px calc(var(--tb-right-w, 0px) + var(--sp-25)); }
-  .shell.nosb:not(.traffic) .topband:not(:has(.tb-title.solo)) .island-wrap[data-presenter="builtin"] { max-width: min(100%, 520px); }
+  .shell.nosb:not(.traffic) .topband:not(:has(.tb-title.solo, .bb-left)) .tb-center { inset-inline: 58px calc(var(--tb-right-w, 0px) + var(--sp-25)); }
+  .shell.nosb:not(.traffic) .topband:not(:has(.tb-title.solo, .bb-left)) .island-wrap[data-presenter="builtin"] { max-width: min(100%, 520px); }
 }
 .island-wrap { display: flex; align-items: center; gap: 0; min-width: 0; background: var(--raised); box-shadow: var(--pill-shadow); border-radius: var(--r-pill); transition: box-shadow var(--dur-fast) var(--ease); }
 /* The shell's own pill keeps to the free middle of the band (--tb-room-w, frame/TopBand.tsx): in a narrow window a long
    title is cut short instead of the pill covering the sidebar button and the bell. Never below a readable 120 px. */
 .island-wrap[data-presenter="builtin"] { max-width: max(120px, var(--tb-room-w, 100vw)); }
+/* Beside the Browser's address it says less, so that the address says more than its first letters. */
+.topband:has(.bb-left) .island { max-width: min(320px, 40vw); }
 .island-wrap:hover { box-shadow: var(--hover-shadow); }
 .island:focus-visible, .island-wrap .voice:focus-visible, .island-wrap .mic-live:focus-visible { outline-offset: -2px; }
 .island-wrap .island { box-shadow: none; background: transparent; color: var(--ink2); }
@@ -165,12 +173,11 @@ button { -webkit-tap-highlight-color: transparent; }
 .island-wrap .mic-live { position: relative; min-height: var(--isl-h, 30px); background: transparent; padding: 0 var(--sp-25); border-radius: 0 var(--r-pill) var(--r-pill) 0; }
 .island-wrap .mic-live::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 1px; background: var(--hair2); }
 @keyframes mic-rec { 50% { opacity: .35 } }
-/* The resting pill the shell draws when the island app has nothing to show: a mic and, on hover or focus, a word. */
-.island.rest { gap: 0; padding: 0 var(--sp-25); color: var(--muted); background: transparent; box-shadow: inset 0 0 0 1px var(--hair2); }
-.island.rest .rest-label { max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap; transition: max-width var(--dur-layout) var(--ease), opacity var(--dur-base) var(--ease), margin var(--dur-layout) var(--ease); }
+/* The resting pill the shell draws when the island has nothing to show there: a mic and its word, always both, at its own size
+   (a long row of an app's buttons leaves the island's own width rule nothing). */
+.island.rest { gap: var(--sp-15); padding: 0 var(--sp-3) 0 var(--sp-25); max-width: none; flex: none; color: var(--muted); background: transparent; box-shadow: inset 0 0 0 1px var(--hair2); }
+.island.rest .rest-label { font-weight: var(--fw-medium); }
 .tb-center:hover .island.rest, .tb-center:focus-within .island.rest, .island.rest:hover, .island.rest:focus-visible { background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); }
-.tb-center:hover .island.rest .rest-label, .tb-center:focus-within .island.rest .rest-label, .island.rest:hover .rest-label, .island.rest:focus-visible .rest-label { max-width: 96px; opacity: 1; margin-left: var(--sp-15); }
-:root[data-motion="reduced"] .island.rest .rest-label { transition: opacity var(--dur-base) linear; }
 .island-card { position: absolute; left: 50%; top: calc((var(--band-h) - var(--isl-h, 30px)) / 2); transform: translateX(-50%); transform-origin: top center; width: min(470px, calc(100vw - 24px)); box-sizing: border-box; border-radius: var(--c-pop-r, var(--r-2xl)); background: var(--c-pop-c, var(--mat-regular)); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow); padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-35); z-index: 31; animation: isl-in var(--dur-layout) var(--ease-pop); display: flex; flex-direction: column; gap: var(--sp-2); -webkit-app-region: no-drag; }
 @keyframes isl-in { from { opacity: 0; transform: translateX(-50%) scale(.94) } to { opacity: 1; transform: translateX(-50%) scale(1) } }
 /* Narrower than the card plus the window buttons' room on both sides (470 + 2 x 80), the card spans under the buttons: hang it below them. */
@@ -180,8 +187,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .isl-run { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); min-height: max(30px, var(--hit)); margin: 0 -6px; padding: 0 var(--sp-15) !important; border-radius: var(--r-md); transition: background-color var(--dur-fast) var(--ease); }
 .isl-run:hover { background: var(--hover) !important; }
 .isl-need { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-lg); background: var(--agent-wash); font-size: var(--fs-sm); }
-/* Two lines: names that start alike, and what each one wants, are told apart before Review is pressed. */
-.isl-need .s { min-width: 0; overflow: hidden; overflow-wrap: anywhere; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* Three lines: names that start alike, and what each one wants, are told apart before Review is pressed. */
+.isl-need .s { min-width: 0; overflow: hidden; overflow-wrap: anywhere; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 /* What is asked keeps a readable width: with three or four answers, or in a narrow window, the last ones go under it. */
 .isl-need-body { flex: 1 1 150px; min-width: 0; display: flex; flex-direction: column; }
 
@@ -295,9 +302,13 @@ button { -webkit-tap-highlight-color: transparent; }
 .frame-fault .ts { white-space: normal; }
 /* In a narrow pane its buttons go under the words instead of squeezing them into a column. */
 .frame-fault { flex-wrap: wrap; row-gap: var(--sp-15); }
-.frame-fault .tt { flex: 1 1 180px; }
+.frame-fault .tt { flex: 1 1 180px; display: block; } /* all of the words: they were cut at two lines, right after a full stop ("longer.…") */
 .frame-fault .ta { margin-inline-start: auto; }
-.frame-fault { position: absolute; left: 50%; top: var(--sp-3); transform: translateX(-50%); width: max-content; max-width: calc(100% - var(--sp-6)); }
+/* The cross keeps the end of the notice: with a button beside it, a narrow pane sent it to a line of its own at the start. */
+.frame-fault:has(> .ta):has(> .tx) { padding-inline-end: calc(var(--hit-sm) + var(--sp-35)); }
+.frame-fault:has(> .ta) > .tx { position: absolute; inset-block-start: calc(50% - var(--hit-sm) / 2); inset-inline-end: var(--sp-2); }
+/* Centred by its margins, not a transform: the kit's rise moves the transform, so the notice slid in from half a pane to the right. */
+.frame-fault { position: absolute; inset-inline: 0; margin-inline: auto; top: var(--sp-3); width: max-content; max-width: calc(100% - var(--sp-6)); }
 /* Pre-mended (STA-11): the frame's three-part card reads left to right and scrolls in a short pane. */
 .frame-note.frame-note-card { text-align: start; color: var(--ink); overflow: auto; justify-content: safe center; }
 .frame-note.frame-note-card > .mini-error-state { width: 100%; }
@@ -863,6 +874,9 @@ body { overscroll-behavior: none; }
 .first-run[data-goals] .first-run-choices { width: min(100%, 460px); gap: 0; margin-top: var(--sp-4); border-top: 1px solid var(--hair); } /* style-ok: a readable measure */
 .first-run[data-goals] .first-run-choices > li { border-bottom: 1px solid var(--hair); }
 .first-run[data-goals] .first-run-btn { align-items: center; padding-block: var(--sp-2); }
+.first-run-more { display: flex; flex-direction: column; gap: var(--sp-4); width: min(100%, 460px); margin-top: var(--sp-2); } /* style-ok: the same measure as the list above */
+.first-run-more h3 { margin: 0; text-align: start; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--muted); }
+.first-run[data-goals] .first-run-more .first-run-choices { width: 100%; margin-top: var(--sp-1); }
 .first-run-icon { flex: none; display: flex; justify-content: center; width: var(--sp-6); color: var(--muted); }
 .first-run-name > b { display: block; font-weight: var(--fw-semibold); }
 .first-run-name > small { display: block; font-size: var(--fs-body); color: var(--muted); }
@@ -958,8 +972,6 @@ html[data-theme-wipe]::view-transition-old(mini-theme-wipe) { display: none; }
 /* Reduced motion (docs/design/design-system/motion.md § 2): no travel and no scale; colour and opacity still ease. Both forms: Mini's own setting, and the system's unless the person picked Full. */
 :root[data-motion="reduced"] .grip::before { transition: background-color var(--t-quick) var(--e-quick), box-shadow var(--t-quick) var(--e-quick); }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .grip::before { transition: background-color var(--t-quick) var(--e-quick), box-shadow var(--t-quick) var(--e-quick); } }
-:root[data-motion="reduced"] .island.rest .rest-label { transition: opacity var(--dur-base) linear; }
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .island.rest .rest-label { transition: opacity var(--dur-base) linear; } }
 
 /* Jelly icons stand free, with no plate behind them, and are pale along the top, so on a light ground the edge is
    lost. A short shadow gives it back: a hairline where the shape meets the ground, and a soft one that falls down and

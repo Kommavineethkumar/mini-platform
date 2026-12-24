@@ -3,7 +3,7 @@
 // back to one line, once setup is done too it is gone, and dismissing it hides it for good in this workspace.
 import { Button, Disclosure, Icon, IconButton, useUnfold } from "@mini/kit";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { FIRST_GOALS, cardGoals, goalAppName, goalOpens, underWay, type CardGoal } from "../core/firstCard";
+import { FIRST_GOALS, cardGoals, cardGroups, goalAppName, goalOpens, underWay, type CardGoal } from "../core/firstCard";
 import { agentTried, setupSteps, type SetupStep } from "../core/setup";
 import type { Store } from "../store";
 
@@ -21,7 +21,7 @@ function tryAgent(store: Store): void {
 function start(store: Store, g: CardGoal): void {
   try { for (const o of goalOpens(g)) store.host.openView(o); }
   catch { store.say(`Couldn't open ${goalAppName(g.gets ?? g.goal.open[0].app)}.`); return; }
-  // Getting an app is not the thing done yet.
+  // One that needs an app counts once the app is here (below).
   if (!g.gets) store.noteGoal(g.goal.id);
 }
 
@@ -47,6 +47,15 @@ export function FirstCard({ store }: { store: Store }) {
   const moreUnfold = useUnfold(root, more);
   const againUnfold = useUnfold(root, again);
   const on = !!flags && !flags.dismissed;
+  /** The goal whose app the shell is adding: it is under way once that app is here. */
+  const waits = useRef<string | null>(null);
+  const press = (g: CardGoal) => { waits.current = g.gets ? g.goal.id : null; start(store, g); };
+  const have = store.installed.value;
+  useEffect(() => {
+    if (!waits.current || !have || !cardGoals(have).some((g) => g.goal.id === waits.current && !g.gets)) return;
+    store.noteGoal(waits.current);
+    waits.current = null;
+  }, [have]);
   // What it can open, and whether there is a model; read again when an app came or went. A hidden card reads nothing.
   const decls = store.decls.value;
   useEffect(() => { if (on) void store.loadFirst(); }, [store, on, decls]);
@@ -58,8 +67,15 @@ export function FirstCard({ store }: { store: Store }) {
   const done = known.filter((s) => s.done).length;
   const quiet = underWay(flags, agentTried(seen));
   if (quiet && done === known.length) return null;
-  const goals = cardGoals(store.installed.value);
-  const shown = more ? goals : goals.slice(0, FIRST_GOALS);
+  const goals = cardGoals(have);
+  const tile = (g: CardGoal) => (
+    <li key={g.goal.id}>
+      <button type="button" class="fc-goal" data-goal={g.goal.id} title={g.gets ? `Adds ${goalAppName(g.gets)} first` : undefined} onClick={() => press(g)}>
+        <span class="fc-icon" aria-hidden="true"><Icon name={g.goal.icon} size={16} /></span>
+        <span class="fc-goal-text"><b>{g.goal.title}</b><span class="muted">{g.goal.sub}</span></span>
+      </button>
+    </li>
+  );
   const open = !quiet || again;
   return (
     <div class="setup-wrap" data-mini-region="setup" data-mini-region-label="First steps">
@@ -67,16 +83,13 @@ export function FirstCard({ store }: { store: Store }) {
         {open && (
           <>
             <h2 class="fc-h" id={`${id}-h`}>{quiet ? "What do you want to do next?" : "What do you want to do first?"}</h2>
-            <ul class="fc-goals">
-              {shown.map((g) => (
-                <li key={g.goal.id}>
-                  <button type="button" class="fc-goal" data-goal={g.goal.id} onClick={() => start(store, g)}>
-                    <span class="fc-icon" aria-hidden="true"><Icon name={g.goal.icon} size={16} /></span>
-                    <span class="fc-goal-text"><b>{g.goal.title}</b><span class="muted">{g.gets ? `Get ${goalAppName(g.gets)} from the Library first.` : g.goal.sub}</span></span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <ul class="fc-goals">{goals.slice(0, FIRST_GOALS).map(tile)}</ul>
+            {more && cardGroups(goals.slice(FIRST_GOALS)).map((x) => (
+              <div class="fc-group" key={x.title ?? "all"}>
+                {x.title && <h3 class="fc-cap muted">{x.title}</h3>}
+                <ul class="fc-goals" aria-label={x.title ?? "More to do"}>{x.goals.map(tile)}</ul>
+              </div>
+            ))}
           </>
         )}
         <span class="fc-x"><IconButton icon="x" size={13} label="Hide this card" onClick={() => store.dismissSetup()} /></span>
