@@ -2,7 +2,7 @@
 // workspace's storage on this device, three at most, and only for the day; never an ask, which the Agent shows itself, nor an event,
 // which is only made once the person saves it in Schedule.
 import { BOARD_APP, NOTES_APP } from "./pins";
-import { titled, type Dest } from "./capture";
+import { titled, type Dest } from "@mini/sdk/write-down";
 import type { OpenTarget } from "./types";
 
 export const CAPTURED_KEY = "dashboard.captured.v1";

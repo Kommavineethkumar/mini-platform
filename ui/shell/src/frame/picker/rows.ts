@@ -37,9 +37,25 @@ export function screenActions(apps: readonly AppLike[]): ReadonlySet<string> {
   return new Set(apps.flatMap((a) => launcherCommandsOf(a.manifest).flatMap((c) => (c.mode === "screen" && c.action ? [`action:${c.action}`] : []))));
 }
 
+const words = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+/**
+ * The bare actions a command in `rows` already is: the same action by the same name, with nothing filled in for the person.
+ * One of the two says it all, so only the command is listed. One the person gave an alias, a pin or a key (`keep`) stays.
+ */
+export function doubled(rows: readonly PaletteItem[], keep: Iterable<string>): ReadonlyMap<string, string> {
+  const by = new Map<string, PaletteItem>(), kept = new Set(keep), out = new Map<string, string>();
+  for (const r of rows) {
+    const d = launchOf(r);
+    if (d?.from === "app" && d.command.mode === "run" && !d.command.input) by.set(`action:${d.command.action}`, r);
+  }
+  for (const r of rows) { const c = by.get(r.id); if (c && !kept.has(r.id) && words(c.title) === words(r.title)) out.set(r.id, c.id); }
+  return out;
+}
+
 /** The host counts actions, not commands: a screen's count is its command's, so what a person looks up often rises like anything else. */
-export function withScreenUse(usage: ReadonlyMap<string, number>, rows: readonly PaletteItem[]): ReadonlyMap<string, number> {
+export function withScreenUse(usage: ReadonlyMap<string, number>, rows: readonly PaletteItem[], twice?: ReadonlyMap<string, string>): ReadonlyMap<string, number> {
   const out = new Map(usage);
+  for (const [action, command] of twice ?? []) { const n = usage.get(action); if (n) out.set(command, Math.max(n, out.get(command) ?? 0)); }
   for (const r of rows) {
     const d = launchOf(r);
     const n = d?.from === "app" && d.command.mode === "screen" ? usage.get(`action:${d.command.action}`) : undefined;

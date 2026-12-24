@@ -2,7 +2,7 @@
 // the tile shows. Pure. The pin itself stays the copy that was sent (core/pins.ts); this is only what was read since, through the
 // read-only actions the apps offer. What cannot be read is told apart from what is gone: only the app's own word makes a thing gone.
 import { dayShown, daysLeft, leftWords } from "./dates";
-import { whenIn } from "./capture";
+import { whenIn } from "@mini/sdk/write-down";
 import { cutAtLine, isDay, noteLines, NOTE_MAX, type LiveRef, type NoteLine, type NotePin } from "./pins";
 import type { ActionRef } from "./types";
 

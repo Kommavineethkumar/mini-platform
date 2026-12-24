@@ -68,6 +68,8 @@ export interface Desk {
   cook: (id: string, servings?: number) => void;
   /** Puts a text into Notes as a new note. Not there while Notes is not installed or is off. `done`: what is said then. */
   toNote?: (text: string, done: string) => void;
+  /** Opens Recipes to put the shopping list in a note every week. Not there without Recipes and Notes. */
+  everyWeek?: () => void;
 }
 
 /** The lines of a dish as they are typed, headings with their colon. */

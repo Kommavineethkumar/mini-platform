@@ -43,6 +43,14 @@ it("is unread when it is back, also when it had been read, and changes nothing i
   expect(items[1].note.readAt).toBe(9);
 });
 
+it("does not bring back a task that was finished or went to somebody else meanwhile", () => {
+  const read = item("1", "a", 5, 8), settled: InboxItem = { ...read, note: { ...read.note, settled: true } }, s = snoozeOf([read], NOW, 1);
+  const { here, away, back } = putAway([settled], [s], NOW);
+  expect([here.map((i) => i.note.readAt), away.length, back.size]).toEqual([[8], 0, 0]);
+  // Something else about it is still unread: that comes back.
+  expect(putAway([settled, item("2", "a", 6)], [s], NOW).back.size).toBe(1);
+});
+
 it("still has one that is older than what the Portal answers with, but not one that is gone", () => {
   const s = snoozeOf([item("old", "a", 5)], NOW, 1), other = snoozeOf([item("x", "b", 5, null, "org_2")], NOW, 1);
   const full = Array.from({ length: NOTES_KEPT }, (_, i) => item(`n${i}`, "z", 100 + i));

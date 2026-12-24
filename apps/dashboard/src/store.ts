@@ -1,7 +1,7 @@
 // The Dashboard's state, held in signals so that a refresh redraws one widget and nothing else:
 // the document (layout), edit mode, the widget declarations, and one state signal per widget instance.
 import { batch, computed, effect, signal, untracked, type Signal } from "@preact/signals";
-import { DashError, asDashError, type ActivityRow, type HostApi, type RequestsResult } from "./client";
+import { DashError, asDashError, type ActivityRow, type HostApi, type PressOptions, type RequestsResult } from "./client";
 import { ACTIVITY_CAP, INVOKE_CAP, heard, libraryTarget, pressRefused, refusedAccess, stoppedPart, takenIn, takenLine, tileNeeds, type AccessWord, type FollowedCap, type Taken, type TakenRecord } from "./core/accessTaken";
 import { applyMap } from "./core/mapping";
 import { normalizeWidgetData, emptyData, undoAnswer } from "./core/data";
@@ -21,7 +21,7 @@ import { addCommandCenter, presetDoc, presetOf, type PresetId } from "./core/pre
 import { NO_POLICY, chooseDoc, parsePolicy, parseTeamLayout, resolveInline, type DashPolicy, type TeamLayout } from "./core/orgPolicy";
 import { labOn } from "./core/labs";
 import { Scheduler, realClock, type Clock } from "./core/scheduler";
-import { SETUP_DISMISSED_KEY, SETUP_PROGRESS_KEY, readSetup, type PulseData, type SetupFlags, type SetupProgress } from "./core/setup";
+import { SETUP_DISMISSED_KEY, SETUP_PROGRESS_KEY, readSetup, savedSetup, type PulseData, type SetupFlags, type SetupProgress } from "./core/setup";
 import { DATES_HIDDEN_KEY } from "./core/dates";
 import { GOALS_HIDDEN_KEY } from "./core/goals";
 import { TEAM_HIDDEN_KEY } from "./core/teamToday";
@@ -337,7 +337,9 @@ export class Store {
       const validId = (entry: any): entry is { id: string } => entry && typeof entry.id === "string" && /^[\w-]{1,100}$/.test(entry.id);
       const old = (Array.isArray(legacy) ? legacy : []).filter((entry) => validId(entry) && !seen.has(entry.id));
       const queued = entries.map((entry, index) => ({ entry, key: keys[index] })).filter(({ entry, key }) => validId(entry) && key === INBOX_PREFIX + entry.id);
-      const fresh = queued.filter(({ entry }) => !seen.has((entry as { id: string }).id));
+      // In the order they were asked for: the keys end in random letters.
+      const at = (entry: unknown) => { const n = (entry as { at?: unknown }).at; return typeof n === "number" ? n : 0; };
+      const fresh = queued.filter(({ entry }) => !seen.has((entry as { id: string }).id)).sort((a, b) => at(a.entry) - at(b.entry));
       const result = applyInbox(this.doc.value, [...old, ...fresh.map(({ entry }) => entry)], this.decls.value);
       const { added, consumed } = result;
       for (const index of consumed) {
@@ -966,10 +968,10 @@ export class Store {
     return this.stopped(INVOKE_CAP) || !this.host.readDay ? Promise.resolve(null) : this.host.readDay(input).catch(() => null);
   }
 
-  /** Another app's action that changes something, on the person's press, unless other apps' actions were taken back. `asked`: it waits for their yes. */
-  changeOther(action: string, input: unknown, asked?: () => void): Promise<unknown> {
+  /** Another app's action that changes something, on the person's press, unless other apps' actions were taken back. A question from Mini is waited for (`o`). */
+  changeOther(action: string, input: unknown, o?: PressOptions): Promise<unknown> {
     const stop = this.stopped(INVOKE_CAP);
-    return stop ? Promise.reject(stop) : this.host.invokePerson(action, input, asked);
+    return stop ? Promise.reject(stop) : this.host.invokePerson(action, input, o);
   }
 
   /** For a tile: the line it shows while stopped, or undefined. Reads the record, so the tile redraws when it comes or goes. */
@@ -1061,7 +1063,7 @@ export class Store {
     const [dismissed, progress] = await Promise.all([this.kvSafe(() => this.kv.get(SETUP_DISMISSED_KEY, ws)), this.kvSafe(() => this.kv.get(SETUP_PROGRESS_KEY, ws))]);
     // A step done while the read was in flight stays done.
     const read = readSetup(dismissed, progress), cur = this.setup.value;
-    this.setup.value = cur ? { dismissed: read.dismissed || cur.dismissed, asked: read.asked || cur.asked, explored: read.explored || cur.explored } : read;
+    this.setup.value = cur ? { dismissed: read.dismissed || cur.dismissed, asked: read.asked || cur.asked, explored: read.explored || cur.explored, goals: [...new Set([...read.goals, ...cur.goals])] } : read;
   }
 
   /** A step the layout cannot show by itself happened (asked the agent, opened the widget gallery). */
@@ -1071,7 +1073,43 @@ export class Store {
     const next = { ...cur, [step]: true };
     this.setup.value = next;
     const ws = this.workspace();
-    void this.kvSafe(() => this.kv.set(SETUP_PROGRESS_KEY, { asked: next.asked, explored: next.explored }, ws));
+    void this.kvSafe(() => this.kv.set(SETUP_PROGRESS_KEY, savedSetup(next), ws));
+  }
+
+  /** The first card started a goal: remembered once, so the card can step back after the second (core/firstCard.ts). */
+  noteGoal(id: string): void {
+    const cur = this.setup.value ?? readSetup(false, null);
+    if (cur.goals.includes(id)) return;
+    const next = { ...cur, goals: [...cur.goals, id] };
+    this.setup.value = next;
+    const ws = this.workspace();
+    void this.kvSafe(() => this.kv.set(SETUP_PROGRESS_KEY, savedSetup(next), ws));
+  }
+
+  /** The apps this workspace has, for the first card's goals; null when the host will not say. */
+  readonly installed = signal<string[] | null>(null);
+  async loadInstalled(): Promise<void> {
+    const epoch = this.epoch;
+    const out = await this.host.summary().catch(() => null);
+    if (out && epoch === this.epoch) this.installed.value = [...new Set([...out.apps.map((a) => a.id), ...this.decls.value.map((d) => d.appId)])];
+  }
+
+  /** Whether the Agent has a model to think with (`agent.ready.v1`); null when it is not there, or too old to say. */
+  readonly agentModel = signal<boolean | null>(null);
+  async loadAgentModel(): Promise<boolean | null> {
+    const epoch = this.epoch;
+    const out = (await this.readOther("agent.ready.v1", {}).catch(() => null)) as { model?: unknown } | null;
+    const model = typeof out?.model === "boolean" ? out.model : null;
+    if (epoch === this.epoch) this.agentModel.value = model;
+    return model;
+  }
+
+  /** Both have been asked for once, so the first card is drawn whole instead of filling in. */
+  readonly firstRead = signal(false);
+  async loadFirst(): Promise<void> {
+    if (!this.setup.value || this.setup.value.dismissed) return;
+    await Promise.all([this.loadInstalled(), this.loadAgentModel()]);
+    this.firstRead.value = true;
   }
 
   /** Team today (ui/TeamToday.tsx), the team's dates (ui/TeamDates.tsx) and its goals (ui/Goals.tsx): whether this person hid the card in this workspace. Null until it is read. */
@@ -1100,6 +1138,8 @@ export class Store {
   async loadPulse(): Promise<void> {
     const [requests, activity, runs] = await Promise.all([this.cachedRequests().catch(() => null), this.cachedActivity(200).catch(() => null), this.cachedAgentRuns(20).catch(() => null)]);
     this.pulse.value = { requests, activity, at: this.now(), runs: (runs as { runs?: unknown[] } | null)?.runs ?? null };
+    // Only while the first card shows, and only until the answer is yes: a model connected meanwhile ticks its step.
+    if (this.firstRead.value && !this.setup.value?.dismissed && this.agentModel.value !== true) void this.loadAgentModel();
   }
 
   // ---------------------------------------------------------------- answering in place (NTF-05)
