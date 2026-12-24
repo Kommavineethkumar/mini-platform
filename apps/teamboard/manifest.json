@@ -651,6 +651,15 @@
       }
     }
   ],
+  "settings": [
+    {
+      "key": "labsWalkBoard",
+      "type": "boolean",
+      "title": "Labs: Walk the board",
+      "description": "Adds Walk the board to the board's More menu: a large view for a stand-up that goes one person at a time (then unassigned tasks, then bots) through what is in progress, blocked or overdue, done recently and next. Press a task to open it, use the buttons or the arrow keys to move on, and mark who is away. A quiet clock shows the time so far, with a guide per person that you can change or turn off, and the end is a short summary to copy. It goes by the tasks on this board and when they last changed, changes no task and tells nobody. Off by default; also in Settings › Labs.",
+      "default": false
+    }
+  ],
   "orgSettings": [
     {
       "default": "simple",
