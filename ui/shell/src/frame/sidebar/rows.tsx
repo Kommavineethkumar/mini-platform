@@ -137,6 +137,8 @@ function Meta({ v }: { v: RowView }) {
 
 export interface MenuAt {
   e: SbEntry; x: number; y: number; snooze?: boolean;
+  /** On a project's Contents page: the project the row is of, when that need not be the one the sidebar shows. */
+  project?: string;
   /** With `snooze`: the "Pick a time…" panel (SnoozePicker.tsx) in place of the four choices. */
   pick?: boolean;
   /** Rooms with the Kin lab on, for a row that has kin: the menu offers "Show related" (or "Hide related" when it is shown). */
@@ -518,7 +520,7 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
   const dangerActs = shownActs.filter((a) => a.destructive);
   const runDangerActs = run ? runActs.filter((a) => a.destructive) : [];
   // Projects (labs.projects): out of the project the sidebar shows, or into one.
-  const inProject = projectMenuFor([e], m), toTeam = shareRowMenu(e);
+  const inProject = projectMenuFor([e], m), toTeam = shareRowMenu(e, m.project);
   // Pages across workspaces (labs.pagesacross): to another of the person's workspaces.
   useAcross();
   const across = acrossMenuFor([e], m);

@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.71.0",
+    "version": "1.72.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -91,7 +91,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.68.0",
+    "version": "1.69.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -138,7 +138,7 @@
     }
   },
   "dev.mini.canvas": {
-    "version": "0.26.0",
+    "version": "0.27.1",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -365,7 +365,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.59.0",
+    "version": "1.59.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -428,7 +428,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.36.0",
+    "version": "1.37.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -562,7 +562,7 @@
     }
   },
   "dev.mini.remote": {
-    "version": "1.21.0",
+    "version": "1.22.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -639,7 +639,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.41.0",
+    "version": "1.41.1",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -716,7 +716,7 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.19.1",
+    "version": "0.21.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
