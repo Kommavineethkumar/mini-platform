@@ -95,7 +95,7 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
       const r = await trips.call("trips.update.v1", { trip: trip.id, ...v }, made.current);
       setOpen(null);
       const now = await desk.reload(), out = now && r.trip.from ? now.outside.length : 0;
-      desk.tell(`Saved: ${r.trip.name}`, r.undo, out > data.outside.length ? `Outside the new dates: ${plural(out, "thing")}` : r.schedule);
+      desk.tell(`Saved: ${r.trip.name}`, r.undo, [r.schedule, out > data.outside.length && `Outside the new dates: ${plural(out, "thing")}`].filter(Boolean).join(". ") || undefined);
       calendar.look();
     }} />}
     {open === "export" && <ExportTrip trip={trip} desk={desk} hasDetails={data.bookings.some((b) => b.code || b.phone || b.note)} onClose={() => setOpen(null)} />}

@@ -404,7 +404,12 @@ export function full(c: Contents): Contents {
 /** What goes along when a trip moves by `days`: what is on the plan, what is still to book, and what to do before it by a day. What is
  *  booked has its dates from somebody else, and what is done keeps the day it was due. `only`: the ids of the only things to move. */
 export function movedAlong(c: Contents, days: number, only?: readonly string[]): { contents: Contents; moved: string[] } {
-  const moved: string[] = [], goes = (id: string): boolean => (only && !only.includes(id) ? false : (moved.push(id), true));
+  const moved: string[] = [];
+  const goes = (id: string): boolean => {
+    if (only && !only.includes(id)) return false;
+    moved.push(id);
+    return true;
+  };
   if (!days) return { contents: c, moved };
   return {
     contents: {
