@@ -20,7 +20,7 @@ import { kindName } from "./kinds";
 import { isLocked } from "./layerFlags";
 import { rememberStickyColour } from "./stickyColour";
 import { useBoardMoving } from "./ColourBar";
-import { BAR_FILLS, BAR_MARGIN, colourOps, colourable, currentColour, fingerSized, inSight, placeBar, screenBounds, type BarFill, type ScreenRect } from "./recolour";
+import { BAR_FILLS, BAR_MARGIN, colourOps, colourable, currentColour, dockRoom, fingerSized, inSight, placeBar, screenBounds, type BarFill, type ScreenRect } from "./recolour";
 import { FRAME_LABEL, LINE } from "./textLayout";
 
 /** The Canvas's own `labsDroplet` setting. */
@@ -162,7 +162,7 @@ export function SelectionDroplet(p: SelectionDropletProps) {
   items.push({ id: "done", label: "Done", text: "Done", gather: true, run: p.clear });
 
   const touch = fingerSized();
-  const w = stage.clientWidth, h = stage.clientHeight;
+  const w = stage.clientWidth, h = stage.clientHeight - dockRoom(stage);
   const at = placeBar(overNames(sel, ids, p), rowSize(items, touch ? DROP.touch : DROP.size), { w, h });
   return (
     <Droplet class="canvas-droplet" label={ids.length === 1 ? "Selection" : `Selection of ${ids.length} shapes`} title={selectionTitle(p.doc, ids)}

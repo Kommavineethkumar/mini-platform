@@ -78,6 +78,9 @@ export function screenBounds(rects: readonly ScreenRect[], vp: Viewport): Screen
 export const inSight = (sel: ScreenRect, stage: { w: number; h: number }): boolean =>
   !stage.w || !stage.h || (sel.x + sel.w > 0 && sel.x < stage.w && sel.y + sel.h > 0 && sel.y < stage.h);
 
+/** The room at the foot of the stage that the agent's pill takes (boardDock.css --dock-h): the bar stays above it. */
+export const dockRoom = (stage: Element): number => (stage.querySelector(".board-dock") ? 60 : 0);
+
 /** Space between the bar and the selection, and between the bar and the stage's edge. */
 export const BAR_GAP = 10, BAR_MARGIN = 8;
 

@@ -14,7 +14,7 @@ import { FRAME_LABEL } from "./textLayout";
 import { thingOf } from "./things";
 import { rememberStickyColour } from "./stickyColour";
 import { sizableIn, sizeNow, TEXT_SIZES, type SizeChoice } from "./textSize";
-import { BAR_FILLS, barSize, colourOps, colourable, currentColour, fingerSized, inSight, overAdd, placeBar, screenBounds, type BarFill, type ScreenRect } from "./recolour";
+import { BAR_FILLS, barSize, colourOps, colourable, currentColour, dockRoom, fingerSized, inSight, overAdd, placeBar, screenBounds, type BarFill, type ScreenRect } from "./recolour";
 
 /** How tall a frame's name is above the frame, with the space round it, and about how wide its words are, in screen pixels at any zoom. */
 const TITLE = FRAME_LABEL.size + 2 * FRAME_LABEL.gap;
@@ -145,7 +145,7 @@ export function ColourBar(p: ColourBarProps) {
   const stage = p.stageRef.current;
   if (!sel || !stage || !inSight(sel, { w: stage.clientWidth, h: stage.clientHeight })) return null;
   const size = barSize((ids.length ? BAR_FILLS.length : 0) + (sized.length ? 1 : 0), fingerSized());
-  const at = placeBar(sel, size, { w: stage.clientWidth, h: stage.clientHeight }, p.near && coveredBy(p, rects));
+  const at = placeBar(sel, size, { w: stage.clientWidth, h: stage.clientHeight - dockRoom(stage) }, p.near && coveredBy(p, rects));
   const now = currentColour(p.doc, ids);
   const pick = (fill: BarFill) => {
     // The next sticky placed takes this colour too, so a run of stickies looks alike.
