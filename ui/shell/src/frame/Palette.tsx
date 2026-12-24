@@ -1131,7 +1131,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           id: `sysapp:${sys.path}`,
           kind: "sysapp",
           title: sys.name,
-          sub: sys.about ?? sys.path,
+          // What the system says the app is; where it is kept is beside the list, once.
+          sub: sys.about,
           keywords: ["app", "application", sys.bundleId ?? "", ...(sys.keywords ?? [])],
           icon: "laptop",
           data: sys,

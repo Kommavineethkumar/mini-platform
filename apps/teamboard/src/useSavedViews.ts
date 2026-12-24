@@ -85,10 +85,11 @@ export function useViewStore({ on, ctx, personal, canWrite }: { on: boolean; ctx
       await r.update(id, value, { ifSeq: now.seq });
       return { ...value, id };
     });
-    /** The name it had. */
-    const rename = (id: string, name: string) => change<string>(async (r) => {
+    /** The name it had. Undo gives the name it was given: a teammate's newer one stays. */
+    const rename = (id: string, name: string, given?: string) => change<string>(async (r) => {
       const was = r.get(id)?.value, next = cleanName(name);
       if (!was) return new No(VIEW_GONE);
+      if (given !== undefined && was.name !== given) return new No(VIEW_CHANGED);
       if (next && was.name !== next) await r.patch(id, { name: next }, was);
       return was.name;
     });
@@ -101,11 +102,11 @@ export function useViewStore({ on, ctx, personal, canWrite }: { on: boolean; ctx
         const now = await put(was.id, was.at, (r) => ({ ...entryOf(was), by: by(r), at: Math.max(Date.now(), was.at + 1), shows }));
         return now && { now, back: async () => !!(await put(was.id, now.at, () => entryOf(was))) };
       },
-      rename: async (id, name) => { const old = await rename(id, name); return old === null ? null : async () => (await rename(id, old)) !== null; },
+      rename: async (id, name) => { const old = await rename(id, name); return old === null ? null : async () => (await rename(id, old, cleanName(name) || old)) !== null; },
       remove: (id) => change<TakeBack>(async (r) => {
-        const was = r.get(id)?.value;
+        const seen = r.get(id), was = seen?.value;
         if (!was) return new No(VIEW_GONE);
-        await r.remove(id);
+        await r.remove(id, { ifSeq: seen.seq });
         return async () => (await change<true>(async (to) => (to.scope.key !== r.scope.key || to.get(id) ? true : add(to, id, was)))) === true;
       }),
     };
