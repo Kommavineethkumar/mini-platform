@@ -1287,6 +1287,12 @@ button.due-day:focus-visible { outline: 2px solid var(--focus-ring); outline-off
 :root[data-contrast="more"] .tb-in-people { border-color: var(--hair3); }
 @media (prefers-contrast: more) { .tb-in-people { border-color: var(--hair3); } }
 /* Is it here already? (Labs): tasks with nearly the same title, under the box a new one is typed in. */
+/* One line as a task (Labs, TaskLine.tsx): what was read from the end of the line. */
+.line-read { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.line-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; margin: 0; padding: 0; list-style: none; }
+.line-chips > li { min-width: 0; max-width: 100%; }
+.line-taken { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); overflow-wrap: anywhere; }
+.line-where { margin: 0; color: var(--muted); font-size: var(--fs-meta); }
 .here { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; scroll-margin-bottom: var(--sp-12); }
 .here-cap { font-size: var(--fs-meta); color: var(--muted); }
 .here > ul { list-style: none; margin: 0 calc(-1 * var(--sp-1)); padding: 0; }
