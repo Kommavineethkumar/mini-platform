@@ -29,8 +29,8 @@ const newsMeta = (what: "added" | "changed" | undefined, who: string | undefined
 const editNote = (where: string | undefined, who: string | undefined) => `Changes for everyone in ${where}.${who ? ` ${who} wrote it last.` : ""}`;
 
 /** One deck: its cards, and what can be done with them. */
-export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack, onReview, onAll, onRound, onJoin, onAdd }: {
-  id: string; stamp: number; decks: DeckRow[]; team?: TeamDecks; /** How many new cards a day the person chose. */ limit: number; tell: Tell; refresh: () => Promise<void>; onBack: () => void; onReview: () => void; /** Every card, due or not. */ onAll: () => void; onRound: (deck: DeckRow) => Promise<void>; onJoin: (round: { id: string; name: string }) => void; onAdd: (how: "one" | "list") => void;
+export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack, onReview, onAll, onRound, onJoin, onAdd, onExport }: {
+  id: string; stamp: number; decks: DeckRow[]; team?: TeamDecks; /** How many new cards a day the person chose. */ limit: number; tell: Tell; refresh: () => Promise<void>; onBack: () => void; onReview: () => void; /** Every card, due or not. */ onAll: () => void; onRound: (deck: DeckRow) => Promise<void>; onJoin: (round: { id: string; name: string }) => void; onAdd: (how: "one" | "list") => void; onExport: () => void;
 }) {
   const [data, setData] = useState<{ deck: DeckRow; cards: CardRow[] } | null>(null);
   const [error, setError] = useState("");
@@ -110,7 +110,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
         <More label="More" items={[
           { label: "Paste a list", icon: "list", onSelect: () => onAdd("list") },
           ...(inUse ? [{ label: "Go through all cards", icon: "layers" as const, onSelect: onAll }] : []),
-          ...(cards.length ? [{ label: "Copy as text", icon: "copy" as const, onSelect: () => setOpen({ kind: "export" }) }] : []),
+          ...(cards.length ? [{ label: "Copy as text", icon: "copy" as const, onSelect: () => setOpen({ kind: "export" }) }, { label: "Export", icon: "download" as const, onSelect: onExport }] : []),
           { label: "Rename deck", icon: "edit", onSelect: () => setOpen({ kind: "rename" }) },
           ...(mayStart ? [{ label: "Start a live round", icon: "play" as const, onSelect: () => run(() => onRound(deck)) }, ...(plan ? [] : [{ label: "Set a time for a live round", icon: "clock" as const, onSelect: () => setOpen({ kind: "plan" }) }])] : []),
           ...(team?.mayWrite && cards.length && deck.team?.place === team.key && !team.dayFor(deck.team.id) ? [{ label: "Set a day to know it by", icon: "cal" as const, onSelect: () => setOpen({ kind: "by" }) }] : []),

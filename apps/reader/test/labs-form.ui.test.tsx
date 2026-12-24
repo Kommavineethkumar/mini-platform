@@ -107,7 +107,7 @@ describe("on", () => {
     expect(status()).toBe("2 of 4 still blank, 1 required");
     expect(rows().map((r) => r.textContent)).toEqual(["Signed byRequiredp. 2Signature", "Date of birthp. 1", "Stampp. 3Signature"]);
     expect(panel()?.textContent).toContain("Signatures to check");
-    expect(panel()?.textContent).toContain("Reader does not fill in forms.");
+    expect(panel()?.textContent).toContain("This goes by what is saved in the file.");
     expect(host.innerHTML).not.toContain("Ann Lee");
   });
   it("goes to a field and lights it, turned with the page, until the panel closes", async () => {
