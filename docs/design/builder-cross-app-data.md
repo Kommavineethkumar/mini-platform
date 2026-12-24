@@ -1,7 +1,8 @@
 # Reading other apps' data (Builder)
 
 An app made from a sentence started empty. A person who keeps notes or tasks in Mini could not ask for "my notes at a
-glance". Now a generated app can read what another app offers, with the person's say-so, and it can only read.
+glance". Now a generated app can read what another app offers, with the person's say-so, and it can only read. Handing one
+thing to another app is a separate call, `mini.send` ([builder-app-sends.md](builder-app-sends.md)).
 
 ## What the platform gives (checked, not changed)
 
