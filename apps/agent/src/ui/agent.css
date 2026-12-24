@@ -495,6 +495,8 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .mem-text { flex: 1; min-width: 0; font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; }
 .mem-sub { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-05); overflow-wrap: anywhere; }
 
+/* The small label over a list or a section reads in sentence case, like every other label in the app. */
+.cap { letter-spacing: .01em; text-transform: none; }
 /* A details section with nothing in it: its line keeps the same step under the heading as a section with rows. */
 .cap + .ag-insp-empty, .cap + .todo { margin-top: var(--sp-1); }
 .ag-ctx-breakdown > .cap + .ag-insp-empty { margin-top: 0; }
