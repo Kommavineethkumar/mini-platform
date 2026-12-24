@@ -13,6 +13,8 @@ import { placeOf, type TaskPlace } from "./focusTasks";
 import { taskIdOf } from "./planned";
 import { KEPT_BLOCKS } from "./spentTime";
 import { aboutChoices, focusWidget, lengthChoices, startChoice } from "./widget";
+import { AWAY_LAB, labOn } from "./labs";
+import { packPauses, parsePauses, pauseOf, PAUSES_KEY, withPause } from "./pauses";
 import { showBlock } from "./blockActivity";
 import { BREAK_KEY, breakNow, endBreak, startBreak } from "./takeBreak";
 import { tellTimes, timeToStart, togetherAnswered, togetherDue } from "./togetherStart";

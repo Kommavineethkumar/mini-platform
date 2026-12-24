@@ -64,7 +64,7 @@ const PLACE: Record<Make, string> = { task: "the Team board", note: "Notes" };
 const quote = (t: Thought) => `“${t.text.length > 40 ? `${[...t.text].slice(0, 39).join("").trimEnd()}…` : t.text}”`;
 
 /** The thoughts that wait, with what can be done with each. Shown only while no block runs. */
-export function ParkedList({ parked, workspace, project, shared }: { parked: Parked; workspace: string; project?: string; shared: boolean }) {
+export function ParkedList({ parked, title = "Parked thoughts", workspace, project, shared }: { parked: Parked; title?: string; workspace: string; project?: string; shared: boolean }) {
   const [can, setCan] = useState<Make[]>([]);
   const [shown, setShown] = useState(FIRST);
   const [busy, setBusy] = useState<Busy[]>([]);
@@ -179,7 +179,7 @@ export function ParkedList({ parked, workspace, project, shared }: { parked: Par
   const rest = parked.thoughts.length - shown;
   if (!any && !cleared.length && !line && !problem && !unfinished && !parked.failed && !parked.unsaved.length) return null;
   return <section class="recent parked" aria-labelledby="parked-h">
-    <h2 id="parked-h">Parked thoughts</h2>
+    <h2 id="parked-h">{title}</h2>
     {unfinished && <ParkField parked={parked} />}
     {!unfinished && <Unsaved parked={parked} />}
     {parked.failed && <p class="lab-line">Your parked thoughts could not be read. <LinkButton size="inline" onClick={parked.reload}>Try again</LinkButton></p>}
@@ -192,6 +192,7 @@ export function ParkedList({ parked, workspace, project, shared }: { parked: Par
         };
         return <li key={t.id}>
           <span id={textId} class="parked-t">{t.text}</span>
+          {t.from && <span class="parked-note">From <bdi>{t.from}</bdi></span>}
           <span class="parked-acts">
             {can.includes("task") && button("task", "Make it a task", () => void make(t, "task"))}
             {can.includes("note") && button("note", "Keep as a note", () => void make(t, "note"))}
