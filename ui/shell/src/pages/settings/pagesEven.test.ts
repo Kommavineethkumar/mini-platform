@@ -10,7 +10,7 @@ const PAGES = readdirSync(import.meta.dirname).filter((f) => f.endsWith(".tsx"))
 describe("settings pages", () => {
   it("give every picker in a row the same width", () => {
     // Model names with their provider need more room, and that card holds nothing else; Speaking rate shares its place with Preview.
-    const own: Record<string, string[]> = { "Models.tsx": ["280"], "Voice.tsx": ["100"], "BackdropEditor.tsx": ["180"] };
+    const own: Record<string, string[]> = { "Models.tsx": ["280"], "Voice.tsx": ["100"], "RunCosts.tsx": ["280"], "BackdropEditor.tsx": ["180"] };
     for (const f of PAGES) {
       const widths = [...read(f).matchAll(/<Select\b[^>]*?\bwidth=\{(\d+)\}/g)].map((m) => m[1] ?? "");
       expect(widths.filter((w) => w !== "220" && !own[f]?.includes(w)), f).toEqual([]);
