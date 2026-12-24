@@ -122,7 +122,7 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
       </header>
       {said && <Banner tone="warn" role="alert" title={said} onDismiss={() => setSaid(undefined)} />}
       {!said && open && !now && <Banner tone="info" role="status" title={`${open.app.mine ? "You" : open.app.by} stopped showing this app.`}>You can still make a copy of what is on screen.</Banner>}
-      {!said && newer && <Banner tone="info" role="status" title={`Version ${newer.number} is here.`} action={<Button size="sm" onClick={() => void load(newer)}>Show it</Button>} />}
+      {!said && newer && <Banner tone="info" role="status" title={`Version ${newer.number} is here.`} action={<Button size="sm" onClick={() => void load(newer)}>Show it</Button>}>{newer.changed}</Banner>}
       <div class="bd-team-work">
         <section class="bd-team-try" aria-label="Try it">
           {open && showing ? <TeamPreview key={`${showing.app.key} ${showing.app.version}`} open={showing} theme={theme} pointing={pointing && side === "theirs"} part={side === "theirs" ? part : null} {...(glow ? { glow } : {})}
@@ -135,6 +135,7 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
         {app && (
           <aside class="bd-team-side" aria-label="What people say">
             {app.question && <p class="bd-team-question"><b>{of ? (app.mine ? "You changed" : `${app.by} changed`) : app.mine ? "You asked" : `${app.by} asks`}</b> {app.question}</p>}
+            {open?.app.changed && <p class="bd-team-question"><b>New in version {number}</b> {open.app.changed}</p>}
             {of && !target && <p class="muted small">The app that this was suggested for isn't shown any more.</p>}
             {app.used && target && <p class="muted small">{target.mine ? "You" : target.by} used it as version {app.used.number}.</p>}
             {target?.mine && moved && <p class="muted small">{app.by} started from version {of?.number}. What you changed after that isn't in this one. If you use it, Undo brings your version back.</p>}

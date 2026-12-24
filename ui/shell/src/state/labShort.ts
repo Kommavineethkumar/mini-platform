@@ -35,6 +35,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   exthole: "On an extension's store page, see what it does and what Mini can already do.",
   designpick: "Pick part of a page and tell the Agent what to change.",
   pagemarkup: "Picture a page, number what you mean and cover what is private.",
+  pageguide: "Do it once on a website and get the steps with pictures.",
   practice: "Build and test an action for a website on a safe copy of the page.",
   pagechecks: "Do something on a page once, then have Mini repeat it and say if it still works.",
   player: "Pause, move and mute what plays in another tab, from the top bar of any app.",
@@ -343,6 +344,9 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   sharedfiles: "Share a copy of a file with your team, and see what they shared.",
   clearcopies: "Finds files you have twice, says which to keep, and clears the rest at once.",
   askfolder: "Finds where your files talk about a question, and answers from there.",
+  picturesready: "Makes small copies of your photos that don't say where they were taken.",
+  zipfiles: "See and use what is in a zip without unpacking it, or make one.",
+  cleanpapers: "Makes one clean PDF from photos of papers, on this device.",
   // Editor
   twofiles: "Keep one file open to read beside the one you are writing.",
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",
