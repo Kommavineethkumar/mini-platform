@@ -660,15 +660,15 @@ export const LABS: readonly Lab[] = [
   {
     id: "copycall",
     name: "See the command behind an action",
-    get sentence() { return `${isApplePlatform() ? "Hold Option in the command bar or over an app's top-bar actions, or press" : "Press"} Show calls in the command bar's footer${isApplePlatform() ? "" : ` (${formatShortcut("Mod+Shift+.")})`} to see the command line behind each one, ready to copy.`; },
-    get where() { return `Command bar (${formatShortcut("Mod+K")}) and top-bar actions, ${isApplePlatform() ? "holding Option or with" : "with"} Show calls`; },
+    get sentence() { return `${isApplePlatform() ? "Hold Option in the command bar or over an app's top-bar actions, or press" : "Press"} Show commands in the command bar's footer${isApplePlatform() ? "" : ` (${formatShortcut("Mod+Shift+.")})`} to see the command line behind each one, ready to copy.`; },
+    get where() { return `Command bar (${formatShortcut("Mod+K")}) and top-bar actions, ${isApplePlatform() ? "holding Option or with" : "with"} Show commands`; },
     switch: { kind: "core", key: "labs.copycall" },
     place: "commands",
   },
   {
     id: "hyper",
-    name: "Hyper key",
-    get sentence() { return `A layer of Hyper chords (${hyperKeys(osOf(platformKind()))} held together, or Caps Lock), and a map of the window that lights every Hyper chord while you hold it.`; },
+    name: "A spare key for shortcuts",
+    get sentence() { return `A layer of Hyper shortcuts (${hyperKeys(osOf(platformKind()))} held together, or Caps Lock), and a map of the window that lights every Hyper shortcut while you hold it.`; },
     where: "Settings › Shortcuts",
     switch: { kind: "core", key: "labs.hyper" },
     place: "commands",
@@ -796,7 +796,7 @@ export const LABS: readonly Lab[] = [
   // Not from the hub's ranking: a design post's before-and-after line that sweeps a redesign in (state/themeWipe.ts).
   {
     id: "wipe",
-    name: "Theme wipe",
+    name: "New themes sweep across",
     sentence: "A line sweeps across the window and brings in the new theme. Hold both Shift keys to go back to the theme you used before, and let go before the line lands to stay as you are.",
     where: "Settings › Appearance, the Themes gallery, the Look panel, or both Shift keys held",
     switch: { kind: "core", key: "labs.wipe" },
@@ -2821,9 +2821,9 @@ export const LABS: readonly Lab[] = [
   // (state/cueSheet.ts, state/cueSheetStore.ts, frame/CueSheet.tsx). No following other people's desks: that would send data.
   {
     id: "cuesheet",
-    name: "Cue sheet",
+    name: "Meeting plan",
     get sentence() { return `Each step sets out your panes, with a brief for the Agent. ${formatShortcut("Mod+Shift+G")} opens the list, then moves on, with Undo. The Agent sees a step, or drafts minutes, only when you press. Kept on this device, shared with no one.`; },
-    get where() { return `Sidebar: the Cue sheet chip while you are in a Room, ${formatShortcut("Mod+Shift+G")}, or the command bar: "Open the cue sheet"`; },
+    get where() { return `Sidebar: the Meeting plan chip while you are in a Room, ${formatShortcut("Mod+Shift+G")}, or the command bar: "Open the meeting plan"`; },
     switch: { kind: "core", key: "labs.cuesheet" },
     place: "sidebar",
   },
