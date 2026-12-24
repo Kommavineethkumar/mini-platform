@@ -225,7 +225,7 @@ it("exports to CSV only after a warning that the file is not encrypted", async (
   await start();
   await choose("Save a list without passwords…");
   expect(cardText()).toContain("This file is not encrypted");
-  expect(cardText()).toContain("It does not hold passwords");
+  expect(cardText()).toContain("It is not a backup: passwords");
   expect(createUrl).not.toHaveBeenCalled();
   await press("Cancel");
   expect(host.querySelector(".transfer-card")).toBeNull();

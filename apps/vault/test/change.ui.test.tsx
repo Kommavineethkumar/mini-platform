@@ -146,7 +146,7 @@ it("does not offer a save that could reach another login, and says where to do i
   await copied("Garden");
   expect(text()).toContain("“Garden shared” has the same site and username, so saving here could change the wrong one.");
   expect(find("Save new password")).toBeUndefined();
-  await press("Open Settings › Privacy and security › Vault");
+  await press("Open Vault settings");
   expect(mock.openView).toHaveBeenLastCalledWith({ app: "core", view: "settings", params: { section: "vault" } });
   expect(mock.cap).not.toHaveBeenCalled();
 });
@@ -439,7 +439,7 @@ it("tells of a change left half way after Mini was closed, how to finish it, and
   await press("Show how");
   expect(host.querySelector(".detail h3")?.textContent).toBe("Pear Mail");
   expect(text()).toContain("in Settings › Privacy and security › Vault, find that note under Notes, press Show and copy it. Then choose Pear Mail, Edit, and paste it as the password.");
-  await press("Open Settings › Privacy and security › Vault");
+  await press("Open Vault settings");
   expect(mock.openView).toHaveBeenLastCalledWith({ app: "core", view: "settings", params: { section: "vault" } });
   await press("Go to the copy");
   expect(host.querySelector(".detail h3")?.textContent).toBe(KEPT);
