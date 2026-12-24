@@ -12,6 +12,10 @@
   "views": [
     { "id": "main", "title": "Canvas", "slots": ["full-page", "pane"], "default": "full-page", "outsideLinks": true }
   ],
+  "intents": [
+    { "intent": "share.text", "title": "Put on a board", "view": "main" },
+    { "intent": "share.url", "title": "Put on a board", "view": "main" }
+  ],
   "capabilities": [
     { "id": "storage.kv", "reason": "Keep your canvas, and the changes you make offline, on this device" },
     { "id": "collab.messages", "reason": "Chat with the people on a shared canvas and mention them" },

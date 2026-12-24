@@ -249,7 +249,7 @@ export interface BoardViewProps {
   undoDelete?: () => void;
   dismissDeleted?: () => void;
   /** The notice after a hand-off landed (Put on a board, handoff.ts): where it came from, and the way back when there is one. */
-  landed?: { text: string; sub: string; icon: string; back?: string; trail?: ComponentChildren } | null;
+  landed?: { text: string; sub: string; icon: string; /** Nothing is on the board yet: the button that puts it there, in place of Undo. */ ask?: string; back?: string; trail?: ComponentChildren } | null;
   undoLanded?: () => void;
   dismissLanded?: () => void;
   openLandedBack?: () => void;
@@ -261,6 +261,8 @@ export interface BoardViewProps {
   sketchSince?: { frame: string; text: string; onShow: () => void; onDismiss: () => void } | null;
   /** Make an app from this (Builder), Start a session about this (Creative): the selection's words to another app. */
   sendSelection?: (to: "builder" | "creative") => void;
+  /** Send to…: the selection's words, or its page, to an app the person picks. */
+  shareSelection?: () => void;
   /** What the board's right-click menu (BoardContextMenu.tsx) needs beside the rest: what is under the pointer, the clipboard, and adding a shape there. */
   pressMenu?: { under(e: MouseEvent): { at: { x: number; y: number }; shape: ShapeId | null }; clipboard: BoardClipboard; duplicate(): void; add(kind: "sticky" | "text", at: { x: number; y: number }): void; frame(): void; unframe(): void; reshape(kind: ReshapeKind): void };
   setToast: Dispatch<StateUpdater<string | null>>;
@@ -699,15 +701,19 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   // The More menu: what a person reaches for now and then, each row only when it applies. The rest waits behind "More…".
   const moreDaily: MoreRow[] = [];
   // With a selection, its words can go to another app (handoff.ts); the rows show only then, first, as they are about it.
-  if (selection.length > 0 && !nav.presenting && p.sendSelection) {
+  const sending = selection.length > 0 && !nav.presenting && !!p.sendSelection;
+  if (sending && p.sendSelection) {
     const send = p.sendSelection;
     moreDaily.push({ label: "Make an app from this", icon: "puzzle", run: () => send("builder") });
     moreDaily.push({ label: "Start a session about this", icon: "users", run: () => send("creative") });
+    if (p.shareSelection) moreDaily.push({ label: "Send to…", icon: "send", run: p.shareSelection });
   }
   if (p.newBoard) moreDaily.push({ label: "New board", icon: "plus", run: p.newBoard });
   if (nav.canPresent) moreDaily.push({ label: "Present frames as slides", icon: "play", run: nav.startPresent });
   if (!readOnly) moreDaily.push({ label: "Start from a layout…", icon: "grid", run: () => p.setLayoutPicker(true) });
-  if (!readOnly) moreDaily.push({ label: "New mind map", icon: "plus", run: mind.start });
+  // The rows about the selection come first; a new map is not about it, so it waits behind "More…" while they show (ten rows).
+  const newMap: MoreRow[] = readOnly ? [] : [{ label: "New mind map", icon: "plus", run: mind.start }];
+  if (!sending) moreDaily.push(...newMap);
   if (diagram.shown) moreDaily.push({ label: "Describe a diagram", icon: "wand", run: diagram.open });
   moreDaily.push({ label: "Layers", icon: "layers", check: layersOpen, run: () => setLayersOpen(!layersOpen) });
   // A narrow pane folds Comments and the zoom figure into More; wide, they are on the bar.
@@ -715,11 +721,12 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   if (chat.status !== "off") moreDaily.push({ label: "Chat", icon: "users", check: chatOpen, sub: chat.unread > 0 && !chatOpen ? `${chat.unread} unread` : undefined, run: toggleChat });
   if (team) moreDaily.push({ label: "Workshop", icon: "list", check: workshopOpen, run: toggleWorkshop });
   if (reviewOn && room) moreDaily.push({ label: "Inspect", icon: "edit", check: reviewOpen, run: () => setReviewOpen(!reviewOpen) });
-  const moreRest: MoreRow[] = narrow ? [
+  const moreRest: MoreRow[] = sending ? [...newMap] : [];
+  if (narrow) moreRest.push(
     { label: "Zoom to fit", icon: "map", sub: `Now ${Math.round(vp.zoom * 100)}%`, run: fit },
     { label: "Zoom in", icon: "plus", run: () => zoomBy(1.25) },
     { label: "Zoom out", icon: "minus", run: () => zoomBy(1 / 1.25) },
-  ] : [];
+  );
   if (p.overview) { const ov = p.overview; moreRest.push({ label: "Overview", icon: "map", check: ov.on, run: () => ov.set(!ov.on) }); }
   moreRest.push(
     { label: "Board history", icon: "history", disabled: !past.available, run: past.show },
@@ -1102,7 +1109,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
  * The notice after a hand-off landed: what came and from where, Undo, and the way back to the app it came from when the sender
  * said how. Drawn as the kit's toast is, with a second button.
  */
-function ArrivalNotice({ text, sub, icon, back, trail, onUndo, onBack, onDismiss }: { text: string; sub: string; icon: string; back?: string; trail?: ComponentChildren; onUndo?: () => void; onBack?: () => void; onDismiss?: () => void }) {
+function ArrivalNotice({ text, sub, icon, ask, back, trail, onUndo, onBack, onDismiss }: { text: string; sub: string; icon: string; ask?: string; back?: string; trail?: ComponentChildren; onUndo?: () => void; onBack?: () => void; onDismiss?: () => void }) {
   const sourceId = useId();
   return (
     <div role="status" class="mini-toast handoff-notice">
@@ -1110,7 +1117,7 @@ function ArrivalNotice({ text, sub, icon, back, trail, onUndo, onBack, onDismiss
       {/* Trail (Labs): the whole path the work took, in place of "From X: title"; its chips are the ways back. */}
       {trail ? <span class="tt handoff-trail"><span class="sr-only">{text}</span>{trail}<span class="ts">{sub}</span></span> : <span class="tt"><span id={sourceId}>{text}</span><span class="ts">{sub}</span></span>}
       <span class="ta">
-        <Button size="sm" onClick={onUndo}>Undo</Button>
+        <Button size="sm" kind={ask ? "primary" : undefined} describedBy={ask ? sourceId : undefined} onClick={onUndo}>{ask ?? "Undo"}</Button>
         {back && onBack && <Button size="sm" kind="ghost" describedBy={trail ? undefined : sourceId} onClick={onBack}>{back}</Button>}
       </span>
       {onDismiss && <button type="button" class="ib tx" aria-label="Dismiss" title="Dismiss" onClick={onDismiss}><Icon name="x" size={13} /></button>}

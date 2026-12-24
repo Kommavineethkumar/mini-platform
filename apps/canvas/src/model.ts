@@ -93,6 +93,12 @@ export interface BoxShape {
    * rectangle with those words, which is also what a build that does not know the field shows. Unknown keys inside it are kept.
    */
   card?: unknown;
+  /**
+   * The web address a card stands for, when a page was sent here with "Put on a board" (sentBoard.ts): "Open page" under the
+   * selected card opens it. Its words are the page's title, site and excerpt. Read strictly (`pageOf`): anything but a plain http(s)
+   * address is read as none and the shape stands. A copy of the shape carries it; a build that does not know it keeps it.
+   */
+  page?: string;
 }
 
 /** The talk a made frame was talked over in: its key and nothing else. */
@@ -243,7 +249,7 @@ function validEnd(e: unknown): boolean {
 }
 
 /** What only a box stores. On a connector these are refused: left there, one would be read as geometry or a fill. */
-const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card"]);
+const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "page"]);
 
 /**
  * A connector is checked field by field. A box's field on one is refused; a key this build does not know is let

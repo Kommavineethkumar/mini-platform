@@ -121,7 +121,7 @@ import { useNavigation } from "./navigation";
 import { useBoardHistory } from "./useBoardHistory";
 import { DELETE_NOTICE_MS, deletedText } from "./deleteNotice";
 import {
-  APP_NAME, HANDOFF_SEEN_KEY, type BoardArrival, addSeen, arrivalOps, arrivalRefusal, arrivalSentence, arrivalSize, handoffId, readBoardArrival, readSeen,
+  APP_NAME, APPS_PATH, HANDOFF_SEEN_KEY, type BoardArrival, addSeen, arrivalOps, arrivalRefusal, arrivalSentence, arrivalSize, handoffId, readBoardArrival, readSeen, sentRefusal,
   selectionOutline, sendTo, sourceLine, toBuilder, toCreative, type AppKey, type Back, type CanvasBack,
 } from "./handoff";
 import { selectionScreen } from "./sketchToApp";
@@ -137,6 +137,9 @@ import { clearOnNextTouch, useSketchSince } from "./SketchSinceLine";
 import { sinceSpoken } from "./sketchSince";
 import { sketchInStepPlan } from "./screenSketch";
 import { MadeMarks, useMadeMarks } from "./MadeMark";
+import { readSent, sentAppName, sentId, type SentBack, type SentIn } from "@mini/kit";
+import { PageWays } from "./PageWays";
+import { pageWays, readSentBoard, sentBoardOps, sentProblem, sentSentence, sentSize, shareOf, type SentBoard } from "./sentBoard";
 import { StudyWays, studyLinksChanged, useStudyLinks } from "./StudyWays";
 import { READER_APP, keepStudyLinks, linksFor, readStudyArrival, readStudyLinks, readerParams, STUDY_LINKS_KEY, studyRefusal, studySentence, studyWays, type StudyArrival, type StudyWay } from "./studyArrival";
 import { treeToBoard } from "./graphBoard";
@@ -246,7 +249,7 @@ export function App() {
   const deleteLanding = useRef(false);
   // The notice after a hand-off landed on the board (Put on a board, handoff.ts): where it came from, Undo, and the way back.
   // Like the delete notice, it goes as soon as any other step lands in the undo history.
-  const [landed, setLanded] = useState<{ text: string; sub: string; from: AppKey; back?: Back; icon?: string; open?: { label: string; act: () => void }; at: number; trail?: TrailStop[]; title?: string; undone?: () => void; undo?: () => void } | null>(null);
+  const [landed, setLanded] = useState<{ text: string; sub: string; from?: AppKey; back?: Back; icon?: string; open?: { label: string; act: () => void }; at: number; trail?: TrailStop[]; title?: string; undone?: () => void; undo?: () => void; ask?: { label: string; act: () => void; no: () => void } } | null>(null);
   const arriveLanding = useRef(false);
   /** Arrive where you were sent (Labs, Trail; trailArrive.ts): what Trail last put on the board, for its moment. */
   const [boardArrival, setBoardArrival] = useState<BoardArrived | null>(null);
@@ -313,8 +316,10 @@ export function App() {
     void seamActs.current(args);
     linkOpen.current(args);
     inStepHint.current(args);
-    void arrivalActs.current(args);
+    if (!sentActs.current(args, false)) void arrivalActs.current(args);
   }), []);
+  /** Put on a board, for words and pages from any app (sentBoard.ts): set each render below. False for params that carry none. */
+  const sentActs = useRef<(params: unknown, first: boolean) => boolean>(() => false);
   /** Hand-offs (handoff.ts): put what another app sent on the board (set each render below, once the board helpers exist). */
   const arrivalActs = useRef<(params: unknown) => Promise<void>>(async () => {});
   /** Keeping the board in step (boardInStep.ts): set each render below, once the board helpers exist. */
@@ -324,7 +329,7 @@ export function App() {
   /** Everyone sees the made mark (madeIn.ts): set each render below, once the board helpers exist. */
   const madeActs = useRef<(frame: ShapeId, name: string, board: string | undefined, sketched?: readonly SketchedPart[]) => Promise<boolean> | null>(() => null);
   // A hand-off the Canvas was opened with is in its first view params.
-  useEffect(() => { try { inStepHint.current(mini.view.params); void arrivalActs.current(mini.view.params); } catch { /* not hosted yet */ } }, []);
+  useEffect(() => { try { inStepHint.current(mini.view.params); if (!sentActs.current(mini.view.params, true)) void arrivalActs.current(mini.view.params); } catch { /* not hosted yet */ } }, []);
   // Leave as one motion (Labs, Trail; trailArrive.ts): a way back that opened the Canvas says where it came from, around what it opens.
   useEffect(() => { try { const back = backArrived(mini.view.params, trailRef.current); if (back) setBoardArrival(back); } catch { /* not hosted yet */ } }, []);
   // Comments to the Agent (Labs): the Canvas's own `labsAnnotate` setting, followed live; off, nothing of it shows.
@@ -494,6 +499,8 @@ export function App() {
   const madePinsRef = useRef<HTMLDivElement>(null);
   /** Study from Reader (Labs; StudyWays.tsx): the layer of "Open in Reader" buttons under selected nodes. */
   const studyPinsRef = useRef<HTMLDivElement>(null);
+  /** A page put on the board (sentBoard.ts): the layer of "Open page" buttons under its selected card. */
+  const pagePinsRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const layersRef = useRef<HTMLUListElement>(null);
@@ -653,7 +660,7 @@ export function App() {
 
   // Drawing (useDrawLoop.ts): at most once per animation frame, and only when something changed.
   const { invalidate, arrive, leave, rejoin, glide, grow, light, halo, moved, localRect, pinsRef, placePins } = useDrawLoop({
-    roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, studyPinsRef, palette, canvasRect, frameReq, dirty,
+    roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, studyPinsRef, pagePinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), plain: () => nav.presenting, deps: [pins, vp, rs.entries],
     flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot, measureRef, measureHot, focusLook, votes: voteDrawn, findLook,
@@ -710,7 +717,7 @@ export function App() {
       changed: (undo, redo) => {
         setHistoryLen({ undo, redo });
         if (deleteLanding.current) deleteLanding.current = false; else setDeleted(null);
-        if (arriveLanding.current) arriveLanding.current = false; else setLanded(null);
+        if (arriveLanding.current) arriveLanding.current = false; else setLanded((l) => (l?.ask ? l : null));
         const step = travelled.current;
         if (step && step.doc !== store.current.doc) { travelled.current = null; sayEdit(travelWords(step.dir, step.doc, store.current.doc, nameIn)); }
       },
@@ -1612,7 +1619,7 @@ export function App() {
   }, [deleted]);
   // The notice after a hand-off stays a little longer than the delete notice: it has two things to offer.
   useEffect(() => {
-    if (!landed) return;
+    if (!landed || landed.ask) return;
     const t = setTimeout(() => setLanded(null), 2 * DELETE_NOTICE_MS);
     return () => clearTimeout(t);
   }, [landed]);
@@ -1980,6 +1987,78 @@ export function App() {
     setLanded({ text, sub, from: "canvas", icon: "book", open: { label: "Open in Reader", act: () => openInReader({ path: h.path, page: 1 }) }, at: Date.now() });
     say(`${text}. ${sub}`);
   };
+  // Words and pages from any app (sentBoard.ts): the person picked "Put on a board" in the shell's chooser. An intent carries no id
+  // or time, so a send that comes with the view's first params is checked against the ones this pane already put down (sentId):
+  // a restored layout brings the same params back. One that arrives while the board is open is always a fresh press. On a board
+  // other people see, it is offered and waits for "Put on this board": whoever sent it could not know who would read it there.
+  const sentLast = useRef({ id: "", at: 0 });
+  // One press can reach a pane that is just opening twice; nobody gets through the chooser again this quickly.
+  const SENT_AGAIN_MS = 500;
+  sentActs.current = (params, first) => {
+    const read = readSent(params);
+    if (!read) return false;
+    const id = sentId((() => { try { return mini.view.instance ?? ""; } catch { return ""; } })(), params);
+    if (sentLast.current.id === id && Date.now() - sentLast.current.at < SENT_AGAIN_MS) return true;
+    sentLast.current = { id, at: Date.now() };
+    void (async () => {
+      const k = kvApi();
+      let seen: string[] = [];
+      try { seen = readSeen(await k?.get(HANDOFF_SEEN_KEY)); } catch { /* not kept: it lands */ }
+      if (first && seen.includes(id)) return;
+      const from = read.ok ? read.value.from : read.from;
+      const name = sentAppName(from) ?? (from ? sentAppName(from, await Promise.resolve().then(() => mini.request("GET", APPS_PATH)).catch(() => null)) : null);
+      if (!read.ok) { setToast(sentProblem(read.reason, name ?? "the other app")); return; }
+      await boardReady();
+      for (let i = 0; i < 40 && !arrivalReady.current(); i++) await new Promise((ok) => setTimeout(ok, 50));
+      const keep = () => { void k?.set(HANDOFF_SEEN_KEY, addSeen(seen, id)).catch(() => { /* a reload may offer it again */ }); };
+      sentPut.current(read.value, readSentBoard(read.value, name ?? "another app"), name, keep);
+    })();
+    return true;
+  };
+  /** Open what was sent where it lives: a page the way every link opens, anything else in the app that sent it. */
+  const openPage = (url: string) => { void mini.intents.send({ intent: "open.url", data: { url } }).catch((e: unknown) => setToast(`The page could not be opened: ${e instanceof Error ? e.message : String(e)}`)); };
+  const openSent = (app: string, back: SentBack) => {
+    try { mini.ui.openView({ app, view: back.view, params: back.params }); } catch (e) { setToast(`It could not be opened: ${e instanceof Error ? e.message : String(e)}`); }
+  };
+  const sentPut = useRef<(h: SentIn, b: SentBoard, name: string | null, keep: () => void, sure?: boolean) => void>(() => {});
+  sentPut.current = (h, b, name, keep, sure = false) => {
+    const r = roomRef.current && roomRef.current.status !== "loading" && roomRef.current.status !== "closed" ? roomRef.current : null;
+    const app = name ?? "the other app", text = `From ${name ?? "another app"}: ${b.title}`, icon = h.kind === "page" ? "globe" : "note";
+    const no = sentRefusal({
+      status: r ? r.status : "none", readOnly: !r || r.readOnly, past: past.isOpen(), presenting: nav.presenting,
+      fits: capacity(store.current.doc.size + sentSize(b) - 1).state !== "full",
+    }, app);
+    if (no || !r) { keep(); setToast(no ?? "The board is not open."); return; }
+    if (r.scope.kind !== "personal" && copyBoard === null && !sure) {
+      const sub = "Everyone on this board will see it.";
+      setDeleted(null);
+      setLanded({ text, sub, icon, at: Date.now(), ask: { label: "Put on this board", act: () => { setLanded(null); sentPut.current(h, b, name, keep, true); }, no: keep } });
+      say(`${text}. ${sub}`);
+      return;
+    }
+    if (mode.current.kind === "editingText" && editing) finishText(editing, draft);
+    if (mode.current.kind !== "idle") { setToast(`Finish what you are doing on the board, then try again from ${app}.`); return; }
+    const layout = store.current, { doc, tree } = layout;
+    const beside = boundsOfAll(layout, (tree.children.get("root") ?? []).filter((id) => layout.bounds(id)));
+    const placed = sentBoardOps(b, { doc, tree, beside, anchor: viewMiddle(), nextId }, name ?? "another app", Date.now());
+    if (!commit(placed.ops)) { setToast(`The board did not take what ${app} sent.`); return; }
+    arriveLanding.current = true;
+    keep();
+    showArrival(placed);
+    const sub = sentSentence(b, placed), { url, back, from } = h;
+    const open = url ? { label: "Open page", act: () => openPage(url) } : back && from ? { label: name ? `Open in ${name}` : "Open it", act: () => openSent(from, back) } : undefined;
+    setDeleted(null);
+    setLanded({ text, sub, icon, ...(open ? { open } : {}), at: Date.now() });
+    say(`${text}. ${sub}`);
+  };
+  /** What just landed settles in, selected and in view. */
+  const showArrival = (placed: { top: ShapeId[]; bounds: Rect }) => {
+    for (const t of placed.top) arrive(t);
+    setTool("select");
+    setSelection(placed.top);
+    const s = stageRef.current, w = s?.clientWidth ?? 0, hh = s?.clientHeight ?? 0;
+    if (w && hh) easeTo(fitViewport(placed.bounds, { width: w, height: hh, pad: 64, zoomMin: ZOOM_MIN, zoomMax: 1 }));
+  };
   const arrivalReady = useRef<() => boolean>(() => false);
   arrivalReady.current = () => room !== null && room === roomRef.current && edits.current !== null;
   const arrivalPut = useRef<(h: BoardArrival, seen: string[], k: Kv | undefined, trail: TrailStop[] | null, cards: string[][] | null) => void>(() => {});
@@ -2014,11 +2093,7 @@ export function App() {
         void k.get(SESSION_CARDS_KEY).then((stored) => k.set(SESSION_CARDS_KEY, keepSessionCards(readSessionCards(stored), kept))).catch(() => { /* matched by words then */ });
       }
     }
-    for (const t of placed.top) arrive(t);
-    setTool("select");
-    setSelection(placed.top);
-    const s = stageRef.current, w = s?.clientWidth ?? 0, hh = s?.clientHeight ?? 0;
-    if (w && hh) easeTo(fitViewport(placed.bounds, { width: w, height: hh, pad: 64, zoomMin: ZOOM_MIN, zoomMax: 1 }));
+    showArrival(placed);
     const text = `From ${APP_NAME[h.from]}: ${h.title}`;
     const sub = arrivalSentence(placed.frames, placed.notes, placed.parts);
     setDeleted(null);
@@ -2271,6 +2346,19 @@ export function App() {
     if (sent.ok && to === "builder" && reviewed?.board) void keepSketchSentIn(kvApi(), { board: reviewed.board, frame: reviewed.frame, at: Date.now() });
     if (sent.ok && talkAgain) { void talkAgain.keep(); if (talk && roomRef.current === talkRoom) void markTalkInRoom(talkRoom, talk.frame, talkAgain.mark.key); }
   };
+  // Send to… (share.text, or share.url for a page's card): the selection's words, in the order they are read, to an app the person
+  // picks in the shell's chooser. What goes is the same outline Make an app from this sends; the way back is a link to the shapes.
+  const sendShare = async () => {
+    const current = readableCopyTarget(), sel = selRef.current;
+    if (!current?.() || !sel.length) return;
+    const layout = store.current, [one] = sel;
+    const link = linkParams(sel, copyBoard);
+    const outline = selectionOutline({ doc: layout.doc, tree: layout.tree, bounds: (id) => layout.bounds(id) }, sel, frameName);
+    const page = sel.length === 1 && one !== undefined ? pageWays(layout.doc, [one])[0] : undefined;
+    const share = shareOf(outline, link?.go ? { go: link.go, ...(link.board ? { board: link.board } : {}) } : null, page);
+    if (!share) { setToast("Select a frame or shapes with words on them, then try again."); return; }
+    try { await mini.intents.send({ ...share, choose: true }); } catch (e) { if (current()) setToast(`It could not be sent: ${e instanceof Error ? e.message : String(e)}`); }
+  };
   /** Trail (Labs): the path the selected shapes came by, when they (or a frame they sit in) arrived from another app. */
   const trailOfSelection = async (sel: readonly ShapeId[]): Promise<TrailStop[]> => {
     const k = kvApi();
@@ -2292,11 +2380,14 @@ export function App() {
   };
   const sendRef = useRef(sendSelection);
   sendRef.current = sendSelection;
+  const shareRef = useRef(sendShare);
+  shareRef.current = sendShare;
   useEffect(() => {
     const can = (ctx: CommandContext) => !ctx.presenting && ctx.selection.length > 0;
     const undo = [
       commands.register({ id: "handoff.builder", label: "Make an app from this", keywords: ["builder", "app", "build", "make"], enabled: can, run: () => void sendRef.current("builder") }),
       commands.register({ id: "handoff.creative", label: "Start a session about this", keywords: ["creative", "session", "brainstorm", "vote", "workshop"], enabled: can, run: () => void sendRef.current("creative") }),
+      commands.register({ id: "handoff.share", label: "Send to…", keywords: ["share", "send", "note", "task", "agent", "selection"], enabled: can, run: () => void shareRef.current() }),
     ];
     return () => { for (const u of undo) u(); };
   }, []);
@@ -2595,7 +2686,7 @@ export function App() {
       peek={peekOn ? <PeekLayer handle={peekHandle} canvasRef={canvasRef} vpRef={vpRef} easeTo={easeTo} board={boardBox} frameUnder={frameUnder} zoomMin={ZOOM_MIN} /> : null}
       deleted={deleted && deletedText(deleted.n)} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}
       landed={landed && {
-        text: landed.text, sub: landed.sub, icon: landed.icon ?? (landed.from === "creative" ? "users" : "puzzle"),
+        text: landed.text, sub: landed.sub, ...(landed.ask ? { ask: landed.ask.label } : {}), icon: landed.icon ?? (landed.from === "creative" ? "users" : "puzzle"),
         // With a trail the sender's own chip is the way back, so the notice keeps one button for it.
         back: landed.open ? landed.open.label : landed.back && !(trailOn && landed.trail) ? `Open in ${APP_NAME[landed.back.app]}` : undefined,
         trail: trailOn && landed.trail && <Trail stops={landed.trail.map((s, i) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, where: TRAIL_HERE_WHERE[s.from], ...(landedHere[i] ? { here: landedHere[i] } : {}), ...(s.back ? { onOpen: () => void openStop(s) } : {}) }))}
@@ -2603,7 +2694,7 @@ export function App() {
       }}
       boardName={boards.title && roomBoard === copyBoard ? <BoardName key={copyBoard} title={boards.title} naming={boards.naming} onRename={boards.rename} onDone={() => { boards.named(); canvasRef.current?.focus(); }} /> : null}
       {...(boards.can ? { newBoard: () => void boards.create() } : {})}
-      undoLanded={undoArrival} dismissLanded={() => setLanded(null)} openLandedBack={() => { if (landed?.open) { landed.open.act(); return; } const b = landed?.back; if (b) void openBack(b); }}
+      undoLanded={landed?.ask ? landed.ask.act : undoArrival} dismissLanded={() => { landed?.ask?.no(); setLanded(null); }} openLandedBack={() => { if (landed?.open) { landed.open.act(); return; } const b = landed?.back; if (b) void openBack(b); }}
       boardDock={<>{runView.layer}{filmView.node ?? boardTalk}</>}
       cardEditor={cardOpen && !past.open ? <CardEditor key={cardOpen.id} card={cardOpen.card} style={cardEditorPlace()} onSave={saveCard}
         onClose={() => { setCardEdit(null); canvasRef.current?.focus(); }} /> : null}
@@ -2612,12 +2703,13 @@ export function App() {
           talk={(frame) => { const cards = keptCompare(store.current.doc, frame as ShapeId)?.talk ?? []; void sendSelection("creative", { frame: frame as ShapeId, cards }); }} askTalk={askTalk} askLive={askLive} askReviewLive={askReviewLive}
           openReview={(frame) => void sendSelection("creative", undefined, frame as ShapeId)}
           openTalk={(frame) => { const cards = keptCompare(store.current.doc, frame as ShapeId)?.talk ?? []; void sendSelection("creative", { frame: frame as ShapeId, cards, open: true }); }} />}
+        <PageWays ways={pageWays(store.current.doc, selection)} layer={pagePinsRef} place={() => placePins(moved())} open={openPage} />
         <StudyWays ways={studyHere} layer={studyPinsRef} place={() => placePins(moved())} open={openInReader} />
       </>}
       sessionNews={sessionNews.news ? { arrival: sessionNews.news.key, text: newsText(sessionNews.news.count, sessionNews.news.title), onBring: () => void bringIn(), focus: hint.focus === sessionNews.news.key, onFocused: hint.focused }
         : hint.quiet ? { arrival: `quiet:${hint.quiet}`, text: ALREADY_SHOWN } : null}
       sketchSince={sketchSince.shown && { frame: sketchSince.shown.frame, text: sketchSince.shown.text, onShow: showSince, onDismiss: () => { if (sketchSince.seen()) canvasRef.current?.focus({ preventScroll: true }); } }}
-      sendSelection={(to) => void sendSelection(to)}
+      sendSelection={(to) => void sendSelection(to)} shareSelection={() => void sendShare()}
       pressMenu={{ under, clipboard, duplicate: duplicateSelection, add: addAt, frame: frameSelection, unframe: unframeSelection, reshape }}
       confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}
       {...{
