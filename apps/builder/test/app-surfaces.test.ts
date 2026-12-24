@@ -700,7 +700,7 @@ describe("what the planner is told", () => {
 
   it("has a line for each capability and each built-in convention, with the exact call", () => {
     expect(lines).toHaveLength(PLATFORM.length + BUILT_IN.length);
-    expect(BUILT_IN.map((b) => b.label)).toEqual(["Reminders", "Home widget", "Added from Mini", "Other apps", "Files"]);
+    expect(BUILT_IN.map((b) => b.label)).toEqual(["Reminders", "Scheduled jobs", "Home widget", "Added from Mini", "Other apps", "Files"]);
     const text = lines.join("\n");
     for (const call of ['"app:reminders"', '"app:widget"', "mini.inbox(", 'type="file"', "URL.createObjectURL(", "a.download"]) expect(text).toContain(call);
     for (const line of lines) expect(brief).toContain(line);

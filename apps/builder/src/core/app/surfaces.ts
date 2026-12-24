@@ -7,6 +7,8 @@
 //              and shortcuts can call with `{ text }`. Each line waits in the app's own storage until the app is open.
 //   reminders  the app keeps `[{ at, text }]` in localStorage "app:reminders"; the package gains a `background` block
 //              whose worker action notifies for the due ones, also while the app is closed.
+//   jobs       the page holds `<script type="text/mini-job">` blocks (jobs.ts); the package gains one action and two
+//              `background` triggers for each.
 //
 // The worker is one plain script with no imports (developer/kinds.md "A small service can be one plain script"), written
 // here as functions and serialised with `toString()`, like the page runtime: none of the serialised functions
@@ -16,6 +18,7 @@
 // Pure: no DOM at module level, no Preact. The only value import is the kit's icon table.
 import { ICONS } from "@mini/kit/src/icons";
 import type { AppDraft, Draft } from "../types";
+import { jobManifest, jobNotes, jobScripts, jobWorkerSource } from "./jobs";
 
 /** The kv prefix the storage shim keeps localStorage under (runtime.ts `KV_PREFIX`; a test pins that they agree). */
 export const LS_PREFIX = "ls:";
@@ -63,7 +66,7 @@ const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
 const TYPE_RE = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
 const JS_TYPES = new Set(["", "text/javascript", "application/javascript", "module", "text/ecmascript", "application/ecmascript"]);
 
-/** The page's runnable inline scripts, joined (the same reading as permissions.ts: a data block uses nothing). */
+/** The page's runnable inline scripts and its jobs, joined (the same reading as permissions.ts: a data block uses nothing). */
 function scriptText(html: string): string {
   const bodies: string[] = [];
   for (const m of html.matchAll(SCRIPT_RE)) {
@@ -71,6 +74,7 @@ function scriptText(html: string): string {
     const t = TYPE_RE.exec(m[1] ?? "");
     if (JS_TYPES.has((t?.[1] ?? t?.[2] ?? t?.[3] ?? "").trim().toLowerCase())) bodies.push(m[2] ?? "");
   }
+  bodies.push(...jobScripts(html).map((j) => j.body));
   return bodies.join("\n");
 }
 
@@ -377,9 +381,11 @@ function bootSurfaces(win: Window & { __mb?: unknown }, cfg: SurfaceBootConfig, 
 
 // ---- the manifest ------------------------------------------------------------------------------------
 
+const namespaceOf = (appId: string) => appId.trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, "-") || "app";
+
 /** The ids of the actions a draft's worker answers. Action ids are global in Mini, so they start with the app's own id. */
 export function surfaceActionIds(appId: string) {
-  const ns = appId.trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, "-") || "app";
+  const ns = namespaceOf(appId);
   return { widget: `${ns}.widget.v1`, add: `${ns}.add.v1`, reminders: `${ns}.reminders.v1` };
 }
 
@@ -396,9 +402,10 @@ export interface SurfaceManifest {
  */
 export function surfaceManifest(d: Pick<Draft, "id" | "name">, app: Pick<AppDraft, "html">, caps: readonly string[]): SurfaceManifest | null {
   const uses = surfacesOf(app.html);
-  if (!usesAnySurface(uses)) return null;
-  const ids = surfaceActionIds(d.id);
   const name = d.name.trim() || "App";
+  const jobs = jobManifest(namespaceOf(d.id), name, app.html, caps);
+  if (!usesAnySurface(uses) && !jobs) return null;
+  const ids = surfaceActionIds(d.id);
   const out: SurfaceManifest = { actions: [] };
   const only = (wanted: string[]) => wanted.filter((c) => caps.includes(c));
   if (uses.widget) {
@@ -463,6 +470,13 @@ export function surfaceManifest(d: Pick<Draft, "id" | "name">, app: Pick<AppDraf
       capabilities: only(["storage.kv", "notify"]),
     };
   }
+  // Scheduled jobs (jobs.ts) share the one background block with reminders.
+  if (jobs) {
+    out.actions.push(...jobs.actions);
+    const had = out.background as { triggers: unknown[]; budget: { timeMs: number }; capabilities: string[] } | undefined;
+    const capabilities = [...new Set([...(had?.capabilities ?? []), ...jobs.capabilities])];
+    if (jobs.triggers.length > 0) out.background = { triggers: [...(had?.triggers ?? []), ...jobs.triggers], budget: jobs.budget, capabilities };
+  }
   return out;
 }
 
@@ -476,6 +490,7 @@ export function surfaceNotes(app: Pick<AppDraft, "html">): string[] {
   if (uses.widget) out.push("It has a widget you can put on the Dashboard or in the sidebar.");
   if (uses.inbox) out.push("The Agent, search and shortcuts can add to it. The Agent asks you first.");
   if (uses.reminders) out.push("Its reminders show while it is open. To get them while it is closed, turn it on in Settings, Running: Mini leaves background work off until you do.");
+  out.push(...jobNotes(app.html));
   return out;
 }
 
@@ -493,10 +508,11 @@ interface WorkerCtx {
   cap(capability: string, op: string, args?: Record<string, unknown>): Promise<unknown>;
 }
 
-/** The package's `worker.js` for the conventions `app` uses, or null when it uses none. One file, no imports. */
-export function appWorkerSource(d: Pick<Draft, "id" | "name">, app: Pick<AppDraft, "html">): string | null {
+/** The package's `worker.js` for the conventions `app` uses, or null when it uses none. One file, no imports. `sites` are the manifest's, for a job that reads from the internet. */
+export function appWorkerSource(d: Pick<Draft, "id" | "name">, app: Pick<AppDraft, "html">, sites: readonly string[] = []): string | null {
   const uses = surfacesOf(app.html);
-  if (!usesAnySurface(uses)) return null;
+  const jobs = jobWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites);
+  if (!usesAnySurface(uses) && !jobs) return null;
   const ids = surfaceActionIds(d.id);
   const config: WorkerConfig = {
     name: d.name.trim() || "App",
@@ -517,7 +533,9 @@ export function appWorkerSource(d: Pick<Draft, "id" | "name">, app: Pick<AppDraf
   };
   // The config is data inside a script: `<` is escaped only so the text reads the same wherever it is shown.
   const json = JSON.stringify(config).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
-  return `// Made by Builder. It reads and writes only this app's own storage.\nexport default (${appWorkerTable.toString()})(${json},(${reminderTools.toString()}),(${widgetDataOf.toString()}));\n`;
+  const table = `(${appWorkerTable.toString()})(${json},(${reminderTools.toString()}),(${widgetDataOf.toString()}))`;
+  if (!jobs) return `// Made by Builder. It reads and writes only this app's own storage.\nexport default ${table};\n`;
+  return `// Made by Builder. It saves only to this app's own storage; its jobs reach outside only as the manifest says.\nexport default Object.assign(${table},\n${jobs});\n`;
 }
 
 /**

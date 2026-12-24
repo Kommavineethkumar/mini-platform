@@ -24,6 +24,7 @@
 // `bootRuntime` is serialised with `toString()` (as package.ts does with installedRuntime), so it
 // must not reference anything outside its own body: constants come in through `config`.
 
+import { jobBootSource } from "./jobs";
 import { type AppSurfaces, surfaceBootSource } from "./surfaces";
 import { PREVIEW_NOTES } from "./uses";
 
@@ -68,10 +69,11 @@ interface BootConfig {
 }
 
 /** The source the generated page runs before the model's script. */
-export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders">): string {
+export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders">, html = ""): string {
   const config: BootConfig = { prefix: KV_PREFIX, limit: PRELOAD_LIMIT, flushMs: FLUSH_MS, batch: BATCH_MAX, notes: PREVIEW_NOTES };
-  // An app that uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`.
-  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)});\n${reachBootSource()}${surfaceBootSource(surfaces)}`;
+  // An app that uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`; so does
+  // one with scheduled jobs (jobs.ts, read from `html`).
+  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)});\n${reachBootSource()}${surfaceBootSource(surfaces)}${jobBootSource(html)}`;
 }
 
 type Listener = EventListenerOrEventListenerObject;
@@ -135,6 +137,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
   let local: ReturnType<typeof storage> | null = null;
   let ready: Promise<void> | null = null;
   let flush: () => Promise<void> = async () => {};
+  let refresh: (keys: string[]) => Promise<void> = async () => {};
   const session = storage(new Map());
 
   const kv = (h: typeof host, opts?: { notify?: boolean; reach?: unknown; use?: boolean; uses?: string[] }) => {
@@ -172,6 +175,16 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
         for (const part of chunks(keys)) await host.cap("storage.kv", "deleteMany", { keys: part });
       } catch (e) {
         post({ type: "app-storage-error", message: `Could not save: ${e instanceof Error ? e.message : String(e)}` });
+      }
+    };
+    // What a job saved behind this page (jobs.ts): read again, unless the page has a newer write of its own on the way.
+    refresh = async (keys) => {
+      for (const key of keys) {
+        const res = (await host?.cap("storage.kv", "getPrefix", { prefix: config.prefix + key, limit: 100 })) as { entries?: Array<{ key?: unknown; value?: unknown }> } | null;
+        const row = (res?.entries ?? []).find((r) => r?.key === config.prefix + key);
+        if (sets.has(key) || dels.has(key)) continue;
+        if (row) values.set(key, typeof row.value === "string" ? row.value : JSON.stringify(row.value));
+        else values.delete(key);
       }
     };
     local = storage(
@@ -375,7 +388,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
       const extra: Record<string, unknown> = {};
       for (const plug of plugs) {
         try {
-          Object.assign(extra, plug(h, shim, (err) => report(describe(err), lineOf(err))));
+          Object.assign(extra, plug(h, shim, (err) => report(describe(err), lineOf(err)), mini));
         } catch {
           // A plug that fails adds nothing; the app still runs.
         }
@@ -390,7 +403,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
   };
 
   // Extensions to `mini`, registered before the app's script runs and called once, when it starts.
-  type Plug = (host: unknown, local: unknown, fail: (err: unknown) => void) => Record<string, unknown>;
+  type Plug = (host: unknown, local: unknown, fail: (err: unknown) => void, mini: unknown) => Record<string, unknown>;
   const plugs: Plug[] = [];
   const plug = (fn: Plug) => {
     if (typeof fn === "function") plugs.push(fn);
@@ -411,7 +424,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
   }
 
   Object.defineProperty(win, "__mb", {
-    value: Object.freeze({ kv, memory, start, flush: () => flush(), errors, plug }),
+    value: Object.freeze({ kv, memory, start, flush: () => flush(), refresh: (keys: string[]) => refresh(keys), errors, plug }),
     configurable: false,
     writable: false,
   });

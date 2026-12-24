@@ -4,6 +4,7 @@
 // the sandbox are). Pure: no DOM, no Preact. The only import is the kit's icon table.
 import { ICONS } from "@mini/kit/src/icons";
 import type { AppHeader } from "./format";
+import { jobScripts, readJobs } from "./jobs";
 import { fetchProblems } from "./reach";
 import { BRIDGE_ATTR, scriptType } from "./sanitize";
 
@@ -13,6 +14,7 @@ export type CheckCode =
   | "html.network"
   | "html.fetch-url"
   | "html.mini-call"
+  | "app.job"
   | "html.inline-handler"
   | "html.storage"
   | "html.size"
@@ -140,7 +142,9 @@ export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: r
     }
   }
 
-  for (const { body, at } of scripts) {
+  // Scheduled jobs: what each block says about itself, then the same rules as the page's script for its code.
+  for (const p of readJobs(html).problems) found.add("app.job", "error", p.at, p.message);
+  for (const { body, at } of [...scripts, ...jobScripts(html)]) {
     for (const re of SCRIPT_NAVIGATE_RES) found.each(body, at, re, "html.navigate", "error", MESSAGES.navigate);
     for (const re of SCRIPT_MINI_RES) found.each(body, at, re, "html.mini-call", "error", MESSAGES.miniCall);
     for (const re of SCRIPT_NETWORK_RES) found.each(body, at, re, "html.network", "error", MESSAGES.network);

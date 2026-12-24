@@ -56,9 +56,9 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
   const reach = { sites: asked.find((c) => c.id === "net.fetch")?.hosts ?? [], ask: caps.includes("model"), live: true };
   const use = usedActions(app.html).ids.filter(actionIdOk).slice(0, MAX_USES);
   const uses = { kv: caps.includes("storage.kv"), notify: caps.includes("notify"), uses: effectiveUses(app.html, app.header.uses).map((use) => use.id), reach, ...(use.length ? { use } : {}) };
-  const worker = appWorkerSource(draft, app);
-  const boot = `${MB_BOOT}\n${appBootSource(surfacesOf(app.html))}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)});`;
+  const worker = appWorkerSource(draft, app, reach.sites);
   const page = sanitize(app.html).html;
+  const boot = `${MB_BOOT}\n${appBootSource(surfacesOf(page), page)}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)});`;
   return zipFiles({
     "manifest.json": JSON.stringify(draftToManifest(draft)),
     "icon.svg": appIcon(app.header.icon),
