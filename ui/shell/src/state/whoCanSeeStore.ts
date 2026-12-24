@@ -50,19 +50,20 @@ export async function askFor(scope: CollabScope, to: string, text: string): Prom
 
 /** Goes up when somebody's access was changed here, so an open list is read again. */
 export const accessTurn = signal(0);
-/** Put one person's role on one list, or take them off it, with this person's own rights. */
-async function put(scope: CollabScope, id: string, at: Step["at"], role: string | null): Promise<void> {
+/** Put one person's role on one list, or take them off it, with this person's own rights. The Portal refuses it when their role is not
+ *  `from` any more: a teammate changed it in the meantime. */
+async function put(scope: CollabScope, id: string, at: Step["at"], role: string | null, from: string | null): Promise<void> {
   const account = scope.account ?? "", user = enc(id);
-  if (at === "org") return void await api.portal(account, "PATCH", `orgs/${enc(bare(scope.orgId ?? ""))}/members/${user}`, { role });
+  if (at === "org") return void await api.portal(account, "PATCH", `orgs/${enc(bare(scope.orgId ?? ""))}/members/${user}`, { role, from });
   const path = at === "project" ? placePath(scope) : `workspaces/${enc(bare(scope.workspaceId))}`;
-  if (role) await api.portal(account, "POST", `${path}/members`, { userId: id, role });
-  else await api.portal(account, "DELETE", `${path}/members/${user}`);
+  if (role) await api.portal(account, "POST", `${path}/members`, { userId: id, role, from });
+  else await api.portal(account, "DELETE", `${path}/members/${user}${from ? `?from=${enc(from)}` : ""}`);
 }
 /** Change what somebody can do here, say so, and offer to take it back. The list is read again either way: it shows what the Portal holds. */
 export async function doDeed(scope: CollabScope, d: Deed): Promise<void> {
-  const back = async () => { for (const s of d.steps) await put(scope, d.user, s.at, s.was); };
+  const back = async () => { for (const s of d.steps) await put(scope, d.user, s.at, s.was, s.role); };
   try {
-    for (const s of d.steps) await put(scope, d.user, s.at, s.role);
+    for (const s of d.steps) await put(scope, d.user, s.at, s.role, s.was);
     toast(deedDone(d, namesOf(scope), placeName(scope)), { action: "Undo", undo: true, onAction: () => {
       void back().then(() => { toast(`${d.name} has the access they had before`); }, (e) => { toast(explain(e), { icon: "warn" }); }).finally(() => { accessTurn.value++; });
     } });

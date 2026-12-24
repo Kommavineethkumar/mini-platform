@@ -1200,6 +1200,9 @@ fn a_task_that_no_longer_waits_on_somebody_is_read_in_their_inbox() {
     let missing = id_of(say(&c.rahul, &open, format!("Not finished yet. @{{{bob_id}}}\nThe back is blank")));
     p.ok(p.post(&format!("/tasks/{open}/comments/read"), &bob, json!({"upTo": missing})));
     assert_eq!(rows(&bob, &open)[1], "task/unread");
+    // "I have this" answers it.
+    say(&bob, &open, format!("I have this. @{{{}}}", c.rahul_id));
+    assert_eq!(rows(&bob, &open)[1], "task/read");
     p.ok(p.patch(&format!("/tasks/{open}"), &bob, json!({"column": "done"})));
     assert_eq!(rows(&bob, &open)[1], "task/read/settled");
 }

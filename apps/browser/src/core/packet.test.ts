@@ -76,9 +76,9 @@ describe("packetShare", () => {
       "To: everyone who can view the project “Atlas” in the Portal. They open it read-only; nobody else can.",
       "The pages are not copied. Each person opens a page in their own browser, which may ask them to sign in.",
       "Left out (1): b.example (private page).",
-      "A snapshot cannot be edited. Sending a revised packet later makes a new snapshot; the earlier one stays until you revoke it.",
+      "A snapshot cannot be edited. Sending a revised pack later makes a new snapshot; the earlier one stays until you revoke it.",
     ]);
-    expect(s.message("https://p/x")).toBe("Research packet for Atlas: “Sources” (1 page)\nhttps://p/x");
+    expect(s.message("https://p/x")).toBe("Research pack for Atlas: “Sources” (1 page)\nhttps://p/x");
   });
 
   it("a revision is labelled as a new snapshot; links-only says nothing was saved", () => {
