@@ -1,0 +1,5 @@
+/* What your team can do (frame/CanDoDialog.tsx): three short groups of rows, and a quiet way to more at the foot. */
+.can-do > .db { display: flex; flex-direction: column; gap: var(--sp-2); }
+.can-do-head { margin: 0; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh); }
+/* The way to more keeps to the left, away from Close. */
+.can-do > .df > .btn:first-child { margin-inline-end: auto; }
