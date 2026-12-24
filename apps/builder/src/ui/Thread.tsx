@@ -592,7 +592,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     </>
   );
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: a press beside the words must not take the focus out of the box, which would close it under the pointer
+    // A press beside the words must not take the focus out of the docked box, which would close it under the pointer.
     <section ref={chat} class={docked ? "bd-thread bd-docked" : "bd-thread"} aria-label="Chat" {...(docked ? { "data-open": open ? "true" : "false" } : {})}
       onFocusCapture={() => setInside(true)}
       onBlurCapture={(e) => { if (!(e.relatedTarget instanceof Node && chat.current?.contains(e.relatedTarget))) setInside(false); }}

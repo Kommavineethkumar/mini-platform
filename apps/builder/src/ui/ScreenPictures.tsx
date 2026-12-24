@@ -88,7 +88,7 @@ export function ScreenPictureFrame({ doc, width }: { doc?: string; width: number
   return (
     <span class="bd-shot" aria-hidden="true" style={{ width: `${width}px`, height: `${Math.round((width * SHOT_HEIGHT) / SHOT_WIDTH)}px` }}>
       {doc && (
-        <iframe title="" tabIndex={-1} sandbox="" srcDoc={doc} referrerpolicy="no-referrer"
+        <iframe title="Picture of a screen" tabIndex={-1} sandbox="" srcDoc={doc} referrerpolicy="no-referrer"
           style={{ width: `${SHOT_WIDTH}px`, height: `${SHOT_HEIGHT}px`, transform: `scale(${width / SHOT_WIDTH})` }} />
       )}
     </span>

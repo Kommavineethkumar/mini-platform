@@ -1730,10 +1730,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   useEffect(() => { setViews(NO_VIEWS); setOpenView(undefined); setMapOn(false); }, [draft.projectId, atStart]);
   useEffect(() => { if (views.names.length < 2) setMapOn(false); }, [views.names.length]);
   const manyScreens = noCode && working && !atStart && Boolean(draft.app) && views.names.length > 1;
+  /** The box to ask is under the app, not in the chat beside it. */
+  const docked = appFirst && !chatOpen;
   // The map takes the list's place while it is on: both show the same screens.
-  const screensShown = appFirst && !chatOpen && !mapOn && manyScreens;
+  const screensShown = docked && !mapOn && manyScreens;
   // Pictures are of the app with sample data in it, so a screen looks like itself before anything has been kept.
-  const wantPictures = appFirst && manyScreens;
+  const wantPictures = manyScreens && (appFirst || mapOn);
   const pictures0 = useScreenPictures(wantPictures ? appHtml : undefined, theme, sample, sample !== undefined || sampleFailed === appHtml);
   const planned = useMemo(() => (mapOn && draft.app ? screensOf(draft.app) : []), [mapOn, appHtml]);
   const links = useMemo(() => (mapOn && appHtml ? screenLinks(views.names, appHtml) : []), [mapOn, appHtml, views.names.join("\n")]);
@@ -1860,7 +1862,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           {screensShown && (
             <ScreenRail names={views.names} at={views.at} pictures={pictures0} onOpen={showScreen} onAdd={() => askFor("Add a screen that shows ")} />
           )}
-          <Thread key={chatKey} docked={appFirst && !chatOpen} turns={draft.app?.turns ?? []} head={draft.app?.head ?? -1} running={running} problem={problem}
+          <Thread key={chatKey} docked={docked} turns={draft.app?.turns ?? []} head={draft.app?.head ?? -1} running={running} problem={problem}
             {...(planAsk && !draft.app && planAsk.project === draft.projectId
               ? { question: { ask: planAsk.ask, question: planAsk.question, onSkip: () => { void runAsk(planAsk.ask, currentDraft.current ?? draft, undefined, {}); } } }
               : {})}
@@ -1928,14 +1930,15 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                     {...(trailLab ? { pointAt: { words: running ? null : pointedPart } } : {})}
                     {...(sketchBeside ? { beside: sketchBeside } : {})}
                     {...(pointLab ? { point: { on: pointing, onToggle: setPointing, pins, glow, onPointed: (p: Pointed, add: boolean) => { markActed(); setPins((now) => pinNext(now, p, add)); } } } : {})}
-                    busy={running && !running.approval && !running.uses ? <StageBusy step={running.step} watching={watchLab && watched.claims.length > 0} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} /> : undefined} />
+                    // The docked box says how far a change is, so the app under it need not move down for a second line.
+                    busy={running && !running.approval && !running.uses && (!docked || watchLab || stepsLab) ? <StageBusy step={running.step} watching={watchLab && watched.claims.length > 0} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} /> : undefined} />
                 : <div class="bd-build" role="status" aria-label="Loading your app"><Skeleton height={32} /><Skeleton height={240} /></div>)
               : running
                 ? <BuildStage step={running.step} detail={running.progress} plan={running.plan} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} />
                 : unsent
                   ? <FailedStage message={unsent.message} retry={() => send(unsent.ask)}
                       edit={() => fillBox(splitPointed(unsent.ask).said)} />
-                  : <EmptyStage asked={Boolean(planAsk)} />}
+                  : <EmptyStage asked={Boolean(planAsk)} docked={docked} />}
           </div>
           {/* App first: the row under the app. The box to ask is in the middle of it (Thread, docked). */}
           {appFirst && versions > 0 && (

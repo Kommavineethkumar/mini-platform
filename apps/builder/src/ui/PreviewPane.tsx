@@ -564,7 +564,7 @@ function StageTools({ data, onData, width, onWidth, sizes, comparing, onCompare,
           ))}
           <MenuSep />
           <MenuItem icon="db" check={data === "sample"} onClick={pick(() => onData(data === "sample" ? "empty" : "sample"))}>With sample data</MenuItem>
-          {onCompare && <MenuItem icon="split" check={comparing === true} onClick={pick(onCompare)}>Compare with the version before</MenuItem>}
+          {onCompare && <MenuItem icon="split" check={comparing === true} onClick={pick(onCompare)}>Compare versions</MenuItem>}
           <MenuItem icon="refresh" onClick={pick(onReload)}>Reload the app</MenuItem>
         </Popover>
       )}
