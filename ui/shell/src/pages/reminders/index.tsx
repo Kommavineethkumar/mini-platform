@@ -27,7 +27,7 @@ const failed = (e: unknown) => toast(explain(e), { icon: "warn" });
 export function RemindersPage(props: PageProps) {
   const apps = useApps();
   const app = apps.data?.find((a) => a.id === REMINDERS_APP);
-  if (app?.enabled) return <RemindersList />;
+  if (app?.enabled) return <RemindersList at={typeof props.params?.sub === "string" ? props.params.sub : ""} asked={props.params?.at} />;
   return <Page><Body max={720}>
     <PageHead icon="bell" title="Reminders" />
     {!apps.data ? <Loading rows={3} />
@@ -36,7 +36,8 @@ export function RemindersPage(props: PageProps) {
   </Body></Page>;
 }
 
-function RemindersList() {
+/** `at`: the reminder this page was opened at, from the launcher; `asked`: when, so the same one can be asked for again. */
+function RemindersList({ at = "", asked }: { at?: string; asked?: unknown }) {
   const list = useLoad(() => call(REMINDER_LIST, {}).then(readReminders), [], { cacheKey: "reminders" });
   const all = list.data ?? [];
   const ticking = all.some((r) => counting(r, Date.now()));
@@ -82,6 +83,12 @@ function RemindersList() {
   const groups = grouped(all, now);
   const rows = useRef<HTMLDivElement>(null);
   useRowMotion(rows, groups.flatMap((g) => g.rows.map((r) => r.id)));
+  const found = !!at && all.some((r) => r.id === at);
+  useEffect(() => {
+    const row = found ? rows.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(at)}"]`) : null;
+    row?.scrollIntoView?.({ block: "nearest" });
+    row?.focus({ preventScroll: true });
+  }, [found, at, asked]);
 
   return (
     <Page>
@@ -105,7 +112,7 @@ function RemindersList() {
                   <h2 class="cap">{g.name}</h2>
                   <ul class="rem-list">
                     {g.rows.map((r) => (
-                      <li key={r.id} data-row={r.id} class="rem-row" data-editing={editing === r.id ? "" : undefined}>
+                      <li key={r.id} data-row={r.id} class="rem-row" tabIndex={r.id === at ? -1 : undefined} data-here={r.id === at ? "" : undefined} data-editing={editing === r.id ? "" : undefined}>
                         {editing === r.id
                           ? <EditRow r={r} onDone={(changed) => { setEditing(null); if (changed) void list.reload(); }} />
                           : <Row r={r} now={now} onEdit={() => setEditing(r.id)} onTake={() => void take(r)} />}
