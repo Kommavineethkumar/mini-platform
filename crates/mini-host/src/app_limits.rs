@@ -193,7 +193,7 @@ pub fn set(state: &S, app: &str, choice: &str) -> MiniResult<Value> {
     }
     let now = Value::Object(map);
     state.store.setting_set(SETTING, &now)?;
-    let name = crate::apps::find_app(state, app)?.map_or_else(|| app.trim_start_matches("mcp.").to_string(), |a| a.manifest.name);
+    let name = crate::apps::find_app(state, app)?.map_or_else(|| app.trim_start_matches("mcp.").to_string(), |a| a.manifest.name.clone());
     let said = match choice {
         "all" => format!("Agents may use {name}"),
         "read" => format!("Agents may only read {name}"),

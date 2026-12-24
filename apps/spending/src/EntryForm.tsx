@@ -45,7 +45,7 @@ export function EntryForm({ desk, entry, onClose }: { desk: Desk; entry: EntryOu
       const r = await spending.call("spending.update.v1", { id: entry.id, amount: toDecimal(read.minor, money.cash), what, category, date, moneyBack: back, note });
       onClose();
       const more = r.entry.category !== entry.category && r.entry.what === entry.what ? await alike(entry).catch(() => []) : [];
-      desk.tell(more.length ? `Entry saved. ${more.length === 1 ? "1 more like it is" : `${more.length} more like it are`} in ${entry.category}.` : "Entry saved.", r.undo,
+      desk.tell(more.length ? `Entry saved. ${more.length === 1 ? "1 more like it is" : `${more.length} more like it are`} in ${entry.category}.` : "Entry saved.", r.undo ?? undefined,
         more.length ? { label: `Move ${more.length === 1 ? "it" : "them"} to ${r.entry.category}`, run: () => void move(more, r.entry.category) } : undefined);
       await desk.refresh();
     } catch (e) {

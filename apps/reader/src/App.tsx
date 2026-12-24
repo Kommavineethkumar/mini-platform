@@ -43,6 +43,7 @@ import { BookmarkList, useBookmarks } from "./useBookmarks";
 import { openRowId, shownPath, occupied } from "./openPdfs";
 import { asksForSample, SAMPLE_NAME, SAMPLE_PATH } from "./sample/start";
 import { useOwnView } from "./useOwnView";
+import { useSpot } from "./useSpot";
 import { useFolderPdfs } from "./sample/useFolderPdfs";
 import { gravityLab } from "./placeLight";
 import { useGravityPlace } from "./placePane";
@@ -716,7 +717,7 @@ export function App() {
 
   // ---- title, announcements, reading position ---------------------------------------------------------------
   useEffect(() => {
-    const flushReading = () => { session.flushSave(); flushPrefs(); ownView.flush(); };
+    const flushReading = () => { session.flushSave(); flushPrefs(); ownView.flush(); spot.flush(); };
     // What it can touch: shown again while the folder is taken, the Reader looks once (session.lookAgain); nothing else asks.
     const off = mini.on("lifecycle", ({ state }) => {
       if (state !== "active") flushReading();
@@ -822,6 +823,8 @@ export function App() {
   const go = useCallback((n: number) => session.goto(n), []);
   // The way back after a jump (jumpBack.ts). Turning pages is not one; every other move by a press says so first.
   const jump = useJumpBack({ session, view: () => ui.current.view(), pages: pagesHandle, stage: scroller, block: blockTarget, say: (t) => say(t) });
+  // The line on its page a PDF was left at (spot.ts), not while something of its own is over the pages.
+  const spot = useSpot({ session, view, shown: view === "page" ? ready : reflowOn, off: presenting || fill.on || cover.on, placed: () => !!places.pinned, pages: pagesHandle, stage: scroller, block: blockTarget });
 
   // ---- pins as places (place.ts, usePlaces.ts) ----------------------------------------------------------------------
   // A pinned PDF keeps where the person was (page, point on it, zoom) and comes back there from Mini's sidebar; only the

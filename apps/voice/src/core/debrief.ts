@@ -74,8 +74,11 @@ const ASSIGN = /\bassign(?:ed)?\b(.*)$/i;
 const TO_NAME = new RegExp(`\\bto ${NAME}`, "gi");
 const SUBJECT = new RegExp(`^(?:and |then |so |also )?${NAME} (?:will|needs? to|should|is going to|can|to)\\b`, "i");
 
+/** "I need to", "we should", "let's": how people say a task, and no part of what it is. "We will not …" is left whole. */
+const SAYING = /^(?:(?:and|then|so|also|but)\s+)*(?:(?:i|we)(?:\s+(?:still|also))?\s+(?:(?:will|must|should|need to|have to|has to|got to)|(?:am|are) going to)|(?:i|we)['’](?:ll|m going to|re going to|ve got to)|let['’]?s)\s+(?!not\b|never\b|be\b|have\b|see\b)(?=\S)/i;
+
 export function taskTitle(sentence: string): string {
-  const s = norm(sentence).replace(/^(?:todo|to-do|action item|action)\s*[:,-]?\s*/i, "").replace(/[.!\s]+$/, "");
+  const s = norm(sentence).replace(/^(?:todo|to-do|action item|action)\s*[:,-]?\s*/i, "").replace(SAYING, "").replace(/[.!\s]+$/, "");
   const t = s.charAt(0).toUpperCase() + s.slice(1);
   return t.length > MAX_TASK_TITLE ? `${t.slice(0, MAX_TASK_TITLE - 1).trimEnd()}…` : t;
 }

@@ -37,7 +37,7 @@ export async function lookForSchedule(maxAge = FRESH_MS): Promise<void> {
   const mine = { at: Date.now(), workspace };
   asked = mine;
   try {
-    const all: unknown = await mini.actions.list();
+    const all: unknown = await mini.actions.list({ apps: [SCHEDULE_APP, TRIPS_APP] });
     const has = (app: string): boolean => Array.isArray(all) && all.some((a) => (a as { appId?: unknown } | null)?.appId === app);
     if (mine === asked) schedule.value = { workspace, here: has(SCHEDULE_APP), trips: has(TRIPS_APP) };
   } catch { if (mine === asked) asked = undefined; }

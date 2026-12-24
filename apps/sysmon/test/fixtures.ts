@@ -35,7 +35,7 @@ export function snapshot(over: Partial<MetricsSnapshot> = {}): MetricsSnapshot {
 export function fakeDeps(snaps: MetricsSnapshot[] | ((n: number) => MetricsSnapshot | Error), settings = { refreshMs: 2000 }) {
   const calls: { op: string; args: unknown }[] = [];
   const timers: { fn: () => void; ms: number; id: number; live: boolean }[] = [];
-  let n = 0, tid = 0, clock = 1_700_000_000_000;
+  let n = 0, tid = 0;
   const deps = {
     async cap<T>(op: string, args?: unknown): Promise<T> {
       calls.push({ op, args });
@@ -52,8 +52,7 @@ export function fakeDeps(snaps: MetricsSnapshot[] | ((n: number) => MetricsSnaps
     deps, calls, timers, settings,
     pending: () => timers.filter((t) => t.live),
     /** Fire the newest live timer and let promises settle. */
-    async fire(advance = 0) { clock += advance; const t = timers.filter((x) => x.live).pop(); if (!t) throw new Error("no timer"); t.live = false; t.fn(); await settle(); },
-    advance(ms: number) { clock += ms; },
+    async fire(_ms = 0) { const t = timers.filter((x) => x.live).pop(); if (!t) throw new Error("no timer"); t.live = false; t.fn(); await settle(); },
   };
 }
 

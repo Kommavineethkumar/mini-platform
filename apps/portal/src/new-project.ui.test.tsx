@@ -72,7 +72,9 @@ it("starts an empty project right there, with nothing to bring along", async () 
   expect(choices("Workspace")).toEqual(["Operations", "Engineering"]);
   // Every project they can read, the finished one last.
   expect(choices("Start from")).toEqual(["Nothing", "Hiring", "Office move", "Spring launch", "Beta"]);
-  expect(said()).not.toMatch(/Bring along|stay behind|Everyone in/);
+  expect(said()).not.toMatch(/Bring along|stay behind|what you bring/);
+  // Its workspace's people see a project from the start, added to it or not.
+  expect(said()).toContain("Everyone in Operations can open it.");
   await set("Name", "Autumn launch");
   await set("Target date (optional)", "2027-09-01");
   await press("Start project");
@@ -164,7 +166,7 @@ it("offers it once on a page with no project yet, and a workspace first where th
   fx.spaces = [space("Eng", "member")];
   await show();
   expect(buttons("New project")).toHaveLength(0);
-  expect(root.textContent).toContain("A workspace admin can add you.");
+  expect(root.textContent).toContain("A workspace admin can start one, and it shows up here.");
   fx.role = "owner"; fx.spaces = [];
   await show();
   expect(buttons("New project")).toHaveLength(0);

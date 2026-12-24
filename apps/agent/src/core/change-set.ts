@@ -34,7 +34,7 @@ export function waiting(p: Platform, onAsk?: () => void): Platform {
   const wait = p.waitRequest.bind(p);
   const call = p.invoke.bind(p);
   const invoke: AgentPlatform["invoke"] = async (action, input, task, mode, ctx) => {
-    let res = await call(action, input, task, mode, ctx);
+    const res = await call(action, input, task, mode, ctx);
     if (res.status === "pending") onAsk?.();
     for (let round = 0; res.status === "pending" && round < MAX_WAIT_ROUNDS; round++) {
       const w = await wait(res.request);

@@ -181,7 +181,7 @@ export function reconcile(saved: Tab[], sessionIds: string[]): Tab[] {
     for (const id of panes(t.layout)) if (!live.has(id) || seen.has(id)) layout = layout && remove(layout, id);
     if (!layout) continue;
     const ids = panes(layout);
-    ids.forEach((x) => seen.add(x));
+    for (const x of ids) seen.add(x);
     out.push({ ...t, layout, focus: ids.includes(t.focus) ? t.focus : ids[0]! });
   }
   for (const id of sessionIds) if (!seen.has(id)) out.push({ key: newTabKey(), name: "", layout: pane(id), focus: id });
