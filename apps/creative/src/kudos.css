@@ -17,7 +17,7 @@
   border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums; cursor: default; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
-.kd-chip:hover { background: var(--c-row-hov-c, var(--sel)); color: var(--ink); }
+.kd-chip:hover { background: var(--sel); color: var(--ink); }
 .kd-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .kd-chip-has { --kd-c: oklch(76% 0.15 70); color: var(--ink); background: color-mix(in oklch, var(--kd-c) 22%, transparent); } /* style-ok: the chip wears the warm Thank-you ink once kudos are in */
 .kd-chip-has svg { color: color-mix(in oklch, var(--kd-c) 70%, var(--ink)); }
