@@ -56,6 +56,7 @@ const wordsOnly = (text: string): string => text.replace(/(`+)[\s\S]*?\1/g, " ")
  * in different places, so it is not read as a date.
  */
 export function dueOf(text: string, today: string): string | null {
+  if (!/\d/.test(text)) return null; // every date it knows has a figure in it
   const s = wordsOnly(text);
   let best: { at: number; day: string } | null = null;
   const take = (at: number, day: string | null) => { if (day && (!best || at < best.at)) best = { at, day }; };

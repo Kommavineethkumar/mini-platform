@@ -11,7 +11,9 @@ import { earlierVersions, lossesIn, liveVersion, sentName, sinceLive } from "../
 import type { Draft, SentTo, SentVersion } from "../core/types";
 import { isReservedId, suggestId } from "../core/validate";
 import { FaceTile } from "./AppFace";
+import { AppHero } from "./AppHero";
 import { LossNote } from "./LossNote";
+import type { ScreenPicture } from "./ScreenPictures";
 
 // Publish (build plan §2, phases U6 and U7): the header's Publish button and its panel, which says what the app will do in Mini
 // and whether this Mini has it already. "Add to my Mini" runs the smoke run when
@@ -28,7 +30,7 @@ export interface InstalledApp { id: string; version: string; name?: string }
 export const POLL_MS = 2000;
 export const WAIT_MS = 60_000;
 
-const PANEL_WIDTH = 320;
+const PANEL_WIDTH = 360;
 const SHOWN_PROBLEMS = 3;
 /** Lines on what the app does that Publish shows before the rest: what it reaches outside itself is always the first. */
 const SHOWN_FACTS = 3;
@@ -71,6 +73,11 @@ const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((resolve) =
 export interface PublishMenuProps {
   /** The draft as it is now. */
   draft: Draft;
+  /** The app's screens in pictures, for the top of the panel, and which is open. Empty: on their way. Absent: none here. */
+  pictures?: readonly ScreenPicture[];
+  at?: number;
+  /** The panel opened or closed. */
+  onShow?: (open: boolean) => void;
   /** A turn is running: the app may still change. */
   busy: boolean;
   /** The smoke run of this html: the last one when it ran on the same html, a fresh one otherwise. */
@@ -93,6 +100,8 @@ export interface PublishMenuProps {
   onPutBack?: (version: string) => Promise<void> | void;
   /** Opens Name and icon for the app. */
   onName?: () => void;
+  /** What the team thinks of the version on screen, when it is shown to them (core/teamAnswers.ts). */
+  team?: string;
   /** The 6 hex digits of a new app id. Tests pass a fixed one. */
   hex?: () => string;
 }
@@ -154,6 +163,7 @@ export function PublishMenu(p: PublishMenuProps) {
   const [allFacts, setAllFacts] = useState(false);
   /** The list of earlier versions shows in place of the panel's main part. */
   const [older, setOlder] = useState(false);
+  useEffect(() => { p.onShow?.(at !== null); }, [at !== null]);
   const run = useRef<AbortController | null>(null);
   useEffect(() => () => run.current?.abort(), []);
   // This app as Mini has it now, looked up each time the panel opens: the person may have removed it meanwhile.
@@ -288,6 +298,7 @@ export function PublishMenu(p: PublishMenuProps) {
   const shared = p.draft.sent?.find((x) => x.out?.includes("shared"));
   // The main button once the version on screen is the one installed; beside Update otherwise.
   const openButton = (it: InstalledApp) => <Button kind={mine?.same ? "primary" : undefined} onClick={() => { const v = viewOf(p.draft); close(); if (v) p.open?.(it.id, v); }}>Open</Button>;
+  const face = faceOf(p.draft);
   return (
     <>
       <Button kind="primary" size="sm" haspopup="dialog" expanded={Boolean(at)}
@@ -302,14 +313,17 @@ export function PublishMenu(p: PublishMenuProps) {
       {at && (
         <Popover x={at.x} y={at.y} width={PANEL_WIDTH} label="Publish" role="dialog" modal onClose={close}>
           <div class="bd-pub">
-            <div class="bd-pub-head">
-              <FaceTile face={faceOf(p.draft)} size={36} />
-              <div class="grow">
-                <b class="ell">{p.draft.name || "Your app"}</b>
-                <span class="muted">{!have ? "Not in your Mini yet" : !mine ? "In your Mini" : mine.same ? "This version is in your Mini" : `Version ${mine.n} is in your Mini`}</span>
-                {shared && shared.version !== have?.version && <span class="muted">{`${sentName(p.draft, shared)} is shared`}</span>}
+            <AppHero face={face} {...(p.pictures ? { pictures: p.pictures } : {})} {...(p.at !== undefined ? { at: p.at } : {})}>
+              <div class="bd-pub-head">
+                <FaceTile face={face} size={36} />
+                <div class="grow">
+                  <b class="ell">{p.draft.name || "Your app"}</b>
+                  <span class="muted">{!have ? "Not in your Mini yet" : !mine ? "In your Mini" : mine.same ? "This version is in your Mini" : `Version ${mine.n} is in your Mini`}</span>
+                  {shared && shared.version !== have?.version && <span class="muted">{`${sentName(p.draft, shared)} is shared`}</span>}
+                  {p.team && <span class="muted">{p.team}</span>}
+                </div>
               </div>
-            </div>
+            </AppHero>
             {failed ? (
               // The same warm block the code editor lists its issues in.
               <div class="ed-issues" role="status">

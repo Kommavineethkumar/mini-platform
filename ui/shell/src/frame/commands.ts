@@ -103,6 +103,7 @@ import { TILE_OPEN, TILE_PREFIX, TILE_UNDO, intentTilePaletteCommands, runIntent
 import { SEASON_BACK, SEASON_EDIT, SEASON_PREFIX, runSeasonsCommand, seasonsPaletteCommands } from "./seasonsCommands";
 import { LANES_ADD, LANES_LIST, LANES_PANES, LANES_PANES_OFF, LANES_PREFIX, LANES_SHOW, LANES_ZIP, lanesPaletteCommands, runLanesCommand } from "./lanesCommands";
 import { DISCUSSION_COMMANDS, DISCUSSION_NAMES, DISCUSSION_PALETTE_COMMANDS, discussionPaletteCommands, runDiscussionCommand } from "./discussionCommands";
+import { STARTER_COMMANDS, STARTER_PALETTE_COMMANDS, STARTER_PREFIX, runStarterCommand, starterPaletteCommands } from "./starterCommands";
 import { SHELF_COMMANDS, SHELF_PALETTE_COMMANDS, SHELF_PREFIX, runShelfCommand, shelfPaletteCommands } from "./shelfCommands";
 import { FORK_NAMES, forkPaletteCommands, runForkCommand } from "./forkCommands";
 
@@ -296,6 +297,7 @@ export const COMMANDS: Record<string, () => void> = {
   // Resume strip and focus mode (frame/resumeFocusCommands.ts).
   ...DISCUSSION_COMMANDS,
   ...SHELF_COMMANDS,
+  ...STARTER_COMMANDS,
   ...RESUME_FOCUS_COMMANDS,
   ...TOOLS_COMMANDS,
   // Lasso area capture (frame/lassoCommands.ts).
@@ -436,6 +438,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...RESUME_FOCUS_PALETTE_COMMANDS,
   ...DISCUSSION_PALETTE_COMMANDS,
   ...SHELF_PALETTE_COMMANDS,
+  ...STARTER_PALETTE_COMMANDS,
   ...TOOLS_PALETTE_COMMANDS,
   ...LASSO_PALETTE_COMMANDS,
   ...ROOMS_PALETTE_COMMANDS,
@@ -512,10 +515,12 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     // Fork the moment (labs.fork; frame/forkCommands.ts): Fork from here while Tape's scrubber is on a moment, and
     // Keep fork, Back and Close fork while you are in a fork you have not kept.
     ...forkPaletteCommands(),
-    // Shared items (frame/discussionCommands.ts): Discuss and Hand over, for what the pane in front shows.
+    // Shared items (frame/discussionCommands.ts): Discuss, Hand over and Copy link, for what the pane in front shows.
     ...discussionPaletteCommands(),
     // The team shelf (frame/shelfCommands.ts): keep or take off what the pane in front shows, and open what is on it.
     ...shelfPaletteCommands(),
+    // Taking a starter set out again (frame/starterCommands.ts).
+    ...starterPaletteCommands(),
     // Tab for the desk (labs.desktab; frame/deskTabCommands.ts): finish or ignore the repeated move of the moment.
     ...deskTabPaletteCommands(),
     ...otherWorkspaces().map((w) => ({
@@ -592,6 +597,7 @@ export function runCommand(name: string): boolean {
   if (DISCUSSION_NAMES.includes(name)) return runDiscussionCommand(name);
   // The team shelf (frame/shelfCommands.ts).
   if (name.startsWith(SHELF_PREFIX)) return runShelfCommand(name);
+  if (name.startsWith(STARTER_PREFIX)) return runStarterCommand(name);
   // Tab for the desk (labs.desktab; frame/deskTabCommands.ts).
   if (DESKTAB_NAMES.includes(name)) return runDeskTabCommand(name);
   const run = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : undefined;
@@ -692,6 +698,13 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
   // Something done with a found thing from its Actions menu there (palette/hitActions.ts).
   if (kind === "hit") {
     void import("./palette/hitRun").then((m) => m.runHitPayload(payload), failToast);
+    return;
+  }
+  // Something new to make (palette/make.ts), picked in the floating launcher.
+  if (kind === "make") { void import("./palette/makeRun").then((m) => m.runMakePayload(payload), failToast); return; }
+  // The same for several picked at once (palette/groupActions.ts).
+  if (kind === "hits") {
+    void import("./palette/groupRun").then((m) => m.runGroupPayload(payload), failToast);
     return;
   }
   if (kind === "action" && typeof payload.actionId === "string") {

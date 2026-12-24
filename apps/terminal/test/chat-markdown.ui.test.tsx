@@ -2,7 +2,7 @@
 // The chat view's Markdown, drawn: real elements for what the reader knows, and plain text for everything else. Nothing a
 // reply says can become a script, a tag or a link to anything but the web or mail.
 import { render } from "preact";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { Markdown } from "../src/chatMarkdown";
 
 const draw = (text: string): HTMLElement => {
@@ -109,4 +109,20 @@ it("never throws on odd input and redraws when the text changes", () => {
   expect(() => draw(undefined as unknown as string)).not.toThrow();
   expect(draw("first").textContent).toBe("first");
   expect(draw("**second**").querySelector("strong")?.textContent).toBe("second");
+});
+
+it("opens a file a reply names, with its line, by press or Enter, and leaves the rest as words", () => {
+  const onFile = vi.fn();
+  render(<Markdown text={"Fixed `src/cart.ts` and src/cart.ts:17.\n\n- see `res.json` and v1.2.3\n- [web](https://a.example/b.ts)\n\n```ts\nsrc/no.ts\n```"} onFile={onFile} />, document.body);
+  const links = [...document.querySelectorAll<HTMLElement>(".md-file")];
+  expect(links.map((l) => l.textContent)).toEqual(["src/cart.ts", "src/cart.ts:17"]);
+  expect(links[1]?.title).toBe("Open src/cart.ts in the Editor at line 17");
+  links[0]?.click();
+  links[1]?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  expect(onFile.mock.calls).toEqual([[{ path: "src/cart.ts" }], [{ path: "src/cart.ts", line: 17 }]]);
+  expect(document.querySelector("li")?.textContent).toBe("see res.json and v1.2.3");
+});
+
+it("keeps file names as plain words where nothing opens them", () => {
+  expect(draw("`src/cart.ts` src/cart.ts:17").querySelector("[data-file]")).toBeNull();
 });

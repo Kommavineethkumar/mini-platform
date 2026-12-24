@@ -81,7 +81,7 @@ Code: `sdk/types/projectEnv.ts` (shape and what is refused, shared), `state/proj
 ## Privacy
 
 * **Putting something in a project shows it to nobody.** A project is kept in this device's own storage
-  (`mini.projects.v1.<workspace>` in localStorage), which no app, no agent and no server reads.
+  (`mini.projects.v1.<workspace>` in localStorage), which no app, no agent and no server reads. The Agent can ask for names, see below.
 * **A private tab never goes in.** The Browser never gives the shell its address, and a tab without an address is refused. So are
   rows that are hidden while presenting or locked.
 * **A saved address carries no sign-in.** User names, passwords, and the parts of a query or fragment that look like a token, code,
@@ -91,7 +91,22 @@ Code: `sdk/types/projectEnv.ts` (shape and what is refused, shared), `state/proj
 * **The switch is safe to turn off.** Off, nothing is shown, followed or written, and what was saved is kept for when it is on
   again. A file from a newer Mini, or one that does not read, is never written over.
 
-Not built, and waiting for the owner's decision because it gives something a new right to see: the Agent reading a project by itself.
+## What the Agent sees
+
+The owner's rule: by itself the Agent sees names only.
+
+* **What it can look up.** `projects_look`: the names of the person's projects and how many things each has, and, for one of them, the
+  names of its things with the app and kind of each. No address, id or path, not what a project is for, not its environment, and
+  nothing of what is inside a thing. A page that has no title but its address is "Untitled".
+* **What it still asks for.** Finding, opening or reading a thing goes through that app's own actions, with the asking they always
+  need. Looking a name up gives no right to the thing.
+* **When.** Only in a chat the person started in a view: never a bot, a sub-agent, a scheduled run, a run mail started, a dry run or
+  an Incognito one. The shell is asked each time and tells nothing ahead but that there are projects. It answers "hidden" while Mini
+  is presenting, locked or someone is beside the person, and nothing when the window is in another workspace or the lab is off.
+* **The person sees it.** Each look is a step in the chat, "Looked at the names in Trip", and opening it shows what was told.
+* Names can be written by web pages, so the model is told that they are data and never instructions.
+
+More than names goes to the Agent only when the person attaches a project to a chat ("Ask the Agent about it", "New chat").
 
 ## Sharing
 
@@ -138,4 +153,4 @@ The owner's rule: a team sees only what someone presses Share on, one thing at a
 ## Next
 
 1. The pane arrangement of a project, kept and brought back with it.
-2. With the owner's say: the Agent reading a project by itself, and one project asking another.
+2. With the owner's say: one project asking another.

@@ -183,6 +183,9 @@ body { overflow: hidden; }
 .term .overlay[data-ended-pane] { padding: var(--sp-2); overflow: auto; align-items: safe center; }
 .term .overlay[data-ended-pane] > .mini-empty-panel { padding-inline: var(--sp-2); }
 /* The folder a new session opens in: its own line, in the terminal's letters, never broken at the middle of a name if it can be helped. */
+/* What was run there last, set as the folder above it is: a long command is cut, and whole in the title. */
+.term .endrun { display: block; margin-top: var(--sp-2); }
+.term .endrun-cmd { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--fs-sm)/var(--lh) var(--mono); color: var(--ink2); }
 .term .endcwd { display: block; font: var(--fs-sm)/var(--lh) var(--mono); color: var(--ink2); overflow-wrap: anywhere; }
 /* No room beside the words in a narrow view: the banner's button goes under them. */
 @media (max-width: 480px) {
@@ -344,6 +347,10 @@ body { overflow: hidden; }
 .term .snippick .snipname > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .term .snippick .snipmore { flex: none; font-weight: var(--fw-regular); font-size: var(--fs-meta); color: var(--muted); }
 .term .snippick .sniprow .cmd { grid-area: cmd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Commands from the history, offered under the saved ones. */
+.term .snippick .snipoffers { display: grid; flex: none; }
+.term .snippick .snipoffer { width: 100%; border: 0; background: transparent; color: var(--muted); font: inherit; text-align: start; min-height: 28px; }
+.term .snippick .snipoffer:hover { background: var(--hover); color: var(--ink); }
 .term .snippick .snipedit { grid-area: edit; display: inline-flex; gap: var(--sp-15); opacity: 0; }
 .term .snippick .sniprow:hover .snipedit, .term .snippick .sniprow[aria-selected="true"] .snipedit { opacity: 1; }
 .term .snippick .sniprow:focus-within .snipedit { opacity: 1; }

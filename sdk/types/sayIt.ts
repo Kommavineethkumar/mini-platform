@@ -7,11 +7,25 @@
 /** Shell → Voice command: the bar takes the words of the turns that follow (`SayItMessage`). */
 export const SAYIT_COMMAND = "voice.sayit";
 
-export interface SayItMessage { on: boolean }
+/**
+ * The same hand-over is how the menu bar window talks (ui/shell/src/state/glanceTalk.ts): it takes the words and puts them in its own chat.
+ * `recorded`: only a recogniser that reads a recording will do, because the microphone is not in this window; Voice then says that it has
+ * to be set up rather than listen with the browser's own.
+ */
+export interface SayItMessage { on: boolean; recorded?: true }
+
+/** Shell → Voice command: say these words aloud (`{text}`), as much of a long answer as is good to listen to. */
+export const SAY_COMMAND = "voice.say";
+/** Listen now, whatever Voice's own "When you start" says; already listening, nothing changes. */
+export const LISTEN_COMMAND = "voice.listen";
+/** What was said so far is the whole of it. */
+export const SEND_COMMAND = "voice.send";
+/** Try again what went wrong last. */
+export const RETRY_COMMAND = "voice.retry";
 
 /** The `voice.sayit` arguments, checked. Null for anything that is not `{on: boolean}`. */
 export function parseSayIt(args: unknown): SayItMessage | null {
   if (!args || typeof args !== "object" || Array.isArray(args)) return null;
   const on = (args as { on?: unknown }).on;
-  return typeof on === "boolean" ? { on } : null;
+  return typeof on === "boolean" ? { on, ...(on && (args as { recorded?: unknown }).recorded === true ? { recorded: true as const } : {}) } : null;
 }

@@ -3,7 +3,7 @@ import { checkWidgetData } from "@mini/sdk";
 import { checkManifest } from "@mini/sdk/vite";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
-import { botsWidget, needsYouWidget, runsWidget, type AgentWidget, type FleetBot } from "../src/core/widgets";
+import { botsWidget, doingNow, needsYouWidget, runsWidget, type AgentWidget, type FleetBot, type LiveRun } from "../src/core/widgets";
 import { botStateLine, failedRunsWait, failuresInARow } from "../src/core/bot-standing-words";
 import { parseLaunch } from "../src/core/launch";
 import type { Run, RunSummary } from "../src/core/types";
@@ -28,29 +28,81 @@ describe("Agent widgets and intent", () => {
     expect(checkManifest(manifest)).toEqual([]);
     const se = Object.fromEntries(manifest.actions.map((a) => [a.id, a.sideEffect]));
     expect(manifest.widgets.map((w) => [w.id, se[w.action]])).toEqual([["runs", "none"], ["needs-you", "none"], ["bots", "none"]]);
-    expect(manifest.widgets.find((w) => w.id === "bots")).toMatchObject({ title: "Bot fleet", action: "agent.widget.bots.v1", refreshSec: 30 });
+    expect(manifest.widgets.find((w) => w.id === "bots")).toMatchObject({ title: "Bots", action: "agent.widget.bots.v1", refreshSec: 30 });
     for (const id of ["agent.conversations.search.v1", "agent.bots.list.v1", "agent.widget.bots.v1"]) expect(manifest.actions.find((a) => a.id === id)).toMatchObject({ sideEffect: "none", handler: "worker" });
     expect(manifest.intents.map((i) => [i.intent, i.view])).toEqual([["ask.agent", "panel"], ["share.url", "panel"], ["share.text", "panel"]]);
     for (const a of manifest.actions.filter((x) => x.handler === "worker")) expect(typeof (worker as any)[a.id]).toBe("function");
   });
 
-  it("Agent runs: newest first with status tints, empty when none", () => {
-    const w = runsWidget([sum("r1", "done", NOW - 100), sum("r2", "running", NOW - 10), sum("r3", "error", NOW - 50)], { limit: 2 }, NOW);
+  const actionIds = new Set(manifest.actions.map((a) => a.id));
+  const offered = (w: AgentWidget) => [...(w.actions ?? []), ...(w.items ?? []).flatMap((i) => (i.action ? [i.action] : [])), ...(w.add ? [w.add] : [])];
+  const going = (steps: Partial<Run["steps"][number]>[], over: Partial<Run> = {}) => ({ run: { steps, ...over } as LiveRun["run"] });
+
+  it("Agent runs: what is going first, in words and for how long, then the latest that ended", () => {
+    const w = runsWidget(
+      [{ ...sum("r1", "done", NOW - 600_000), endedAt: NOW - 420_000 }, sum("r2", "running", NOW - 240_000), { ...sum("r3", "error", NOW - 50), error: "No model is set up." }, sum("r4", "waiting", NOW - 9_000_000)], { limit: 3 }, NOW, undefined,
+      new Map([["r2", going([{ status: "ok", title: "Read a note" }, { status: "running", title: "Search notes" }])]]));
     expect(checkWidgetData(w)).toBeNull();
-    expect(w.items!.map((i) => [i.id, i.badge, i.tint])).toEqual([["r2", "Running", "agent"], ["r3", "Failed", "danger"]]);
-    expect(w.items![0]!.open).toEqual({ app: "dev.mini.agent", view: "run", params: { runId: "r2" } });
-    expect(w.footer!.text).toBe("1 active · 3 runs");
+    expect(w.items?.map((i) => [i.id, i.subtitle, i.badge, i.tint])).toEqual([
+      ["r4", "2 h 30 min · Waiting for you", "Needs you", "warn"], ["r2", "4 min · Search notes", undefined, "agent"], ["r3", "No model is set up.", "Failed", "danger"],
+    ]);
+    expect(w.items?.[1]?.open).toEqual({ app: "dev.mini.agent", view: "main", params: { conversationId: "c1" } });
+    expect([w.value, w.subtitle]).toEqual([2, "going now"]);
+    expect(w.glance).toEqual({ text: "1 needs you", icon: "hand", tint: "warn" });
+    expect(runsWidget([{ ...sum("r1", "done", NOW - 600_000), endedAt: NOW - 420_000 }], undefined, NOW).items?.[0]).toMatchObject({ subtitle: "Ran for 3 min", badge: "Done", time: NOW - 420_000 });
     const empty = runsWidget([], undefined, NOW);
     expect(checkWidgetData(empty)).toBeNull();
-    expect(empty.kind).toBe("empty");
+    expect(empty).toMatchObject({ kind: "empty", add: { id: "agent.ask.v1", field: "prompt" } });
   });
 
-  it("Needs you: waiting steps with live requests open Requests", () => {
-    const step = (id: string, status: string, request?: string, exp?: number) => ({ id, kind: "tool", title: `Step ${id}`, status, request, requestExpiresAt: exp, startedAt: NOW - 5 }) as any;
-    const w = needsYouWidget([run("r1", [step("s1", "waiting", "req_1"), step("s2", "ok"), step("s3", "waiting", "req_old", NOW - 1)])], undefined, NOW);
+  it("Agent runs: a run with a plan or a list says which part it is on", () => {
+    const todo = [{ id: "a", text: "Read", status: "done" }, { id: "b", text: "Group them", status: "in_progress" }] as Run["todo"];
+    expect(doingNow({ steps: [], todo })).toBe("Step 2 of 2: Group them");
+    expect(doingNow({ steps: [], plan: { status: "executing", steps: [{ id: "1", text: "Draft", status: "in_progress" }] } as Run["plan"], todo })).toBe("Step 1 of 1: Draft");
+    expect(doingNow({ steps: [] })).toBe("Thinking");
+    expect(doingNow(undefined)).toBe("Thinking");
+  });
+
+  it("Agent runs: one run going has Pause on the widget, several have it on their rows, and it turns into Resume", () => {
+    const one = runsWidget([sum("r1", "running", NOW - 5), sum("r2", "done", NOW - 50)], undefined, NOW);
+    expect(one.actions).toEqual([{ id: "agent.run.pause.v1", label: "Pause run", icon: "pause", input: { task: "r1" }, done: "Pauses at its next step", undo: { id: "agent.run.pause.v1", input: { task: "r1", resume: true } } }]);
+    expect(one.items?.some((i) => i.action)).toBe(false);
+    const two = runsWidget([sum("r1", "running", NOW - 5), { ...sum("r2", "running", NOW - 50), origin: "worker" }], undefined, NOW, undefined, new Map([["r1", { asked: "pause" }]]));
+    expect(two.actions).toBeUndefined();
+    expect(two.items?.map((i) => i.action?.label)).toEqual(["Resume", "Pause"]);
+    expect(two.items?.[0]?.subtitle).toBe("under a minute · Pausing at its next step");
+    expect(two.items?.[1]?.action?.done).toContain("it stops");
+    const held = runsWidget([sum("r1", "running", NOW - 5)], undefined, NOW, undefined, new Map([["r1", going([], { paused: true })]]));
+    expect(held.actions?.[0]).toMatchObject({ label: "Resume run", input: { task: "r1", resume: true } });
+    expect(held.items?.[0]?.subtitle).toContain("Paused");
+    // A sub-task waits with the run that started it, and a run that ended has nothing to pause.
+    const sub = runsWidget([sum("p", "running", NOW - 50), { ...sum("c", "running", NOW - 5), parentRunId: "p" }], undefined, NOW);
+    expect(sub.actions?.[0]?.input).toEqual({ task: "p" });
+    for (const w of [one, two, held, sub]) {
+      expect(checkWidgetData(w)).toBeNull();
+      for (const a of offered(w)) { expect(actionIds.has(a.id)).toBe(true); expect((a.done ?? "").length).toBeLessThanOrEqual(80); }
+      expect(w.glance?.text.length).toBeLessThanOrEqual(24);
+    }
+    expect(JSON.stringify([one, two, held, sub])).not.toContain("run.cancel");
+  });
+
+  it("Needs you: what runs out first on top, questions and budgets too, each leading to where it is decided", () => {
+    const step = (id: string, status: string, request?: string, exp?: number, over: object = {}) => ({ id, kind: "tool", title: `Step ${id}`, status, request, requestExpiresAt: exp, startedAt: NOW - 5, ...over }) as unknown as Run["steps"][number];
+    const w = needsYouWidget([
+      run("r1", [step("s1", "waiting", "req_1"), step("s2", "ok"), step("s3", "waiting", "req_old", NOW - 1), step("s4", "waiting", "req_soon", NOW + 480_000)]),
+      { ...run("r2", [step("q", "waiting", undefined, undefined, { ask: { prompt: "Which folder?" }, startedAt: NOW - 90 })]), conversationId: "c2" },
+      { ...run("r3", [step("s5", "ok")]), conversationId: "c3", startedAt: NOW - 1 },
+    ], undefined, NOW);
     expect(checkWidgetData(w)).toBeNull();
-    expect(w.items!.map((i) => i.id)).toEqual(["req_1"]);
-    expect(w.items![0]!.open).toEqual({ app: "core", view: "requests", params: { id: "req_1" } });
+    expect(w.items?.map((i) => [i.title, i.subtitle, i.badge])).toEqual([
+      ["Step s4", "Runs out in 8 min · Run r1", "Decide"], ["Which folder?", "Run r2", "Answer"], ["Step s1", "Run r1", "Decide"], ["Run r3", "Waits for you in its chat", "Open"],
+    ]);
+    expect(w.items?.map((i) => i.open)).toEqual([
+      { app: "core", view: "requests", params: { id: "req_soon" } }, { app: "dev.mini.agent", view: "main", params: { conversationId: "c2" } },
+      { app: "core", view: "requests", params: { id: "req_1" } }, { app: "dev.mini.agent", view: "main", params: { conversationId: "c3" } },
+    ]);
+    expect(offered(w)).toEqual([]);
+    expect(w.glance).toEqual({ text: "4 waiting for you", icon: "hand", tint: "warn" });
     expect(checkWidgetData(needsYouWidget([], undefined, NOW))).toBeNull();
   });
 
@@ -62,11 +114,20 @@ describe("Agent widgets and intent", () => {
     expect((await (worker as any)["agent.widget.needs.v1"]({}, ctx)).kind).toBe("empty");
   });
 
+  it("the runs widget reads what a going run is on, and a pause it was asked for", async () => {
+    const kv = new Map<string, unknown>([["runs", [sum("r1", "running", NOW)]], ["run:r1", { ...run("r1", [{ id: "s", kind: "tool", title: "Search notes", status: "running", startedAt: NOW } as Run["steps"][number]]), status: "running" }]]);
+    const ctx = kvCtx(kv);
+    const read = (): Promise<AgentWidget> => (worker as unknown as Record<string, (i: unknown, c: unknown) => Promise<AgentWidget>>)["agent.widget.runs.v1"]?.({}, ctx) ?? Promise.reject(new Error("no action"));
+    expect((await read()).items?.[0]?.subtitle).toContain("Search notes");
+    kv.set("ctl:r1", { cmd: "pause", at: NOW });
+    expect((await read()).actions?.[0]?.label).toBe("Resume run");
+  });
+
   const fleet = (id: string, over: Partial<FleetBot> = {}): FleetBot => ({
     id, title: `Bot ${id}`, role: "Helper", mode: "read", enabled: true, paused: false, circuitState: "closed", consecutiveFailures: 0, deadLetterCount: 0, triggerCount: 1, updatedAt: NOW - 100, ...over,
   });
 
-  it("Bot fleet: circuit open first, then dead letters or failing, then active, then paused and archived", () => {
+  it("Bots: stopped first, then failed or failing, then at work, ready, paused and archived", () => {
     const w = botsWidget([
       fleet("calm", { updatedAt: NOW - 1 }),
       fleet("archived", { enabled: false, updatedAt: NOW }),
@@ -78,42 +139,44 @@ describe("Agent widgets and intent", () => {
     ], { limit: 20 }, NOW);
     expect(checkWidgetData(w)).toBeNull();
     expect(w.items!.map((i) => [i.id, i.badge, i.tint])).toEqual([
-      ["open", "Stopped after repeated failures", "danger"],
-      ["dlq", "2 failed runs wait for a retry", "warn"],
-      ["flaky", "1 failure in a row", "warn"],
-      ["calm", "Active", "ok"],
-      ["busy", "Running", "agent"],
-      ["archived", "Archived", "accent"],
+      ["open", "Stopped", "danger"],
+      ["dlq", "Failed", "warn"],
+      ["flaky", "Failing", "warn"],
+      ["busy", "Working", "agent"],
+      ["calm", "Ready", "ok"],
       ["paused", "Paused", "accent"],
+      ["archived", "Archived", "accent"],
     ]);
-    expect(w.items!.find((i) => i.id === "open")!.subtitle).toBe("Helper · Asks first · 1 trigger");
+    expect(w.items!.find((i) => i.id === "open")!.subtitle).toBe("Stopped after repeated failures");
     expect(w.items![0]!.open).toEqual({ app: "dev.mini.agent", view: "main", params: { conversationId: "open" } });
-    expect(w.footer!.text).toBe("4 active · 3 need attention");
-    expect(botsWidget([fleet("a")], undefined, NOW).footer!.text).toBe("1 active bot");
-    expect(botsWidget([fleet("a"), fleet("b")], undefined, NOW).footer!.text).toBe("2 active bots");
-    expect(botsWidget([fleet("a", { deadLetterCount: 1 })], undefined, NOW).footer!.text).toBe("1 active · 1 needs attention");
-    expect(botsWidget([fleet("a", { deadLetterCount: 1 })], undefined, NOW).items?.[0]?.badge).toBe("1 failed run waits for a retry");
-    expect((w.items ?? []).map((i) => i.badge).join("|")).not.toMatch(/Circuit open|dead letter/);
+    expect(w.items!.find((i) => i.id === "calm")!.subtitle).toBe("Helper · Runs by itself");
+    expect([w.value, w.subtitle]).toEqual([3, "need a look"]);
+    expect(w.glance).toEqual({ text: "3 need a look", icon: "agent", tint: "danger" });
+    expect(botsWidget([fleet("a")], undefined, NOW).glance?.text).toBe("1 bot on");
+    expect(botsWidget([fleet("a"), fleet("b")], undefined, NOW).glance?.text).toBe("2 bots on");
+    expect(botsWidget([fleet("a", { deadLetterCount: 1 })], undefined, NOW).glance?.text).toBe("1 needs a look");
+    expect(botsWidget([fleet("a", { deadLetterCount: 1 })], undefined, NOW).items?.[0]?.subtitle).toBe("1 failed run waits for a retry");
+    expect(JSON.stringify(w)).not.toMatch(/circuit open|dead letter|triggers? ·/i);
     expect(botsWidget(Array.from({ length: 9 }, (_, i) => fleet(`b${i}`)), undefined, NOW).items).toHaveLength(5);
   });
 
-  it("Bot fleet: the badges are the shared bot words", () => {
-    const badge = (over: Partial<FleetBot>) => botsWidget([fleet("x", over)], undefined, NOW).items?.[0]?.badge;
-    expect(badge({ circuitState: "open" })).toBe(botStateLine({ why: "circuit" }));
-    expect(badge({ deadLetterCount: 3 })).toBe(failedRunsWait(3));
-    expect(badge({ circuitState: "half_open", consecutiveFailures: 2 })).toBe(failuresInARow(2));
+  it("Bots: a bot's trouble is told in the shared bot words", () => {
+    const said = (over: Partial<FleetBot>) => botsWidget([fleet("x", over)], undefined, NOW).items?.[0]?.subtitle;
+    expect(said({ circuitState: "open" })).toBe(botStateLine({ why: "circuit" }));
+    expect(said({ deadLetterCount: 3 })).toBe(failedRunsWait(3));
+    expect(said({ circuitState: "half_open", consecutiveFailures: 2 })).toBe(failuresInARow(2));
   });
 
-  it("the Bot fleet sample badge in the manifest is the shared circuit wording", () => {
-    const widgets = manifest.widgets as unknown as { preview?: { title?: string; items?: { badge?: string }[] } }[];
-    const fleetPreview = widgets.find((x) => x.preview?.title === "Bot fleet")?.preview;
-    expect(fleetPreview?.items?.[0]?.badge).toBe(botStateLine({ why: "circuit" }));
+  it("the Bots sample in the manifest uses the shared wording", () => {
+    const widgets = manifest.widgets as unknown as { preview?: { title?: string; items?: { subtitle?: string }[] } }[];
+    const fleetPreview = widgets.find((x) => x.preview?.title === "Bots")?.preview;
+    expect(fleetPreview?.items?.[0]?.subtitle).toBe(botStateLine({ why: "circuit" }));
   });
 
-  it("Bot fleet: an empty state that points to Bot Studio", () => {
+  it("Bots: an empty state that points to Bots", () => {
     const empty = botsWidget([], undefined, NOW);
     expect(checkWidgetData(empty)).toBeNull();
-    expect(empty).toMatchObject({ kind: "empty", title: "Bot fleet", empty: { text: "No bots yet. Open Bot Studio to create one." } });
+    expect(empty).toMatchObject({ kind: "empty", title: "Bots", empty: { text: "No bots yet. A bot does a job for you by itself. Make one in Bots." } });
   });
 
   it("agent.widget.bots.v1 reads bots, their health and dead letters from the store", async () => {
@@ -130,7 +193,7 @@ describe("Agent widgets and intent", () => {
     const w = await (worker as any)["agent.widget.bots.v1"]({ limit: 10 }, ctx);
     expect(checkWidgetData(w)).toBeNull();
     expect(w.items.map((i: any) => [i.id, i.tint])).toEqual([["broken", "danger"], ["ok", "warn"], ["gone", "accent"]]);
-    expect(w.footer.text).toBe("1 active · 2 need attention");
+    expect(w.glance.text).toBe("2 need a look");
   });
 
   describe("a bot's face on a row", () => {

@@ -1,16 +1,17 @@
 // The dialogs about a whole trip: its name and dates, another one like it, its plan as text, a packing list to keep, deleted trips.
 import { BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, Segmented, TextArea } from "@mini/kit";
 import { useState } from "preact/hooks";
-import type { TripRow } from "./core";
-import { addYears } from "./days";
-import { planText } from "./plan";
+import { plural, type TripRow } from "./core";
+import { addYears, dayTitle } from "./days";
+import { planText, type TripEvent } from "./plan";
 import { useSaving } from "./parts";
+import { addToSchedule } from "./schedule";
 import { copyText } from "./shared";
 import type { TripList, TripOut } from "./worker";
 
 export interface TripValues { name: string; from: string; to: string; when: string; places: string; note: string }
 
-export function TripForm({ trip, name: start = "", onSave, onClose }: { trip?: TripRow; name?: string; onSave: (v: TripValues) => Promise<void>; onClose: () => void }) {
+export function TripForm({ trip, name: start = "", sub, onSave, onClose }: { trip?: TripRow; name?: string; sub?: string; onSave: (v: TripValues) => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState(trip?.name ?? start);
   const [dated, setDated] = useState<"yes" | "no">(trip && !trip.from ? "no" : "yes");
   const [from, setFrom] = useState(trip?.from ?? "");
@@ -23,7 +24,7 @@ export function TripForm({ trip, name: start = "", onSave, onClose }: { trip?: T
     await onSave({ name, places, note, ...(dated === "yes" ? { from, to, when: "" } : { from: "", to: "", when }) });
   });
   return (
-    <Dialog title={trip ? "Edit trip" : "Add trip"} width={440} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>{trip ? "Save changes" : "Add trip"}</BusyButton></>}>
+    <Dialog title={trip ? "Edit trip" : "Add trip"} sub={sub} width={440} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>{trip ? "Save changes" : "Add trip"}</BusyButton></>}>
       <div class="tr-form">
         <Field label="Name" value={name} onInput={setName} onEnter={save} placeholder="Tuscany" autoFocus />
         <div class="tr-field"><span class="lbl">Dates</span>
@@ -102,6 +103,21 @@ export function DeletedTrips({ deleted, onRestore, onClose }: { deleted: TripLis
   return (
     <Dialog title="Deleted trips" sub="Kept for 30 days, then gone for good." width={420} onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
       <ul class="tr-sources">{deleted.map((d) => <li key={d.id}><div class="tr-grow">{d.name}<span class="muted tr-small"> {d.when}</span></div><Button size="sm" label={`Bring back ${d.name}`} onClick={() => void onRestore(d.id)}>Bring back</Button></li>)}</ul>
+    </Dialog>
+  );
+}
+
+const howLong = (minutes: number): string => { const h = Math.floor(minutes / 60), m = minutes % 60; return [h ? plural(h, "hour") : "", m ? plural(m, "minute") : ""].filter(Boolean).join(" "); };
+/** One plan item or booking, to put in the person's own Schedule. */
+export function ToSchedule({ event, onAdded, onClose }: { event: TripEvent; onAdded: () => void; onClose: () => void }) {
+  const { busy, error, save } = useSaving(async () => { await addToSchedule(event); onAdded(); });
+  return (
+    <Dialog title="Add to Schedule" width={400} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Adding…" onClick={save}>Add to Schedule</BusyButton></>}>
+      <div class="tr-form">
+        <div><p class="tr-title">{event.title}</p><p class="muted num">{`${dayTitle(event.date)}, ${event.time}, for ${howLong(event.minutes)}`}</p></div>
+        <p class="hint">{`Schedule goes by this computer's time. If the place is in another time zone, change ${event.time} there.`}</p>
+        <ErrorNote error={error} />
+      </div>
     </Dialog>
   );
 }

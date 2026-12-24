@@ -122,6 +122,14 @@ const inputs = async (recipe: Recipe, value: Record<string, string>) => {
   return () => now;
 };
 
+it("an input of several lines is a box that keeps them", async () => {
+  const now = await inputs({ ...SUM, inputs: [{ name: "pages", label: "Web pages", type: "text", multiline: true, required: true }] }, { pages: "" });
+  const box = document.querySelector<HTMLTextAreaElement>("textarea");
+  expect(document.querySelector(`label[for="${box?.id}"]`)?.textContent).toBe("Web pages");
+  await act(() => { if (box) { box.value = "a.example\nb.example"; box.dispatchEvent(new Event("input", { bubbles: true })); } });
+  expect(now()).toEqual({ pages: "a.example\nb.example" });
+});
+
 it("a note is searched by its words and kept as its id; one further back is asked for by name", async () => {
   const now = await inputs(SUM, { note: "n_7" });
   expect(field("Note")?.textContent).toBe("An older note");
