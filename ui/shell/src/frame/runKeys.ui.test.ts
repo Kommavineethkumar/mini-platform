@@ -29,8 +29,10 @@ const STACK: RunKey = mac ? "Ctrl+Mod+N" : "Mod+Shift+S";
 const makeStackCmd = "makeStack";
 /** Back to the last app: to an app frame it always travels as a chord. */
 const LAST: RunChord = { key: mac ? "Ctrl+`" : "Mod+`", code: "Backquote", ctrl: true, alt: false, shift: false, meta: false };
-/** The chords beside that one. */
-const moved = (list: readonly RunChord[] | undefined) => list?.filter((c) => c.key !== LAST.key);
+/** So does the key into the sidebar and back. */
+const SIDE: RunChord = { ...LAST, key: mac ? "Ctrl+Shift+`" : "Mod+Shift+`", shift: true };
+/** The chords beside those two. */
+const moved = (list: readonly RunChord[] | undefined) => list?.filter((c) => c.key !== LAST.key && c.key !== SIDE.key);
 const regs: { unregister(): void }[] = [];
 type Desktop = Window & { __MINI__?: { desktop?: boolean; platform?: string } };
 
@@ -153,14 +155,14 @@ describe("which run keys a frame forwards", () => {
     expect(moved(runChordsFor(TERMINAL))).toEqual([]);
   });
 
-  it("Back to the last app goes to every app on its own key, the Terminal too, and follows a move", () => {
+  it("Back to the last app and Go to the sidebar go to every app on their own keys, the Terminal too, and follow a move", () => {
     const o = { os: shortcutOs, hyper: false };
-    for (const id of [NOTES, TERMINAL, CAPITAL]) expect(runChordsFor(id)).toEqual([LAST]);
+    for (const id of [NOTES, TERMINAL, CAPITAL]) expect(runChordsFor(id)).toEqual([SIDE, LAST]);
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, LAST_APP, "key", "Mod+Shift+Y", o) };
-    expect(runChordsFor(NOTES).map((c) => c.key)).toEqual(["Mod+Shift+Y"]);
-    expect(runChordsFor(TERMINAL)).toEqual([]); // any other key is the program's
+    expect(runChordsFor(NOTES).map((c) => c.key)).toEqual(["Mod+Shift+Y", SIDE.key]);
+    expect(runChordsFor(TERMINAL)).toEqual([SIDE]); // any other key is the program's
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, LAST_APP, "key", null, o) };
-    expect(runChordsFor(NOTES)).toEqual([]);
+    expect(runChordsFor(NOTES)).toEqual([SIDE]);
   });
 
   it("Capital still keeps Alt+digit, whether it is a default or a chord the person moved a jump to", () => {
