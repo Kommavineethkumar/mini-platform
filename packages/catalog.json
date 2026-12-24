@@ -48242,14 +48242,14 @@
   },
   {
     "packageId": "dev.mini.people",
-    "version": "0.6.0",
-    "sha256": "76627ccf79a541b0ec6fd8a12ba7b4a96a5b9d68b0efe02478b285a60f2393f5",
-    "size": 311743,
+    "version": "0.7.0",
+    "sha256": "27f7430ccccde6ebe1928d638572c9180c1ce814cd067395f33ea305fb963403",
+    "size": 312712,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
       "name": "People",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
