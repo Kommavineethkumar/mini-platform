@@ -221,8 +221,8 @@ function tableOf(el: Element): Block | null {
   const rows = trs.map((tr) => Array.from(tr.querySelectorAll("th,td")).map((c) => norm(c.textContent)));
   const wide = Math.max(...rows.map((r) => r.length));
   if (wide < 2 || wide > TABLE_LIMITS.cells || rows.some((r) => r.some((c) => c.length > TABLE_LIMITS.cell)) || rows.flat().filter(Boolean).length < 4) return null;
-  const first = trs[0]!;
-  const head = !!first.closest("thead") || (!first.querySelector("td") && !!first.querySelector("th"));
+  const first = trs[0];
+  const head = !!first && (!!first.closest("thead") || (!first.querySelector("td") && !!first.querySelector("th")));
   return { t: "table", text: rows.map((r) => r.join("\t")).join("\n"), rows, head };
 }
 

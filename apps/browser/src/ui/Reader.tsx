@@ -114,7 +114,7 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, posi
         const wide = Math.max(...b.rows.map((r) => r.length));
         const cells = (r: string[]) => Array.from({ length: wide }, (_, k) => r[k] ?? "");
         return (
-          <div key={i} class="reader-table" tabIndex={0} role="group" aria-label="Table" data-tb={i}>
+          <div key={i} class="reader-table" data-tb={i}>
             <table>
               {b.head && first && <thead><tr>{cells(first).map((c, k) => <th key={k} scope="col">{c}</th>)}</tr></thead>}
               <tbody>{(b.head ? rest : b.rows).map((r, k) => <tr key={k}>{cells(r).map((c, n) => <td key={n}>{c}</td>)}</tr>)}</tbody>

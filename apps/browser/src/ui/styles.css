@@ -431,7 +431,6 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 .reader :where(blockquote) { margin: 0 0 1.05em; padding: .1em 0 .1em 1em; border-left: 3px solid var(--line); color: var(--reader-soft); font-style: italic; line-height: 1.65; } /* style-ok: grows with the article size */
 .reader :where(pre) { margin: 0 0 1.05em; padding: .8em 1em; border-radius: var(--r-md); background: rgba(127,127,127,.14); overflow: auto; font: .85em/1.5 var(--mono); }
 .reader-table { margin: 0 0 1.05em; overflow-x: auto; }
-.reader-table:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .reader-table table { width: 100%; border-collapse: collapse; font-size: .88em; line-height: 1.45; font-variant-numeric: tabular-nums lining-nums; } /* style-ok: follows the article size the reader chose */
 .reader-table :is(th, td) { padding: .5em .9em .5em 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; } /* style-ok: grows with the article size */
 .reader-table tbody tr:last-child td { border-bottom: 0; }
