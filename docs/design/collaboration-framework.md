@@ -180,6 +180,16 @@ Added 2026-12-24. "React" beside a message in Portal's Messages puts one of five
 - A mark is seen as it is made. The event names the message only; the marks are read with the messages' own permission, so an app without it learns nothing of them.
 - There are none where someone in the conversation is on another portal or in another organisation, since they would not see them, and none to put where someone may only read. A portal from before them shows no "React".
 
+### Correcting a message
+
+Added 2026-12-24. "Edit" beside one's own message in Portal's Messages opens its words where they stand; "Take back" is there too (`apps/portal/src/sections/ChangeMessage.tsx`, `apps/portal/src/changing.ts` and `apps/portal/src/useChanges.ts`; the portal's side is in `crates/mini-portal/src/service/message_changes.rs`).
+
+- Enter saves, Escape leaves it as it was, and the Up arrow in an empty message box opens the last one. A corrected message says "Edited".
+- One taken back keeps its place, with a line that says so, so answers to it still point at something and nobody's unread count moves. It asks once, because the words are gone for everyone.
+- People see it as it happens, also in the answers that quote it and in the list. The inbox reads the new words; whoever is newly named is told, and whoever is no longer named is not left with a line about it.
+- A question, or a message that hands over a shared item, is only taken back: people already answer its lines.
+- Mail stays as it was sent, and there is no "Edit" where someone in the conversation is on another portal or in another organisation, since their copy would not change. A portal from before this shows none.
+
 ### Work from a message
 
 Added 2026-12-24. "Add to…" beside a message in Portal's Messages makes a task, an event or a note of it, with the way back (`apps/portal/src/sections/FromMessage.tsx`; the rules are in `apps/portal/src/fromMessage.ts`).

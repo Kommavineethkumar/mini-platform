@@ -1,0 +1,59 @@
+// One's own message, corrected where it stands: "Edit" on it, its words in a box, and there also "Take back".
+import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { Button } from "@mini/kit";
+import { type Names, type Person } from "@mini/sdk/conversations";
+import type { Message } from "@mini/types";
+import { bodyOf, wordsOf } from "../changing";
+import { confirmDialog } from "../kitx";
+
+/** `stop`: Tab stops at this one; the arrow keys go to the same button on the other messages (`moveBetweenAdds`). */
+export function ChangeButton({ correct, stop, onPress }: { /** Its words can be changed; otherwise it can only be taken back. */ correct: boolean; stop: boolean; onPress: () => void }) {
+  return <button type="button" class="msg-add" data-add="change" tabIndex={stop ? 0 : -1} aria-label={correct ? "Edit your message" : "Take back your message"} onClick={onPress}>{correct ? "Edit" : "Take back"}</button>;
+}
+
+export const askTakeBack = (): Promise<boolean> => confirmDialog({
+  title: "Take back this message?", confirmLabel: "Take back",
+  body: "Its words go away for everyone here, for good. A line stays to say that you took it back.",
+});
+
+/** The message as a box to write in. `onSave` and `onTakeBack` answer whether it was done; the box stays open when it was not. */
+export function MessageEditor({ m, names, people, onSave, onTakeBack, onClose }: {
+  m: Message; names: Names; people: readonly Person[]; onSave: (body: string) => Promise<boolean>; onTakeBack: () => Promise<boolean>; onClose: () => void;
+}) {
+  const [was] = useState(() => wordsOf(m, names));
+  const [draft, setDraft] = useState(was.draft);
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false), composing = useRef(false), box = useRef<HTMLTextAreaElement>(null), id = useId();
+  useEffect(() => {
+    const el = box.current;
+    el?.focus();
+    el?.setSelectionRange(el.value.length, el.value.length);
+  }, []);
+  const empty = !draft.trim() && !was.items.length;
+  const run = async (what: () => Promise<boolean>) => {
+    if (running.current) return;
+    running.current = true; setBusy(true);
+    try { if (await what()) onClose(); } finally { running.current = false; setBusy(false); }
+  };
+  const save = () => {
+    if (empty) return;
+    if (draft === was.draft) onClose();
+    else void run(() => onSave(bodyOf(draft, was, people)));
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.isComposing || e.keyCode === 229 || composing.current) return;
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); }
+    else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!e.repeat) save(); }
+  };
+  return <form class="msg-edit" onSubmit={(e) => { e.preventDefault(); save(); }}>
+    <span id={id} class="sr-only">Enter saves. Shift+Enter starts a new line. Escape keeps it as it was.</span>
+    <textarea ref={box} class="inp" rows={Math.min(8, Math.max(2, draft.split("\n").length))} aria-label="Edit your message" aria-describedby={id} value={draft} disabled={busy}
+      onInput={(e) => setDraft(e.currentTarget.value)} onKeyDown={onKey} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} />
+    <div class="msg-edit-actions">
+      <Button size="sm" kind="ghost" disabled={busy} onClick={() => void askTakeBack().then((yes) => { if (yes) void run(onTakeBack); else box.current?.focus(); })}>Take back</Button>
+      <span class="msg-edit-gap" />
+      <Button size="sm" disabled={busy} onClick={onClose}>Cancel</Button>
+      <Button size="sm" kind="primary" type="submit" disabled={busy || empty}>Save</Button>
+    </div>
+  </form>;
+}
