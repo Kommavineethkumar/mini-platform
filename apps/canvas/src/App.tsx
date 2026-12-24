@@ -73,7 +73,7 @@ import { lanternLab } from "./lantern";
 import { loopsLab } from "./loops";
 import { talliesLab } from "./tallies";
 import { gapsLab } from "./gaps";
-import { flagOps, flagWords, isHidden, isLocked, selectable, type LayerFlag } from "./layerFlags";
+import { flagOps, flagWords, freeOf, isHidden, isLocked, selectable, stayedWords, type LayerFlag } from "./layerFlags";
 import { groupOps, type GroupStart } from "./groupResize";
 import { sproutLab } from "./sprout";
 import { turnLab, wrap, type Corner } from "./turn";
@@ -272,7 +272,7 @@ export function App() {
   const conflictId = useRef(0);
   const [toast, setToast] = useState<string | null>(null);
   // The notice after a delete that offers Undo. It goes as soon as any other step lands in the undo history.
-  const [deleted, setDeleted] = useState<{ n: number; at: number; /** Hidden, not deleted. */ hid?: boolean } | null>(null);
+  const [deleted, setDeleted] = useState<{ n: number; at: number; /** Hidden, not deleted. */ hid?: boolean; /** Locked shapes selected with them, still there. */ stayed?: number } | null>(null);
   const deleteLanding = useRef(false);
   // The notice after a hand-off landed on the board (Put on a board, handoff.ts): where it came from, Undo, and the way back.
   // Like the delete notice, it goes as soon as any other step lands in the undo history.
@@ -1149,18 +1149,32 @@ export function App() {
     }));
     return () => { for (const u of undo) u(); };
   }, []);
+  /** The selected shapes a key may change. Locked ones stay as they are, and one quiet line says so, once for a selection. */
+  const toldStay = useRef<readonly ShapeId[] | null>(null);
+  const freeNow = (): ShapeId[] => {
+    const { free, stay } = freeOf(store.current, selRef.current);
+    if (stay.length && !readOnly && (!free.length || toldStay.current !== selRef.current)) { toldStay.current = selRef.current; setToast(stayedWords(stay.length, !free.length)); }
+    return free;
+  };
   const removeSelection = () => {
-    const { doc, tree } = store.current, ids = topLevel(tree, selRef.current);
-    const names = namesNow(ids);
-    if (!commit(removeOps(doc, tree, ids))) return;
-    sayEdit(deletedWords(names));
-    setSelection([]);
+    const { doc, tree } = store.current, free = freeOf(store.current, selRef.current), ids = topLevel(tree, free.free);
+    if (!ids.length) { freeNow(); return; }
+    const names = namesNow(ids), ops = removeOps(doc, tree, ids), gone = new Set(ops.map((op) => op.id));
+    // A locked line goes with the shape it is joined to, as there is nothing left for it to join.
+    const stay = free.stay.filter((id) => !gone.has(id));
+    if (!commit(ops)) return;
+    sayEdit(`${deletedWords(names)}${stay.length ? ` ${stayedWords(stay.length)}` : ""}`);
+    // What stayed is still selected, so it is plain which ones they are.
+    setSelection(stay);
+    toldStay.current = selRef.current;
     deleteLanding.current = true;
-    setDeleted({ n: ids.length, at: Date.now() });
+    // One notice at a time: this one says what stayed too.
+    setToast(null);
+    setDeleted({ n: ids.length, at: Date.now(), ...(stay.length ? { stayed: stay.length } : {}) });
   };
   const undoDelete = () => { setDeleted(null); travel("undo"); };
   const reorderSelection = (side: OrderSide) => {
-    const layout = store.current, ops = orderOps(layout, selRef.current, side), names = namesNow(topLevel(layout.tree, selRef.current));
+    const layout = store.current, free = freeNow(), ops = orderOps(layout, free, side), names = namesNow(topLevel(layout.tree, free));
     if (!readOnly && names.length && !ops.length && (side === "forward" || side === "backward")) sayEdit(orderedOut(names, side));
     else if (commit(ops)) sayEdit(orderWords(names, side));
   };
@@ -1212,12 +1226,12 @@ export function App() {
   useEffect(() => () => clearTimeout(nudgeRest.current), []);
   const nudge = (dx: number, dy: number) => {
     if (!selRef.current.length) return;
-    const free = selRef.current.filter((id) => !isLocked(store.current.doc.get(id)));
-    if (!free.length) { setToast("This is locked. Unlock it in Layers to move it."); return; }
+    const free = freeNow();
+    if (!free.length) return;
     if (commit(moveOps(store.current, free, dx, dy, false))) {
       clearTimeout(nudgeRest.current);
       nudgeRest.current = setTimeout(() => {
-        const { doc, tree } = store.current, ids = topLevel(tree, selRef.current), [first] = ids, one = ids.length === 1 && first ? doc.get(first) : undefined;
+        const { doc, tree } = store.current, ids = topLevel(tree, freeOf(store.current, selRef.current).free), [first] = ids, one = ids.length === 1 && first ? doc.get(first) : undefined;
         if (ids.length) sayEdit(movedWords(namesNow(ids), isBox(one) ? one : undefined));
       }, NUDGE_REST_MS);
     }
@@ -1259,8 +1273,10 @@ export function App() {
   // Align and distribute (align.ts): one commit each, so one undo step. The doc moves at once; the picture glides there.
   const tidy = (a: TidyAction) => {
     if (mode.current.kind !== "idle") return;
-    const layout = store.current;
-    const ops = "align" in a ? alignOps(layout, selRef.current, a.align) : distributeOps(layout, selRef.current, a.distribute);
+    const layout = store.current, stays = new Set(freeOf(layout, selRef.current).stay);
+    if (stays.size) freeNow();
+    // The others line up with a locked shape as it stands.
+    const ops = ("align" in a ? alignOps(layout, selRef.current, a.align) : distributeOps(layout, selRef.current, a.distribute)).filter((op) => !stays.has(op.id));
     if (ops.length) glide(ops.map((op) => op.id));
     commit(ops);
   };
@@ -1681,7 +1697,7 @@ export function App() {
   };
   /** The keyboard's pan, resize and place (keyMoves.ts), for the same keys on every board. */
   const pan = (dir: Dir, far: boolean) => setViewport(panned(vpRef.current, dir, far));
-  const resize = (dir: Dir) => { const [id, more] = selRef.current; if (id && !more) commit(resizeStepOps(store.current.doc, id, dir)); };
+  const resize = (dir: Dir) => { const [, more] = selRef.current; if (more) return; const [id] = freeNow(); if (id) commit(resizeStepOps(store.current.doc, id, dir)); };
   const place = (): boolean => {
     const t = toolRef.current;
     if (t === "select") return false;
@@ -1692,8 +1708,10 @@ export function App() {
     return true;
   };
   const putToolDown = (): boolean => { if (toolRef.current === "select") return false; setTool("select"); return true; };
-  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, putToolDown, mindKey: mind.key });
-  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, putToolDown, mindKey: mind.key };
+  // A locked node stays when Delete is pressed, like any other locked shape.
+  const mindKey = (e: KeyboardEvent): boolean => ((e.key === "Delete" || e.key === "Backspace") && !freeOf(store.current, selRef.current).free.length ? false : mind.key(e));
+  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, putToolDown, mindKey, stays: freeNow });
+  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, putToolDown, mindKey, stays: freeNow };
   useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
   // Pour (Labs): the hovering Add menu at the top of the board; null while the Canvas's `labsPour` switch is off.
   const pour = useBoardPour({
@@ -2997,7 +3015,7 @@ export function App() {
       voteNote={running ? <VotePill run={running} mine={myDots.length} voted={votedCount(votedBy)} onShow={() => voteAct.current.show()} onEnd={() => voteAct.current.end()} onClear={() => voteAct.current.clear()} /> : null}
       timer={timerOn ? <TimerPill mine={myTimer} peers={room && room.scope.kind !== "personal" ? rs.peers : []} onAdd={() => timerAct.current.add()} onStop={() => timerAct.current.stop()} /> : null}
       peek={peekOn ? <PeekLayer handle={peekHandle} canvasRef={canvasRef} vpRef={vpRef} easeTo={easeTo} board={boardBox} frameUnder={frameUnder} zoomMin={ZOOM_MIN} /> : null}
-      deleted={deleted && (deleted.hid ? hiddenText : deletedText)(deleted.n)} deletedIcon={deleted?.hid ? "eyeoff" : "trash"} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}
+      deleted={deleted && (deleted.hid ? hiddenText(deleted.n) : deletedText(deleted.n, deleted.stayed))} deletedIcon={deleted?.hid ? "eyeoff" : "trash"} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}
       landed={landed && {
         text: landed.text, sub: landed.sub, ...(landed.ask ? { ask: landed.ask.label } : {}), icon: landed.icon ?? SENDER_ICON[landed.from ?? "notes"],
         // With a trail the sender's own chip is the way back, so the notice keeps one button for it.

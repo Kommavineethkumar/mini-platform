@@ -5,7 +5,7 @@ import { useEffect, useRef } from "preact/hooks";
 import type { CanvasRoom } from "./collab";
 import type { Dir } from "./connectorOps";
 import type { ToolEntry } from "./kinds";
-import { selectable } from "./layerFlags";
+import { isLocked, selectable } from "./layerFlags";
 import type { ShapeId } from "./model";
 import { cardOf } from "./cards";
 import type { Layout } from "./spatial";
@@ -58,6 +58,8 @@ export interface KeyActs {
   place?(): boolean;
   /** The mind map's own keys: true when it took this one. */
   mindKey(e: KeyboardEvent): boolean;
+  /** A key that would change a locked shape was pressed on it: says that it stays as it is. */
+  stays?(): void;
   /** Escape: puts a drawing tool down and goes back to Select; false when Select is in hand already. */
   putToolDown?(): boolean;
 }
@@ -164,7 +166,7 @@ export function useBoardKeys(host: KeyHost): void {
       // its words; on a frame it types the frame's name.
       if (e.key === "Enter" && !e.shiftKey && onStage && writes && selRef.current.length === 1) {
         const id = selRef.current[0]!, s = store.current.doc.get(id);
-        if (s && (s.kind === "sticky" || s.kind === "text" || s.kind === "frame" || cardOf(s))) { e.preventDefault(); a.dispatch({ type: "edit", id }); return; }
+        if (s && (s.kind === "sticky" || s.kind === "text" || s.kind === "frame" || cardOf(s))) { e.preventDefault(); if (isLocked(s)) a.stays?.(); else a.dispatch({ type: "edit", id }); return; }
       }
       const by = e.shiftKey ? 10 : 1;
       const arrows: Record<string, [number, number]> = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] };

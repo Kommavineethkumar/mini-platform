@@ -2,7 +2,7 @@
 // does not know them keeps them and draws the shape plainly. A locked shape stays where it is: a press, a box drawn round it
 // and Select all pass it by, and what a locked frame holds can still be moved. A hidden one is neither drawn nor exported, and
 // with it go the shapes a hidden frame holds and the lines joined to any of them. Layers is the way to both, and back.
-import { attached, descendants, drawnOrder, isConnector, type Doc, type DocOp, type Shape, type ShapeId, type Tree } from "./model";
+import { attached, descendants, drawnOrder, isConnector, topLevel, type Doc, type DocOp, type Shape, type ShapeId, type Tree } from "./model";
 
 export type LayerFlag = "locked" | "hidden";
 export const isLocked = (s: Shape | undefined): boolean => (s as { locked?: unknown } | undefined)?.locked === true;
@@ -32,6 +32,14 @@ export function unlocked<S extends Shape>(s: S): S {
   const { locked: _locked, ...rest } = s as S & { locked?: boolean };
   return rest as unknown as S;
 }
+
+/** What a key that changes the selection may act on, and the locked shapes it leaves alone. What a locked frame holds is not locked with it. */
+export function freeOf({ doc, tree }: { doc: Doc; tree: Tree }, ids: readonly ShapeId[]): { free: ShapeId[]; stay: ShapeId[] } {
+  return { free: ids.filter((id) => !isLocked(doc.get(id))), stay: topLevel(tree, [...ids]).filter((id) => isLocked(doc.get(id))) };
+}
+/** "2 locked shapes stayed", and where to unlock them when nothing else happened. */
+export const stayedWords = (n: number, all = false): string =>
+  `${n} locked ${n === 1 ? "shape" : "shapes"} stayed.${all ? ` Unlock ${n === 1 ? "it" : "them"} in Layers first.` : ""}`;
 
 /** The updates that turn `flag` on or off for these shapes: only those it changes. Off is stored as nothing at all. */
 export function flagOps(doc: Doc, ids: Iterable<ShapeId>, flag: LayerFlag, on: boolean): DocOp[] {
