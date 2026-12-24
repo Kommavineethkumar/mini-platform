@@ -360,7 +360,7 @@ export function PlanToday(p: PlanTodayProps) {
             const left = g.id === "slipped" ? g.tasks.filter((t) => !moved.has(t.id)) : g.tasks;
             return (
               <section key={g.id} class="pt-group" aria-label={g.title}>
-                {head(g.title, left.length, g.id === "slipped" && (left.length === 0 ? <span class="muted pt-hint">All of these have a new date.</span>
+                {head(g.title, left.length, g.id === "slipped" && (left.length === 0 ? <span class="muted pt-hint">None left here.</span>
                   : left.length > 1 && p.canWrite && <Button size="sm" haspopup="menu" disabled={left.some((t) => saving.has(t.id))} onClick={(e) => openMenu(e, left.map((t) => t.id), true)}>Move all {left.length}</Button>))}
                 {g.id === "slipped" && batch && <SaidLine class="pt-batch" text={batch.text} onUndo={batch.ids.length ? () => undoMove(batch.ids, batch.to) : undefined} />}
                 {rows(g.id, g.tasks)}
@@ -407,7 +407,7 @@ export function PlanToday(p: PlanTodayProps) {
                     </select>}
                     <IconButton icon="more" label={`More for ${t.title}`} haspopup="menu" expanded={rowMenu?.id === t.id} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setRowMenu({ x: Math.max(8, r.right - 220), y: r.bottom + 4, id: t.id }); }} />
                   </span>
-                  {x === next && around.focus && <Button size="sm" icon="play" class="pt-go" onClick={() => void startFocus(x)}>Start focus</Button>}
+                  {x === next && around.focus && <span class="pt-go"><Button size="sm" icon="play" onClick={() => void startFocus(x)}>Start focus</Button></span>}
                 </li>,
               ];
             })}

@@ -61,7 +61,7 @@ const open = async () => { await key("t", document.body); await vi.waitFor(() =>
 const named = (name: string | RegExp) => [...document.querySelectorAll<HTMLElement>("button, select")].find((b) => { const n = b.getAttribute("aria-label") ?? b.textContent?.trim() ?? ""; return typeof name === "string" ? n === name : name.test(n); });
 const group = (title: string) => [...(plan()?.querySelectorAll<HTMLElement>(".pt-group") ?? [])].find((g) => g.getAttribute("aria-label") === title);
 const titles = (el: Element | null | undefined) => [...(el?.querySelectorAll(".pt-t") ?? [])].map((x) => x.textContent);
-const fit = () => plan()?.querySelector(".pt-fit")?.textContent;
+const sentence = () => plan()?.querySelector(".pt-fit")?.textContent;
 const line = () => root.querySelector<HTMLElement>(".pt-line");
 const setSettings = async (s: Record<string, unknown>) => { h.settings = s; await act(async () => { for (const fn of h.on.get("settings") ?? []) fn(s); }); await settle(); };
 const day = async (el: Element | null | undefined, value: string) => { if (!(el instanceof HTMLInputElement)) throw new Error("no field"); await act(async () => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
@@ -93,7 +93,7 @@ describe("on a personal board", () => {
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Add Task late to Today");
     await press(document.activeElement); await press(document.activeElement);
     expect(picked()).toEqual(["old", "late", "now"]);
-    expect(fit()).toBe("3 tasks, 1 hr 30 min.");
+    expect(sentence()).toBe("3 tasks, 1 hr 30 min.");
     expect(group("Slipped")).toBeUndefined();
     expect(named("Put it in my schedule")).toBeUndefined(); // no Schedule here
     expect(h.call).not.toHaveBeenCalled();
@@ -130,7 +130,7 @@ describe("on a personal board", () => {
     await press(named("Move all 2")); await press(named("No date"));
     expect([stored("old")?.due, stored("late")?.due]).toEqual([null, null]);
     expect(group("Slipped")?.querySelector(".pt-batch")?.textContent).toBe("2 tasks have no date now.Undo");
-    expect(group("Slipped")?.textContent).toContain("All of these have a new date.");
+    expect(group("Slipped")?.textContent).toContain("None left here.");
     const state = h.kv.get(personalKey(WS)) as PersonalState;
     h.kv.set(personalKey(WS), { ...state, tasks: state.tasks.map((t) => (t.id === "old" ? { ...t, title: "Renamed by a bot", updatedAt: NOW + 5_000 } : t)) });
     await press(group("Slipped")?.querySelector(".pt-batch button"));
@@ -143,10 +143,10 @@ describe("on a personal board", () => {
     h.kv.set(KEY, { v: 1, days: { [DAY]: { picks: [{ id: "now", minutes: 30 }, { id: "gone", minutes: 30 }, { id: "week", minutes: 60 }, { id: "free", minutes: 15 }] } } });
     await mount(); await open();
     const order = () => titles(plan()?.querySelector(".pt-picks"));
-    expect([order(), fit()]).toEqual([["Task now", "Task week", "Task free"], "3 tasks, 1 hr 45 min."]);
+    expect([order(), sentence()]).toEqual([["Task now", "Task week", "Task free"], "3 tasks, 1 hr 45 min."]);
     const time = named("Time for Task free") as HTMLSelectElement;
     await act(async () => { time.value = "120"; time.dispatchEvent(new Event("change", { bubbles: true })); }); await settle();
-    expect(fit()).toBe("3 tasks, 3 hr 30 min.");
+    expect(sentence()).toBe("3 tasks, 3 hr 30 min.");
     time.focus();
     await key("ArrowUp", time, { altKey: true }); await key("ArrowUp", time, { altKey: true });
     expect([order(), document.activeElement === time]).toEqual([["Task free", "Task now", "Task week"], true]);
@@ -164,7 +164,7 @@ describe("on a personal board", () => {
     h.kv.set(KEY, { v: 1, days: { [DAY]: { picks: [{ id: "now", minutes: 30 }, { id: "week", minutes: 60 }] } } });
     await mount(); await open();
     await press(named("Task now, done"));
-    expect([stored("now")?.column, fit()]).toEqual(["done", "1 task left, 1 hr."]);
+    expect([stored("now")?.column, sentence()]).toEqual(["done", "1 task left, 1 hr."]);
     expect(named("Task now, done")?.getAttribute("aria-checked")).toBe("true");
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Task now, done");
     await key("z"); expect(stored("now")?.column).toBe("todo");
@@ -183,7 +183,7 @@ describe("on a personal board", () => {
     expect(titles(group("Not finished yesterday"))).toEqual(["Task late", "Task free"]);
     expect(titles(group("Slipped"))).toEqual(["Task old"]);
     await press(named("Bring all 2 along"));
-    expect([picked(), fit()]).toEqual([["late", "free"], "2 tasks, 2 hr 15 min."]);
+    expect([picked(), sentence()]).toEqual([["late", "free"], "2 tasks, 2 hr 15 min."]);
     await press(named("Undo"));
     expect([picked(), titles(group("Not finished yesterday"))]).toEqual([[], ["Task late", "Task free"]]);
     await press(named("Leave them"));
@@ -200,9 +200,9 @@ describe("on a personal board", () => {
     h.kv.set(KEY, { v: 1, days: { [DAY]: { picks: [{ id: "now", minutes: 30 }, { id: "week", minutes: 120 }] } } });
     await mount(); await open();
     expect(h.call.mock.calls.map(([id, input]) => [id, input])).toEqual([["schedule.events.list.v1", { from: DAY, to: DAY, limit: 100 }], ["schedule.blocks.list.v1", { from: DAY, to: DAY }]]);
-    expect(fit()).toMatch(/^2 tasks, 2 hr 30 min\. You have 2 hr 30 min free before 6 PM\.$/);
+    expect(sentence()).toMatch(/^2 tasks, 2 hr 30 min\. You have 2 hr 30 min free before 6 PM\.$/);
     await press(named(/^Everything else/)); await press(named("Add Task free to Today"));
-    expect(fit()).toContain("so 30 min of it does not fit.");
+    expect(sentence()).toContain("so 30 min of it does not fit.");
     expect(plan()?.textContent).not.toContain("Secret");
     expect(plan()?.querySelector(".pt-pick .pt-m")?.textContent).toBe("Next · In your schedule at 5 PM · Due today · To do");
     await press(named("Put it in my schedule"));
@@ -221,7 +221,7 @@ describe("on a personal board", () => {
     await mount(); await open();
     h.set.mockRejectedValue(new Error("full"));
     await press(named("Add Task old to Today")); await press(named("Add Task late to Today"));
-    expect(fit()).toBe("2 tasks, 1 hr.");
+    expect(sentence()).toBe("2 tasks, 1 hr.");
     expect(h.toastError.mock.calls).toEqual([["What you picked for today could not be kept on this device. It holds until you close the board."]]);
   });
 
@@ -231,7 +231,7 @@ describe("on a personal board", () => {
     await vi.waitFor(() => expect(plan()).toBeTruthy());
     h.kv.set(KEY, { v: 1, days: { [DAY]: { picks: [{ id: "week", minutes: 60 }] } } });
     await act(async () => { for (const fn of h.on.get("storage.changed") ?? []) fn({ appId: "dev.mini.teamboard", workspace: WS, key: KEY }); }); await settle();
-    expect(fit()).toBe("1 task, 1 hr.");
+    expect(sentence()).toBe("1 task, 1 hr.");
     await press(named("Add Task old to Today"));
     expect(picked()).toEqual(["week", "old"]);
   });

@@ -46,11 +46,12 @@
 .pt-pick[data-drop="after"]::before { bottom: calc(-1 * var(--sp-1)); }
 .pt-pick[data-done] { background: transparent; }
 .pt-pick[data-done] .pt-t { color: var(--muted); font-weight: var(--fw-regular); }
-.pt-check { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--hit); height: var(--hit); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; cursor: pointer; }
-.pt-check > .box { width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; }
+/* The kit draws the tick's reach around the nearest positioned box: without this it would be the whole row. */
+.pt-check { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--hit); height: var(--hit); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; cursor: pointer; }
+.pt-check > .box { flex: none; margin: 0; width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; }
 .pt-check:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .pt-len { width: auto; }
-.pt-go { margin: 0 0 var(--sp-1) calc(var(--hit) + var(--sp-1) + var(--sp-15)); }
+.pt-go { flex: 1 1 100%; margin: 0 0 var(--sp-1) calc(var(--hit) + var(--sp-1) + var(--sp-15)); }
 .pt-foot { display: flex; padding-top: var(--sp-4); }
 
 .pt-line { flex: none; display: flex; align-items: center; gap: var(--sp-15); max-width: calc(100% - 2 * var(--sp-3)); min-height: var(--hit); margin: var(--sp-15) var(--sp-3) 0; padding: 0 var(--sp-15) 0 var(--sp-1); align-self: flex-start; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
@@ -64,9 +65,9 @@
 @container (max-width: 760px) {
   .pt-sides { display: flex; }
   .pt-body { grid-template-columns: minmax(0, 1fr); }
-  .pt-body[data-side="choose"] > .pt-today, .pt-body[data-side="today"] > .pt-choose { display: none; }
   .pt-today { border-left: 0; background: transparent; }
   .pt-choose, .pt-today { padding: var(--sp-3) var(--sp-3) var(--sp-6); }
+  .pt-body[data-side="choose"] > .pt-today, .pt-body[data-side="today"] > .pt-choose { display: none; }
 }
 @media (forced-colors: active) {
   .pt-pick, .pt-said { border: 1px solid CanvasText; }
