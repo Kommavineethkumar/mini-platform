@@ -753,6 +753,24 @@ file or the Agent. The event's own notes name no to-do, because they would go al
 | `apps/schedule/src/blocksList.ts` (`schedule.blocks.list.v1`) | Focus asks for today's blocks | a block for to-dos has `todos: [{ noteId, text }]` | Focus alone, and the person | the Board and Check-ins are not told of such a block at all; every other app and every agent is refused, as before | `apps/schedule/test/blocks-list.test.ts` |
 | `apps/focus/src/BlockTodosView.tsx` (`notes.todos.dated.v1`, `notes.todo.set.v1`) | a block for several to-dos runs, or a block for any has ended ("Start what you planned", Labs) | the same as Schedule's | Notes | the block. Focus keeps the to-dos of the current block under `focus.noteTodos` on this device until the next one starts | `apps/focus/test/noteTodos.test.ts`, `planned.ui.test.tsx` |
 
+### To-dos from notes in Board's "Plan today"
+
+Open checkboxes in notes whose line names today or an earlier date can be picked in Board's "Plan today" (Labs, `labsPlanToday`), on a
+personal board only. A to-do stays a line in its note and never becomes a task by itself. Board asks which actions are here first, so
+without Notes there is no request and nothing is said.
+
+| Exit (file) | Entry points | What crosses, exactly | To | What is kept back | Tests |
+|---|---|---|---|---|---|
+| `apps/teamboard/src/useNoteTodos.ts`, `notes.todos.dated.v1` | "Plan today" opens or closes, and the board is shown again or takes focus, while it is open or a to-do is picked; never on a timer | asked with exactly `{ today, from, to }`, a year back to today; `readDated` (`noteTodos.ts`) keeps the words, the date, the note's id and title, and the line | Board's own view, in memory. Of one that is picked, `{ noteId, at, title, due, done? }` is kept on this device with the other picks, for a week | the rest of the note, later dates, to-dos without a date. Not asked for on a team's board | `apps/teamboard/test/noteTodos.test.ts`, `noteTodos.ui.test.tsx` |
+| the same file, `notes.todos.ticked.v1` | as above, only when a picked to-do is not open any more and was not ticked from Board | asked with `{ since }`, the start of today; only whether a picked one is in the answer is kept | Board's own view | every other line in the answer | as above |
+| the same file `tick`, `notes.todo.set.v1` | a press on a picked to-do's tick, and its Undo | `{ id, line, text, done, expectedWorkspace }`: the note's id, and the line and words as they were read. Notes looks for the words, changes that line alone, and refuses when no line has them any more: Board then says so | Notes | everything else about the plan | as above |
+| `apps/teamboard/src/noteTodos.ts` `openTodo` | a to-do's title, "Open note" | view params `{ noteId, todo }` | Notes | the plan | as above |
+| `apps/teamboard/src/PlanToday.tsx` `startFocus` | "Start focus" on a picked to-do | the intent `focus.start` with `{ title, minutes }` and no `linkedTaskId` | Focus | the note's id and line | as above |
+
+**What other apps are not told.** Picked to-dos are left out of `teamboard.today.list.v1`: Focus, Check-ins and Capital take each id
+there for a task of the board, to link to it or mark it done. Board does not put them in the schedule either, since
+`schedule.event.create.v1` lets an app speak only for its own tasks; "Fit my tasks" in Schedule gives them a time.
+
 ## The person's day on Mini's own screens
 
 In a personal workspace every event is an Only me event, so `schedule.events.list.v1`, which any app and Chat may call, says only "A
