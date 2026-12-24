@@ -88,7 +88,7 @@ export function UsesPanel({ panel, names, front }: { panel: Extract<Panel, { kin
           {busy ? <Spinner size={14} color="var(--muted)" /> : <Icon name={places ? "code" : "list"} size={14} />}
           <h2 class="names-title">{places ? <><b>{panel.name}</b> is defined in more than one place</> : <>Uses of <b>{u.name}</b></>}</h2>
           <span class="names-count" role="status">{!busy && !places ? status : ""}</span>
-          <IconButton icon="x" size={12} label="Close" onClick={() => names.close()} />
+          <IconButton icon="x" size={14} label="Close" onClick={() => names.close()} />
         </div>
         {!u.asking && <div class="names-by" role="status"><span>{byWords(u.by)}{/\.$/.test(byWords(u.by)) ? "" : "."}</span>{u.late && <Button size="sm" onClick={() => { u.late?.show(); list.current?.focus({ preventScroll: true }); }}>{`Show the exact ${u.late.places.toLocaleString()} from ${u.late.program}`}</Button>}</div>}
         <div class="names-both">

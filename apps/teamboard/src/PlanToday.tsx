@@ -532,7 +532,7 @@ export function PlanToday(p: PlanTodayProps) {
         const i = list.indexOf(menuTask), id = menuTask.task.id, close = () => setRowMenu(null);
         const button = () => root.current?.querySelector<HTMLElement>(`[data-pt-pick="${CSS.escape(id)}"] .mini-ib`) ?? null;
         return <Popover x={rowMenu.x} y={rowMenu.y} width={220} label={menuTask.task.title} onClose={close}>
-          <MenuItem icon="note" onClick={() => { close(); openIt(menuTask.task, menuTask.todo); }}>{menuTask.todo ? "Open note" : "Open task"}</MenuItem>
+          <MenuItem icon={menuTask.todo ? "note" : "kanban"} onClick={() => { close(); openIt(menuTask.task, menuTask.todo); }}>{menuTask.todo ? "Open note" : "Open task"}</MenuItem>
           {around.focus && !menuTask.done && <MenuItem icon="play" onClick={() => { close(); void startFocus(menuTask); }}>Start focus</MenuItem>}
           {i > 0 && <MenuItem icon="up" shortcut={formatShortcut("Alt+ArrowUp")} onClick={() => { close(); step(id, -1, button()); }}>Move up</MenuItem>}
           {i < list.length - 1 && <MenuItem icon="down" shortcut={formatShortcut("Alt+ArrowDown")} onClick={() => { close(); step(id, 1, button()); }}>Move down</MenuItem>}

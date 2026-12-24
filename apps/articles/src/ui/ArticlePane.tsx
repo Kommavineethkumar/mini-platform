@@ -187,7 +187,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
           {tight && <MenuItem icon="globe" shortcut="O" disabled={!url} onClick={() => { close(); open(); }}>Open page</MenuItem>}
           {post && <MenuItem icon="mail" onClick={() => { close(); void store.mark([post], !post.readAt); }}>{post.readAt ? "Mark as unread" : "Mark as read"}</MenuItem>}
           {canListen() && <MenuItem icon={listening ? "stop" : "speaker"} shortcut={listening ? undefined : "L"} disabled={!got} onClick={() => { close(); if (listening) listener.stop(); else void listen(); }}>{listening ? "Stop reading aloud" : "Listen"}</MenuItem>}
-          {post && site && <MenuItem icon="minus" shortcut="F" onClick={() => { close(); store.set({ fewer: post }); }}>Fewer like this</MenuItem>}
+          {post && site && <MenuItem icon="filter" shortcut="F" onClick={() => { close(); store.set({ fewer: post }); }}>Fewer like this</MenuItem>}
           <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} disabled={!got} onClick={() => { close(); finding.start(); }}>Find in this article</MenuItem>
           {marked > 0 && <MenuItem icon="edit" sub={String(marked)} onClick={() => { close(); onHighlights(); }}>Highlights</MenuItem>}
           <MenuItem icon="link" onClick={() => { close(); void copy(); }}>Copy link</MenuItem>

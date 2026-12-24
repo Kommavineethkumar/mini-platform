@@ -41,6 +41,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @container sched-app (max-width: 340px) { .schedule-app .bar > .range + :not(.grow) { position: absolute; clip-path: inset(50%); } }
 .schedule-app .bar .group { display: inline-flex; align-items: center; gap: var(--sp-05); }
 .schedule-app .range { margin: 0 var(--sp-1); font: inherit; font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-tight); white-space: nowrap; }
+/* The days on screen are a button: a press goes to any date. It lines up as the plain title did. */
+.schedule-app .range button { display: inline-flex; align-items: center; gap: var(--sp-1); margin: 0 calc(-1 * var(--sp-1)); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
+.schedule-app .range button:hover, .schedule-app .range button[aria-expanded="true"] { background: var(--hover); }
+.schedule-app .range svg { flex: none; color: var(--muted); }
+.go-to-date { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); }
 .schedule-app .notice { flex: none; }
 .schedule-app p.hint { flex: none; margin: 0; padding: var(--sp-2) var(--sp-35); color: var(--muted); font-size: var(--fs-sm); }
 
@@ -131,7 +136,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .start-typed { flex: 1 1 300px; min-width: 0; max-width: 460px; }
 .schedule-app .start-said { display: flex; align-items: baseline; gap: var(--sp-1); margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .schedule-app .start-said:empty { display: none; }
-.schedule-app .start-said svg { flex: none; align-self: center; }
+.schedule-app .start-said svg { flex: none; align-self: flex-start; margin-top: var(--icon-top-12); }
 .schedule-app .start-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); min-height: var(--hit); }
 .schedule-app .week-blocks { flex: none; padding: var(--sp-25) var(--sp-35); border-bottom: 1px solid var(--hair); background: var(--raised); }
 .schedule-app .week-blocks h2 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
@@ -164,6 +169,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .month-ev .when { flex: none; font-variant-numeric: tabular-nums; }
 .schedule-app .month-ev .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); }
 .schedule-app .month-ev .mini-icon, .schedule-app .month-ev svg { flex: none; }
+.schedule-app .month.adds .month-day { cursor: pointer; }
 .schedule-app .month-more { padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
 .schedule-app .month-open:hover, .schedule-app .month-more:hover { background: var(--hover); } /* not var(--row, ...): --row is the row height, so that drew nothing */
 /* A darker wash cannot be seen on a dark ground, so an event answers the pointer with a ring in its own colour. */
@@ -208,6 +214,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .event-form .repeat-row .unit { color: var(--muted); font-size: var(--fs-sm); pointer-events: none; padding-right: var(--sp-1); }
 .event-form .when-said { margin: -6px 0 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .event-form .kind-row .when-said { margin: 0; }
+/* What the person already has then, under the times. With nothing to say it takes no room, and the form's gap is given back. */
+.event-form .same-time { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-2); margin-top: calc(-1 * var(--sp-15)); color: var(--warn-ink); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.event-form .same-time > :first-child { display: flex; gap: var(--sp-15); margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.event-form .same-time svg { flex: none; margin-top: var(--sp-05); }
+.event-form .same-time:has(> :first-child:empty) { margin-bottom: calc(-1 * var(--sp-15)); }
 /* The unit ("week") stands where the browser would draw its up and down arrows. */
 .event-form .repeat-row input::-webkit-inner-spin-button { appearance: none; margin: 0; }
 /* "For a task on Board: …": the title opens the task, cut when it is long. */
@@ -793,6 +804,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .du-write { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); }
 .du-write > :first-child { flex: 1 1 200px; min-width: 0; }
 .du-foot { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-left: calc(-1 * var(--sp-2)); }
+/* "Catch up on meetings" (CatchUpDialog.tsx): each meeting is a small heading with its lines under it. */
+.catch-up { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3); }
+.cu-list { align-self: stretch; margin: 0; padding: 0; list-style: none; }
+.cu-meeting { padding: var(--sp-3) 0; }
+.cu-meeting + .cu-meeting { border-top: 1px solid var(--hair-0); }
+.cu-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-1); }
+.cu-title { flex: 1 1 200px; min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: 600; overflow-wrap: anywhere; }
+.cu-day { color: var(--muted); font-size: var(--fs-sm); font-weight: 400; }
 /* What a search found in what was written down in meetings (SaidLines.tsx). */
 .said-found { flex: none; display: flex; flex-direction: column; padding: var(--sp-2) var(--sp-35); border-bottom: 1px solid var(--hair); }
 .said-head { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
@@ -860,9 +879,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- ask which time suits (whichTime.ts) */
 /* In the event form, under the time: words with one quiet way on. */
-.event-form .ask-times button { padding: 0; border: 0; border-radius: var(--r-sm); background: none; font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-.event-form .ask-times button:hover { background: var(--hover); }
-.event-form .ask-times button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.event-form :is(.ask-times, .same-time) button { padding: 0; border: 0; border-radius: var(--r-sm); background: none; font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.event-form :is(.ask-times, .same-time) button:hover { background: var(--hover); }
+.event-form :is(.ask-times, .same-time) button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 /* Above the schedule: what waits for an answer, a line each. */
 .schedule-app .which-line { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: var(--sp-15) var(--sp-35); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); }
