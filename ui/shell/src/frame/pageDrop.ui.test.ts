@@ -28,7 +28,7 @@ const B = "dev.mini.browser", N = "dev.mini.notes";
 const tab = { appId: B, tabId: "t1", title: "Tides", url: "https://tides.example/a?token=abc#x", sourceInstance: "b" };
 const row = (over: Partial<SbEntry> = {}): SbEntry => ({ appId: B, id: "t1", kind: "tab", title: "Tides", url: tab.url, ownerInstance: "b", ...over });
 const PAGE = { url: "https://tides.example/a", title: "Tides", tabId: "t1" };
-const app = (id: string, name: string) => ({ id, enabled: true, manifest: { name, views: [{ id: "main", slots: ["pane"] }], entry: {}, actions: [] } });
+const app = (id: string, name: string) => ({ id, enabled: true, manifest: { name, views: [{ id: "main", title: name, slots: ["pane"] }], entry: {}, actions: [] } });
 const root = document.createElement("div");
 document.body.append(root);
 let under: Element | null = null;
