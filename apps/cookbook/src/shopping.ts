@@ -81,7 +81,7 @@ function needOf(i: Ingredient, groups: Shopping["groups"]): Need {
 }
 
 /** What a dish needs for some people, and which basics are left out because the person always has them. */
-export function needsOf(d: Dish, servings: number, from: Pick<Part, "src" | "day">, groups: Shopping["groups"], basics: readonly string[]): { needs: Need[]; leftOut: string[] } {
+export function needsOf(d: Pick<Dish, "name" | "ingredients" | "serves">, servings: number, from: Pick<Part, "src" | "day">, groups: Shopping["groups"], basics: readonly string[]): { needs: Need[]; leftOut: string[] } {
   const needs: Need[] = [], leftOut: string[] = [];
   for (const i of ingredientsFor(d, servings)) {
     if (i.head) continue;

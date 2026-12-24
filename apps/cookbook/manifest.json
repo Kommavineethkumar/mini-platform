@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.cookbook",
   "name": "Cookbook",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Keep the dishes you cook, plan a few dinners for the week, and get one shopping list out of it. In a team, keep a shopping list together.",
+  "description": "Keep the dishes you cook, plan a few dinners for the week, and get one shopping list out of it. In a team, plan dinners and keep a shopping list together.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
