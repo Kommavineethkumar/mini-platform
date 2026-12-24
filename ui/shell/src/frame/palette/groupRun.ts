@@ -5,13 +5,14 @@
 // why, with one Undo when every change has a way back.
 import type { ActionInfo } from "@mini/types";
 import { api, explain } from "../../api/client";
+import { thingSources } from "../../state/appThings";
 import { checkHit, hitTarget, type CrossHit } from "../../state/crossSearch";
 import { columns } from "../../state/layout";
 import { protection, showsLock } from "../../state/lock";
 import { noteOpened } from "../../state/openedLately";
 import { noteRecdoAction } from "../../state/recdoStore";
 import { recordAction } from "../../state/usage";
-import { activeWorkspaceId, agentApp, appById, contexts, focusView, focused, layout, maxPanes, openView, refreshRequests, reviewRequestId, failToast, toast } from "../../state/store";
+import { activeWorkspaceId, agentApp, appById, apps, contexts, focusView, focused, layout, maxPanes, openView, refreshRequests, reviewRequestId, failToast, toast } from "../../state/store";
 import { saysNoHandler } from "../../state/uiFrames";
 import { frameById, waitReady } from "../bridge";
 import { askAgent } from "../commands";
@@ -171,7 +172,7 @@ function nextView(target: { appId: string; params: Record<string, unknown> }, op
 }
 
 async function openAll(hits: readonly CrossHit[], c: GroupContext, actions: readonly ActionInfo[]): Promise<void> {
-  const deps = { actions, invoke: api.invoke, context: () => contexts.peek()?.active, installed };
+  const deps = { actions, invoke: api.invoke, context: () => contexts.peek()?.active, installed, things: thingSources(apps.peek(), actions) };
   const web = (h: CrossHit) => h.kind === "bookmark" || h.kind === "history";
   // A thing that has gone since says so instead of opening something else in its place.
   const checked = await Promise.all(hits.map(async (hit) => ({ hit, no: web(hit) ? stopped(hit) : await checkHit(hit, deps).then((r) => (r.ok ? null : r.message)) })));

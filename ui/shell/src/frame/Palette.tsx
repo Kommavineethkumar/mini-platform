@@ -80,6 +80,7 @@ import { calculate, type CalcResult } from "../state/calc";
 import { matchQuicklinks, parseQuicklinks, QUICKLINKS_KEY, type Quicklink, type QuicklinkMatch } from "../state/quicklinks";
 import { botPictures, clearBotPictures, loadBotPictures } from "../state/botPictures";
 import { calmRows, exactFirst, insteadWords } from "../state/calmRows";
+import { thingSources } from "../state/appThings";
 import { CROSS_MIN_CHARS, botTriggerInput, checkHit, currentHits, hitTarget, matches, searchWorkspace, type CrossHit, type CrossKind, type CrossResult } from "../state/crossSearch";
 import { openLink, openUrl } from "../state/openUrl";
 import { LINK_GROUP_KEY, LINK_GROUP_TITLE, LINK_MISS_ID, LINK_ROW_ID, linkRow } from "./palette/linkRow";
@@ -369,8 +370,8 @@ export function ItemMark({ it, size, radius = 8, lead = false }: { it: PaletteIt
   // The name is on the row beside it, so the avatar carries no label of its own.
   // The picture is read after the rows are up (`loadBotPictures`); until it comes, and when it cannot be read, the face is drawn from the look.
   if (hit?.look) return <BotAvatar seed={hit.look.seed} hue={hit.look.hue} glyph={hit.look.glyph} src={hit.ref ? botPictures.value[hit.ref] : undefined} state={hit.state} size={size} />;
-  // An app, or one of its views, is known by the app's own icon.
-  const app = (it.kind === "app" || it.kind === "view") && !it.icon ? (it.data as { appId?: string } | undefined)?.appId : undefined;
+  // An app, one of its views, or a thing it found, is known by the app's own icon.
+  const app = (it.kind === "app" || it.kind === "view" || it.kind === "thing") && !it.icon ? (it.data as { appId?: string } | undefined)?.appId : undefined;
   if (app) return <span style={{ width: size, height: size, flex: "none", display: "grid", placeItems: "center" }}><AppIcon src={api.iconUrl(app)} size={size} fallback="box" /></span>;
   const colour = textRowOf(it)?.colour;
   if (colour) return <span class={`pal-tt-swatch${size > 24 ? " big" : ""}`} style={{ "--tt-colour": colour }} aria-hidden="true" />;
@@ -673,7 +674,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       if (!follow.current) follow.current = searchSelection.current ?? (Date.now() - typedAt.current > SETTLED_MS ? onReturn.current : null);
       setCross({ ...r, q: query, source, place: only?.word });
     };
-    const t = setTimeout(() => { void searchWorkspace(query, actions, api.invoke, contexts.value?.active, kinds, accept, only ? PLACE_ROWS : undefined).then(accept); }, 180);
+    const t = setTimeout(() => { void searchWorkspace(query, actions, api.invoke, contexts.value?.active, kinds, accept, only ? PLACE_ROWS : undefined, thingSources(apps.value, actions)).then(accept); }, 180);
     return () => { live = false; clearTimeout(t); };
   }, [q, scope, actions, locked, ws, source, stops, only]);
   // Bots' own pictures, once their rows are shown. They are kept while the palette is open (a picture is asked for once, not
@@ -1370,14 +1371,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
    * closed tab, a moved file or a deleted chat says so instead of opening something else (P8).
    */
   const openChecked = async (h: CrossHit, check = checkHit) => {
-    const r = await check(h, { actions, invoke: api.invoke, context: () => contexts.value?.active, installed });
+    const r = await check(h, { actions, invoke: api.invoke, context: () => contexts.value?.active, installed, things: thingSources(apps.value, actions) });
     if (!r.ok) { if (r.gone) forgetOpened(h.id, h.workspace ?? ws); toast(r.message, { icon: "warn" }); return; }
     noteOpened(h, ws);
-    if (standalone) { dispatchPalettePayload({ kind: "view", appId: r.target.appId, params: r.target.params }); return; }
+    if (standalone) { dispatchPalettePayload({ kind: "view", appId: r.target.appId, ...(r.target.viewId ? { viewId: r.target.viewId } : {}), params: r.target.params }); return; }
     // A tab shown in the sidebar is brought to the front there; any other goes through its Browser view.
     const row = h.kind === "tab" ? sidebarEntries.value.find((e) => e.appId === h.appId && e.id === h.ref && e.kind === "tab") : undefined;
     if (row) void sidebarCommand(row, "activate");
-    else openView({ appId: r.target.appId, params: r.target.params });
+    else openView(r.target);
     focusFrontView();
   };
   /** Run a hit's own action (a recipe, a bot) from its detail panel: the person pressed the button, so it is theirs. */
@@ -1836,7 +1837,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         else openUrl(m.url);
         return;
       }
-      case "tab": case "recent": case "chat": case "event": case "document": case "notebook": case "capital": case "session": case "routine": {
+      case "tab": case "recent": case "chat": case "event": case "document": case "notebook": case "capital": case "session": case "routine": case "thing": {
         close();
         void openChecked(item.data as CrossHit);
         return;

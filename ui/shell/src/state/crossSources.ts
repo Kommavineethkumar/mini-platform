@@ -12,7 +12,7 @@ import { dateWords } from "./dateWords";
 import { titleMatch } from "./rank";
 import { findKindly, hasWords } from "./words";
 
-export type MoreKind = "event" | "document" | "notebook" | "capital" | "session" | "routine";
+export type MoreKind = "event" | "document" | "notebook" | "capital" | "session" | "routine" | "thing";
 /** At most this many rows of each of these kinds, so the list stays short. */
 export const MORE_PER_KIND = 3;
 
@@ -221,8 +221,8 @@ export function moreSources({ query: q, now, read, ask, max = MORE_PER_KIND }: S
 
 // ---------------------------------------------------------------- just before it opens
 
-const NOUN: Record<MoreKind, string> = { event: "event", document: "PDF", notebook: "page", capital: "item", session: "terminal session", routine: "routine" };
-export const moreNoun = (kind: string): string | undefined => (Object.hasOwn(NOUN, kind) ? NOUN[kind as MoreKind] : undefined);
+const NOUN: Record<Exclude<MoreKind, "thing">, string> = { event: "event", document: "PDF", notebook: "page", capital: "item", session: "terminal session", routine: "routine" };
+export const moreNoun = (kind: string): string | undefined => (Object.hasOwn(NOUN, kind) ? NOUN[kind as keyof typeof NOUN] : undefined);
 
 /** Does the app still list this hit where it was found? `ask` calls one of its read-only actions, and throws when it does not answer. */
 export async function stillThere(h: CrossHit, ask: (id: string, input: Record<string, unknown>) => Promise<unknown>): Promise<boolean> {
