@@ -24,11 +24,15 @@ async function draw(advice?: UsageAdvice, opens = true) {
     tasks: { loaded: true, runs: [], queued: [], days: [{ day: "2026-12-23", runs: 1, tokens: 1 }], totals: { runs: 1, input: 1, output: 1 }, pausing: [], ...(advice ? { advice } : {}) },
     slots: { limit: 2, running: 0, queued: 0 }, sessions: {}, session: { running: false, queue: [] }, runs: {}, convs: [], queueRemoved: [], conv: undefined as undefined | { id: string },
   };
-  const c = { state, subscribe: () => () => {}, watchTasks: () => () => {}, ownsWaiting: () => false, canRemoveWaiting: () => false, canUndoRemoveWaiting: () => false,
+  const c = { state, mini: { context: { workspace: "local:w" } }, subscribe: () => () => {}, watchTasks: () => () => {}, ownsWaiting: () => false, canRemoveWaiting: () => false, canUndoRemoveWaiting: () => false,
     open: vi.fn(async (id: string) => { if (opens) state.conv = { id }; }), openBotStudio: vi.fn(), toggleInspector: vi.fn(), askAboutUsage: vi.fn(), newChat: vi.fn() };
   const onOpenChat = vi.fn();
   await act(async () => { render(<Tasks c={c as never} onOpenChat={onOpenChat} />, root); });
-  const press = async (label: string) => { await act(async () => { [...root.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent)?.startsWith(label))!.click(); }); };
+  const press = async (label: string) => { 
+    const b = [...root.querySelectorAll("button")].find((x) => (x.getAttribute("aria-label") ?? x.textContent)?.startsWith(label));
+    if (!b) throw new Error(`No button "${label}"`);
+    await act(async () => { b.click(); });
+  };
   return { c, onOpenChat, press };
 }
 
