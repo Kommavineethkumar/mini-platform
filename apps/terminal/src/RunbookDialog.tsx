@@ -67,7 +67,7 @@ export function RunbookDialog(p: {
     <Dialog width={640} onClose={close} title={draft.key ? "Change this runbook" : "New runbook"}
       sub={`Everyone in ${p.team} can read it, put its commands in their own prompt and tick off the steps. No command runs until they press Enter.`}
       footer={ask
-        || <><Button onClick={close}>Cancel</Button><Button kind="primary" icon={draft.key ? undefined : "users"} busy={busy} disabled={busy || asks} onClick={share}>{draft.key ? "Save for" : "Share with"} {p.team}</Button></>}>
+        || <><Button onClick={close}>Cancel</Button><Button kind="primary" icon={draft.key ? undefined : "share"} busy={busy} disabled={busy || asks} onClick={share}>{draft.key ? "Save for" : "Share with"} {p.team}</Button></>}>
       <div class="sharebody" ref={box}>
         <Field label="Name" value={draft.title} placeholder="Restart the staging queue" onInput={(title) => change({ ...draft, title })} error={long ? `Keep the name under ${NAME_MAX} characters.` : tried && noName ? "Give it a name first." : undefined} />
         <ol class="bookedit">

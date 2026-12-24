@@ -7,7 +7,7 @@
 // then takes away the folders this call made if they are empty. A file changed since stays, and the answer says so.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { contentHash, MAX_FILE_BYTES, nextFreeName, TRASH_PREFIX, type TrashItem } from "./core";
-import { diskWords } from "./diskWords";
+import { diskReason, diskWords } from "./diskWords";
 import { joinPath, parentPath, pathSafety, requireLeafName } from "./policy";
 import { type FilesUndo, undoTrash, undoWriteMany } from "./undo";
 import { LISTED, type Skipped } from "./tidy";
@@ -161,7 +161,10 @@ export function writeManyActions(host: WriteManyHost) {
         });
         try { if (done.length || made.length) await host.kv.set(ctx, key, keep(done, made)); else await host.kv.remove(ctx, key); await prune(ctx); } catch { /* The first list stands. */ }
       }
-      if (!done.length && !same) throw coded("invalid_input", `Nothing was written. ${skipped[0] ? `${skipped[0].name}: ${skipped[0].reason}` : ""}`.trim());
+      if (!done.length && !same) {
+        const reason = skipped[0] && diskReason(skipped[0].reason);
+        throw Object.assign(coded("invalid_input", `Nothing was written. ${skipped[0] ? `${skipped[0].name}: ${skipped[0].reason}` : ""}`.trim()), reason ? { detail: { reason } } : {});
+      }
       const only = files.length === 1 ? done[0] : undefined, onlyName = files.length === 1 ? only?.name ?? held : undefined;
       if (only) await host.recent(ctx, joinPath(folder, only.name), only.bytes);
       return {
