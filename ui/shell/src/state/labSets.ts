@@ -17,14 +17,14 @@ export interface LabSetInfo {
 
 export const LAB_SETS: readonly LabSetInfo[] = [
   {
-    id: "coding", name: "Coding", icon: "code",
-    gives: "Run your project, go from an error to its line, run it again, then review and commit, across Terminal, Editor and Files.",
-    labs: ["scripts", "runandfix", "afterfail", "runerrors", "repeatrun", "gitchanges", "commitfiles", "filesgit", "codeleftoff", "branchwork"],
-  },
-  {
     id: "team", name: "Team", icon: "users", shared: true,
     gives: "Write a note together, comment on notes and code, share files, and see everyone's day, across Notes, Files, Editor, Reader and Schedule.",
     labs: ["teamnote", "notecomments", "notereads", "todowho", "sharedfiles", "linecomments", "edittogether", "teammarks", "everyonesday", "eventtasks"],
+  },
+  {
+    id: "coding", name: "Coding", icon: "code",
+    gives: "Run your project, go from an error to its line, run it again, then review and commit, across Terminal, Editor and Files.",
+    labs: ["scripts", "runandfix", "afterfail", "runerrors", "repeatrun", "gitchanges", "commitfiles", "filesgit", "codeleftoff", "branchwork"],
   },
 ];
 

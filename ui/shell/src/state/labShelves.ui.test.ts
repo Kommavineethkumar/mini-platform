@@ -53,7 +53,7 @@ describe("the sets", () => {
   });
 
   it("offer the one for a team only to somebody who has company", () => {
-    expect(setsFor(true).map((s) => s.id)).toEqual(["coding", "team"]);
+    expect(setsFor(true).map((s) => s.id)).toEqual(["team", "coding"]);
     expect(setsFor(false).map((s) => s.id)).toEqual(["coding"]);
   });
 });
