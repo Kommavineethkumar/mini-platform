@@ -6,9 +6,10 @@ import { occlude } from "../shell";
 import { pages } from "../pages";
 import { activeTab, tabs } from "../state";
 import { anchorBelow, Popup } from "../ui/common";
-import { focusFell } from "../ui/focusFell";
+import { focusFell, focusLeaves } from "../ui/focusFell";
+import { regionByKey } from "../core/regionLasso";
 import { addTask, cancelTaking, closeMarkup, copyMarked, coverRects, dropStaleMarkup, editDoc, hasUnsent, markups, redoMark, saveToFiles, saveToNotes, sendToAgent, setScope, undoMark, type Markup, type Sending } from "./live";
-import { addMarks, clamp, covers, isNoted, keptArea, markInMiddle, moveMark, NOTE_MAX, numbered, outside, removeMark, replaceMark, resizeMark, setNote, type CoverMark, type Doc, type Tool } from "./model";
+import { addMarks, clamp, covers, isNoted, keptArea, markInMiddle, moveMark, NOTE_MAX, numbered, outside, removeMark, replaceMark, resizeMark, setNote, type CoverMark, type Doc, type Rect, type Tool } from "./model";
 import { coveredCount, pointsAt } from "./out";
 import { Stage, type StageHandle } from "./Stage";
 import { openDetails, shownWords, type Detail, type DetailKind } from "./words";
@@ -66,6 +67,7 @@ function Editor({ m }: { m: Markup }) {
   const [narrow, setNarrow] = useState(false);
   const [tool, setTool] = useState<Tool>("none");
   const [picked, setPicked] = useState<string | null>(null);
+  const [part, setPart] = useState<Rect | null>(null); // the part to keep, while the arrow keys choose it
   const [asking, setAsking] = useState(false); // "leave without sending?"
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
   const shot = m.shots[m.scope] ?? m.shots.view;
@@ -81,6 +83,9 @@ function Editor({ m }: { m: Markup }) {
   }, []);
   // The picture can arrive after the person has moved to another control of the Browser.
   useEffect(() => { const at = document.activeElement; if (!at || at === document.body || !at.isConnected || !at.closest("input,textarea,[contenteditable]")) root.current?.focus({ preventScroll: true }); }, []);
+
+  // Undo that has nothing left, or the wait while a picture is kept, turns off what had the keyboard: the editor itself takes it.
+  useLayoutEffect(() => { if (!busy && focusLeaves()) root.current?.focus({ preventScroll: true }); }, [busy, doc]);
 
   const area = shot ? keptArea(shot.area, doc.cut) : { x: 0, y: 0, w: 1, h: 1 };
   const rects = useMemo(() => coverRects(doc), [doc]);
@@ -109,12 +114,16 @@ function Editor({ m }: { m: Markup }) {
     else if (what === "copy") void copyMarked(m.tabId);
     else void saveToFiles(m.tabId);
   };
+  // The editor has the keyboard while a tool is in hand: on the tool's own button Enter would only put it down again.
+  const hold = (next: Tool) => { setTool(next); setPart(null); if (next !== "none") root.current?.focus({ preventScroll: true }); };
+  const keep = (cut: Rect | null) => { change({ ...doc, cut }); hold("none"); setPicked(null); root.current?.focus({ preventScroll: true }); };
   const made = (id: string, noted: boolean) => { setPicked(id); if (noted) focusNote(id); };
 
   /** Escape: out of the text, then the tool, then the picked mark, then the editor. */
   const back = (target: EventTarget | null) => {
     if (typing(target)) { root.current?.focus({ preventScroll: true }); return; }
     if (stage.current?.stop()) return;
+    if (tool === "cut" && part) { setPart(null); return; }
     if (tool !== "none") setTool("none");
     else if (picked) { setPicked(null); root.current?.focus({ preventScroll: true }); }
     else leave();
@@ -130,13 +139,21 @@ function Editor({ m }: { m: Markup }) {
     if (mod || e.altKey) return;
     const button = e.target instanceof HTMLElement && !!e.target.closest("button,[role=radio]");
     const chosen = TOOLS.find((x) => x.key === key);
-    if (chosen && !e.shiftKey) { take(); setTool(tool === chosen.id ? "none" : chosen.id); return; }
-    if (e.key === "Enter" && !button && !e.repeat) {
-      if (tool !== "none" && tool !== "cut" && stage.current) {
+    if (chosen && !e.shiftKey) { take(); hold(tool === chosen.id ? "none" : chosen.id); return; }
+    if (e.key === "Enter" && !button && !e.repeat && tool === "cut" && part) { take(); keep(part); return; }
+    if (e.key === "Enter" && !button && !e.repeat && tool !== "cut") {
+      if (tool !== "none" && stage.current) {
         take();
         const at = stage.current.view(), put = markInMiddle(tool, newId(), at.view, at.unit);
         change(addMarks(doc, put)); made(put.id, false);
       } else if (mark && isNoted(mark)) { take(); focusNote(mark.id); }
+      return;
+    }
+    if (tool === "cut" && shot && !button) {
+      // As with Lasso: a box over the middle first, then the arrows move it and Shift with an arrow resizes it.
+      const u = stage.current?.view().unit ?? 1, by = (x: Rect, k: number): Rect => ({ x: x.x * k, y: x.y * k, w: x.w * k, h: x.h * k }), from = part ?? doc.cut;
+      const next = regionByKey(from && by(from, 1 / u), e.key, e.shiftKey, by(shot.area, 1 / u));
+      if (next) { take(); setPart(by(next, u)); }
       return;
     }
     if (!mark) return;
@@ -155,7 +172,7 @@ function Editor({ m }: { m: Markup }) {
   }, []);
   if (!shot) return null;
 
-  const say = tool === "none" ? "" : tool === "cut" ? "Drag over the part to keep" : tool === "cover" ? "Drag over what to hide" : tool === "box" ? "Drag a box around something" : "Drag, or press the place to point at";
+  const say = tool === "none" ? "" : tool === "cut" ? part ? "Arrows move it · Shift and arrows resize · Enter keeps it · Esc cancels" : "Drag over the part to keep, or use the arrow keys" : tool === "cover" ? "Drag over what to hide, or press Enter" : tool === "box" ? "Drag a box around something, or press Enter" : "Drag, or press the place to point at, or Enter";
   return (
     <div ref={root} class="mkp" role="dialog" aria-label="Mark up this page" tabIndex={-1} data-narrow={narrow ? "" : undefined} onKeyDown={onKey}>
       <div class="mkp-bar">
@@ -167,7 +184,7 @@ function Editor({ m }: { m: Markup }) {
         <div class="mkp-tools" role="group" aria-label="Tools">
           {TOOLS.map((t) => (
             <button key={t.id} type="button" class="mkp-tool" aria-pressed={tool === t.id} aria-keyshortcuts={t.key.toUpperCase()} title={`${t.tip} (${t.key.toUpperCase()})`} disabled={busy}
-              onClick={() => { setTool(tool === t.id ? "none" : t.id); setPicked(null); }}>
+              onClick={() => { hold(tool === t.id ? "none" : t.id); setPicked(null); }}>
               <SvgIcon svg={t.svg} size={15} />{t.label}
             </button>
           ))}
@@ -181,7 +198,7 @@ function Editor({ m }: { m: Markup }) {
       <div class="mkp-main">
         <Stage ref={stage} shot={shot} doc={doc} area={area} tool={busy ? "none" : tool} picked={picked} hint={say} newId={newId} still={busy} narrow={narrow}
           onPick={setPicked} onChange={change} onMade={made} onRemove={remove}
-          onCut={(cut) => { change({ ...doc, cut }); setTool("none"); setPicked(null); root.current?.focus({ preventScroll: true }); }} />
+          part={part} onCut={keep} />
         <aside class="mkp-side" aria-label="Remarks">
           {offer.length > 0 && (
             <div class="mkp-offer">

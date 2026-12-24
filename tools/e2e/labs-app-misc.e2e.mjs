@@ -86,7 +86,7 @@ async function session(browser, host, { quickStart = true } = {}) {
   await page.goto(host.url);
   if (quickStart) {
     await page.getByRole("button", { name: "Quick start" }).click();
-    await page.getByRole("button", { name: "Open Dashboard" }).click({ timeout: 90000 });
+    await page.getByRole("button", { name: "Just look around" }).click({ timeout: 90000 });
   }
   const row = (id) => page.locator(`[data-setting="lab-${id}"]`);
   const sw = (id) => row(id).getByRole("switch");
