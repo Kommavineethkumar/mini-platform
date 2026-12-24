@@ -1129,7 +1129,7 @@ button.mb-stat:hover {
   place-items: center;
   border-radius: var(--r-lg);
   background: var(--fill2);
-  font-size: var(--fs-md);
+  font-size: var(--fs-lead);
   font-weight: var(--fw-semibold);
 }
 

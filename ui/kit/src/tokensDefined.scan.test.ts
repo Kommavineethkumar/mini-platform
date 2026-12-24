@@ -31,7 +31,6 @@ for (const { text } of [...files, boot]) {
 /** Set by a theme pack's file or by script in a way this scan cannot read, each with where. */
 const ELSEWHERE: Record<string, string> = {
   "--find": "a theme pack (themes/*/theme.json)",
-  "--fs-md": "menubar.css: nothing sets it, so the text keeps its parent's size; the menu bar task has this",
 };
 /** A pack's own colours (--x-…) and the look hooks (--c-…) come from the pack's file. */
 const fromPack = (name: string) => /^--[xc]-/.test(name);
