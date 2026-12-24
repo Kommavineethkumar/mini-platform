@@ -135,12 +135,25 @@ export interface DatedTodo {
   open: string;
 }
 
-const LAST_DATE = new RegExp(`[\\s,;:(\\u2013\\u2014-]+(?:(?:by|on|due):?\\s+)?(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2}(?:st|nd|rd|th)?(?: of)? ${MONTH}(?:,? \\d{4})?|${MONTH} \\d{1,2}(?:st|nd|rd|th)?(?:,? \\d{4})?)[\\s.)]*$`, "i");
-/** The words without the date they end with, for a place that already shows them on that day. "Book it for 5 Jan" stays whole. */
+/** A date as a to-do names it (`datesIn`), and what can stand right before it: "by", "due on", "Thu". */
+const A_DATE = `(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2}(?:st|nd|rd|th)?(?: of)? ${MONTH}(?:,? \\d{4})?|${MONTH} \\d{1,2}(?:st|nd|rd|th)?(?:,? \\d{4})?)`;
+const LEAD = "(?:(?:due|by|on):?\\s+){0,2}(?:(?:Mon|Tues?|Wed(?:nes)?|Thu(?:rs?)?|Fri|Sat(?:ur)?|Sun)(?:day)?\\.?,?\\s+)?";
+const LAST_DATE = new RegExp(`[\\s,;:([{@#|>~\\u2013\\u2014-]+(?:\\p{Extended_Pictographic}\\ufe0f?\\s*)?${LEAD}@?${A_DATE}[\\s.)\\]}]*$`, "iu");
+/** A date set apart from the words wherever it stands: "@2026-01-05", "(due 5 Jan)", "[by 2026-01-05]". */
+const MARKED_DATE = new RegExp(`(?<![^\\s])(?:@${A_DATE}(?![\\w/-])|\\(${LEAD}@?${A_DATE}\\)|\\[${LEAD}@?${A_DATE}\\])`, "giu");
+/** Words that need the date after them. */
+const NEEDS_DATE = /\b(?:for|from|until|till|before|after|to|and|of|the|in|at|since)\s*$/i;
+/**
+ * The words without the date that says when they are due, for a place that already shows them on that day: one they end with, or
+ * one set apart by its own mark. "Book it for 5 Jan" and "12 Jan: call Ana" stay whole.
+ */
 export function withoutDate(shown: string, due: string, today: string): string {
   const cut = shown.replace(LAST_DATE, "");
-  if (!cut || cut === shown || /\b(?:for|from|until|till|before|after|to|and|of|the|in|at|since)$/i.test(cut)) return shown;
-  return dueOf(shown.slice(cut.length), today) === due ? cut : shown;
+  if (cut && cut !== shown && !NEEDS_DATE.test(cut) && dueOf(shown.slice(cut.length), today) === due) return cut;
+  const mark = [...shown.matchAll(MARKED_DATE)].find((m) => dueOf(m[0], today) === due && !NEEDS_DATE.test(shown.slice(0, m.index)));
+  if (!mark) return shown;
+  const rest = `${shown.slice(0, mark.index)}${shown.slice(mark.index + mark[0].length)}`.replace(/\s+(?=[,;:.]|\s|$)/g, "").trim();
+  return /[\p{L}\p{N}]/u.test(rest) ? rest : shown;
 }
 
 /** The open to-dos of `notes` that name a date from `from` to `to`, both included. */
