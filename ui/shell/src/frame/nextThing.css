@@ -3,10 +3,10 @@
 .next-thing { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); width: min(360px, 100%); padding: var(--sp-35) var(--sp-4);
   border: 1px dashed var(--hair3); border-radius: var(--r-xl); background: var(--raised); color: var(--ink); text-align: center;
   animation: next-thing-in var(--dur-enter) var(--ease) both; }
-.next-thing-label { margin: 0; font-size: var(--fs-meta); color: var(--muted); letter-spacing: 0.02em; }
-.next-thing-title { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: 1.3; overflow-wrap: anywhere; }
-.next-thing-because { margin: 0; font-size: var(--fs-body); color: var(--ink2); line-height: 1.4; overflow-wrap: anywhere; }
-.next-thing-opens { margin: 0; font-size: var(--fs-meta); color: var(--muted); line-height: 1.4; }
+.next-thing-label { margin: 0; font-size: var(--fs-meta); color: var(--muted); }
+.next-thing-title { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.next-thing-because { margin: 0; font-size: var(--fs-body); color: var(--ink2); line-height: var(--lh); overflow-wrap: anywhere; }
+.next-thing-opens { margin: 0; font-size: var(--fs-meta); color: var(--muted); line-height: var(--lh); }
 .next-thing-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); }
 /* Starting an empty place with a set (frame/StarterCard.tsx) waits for its turn: one suggestion at a time. */
 :is(.season-card, .mise, .next-thing) ~ .starter-offer { display: none; }

@@ -69,6 +69,10 @@ export interface Reader {
    */
   arrive(what: ToRead, restored: boolean, play?: boolean): Promise<boolean>;
   openKept(p: KeptPlace): Promise<boolean>;
+  /** The way back from something kept while listening: the text at that sentence, waiting for Play. False when it is no longer kept here. */
+  openAt(id: string, at: number): Promise<boolean>;
+  /** Keep the place in the open text now, so that a way back to it works. */
+  keepPlace(): void;
   forget(p: KeptPlace): void;
   close(): void;
   setRate(r: number): void;
@@ -181,7 +185,7 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
     for (const row of [...now.current.next]) if (await readNow(row.id, true)) break;
     const t = now.current.text;
     if (off) return;
-    if (!t || t.reading.state.phase !== "ready") { stay(); return; }
+    if (t?.reading.state.phase !== "ready") { stay(); return; }
     const cancel = host.platform.after(NEXT_AFTER_MS, () => { wait.current = null; setComing(false); if (now.current.text === t) t.reading.play(); });
     wait.current = () => { off = true; cancel(); };
   };
@@ -276,6 +280,18 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
       open(what, { at: p.at, play: true });
       return true;
     },
+    async openAt(id, at) {
+      const t = now.current.text;
+      if (t?.id === id) { if (!t.reading.reading) t.reading.goTo(at); return true; }
+      const p = (await loadPlaces()).find((x) => x.id === id), what = p && await kept.open(p);
+      const row = what ? null : (await loadNext()).find((x) => x.id === id);
+      const text = what || (row && await kept.take(row));
+      if (row) void loadNext();
+      if (!text) return false;
+      open(text, { at });
+      return true;
+    },
+    keepPlace() { const t = now.current.text; if (t) void savePlace(t); },
     forget(p) { setPlaces((l) => l.filter((x) => x.id !== p.id)); void kept.drop(p.id); },
     close() {
       stay();

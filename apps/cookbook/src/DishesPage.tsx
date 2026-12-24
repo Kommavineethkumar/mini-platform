@@ -18,7 +18,7 @@ function dishMenu(d: DishRow, desk: Desk): MoreItem[] {
   return [
     { label: "Plan for a day", icon: "cal", onSelect: () => desk.planDish(d) },
     { label: "Add to shopping", icon: "plus", onSelect: () => void desk.shopFor(d) },
-    ...(desk.shareDish ? [{ label: "Share with the team", icon: "users" as const, onSelect: () => desk.shareDish?.(d) }] : []),
+    ...(desk.shareDish ? [{ label: "Share with the team", icon: "share" as const, onSelect: () => desk.shareDish?.(d) }] : []),
     { label: "Edit dish", icon: "edit", onSelect: () => desk.editDish(d.id) },
     { label: "Delete dish", icon: "trash", danger: true, onSelect: () => void desk.deleteDish(d) },
   ];
@@ -40,7 +40,7 @@ export function DishesPage({ dishes, tags, desk, onAdd, onSamples }: {
     return (
       <div class="first">
         <Empty level={1} icon="book" title="No dishes yet" sub="Keep the dishes you cook, plan a few dinners for the week, and get one shopping list out of it."
-          action={<Button kind="primary" onClick={() => onAdd(false)}>Add a dish</Button>} />
+          action={<Button kind="primary" onClick={() => onAdd(false)}>Add dish</Button>} />
         <div class="starters">
           <Button icon="copy" onClick={() => onAdd(true)}>Paste a whole recipe</Button>
           <Button icon="upload" onClick={desk.bringIn}>Import recipes</Button>
@@ -54,7 +54,7 @@ export function DishesPage({ dishes, tags, desk, onAdd, onSamples }: {
     <>
       <header class="head">
         <h1>{narrowed ? `${counted(found.length, "dish", "dishes")} found` : counted(dishes.length, "dish", "dishes")}</h1>
-        <Button kind="primary" icon="plus" onClick={() => onAdd(false)}>Add a dish</Button>
+        <Button kind="primary" icon="plus" onClick={() => onAdd(false)}>Add dish</Button>
         <More label="More" items={[
           { label: "Paste a whole recipe", icon: "copy", onSelect: () => onAdd(true) }, { label: "Import", icon: "upload", onSelect: desk.bringIn }, { label: "Export", icon: "download", onSelect: () => desk.takeOut() },
         ]} />

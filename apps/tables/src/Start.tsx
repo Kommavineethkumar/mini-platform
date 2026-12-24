@@ -6,6 +6,7 @@ import type { Place } from "./api";
 import type { Recent } from "./keep";
 import type { Made } from "./made";
 import { basename, folderOf } from "./policy";
+import { moveRows, useRowStops } from "./rowStops";
 import { findTables, type Found, type Walked } from "./walk";
 import { count, isNoFolder } from "./words";
 
@@ -26,6 +27,7 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
   const [all, setAll] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useKeepFocus(box);
+  useRowStops(box);
 
   useEffect(() => {
     let live = true;
@@ -76,19 +78,19 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
       </header>
       {total >= FILTER_FROM && <div class="start-find"><Icon name="search" size={14} />
         <input class="inp" type="text" value={words} placeholder="Find a file" aria-label="Find a file" spellcheck={false} onInput={(e) => setWords(e.currentTarget.value)} /></div>}
-      {drafts.length > 0 && <section aria-label="Not saved yet"><h2>Not saved yet</h2><ul class="files">
+      {drafts.length > 0 && <section aria-label="Not saved yet"><h2>Not saved yet</h2><ul class="files" onKeyDown={moveRows}>
         {drafts.map((m) => <li key={m.key}>
-          <button type="button" class="files-open" onClick={() => onMade(m)}>
+          <button type="button" class="files-open" data-col="open" onClick={() => onMade(m)}>
             <Icon name="grid" size={15} /><span class="files-name">{m.name}</span><span class="files-folder">{count(m.rows.filter((r) => r.some((c) => c.trim())).length, "row")}{m.source?.site ? `, from ${m.source.site}` : ""}</span><span class="files-time num">{ago(m.at)}</span>
           </button>
-          <button type="button" class="files-x" aria-label={`Delete ${m.name}`} title="Delete this table" onClick={() => drop(m)}><Icon name="x" size={12} /></button>
+          <button type="button" class="files-x" data-col="x" aria-label={`Delete ${m.name}`} title="Delete this table" onClick={() => drop(m)}><Icon name="x" size={12} /></button>
         </li>)}
       </ul></section>}
-      {latelyShown.length > 0 && <section aria-label="Opened lately"><h2>Opened lately</h2><ul class="files">
+      {latelyShown.length > 0 && <section aria-label="Opened lately"><h2>Opened lately</h2><ul class="files" onKeyDown={moveRows}>
         {latelyShown.map((r) => <Row key={r.path} path={r.path} note={r.unsaved ? `${count(r.unsaved, "change")} not saved` : ""} time={ago(r.at)} onOpen={onOpen} onForget={r.unsaved ? undefined : () => forget(r.path)} />)}
       </ul></section>}
       {(restShown.length > 0 || waiting) && <section aria-label="In this workspace"><h2>In this workspace{look.state === "looking" && slow && <Spinner size={10} label="Looking for tables" />}</h2>
-        {restShown.length > 0 ? <ul class="files">{restShown.map((f) => <Row key={f.path} path={f.path} note="" time={found.get(f.path)?.mtime ? ago(f.mtime) : ""} onOpen={onOpen} />)}</ul>
+        {restShown.length > 0 ? <ul class="files" onKeyDown={moveRows}>{restShown.map((f) => <Row key={f.path} path={f.path} note="" time={found.get(f.path)?.mtime ? ago(f.mtime) : ""} onOpen={onOpen} />)}</ul>
           : slow && <div class="files-wait" aria-hidden="true">{[0, 1, 2].map((i) => <Skeleton key={i} height={14} width={`${62 - i * 9}%`} />)}</div>}
       </section>}
       {wanted && !drafts.length && !lately.length && !rest.length && !waiting && <p class="start-note" role="status">No file has “{words.trim()}” in its name.</p>}
@@ -102,14 +104,14 @@ function Row({ path, note, time, onOpen, onForget }: { path: string; note: strin
   const name = basename(path);
   return (
     <li>
-      <button type="button" class="files-open" onClick={() => onOpen(path)} title={path}>
-        <Icon name="grid" size={15} />
+      <button type="button" class="files-open" data-col="open" onClick={() => onOpen(path)} title={path}>
+        <Icon name="grid" size={14} />
         <span class="files-name">{name}</span>
         <span class="files-folder">{folderOf(path)}</span>
         {note && <span class="files-note">{note}</span>}
         <span class="files-time num">{time}</span>
       </button>
-      {onForget && <button type="button" class="files-x" aria-label={`Remove ${name} from this list`} title="Remove from this list" onClick={onForget}><Icon name="x" size={12} /></button>}
+      {onForget && <button type="button" class="files-x" data-col="x" aria-label={`Remove ${name} from this list`} title="Remove from this list" onClick={onForget}><Icon name="x" size={12} /></button>}
     </li>
   );
 }

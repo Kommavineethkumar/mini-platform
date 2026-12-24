@@ -32,6 +32,10 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./picture": {
+      "types": "./src/picture.ts",
+      "default": "./src/picture.ts"
+    },
     "./sendTo": {
       "types": "./src/sendTo.ts",
       "default": "./src/sendTo.ts"
@@ -77,6 +81,10 @@
       "types": "./src/routineEvents.ts",
       "default": "./src/routineEvents.ts"
     },
+    "./wholeText": {
+      "types": "./src/wholeText.ts",
+      "default": "./src/wholeText.ts"
+    },
     "./openItems": {
       "types": "./src/openItems.ts",
       "default": "./src/openItems.ts"
@@ -96,6 +104,10 @@
     "./dates": {
       "types": "./src/dates.ts",
       "default": "./src/dates.ts"
+    },
+    "./page-links": {
+      "types": "./src/pageLinks.ts",
+      "default": "./src/pageLinks.ts"
     },
     "./seam": {
       "types": "./src/seam.ts",
@@ -136,6 +148,14 @@
     "./editor-front": {
       "types": "./src/editorFront.ts",
       "default": "./src/editorFront.ts"
+    },
+    "./editor-saved": {
+      "types": "./src/editorSaved.ts",
+      "default": "./src/editorSaved.ts"
+    },
+    "./coding-site": {
+      "types": "./src/codingSite.ts",
+      "default": "./src/codingSite.ts"
     },
     "./coding-checks": {
       "types": "./src/codingChecks.ts",
@@ -183,6 +203,10 @@
       "types": "./src/recipeOffer.ts",
       "default": "./src/recipeOffer.ts"
     },
+    "./run-on-several": {
+      "types": "./src/runOnSeveral.ts",
+      "default": "./src/runOnSeveral.ts"
+    },
     "./portal-refresh": {
       "types": "./src/portalRefresh.ts",
       "default": "./src/portalRefresh.ts"
@@ -194,6 +218,10 @@
     "./taskLink": {
       "types": "./src/taskLink.ts",
       "default": "./src/taskLink.ts"
+    },
+    "./showItem": {
+      "types": "./src/showItem.ts",
+      "default": "./src/showItem.ts"
     }
   },
   "description": "Mini app SDK: bridge, typed host client, worker typings, Vite preset.",

@@ -147,6 +147,17 @@ describe("costs", () => {
     await takeBack(r.undo);
     expect(await whats()).toEqual(["Museum"]);
   });
+  it("are split by who had what, changed, and put back", async () => {
+    await goa();
+    const r = await run("sharedcosts.cost.add.v1", { what: "Dinner", amount: 1100, items: [{ what: "Pizza", amount: 600, for: ["Me", "Ana"] }, { what: "Wine", amount: 400, for: ["Ben"] }] });
+    expect(r.entry).toMatchObject({ split: "amounts", about: "You paid, for you, Ana and Ben, by who had what", items: [{ what: "Pizza", amount: 600, for: ["Me", "Ana"] }, { what: "Wine", amount: 400, for: ["Ben"] }] });
+    expect(r.entry.shares?.map((s) => s.part)).toEqual([330, 330, 440]);
+    const u = await run("sharedcosts.cost.update.v1", { id: r.entry.id, split: "equally" });
+    expect(u.entry.items).toBeUndefined();
+    expect(u.entry.shares).toHaveLength(4);
+    await takeBack(u.undo);
+    expect((await run("sharedcosts.costs.list.v1", { group: "Goa" })).entries[0]).toEqual(r.entry);
+  });
   it("keep each month under its own key, and move with the day", async () => {
     const group = await goa(), { entry } = await run("sharedcosts.cost.add.v1", { what: "Rent", amount: 300, date: "2026-11-30" });
     await run("sharedcosts.cost.add.v1", { what: "Tea", amount: 5 });

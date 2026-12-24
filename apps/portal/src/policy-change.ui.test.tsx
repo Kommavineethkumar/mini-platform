@@ -66,3 +66,29 @@ it("marks the areas where a saved draft waits, and only for someone who can publ
   session.role = "admin";
 });
 const row0 = () => root.querySelector("[data-policy-row]") ?? undefined;
+
+it("adds a rule for a common action without its name, and says it as a sentence before it is published", async () => {
+  session.nav.params = {};
+  world.rows.mockResolvedValue([{ area: "agent", version: 2, isDraft: false, json: { highRisk: [{ action: "notes.delete", appliesTo: "Everyone", decision: "member", routeTo: "approvers", slaMinutes: 30 }] }, publishedAt: 1 }]);
+  await act(async () => { render(<Policies />, root); });
+  await vi.waitFor(() => expect(button("Add rule")).toBeDefined());
+  await act(async () => { button("Add rule")?.click(); });
+  const dialog = () => document.querySelector('[role="dialog"]');
+  const pick = () => dialog()?.querySelector("select");
+  const names = [...(pick()?.options ?? [])].map((o) => o.label || o.textContent);
+  expect(names).toContain("Running “git push” in the terminal");
+  // Already ruled on, so it is not offered twice.
+  expect(names).not.toContain("Deleting notes");
+  // Nothing chosen says so beside the list; the name is asked for only under "Something else".
+  await act(async () => { [...(dialog()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Add rule")?.click(); });
+  expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("Choose what the agent does");
+  expect(dialog()?.querySelector('input[placeholder="terminal.run git push"]')).toBeNull();
+  await act(async () => { const el = pick(); if (!el) throw new Error("no list"); el.value = "terminal.run git push"; el.dispatchEvent(new Event("change", { bubbles: true })); });
+  await act(async () => { [...(dialog()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Add rule")?.click(); });
+  expect(dialog()).toBeNull();
+  await act(async () => { root.querySelector<HTMLButtonElement>('button[aria-label="Remove rule notes.delete"]')?.click(); });
+  const said = ["New ruleRunning “git push” in the terminal needs an approver, answer within 30 minutes.", "Removed ruleDeleting notes follows each person’s own settings again.Now: Deleting notes waits for the person’s own yes."];
+  expect(list()).toEqual(said);
+  await act(async () => { button("Publish…")?.click(); });
+  expect([...(dialog()?.querySelectorAll(".portal-policy-delta li") ?? [])].map((li) => li.textContent)).toEqual(said);
+});

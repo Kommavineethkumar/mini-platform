@@ -3,7 +3,6 @@ import { useKeepFocus } from "./keepFocus";
 import type { ComponentChildren, RefObject } from "preact";
 import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, LinkButton, MenuItem, Popover, Segmented, Skeleton, TextArea, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
-import { MAX_NAME } from "../core/draftCreate";
 import { HOME_STARTERS, SURPRISES, WORK_STARTERS, surprise } from "../core/examples";
 import { neverMade } from "../core/neverMade";
 import type { ProjectInfo } from "../core/persist";
@@ -44,17 +43,6 @@ export const NEW_FOR_MS = 24 * 60 * 60_000;
 /** Whether to mark an app "New" on Start: it was first kept within the last day. */
 export const isNewApp = (a: Pick<ProjectInfo, "createdAt">, now = Date.now()): boolean =>
   typeof a.createdAt === "number" && now - a.createdAt >= 0 && now - a.createdAt < NEW_FOR_MS;
-
-/** The name a duplicate is kept under: "Tally copy", "Tally copy 2", … never the same as an app already kept, and within the name limit. */
-export function duplicateName(name: string, taken: readonly string[] = []): string {
-  const base = (name.trim() || "Untitled app").replace(/ copy(?: \d+)?$/, "");
-  const used = new Set(taken.map((t) => t.trim().toLowerCase()));
-  for (let n = 1; ; n++) {
-    const tag = n === 1 ? " copy" : ` copy ${n}`;
-    const candidate = `${base.slice(0, MAX_NAME - tag.length).trimEnd()}${tag}`;
-    if (!used.has(candidate.toLowerCase())) return candidate;
-  }
-}
 
 /** The full time an app was last changed, for the tooltip on "Edited 5 min ago": "Last edited Thursday, 17 December 2026 at 14:32". */
 export function editedOn(at: number): string {
@@ -108,6 +96,8 @@ export interface StartScreenProps {
   onNameApp?: (id: string) => void;
   /** Keeps a copy of the app as a new app of its own; the one it came from does not change. */
   onDuplicateApp?: (id: string) => void;
+  /** Copy the app to another workspace (Labs): Mini's own window asks which. Absent: the lab is off, or there is no other. */
+  onCarryApp?: (id: string) => void;
   onDeleteApp?: (id: string) => void;
   /** Clears the apps whose first version never came, all at once. */
   onClearNeverMade?: () => void;
@@ -133,6 +123,11 @@ export interface StartScreenProps {
    * note by the box, with the way back to that app when there is one, that the person can dismiss.
    */
   origin?: { text: string; icon: string; back?: string; onBack?: () => void; onDismiss: () => void; trail?: ComponentChildren };
+  /**
+   * The project the app is for (Labs: Projects, core/forProject.ts), in the place of `origin` and never beside it. What is made goes in it.
+   * `about` is what the project is for, when Mini sent it: it goes along with the words unless the person leaves it out.
+   */
+  forProject?: { name: string; color: string; about?: string; onLeaveOut?: () => void; onDismiss: () => void };
   /** Make an app from a sketch (Trail, Labs; ui/ArrivedSketch.tsx): the screen drawn on the board, under the note. */
   sketch?: ComponentChildren;
   /** Why a send from another app was not filled in, in plain words. */
@@ -249,6 +244,7 @@ export function StartScreen(p: StartScreenProps) {
           </div>
         )}
         {p.origin && p.sketch}
+        {!p.origin && p.forProject && <ForProjectNote {...p.forProject} toBox={() => boxRef.current?.querySelector("textarea")?.focus({ preventScroll: true })} />}
         {noModel && <p class="bd-start-model muted small">{p.onUseReady ? "Or describe your own. " : ""}Builder needs a model to write it.{onChooseModel && <>{" "}<LinkButton size="inline" onClick={onChooseModel}>Connect a model</LinkButton></>}</p>}
         <div class="bd-start-box" ref={boxRef}>
           <TextArea ariaLabel="Describe your app" placeholder="For example, an equipment log that shows who has what and when it is due back" rows={3}
@@ -296,6 +292,28 @@ export function StartScreen(p: StartScreenProps) {
       </div>
       {keysOpen && <KeysDialog keys={START_KEYS} onClose={() => setKeysOpen(false)} />}
     </main>
+  );
+}
+
+/** The project the app is for: one line by the box, and under it, when it goes along, what the project is for, to read or to leave out. */
+function ForProjectNote({ name, color, about, onLeaveOut, onDismiss, toBox }: NonNullable<StartScreenProps["forProject"]> & { toBox: () => void }) {
+  return (
+    <div class="bd-start-for" role="note">
+      <div class="bd-start-origin">
+        <span class="bd-start-for-dot" aria-hidden="true" style={color ? { background: color } : undefined} />
+        <span class="bd-start-origin-text ell" title="What you make goes in this project">For {name}</span>
+        <IconButton icon="x" size={14} label={`Don't make it for ${name}`} onClick={() => { onDismiss(); toBox(); }} />
+      </div>
+      {about && (
+        <div class="bd-start-for-about muted small">
+          <details>
+            <summary>What {name} is for goes along with your words</summary>
+            <p>{about}</p>
+          </details>
+          <Button kind="ghost" size="sm" onClick={() => { onLeaveOut?.(); toBox(); }}>Leave it out</Button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -418,7 +436,7 @@ function AppsSearch({ value, onInput, onPick, count }: { value: string; onInput:
 }
 
 /** "Your apps": each kept app with its name and when it was last changed. Open it by pressing it; Name and icon and Delete are in its menu. */
-function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onNameApp, onDuplicateApp, onDeleteApp, onClearNeverMade, notice, noticeAct, trouble, marks, inMini, onOpenInMini, pictures, ways, prefs, onPrefs }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
+function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onNameApp, onDuplicateApp, onCarryApp, onDeleteApp, onClearNeverMade, notice, noticeAct, trouble, marks, inMini, onOpenInMini, pictures, ways, prefs, onPrefs }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   // Other ways kept together (Labs): which app's copies are shown under it. One family at a time keeps the grid calm.
   // Until the person picks, the family that holds the open app is the one shown, so its card is in sight.
@@ -462,7 +480,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
             <span class="bd-app-name">{label ?? (query.trim()
               ? highlightParts(appName(a), query).map((p, i) => p.hit ? <mark key={i} class="bd-app-hit">{p.text}</mark> : p.text)
               : appName(a))}</span>
-            {pins.includes(a.id) && <span class="bd-app-pin" title="Pinned to top. Unpin it from More" aria-label="Pinned"><Icon name="pin" size={11} /></span>}
+            {pins.includes(a.id) && <span class="bd-app-pin" title="Pinned to top. Unpin it from More" aria-label="Pinned"><Icon name="pin" size={12} /></span>}
           </span>
           <span class="bd-app-meta muted small">
             {a.id === openId ? <><span class="bd-app-now">Open now</span>{" "}</> : unmade(a) ? <><span class="bd-app-unmade">Not made yet</span>{" "}</> : !inMini?.has(a.id) && isNewApp(a) && <><span class="bd-app-new">New</span>{" "}</>}
@@ -505,7 +523,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
         )}
         {searchable && (
           <>
-            <Segmented label="Sort apps" value={order} onChange={setOrder}
+            <Segmented kind="choice" label="Sort apps" value={order} onChange={setOrder}
               items={[{ value: "recent", label: "Recent" }, { value: "name", label: "A–Z" }]} />
             <AppsSearch value={query} onInput={setQuery} count={all?.length} onPick={() => { const first = list?.[0]; if (first) open(first.id); }} />
           </>
@@ -563,6 +581,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
           <MenuItem icon="doc" onClick={() => { const a = all?.find((x) => x.id === menu.id); setMenu(null); if (a) void copyName(a); }}>Copy name</MenuItem>
           <MenuItem icon="pin" onClick={() => { togglePin(menu.id); setMenu(null); }}>{pins.includes(menu.id) ? "Unpin" : "Pin to top"}</MenuItem>
           {onDuplicateApp && !all?.some((a) => a.id === menu.id && unmade(a)) && <MenuItem icon="copy" onClick={() => { const id = menu.id; setMenu(null); setCopied(null); onDuplicateApp(id); }}>Duplicate</MenuItem>}
+          {onCarryApp && all?.find((a) => a.id === menu.id)?.mark && <MenuItem icon="layers" onClick={() => { const id = menu.id; setMenu(null); setCopied(null); onCarryApp(id); }}>Copy to another workspace…</MenuItem>}
           {onDeleteApp && (
             <MenuItem icon="trash" danger onClick={() => { setDeleting(all?.find((a) => a.id === menu.id) ?? null); setMenu(null); }}>Delete…</MenuItem>
           )}

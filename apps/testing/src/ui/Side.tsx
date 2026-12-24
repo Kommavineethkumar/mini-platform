@@ -100,7 +100,7 @@ function Row({ m, c, r, i, book, busy, naming, setNaming, onOpen }: { m: Tests; 
       <button type="button" class="ts-req-open" aria-current={here ? "page" : undefined} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" onClick={() => { m.show(r.id); onOpen(); }}
         onKeyDown={(e) => { if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return; e.preventDefault(); const el = e.currentTarget; nudge(e.key === "ArrowUp" ? -1 : 1); requestAnimationFrame(() => el.focus()); }}>
         <Mark tone={tone} />
-        <span class="ts-req-words"><span class="ell" title={name}>{name}</span><span class="ts-req-sub">{r.page ? <Icon name="globe" size={11} /> : <span class="ts-verb">{r.method}</span>}<span data-tone={tone}>{text}</span>{r.page && <span class="ell" title={sayPage(r.page)}>{sayPage(r.page)}</span>}</span></span>
+        <span class="ts-req-words"><span class="ell" title={name}>{name}</span><span class="ts-req-sub">{r.page ? <Icon name="globe" size={12} /> : <span class="ts-verb">{r.method}</span>}<span data-tone={tone}>{text}</span>{r.page && <span class="ell" title={sayPage(r.page)}>{sayPage(r.page)}</span>}</span></span>
       </button>
       {!draft && <More label={`More for ${name}`}>{(close) => <>
         <MenuItem icon="edit" onClick={() => { close(); setNaming(r.id); }}>Rename</MenuItem>

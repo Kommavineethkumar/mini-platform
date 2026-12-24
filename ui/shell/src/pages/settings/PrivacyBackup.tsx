@@ -2,7 +2,7 @@
 // with the recovery key; Mini never stores either. A restore looks inside first, brings back only what is ticked, leaves
 // what is here as it is unless the person asks for the newer copy, and can be undone (RestoreDialog.tsx).
 import { useEffect, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, ErrorNote, Field, Segmented, textPx } from "@mini/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Field, Segmented } from "@mini/kit";
 import { api, type AutoBackupStatus, type RestoreUndoInfo } from "../../api/client";
 import { contexts, eventTaps, switchContext } from "../../state/store";
 import { useAction, useLoad } from "../common/hooks";
@@ -43,7 +43,7 @@ export function BackupSection() {
         control={<Button onClick={() => start("restore")}>Restore from a backup</Button>} />
       {undo && <Setting id="backup-undo" title="Last restore" sub={undoLine(undo)} control={<Button onClick={() => start("undo")}>Undo the restore</Button>} />}
       {done && (
-        <div role="status" style={{ fontSize: textPx(12.5), padding: "0 0 var(--sp-3)" }}>
+        <div role="status" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-3)" }}>
           {done.text}
           {done.workspaces.length > 0 && (
             <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
@@ -98,7 +98,7 @@ function UndoRestore({ undo, onClose, onDone }: { undo: RestoreUndoInfo; onClose
   return (
     <ConfirmDialog title="Undo the restore?" confirm="Undo the restore" busy={act.busy} error={act.error} onConfirm={() => void go()} onClose={onClose}
       sub={undo.replaced > 0 ? "What it added is removed, and what it replaced comes back." : "What it added is removed."}>
-      <div style={{ fontSize: "var(--fs-body)", lineHeight: 1.5 }}>Anything you changed since then stays as it is now.</div>
+      <div style={{ fontSize: "var(--fs-body)", lineHeight: "var(--lh)" }}>Anything you changed since then stays as it is now.</div>
     </ConfirmDialog>
   );
 }
@@ -132,7 +132,7 @@ function MakeBackup({ onClose, onDone }: { onClose: () => void; onDone: (msg: st
           <Field label="Recovery key" value={rk} onInput={setRk} mono placeholder="XXXX-XXXX-XXXX-..." onEnter={() => void go()} autoFocus hint="The key from your saved sheet. Capitals, dashes and spaces do not matter." />
         )}
         <Checkbox checked={vault} onChange={setVault} label="Include my vault (passwords, one-time codes, API keys)" sub="They stay encrypted inside the file." />
-        <div class="muted" style={{ fontSize: textPx(12.5), lineHeight: 1.5 }}><b>Not in the file:</b> {BACKUP_LEAVES_OUT}</div>
+        <div class="muted" style={{ fontSize: "var(--fs-sm)", lineHeight: "var(--lh)" }}><b>Not in the file:</b> {BACKUP_LEAVES_OUT}</div>
         <ErrorNote error={act.error} />
       </div>
     </Dialog>

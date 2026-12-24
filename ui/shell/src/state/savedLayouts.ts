@@ -43,14 +43,14 @@ export interface ArrangementPreset {
 }
 
 export const ARRANGEMENT_PRESETS: readonly ArrangementPreset[] = [
-  { id: "solo", label: "Single stage", short: "Full", mode: 1, weights: [1], dock: false },
-  { id: "split-even", label: "Even split (50 / 50)", short: "50/50", mode: 2, weights: [1, 1], dock: false },
-  { id: "split-focus-left", label: "Focus left (67 / 33)", short: "67/33", mode: 2, weights: [2, 1], dock: false },
-  { id: "split-focus-right", label: "Focus right (33 / 67)", short: "33/67", mode: 2, weights: [1, 2], dock: false },
-  { id: "triple-even", label: "Three columns", short: "3 Cols", mode: 3, weights: [1, 1, 1], dock: false },
-  { id: "triple-center", label: "Center stage (25 / 50 / 25)", short: "25/50/25", mode: 3, weights: [1, 2, 1], dock: false },
-  { id: "main-dock", label: "Main + bottom dock", short: "Main + Dock", mode: 1, weights: [1], dock: true },
-  { id: "split-dock", label: "Split + bottom dock", short: "Split + Dock", mode: 2, weights: [1, 1], dock: true },
+  { id: "solo", label: "One view", short: "One", mode: 1, weights: [1], dock: false },
+  { id: "split-even", label: "Two equal halves (50 / 50)", short: "Halves", mode: 2, weights: [1, 1], dock: false },
+  { id: "split-focus-left", label: "Wide left (67 / 33)", short: "Wide left", mode: 2, weights: [2, 1], dock: false },
+  { id: "split-focus-right", label: "Wide right (33 / 67)", short: "Wide right", mode: 2, weights: [1, 2], dock: false },
+  { id: "triple-even", label: "Three equal columns", short: "Thirds", mode: 3, weights: [1, 1, 1], dock: false },
+  { id: "triple-center", label: "Wide middle (25 / 50 / 25)", short: "Wide middle", mode: 3, weights: [1, 2, 1], dock: false },
+  { id: "main-dock", label: "One view and one below", short: "One + below", mode: 1, weights: [1], dock: true },
+  { id: "split-dock", label: "Two views and one below", short: "Two + below", mode: 2, weights: [1, 1], dock: true },
 ];
 export const presetById = (id: string) => ARRANGEMENT_PRESETS.find((p) => p.id === id);
 
@@ -358,9 +358,9 @@ export function planRecipe(s: SavedLayout, input: RecipeInput, env: BundleEnv): 
 export const cleanName = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, MAX_NAME);
 const pctLabel = (ws: readonly number[]) => { const sum = ws.reduce((a, b) => a + b, 0) || 1; return ws.map((w) => Math.round((w / sum) * 100)).join("/"); };
 
-/** A short description of a shape: "Full", "50/50", "25/50/25", with "+ Dock". */
+/** A short description of a shape: "One view", "50/50", "25/50/25", with "+ Dock". */
 export function shapeLabel(s: { mode: Mode; weights: readonly number[]; dock?: unknown }): string {
-  const base = s.mode === 1 ? "Full" : pctLabel(s.weights);
+  const base = s.mode === 1 ? "One view" : pctLabel(s.weights);
   return s.dock ? `${base} + Dock` : base;
 }
 
@@ -374,7 +374,7 @@ export function suggestName(l: ShellLayout, maxCols: Mode, title: (i: ViewItem) 
   else {
     const ws = slotWeights(l, n);
     const uneven = ws.some((w) => Math.abs(w - ws[0]!) > 1e-6);
-    base = n === 1 ? (dockOf(l) ? "Main + Dock" : "Single stage") : `${uneven ? "Focus" : "Split"} ${shapeLabel({ mode: n, weights: ws, dock: dockOf(l) })}`;
+    base = n === 1 ? (dockOf(l) ? "One + below" : "One view") : `${uneven ? "Focus" : "Split"} ${shapeLabel({ mode: n, weights: ws, dock: dockOf(l) })}`;
   }
   base = cleanName(base) || "Layout";
   const lower = new Set(taken.map((t) => t.toLowerCase()));
@@ -544,7 +544,7 @@ export function saveCurrentLayout(o: { name?: string; includeApps?: boolean; rec
   return s;
 }
 
-// ACC-14: "Save this workspace as a recipe" asks for a name first (frame/RecipeSaveDialog.tsx).
+// ACC-14: "Save this workspace as a template" asks for a name first (frame/RecipeSaveDialog.tsx).
 /** True while the recipe's name dialog is open. */
 export const recipeSaveOpen = signal(false);
 /** The name a recipe of what is open now would get by itself (its apps, "Agent + Notes"), what the name dialog starts with. */
@@ -555,13 +555,13 @@ export const suggestRecipeName = () => suggestName(layout.value, maxPanes.value,
  */
 export function recipeNameProblem(list: readonly SavedLayout[], name: string): string | null {
   const n = cleanName(name);
-  if (!n) return "A recipe needs a name. Type one, or press Escape to cancel.";
+  if (!n) return "A template needs a name. Type one, or press Escape to cancel.";
   const other = list.find((s) => s.name.toLowerCase() === n.toLowerCase());
   return other ? `Another saved layout is already called “${other.name}”. Pick a different name.` : null;
 }
 /** Ask for the name of a recipe of the workspace in front. False, with nothing opened, when no app is open to save. */
 export function openRecipeSave(): boolean {
-  if (!layout.value.items.length) { toast("Open an app in this workspace first, then save it as a recipe.", { icon: "warn" }); return false; }
+  if (!layout.value.items.length) { toast("Open an app in this workspace first, then save it as a template.", { icon: "warn" }); return false; }
   recipeSaveOpen.value = true;
   return true;
 }
@@ -745,5 +745,5 @@ export const appCount = (s: SavedLayout) => (s.panes?.length ?? 0) + (s.dock?.ap
 export const layoutHint = (s: SavedLayout) => {
   const extra = [s.look ? "sidebar and top bar" : "", s.dashboard ? "Dashboard" : ""].filter(Boolean).join(" and ");
   if (s.lookOnly) return extra ? `${extra[0]!.toUpperCase()}${extra.slice(1)}` : "Layout";
-  return `${s.kind === "recipe" ? "Recipe · " : ""}${s.kind !== "structure" ? `${appCount(s)} app${appCount(s) === 1 ? "" : "s"}` : "Layout"} · ${shapeLabel(s)}${extra ? ` · ${extra}` : ""}`;
+  return `${s.kind === "recipe" ? "Template · " : ""}${s.kind !== "structure" ? `${appCount(s)} app${appCount(s) === 1 ? "" : "s"}` : "Layout"} · ${shapeLabel(s)}${extra ? ` · ${extra}` : ""}`;
 };

@@ -90,6 +90,27 @@ it("keeps the others when one app fails, and says so in the list", async () => {
   expect(chips()).toHaveLength(3);
 });
 
+it("offers one note in the morning once an app is picked, and says so when Mini does not take it", async () => {
+  await start();
+  await openPicker();
+  expect(dialog()?.textContent).not.toContain("A note in the morning");
+  await click(toggle("Trips"), "the switch for Trips");
+  await settle();
+  const real = lab.cap.getMockImplementation(), note = () => lab.kv.get("schedule:dates-morning"), sets = () => lab.cap.mock.calls.filter(([c, op]) => String(c) === "schedule" && op !== "list").map((c) => c[1]);
+  const flip = async () => { await click(document.querySelector<HTMLElement>('[role="switch"][aria-label="A note in the morning"]'), "the note's switch"); await settle(); };
+  lab.cap.mockImplementation(async (c, op, input) => { if (String(c) === "schedule" && op === "set") throw new Error("Mini may not run this."); return real?.(c, op, input); });
+  await flip();
+  expect(dialog()?.textContent).toContain("The note could not be changed: Mini may not run this.");
+  expect(note()).toBeUndefined();
+  lab.cap.mockImplementation(async (c, op, input) => (String(c) === "schedule" ? { schedules: [] } : real?.(c, op, input)));
+  await flip();
+  expect([note(), sets().at(-1)]).toEqual([{ on: true, at: "08:30" }, "set"]);
+  expect(document.querySelector<HTMLInputElement>('[aria-label="Time of the note"]')).toBeTruthy();
+  await flip();
+  expect(note()).toEqual({ on: false, at: "08:30" });
+  if (real) lab.cap.mockImplementation(real);
+});
+
 it("shows nothing of an app that is gone, and says where dates come from when none offers any", async () => {
   lab.kv.set("schedule:dates-from", ["dev.mini.trips"]);
   lab.actions = [];

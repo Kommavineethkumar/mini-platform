@@ -2,7 +2,7 @@
 // host once; it makes the key of these backups from it, keeps only that, and never sends it back (docs/design/data-protection.md
 // § 9). So a change of anything else asks for no secret again.
 import { useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, ErrorNote, Field, Segmented, Select, textPx, tidyPath } from "@mini/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Field, Segmented, Select, tidyPath } from "@mini/kit";
 import { api, type AutoBackupStatus, type BackupEvery } from "../../api/client";
 import { pathExample, typedPath } from "../../state/typedPath";
 import { useAction } from "../common/hooks";
@@ -13,7 +13,7 @@ import { folderError } from "./workspacesLogic";
 
 type Kind = "recovery" | "passphrase";
 const KEEP = [3, 7, 14, 30];
-const note = { fontSize: textPx(12.5), lineHeight: 1.5 };
+const note = { fontSize: "var(--fs-sm)", lineHeight: 1.5 };
 /** The host's word for what is wrong with the folder, when it is about the folder. */
 const aboutFolder = (e: unknown): string | undefined => {
   const { detail, message } = (e ?? {}) as { detail?: { reason?: string }; message?: string };
