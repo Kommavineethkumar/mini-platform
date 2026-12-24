@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { approvalSaid, askBackBody, askedBody, askedNote, finishedBody, finishedNote, giveBackBody, handoverBody, handoverOf, handoverState, isHandoverNote, outcomeNote, readyBody, readyNote, requestNote, sentBackBody, sentBackNote, takeBackBody, takeBody, wantsBack, finishedRound, lookedOver, looksGoodBody, notYetBody, askedOf, askHowBody, asksHow, goingOf, goingWords, isQuietSince, movedBody, movedWords, progressNote, saidDay, stuckBody, toldBy, trackBody, saidLooksGood, type HandoverComment } from "../src/handover";
+import { approvalSaid, askBackBody, askedBody, askedNote, finishedBody, finishedNote, giveBackBody, handoverBody, handoverOf, handoverState, isHandoverNote, outcomeNote, readyBody, readyNote, requestNote, sentBackBody, sentBackNote, takeBackBody, takeBody, wantsBack, finishedRound, lookedOver, looksGoodBody, notYetBody, askedOf, askHowBody, asksHow, goingOf, goingWords, isQuietSince, movedBody, movedWords, progressNote, saidDay, stuckBody, toldBy, trackBody, saidLooksGood, openAsk, remindBody, remindNote, remindedWords, waitWords, type HandoverComment } from "../src/handover";
 
 const asha = { id: "usr_a", name: "Asha" }, ben = { id: "usr_b", name: "Ben" }, cy = { id: "usr_c", name: "Cy" };
 let at = 0;
@@ -283,5 +283,59 @@ describe("how is it going", () => {
     expect([askedOf([ask, ago(ben, "Yes", 0)], ben.id), askedOf([ask], cy.id), askedOf([{ ...ask, from: "bot_1" }], ben.id)]).toEqual([undefined, undefined, undefined]);
     expect(toldBy([ask, ago(ben, trackBody(asha.id), 0)], ben.id)).toMatchObject({ to: asha.id, words: "On track" });
     expect(toldBy([ask], ben.id)).toBeUndefined();
+  });
+});
+
+describe("a reminder under an ask nobody answered", () => {
+  // Thursday 24 December 2026, mid-morning.
+  const DAY = 86_400_000, now = new Date(2026, 11, 24, 10).getTime();
+  const ago = (author: typeof asha, body: string, days: number, more: Partial<HandoverComment> = {}) => say(author, body, { createdAt: now - days * DAY, ...more });
+  const words = (c: HandoverComment[], about: "look" | "answer" | "decision" = "look", due: string | null = null) => { const a = openAsk(c, about); return a && waitWords(a, { name: "Ben", due, now }); };
+
+  it("is one plain line that names the person, and is read back from its text", () => {
+    expect(remindBody(ben.id, "look")).toBe("Still waiting for your look. @{usr_b}");
+    for (const about of ["look", "answer", "decision"] as const) expect(remindNote(remindBody(ben.id, about))).toEqual({ about, to: "usr_b" });
+    for (const body of ["Still waiting for your look.", "Still waiting for your look. @{usr_b} please", "Still waiting for your call. @{usr_b}", "I am still waiting for your look. @{usr_b}"]) expect(remindNote(body)).toBeUndefined();
+  });
+  it("is no ask, no answer and no hand-over of its own", () => {
+    for (const about of ["look", "answer", "decision"] as const) {
+      const c = say(asha, remindBody(ben.id, about));
+      expect([handoverOf(c), finishedNote(c), readyNote(c), askedNote(c), sentBackNote(c), progressNote(c), asksHow(c.body), requestNote(c.body, ben.id), outcomeNote(c.body, ben.id)]).toEqual(Array(9).fill(undefined));
+    }
+    expect(handoverState([say(asha, handoverBody(ben.id, {})), say(asha, remindBody(ben.id, "answer"))], ben.id).answer).toBe("waiting");
+  });
+  it("says nothing until the ask has been quiet for a few working days, or one when it is due soon", () => {
+    expect(words([ago(asha, readyBody(ben.id), 2)])).toEqual({ words: "Ben has not looked yet. Asked on Tuesday", late: false, remind: false });
+    expect(words([ago(asha, readyBody(ben.id), 3)])).toEqual({ words: "Ben has not looked yet. Asked on Monday", late: true, remind: true });
+    expect(words([ago(asha, readyBody(ben.id), 1)], "look", "2026-12-25")).toEqual({ words: "Ben has not looked yet. Asked yesterday", late: true, remind: true });
+    expect(words([ago(asha, handoverBody(ben.id, {}), 3)], "answer")?.words).toBe("Ben has not answered yet. Handed over on Monday");
+    expect(words([ago(asha, askedBody("The price"), 3)], "decision")?.words).toBe("Nobody has decided yet. Asked on Monday");
+  });
+  it("goes once a day at most, and belongs to the ask it came after", () => {
+    const ask = ago(asha, readyBody(ben.id), 4);
+    expect(words([ask, ago(asha, remindBody(ben.id, "look"), 0)])).toEqual({ words: "Ben has not looked yet. Asked on Sunday. Reminded today", late: true, remind: false });
+    expect(words([ask, ago(asha, remindBody(ben.id, "look"), 1)])).toEqual({ words: "Ben has not looked yet. Asked on Sunday. Reminded yesterday", late: true, remind: true });
+    // From a machine whose clock is ahead: still today.
+    expect(words([ask, ago(asha, remindBody(ben.id, "look"), -1)])?.remind).toBe(false);
+    for (const other of [remindBody(cy.id, "look"), remindBody(ben.id, "answer")]) expect(words([ask, ago(asha, other, 0)])?.remind).toBe(true);
+    expect(words([ago(asha, readyBody(ben.id), 5), ago(asha, remindBody(ben.id, "look"), 4), ago(asha, readyBody(ben.id), 3)])?.words).toBe("Ben has not looked yet. Asked on Monday");
+    expect(remindedWords(undefined, now)).toBe("");
+  });
+  it("ends with anything the person writes, and a look also when a teammate says that it looks good", () => {
+    const ask = ago(asha, readyBody(ben.id), 3);
+    expect(openAsk([ask], "look")).toEqual({ about: "look", id: ask.id, by: asha, to: "usr_b", at: ask.createdAt });
+    for (const c of [ago(ben, looksGoodBody(asha.id), 1), ago(ben, "Tomorrow", 1), ago(cy, looksGoodBody(asha.id), 1)]) expect(openAsk([ask, c], "look")).toBeUndefined();
+    for (const c of [ago(cy, "Nice", 1), ago(ben, "Before", 4), ago(ben, looksGoodBody(asha.id), 1, { from: "bot_1" })]) expect(openAsk([ask, c], "look")?.id).toBe(ask.id);
+    expect(openAsk([ago(asha, handoverBody(ben.id, {}), 3), ago(ben, takeBody(asha.id), 1)], "answer")).toBeUndefined();
+    expect(openAsk([ago(asha, askedBody("The price"), 3), ago(ben, sentBackBody(asha.id, "Too high"), 1)], "decision")).toBeUndefined();
+  });
+  it("goes with whoever is asked now, and with nobody for an ask to oneself, by a bot or without a name", () => {
+    expect(openAsk([ago(asha, readyBody(ben.id), 3), ago(asha, readyBody(cy.id), 1)], "look")?.to).toBe("usr_c");
+    for (const c of [ago(asha, readyBody(asha.id), 3), ago(asha, readyBody(ben.id), 3, { from: "bot_1" }), ago(asha, "Ready for review. Anyone?", 3)]) expect(openAsk([c], "look")).toBeUndefined();
+  });
+  it("counts as asking how a task goes, and the question as a reminder, so that nobody is asked twice in a day", () => {
+    const given = ago(asha, handoverBody(ben.id, {}), 5), going = (c: HandoverComment[]) => goingWords(goingOf(c, { giver: asha.id, holder: ben.id, changedAt: given.createdAt }), { name: "Ben", due: null, now });
+    expect(going([given, ago(asha, remindBody(ben.id, "answer"), 0)])).toEqual({ words: "You asked today. No answer yet", ask: false });
+    expect(words([given, ago(asha, askHowBody(ben.id), 0)], "answer")).toEqual({ words: "Ben has not answered yet. Handed over on Saturday. Reminded today", late: true, remind: false });
   });
 });

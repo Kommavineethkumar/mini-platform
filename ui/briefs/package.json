@@ -18,6 +18,7 @@
     "./handover": "./src/handover.ts",
     "./how-answer": "./src/HowAnswer.tsx",
     "./look-over": "./src/lookOver.ts",
+    "./remind": "./src/remind.ts",
     "./use-ask-how": "./src/useAskHow.ts"
   },
   "scripts": {
