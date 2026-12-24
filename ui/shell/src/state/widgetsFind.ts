@@ -57,6 +57,7 @@ const WORDS: Record<string, string> = {
   "dev.mini.capital/weekly-leverage": "time hours week progress",
   "dev.mini.checkin/latest": "team standup status update",
   "dev.mini.chores/due": "cleaning house home tasks family",
+  "dev.mini.cookbook/shopping": "food groceries supermarket",
   "dev.mini.cookbook/tonight": "food meal cooking recipe shopping groceries",
   "dev.mini.dashboard/activity": "history log",
   "dev.mini.editor/project": "code coding programming git",
@@ -90,6 +91,9 @@ const WORDS: Record<string, string> = {
   "dev.mini.voice/recent": "talk speak dictation history",
   "dev.mini.voice/status": "talk speak microphone dictation",
 };
+
+/** The plain words for one widget, by its key. */
+export const plainWordsFor = (key: string): string => WORDS[key] ?? "";
 
 /** Words that say nothing about which widget is meant ("my tasks", "a timer for work"). */
 const FILLER = new Set(["a", "an", "the", "my", "for", "of", "to", "and", "with", "widget", "widgets"]);
