@@ -19,7 +19,7 @@ const MENU = 270;
 
 export interface SharedActions {
   onOpen: (row: Row, keyboard: boolean) => void; onAdd: () => void;
-  onTake: (row: Row) => void; onBack: (row: Row) => void; onHand: (row: Row, to: AskRow) => void; onWorks: (row: Row) => void; onRemind: () => void; onLooked: (row: Row, there: boolean) => void; onCheck: () => void; onEndCheck: () => void; onLookAfter: (row: Row) => void; onCared: (row: Row) => void; onStepBack: () => void; onWant: (what: string) => void; onHaveOne: (want: WantRow) => void; onEndWant: (want: WantRow) => void;
+  onTake: (row: Row) => void; onBack: (row: Row) => void; onHand: (row: Row, to: AskRow) => void; onWorks: (row: Row) => void; onRemind: () => void; onCopy: () => void; onLooked: (row: Row, there: boolean) => void; onCheck: () => void; onEndCheck: () => void; onLookAfter: (row: Row) => void; onCared: (row: Row) => void; onStepBack: () => void; onWant: (what: string) => void; onHaveOne: (want: WantRow) => void; onEndWant: (want: WantRow) => void;
 }
 type Section = "waiting" | "mine" | "keep" | "all";
 const keyboard = (e: Event) => (e as MouseEvent).detail === 0;
@@ -48,7 +48,7 @@ function CheckNote({ check, rows, shared: { me, can }, today, left, onLeft, onEn
   </section>;
 }
 
-export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBack, onHand, onWorks, onRemind, onLooked, onCheck, onEndCheck, onLookAfter, onCared, onStepBack, onWant, onHaveOne, onEndWant }: SharedActions & { shared: Equipment; today: string; openKey: string | null }) {
+export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBack, onHand, onWorks, onRemind, onCopy, onLooked, onCheck, onEndCheck, onLookAfter, onCared, onStepBack, onWant, onHaveOne, onEndWant }: SharedActions & { shared: Equipment; today: string; openKey: string | null }) {
   const { rows, me, can, state, team } = shared;
   const [query, setQuery] = useState(""), [allWaiting, setAllWaiting] = useState(false), [left, setLeft] = useState(false), [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const groups = useRef<HTMLDivElement>(null);
@@ -143,6 +143,7 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
       <MenuItem icon="search" onClick={pick(() => onWant(""))}>Ask who has a thing</MenuItem>
       {me.manages && !shared.check && rows.length > 0 && <MenuItem icon="eye" onClick={pick(onCheck)}>Check what is where</MenuItem>}
       {keepers(rows, me).length > 0 && <MenuItem icon="users" onClick={pick(onStepBack)}>{me.manages ? "Find someone to look after things" : "Find someone to look after yours"}</MenuItem>}
+      {rows.length > 0 && <MenuItem icon="copy" onClick={pick(onCopy)}>Copy as text</MenuItem>}
       <MenuItem icon="bell" onClick={pick(onRemind)}>Remind me in the morning</MenuItem>
     </Popover>}
   </>;

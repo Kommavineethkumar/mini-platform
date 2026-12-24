@@ -833,7 +833,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Roll call (Labs, RollList.tsx): the faces at the top of the board are one button; it opens a short list of who is here,
    what each person is doing and where, with Go and Follow. Presenters sit first on a faint wash. */
 .canvas-app .rollcall { position: relative; display: inline-flex; }
-.canvas-app .rollcall-open { display: inline-flex; align-items: center; padding: var(--sp-05) var(--sp-15) var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.canvas-app .rollcall-open { display: inline-flex; align-items: center; min-height: var(--icon-hit); padding: var(--sp-05) var(--sp-15) var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .canvas-app .rollcall-open:hover, .canvas-app .rollcall-open[aria-expanded="true"] { background: var(--hover); color: var(--ink2); }
 .canvas-app .rollcall-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .canvas-app .rollcall-open .peer-chip + .peer-chip { margin-left: calc(-1 * var(--sp-1)); }
@@ -975,18 +975,21 @@ button.board-name:hover { background: var(--hover); }
 .layouts-title { margin: 0; color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .layouts-note, .save-layout-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .layouts > .layouts-note { margin-top: 0; }
-.layouts-list { display: grid; gap: var(--sp-05); width: 100%; margin: 0; padding: 0; list-style: none; }
+/* A row's sketch stands under the list's title: the room a row has for its hover is outside it. */
+.layouts-list { display: grid; gap: var(--sp-05); width: calc(100% + var(--sp-2)); margin: 0; margin-inline-start: calc(-1 * var(--sp-2)); padding: 0; list-style: none; }
 .layout-row { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
 .layout-pick { display: flex; flex: 1; align-items: center; gap: var(--sp-3); min-width: 0; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
 .layout-pick:hover { background: var(--hover); }
 .layout-pick:active { background: var(--press); }
 .layout-pick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.layout-pick .starter-sketch { flex: none; width: 56px; }
+/* In a box of one size, so a tall layout and a wide one line up. */
+.layout-pick .starter-sketch { flex: none; box-sizing: border-box; width: 56px; border: 1px solid var(--hair); border-radius: var(--r-md); }
 .layout-words { display: grid; min-width: 0; }
 .layout-name, .layout-by { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .layout-name { font-size: var(--fs-sm); }
 .layout-by { color: var(--muted); font-size: var(--fs-meta); }
-.layout-rename { flex: 1; min-width: 0; margin: var(--sp-2) 0; }
+/* As tall as the row it takes the place of, so the rows under it stay where they are. */
+.layout-rename { flex: 1; min-width: 0; margin: var(--sp-15) 0; margin-inline-start: var(--sp-2); }
 .save-layout-what { display: flex; align-items: center; gap: var(--sp-3); margin: var(--sp-3) 0; }
 .save-layout-sketch { flex: none; width: 82px; padding: var(--sp-1); border: 1px solid var(--hair); border-radius: var(--r-md); }
 .canvas-save-layout .save-layout-note + .save-layout-note, .canvas-save-layout .mini-check + .save-layout-note { margin-top: var(--sp-2); }

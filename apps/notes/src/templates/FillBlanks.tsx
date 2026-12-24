@@ -5,6 +5,7 @@
 // Tab is a list's key and a table's too. At a blank, or in what was just typed over one, it goes on to the next blank; anywhere
 // else lists and tables have it first. With no blank left, or after Escape, it is not touched at all.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { mini } from "@mini/sdk";
 import { Button, IconButton, Kbd } from "@mini/kit";
 import { reveal } from "../insert/QuickInsert";
 import { applyEdit } from "../insert/textEdit";
@@ -158,6 +159,12 @@ export function FillBlanks({ taRef, filler, text, known, visit, shown, blocked, 
     };
   }, [taRef, filler, shown, visit]);
   useEffect(() => { setSaid(""); }, [visit]);
+  // A blank is selected to be typed over, not to be asked about: Mini's card for selected text does not stand over the note then.
+  useEffect(() => mini.ui?.selectionFrom?.(() => {
+    const ta = taRef.current;
+    if (!ta || !live.current.on || document.activeElement !== ta) return null;
+    return leftIn(ta.value, live.current.known).some((b) => b.name && b.from === ta.selectionStart && b.to === ta.selectionEnd) ? { private: true } : null;
+  }), []);
 
   return (
     <>
