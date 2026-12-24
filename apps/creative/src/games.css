@@ -113,8 +113,8 @@
 .creative-app .game-bracket { margin: 0 calc(-1 * var(--sp-1)); list-style: none; display: flex; gap: var(--sp-3); overflow-x: auto; padding: 0 var(--sp-1) var(--sp-1); /* room for the match on now, which stands a little larger */ font-size: var(--fs-meta); }
 /* Each round stands beside the last with its name on the one line over them all; the matches spread out below it. */
 .creative-app .bracket-round { position: relative; flex: 1 1 0; display: flex; flex-direction: column; justify-content: space-around; gap: var(--sp-2); min-width: calc(var(--sp-12) * 3); max-width: calc(var(--sp-12) * 5); padding-top: var(--sp-5); }
-.creative-app .bracket-round > .bracket-name { position: absolute; top: 0; left: 0; }
 .creative-app .bracket-name { text-transform: uppercase; letter-spacing: .06em; font-size: var(--fs-micro, var(--fs-meta)); }
+.creative-app .bracket-round > .bracket-name { position: absolute; top: 0; left: 0; }
 .creative-app .bracket-slot {
   display: flex; flex-direction: column; border-radius: var(--r-sm); background: var(--raised2, var(--raised)); overflow: hidden;
   box-shadow: inset 0 0 0 1px var(--hair); /* style-ok: a hairline ring, not an elevation */

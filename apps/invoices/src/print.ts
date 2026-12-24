@@ -4,6 +4,8 @@ import { breakRows, PAGE_CSS, PAGE_HIGH, PAPER_CSS, SHEET_CSS } from "./paper";
 
 /** Some engines open the window a moment after the call; one that says nothing in this time has not opened it. */
 const WAIT_MS = 1500;
+/** On Linux the page hears of a print only once Print is pressed. Back here for this long without one, the window was cancelled. */
+const CANCELLED_MS = 5000;
 let clean: (() => void) | null = null;
 
 /** How many lines stand on each page of paper: laid out once out of sight, as wide as on paper, and measured. */
@@ -32,13 +34,18 @@ export async function printPaper(name: string, html: string): Promise<"printed" 
   page.setAttribute("aria-hidden", "true");
   page.attachShadow({ mode: "open" }).innerHTML = `<style>${PAPER_CSS}${SHEET_CSS}</style>${html}`;
   sheet.textContent = PAGE_CSS;
-  let begun = false, wake = (): void => {};
-  const before = (): void => { begun = true; wake(); };
+  let begun = false, printing = false, wake = (): void => {};
+  const before = (): void => { begun = printing = true; wake(); };
+  // The print window is over this one now, though nothing has said so yet: the paper has to wait for it.
+  const away = (): void => { begun = true; wake(); };
+  const here = (): void => { if (begun) setTimeout(() => { if (!printing) done(); }, CANCELLED_MS); };
   const done = (): void => {
     if (clean !== done) return;
     clean = null;
     window.removeEventListener("beforeprint", before);
     window.removeEventListener("afterprint", done);
+    window.removeEventListener("blur", away);
+    window.removeEventListener("focus", here);
     page.remove();
     sheet.remove();
     document.title = was;
@@ -53,6 +60,8 @@ export async function printPaper(name: string, html: string): Promise<"printed" 
   // A logo not drawn yet would leave a gap on the paper.
   await Promise.all([...(page.shadowRoot?.querySelectorAll("img") ?? [])].map((img) => img.decode?.().catch(() => { /* the name stands beside it */ })));
   if (clean !== done) return "printed";
+  window.addEventListener("blur", away);
+  window.addEventListener("focus", here);
   try { window.print(); } catch { /* said below: nothing began */ }
   if (!begun && clean === done) await new Promise<void>((ok) => { wake = ok; setTimeout(ok, WAIT_MS); });
   if (begun) return "printed";

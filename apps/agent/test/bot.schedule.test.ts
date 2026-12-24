@@ -785,19 +785,19 @@ describe("Bot · schedules", () => {
 
   const sched = (id: string, hint: string, extra: Record<string, unknown> = {}) => ({ id, kind: "schedule", label: id, enabled: true, scheduleHint: hint, ...extra });
 
-  async function makeBot(ctx: Record<string, any>, patch: Record<string, unknown> = {}): Promise<string> {
+  async function makeBot(ctx: Record<string, unknown>, patch: Record<string, unknown> = {}): Promise<string> {
     const out = (await worker["agent.bot.create.v1"]({ title: "Daily", role: "Checks", mode: "ask", ...patch } as never, { ...ctx, actor: { kind: "user" } } as never)) as { conversationId: string };
     return out.conversationId;
   }
 
-  async function setRules(ctx: Record<string, any>, botId: string, rules: unknown) {
+  async function setRules(ctx: Record<string, unknown>, botId: string, rules: unknown) {
     const kv = createWorkerPlatform(ctx as never).store;
     const c = (await kv.get<Conversation>(`conv:${botId}`))!;
     await kv.set(`conv:${botId}`, { ...c, botWorkRules: rules });
   }
 
-  const fire = (ctx: Record<string, any>, botId: string, input: Record<string, unknown>, actor: unknown = AGENT) => worker["agent.bot.trigger.v1"]({ conversationId: botId, ...input } as never, { ...ctx, actor } as never);
-  const work = (ctx: Record<string, any>, input: Record<string, unknown>, actor: unknown = { kind: "user" }) => worker["agent.bot.work.v1"](input as never, { ...ctx, actor } as never) as Promise<any>;
+  const fire = (ctx: Record<string, unknown>, botId: string, input: Record<string, unknown>, actor: unknown = AGENT) => worker["agent.bot.trigger.v1"]({ conversationId: botId, ...input } as never, { ...ctx, actor } as never);
+  const work = (ctx: Record<string, unknown>, input: Record<string, unknown>, actor: unknown = { kind: "user" }) => worker["agent.bot.work.v1"](input as never, { ...ctx, actor } as never) as Promise<any>;
   const beat = (ctx: ReturnType<typeof fakeCtx>["ctx"], conversationId: string, scheduledFor: number, by = "you") => worker["agent.ask.v1"]({ prompt: "Check in.", conversationId, mustExist: true, heartbeat: { routineId: "r", scheduledFor, by } }, { ...ctx, actor: RECIPES } as never);
 
   function failStorageOnce(ctx: ReturnType<typeof fakeCtx>["ctx"], op: string, key: string) {
@@ -1262,7 +1262,7 @@ describe("Bot · schedules", () => {
       const f = fakeCtx();
       const id = await makeBot(f.ctx, { title: "Daily", triggers: [sched("t", "every 1 hour", { prompt: "Check the build." })] });
       const pack = { schema: "mini.bot-pack/v2", exportedAt: 1, bots: [{ title: "Daily", mode: "full", instructions: evil, triggers: [{ id: "t", kind: "schedule", label: "t", scheduleHint: "every 1 hour", prompt: evil }] }, { title: "Fresh", triggers: [{ id: "f", kind: "schedule", label: "f", scheduleHint: "every 2 hours", prompt: evil }] }] };
-      const asApp = (input: Record<string, unknown>) => worker["agent.bot.import.v1"](input as never, { ...f.ctx, actor: other } as never) as Promise<any>;
+      const asApp = (input: Record<string, unknown>) => worker["agent.bot.import.v1"](input as never, { ...f.ctx, actor: other } as never) as Promise<unknown>;
       expect(await asApp({ pack, dryRun: true })).toMatchObject({ ok: true, dryRun: true });
       await expect(asApp({ pack })).rejects.toMatchObject({ code: "forbidden" });
       const kept = (await f.store.get<Conversation>(`conv:${id}`))!;
@@ -1703,15 +1703,15 @@ describe("Bot · styles", () => {
 
 describe("Bot · transfer", () => {
   type Entry = { id: string; text: string; admitted?: string; transfer?: string; attachments?: unknown[] };
-  type Cas = (service: string, op: string, arg?: any) => Promise<any>;
+  type Cas = (service: string, op: string, arg?: any) => Promise<unknown>;
 
   function stub() {
     const kv = new Map<string, unknown>();
-    const listeners = new Map<string, Set<(v: any) => void>>();
+    const listeners = new Map<string, Set<(v: unknown) => void>>();
     const mini = {
       context: { workspace: "local:w" },
       settings: {},
-      on(ev: string, cb: (v: any) => void) {
+      on(ev: string, cb: (v: unknown) => void) {
         if (!listeners.has(ev)) listeners.set(ev, new Set());
         listeners.get(ev)!.add(cb);
         return () => listeners.get(ev)!.delete(cb);
@@ -1786,7 +1786,7 @@ describe("Bot · transfer", () => {
 
   describe("moving a bot's journaled message into Unsent messages", () => {
     it("while its journal entry is being taken out, no other view can see, claim or discard its copy, nor clear its entry", async () => {
-      const { c, mini, id, view, journalNow, unsent, intercept } = await bot();
+      const { c, id, view, journalNow, unsent, intercept } = await bot();
       const other = await view();
       const seen: Record<string, unknown> = {};
       const restore = intercept((cap) => async (svc, op, arg) => {
@@ -1884,7 +1884,7 @@ describe("Bot · transfer", () => {
     });
 
     it("a crash after the removal and before the publish is published by recovery, never dropped or doubled", async () => {
-      const { c, id, view, journalNow, unsent, intercept } = await bot();
+      const { c, view, journalNow, unsent, intercept } = await bot();
       const restore = intercept((cap) => async (svc, op, arg) => {
         if (isCas(op, arg, UNSENT_KEY) && isPublish(arg)) throw new Error("crashed");
         return cap(svc, op, arg);
@@ -1962,7 +1962,7 @@ describe("Bot · transfer", () => {
       });
 
       it("a mark with no staged copy left is taken off: the journal keeps and shows the message", async () => {
-        const { c, id, view, journalNow, unsent, mini } = await bot([{ ...ENTRY, transfer: OP }]);
+        const { c, id, view, journalNow, unsent } = await bot([{ ...ENTRY, transfer: OP }]);
         const v = await view();
         await v.open(id);
         await settle();
@@ -3135,10 +3135,10 @@ describe("Bot · work", () => {
 
   // ---------------------------------------------------------------- the worker action, headless
 
-  interface Portal { t: WorkTask; comments: any[]; created: any[]; members: any[]; moves: string[]; patches?: any[] }
+  interface Portal { t: WorkTask; comments: unknown[]; created: unknown[]; members: unknown[]; moves: string[]; patches?: unknown[] }
 
   /** A worker ctx in a team workspace whose portal.api is `portal`, as the host router invokes it. */
-  function teamCtx(script: unknown[][], portal: Portal, o: { actor?: any; invoke?: (args: any) => unknown; org?: string | null } = {}) {
+  function teamCtx(script: unknown[][], portal: Portal, o: { actor?: unknown; invoke?: (args: unknown) => unknown; org?: string | null } = {}) {
     const kv = new Map<string, unknown>();
     const calls: { cap: string; op: string; args: any }[] = [];
     let n = 0;
@@ -3219,7 +3219,7 @@ describe("Bot · work", () => {
         org1: { address, name: "Triage", acceptsFrom: "owner", colleagues: "ask", mine: true, workspaceId: "ws1" },
         org2: { address, name: "Triage (Beta)", acceptsFrom: "team", colleagues: "ask", mine: true, workspaceId: "ws9" },
       };
-      const puts: { org: string; body: any }[] = [];
+      const puts: { org: string; body: unknown }[] = [];
       const base = ctx.cap.bind(ctx);
       ctx.cap = async (cap: string, op: string, args: any = {}) => {
         if (cap === "portal.api" && op === "request") {
@@ -3274,7 +3274,7 @@ describe("Bot · work", () => {
 
     it("stops at the first approval instead of waiting for one, and never approves it", async () => {
       const p: Portal = { t: wt(), comments: [], created: [], members: [], moves: [] };
-      const invokes: any[] = [];
+      const invokes: unknown[] = [];
       const { ctx } = teamCtx([[{ type: "tool_use", id: "x1", name: "notes__create__v1", input: { text: "hi" } }, { type: "done", stopReason: "tool_use", usage: { inputTokens: 5, outputTokens: 5 } }], end("never")], p, {
         invoke: (args) => { invokes.push(args); return { status: "pending", request: "req_1", expiresAt: 9e12, invocation: "i" }; },
       });
@@ -3294,7 +3294,7 @@ describe("Bot · work", () => {
       const id = await botIn(ctx);
       // a model that takes longer than the run may
       const base = ctx.cap.bind(ctx);
-      ctx.cap = async (cap: string, op: string, args: any = {}) => {
+      ctx.cap = async (cap: string, op: string, args: unknown = {}) => {
         if (cap === "model" && op === "complete") {
           await new Promise((r) => setTimeout(r, 400));
           return end("Too late.");
@@ -3309,7 +3309,7 @@ describe("Bot · work", () => {
 
     it("holds a personal board's task to Ask, and runs one an app or an agent wrote only on its owner's Start", async () => {
       const p: Portal = { t: wt(), comments: [], created: [], members: [], moves: [] };
-      const invokes: any[] = [];
+      const invokes: unknown[] = [];
       const call = [{ type: "tool_use", id: "x1", name: "notes__create__v1", input: { text: "hi" } }, { type: "done", stopReason: "tool_use", usage: { inputTokens: 5, outputTokens: 5 } }];
       const { ctx } = teamCtx([call, end("never")], p, { org: null, actor: { kind: "app", appId: "dev.mini.teamboard" }, invoke: (args) => { invokes.push(args); return { status: "pending", request: "req_1", expiresAt: 9e12, invocation: "i" }; } });
       const id = await botIn(ctx, { botMode: "full" } as never);
@@ -3411,11 +3411,11 @@ describe("Bot · work", () => {
 
   describe("agent.bot.work.v1 mail, headless", () => {
     /** A mailbox of one conversation per sender, each with one unread message to the bot. */
-    function mailCtx(senders: string[], script: unknown[][], o: { invoke?: (args: any) => unknown } = {}) {
+    function mailCtx(senders: string[], script: unknown[][], o: { invoke?: (args: unknown) => unknown } = {}) {
       const p: Portal = { t: wt(), comments: [], created: [], members: [], moves: [] };
       const base = teamCtx(script, p, o);
       const sent: any[] = [];
-      const read: any[] = [];
+      const read: unknown[] = [];
       let bot = "";
       const conv = (i: number, from: string) => ({ id: `cnv_${i}`, org: "org1", kind: "mail", scope: { kind: "org", id: "org1" }, members: [from, bot], createdBy: "x", createdAt: 1, head: 1, lastAt: 1, title: `Mail ${i}`, mine: [{ address: bot, readSeq: 0, unread: 1 }] });
       // the portal's own line (`system:…`) comes as its "not delivered" notice

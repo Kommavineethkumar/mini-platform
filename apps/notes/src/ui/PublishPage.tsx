@@ -38,7 +38,7 @@ export function PublishPage({ note, onClose, announce }: { note: PublishTarget; 
   }, [note.id, note.org]);
 
   /** `run` answers the page as it now is: then the dialog stays and says so, with the page one press away. */
-  const act = async (what: "publish" | "takeDown", run: () => Promise<PageRecord | void>, said: string) => {
+  const act = async (what: "publish" | "takeDown", run: () => Promise<PageRecord | undefined>, said: string) => {
     if (busy) return;
     // The note was read where the dialog opened: nothing is published from another workspace than the one on screen.
     if (mini.context?.workspace !== note.workspace || mini.context?.org !== note.org) { onClose(); return; }
@@ -55,7 +55,7 @@ export function PublishPage({ note, onClose, announce }: { note: PublishTarget; 
   };
   const written = how && `${how.as}${how.as === "asIs" ? "" : ` ${how.style}`}`;
   const publish = () => act("publish", () => publishNote(deps, note, note.org, was ?? null, setWaiting, how && written ? { content: pageMarkdown(turnSources(note.text, { ...how, known: facts ?? undefined })), how: written } : undefined), was ? "The page is up to date." : "Published to your organisation.");
-  const takeDown = () => act("takeDown", async () => { if (was) await takeDownNote(deps, note.id, was, setWaiting); }, "The page was taken down.");
+  const takeDown = () => act("takeDown", async () => { if (was) await takeDownNote(deps, note.id, was, setWaiting); return undefined; }, "The page was taken down.");
   const edited = !!was && was.text !== textMark(note.text), changed = edited || (!!was && !!written && was.sources !== written), wait = cites && (!how || !facts);
 
   return (

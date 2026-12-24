@@ -216,7 +216,7 @@ function readCompletionReference(value: unknown): CompletionReference | undefine
   return { revision, availability, item: { kind, number, title, state } };
 }
 export interface CompletionReceipt { column: string; receipt: { recordedAt: number } | null }
-export interface TaskPatch { base?: Partial<Task>; reviewedRevision?: string; title?: string; notes?: string; column?: string; workflowRevision?: string; index?: number; assignee?: AssigneeIn | null; assigneeLabel?: string; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; force?: boolean; via?: string; viaApp?: string }
+export interface TaskPatch { base?: Partial<Task> & { was?: number }; reviewedRevision?: string; title?: string; notes?: string; column?: string; workflowRevision?: string; index?: number; assignee?: AssigneeIn | null; assigneeLabel?: string; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; force?: boolean; via?: string; viaApp?: string }
 export interface MoveArgs { column: string; index?: number; force?: boolean; workflowRevision?: string }
 export interface MilestoneIn { title: string; description?: string; dueDate?: string | null }
 export interface MilestonePatch { title?: string; description?: string; dueDate?: string | null; status?: "open" | "closed" }

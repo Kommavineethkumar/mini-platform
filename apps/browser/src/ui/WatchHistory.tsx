@@ -1,9 +1,10 @@
 // How one watched page has changed over time, opened from its row in Watched pages: a timeline of its changes, newest first, each one
 // open to the words that changed, and any two versions side by side in words. What is kept and for how long is watch/core/history.ts, how
 // a change is said watch/core/changes.ts. docs/design/watch-history.md.
+import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Empty, Icon, PageHead, Select, useDelayed } from "@mini/kit";
-import { changesOf, changesSay, type Change, type Changes } from "../watch/core/changes";
+import { beyondPrice, changesOf, changesSay, type Change, type Piece } from "../watch/core/changes";
 import { VERSIONS_KEPT, type Version } from "../watch/core/history";
 import { dayWords, sentence, wants } from "../watch/core/list";
 import { hostName } from "../watch/core/page";
@@ -21,8 +22,10 @@ type Like = Pick<ShownWatch, "rule" | "part" | "table">;
 const SHOWN = 20;
 /** Of one change: lines in sight before "Show all". */
 const LINES_SHOWN = 8;
+/** A line up to this long is shown whole on the timeline itself, so there is nothing more to open. */
+const LINE_WHOLE = 160;
 
-const timeWords = (at: number): string => new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+const timeWords = (at: number): string => new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
 export function WatchHistory({ watch, onBack }: { watch: ShownWatch; onBack(): void }) {
   const [versions, setVersions] = useState<readonly Version[] | null | undefined>(), [prices, setPrices] = useState<readonly PricePoint[]>([]), [round, setRound] = useState(0), [shown, setShown] = useState(SHOWN);
@@ -61,7 +64,7 @@ export function WatchHistory({ watch, onBack }: { watch: ShownWatch; onBack(): v
           <section key={d.day} aria-label={d.day}>
             <h2>{d.day}</h2>
             <ol>
-              {d.steps.map((s, i) => <Step key={s.v.at} watch={like} v={s.v} was={s.was} open={s.v === newest && i === 0 && !!s.was && !s.v.base} {...(newest && s.v !== newest ? { onCompare: () => compare(s.v.at, newest.at) } : {})} />)}
+              {d.steps.map((s, i) => <Step key={s.v.at} watch={like} v={s.v} was={s.was} open={s.v === newest && i === 0 && !!s.was && !s.v.base} />)}
             </ol>
           </section>
         ))}
@@ -75,38 +78,37 @@ export function WatchHistory({ watch, onBack }: { watch: ShownWatch; onBack(): v
   );
 }
 
-/** One change on the timeline: what it was in one line, and pressed, every line that is different. */
-function Step({ watch, v, was, open: first, onCompare }: { watch: Like; v: Version; was?: Version | undefined; open: boolean; onCompare?(): void }) {
+/** One change on the timeline. One thing that changed is there to read, what it was struck through. More than one say the first, and pressed, each of them. */
+function Step({ watch, v, was, open: first }: { watch: Like; v: Version; was?: Version | undefined; open: boolean }) {
   const [open, setOpen] = useState(first), base = v.base || !was;
   const changes = useMemo(() => (base || !was ? null : changesOf(watch, was, v)), [v, was, base, watch]);
   const meta = [timeWords(v.at), v.told && !goesOn(watch.rule) && "Mini told you", v.skipped && `${v.skipped + 1} changes in one`].filter(Boolean).join(" · ");
-  if (!changes) return (
-    <li class="wh-step" data-base="">
-      <div class="wh-line"><span class="wh-say">{was ? "Mini reads this page in another way from here" : "How the page was at first"}</span><span class="wh-meta">{meta}</span></div>
-      {onCompare && <div class="wh-more"><Button size="sm" kind="ghost" onClick={onCompare}>Compare with now</Button></div>}
-    </li>
-  );
+  const line = (say: ComponentChildren) => <><span class="wh-say" dir="auto">{say}</span><span class="wh-meta">{meta}</span></>;
+  if (!changes) return <li class="wh-step" data-base=""><div class="wh-line">{line(was ? "Mini reads this page in another way from here" : "How the page was at first")}</div></li>;
+  const list = beyondPrice(changes, v.price), only = list.length === 1 && !changes.price ? list[0] : undefined, whole = only && (only.kind === "became" ? only.was + only.now : only.text).length <= LINE_WHOLE;
+  const say = whole && only.kind === "became" ? <><span class="sr-only">{changesSay(changes, v.price)}</span><span aria-hidden="true" dir="auto"><Pieces of={only.pieces} /></span></> : whole && only.kind !== "became" ? `${KIND[only.kind]}: “${only.text}”` : changesSay(changes, v.price);
   return (
     <li class="wh-step" data-told={v.told ? "" : undefined}>
-      <button type="button" class="wh-line" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span class="wh-say" dir="auto">{changesSay(changes, v.price)}</span><span class="wh-meta">{meta}</span><span class="wh-chev"><Icon name="down" size={12} /></span>
-      </button>
-      {open && <div class="wh-more"><ChangeList changes={changes} />{onCompare && <Button size="sm" kind="ghost" onClick={onCompare}>Compare with now</Button>}</div>}
+      {!list.length || whole ? <div class="wh-line">{line(say)}</div> : (
+        <button type="button" class="wh-line" aria-expanded={open} onClick={() => setOpen(!open)}>{line(say)}<span class="wh-chev"><Icon name="down" size={12} /></span></button>
+      )}
+      {open && list.length > 0 && !whole && <div class="wh-more"><ChangeList list={list} /></div>}
     </li>
   );
 }
 
+const Pieces = ({ of }: { of: readonly Piece[] }) => <>{of.map((p, k) => <Fragment key={k}>{k ? " " : ""}{p.is === "was" ? <del>{p.text}</del> : p.is === "now" ? <ins>{p.text}</ins> : p.text}</Fragment>)}</>;
+
 const KIND: Record<Change["kind"], string> = { new: "New", gone: "Gone", became: "Changed" };
-function ChangeList({ changes: { list } }: { changes: Changes }) {
+function ChangeList({ list }: { list: readonly Change[] }) {
   const [all, setAll] = useState(false);
   if (!list.length) return null;
   return (
     <>
       <ul class="wh-changes">
+        {/* What kind it is stands before the first of them; for the ones under it, it is there to hear. */}
         {(all ? list : list.slice(0, LINES_SHOWN)).map((c, i) => (
-          <li key={i} data-kind={c.kind}><span class="wh-kind">{KIND[c.kind]}</span><span dir="auto">{c.kind === "became"
-            ? c.pieces.map((p, k) => <>{k ? " " : ""}{p.is === "was" ? <del key={k}>{p.text}</del> : p.is === "now" ? <ins key={k}>{p.text}</ins> : p.text}</>)
-            : c.text}</span></li>
+          <li key={i} data-kind={c.kind}><span class="wh-kind">{list[i - 1]?.kind === c.kind ? <span class="sr-only">{KIND[c.kind]}</span> : KIND[c.kind]}</span><span dir="auto">{c.kind === "became" ? <Pieces of={c.pieces} /> : c.text}</span></li>
         ))}
       </ul>
       {!all && list.length > LINES_SHOWN && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show all ${list.length}`}</Button>}
@@ -129,7 +131,7 @@ function Compare({ watch, list, pair, now, onPair, onClose }: { watch: Like; lis
         <Button size="sm" kind="ghost" onClick={onClose}>Done</Button>
       </div>
       <p role="status" dir="auto">{changes ? changesSay(changes, to.price) : "Pick two different versions."}</p>
-      {changes && <ChangeList key={`${from.at} ${to.at}`} changes={changes} />}
+      {changes && <ChangeList key={`${from.at} ${to.at}`} list={beyondPrice(changes, to.price)} />}
     </section>
   );
 }

@@ -179,7 +179,7 @@ fn install(host: &crate::Host, id: &str, name: &str, source: &str, granted: bool
     let store = &host.state.store;
     store
         .app_upsert(&InstalledApp {
-            id: id.into(), version: "1.0.0".into(), manifest, scope: user(), enabled: true, required: false,
+            id: id.into(), version: "1.0.0".into(), manifest: manifest.into(), scope: user(), enabled: true, required: false,
             source: source.into(), installed_at: 1, sha256: format!("sha-{id}"), dir: host.state.profile.join(id),
         })
         .unwrap();

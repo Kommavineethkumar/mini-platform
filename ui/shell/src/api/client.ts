@@ -487,7 +487,9 @@ export interface AutoLock { idleMinutes: number; onSleep: boolean; custom: boole
 /** What the header of a `.minibackup` says (readable without the secret). `wrap` is how it is sealed. */
 export interface BackupInfo { version: number; createdAt: number; wrap: "passphrase" | "recovery"; recoveryFingerprint?: string | null; producer: string }
 /** `olderLeftOut`: the kinds that were too many for one file, so the oldest of them are not in it (`activity`, `requests`, `history`). */
-export interface BackupResult { file: string; bytes: number; counts: Record<string, number>; olderLeftOut?: string[]; info: BackupInfo }
+export interface BackupResult { file: string; bytes: number; counts: Record<string, number>; olderLeftOut?: string[]; /** Pictures past the most one backup takes, the oldest. */ picturesLeftOut?: number; info: BackupInfo }
+/** What a backup made now would hold beside the data of apps. An older Mini does not say. */
+export interface BackupContents { pictures: { count: number; bytes: number; leftOut: number; leftOutBytes: number }; skills: number }
 export type RestoreSection = { restored: number; skipped: number };
 export interface RestoreLeftOut { id: string; name: string; entries: number; reason: "updating" | "backup_newer" | "backup_older"; why: string }
 /** What a restore did. In `kv`: `added` and `replaced` make up `restored`; `kept` are the values here that differ and stayed. `undo` is the id of its way back. */
@@ -496,8 +498,16 @@ export interface RestoreReport {
   workspaces?: RestoreSection & { names?: string[]; ids?: string[] };
   kv?: RestoreSection & { added?: number; replaced?: number; same?: number; kept?: number; appsLeftOut?: { appId: string; name?: string; reason?: string; why: string }[] };
   activity?: RestoreSection; requests?: RestoreSection; history?: RestoreSection; vault?: RestoreSection;
+  settings?: { restored: number; same: number; kept: number };
+  skills?: { restored: number; kept: number };
+  pictures?: { restored: number; same: number; renamed: number; noFolder: number; skipped: number };
+  missingApps?: MissingApp[];
+  /** The workspace here that the backup's came into, when it did. */
+  into?: { id: string; name: string } | null;
   undo?: string | null;
 }
+/** An app the backup names that is not here. `add`: the Library here has it. `from` says where the others came from. */
+export interface MissingApp { id: string; name: string; from: "mini" | "organisation" | "folder" | "file"; publisher?: string | null; add: boolean }
 /** One app's data in a backup, next to what is here. `id` is `core` for what Mini itself keeps. */
 export interface RestorePreviewApp { id: string; name: string; installed: boolean; add: number; same: number; differ: number; backupNewer: number; hereNewer: number }
 export interface RestorePreviewCount { add: number; here: number }
@@ -510,11 +520,20 @@ export interface RestorePreview {
   workspaces: RestorePreviewCount & { names?: string[] }; activity: RestorePreviewCount; requests: RestorePreviewCount; history: RestorePreviewCount;
   vault: RestorePreviewCount | { count: number; locked: true } | null;
   wayBack: { keep: boolean; newer: boolean; days: number };
+  // The rest is not in the answer of an older Mini.
+  /** `replace`: this Mini is as it was installed, so the backup's settings take the place of those here. */
+  settings?: { add: number; same: number; differ: number; replace: boolean };
+  skills?: RestorePreviewCount & { differ: number };
+  pictures?: RestorePreviewCount & { renamed: number; bytes: number; noFolder: number; skipped: number };
+  missingApps?: MissingApp[];
+  /** The backup's workspace can come into the one the person is in (`to`), instead of beside it. `into`: what this answer counts with. */
+  place?: { from: string; to: string; best: RestoreInto; into: RestoreInto; untouched: boolean } | null;
 }
+export type RestoreInto = "here" | "own";
 export type BackupSecret = { passphrase?: string; recoveryKey?: string };
-export type RestoreSectionName = "workspaces" | "kv" | "activity" | "requests" | "history" | "vault";
+export type RestoreSectionName = "workspaces" | "kv" | "activity" | "requests" | "history" | "vault" | "settings" | "skills" | "files";
 /** Left out, a choice is the host's own default: everything, and what is here stays. */
-export interface RestoreChoice { apps?: string[]; sections?: RestoreSectionName[]; whenDifferent?: "keep" | "newer"; withoutWayBack?: boolean }
+export interface RestoreChoice { apps?: string[]; sections?: RestoreSectionName[]; whenDifferent?: "keep" | "newer"; withoutWayBack?: boolean; into?: RestoreInto }
 export interface RestoreUndoInfo { id: string; at: number; until: number; added: number; replaced: number; madeAt?: number | null }
 export interface BackupStatus { lastAt: number | null; undo: RestoreUndoInfo | null }
 export type BackupEvery = "day" | "week";
@@ -953,7 +972,8 @@ export const api = {
 
   // layout and views
   layout: (workspace: string) => req<Layout>("GET", `/api/v1/layout${q({ workspace })}`),
-  saveLayout: (workspace: string, l: Layout) => req("PUT", `/api/v1/layout${q({ workspace })}`, l),
+  /** `last`: sent as the page goes away. A browser lets such a request finish, up to 64 KB of it. */
+  saveLayout: (workspace: string, l: Layout, last = false) => req("PUT", `/api/v1/layout${q({ workspace })}`, l, last && JSON.stringify(l).length < 60_000 ? { keepalive: true } : undefined),
 
   // actions, grants, rules, requests, activity
   actions: () => req<ActionInfo[]>("GET", "/api/v1/actions?context=current"),
@@ -1187,7 +1207,8 @@ export const api = {
   dpTouchId: (enabled: boolean) => req<DataProtectionStatus>("PUT", "/api/v1/data-protection/touch-id", { enabled }),
   dpAutoLock: (b: Partial<Pick<AutoLock, "idleMinutes" | "onSleep">>) => req<DataProtectionStatus>("PUT", "/api/v1/data-protection/auto-lock", b),
   /** An encrypted backup (DP8). Exactly one of `passphrase` / `recoveryKey`. `file` comes back as base64. */
-  dpBackup: (b: BackupSecret & { includeVault?: boolean }) => req<BackupResult>("POST", "/api/v1/data/backup", b),
+  dpBackupContents: () => req<BackupContents>("GET", "/api/v1/data/backup/contents"),
+  dpBackup: (b: BackupSecret & { includeVault?: boolean; includePictures?: boolean }) => req<BackupResult>("POST", "/api/v1/data/backup", b),
   dpBackupInspect: (file: string) => req<BackupInfo>("POST", "/api/v1/data/backup/inspect", { file }),
   /** When a backup was last made and which restore can be undone. */
   dpBackupStatus: () => req<BackupStatus>("GET", "/api/v1/data/backup"),
@@ -1195,7 +1216,7 @@ export const api = {
   dpAutoBackupSet: (b: AutoBackupChange) => req<AutoBackupStatus>("PUT", "/api/v1/data/backup/auto", b),
   /** Makes one now and answers with the state after it: a failure is in `problem`. */
   dpAutoBackupRun: () => req<AutoBackupStatus>("POST", "/api/v1/data/backup/auto/run", {}),
-  dpRestorePreview: (file: string, secret: BackupSecret) => req<RestorePreview>("POST", "/api/v1/data/restore/preview", { file, ...secret }),
+  dpRestorePreview: (file: string, secret: BackupSecret, into: RestoreInto | "auto" = "auto") => req<RestorePreview>("POST", "/api/v1/data/restore/preview", { file, ...secret, into }),
   dpRestore: (file: string, secret: BackupSecret, choice: RestoreChoice = {}) => req<{ restored: RestoreReport }>("POST", "/api/v1/data/restore", { file, ...secret, ...choice }),
   /** Takes the last restore back; with its id, so a second press never undoes an earlier one. */
   dpRestoreUndo: (id: string) => req<{ undone: RestoreUndone }>("POST", "/api/v1/data/restore/undo", { id }),

@@ -14,6 +14,7 @@ import { mini } from "./mini";
 import type { PageNow, PostsNow } from "./watch/core/ask";
 import { watchOffer } from "./watchOfferNow";
 import { everyWords } from "./watch/core/cadence";
+import { clockWords, whenSaid } from "./watch/core/list";
 import { hostName, cut, watchUrl } from "./watch/core/page";
 import type { Check, PricePoint, ProblemCode, ShopState } from "./watch/core/types";
 import { forgetLog, logOf, putLogBack, type LogCtx, type LogView } from "./watch/log/log";
@@ -142,9 +143,9 @@ const wire = (c: WatchChoice) => ({ ask: c.ask, every: `${c.every}m`, at: c.ever
 const nameOf = (w: Pick<ShownWatch, "title" | "url">): string => cut(w.title || hostName(w.url), 50);
 
 /** When the person hears of it, after "tells you": "right away", "in the summary at 09:00". */
-export const heardWords = (rightAway: boolean, p: UpdatePrefs = readPrefs(mini.settings)): string => (rightAway ? "right away" : p.summaryAt ? `in the summary at ${p.summaryAt}` : "in Page updates");
+export const heardWords = (rightAway: boolean, p: UpdatePrefs = readPrefs(mini.settings)): string => (rightAway ? "right away" : p.summaryAt ? `in the summary at ${clockWords(p.summaryAt)}` : "in Page updates");
 /** What quiet hours change about that, or nothing without them. */
-export const quietWords = (p: UpdatePrefs = readPrefs(mini.settings)): string => (p.quiet ? `Between ${p.quiet.from} and ${p.quiet.to} Mini waits until ${p.quiet.to}.` : "");
+export const quietWords = (p: UpdatePrefs = readPrefs(mini.settings)): string => (p.quiet ? `Between ${clockWords(p.quiet.from)} and ${clockWords(p.quiet.to)} Mini waits.` : "");
 export async function setRightAway(w: ShownWatch, on: boolean): Promise<void> {
   try { await call("edit", { id: w.id, tell: on ? "notice" : "summary" }); await loadWatched(); quietToast(`Mini tells you about “${nameOf(w)}” ${heardWords(on)}.`); }
   catch { sorry("Couldn’t save that. Try again."); }
@@ -159,7 +160,7 @@ export async function startWatch(page: { url: string; title?: string; /** What t
   await Promise.all([loadWatched(), loadNoticesOutside()]);
   if (!created) { quietToast("You already watch this page for that."); return; }
   void call("check", { id: watch.id }, 125_000).catch(() => { /* it is due, so the schedule takes it */ });
-  const said = `Watching “${nameOf({ url: watch.url, title: watch.title === hostName(watch.url) && page.name ? page.name : watch.title })}”. Mini checks it ${everyWords(watch.every, watch.at)} and tells you ${heardWords(c.rightAway)}.`;
+  const said = `Watching “${nameOf({ url: watch.url, title: watch.title === hostName(watch.url) && page.name ? page.name : watch.title })}”. Mini checks it ${whenSaid(everyWords(watch.every, watch.at))} and tells you ${heardWords(c.rightAway)}.`;
   // The first time it matters, and only then: a watch that can tell nobody outside Mini's window is half a watch.
   if (noticesOutside.peek() === false) quietToast(`${said} Notifications are off, so you’ll hear about it only inside Mini.`, { label: "Turn on", run: openNoticeSettings }, 9000);
   else quietToast(said, { label: "Undo", run: () => { void removeWatch(watch, true); } });

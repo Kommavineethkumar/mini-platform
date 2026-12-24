@@ -6,7 +6,7 @@ import { ruleId, ruleValue, rulesOf, runsOf, undoable, type RuleWords } from "@m
 
 type Entry = { value: unknown; seq: number; by: string; at: number };
 type Task = Record<string, unknown> & { id: string; title: string; column: string; assignee: string | null; updatedAt: number; createdAt: number; commentCount: number };
-const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, Entry>>, tasks: {} as Record<string, Task>, seq: 0, me: "u_ben", calls: [] as string[], bodies: [] as Record<string, unknown>[], refuse: {} as Record<string, number>, down: false, before: null as (() => void) | null }));
+const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, Entry>>, tasks: {} as Record<string, Task>, words: {} as Record<string, object[]>, seq: 0, me: "u_ben", calls: [] as string[], bodies: [] as Record<string, unknown>[], refuse: {} as Record<string, number>, down: false, before: null as (() => void) | null }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const req = async (method: string, path: string, body?: { ops: { op: string; id: string; value?: unknown; ifSeq?: number }[] }) => {
@@ -35,13 +35,13 @@ vi.mock("../api/client", async (orig) => {
     if (!id) { const t = { commentCount: 0, assignee: null, column: "todo", ...sent, id: `new${++portal.seq}`, updatedAt: portal.seq, createdAt: Date.now() } as Task; portal.tasks[t.id] = t; return { task: t }; }
     const t = portal.tasks[id];
     if (!t) throw new m.HostError(404, { code: "not_found", message: "gone" } as never);
-    if (more) { t.commentCount++; return {}; }
+    if (more) { t.commentCount++; portal.words[id] = [...(portal.words[id] ?? []), { createdAt: Date.now(), ...(sent?.via ? { via: sent.via } : {}) }]; return {}; }
     if (method === "PATCH") { const b = portal.before; portal.before = null; b?.(); }
     const { base, ...body } = sent ?? {};
     for (const [k, was] of Object.entries(base ?? {})) if (k in body && JSON.stringify(was) !== JSON.stringify(t[k] ?? (k === "labels" ? [] : null))) throw new m.HostError(409, { code: "conflict", message: `A teammate changed ${k}.`, detail: { reason: "field_conflict", field: k } } as never);
-    if (method === "PATCH") Object.assign(t, body, { updatedAt: ++portal.seq });
+    if (method === "PATCH") Object.assign(t, body, { updatedAt: Date.now() - 1000 + ++portal.seq });
     if (method === "DELETE") { delete portal.tasks[id]; return {}; }
-    return { task: structuredClone(t), standing: { done: t.column === "done", columnName: NAMES[t.column] ?? t.column } };
+    return { task: structuredClone(t), comments: structuredClone(portal.words[id] ?? []), standing: { done: t.column === "done", columnName: NAMES[t.column] ?? t.column } };
   };
   return { ...m, req, api: { ...m.api, portal: call } };
 });
@@ -59,7 +59,10 @@ import { activeTeamScope } from "./itemDiscussions";
 import { apps, contexts, status, toasts } from "./store";
 import { rulesSheet } from "./teamRulesOpen";
 import { happened, heard, resetRulesForTests, resumeRules, runRule, undoRun } from "./teamRulesRun";
-import { lookForLate } from "./teamRulesLate";
+import { lookForFree, lookForLate } from "./teamRulesLate";
+import { lookForDays } from "./teamRulesTime";
+import { looksOf } from "@mini/types/lookBacks";
+import { pollPickId, pollPickValue, pollsOf } from "@mini/types/teamPolls";
 import { forgetRules } from "./teamRulesStore";
 import { ruleMayStart } from "./teamRulesOpen";
 import { OWED_KEY } from "./teamRulesOwed";
@@ -84,7 +87,7 @@ const REVIEW = { id: "review", name: "Review" };
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date("2027-03-01T09:00:00") });
   localStorage.clear(); resetRulesForTests(); resetShelfForTests();
-  Object.assign(portal, { rooms: {}, tasks: {}, seq: 0, calls: [], bodies: [], refuse: {}, down: false, before: null, me: "u_ben" });
+  Object.assign(portal, { rooms: {}, tasks: {}, words: {}, seq: 0, calls: [], bodies: [], refuse: {}, down: false, before: null, me: "u_ben" });
   Object.assign(talk, { said: [], no: null, during: null }); apps.value = [];
   status.value = "online" as never; toasts.value = []; rulesSheet.value = null; contexts.value = tree();
 });
@@ -369,6 +372,85 @@ describe("a day for a task", () => {
   });
 });
 
+describe("a task nothing happens to", () => {
+  const STILL = (does: RuleWords["does"], days = 3): RuleWords => ({ when: { on: "still", column: { id: "review", name: "Review" }, days }, does }), ASK = STILL([{ do: "say", text: "Is anything in the way?" }]);
+  const look = async () => { await lookForLate(); await wait(1200); }, at = (day: string) => vi.setSystemTime(new Date(`${day}T09:00:00`)), ms = (day: string) => new Date(`${day}T08:00:00`).getTime();
+  const old = ms("2027-02-20"), mine = (id: string, day: string, o: Partial<Task> = {}) => task(id, { column: "review", assignee: "user:u_ben", updatedAt: ms(day), ...o });
+  it("is seen to once by the Mini of whoever has it, in that column only", async () => {
+    rule("r", ASK, true, old); mine("t1", "2027-02-26"); mine("fresh", "2027-02-27"); mine("elsewhere", "2027-02-26", { column: "todo" }); mine("priyas", "2027-02-26", { assignee: "user:u_priya" });
+    await look(); await look();
+    expect(portal.calls).toEqual(["COMMENT tasks/t1/comments"]);
+    expect(runs()[0]).toMatchObject({ day: "still", since: ms("2027-02-26"), who: { id: "u_ben" }, item: { title: "Task t1" } });
+    // The rule's own comment is nothing that happened: days later it does not ask again.
+    at("2027-03-05"); await look();
+    expect(portal.calls.filter((c) => c.includes("t1/"))).toHaveLength(1);
+  });
+  it("starts the days again when somebody writes on it or changes it", async () => {
+    rule("r", ASK, true, old); mine("t1", "2027-02-20", { commentCount: 1 }); portal.words.t1 = [{ createdAt: ms("2027-02-27") }]; mine("t2", "2027-02-25", { commentCount: 1 }); portal.words.t2 = [{ createdAt: ms("2027-02-28"), via: "Team rule" }];
+    await look();
+    expect(portal.calls).toEqual(["COMMENT tasks/t2/comments"]);
+    at("2027-03-02"); await look();
+    expect(portal.calls).toEqual(["COMMENT tasks/t2/comments", "COMMENT tasks/t1/comments"]);
+    (portal.tasks.t2 as Task).updatedAt = ms("2027-03-03"); at("2027-03-05"); await look();
+    expect(portal.calls).toHaveLength(2);
+    at("2027-03-06"); await look();
+    expect(portal.calls[2]).toBe("COMMENT tasks/t2/comments");
+  });
+  it("goes by what people did, not by what a rule changed", async () => {
+    rule("r", STILL([{ do: "label", label: "Stuck" }]), true, old); rule("week", STILL([{ do: "say", text: "A week now" }], 7), true, old); mine("t1", "2027-02-26");
+    await look();
+    expect(portal.tasks.t1?.labels).toEqual(["Stuck"]);
+    at("2027-03-04"); await look();
+    expect(portal.calls).toEqual(["PATCH tasks/t1"]);
+    at("2027-03-06"); await look(); await look();
+    expect(portal.calls).toEqual(["PATCH tasks/t1", "COMMENT tasks/t1/comments"]);
+  });
+  it("leaves what stood still before the rule, for weeks, or has another label, and a task a rule before it moved away", async () => {
+    rule("new", ASK, true, new Date("2027-03-01T08:30:00").getTime()); mine("t1", "2027-02-26"); await look();
+    rule("weeks", { ...ASK, does: [{ do: "say", text: "Weeks" }] }, true, 0); mine("old", "2027-02-10");
+    rule("label", { when: { ...ASK.when, label: "Client" } as RuleWords["when"], does: [{ do: "say", text: "Labelled" }] }, true, old);
+    portal.tasks.t1 = { ...(portal.tasks.t1 as Task), updatedAt: ms("2027-02-20") - 864e5 };
+    await look();
+    expect(portal.calls).toEqual([]);
+    rule("a", STILL([{ do: "move", column: { id: "todo", name: "To do" } }]), true, old); mine("t2", "2027-02-26"); delete portal.rooms.rules?.["rule-weeks"]; forgetRules();
+    await look(); await look();
+    expect(portal.calls).toEqual(["PATCH tasks/t2"]);
+  });
+  it("does nothing for somebody who may only look", async () => {
+    rule("r", ASK, true, old); mine("t1", "2027-02-26"); contexts.value = tree("viewer"); await look();
+    expect(portal.calls).toEqual([]);
+  });
+});
+
+describe("a task nobody takes", () => {
+  const FREE = (does: RuleWords["does"]): RuleWords => ({ when: { on: "free", column: { id: "todo", name: "To do" }, days: 3 }, does }), ms = (day: string) => new Date(`${day}T08:00:00`).getTime(), old = ms("2027-02-20");
+  const look = async () => { await lookForFree(); await wait(1200); };
+  it("is seen to once, in the first Mini that is open, whatever is said about it", async () => {
+    rule("r", FREE([{ do: "say", text: "Who can take this?" }]), true, old); task("t1", { updatedAt: ms("2027-02-26"), commentCount: 1 }); portal.words.t1 = [{ createdAt: ms("2027-02-28") }];
+    task("bens", { updatedAt: ms("2027-02-26"), assignee: "user:u_ben" }); task("fresh", { updatedAt: ms("2027-02-27") }); task("review", { updatedAt: ms("2027-02-26"), column: "review" });
+    await look(); await look();
+    expect(portal.calls).toEqual(["COMMENT tasks/t1/comments"]);
+    expect(runs()[0]).toMatchObject({ day: "free", since: ms("2027-02-26"), who: { id: "u_ben" } });
+  });
+  it("is given to somebody by one rule only, and can be taken back", async () => {
+    rule("r", FREE([{ do: "give", to: PRIYA }]), true, old); rule("s", FREE([{ do: "give", to: BEN }]), true, old); task("t1", { updatedAt: ms("2027-02-26") });
+    await look(); await look();
+    expect(portal.calls).toEqual(["PATCH tasks/t1"]);
+    expect(portal.tasks.t1?.assignee).toMatch(/^user:/);
+    await undoRun(activeTeamScope.value as never, runs()[0] as never);
+    expect(portal.tasks.t1?.assignee).toBeNull();
+    // Somebody wanted it so: the days start again.
+    await look();
+    expect(portal.calls).toHaveLength(2);
+  });
+  it("is left alone by a Mini whose person may only look, or wants no rules", async () => {
+    rule("r", FREE([{ do: "say", text: "Who?" }]), true, old); task("t1", { updatedAt: ms("2027-02-26") });
+    contexts.value = tree("viewer"); await look();
+    contexts.value = tree(); if (portal.rooms.rules) portal.rooms.rules["off-u_ben"] = { value: { v: 1, off: true }, seq: ++portal.seq, by: "u_ben", at: 1 }; forgetRules(); await look();
+    expect(portal.calls).toEqual([]);
+  });
+});
+
 describe("a task that is late", () => {
   const LATE: RuleWords = { when: { on: "late" }, does: [{ do: "say", text: "What does it need?", to: PRIYA }] };
   const look = async () => { await lookForLate(); await wait(1200); };
@@ -417,6 +499,86 @@ describe("a task that is late", () => {
     expect(portal.calls).toHaveLength(10);
     await wait(61_000); await look();
     expect(portal.calls).toHaveLength(14);
+  });
+});
+
+describe("a day that comes", () => {
+  // It is Monday, 1 March 2027.
+  const PLAN: RuleWords = { when: { on: "time", each: "week", day: 1 }, does: [{ do: "task", title: "Plan the week", to: PRIYA, days: 0 }] };
+  const look = async () => { await lookForDays(); await wait(1200); };
+  const at = (day: string) => vi.setSystemTime(new Date(`${day}T09:00:00`)), before = new Date("2027-02-26T09:00:00").getTime();
+  const elsewhere = () => localStorage.removeItem("mini.rules.day");
+  it("is seen to once, by the first Mini that is open, and again when it comes again", async () => {
+    rule("r", PLAN, true, before);
+    await look(); await look(); elsewhere(); await look();
+    expect(portal.bodies).toEqual([{ title: "Plan the week: Mar 1", via: "Team rule", assignee: "user:u_priya", due: "2027-03-01" }]);
+    expect(runs()[0]).toMatchObject({ day: "time", who: BEN, item: { title: "Monday, March 1" }, words: "Every Monday, add a task “Plan the week” for Priya, due the same day" });
+    expect(toasts.value[0]?.text).toBe("Team rule: added the task “Plan the week: Mar 1” for Priya");
+    for (const d of ["2027-03-02", "2027-03-05", "2027-03-08"]) { at(d); await look(); }
+    expect(portal.bodies.map((b) => b.title)).toEqual(["Plan the week: Mar 1", "Plan the week: Mar 8"]);
+  });
+  it("is seen to on Tuesday when nobody was there on Monday, and not by Friday", async () => {
+    rule("r", PLAN, true, before);
+    at("2027-03-02"); await look();
+    expect(portal.bodies.map((b) => b.title)).toEqual(["Plan the week: Mar 1"]);
+    at("2027-03-12"); await look();
+    expect(portal.bodies).toHaveLength(1);
+  });
+  it("does not start on the day the rule is written, nor after a teammate's Mini did it", async () => {
+    rule("new", PLAN, true, new Date("2027-03-01T08:00:00").getTime());
+    await look();
+    expect(portal.bodies).toEqual([]);
+    at("2027-03-08"); await look();
+    const theirs = runs()[0];
+    expect(theirs).toBeDefined(); elsewhere();
+    await look();
+    expect(portal.bodies).toHaveLength(1);
+  });
+  it("starts a look back on the time behind the team", async () => {
+    rule("r", { when: { on: "time", each: "week", day: 1 }, does: [{ do: "look" }] }, true, before);
+    await look();
+    const { open } = looksOf(Object.entries(portal.rooms.asked ?? {}).map(([id, e]) => ({ id, ...e })), Date.now());
+    expect(open.map((l) => l.look.about)).toEqual(["The week to Mar 1"]);
+  });
+  it("asks everybody a question that says a rule did, and takes it back until somebody has answered", async () => {
+    const polls = () => pollsOf(Object.entries(portal.rooms.asked ?? {}).map(([id, e]) => ({ id, ...e })), Date.now()).open;
+    rule("r", { when: { on: "time", each: "week", day: 1 }, does: [{ do: "ask", text: "How did this week go?", answers: ["Well", "So so"], days: 2 }] }, true, before);
+    await look();
+    expect(did()).toEqual([["Asked everybody “How did this week go?”"]]);
+    const [asked] = polls();
+    expect(asked?.poll).toMatchObject({ by: "u_ben", via: "Team rule", question: { text: "How did this week go?", answers: ["Well", "So so"], several: false }, until: expect.any(Number) });
+    expect((asked?.poll.until ?? 0) - (asked?.poll.asked ?? 0)).toBeLessThanOrEqual(2 * 864e5);
+    const [run] = runs();
+    if (!run || !asked) throw new Error("no run");
+    const pick = pollPickId(asked.poll, "u_priya"), room = portal.rooms.asked ?? {};
+    room[pick] = { value: pollPickValue(asked.poll, [0]), seq: ++portal.seq, by: "u_priya", at: Date.now() };
+    expect(await undoRun(activeTeamScope.value as never, run)).toBe("Nothing was taken back: somebody has changed it since");
+    delete room[pick];
+    expect(await undoRun(activeTeamScope.value as never, run)).toBe("What the rule did is taken back");
+    expect(polls()).toEqual([]);
+  });
+  it("ends a question before it asks the next one", async () => {
+    rule("r", { when: { on: "time", each: "workday" }, does: [{ do: "ask", text: "What is in your way?", answers: ["Nothing", "Something"], days: 7 }] }, true, before);
+    await look();
+    const { open } = pollsOf(Object.entries(portal.rooms.asked ?? {}).map(([id, e]) => ({ id, ...e })), Date.now());
+    expect(open.map((c) => c.poll.until)).toEqual([new Date("2027-03-02T00:00").getTime()]);
+  });
+  it("does nothing for somebody who may only look or wants no rules, and looks again after the Portal was away", async () => {
+    rule("r", PLAN, true, before);
+    contexts.value = tree("viewer"); await look();
+    contexts.value = tree(); portal.down = true; await look(); portal.down = false;
+    if (portal.rooms.rules) portal.rooms.rules["off-u_ben"] = { value: { v: 1, off: true }, seq: ++portal.seq, by: "u_ben", at: 1 }; forgetRules();
+    await look();
+    expect(portal.bodies).toEqual([]);
+    delete portal.rooms.rules?.["off-u_ben"]; forgetRules(); elsewhere(); portal.down = true; await look(); portal.down = false; await look();
+    expect(portal.bodies).toHaveLength(1);
+  });
+  it("can be taken back", async () => {
+    rule("r", PLAN, true, before);
+    await look();
+    const [run] = runs();
+    expect(run && await undoRun(activeTeamScope.value as never, run)).toBe("What the rule did is taken back");
+    expect(portal.tasks).toEqual({});
   });
 });
 

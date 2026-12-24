@@ -10,7 +10,7 @@ import { memo } from "preact/compat";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
 import {
-  ariaKeyShortcuts, AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LinkButton, LIVE_REACTION_MARKS, LiveBar, LivePeople, liveSpan, liveRefusalText, MenuItem, MenuSep, modPressed, motionLevel, frameHidden, Popover, Spinner,
+  ariaKeyShortcuts, AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LinkButton, LIVE_REACTION_MARKS, LiveBar, LivePeople, liveSpan, liveRefusalText, MenuItem, MenuSep, modPressed, motionLevel, frameHidden, mayWriteHere, Popover, Spinner,
   Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, useAutoChunk, useCollabRoom, useDoorway, useLiveSession, withTrail, type CollabPeerLike, type TrailStop,
 } from "@mini/kit";
 import {
@@ -57,7 +57,7 @@ import { CardField, PASTE_CARDS, pastedCards, pasteGroup, pasteOffer } from "./C
 import { SessionTitle, useSaveState } from "./SessionTitle";
 import { LaneSwitch, laneStep, useNarrow, useSwipe, useTouchOnly } from "./LaneSwitch";
 import { LastTimeLine, useLastTime } from "./LastTimeLine";
-import { addedText, broughtCards, broughtText, lastMarkOf, markTaken, type BroughtCard } from "./lastTime";
+import { addedText, broughtCards, broughtText, lastMarkOf, markTaken, untouched } from "./lastTime";
 import { broughtOps } from "./lastTimeTasks";
 import { HoldMoveSaid, useHoldMove, useHoldMoveLab } from "./HoldCarry";
 import { useLaneLife, useLaneLifeLab } from "./LaneLifeWatch";
@@ -244,6 +244,8 @@ const REACT_FAILED = "Your reaction did not go through";
 const STICKER_FAILED = "The sticker did not go on";
 const PEEL_FAILED = "The sticker did not come off";
 const STACK_FAILED = "The stack did not change";
+/** Undo of "Find groups", when someone has changed one of its stacks or names since: theirs stays. */
+export const GROUPS_PASSED = "Someone changed part of these stacks after you grouped them, so that part stays as it is.";
 const NO_THEMES: readonly Theme[] = [];
 const DELETE_FAILED = "The card was not deleted";
 const COPY_CARD_FAILED = "The card could not be copied";
@@ -1809,7 +1811,7 @@ const START_ALONE = "Starting keeps the time and adds a timer.";
 
 // Memo: it follows the live session on its own, so a vote or a lane change on the board does not draw it again.
 const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, onSaid, next, readonly = false, cards = false, alone = false, lobby = null, onScreen = null, waits = false, invites = false, onLine }: {
-  live: LiveSession; opening: Opening; onPeople: () => void; onStart: () => Promise<unknown> | void; /** Said in the screen's one status line. */ onSaid: (text: string) => void; /** What the session leads on to, once it has ended. */ next?: NextJobs; readonly?: boolean; /** The board holds cards. */ cards?: boolean; /** On this device only, with nobody else in it. */ alone?: boolean;
+  live: LiveSession; opening: Opening; onPeople: () => void; onStart: () => unknown; /** Said in the screen's one status line. */ onSaid: (text: string) => void; /** What the session leads on to, once it has ended. */ next?: NextJobs; readonly?: boolean; /** The board holds cards. */ cards?: boolean; /** On this device only, with nobody else in it. */ alone?: boolean;
   /** Waiting room (Labs): the room to read presence from, or null when the switch is off (WaitingRoom.tsx). */
   lobby?: LobbyRoom | null; onScreen?: string | null;
   /** Another line has the one place above the board (topLine.ts): the slim line waits. `onLine`: whether there is a slim line. */
@@ -2634,23 +2636,6 @@ interface SessionProps {
 export interface Carried { id: string; at: number; made: readonly { id: string; card: Card }[]; forget?: () => Promise<boolean> }
 export const CARRIED_STAYS = "Something was added to this session since, so it stays on the list.";
 const NO_SESSIONS: NonNullable<SessionProps["sessions"]> = [];
-
-/** The cards of one step (a pasted list, last time's actions) that nobody has changed or answered since, as writes that take them off. */
-function untouched(r: Pick<Room<Item>, "entries" | "get">, made: readonly BroughtCard[], me: string): { ops: { op: "del"; id: string }[]; ids: string[]; kept: number } {
-  const entries = r.entries(), ops: { op: "del"; id: string }[] = [], ids: string[] = [];
-  let kept = 0;
-  for (const { id, card, task } of made) {
-    // The link to its task that came with a card is no answer to it; one made here since is.
-    const answers = (v: Item | undefined) => v !== undefined && (v.t === "asklook" || (v.t === "task" ? v.state !== "made" || v.task !== task?.task : v.t !== "card" && "by" in v && v.by?.id !== me));
-    const now = r.get(id)?.value;
-    if (now?.t !== "card") continue;
-    const gone = removalOf(entries, id);
-    const answered = gone.some((o) => answers(r.get(o.id)?.value));
-    if (answered || now.text !== card.text || now.lane !== card.lane || (now.label ?? null) !== (card.label ?? null)) kept++;
-    else { ops.push(...gone); ids.push(id); }
-  }
-  return { ops, ids, kept };
-}
 
 /** Where the session came from, without the name when the title over it is the same. */
 const originWords = (o: { from: string; text: string }, title: string): string => (o.text === `From ${o.from}: ${title}` ? `From ${o.from}` : o.text);
@@ -3924,7 +3909,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         offerUndo(r, {
           text, items: [],
           restore: async () => {
-            await r.batch(before.map((b) => (b.value === undefined ? { op: "del" as const, id: b.id } : { op: "set" as const, id: b.id, value: b.value })));
+            // Only what this step wrote and nobody has changed since: another stack or name someone gave a card stays.
+            const now = (id: string) => r.get(id)?.value;
+            const ours = before.filter(({ id }) => { const v = now(id); return (v?.t === "stack" || v?.t === "stackname") && v.at === at && v.by.id === self.id; });
+            if (before.some((b) => !ours.includes(b) && now(b.id) !== undefined)) setNotice({ text: GROUPS_PASSED, tone: "ok" });
+            if (ours.length === 0) return false;
+            await r.batch(ours.map((b) => (b.value === undefined ? { op: "del" as const, id: b.id } : { op: "set" as const, id: b.id, value: b.value })));
             return true;
           },
         });
@@ -4298,7 +4288,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Where this session is (Trail, Labs; SessionWhereChip.tsx): the session's own chip opens where it connects, once one is known.
   const where = useSessionWhere({ session: opening.session, title: opening.title, kind, trail, entries: rs.entries, onOpen: (to, p) => { void openSource(to, p); } });
   // The board comes back (Trail, Labs; BoardBack.tsx): what changed on the board the session was put on, offered back in one step.
-  const boardBack = useBoardBack({ session: opening.session, kind, room, entries: rs.entries, readOnly: rs.readOnly, me, offerUndo });
+  const boardBack = useBoardBack({ session: opening.session, kind, room, entries: rs.entries, readOnly: rs.readOnly, me, offerUndo, onKept: (n) => setNotice({ text: pickedStay(n), tone: "ok" }) });
   const putOnBoard = async () => { if (await sendFromSession("canvas", boardParams)) cameOf({ what: "board" }, APP_ID.canvas); };
   const boardParams = () => {
     const read = readBoard();
@@ -4394,7 +4384,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const onRecapNote = useCallback(() => { void handoffNow.current.makeNote(); }, []);
   const onRecapTask = useCallback(() => { void handoffNow.current.addToTask(); }, []);
   const onRecapApp = useCallback(() => { void handoffNow.current.makeApp(null); }, []);
-  const hasTasks = nextTasks.length > 0;
+  // Board takes nothing from someone whose access to the team is view only.
+  const mayTask = mayWriteHere(mini), hasTasks = mayTask && nextTasks.length > 0;
   // Once it has ended, a team that meets again goes on from here (nextSession.ts); it is there without a card too.
   const nextNow = useRef({ onNext, failed, busy: false });
   nextNow.current.onNext = onNext;
@@ -4407,8 +4398,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   } } } : undefined), [onward, ended]);
   const next = useMemo<NextJobs>(() => ({
     ...nextOne,
-    ...(hasTasks ? { tasks: onRecapTasks } : {}), followUp: { label: planned ? OPEN_FOLLOW_UP : PLAN_FOLLOW_UP, run: onRecapFollowUp }, board: onRecapBoard, app: onRecapApp, link: onRecapTask,
-  }), [hasTasks, nextOne, planned]);
+    ...(hasTasks ? { tasks: onRecapTasks } : {}), followUp: { label: planned ? OPEN_FOLLOW_UP : PLAN_FOLLOW_UP, run: onRecapFollowUp }, board: onRecapBoard, app: onRecapApp, ...(mayTask ? { link: onRecapTask } : {}),
+  }), [hasTasks, mayTask, nextOne, planned]);
   const onRecapLaunch = useCallback(() => setLaunchOpen(true), []);
   const share = useMemo<ShareJobs>(() => ({ send: onRecapSend, note: onRecapNote }), []);
   const copyRecapNow = useRef(copyRecap);
@@ -5540,7 +5531,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       // Where the session goes on.
       copyable && { key: "canvas", rank: 2, row: <MenuItem icon="grid" onClick={menuDo(() => { void putOnBoard(); })}>Put on a board</MenuItem> },
       copyable && { key: "app", rank: 2, row: <MenuItem icon="puzzle" onClick={menuDo(() => { void makeApp(null); })}>Make an app from this</MenuItem> },
-      canCopy() && { key: "task", rank: 2, row: <MenuItem icon={TASK_ICON} onClick={menuDo(() => { void addToTask(); })}>{ADD_TO_TASK}</MenuItem> },
+      canCopy() && mayTask && { key: "task", rank: 2, row: <MenuItem icon={TASK_ICON} onClick={menuDo(() => { void addToTask(); })}>{ADD_TO_TASK}</MenuItem> },
       carryOn && canCopy() && { key: "take", rank: 2, row: <MenuItem icon="popout" onClick={menuDo(() => { void takeAway(null); })}>{TAKE_SHAPE}</MenuItem> },
       bringable && otherPlaces > 0 && { key: "bring", rank: 2, row: <MenuItem icon="plus" onClick={menuDo(() => setBringing(true))}>{BRING}</MenuItem> },
       toBuild.length > 0 && { key: "fan-out", rank: 2, row: <MenuItem icon="wand" onClick={menuDo(() => { void fanOutToBuilder(); })}>{fanOutLabel(toBuild.length)}</MenuItem> },

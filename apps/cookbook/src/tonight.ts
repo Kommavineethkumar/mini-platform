@@ -3,7 +3,7 @@
 import { dayInWords } from "./days";
 import { cooksText, type Dinner, type DinnersValue, isEatingOut, mine, readDinners, readyText } from "./dinners";
 import { listed } from "./sentences";
-import type { Copy } from "./teamCopy";
+import type { Copy } from "@mini/sdk/teamCopy";
 
 /** Names in one sentence; more are counted. */
 const NAMED = 3;
@@ -20,7 +20,7 @@ export function tonightText(own: readonly { name: string }[], teams: readonly Co
   // Someone who may only look can not say that they do.
   const free = cook.length ? [] : tonight.filter((d) => !d.looks && !d.cooks.length && !isEatingOut(d.name) && !d.eats.no.some((p) => p.id === d.me));
   // It is read without the team, so a list that was not open today may have someone by now.
-  const read = free.reduce((day, d) => (d.day < day ? d.day : day), today);
+  const [read = today] = [today, ...free.map((d) => d.day)].sort();
   const said = [
     first && `${cook.length === 1 ? cooksText(first.cooks, first.me) : "You cook"} tonight: ${names(cook)}`,
     brings.length && `You bring ${names(brings)}${first ? "" : " tonight"}`,

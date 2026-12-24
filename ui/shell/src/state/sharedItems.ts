@@ -5,7 +5,7 @@
 // reaches the app, as `{ sharedItem: key }`: never other view params, which no app wrote for a stranger (state/openLink.ts).
 import { computed, signal, untracked } from "@preact/signals";
 import type { CollabScope, Context } from "@mini/types";
-import { NO_SHARED_INFO, SHARED_PARAM, parseSharedKey, type SharedAsk, type SharedInfo, type ShownItem } from "@mini/types/sharedItem";
+import { NO_SHARED_INFO, SHARED_PARAM, parseSharedKey, type SharedAsk, type SharedInfo, type SharedTo, type ShownItem } from "@mini/types/sharedItem";
 import type { Moment } from "@mini/types/teamRules";
 import { appCollabMode, frameCollabScopes } from "./collabScope";
 import { CORE } from "./layout";
@@ -47,7 +47,7 @@ export const sharedViews = computed<ReadonlyMap<string, SharedView>>(() => {
 /** What a view named, in the team scope it works in; null when that is nobody else's. */
 function inTeam(itemId: string, s: Said, tree: typeof contexts.value): SharedView | null {
   const scope = frameCollabScopes(s.appId, tree, s.bound, appCollabMode.value[s.appId])?.scope;
-  return scope && scope.kind !== "personal" ? { itemId, appId: s.appId, viewId: s.viewId, key: s.key, title: s.title, scope, ...(s.discussion === false ? { discussion: false as const } : {}), ...(s.ownPresence === undefined ? {} : { ownPresence: s.ownPresence }) } : null;
+  return scope && scope.kind !== "personal" ? { itemId, appId: s.appId, viewId: s.viewId, key: s.key, title: s.title, scope, ...(s.discussion === undefined ? {} : { discussion: s.discussion }), ...(s.ownPresence === undefined ? {} : { ownPresence: s.ownPresence }) } : null;
 }
 
 /**
@@ -71,14 +71,14 @@ export const sharedInfoOf = (v: Pick<SharedView, "scope" | "appId" | "key">): Sh
   sharedInfos.value.get(sharedRef(v.scope.key, v.appId, v.key)) ?? NO_SHARED_INFO;
 
 /** An app's `shared.ask`: who draws the discussion and the hand-over listens here. */
-export const sharedAsked = signal<{ view: SharedView; act: SharedAsk } | null>(null);
-export function askShared(itemId: string, act: SharedAsk): void {
+export const sharedAsked = signal<{ view: SharedView; act: SharedAsk; to?: SharedTo } | null>(null);
+export function askShared(itemId: string, act: SharedAsk, to?: SharedTo): void {
   const view = sharedViews.peek().get(itemId);
-  if (view && sharedInfoOf(view).available) sharedAsked.value = { view, act };
+  if (view && sharedInfoOf(view).available) sharedAsked.value = { view, act, ...(to ? { to } : {}) };
 }
 
 /** An item somebody did something to. */
-export type DoneItem = Pick<SharedView, "scope" | "appId" | "key" | "title"> & { viewId?: string; discussion?: false };
+export type DoneItem = Pick<SharedView, "scope" | "appId" | "key" | "title"> & { viewId?: string; discussion?: ShownItem["discussion"] };
 /** Told of each change this person makes to an item (state/teamActivity.ts), in the words that go on from their name. */
 export const didTaps = new Set<(item: DoneItem, words?: string) => void>();
 export function itemDid(item: DoneItem, words?: string): void { for (const tap of didTaps) tap(item, words); }

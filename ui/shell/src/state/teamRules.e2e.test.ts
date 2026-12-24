@@ -5,6 +5,7 @@
 //   MINI_E2E_BINARY=/path/to/mini pnpm --filter @mini/shell exec vitest run src/state/teamRules.e2e.test.ts
 import { expect, it, vi } from "vitest";
 import type { ContextsTree, MiniEvent } from "@mini/types";
+import { pollsOf } from "@mini/types/teamPolls";
 import { team, until } from "../../../../tools/e2e/two-people";
 
 type Call = (method: string, path: string, body?: unknown) => Promise<unknown>;
@@ -18,11 +19,12 @@ vi.mock("../api/client", async (orig) => {
   return { ...m, req, api: { ...m.api, portal: (account: string, method: string, path: string, body?: unknown) => req(method, `/api/v1/portal/${account}/${path}`, body) } };
 });
 
-import { coreRoomPath, teamRoomPath } from "./coreRooms";
+import { coreRoomPath, readCoreRoom, teamRoomPath } from "./coreRooms";
 import { activeTeamScope } from "./itemDiscussions";
 import { apps, connection, contexts, toasts } from "./store";
 import { fitHere, placesNear, rulesNear, takeRules } from "./ruleElsewhere";
-import { lookForLate } from "./teamRulesLate";
+import { lookForFree, lookForLate } from "./teamRulesLate";
+import { lookForDays } from "./teamRulesTime";
 import { happened, heard, resetRulesForTests, undoRun } from "./teamRulesRun";
 import { ruleMayStart } from "./teamRulesOpen";
 import { dropRule, keepRule, readRules, rulesForMe, turnRule } from "./teamRulesStore";
@@ -114,6 +116,40 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one sets a rule, another's work sets it
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 864e5 });
     try { await lookForLate(); await lookForLate(); } finally { vi.useRealTimers(); }
     expect((await readRules(scope)).runs.filter((r) => r.day === "soon").map((r) => [r.item.title, r.who.id, r.steps[0]?.ok])).toEqual([["Book the room", ben.id, true]]);
+    for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
+
+    // Three days with nothing on a task in its column: asked once, and once more three days after somebody has written on it.
+    const stuck = await mine("Write the brief", {}), its = ((await asha.call("GET", `/portal/${asha.account}/tasks/${stuck}`)) as { task: { column: string } }).task.column;
+    await keepRule(scope, { when: { on: "still", column: { id: its, name: "To do" }, days: 3, label: "Brief" }, does: [{ do: "say", text: "Is anything in the way?" }, { do: "label", label: "Stuck" }] }, null);
+    await ben.call("PATCH", `/portal/${ben.account}/tasks/${stuck}`, { labels: ["Brief"] });
+    const lookIn = async (days: number) => { vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + days * 864e5 }); try { await lookForLate(); await lookForLate(); } finally { vi.useRealTimers(); } return (await readRules(scope)).runs.filter((r) => r.day === "still").map((r) => [r.item.title, r.who.id, r.steps.map((s) => s.ok).join()]); };
+    expect(await lookIn(2)).toEqual([]);
+    expect(await lookIn(3.1)).toEqual([["Write the brief", ben.id, "true,true"]]);
+    expect(await lookIn(4)).toHaveLength(1);
+    await asha.call("POST", `/portal/${asha.account}/tasks/${stuck}/comments`, { body: "Waiting for the photos" });
+    expect(await lookIn(3.1)).toHaveLength(2);
+    for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
+
+    // Two days nobody takes a task Asha added: Ben's Mini, which is open, gives it to her, once.
+    const open = await mine("Fix the printer", { assignee: null });
+    await keepRule(scope, { when: { on: "free", column: { id: its, name: "To do" }, days: 2 }, does: [{ do: "give", to: who("Asha") }] }, null);
+    await lookForFree();
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 2.1 * 864e5 });
+    try { await lookForFree(); await lookForFree(); } finally { vi.useRealTimers(); }
+    expect((await readRules(scope)).runs.filter((r) => r.day === "free" && r.item.title === "Fix the printer").map((r) => [r.who.id, r.steps[0]?.ok])).toEqual([[ben.id, true]]);
+    expect(((await asha.call("GET", `/portal/${asha.account}/tasks/${open}`)) as { task: { assignee: string } }).task.assignee).toBe(`user:${asha.id}`);
+    for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
+
+    // Every week on the day after tomorrow, whoever has Mini open then adds a task for Asha, once.
+    const then = new Date(Date.now() + 2 * 864e5);
+    await keepRule(scope, { when: { on: "time", each: "week", day: then.getDay() }, does: [{ do: "task", title: "Plan the week", to: who("Asha") }, { do: "ask", text: "Ready for the week?", answers: ["Yes", "No"], days: 2 }] }, null);
+    await lookForDays();
+    vi.useFakeTimers({ toFake: ["Date"], now: then.getTime() });
+    try { await lookForDays(); localStorage.removeItem("mini.rules.day"); await lookForDays(); } finally { vi.useRealTimers(); }
+    expect((await readRules(scope)).runs.filter((r) => r.day === "time").map((r) => [r.who.id, r.steps.map((s) => s.ok)])).toEqual([[ben.id, [true, true]]]);
+    // The question is one everybody can answer, asked as Ben by a rule.
+    expect(pollsOf((await readCoreRoom(scope, "asked"))?.entries ?? [], Date.now()).open.map((c) => [c.poll.by, c.poll.via, c.poll.question.text])).toEqual([[ben.id, "Team rule", "Ready for the week?"]]);
+    expect((await board(asha)).tasks.filter((x) => x.title.startsWith("Plan the week"))).toHaveLength(1);
     for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
 
     // One rule gives a finished task to Asha, another follows tasks given to her: the first does not set off the second, in anybody's Mini.

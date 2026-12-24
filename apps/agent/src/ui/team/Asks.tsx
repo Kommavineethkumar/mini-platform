@@ -5,6 +5,7 @@ import { NO_SHARED_INFO, type SharedInfo } from "@mini/types/sharedItem";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { ANSWER_CHARS, replyWords, type TeamAsk } from "../../core/team/asks";
 import { shareWords } from "../../core/team/jobs";
+import { aboutPlan } from "../../core/team/planAsk";
 import type { Controller } from "../controller";
 import { useRoom } from "../motion";
 import { type AskDesk, answers, askTitle } from "./askDesk";
@@ -59,7 +60,7 @@ export function AskPane({ c, door, desk, ask, when, back, onOpenChat }: { c: Con
       {back && <IconButton icon="left" label="Back to the list" onClick={back} />}
       <div>
         <h2>{mine ? "Your question" : `Question from ${ask.by.name}`}</h2>
-        <p>{mine ? "Your agent asked you this. You put it to" : "Their agent asked this. Shared with"} {door.team} {when(ask.at)}{ask.closed !== undefined ? ` · closed ${when(ask.closed)}` : ""}</p>
+        <p>{aboutPlan(ask) ? mine ? "Your agent’s plan. You put it to" : "Their agent’s plan. Shared with" : mine ? "Your agent asked you this. You put it to" : "Their agent asked this. Shared with"} {door.team} {when(ask.at)}{ask.closed !== undefined ? ` · closed ${when(ask.closed)}` : ""}</p>
       </div>
     </header>
     <p class="tc-why tc-plain">{ask.text}</p>
