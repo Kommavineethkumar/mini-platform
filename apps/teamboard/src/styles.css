@@ -125,6 +125,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .lbl-add svg { flex: none; }
 .notes-field { display: flex; flex-direction: column; gap: var(--sp-15); }
 .notes-field > .lbl { margin: var(--sp-1) 0 0; }
+.notes-field > .t-labels:empty { display: none; }
 .note-links { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .note-links > li { min-width: 0; max-width: 100%; display: flex; }
 .note-link { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); font: inherit; font-size: var(--fs-sm); text-decoration: none; cursor: pointer; }

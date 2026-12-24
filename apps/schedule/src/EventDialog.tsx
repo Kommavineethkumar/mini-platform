@@ -489,6 +489,16 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
     ? `Ends on ${new Date(value.end).toLocaleDateString(undefined, DAY_WORDS)}`
     : endsNextDay(draft) ? "The next day" : undefined;
 
+  // Most events are just an event: what kind of session one is (a brainstorm, a review) is asked under More options, and stands
+  // under the title once it has been said. It stays where it was when the dialog opened.
+  const [kindInSight] = useState(() => readOnly || stored.kind !== "meeting");
+  const kindRow = <div class="kind-row">
+    <span class="lbl" id="schedule-kind">Kind</span>
+    {readOnly
+      ? <span class="kind-item"><Icon name={KIND_ICON[draft.kind]} size={12} />{KIND_LABEL[draft.kind]}</span>
+      : <Segmented label="Kind" items={KIND_ITEMS} value={draft.kind} onChange={(kind) => patch({ kind })} />}
+  </div>;
+
   return (
     <Dialog
       title={title}
@@ -559,12 +569,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
             still={followsSaid(draft.from) !== null && (mode === "new" || (Object.keys(draft) as (keyof Draft)[]).some((k) => typed[k] !== openingDraft.current[k]))}
             onRemove={readOnly ? undefined : () => { patch({ from: undefined }); form.current?.querySelector("input")?.focus(); }} />}
           {draft.from && onReadyThere && <p class="when-said ask-times">Is there a meeting for it already? <button type="button" onClick={() => onReadyThere(currentDraft.current)}>Have it ready there</button></p>}
-          <div class="kind-row">
-            <span class="lbl" id="schedule-kind">Kind</span>
-            {readOnly
-              ? <span class="kind-item"><Icon name={KIND_ICON[draft.kind]} size={12} />{KIND_LABEL[draft.kind]}</span>
-              : <Segmented kind="choice" label="Kind" items={KIND_ITEMS} value={draft.kind} onChange={(kind) => patch({ kind })} />}
-          </div>
+          {kindInSight && kindRow}
           {readOnly && selectedOccurrence && <section aria-label="This date" class="when-said" role="status">
             {selectedOccurrence === "unavailable" ? "This date’s time can’t be confirmed here." :
               <>This date: <SavedTimeRange value={selectedOccurrence} hour12={hour12} /></>}
@@ -621,7 +626,8 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
               {draft.visibility === "me" && (onlyMeNote ?? <p class="when-said">Stays on this device. It is not shared and not synced to anyone.</p>)}
             </div>
           )}
-          <Disclosure title="More options" sub={moreOpen ? undefined : `${oneDate ? "People" : "Repeat, people"}, join link, live session${notesUp ? "" : ", notes"}`} open={moreOpen} onToggle={setMoreOpen}>
+          <Disclosure title="More options" sub={moreOpen ? undefined : oneDate ? `People, ${kindInSight ? "" : "kind, "}join link, live session${notesUp ? "" : ", notes"}` : `Repeat, people, ${kindInSight ? "" : "kind, "}join link, live session${notesUp ? "" : ", notes"}`} open={moreOpen} onToggle={setMoreOpen}>
+            {!kindInSight && kindRow}
             {!oneDate && <div class="repeat-row">
               <Select label="Repeat" value={draft.repeat} options={REPEAT_OPTIONS} onChange={(repeat) => patch({ repeat })} disabled={readOnly} />
               {everyUnit && (

@@ -159,14 +159,14 @@ describe("the River in Schedule", () => {
     await vi.waitFor(() => expect(moreButton()).toBeTruthy());
     await act(() => need(button("At a glance"), "River").click());
     await vi.waitFor(() => expect(root.textContent).toContain("Write the release notes"));
-    await pressRow("Tasks due");
+    await pressRow("Show tasks due");
     mock.inventoryError = new MiniApiError("capability_not_declared", "The app cannot list other apps", 403);
     mock.call.mockClear();
-    await pressRow("Tasks due");
+    await pressRow("Show tasks due");
     await vi.waitFor(() => expect(root.textContent).toContain("Schedule isn’t allowed to read Board tasks."));
     // More stays for calendar files; the other apps' dates are no longer offered in it.
     await openMore();
-    expect(menuRow("Tasks due")).toBeUndefined();
+    expect(menuRow("Show tasks due")).toBeUndefined();
     await act(() => need(moreButton(), "More").click());
     expect(root.textContent).not.toContain("Write the release notes");
     expect(mock.call).not.toHaveBeenCalled();
@@ -175,7 +175,7 @@ describe("the River in Schedule", () => {
     await act(async () => need(mock.refreshOverlays, "overlay interval")());
     await vi.waitFor(() => expect(root.textContent).toContain("Write the release notes"));
     await openMore();
-    expect(menuRow("Tasks due")).toBeTruthy();
+    expect(menuRow("Show tasks due")).toBeTruthy();
     expect(mock.call).toHaveBeenCalledTimes(1);
   });
 
@@ -208,8 +208,8 @@ describe("the River in Schedule", () => {
         await act(async () => need(mock.refreshOverlays, "overlay interval")());
       } else {
         // Hide then show: a new Tasks due read should not disturb installed Focus.
-        await pressRow("Tasks due");
-        await pressRow("Tasks due");
+        await pressRow("Show tasks due");
+        await pressRow("Show tasks due");
       }
     };
     try {
@@ -256,15 +256,15 @@ describe("the River in Schedule", () => {
       await act(() => need(button(view), view).click());
       if (view === "Week") expect(root.textContent).toContain("Confirmed Focus notes");
       await openMore();
-      expect(menuRow("Tasks due")?.textContent).toContain("Not available here");
-      const retry = menuRow("Retry Tasks due");
+      expect(menuRow("Show tasks due")?.textContent).toContain("Not available here");
+      const retry = menuRow("Try tasks due again");
       expect(retry, "the failed read needs a direct retry without changing the shown sources").toBeTruthy();
       await act(() => { retry?.click(); retry?.click(); });
       // A manual read checks the inventory first, just like a background refresh.
       await vi.waitFor(() => expect(readTasks).toHaveBeenCalledTimes(2));
       await openMore();
-      expect(menuRow("Retry Tasks due")).toBeUndefined();
-      expect(menuRow("Tasks due")?.textContent).toContain("Checking…");
+      expect(menuRow("Try tasks due again")).toBeUndefined();
+      expect(menuRow("Show tasks due")?.textContent).toContain("Checking…");
       await closeMore();
       expect(mock.call.mock.calls.filter(([action]) => action === "focus.digest.list.v1")).toHaveLength(1);
       expect(mock.cap.mock.calls.filter(writes)).toHaveLength(0);
@@ -272,7 +272,7 @@ describe("the River in Schedule", () => {
       await vi.waitFor(() => expect(root.textContent).toContain("Current teammate task"));
       expect(readTasks).toHaveBeenCalledTimes(2);
       await openMore();
-      expect(menuRow("Tasks due")?.textContent).not.toContain("Checking…");
+      expect(menuRow("Show tasks due")?.textContent).not.toContain("Checking…");
       await closeMore();
       if (view === "Week") expect(root.textContent).toContain("Confirmed Focus notes");
       expect(mock.openView).not.toHaveBeenCalled();
@@ -296,10 +296,10 @@ describe("the River in Schedule", () => {
       await vi.waitFor(() => expect(moreButton()).toBeTruthy());
       await act(() => need(button(view), view).click());
       await vi.waitFor(() => expect(root.textContent).toContain(previous));
-      await pressRow("Tasks due");
+      await pressRow("Show tasks due");
       expect(root.textContent).not.toContain(previous);
 
-      await pressRow("Tasks due");
+      await pressRow("Show tasks due");
       await vi.waitFor(() => expect(readTasks).toHaveBeenCalledTimes(2));
       expect(root.textContent, "a hidden task must not return from cache while its new read is pending").not.toContain(previous);
       expect(openCurrent()).toBeFalsy();
@@ -335,8 +335,8 @@ describe("the River in Schedule", () => {
       await vi.waitFor(() => expect(root.textContent).toContain("First project's task"));
       if (lane === "poll") await act(async () => need(mock.refreshOverlays, "overlay interval")());
       else {
-        await pressRow("Tasks due");
-        await pressRow("Tasks due");
+        await pressRow("Show tasks due");
+        await pressRow("Show tasks due");
       }
       await vi.waitFor(() => expect(oldRead).toHaveBeenCalledTimes(2));
       await act(() => {

@@ -1850,7 +1850,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {data && !personal && <span class="tb-sync" role="img" aria-label={syncText} title={syncText}>
         <Dot color={boardReadError ? "var(--warn)" : live ? "var(--ok)" : "var(--faint)"} />
       </span>}
-      <IconButton icon="mail" label="Open the inbox" onClick={() => mini.ui.openView({ view: "inbox" })} />
+      {/* Alone there is nobody waiting for an answer: on a personal board the inbox is a row of More. */}
+      {!personal && <IconButton icon="mail" label="Open the inbox" onClick={() => mini.ui.openView({ view: "inbox" })} />}
       {newTask}
     </>
   );
@@ -1971,8 +1972,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
           <Button size="sm" kind="danger" onClick={() => settleViewDiscard(viewDiscardHere, true)}>Discard and switch</Button>
         </fieldset>}
         <section class="tb-bar tb-filters mini-settle-sm" id="tb-filters" aria-label="Filters" hidden={!filtersShown}>
-          <Segmented<Filter> label="Show tasks for" value={filter} onChange={setFilter}
-            items={[{ value: "everyone", label: <><Icon name="users" size={13} /> Everyone</> }, { value: "me", label: <><Icon name="user" size={13} /> Me</> }, { value: "agents", label: <><Icon name="agent" size={13} /> Agents</> }]} />
+          {/* Alone, whose task it is matters only once somebody or something has one. */}
+          {(!personal || filter !== "everyone" || tasks.some((t) => t.assignee || t.assigneeLabel)) && <Segmented<Filter> label="Show tasks for" value={filter} onChange={setFilter}
+            items={[{ value: "everyone", label: <><Icon name="users" size={13} /> Everyone</> }, { value: "me", label: <><Icon name="user" size={13} /> Me</> }, { value: "agents", label: <><Icon name="agent" size={13} /> Agents</> }]} />}
           {/* What the board has none of is not offered, unless it is on. */}
           {(kind !== "all" || hasDecisions) && <Segmented<KindFilter> label="Show tasks or decisions" value={kind} onChange={setKind}
             items={[{ value: "all", label: "All" }, { value: "tasks", label: "Tasks" }, { value: "decisions", label: "Decisions" }]} />}
@@ -2036,6 +2038,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {several.on && tasks.length > 0 && view !== "timeline" && <MenuItem icon="check" onClick={() => { closeMore(); several.begin(); }}>Select tasks</MenuItem>}
           {data && <MenuSep />}
           {canConfigure && <MenuItem icon="gear" onClick={() => { closeMore(); setSettingsOpen(true); }}>Board settings</MenuItem>}
+          {personal && <MenuItem icon="mail" onClick={() => { closeMore(); mini.ui.openView({ view: "inbox" }); }}>Open the inbox</MenuItem>}
           {!personal && <MenuItem icon="mail" onClick={() => { closeMore(); setMentionsOpen(true); }}>Mentions</MenuItem>}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { closeMore(); setHelpOpen(true); }}>Keyboard shortcuts</MenuItem>
           <MenuItem icon="refresh" onClick={() => { closeMore(); void load(); }}>Refresh board</MenuItem>

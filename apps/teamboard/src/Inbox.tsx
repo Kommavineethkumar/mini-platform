@@ -629,7 +629,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
         {brief && convs.length > 0
           ? <TriageSum t={triage} />
           : <span class="grow" />}
-        <IconButton icon="kanban" label="Open the board" onClick={() => mini.ui.openView({ view: "main" })} />
+        <Button size="sm" kind="ghost" icon="kanban" label="Open the board" onClick={() => mini.ui.openView({ view: "main" })}>Board</Button>
         {!nothingYet && <Button size="sm" icon="plus" title="New conversation" onClick={() => setCreating("dm")}>New</Button>}
       </div>
       <search class="tb-in-tools" hidden={nothingYet && !q}>
@@ -1378,7 +1378,7 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
   const scope = !inOrganisation(ctx) ? undefined
     : bare(ctx.project) ? { kind: "project" as const, id: bare(ctx.project) }
     : bare(ctx.workspace) ? { kind: "workspace" as const, id: bare(ctx.workspace) } : undefined;
-  const outsideHint = directory.outside ? "Someone on another portal: user:<id>@host or bot:<owner>/<bot>@host." : `${directory.orgName.charAt(0).toUpperCase()}${directory.orgName.slice(1)} does not send mail to other organisations, so only people here can be reached.`;
+  const outsideHint = directory.outside ? "To reach someone in another organisation, paste the full address they gave you." : scope ? "Only people in your organisation can be reached from here." : "Only you and your bots can be reached from here.";
 
   const canOpen = (sent: SentMail) => visible.current && sentReceipt.current === sent &&
     sent.visit === visit.current && sent.context === contextKey();

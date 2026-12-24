@@ -71,7 +71,7 @@ it("can be hidden from the More menu, and stays hidden", async () => {
   await start();
   await vi.waitFor(() => expect(chips()).toHaveLength(1));
   await press("More");
-  const item = [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find((x) => x.textContent?.includes("To-dos from Notes"));
+  const item = [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find((x) => x.textContent?.includes("Show to-dos from Notes"));
   await click(item, "the row in More");
   expect(chips()).toHaveLength(0);
   expect(lab.kv.get("schedule:show")).toMatchObject({ notes: false, board: true });

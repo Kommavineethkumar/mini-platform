@@ -11,7 +11,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { Avatar, BotAvatar, Button, DateField, Dialog, Disclosure, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, Pill, Popover, Sheet, Skeleton, ago, modKey, modPressed, useBringUp } from "@mini/kit";
 import { botLookOf, userAddress } from "@mini/types";
 import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, isEmptyValue, labelKind, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
-import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValue, FieldValues, Milestone, Risk, Task } from "./core";
+import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldDef, FieldValue, FieldValues, Milestone, Risk, Task } from "./core";
 import type { BoardApi, TaskDeletionReview, TaskPatch } from "./portal";
 import { CommentText, NoteLinks } from "./LinkedText";
 import { AssigneeMark, BlockedPill, RiskPills, focusOnMount } from "./parts";
@@ -492,7 +492,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
     if (!opened && !onlySteps(displayedNotes.notes)) window.setTimeout(() => document.querySelector<HTMLElement>("#ts-notes")?.focus(), 0);
   };
   const notesBox = (
-    <textarea id="ts-notes" class="inp notes" rows={4} aria-label={folded ? "Notes" : undefined} value={displayedNotes.notes} readOnly={!canEdit || saving} placeholder={canEdit ? "Add details, links or acceptance criteria" : "No notes"} maxLength={10000}
+    <textarea id="ts-notes" class="inp notes" rows={4} aria-label={folded ? "Notes" : undefined} value={displayedNotes.notes} readOnly={!canEdit || saving} placeholder={canEdit ? "Add details or links" : "No notes"} maxLength={10000}
       onFocus={() => setNotesAs((as) => as ?? "box")} onInput={(e) => editDraft(() => setNotes((was) => keepBreaks(was, e.currentTarget.value)))}
       onCompositionStart={() => startTaskComposition("notes")} onCompositionEnd={e => finishTaskComposition("notes", keepBreaks(currentText.current.notes, e.currentTarget.value))} />
   );
@@ -854,10 +854,33 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
   ];
   const colName = data.board.columns.find((c) => c.id === task.column)?.name ?? "Unknown column";
   const ready = orderMilestones(milestones.filter((m) => m.status === "open" || m.id === task.milestoneId));
-  // Milestone, risk, labels and custom fields sit behind "More details" while they are all empty. Any saved or typed value,
-  // a required field or a cleared required field opens it, so nothing that needs the person is ever folded away.
-  const moreDetailsOpen = !!task.milestoneId || !!milestoneId || !!task.risk || !!risk || task.labels.length > 0 || !!labels.trim()
-    || cleared.length > 0 || shownFields.some((d) => d.required || !isEmptyValue(task.fields?.[d.id]) || !isEmptyValue(values[d.id]));
+  // A custom field that is required or had a value when the sheet opened stands with Status and Due; the empty ones wait in
+  // "More details". A row does not move from one to the other under somebody who is in it.
+  const [filledAtFirst] = useState(() => new Set(shownFields.filter((d) => !isEmptyValue(task.fields?.[d.id])).map((d) => d.id)));
+  const inSight = shownFields.filter((d) => d.required || filledAtFirst.has(d.id)), inFold = shownFields.filter((d) => !inSight.includes(d));
+  // "More details" opens by itself for a milestone or a raised risk, and stays open once it has. A saved label already shows at
+  // the top, and Low is the risk a portal gives every task, so neither opens it.
+  const detailsWanted = useRef(false);
+  detailsWanted.current ||= !!task.milestoneId || !!milestoneId || [task.risk, risk].some((r) => !!r && r !== "low") || inFold.some((d) => !isEmptyValue(values[d.id]));
+  // What holds a task up leads the sheet. With nothing in the way, the place to add it waits under the notes; it does not jump
+  // from one to the other while the sheet is open.
+  const [blockedAtFirst] = useState(() => !!task.blockedBy?.length);
+  const blockedBy = <DependencyPicker task={task} doneColumn={boardDoneColumn(data.board)} tasks={data.tasks} api={api} canEdit={canEdit} onChanged={onSaved} confirmedColumns={confirmedBlockerColumns} ask={personal ? undefined : { api, people: data.people, meId }} {...(onOpenTask ? { onOpenTask: openBlocker } : {})} />;
+  const fieldRow = (d: FieldDef) => {
+    const id = `ts-f-${d.id}`;
+    const bad = cleared.some((x) => x.id === d.id);
+    return (
+      <Fragment key={d.id}>
+        <label id={`${id}-l`} for={id} class="fld" title={d.description}>{d.name}{d.required ? <span class="req" aria-label="required"> *</span> : null}</label>
+        <div class="fld-c">
+          {canEdit
+            ? <FieldControl def={d} value={values[d.id]} disabled={saving} onChange={(value) => editDraft(() => setFieldValue(d.id, value))} people={people} agents={agents} meId={meId} id={id} invalid={bad} errorId={`${id}-bad`} />
+            : <FieldReadout def={d} value={values[d.id]} people={people} today={today} />}
+          {bad && <span id={`${id}-bad`} class="hint err" role="alert">{d.name} is required.</span>}
+        </div>
+      </Fragment>
+    );
+  };
   // Today, Tomorrow and Clear go once they are pressed: the keyboard stays with the date they changed.
   const toDate = (e: MouseEvent) => { if (e.currentTarget instanceof Element) e.currentTarget.closest(".due-row")?.querySelector("input")?.focus(); };
   const labelPicks = useMemo(() => labelChoices(data.tasks, labels), [data.tasks, labels]);
@@ -925,6 +948,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
             bringUp.ask({ text: task.title, from: { app: "dev.mini.teamboard", label: "Board", params: { task: task.id } } }, { ...sheetMenu, up: true });
           }}>Bring up in a meeting…</MenuItem>}
           {recipesHere && onThisBoard(task, !!data.board.personal, project) && <MenuItem icon="play" disabled={dirty || saving} onClick={() => { closeSheetMenu(); openRecipesFor(task); }}>Run a recipe on this…</MenuItem>}
+          {canEdit && !decision && <MenuItem icon="check" disabled={saving || composingTaskText.current.has("labels")} onClick={() => { closeSheetMenu(); editDraft(toggleDecision); }}>Mark as decision</MenuItem>}
           <MenuItem icon="copy" onClick={copyTitle}>Copy title</MenuItem>
         </Popover>
       )}
@@ -1001,7 +1025,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
               people={data.people} defaultReviewer={data.board.reviewWorkflow?.reviewerId} manage={data.can.levels?.project === true}
               controls={api.reviewCoverage} readTask={api.readTaskReview} receiptStore={coverageReceipt} writable={canEdit && !dirty && !saving} />
           )}
-          <DependencyPicker task={task} doneColumn={boardDoneColumn(data.board)} tasks={data.tasks} api={api} canEdit={canEdit} onChanged={onSaved} confirmedColumns={confirmedBlockerColumns} ask={personal ? undefined : { api, people: data.people, meId }} {...(onOpenTask ? { onOpenTask: openBlocker } : {})} />
+          {blockedAtFirst && blockedBy}
           <WaitingOnThis task={task} data={data} meId={meId} onOpen={onOpenTask && openBlocker} />
           <div class="kv">
             <label for="ts-col">Status</label>
@@ -1067,9 +1091,10 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
               <span class="k">Focus</span>
               <div class="focus-row">{focusing.button}{focusing.said && <span class="muted">{focusing.said}</span>}</div>
             </>}
+            {inSight.map(fieldRow)}
             <span class="k">Created by</span>
             <span class="v">{task.createdBy.name}{task.via ? <> <ViaPill via={task.via} /></> : null} <span class="muted">· {ago(task.createdAt)}</span></span>
-            <details class="set-disc kv-more" open={moreDetailsOpen || undefined}>
+            <details class="set-disc kv-more" open={detailsWanted.current || undefined}>
             <summary>More details</summary>
             <div class="kv">
             {(ready.length > 0 || task.milestoneId) && (
@@ -1099,21 +1124,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
                 onClick={() => { editDraft(() => setLabels(addLabel(currentLabels.current, l))); document.getElementById("ts-labels")?.focus(); }}><Icon name="plus" size={10} /><span class="ell">{l}</span></button></li>)}
             </ul>}
             </div>
-            {shownFields.map((d) => {
-              const id = `ts-f-${d.id}`;
-              const bad = cleared.some((x) => x.id === d.id);
-              return (
-                <Fragment key={d.id}>
-                  <label id={`${id}-l`} for={id} class="fld" title={d.description}>{d.name}{d.required ? <span class="req" aria-label="required"> *</span> : null}</label>
-                  <div class="fld-c">
-                    {canEdit
-                      ? <FieldControl def={d} value={values[d.id]} disabled={saving} onChange={(value) => editDraft(() => setFieldValue(d.id, value))} people={people} agents={agents} meId={meId} id={id} invalid={bad} errorId={`${id}-bad`} />
-                      : <FieldReadout def={d} value={values[d.id]} people={people} today={today} />}
-                    {bad && <span id={`${id}-bad`} class="hint err" role="alert">{d.name} is required.</span>}
-                  </div>
-                </Fragment>
-              );
-            })}
+            {inFold.map(fieldRow)}
             </div>
             </details>
           </div>
@@ -1121,7 +1132,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
           <div class="notes-field">
             {canEdit && (
               <div class="t-labels" role="group" aria-label="Decision record">
-                <Button size="sm" icon="check" aria-pressed={decision} disabled={saving || composingTaskText.current.has("labels")} onClick={() => editDraft(toggleDecision)}>{decision ? "Unmark decision" : "Mark as decision"}</Button>
+                {decision && <Button size="sm" icon="check" aria-pressed disabled={saving || composingTaskText.current.has("labels")} onClick={() => editDraft(toggleDecision)}>Unmark decision</Button>}
                 {decision && <Button size="sm" disabled={saving || composingTaskText.current.has("notes")} onClick={() => editDraft(() => {
                   if (!composingTaskText.current.has("notes")) setNotes(applyDecisionTemplate);
                 })}>Insert decision template</Button>}
@@ -1136,6 +1147,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
             <NoteLinks notes={displayedNotes.notes} />
             <FromNotes task={task} />
           </div>
+          {!blockedAtFirst && blockedBy}
 
           {linkedWork}
 

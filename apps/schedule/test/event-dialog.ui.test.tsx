@@ -621,11 +621,19 @@ it("folds Repeat, People, Join link, Live and Notes under More options for a new
   await show({});
   expect(moreHead().textContent).toContain("More options");
   expect(moreHead().getAttribute("aria-expanded")).toBe("false");
-  expect(moreHead().textContent).toContain("Repeat, people, join link, live session, notes");
+  expect(moreHead().textContent).toContain("Repeat, people, kind, join link, live session, notes");
   expect(moreBody().hidden).toBe(true);
   for (const field of ['input[name="schedule-people"]', 'input[name="schedule-link"]', "textarea"]) {
     expect(moreBody().querySelector(field), field).not.toBeNull();
   }
+});
+
+it("asks what kind of session it is under More options, and shows it with the title once it is one", async () => {
+  const kind = () => found(root.querySelector('[role="tablist"][aria-label="Kind"]'), "Kind");
+  await show({});
+  expect(moreBody().contains(kind())).toBe(true);
+  await show({ initial: { ...newDraft(new Date(2026, 11, 8, 10).getTime()), title: "Names", kind: "brainstorm" } }, "again");
+  expect(moreBody().contains(kind())).toBe(false);
 });
 
 it("opens More options when the event already uses them", async () => {

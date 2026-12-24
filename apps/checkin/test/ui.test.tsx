@@ -108,10 +108,10 @@ it("in the shell hides the duplicate heading and retitles when switching to rele
   await act(async () => { await Promise.resolve(); });
   expect(host.querySelector("h1")?.classList.contains("sr-only")).toBe(true);
   expect(host.querySelector(".viewbar")).not.toBeNull();
-  const gates = must([...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates"), "element");
+  const gates = must([...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Milestones"), "element");
   await act(async () => { gates.click(); });
-  expect(mocks.setTitle).toHaveBeenLastCalledWith(expect.stringMatching(/^Release gates/), "Check-ins");
-  expect(host.querySelector("h1")?.textContent).toMatch(/^Release gates/);
+  expect(mocks.setTitle).toHaveBeenLastCalledWith(expect.stringMatching(/^Milestones/), "Check-ins");
+  expect(host.querySelector("h1")?.textContent).toMatch(/^Milestones/);
 });
 
 it.each(["pending", "failed"])("protects saved release sign-offs when the checklist read is %s", async (outcome) => {
@@ -131,9 +131,9 @@ it.each(["pending", "failed"])("protects saved release sign-offs when the checkl
   await act(async () => { render(<App />, host); });
   const mode = (name: string) => [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === name) as HTMLElement;
   const add = () => must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add sign-off"), "element");
-  await act(() => mode("Release gates").click());
+  await act(() => mode("Milestones").click());
   await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
-  const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]') as HTMLInputElement;
+  const field = host.querySelector<HTMLInputElement>('input[placeholder="Final proofread"]') as HTMLInputElement;
   await act(() => {
     field.value = "New smoke check";
     field.dispatchEvent(new Event("input", { bubbles: true }));
@@ -173,9 +173,9 @@ it("adds only the current sign-off text when input and Add happen before repaint
   mocks.store.set(signs, [existing]);
   await act(() => render(<App />, host));
   const find = (name: string) => [...host.querySelectorAll<HTMLElement>("button, [role=radio]")].find(b => b.textContent?.trim() === name) as HTMLElement;
-  await act(() => find("Release gates").click());
+  await act(() => find("Milestones").click());
   await vi.waitFor(() => expect(find("Add sign-off")).toBeDefined());
-  const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]') as HTMLInputElement;
+  const field = host.querySelector<HTMLInputElement>('input[placeholder="Final proofread"]') as HTMLInputElement;
   const enter = (text: string) => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); };
   await act(() => enter("Earlier text"));
   await vi.waitFor(() => expect((find("Add sign-off") as HTMLButtonElement).disabled).toBe(false));
@@ -199,11 +199,11 @@ it("does not paint a completed sign-off save onto a different release checklist"
   let finish!: () => void;
   mocks.beforeSet.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   await act(async () => { render(<App />, host); });
-  const gates = must([...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates"), "element");
+  const gates = must([...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Milestones"), "element");
   await act(() => gates.click());
   await vi.waitFor(() => expect(host.textContent).toContain("Original A"));
   const write = (title: string) => act(() => {
-    const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]') as HTMLInputElement;
+    const field = host.querySelector<HTMLInputElement>('input[placeholder="Final proofread"]') as HTMLInputElement;
     field.value = title;
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
@@ -224,7 +224,7 @@ it("does not paint a completed sign-off save onto a different release checklist"
 
   expect(host.textContent).toContain("Original B");
   expect(host.textContent).not.toContain("Saved for A");
-  expect(host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]')?.value).toBe("Draft for B");
+  expect(host.querySelector<HTMLInputElement>('input[placeholder="Final proofread"]')?.value).toBe("Draft for B");
   expect(mocks.store.get(b)).toEqual([second]);
   expect(mocks.store.get(a)).toEqual([first, expect.objectContaining({ title: "Saved for A" })]);
   expect(mocks.beforeSet).toHaveBeenCalledTimes(1);
@@ -243,10 +243,10 @@ it.each(["refreshes", "needs a read-only retry"])("preserves another window’s 
   // A different window writes while our attempt is reaching local storage.
   mocks.beforeSet.mockImplementationOnce(async () => { mocks.store.set(k, [elsewhere]); });
   await act(async () => { render(<App />, host); });
-  const gates = must([...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates"), "element");
+  const gates = must([...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Milestones"), "element");
   await act(() => gates.click());
   await vi.waitFor(() => expect(host.textContent).toContain("QA"));
-  const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]') as HTMLInputElement;
+  const field = host.querySelector<HTMLInputElement>('input[placeholder="Final proofread"]') as HTMLInputElement;
   await act(() => { field.value = "New gate"; field.dispatchEvent(new Event("input", { bubbles: true })); });
   const add = () => must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add sign-off"), "element");
   await vi.waitFor(() => expect(add().disabled).toBe(false));
@@ -497,7 +497,7 @@ it("does not share a release report without a confirmed board", async () => {
   });
   await act(async () => { render(<App />, host); });
   await act(async () => { listeners.get("context")?.(project); });
-  const gates = must([...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(el => el.textContent?.trim() === "Release gates"), "element");
+  const gates = must([...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(el => el.textContent?.trim() === "Milestones"), "element");
   await act(async () => { gates.click(); });
   const capture = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Capture release snapshot");
   await vi.waitFor(() => expect(capture()?.disabled).toBe(true));
@@ -521,11 +521,11 @@ it("does not confirm release readiness from an incomplete task board", async () 
   await act(async () => { render(<App />, host); });
   await act(async () => { listeners.get("context")?.(project); });
   const control = (label: string) => must([...host.querySelectorAll<HTMLButtonElement>("button, [role=radio]")].find(el => el.textContent?.trim() === label), "element");
-  await act(async () => { control("Release gates").click(); });
+  await act(async () => { control("Milestones").click(); });
   await vi.waitFor(() => expect(host.textContent).toContain("Portal returned an incomplete task board."));
   expect(host.textContent).toContain("Readiness not confirmed");
   expect(control("Capture release snapshot").disabled).toBe(true);
-  await act(async () => { control("Retry release gates").click(); });
+  await act(async () => { control("Retry milestones").click(); });
   await vi.waitFor(() => expect(control("Capture release snapshot").disabled).toBe(false));
   expect(boardReads).toBe(2);
   expect(mocks.portalRequest.mock.calls.every(([,method]) => method === "GET")).toBe(true);
@@ -546,7 +546,7 @@ it("captures one release snapshot for two rapid clicks", async () => {
   const posts = () => mocks.portalRequest.mock.calls.filter(([, method]) => method === "POST");
   await act(async () => { render(<App />, host); });
   await act(() => { listeners.get("context")?.(project); });
-  const gates = must([...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(el => el.textContent?.trim() === "Release gates"), "element");
+  const gates = must([...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(el => el.textContent?.trim() === "Milestones"), "element");
   await act(() => gates.click());
   const capture = () => must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Capture release snapshot"), "element");
   await vi.waitFor(() => expect(capture()?.disabled).toBe(false));
@@ -579,8 +579,8 @@ it.each(["old control", "late receipt"] as const)("keeps release capture with th
   const capture = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Capture release snapshot");
   await act(() => render(<App />, host));
   await act(() => { listeners.get("context")?.(first); });
-  const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(el => el.textContent?.trim() === "Release gates");
-  if (!gates) throw new Error("Missing Release gates");
+  const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(el => el.textContent?.trim() === "Milestones");
+  if (!gates) throw new Error("Missing Milestones");
   await act(() => gates.click());
   await vi.waitFor(() => expect(capture()?.disabled).toBe(false));
   const old = capture();
@@ -719,9 +719,9 @@ it("adds a release sign-off only after its name is finished", async () => {
   mocks.store.set(key(workspace, "milestones"), [{ id: "release", title: "Launch" }]);
   await act(() => render(<App />, host));
   const find = (name: string) => [...host.querySelectorAll<HTMLElement>("button, [role=radio]")].find(b => b.textContent?.trim() === name) as HTMLElement;
-  await act(() => find("Release gates").click());
+  await act(() => find("Milestones").click());
   await vi.waitFor(() => expect(find("Add sign-off")).toBeDefined());
-  const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]');
+  const field = host.querySelector<HTMLInputElement>('input[placeholder="Final proofread"]');
   if (!field) throw new Error("Missing sign-off name field");
   const type = (value: string) => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
   await act(() => type("Earlier title"));
@@ -762,8 +762,8 @@ it("waits for the release sign-off to be saved before capturing it for the team"
   try {
     await act(() => render(<App />, host));
     await act(() => listeners.get("context")?.(project));
-    const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(el => el.textContent?.trim() === "Release gates");
-    if (!gates) throw new Error("Missing Release gates");
+    const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(el => el.textContent?.trim() === "Milestones");
+    if (!gates) throw new Error("Missing Milestones");
     await act(() => gates.click());
     await vi.waitFor(() => expect(button("Capture release snapshot")?.disabled).toBe(false));
     const capture = button("Capture release snapshot");
@@ -807,8 +807,8 @@ it("does not capture the previous release readiness when the Board has just requ
   try {
     await act(() => render(<App />, host));
     await act(() => listeners.get("context")?.(project));
-    const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(el => el.textContent?.trim() === "Release gates");
-    if (!gates) throw new Error("Missing Release gates");
+    const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(el => el.textContent?.trim() === "Milestones");
+    if (!gates) throw new Error("Missing Milestones");
     await act(() => gates.click());
     await vi.waitFor(() => expect(capture()?.disabled).toBe(false));
     const old = capture();
@@ -834,8 +834,8 @@ it("preserves existing local milestones when their list cannot be read", async (
     if (asked === milestonesKey) throw new Error("Milestones read failed");
   });
   await act(async () => { render(<App />, host); });
-  const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates");
-  if (!gates) throw new Error("Missing Release gates control");
+  const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Milestones");
+  if (!gates) throw new Error("Missing Milestones control");
   await act(() => gates.click());
   await vi.waitFor(() => expect(host.textContent).toContain("Milestones read failed"));
   const field = host.querySelector<HTMLInputElement>("input");
@@ -859,9 +859,9 @@ it("preserves existing local milestones when their list cannot be read", async (
 const localMilestoneKey = key({ workspace: "local:one" }, "milestones");
 async function milestoneForm(root: HTMLElement, title: string) {
   await act(async () => { render(<App />, root); });
-  const gates = root.querySelector<HTMLElement>('.viewbar [aria-label="Release gates"]')
-    ?? [...root.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates");
-  if (!gates) throw new Error("Missing release gates");
+  const gates = root.querySelector<HTMLElement>('.viewbar [aria-label="Milestones"]')
+    ?? [...root.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Milestones");
+  if (!gates) throw new Error("Missing milestones");
   await act(() => gates.click());
   const field = [...root.querySelectorAll<HTMLInputElement>("input")].find(control => control.getAttribute("type") !== "checkbox");
   const add = [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "Add milestone");
@@ -982,9 +982,9 @@ it("keeps an unsent sign-off item in its original milestone when switching", asy
   const scope = { workspace: "local:one" };
   mocks.store.set(key(scope, "milestones"), [{ id:"release-a", title:"Release A" }, { id:"release-b", title:"Release B" }]);
   await act(async () => { render(<App />, host); });
-  const gates = must([...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates"), "element");
+  const gates = must([...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Milestones"), "element");
   await act(() => gates.click());
-  const field = () => host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]')!;
+  const field = () => host.querySelector<HTMLInputElement>('input[placeholder="Final proofread"]')!;
   await vi.waitFor(() => expect(field()).not.toBeNull());
   const milestone = () => [...host.querySelectorAll("select")].find(s => [...s.options].some(o => o.value === "release-a"))!;
   const add = () => must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add sign-off"), "element");
@@ -1173,14 +1173,14 @@ it("local milestone add lives in a fold once a milestone exists", async () => {
   const view = (name: string) => [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === name)!;
   const add = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add milestone");
   await act(async () => { render(<App />, host); });
-  await act(() => view("Release gates").click());
+  await act(() => view("Milestones").click());
   await vi.waitFor(() => expect(host.textContent).toContain("No active milestones"));
   expect(add()?.className).toContain("primary");
   render(null, host);
 
   mocks.store.set(key({ workspace: "local:one" }, "milestones"), [{ id: "release", title: "Launch" }]);
   await act(async () => { render(<App />, host); });
-  await act(() => view("Release gates").click());
+  await act(() => view("Milestones").click());
   await vi.waitFor(() => expect(host.querySelector<HTMLSelectElement>("select")?.value).toBe("release"));
   const fold = [...host.querySelectorAll<HTMLButtonElement>('button[aria-expanded="false"]')].find(b => b.textContent?.includes("Add a milestone"));
   expect(fold).toBeDefined();
@@ -1200,7 +1200,7 @@ it("sign-off remove is an icon button with the old name, and only non-zero count
   mocks.store.set(key(scope, "milestones"), [{ id: "release", title: "Launch" }]);
   mocks.store.set(signs, [{ id: "qa", title: "QA smoke pass", reviewedAt: null }]);
   await act(async () => { render(<App />, host); });
-  const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates")!;
+  const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Milestones")!;
   await act(() => gates.click());
   await vi.waitFor(() => expect(host.querySelector('button[aria-label="Remove QA smoke pass"]')).not.toBeNull());
   expect(host.textContent).toContain("1 / 1 tasks complete");
@@ -1215,7 +1215,7 @@ it("sign-off remove is an icon button with the old name, and only non-zero count
   mocks.call.mockImplementation(async () => ({ board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [{ ...stuck, updatedAt: 1 }] }));
   try {
     await act(async () => { render(<App />, host); });
-    const again = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates")!;
+    const again = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Milestones")!;
     await act(() => again.click());
     await vi.waitFor(() => expect(host.textContent).toContain("1 blocked task"));
     expect(host.textContent).not.toContain("1 blocked tasks");
@@ -1234,10 +1234,10 @@ it("switching views clears the previous view's message", async () => {
   });
   await vi.waitFor(() => expect(host.querySelector('[role="alert"]')?.textContent).toContain("Could not confirm the check-in."));
   const view = (name: string) => [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === name)!;
-  await act(() => view("Release gates").click());
+  await act(() => view("Milestones").click());
   expect(host.textContent).not.toContain("Could not confirm the check-in.");
-  await act(() => view("Weekly check").click());
-  // Weekly check owns its own message line; the App's line is not repeated above it.
+  await act(() => view("Check-ins").click());
+  // Nor does it come back with the view it was about.
   expect(host.querySelectorAll('[aria-live="polite"]').length).toBeLessThanOrEqual(1);
   expect(host.querySelector('[role="alert"]')).toBeNull();
 });
@@ -1290,11 +1290,10 @@ it("searches past check-ins, with / to jump to the search box", async () => {
   expect(host.textContent).toContain("Wrote docs");
 });
 
-it("an empty feed offers one next step that puts the cursor in the form", async () => {
+it("an empty feed says so in one line, and the form above it is the one place to start", async () => {
   await act(async () => { render(<App />, host); });
   await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet"));
-  await act(() => { must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Write your first check-in"), "start").click(); });
-  expect(document.activeElement).toBe(host.querySelector(".composer textarea"));
+  expect([...host.querySelectorAll("button")].filter(b => /first check-in|Post check-in/.test(b.textContent ?? "")).map(b => b.textContent?.trim())).toEqual(["Post check-in"]);
 });
 
 it("opens the check-in it was sent from again, and says when that one is gone", async () => {

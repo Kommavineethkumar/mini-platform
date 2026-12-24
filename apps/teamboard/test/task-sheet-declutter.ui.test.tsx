@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The task sheet at rest: one primary in the footer, the less used actions in a More menu, empty optional fields folded
-// behind "More details", an empty blocker list behind "Add a blocker" and reactions that only show once used.
+// behind "More details", an empty blocker list folded under the notes and reactions that only show once used.
 import { act } from "preact/test-utils";
 import type { Kv } from "@mini/sdk";
 import { render } from "preact";
@@ -56,11 +56,11 @@ const request = vi.fn(async (_method: string, path: string) => {
   if (path === "/tasks/t1") return { task };
   return {};
 });
-async function show(initial: Task, can: Partial<BoardData["can"]> = {}) {
+async function show(initial: Task, can: Partial<BoardData["can"]> = {}, fields: BoardData["board"]["fields"] = []) {
   const {account, org, workspace} = sdk.mini.context;
   const api = boardApi({ request: request as PortalClient["request"] }, { account, org, workspace });
   const base = data();
-  await act(async () => { render(<TaskSheet task={initial} data={{ ...base, can: { ...base.can, ...can }, tasks: [initial] }} meId="p" api={api} today="2026-12-03" agents={[]}
+  await act(async () => { render(<TaskSheet task={initial} data={{ ...base, board: { ...base.board, fields }, can: { ...base.can, ...can }, tasks: [initial] }} meId="p" api={api} today="2026-12-03" agents={[]}
     onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root); });
 }
 const details = (summary: string) => [...root.querySelectorAll("details")].find(d => d.querySelector(":scope > summary")?.textContent?.trim() === summary);
@@ -72,13 +72,15 @@ it("keeps a quiet task calm: empty optional fields and blockers folded, the foot
   expect(more.querySelector("#ts-labels")).not.toBeNull();
   expect(more.querySelector("#ts-risk")).not.toBeNull();
   expect(root.querySelector(".kv")?.textContent).toContain("Created by");
-  const blockers = must(details("Add a blocker"), "Add a blocker fold");
+  const blockers = must(details("Waiting on another task?"), "blocker fold");
   expect(blockers.open).toBe(false);
   expect(blockers.querySelector<HTMLInputElement>('[aria-label="Find a task that blocks this one"]')?.disabled).toBe(true);
   expect(blockers.textContent).toContain("Nothing is holding this task up.");
   expect(root.querySelector('[aria-label="Blocked by"] .cap')).toBeNull();
   expect(button("Insert decision template")).toBeUndefined();
-  expect(button("Mark as decision")).toBeDefined();
+  expect(button("Mark as decision")).toBeUndefined(); // a row of More now
+  const notes = must(root.querySelector("#ts-notes"));
+  expect(notes.compareDocumentPosition(blockers) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(root.querySelector('button[aria-label="More task actions"]')).not.toBeNull();
   expect(root.querySelectorAll(".mini-sheet .btn.primary, .btn.primary").length).toBeLessThanOrEqual(1);
 });
@@ -95,7 +97,7 @@ it("copies the task title from the More menu", async () => {
 
 it("keeps the same blocker search and draft while its native disclosure opens and closes", async () => {
   await show(task);
-  const fold = must(details("Add a blocker"));
+  const fold = must(details("Waiting on another task?"));
   const summary = must(fold.querySelector("summary"));
   const field = must(fold.querySelector<HTMLInputElement>('input[type="search"]'));
   expect(field.disabled).toBe(true);
@@ -117,8 +119,24 @@ it("keeps the same blocker search and draft while its native disclosure opens an
 });
 
 it("opens More details by itself when a hidden field holds a value", async () => {
-  await show({ ...task, labels: ["Docs"] });
+  await show({ ...task, risk: "medium" });
   expect(must(details("More details")).open).toBe(true);
+});
+
+it("stays calm for what shows elsewhere or says nothing: a label, the low risk every task gets, a filled field", async () => {
+  await show({ ...task, labels: ["Docs"], risk: "low", fields: { size: "Large" } }, {}, [
+    { id: "size", name: "Size", type: "text" }, { id: "client", name: "Client", type: "text" }]);
+  const more = must(details("More details"));
+  expect(more.open).toBe(false);
+  expect(root.querySelector(".sheet-body > .t-labels")?.textContent).toContain("Docs");
+  const size = must(root.querySelector("#ts-f-size")), client = must(root.querySelector("#ts-f-client"));
+  expect([more.contains(size), more.contains(client)]).toEqual([false, true]);
+});
+
+it("leads with what a task waits on when there is something", async () => {
+  await show({ ...task, blockedBy: [{ id: "t2", title: "Order badges", done: false }] });
+  const blockers = must(root.querySelector('[aria-label="Blocked by"]')), status = must(root.querySelector("#ts-col"));
+  expect(blockers.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it("moves the proposal actions into the footer More menu and still runs them", async () => {
@@ -136,7 +154,8 @@ it("moves the proposal actions into the footer More menu and still runs them", a
 
 it("shows Insert decision template only once the task is marked as a decision", async () => {
   await show(task);
-  await act(async () => must(button("Mark as decision")).click());
+  await act(async () => must(root.querySelector<HTMLButtonElement>('button[aria-label="More task actions"]')).click());
+  await act(async () => must(menuRow("Mark as decision")).click());
   expect(button("Unmark decision")).toBeDefined();
   expect(button("Insert decision template")).toBeDefined();
 });

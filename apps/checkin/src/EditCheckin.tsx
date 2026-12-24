@@ -40,7 +40,7 @@ export function EditCheckin(props: { ctx: Context; update: Update; was: Words; o
     {BOXES.map(([field, label]) => <TextArea key={field} label={label} rows={3} value={words[field]} disabled={saving} onInput={v => setWords(w => ({ ...w, [field]: v }))} />)}
     <ErrorNote error={error} />
     <div class="actions">
-      <Select<Health> label="Health" value={health} disabled={saving} onChange={setHealth} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
+      <Select<Health> label="How is it going?" value={health} disabled={saving} onChange={setHealth} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
       <Button kind="primary" disabled={saving || blank(words)} onClick={() => void save()}>Save changes</Button>
       <Button disabled={saving} onClick={() => setClosing(true)}>Cancel</Button>
     </div>

@@ -184,6 +184,16 @@ it("does not ease in a session that was already over when opened", async () => {
   expect(section()?.classList.contains("start-in")).toBe(false);
 });
 
+it("says once that it has ended: below for whoever can start it again, in the bar for everybody else", async () => {
+  fx.snap = ended();
+  await open(scheduled, [card]);
+  expect(section()?.textContent).toMatch(/This session has ended\.It ran .+\. The cards and the recap stay here\./);
+  expect(root.querySelector('.live-bar[data-phase="ended"]')).toBeNull();
+  await live({ ...ended(), canStart: false });
+  expect(section()).toBeNull();
+  expect(root.querySelector('.live-bar[data-phase="ended"]')?.textContent).toContain("Ended");
+});
+
 it("uses token timings and holds still under reduced motion", () => {
   const css = readFileSync(resolve(__dirname, "../src/styles.css"), "utf8");
   expect(css).toContain(".creative-app .start.start-in { animation: creative-in var(--dur-enter) var(--ease) both; }");

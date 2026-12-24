@@ -322,6 +322,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    empty icon column is not drawn and the marks line up with the menu's edge like the icons of every other menu. */
 .mini-menu[aria-label="Reactions"] .mi-ic:empty { display: none; }
 /* Forced colours drop the warm wash of a raised hand, leaving only a hairline: the pressed hand fills with Highlight. */
+/* The session's name stands right above the live bar here, so the bar does not write it again (it stays in the bar's label). */
+.creative-app .live-bar[data-phase="live"] .live-bar-title { display: none; }
+/* Nobody else can join a session on this device, so there is no hand to raise and nobody to react to. */
+.creative-app.alone .live-bar-group:has(.live-hand), .creative-app.alone .thumb-dock [aria-label="Raise hand"] { display: none; }
 @media (forced-colors: active) { .creative-app .live-bar .live-hand[aria-pressed="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; } }
 .creative-app .react-float-line { padding: 1px var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--ground); color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 .creative-app .lane { min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: calc(var(--sp-25) + 1px); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); transition: background-color var(--dur-fast) var(--ease); }

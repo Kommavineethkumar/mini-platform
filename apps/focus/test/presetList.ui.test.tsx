@@ -38,6 +38,13 @@ it("takes a saved length off, and Undo puts it back where it stood and picked as
   expect(document.activeElement).toBe(button("Remove Wrting, 40 minutes"));
 });
 
+it("starts with four lengths in plain words, each under Add or remove a length", async () => {
+  host.store().delete(KEY);
+  await mount();
+  expect(root.querySelector("details.custom > summary")?.textContent).toBe("Add or remove a length");
+  expect(rows()).toEqual(["Short block", "Deep block", "Long block", "Full hour"]);
+});
+
 it("keeps the last length: it has no Remove", async () => {
   host.store().set(KEY, [SAVED[0]]);
   await mount();

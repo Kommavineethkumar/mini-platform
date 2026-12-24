@@ -172,7 +172,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
     <div class="dep-add">
       <span class="tb-ctl dep-find">
         <Icon name="search" size={13} />
-        <input class="inp sm" type="search" aria-label="Find a task that blocks this one" placeholder="Add a blocker: search tasks" value={query} maxLength={80} disabled={!finderAvailable}
+        <input class="inp sm" type="search" aria-label="Find a task that blocks this one" placeholder="Search for the task this one waits on" value={query} maxLength={80} disabled={!finderAvailable}
           onInput={(e) => changeQuery(e.currentTarget.value)}
           onKeyDown={(e) => {
             // Enter takes the first task found; Down goes into the list
@@ -217,7 +217,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
       )}
       {/* Keep the finder mounted so it retains its text. Closed controls must not win the task sheet's initial focus. */}
       <details class="set-disc" open={hasBlockers || undefined} onToggle={(event) => setFinderExpanded(event.currentTarget.open)}>
-        <summary hidden={hasBlockers}>Add a blocker</summary>
+        <summary hidden={hasBlockers}>Waiting on another task?</summary>
         {blockers.length === 0 && <EmptyPanel size="inline" icon={null} class="tb-flush" title="Nothing is holding this task up." />}
         {finder}
       </details>

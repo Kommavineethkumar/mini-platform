@@ -100,7 +100,7 @@ it.skipIf(!fixture.base)("renders the scoped snapshot outcome from a disposable 
   try {
     await act(async () => { render(<App />, root); });
     if (fixture.release) {
-      const gates = [...root.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(el => el.textContent?.trim() === "Release gates")!;
+      const gates = [...root.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(el => el.textContent?.trim() === "Milestones")!;
       await act(async () => { gates.click(); });
       const capture = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Capture release snapshot");
       await vi.waitFor(() => expect(capture()?.disabled).toBe(false));

@@ -116,16 +116,16 @@ it("lists the installed apps' sources in More, remembers a change, and returns f
   expect(moreButton()?.getAttribute("aria-haspopup")).toBe("menu");
   await openMore();
   expect(moreButton()?.getAttribute("aria-expanded")).toBe("true");
-  expect(menuRow("Tasks due")?.getAttribute("aria-current")).toBe("true");
-  expect(menuRow("Focus sessions")?.getAttribute("aria-current")).toBe("true");
-  expect(menuRow("Capital hours")).toBeUndefined();
-  await act(() => need(menuRow("Focus sessions"), "Focus sessions").click());
+  expect(menuRow("Show tasks due")?.getAttribute("aria-current")).toBe("true");
+  expect(menuRow("Show focus sessions")?.getAttribute("aria-current")).toBe("true");
+  expect(menuRow("Show Capital hours")).toBeUndefined();
+  await act(() => need(menuRow("Show focus sessions"), "Focus sessions").click());
   expect(menu()).toBeNull();
   expect(document.activeElement).toBe(moreButton());
   expect(mock.cap).toHaveBeenCalledWith("storage.kv", "set", { key: SHOWN_KEY, value: expect.objectContaining({ board: true, focus: false }) });
   await openMore();
-  expect(menuRow("Focus sessions")?.getAttribute("aria-current")).toBeNull();
-  expect(menuRow("Tasks due")?.getAttribute("aria-current")).toBe("true");
+  expect(menuRow("Show focus sessions")?.getAttribute("aria-current")).toBeNull();
+  expect(menuRow("Show tasks due")?.getAttribute("aria-current")).toBe("true");
 });
 
 it("marks More with a dot when Board is unavailable and retries it once from the menu", async () => {
@@ -136,8 +136,8 @@ it("marks More with a dot when Board is unavailable and retries it once from the
   await vi.waitFor(() => expect(root.querySelector(".more-dot")).toBeTruthy());
   expect(moreButton()?.title).toContain("not available here");
   await openMore();
-  expect(menuRow("Tasks due")?.textContent).toContain("Not available here");
-  await act(async () => need(menuRow("Retry Tasks due"), "Retry Tasks due").click());
+  expect(menuRow("Show tasks due")?.textContent).toContain("Not available here");
+  await act(async () => need(menuRow("Try tasks due again"), "Try tasks due again").click());
   expect(read).toHaveBeenCalledTimes(2);
   await vi.waitFor(() => expect(root.querySelector(".more-dot")).toBeNull());
 });
