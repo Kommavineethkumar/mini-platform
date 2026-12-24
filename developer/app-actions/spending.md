@@ -7,6 +7,7 @@ Write down what you spend in a few seconds, and see where the month's money goes
 | Action | What it does | |
 | --- | --- | --- |
 | [See a month's spending](#see-a-months-spending) | Returns a month's total, the total of each category, how it compares with the month before, what is left of the limit, and its entries, newest first. | Reads |
+| [See what is left, with bills and shared costs](#see-what-is-left-with-bills-and-shared-costs) | Answers money questions that need more than one app: what is left this month or of a budget, whether something still fits in it, what was spent in all, what is still to pay, and who owes what. | Reads |
 | [Search spending](#search-spending) | Finds entries in all months by their words, note, category or amount, newest first, with how many there are and what they add up to. | Reads |
 | [See categories, limits and currency](#see-categories-limits-and-currency) | Returns the currency, the monthly limits, the categories (hidden ones too) and which months have entries. | Reads |
 | [Export spending as CSV](#export-spending-as-csv) | Returns a month, or everything, as the text of a CSV file with date, description, category, amount, currency and note. | Reads |
@@ -25,7 +26,7 @@ Write down what you spend in a few seconds, and see where the month's money goes
 
 `spending.month.v1`
 
-Returns a month's total, the total of each category, how it compares with the month before, what is left of the limit, and its entries, newest first. Use this when the person asks how much they spent.
+Returns a month's total, the total of each category, how it compares with the month before, what is left of the limit, and its entries, newest first. Use this when the person asks how much they spent. With bills and shared costs counted too, use spending.overview.v1.
 
 **Changes nothing. Nobody is asked.**
 
@@ -75,6 +76,98 @@ const out = await ctx.invoke("spending.month.v1", {});
 | `entries[].addedBy` | string | The app that wrote it for the person, like Bills. |
 | `more` | integer | Entries left out by limit. |
 | `text` | string | The total, how it compares and each category in words, to keep in a note. No single entries. Empty for a month without any. |
+
+## See what is left, with bills and shared costs
+
+`spending.overview.v1`
+
+Answers money questions that need more than one app: what is left this month or of a budget, whether something still fits in it, what was spent in all, what is still to pay, and who owes what. Joins Spending, Bills and Shared costs, counts a payment that stands in two of them once, takes only the person's own part of a shared cost, and keeps each currency apart. The sums are worked out here: give them as they are with their parts from “text”, never add or convert yourself, and say what is in “notIncluded” and “maybeSame”. It only reads. It gives no advice about saving or investing.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("spending.overview.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `month` | string | Like 2026-12. Without it, this month. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `month` | string |  |
+| `limit` | number or null | The monthly limit set in Spending. |
+| `left` | number or null | limit - spent - billsToCome. Null without a limit. |
+| `currency` | string | ISO 4217 code of every amount beside it. |
+| `inSpending` | number | The month's entries in Spending. |
+| `entries` | integer |  |
+| `paidBills` | object | Paid, and not in Spending. |
+| `paidBills.total` | number |  |
+| `paidBills.items` | list of objects | The largest. |
+| `paidBills.items[].what` | string |  |
+| `paidBills.items[].amount` | number |  |
+| `paidBills.items[].estimated` | boolean | An estimate, because the bill changes each time. |
+| `paidBills.more` | integer | Left out of items. |
+| `sharedParts` | object | The person's own part of shared costs, where it is not in Spending. |
+| `sharedParts.total` | number |  |
+| `sharedParts.items` | list of objects | The largest. |
+| `sharedParts.items[].what` | string |  |
+| `sharedParts.items[].amount` | number |  |
+| `sharedParts.items[].estimated` | boolean | An estimate, because the bill changes each time. |
+| `sharedParts.more` | integer | Left out of items. |
+| `countedOnce` | object |  |
+| `countedOnce.total` | number | Taken off the sum. |
+| `countedOnce.items` | list of objects | What stood in two places. amount was taken off; 0 when it had not been added twice. |
+| `countedOnce.items[].text` | string |  |
+| `countedOnce.items[].amount` | number |  |
+| `countedOnce.more` | integer |  |
+| `spent` | number | inSpending + paidBills + sharedParts - countedOnce. |
+| `billsToCome` | object |  |
+| `billsToCome.total` | number |  |
+| `billsToCome.items` | list of objects | The largest. |
+| `billsToCome.items[].what` | string |  |
+| `billsToCome.items[].amount` | number |  |
+| `billsToCome.items[].estimated` | boolean | An estimate, because the bill changes each time. |
+| `billsToCome.more` | integer | Left out of items. |
+| `maybeSame` | list of objects | Two that may be the same payment. Counted as two: ask the person. |
+| `maybeSame[].text` | string |  |
+| `maybeSame[].amount` | number |  |
+| `otherCurrencies` | list of objects | The same for amounts in other currencies. They are in none of the sums above. |
+| `otherCurrencies[].currency` | string | ISO 4217 code of every amount beside it. |
+| `otherCurrencies[].inSpending` | number | The month's entries in Spending. |
+| `otherCurrencies[].entries` | integer |  |
+| `otherCurrencies[].paidBills` | object | Paid, and not in Spending. |
+| `otherCurrencies[].paidBills.total` | number |  |
+| `otherCurrencies[].paidBills.items` | list of objects | The largest. |
+| `otherCurrencies[].paidBills.more` | integer | Left out of items. |
+| `otherCurrencies[].sharedParts` | object | The person's own part of shared costs, where it is not in Spending. |
+| `otherCurrencies[].sharedParts.total` | number |  |
+| `otherCurrencies[].sharedParts.items` | list of objects | The largest. |
+| `otherCurrencies[].sharedParts.more` | integer | Left out of items. |
+| `otherCurrencies[].countedOnce` | object |  |
+| `otherCurrencies[].countedOnce.total` | number | Taken off the sum. |
+| `otherCurrencies[].countedOnce.items` | list of objects | What stood in two places. amount was taken off; 0 when it had not been added twice. |
+| `otherCurrencies[].countedOnce.more` | integer |  |
+| `otherCurrencies[].spent` | number | inSpending + paidBills + sharedParts - countedOnce. |
+| `otherCurrencies[].billsToCome` | object |  |
+| `otherCurrencies[].billsToCome.total` | number |  |
+| `otherCurrencies[].billsToCome.items` | list of objects | The largest. |
+| `otherCurrencies[].billsToCome.more` | integer | Left out of items. |
+| `otherCurrencies[].maybeSame` | list of objects | Two that may be the same payment. Counted as two: ask the person. |
+| `otherCurrencies[].maybeSame[].text` | string |  |
+| `otherCurrencies[].maybeSame[].amount` | number |  |
+| `owed` | object |  |
+| `owed.lines` | list of strings | Who pays whom, as it stands today. |
+| `owed.balances` | list of objects |  |
+| `owed.balances[].currency` | string |  |
+| `owed.balances[].youOwe` | number |  |
+| `owed.balances[].owedToYou` | number |  |
+| `notIncluded` | list of strings | Apps and groups that could not be read, and why. |
+| `text` | string | The whole answer in words: the sum, its parts, what was counted once and who owes what. |
 
 ## Search spending
 

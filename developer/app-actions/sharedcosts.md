@@ -9,6 +9,7 @@ Write down who paid what in a group, and see who owes whom with the fewest payme
 | [List groups](#list-groups) | The groups that share costs, each with its people, whether anything is left to settle, and the person's own balance. | Reads |
 | [See who owes whom](#see-who-owes-whom) | Each person's balance in a group, and the fewest payments that make everyone even. | Reads |
 | [See who owes whom in every group](#see-who-owes-whom-in-every-group) | The fewest payments that make everyone even, for every group in use at once. | Reads |
+| [See my own part between two days](#see-my-own-part-between-two-days) | What the person themselves paid for all their groups between two days, what their own part of it came to, and what they gave or got to settle up, with a sum for each currency. | Reads |
 | [List a group's costs](#list-a-groups-costs) | A group's costs and payments, newest first, with who paid and each person's part, and its balances. | Reads |
 | [Explain a balance](#explain-a-balance) | How one person's balance came about: every cost and payment that changed it, oldest first. | Reads |
 | [Write a summary to share](#write-a-summary-to-share) | Plain text that says who pays whom, for the person to paste into a chat. | Reads |
@@ -175,6 +176,47 @@ It takes nothing.
 | `groups[].payments[].text` | string |  |
 | `count` | integer | Payments left to settle, in all groups. |
 | `text` | string | The same as a list to keep in a note. Empty when everyone is even. |
+
+## See my own part between two days
+
+`sharedcosts.mine.v1`
+
+What the person themselves paid for all their groups between two days, what their own part of it came to, and what they gave or got to settle up, with a sum for each currency. Nothing is converted. Use this when they ask what shared costs cost them. For what is left of the month's money, use spending.overview.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("sharedcosts.mine.v1", { from: "…", to: "…" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `from` (needed) | string | First day, like 2026-12-01. |
+| `to` (needed) | string | Last day, included. At most 400 days in all. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `lines` | list of objects |  |
+| `lines[].id` | string |  |
+| `lines[].group` | string |  |
+| `lines[].currency` | string | ISO 4217 code. |
+| `lines[].kind` | string | cost or payment. |
+| `lines[].date` | string |  |
+| `lines[].what` | string |  |
+| `lines[].paid` | number | What the person paid. |
+| `lines[].part` | number | Their own part of a cost. For a payment: what they got. |
+| `lines[].person` | string | For a payment: the other one. |
+| `sums` | list of objects | The costs together. Payments between people only settle them, so they are not in here. |
+| `sums[].currency` | string |  |
+| `sums[].paid` | number |  |
+| `sums[].part` | number |  |
+| `leftOut` | list of objects | Groups nothing can be said about. |
+| `leftOut[].group` | string |  |
+| `leftOut[].why` | string |  |
 
 ## List a group's costs
 

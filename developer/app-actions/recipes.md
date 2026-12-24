@@ -24,6 +24,8 @@ Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with 
 | [Pause a routine](#pause-a-routine) | Stops a routine running on its schedule until it is resumed. | Changes |
 | [Skip a routine's next run](#skip-a-routines-next-run) | Leaves out the next run of a routine that is on, or every run due before a time you give; it then goes on by itself. | Changes |
 | [Resume a routine](#resume-a-routine) | Turns a paused routine back on and clears its failure count. | Changes |
+| [Pause all routines](#pause-all-routines) | Pauses every routine at once: nothing starts by itself, on its schedule or because something happened, until recipes.routines.resume.v1 or until a time you give, when it ends by itself. | Changes |
+| [Turn all routines back on](#turn-all-routines-back-on) | Ends the pause of all routines now. | Changes |
 | [Run a routine now](#run-a-routine-now) | Runs a routine now without waiting for its schedule. | Changes |
 | [Put back a deleted routine](#put-back-a-deleted-routine) | Puts a routine deleted in the last 30 days back as it was, with its schedule and run history. | Changes |
 | [Register a routine again](#register-a-routine-again) | Registers a saved routine with Mini's scheduler as it is, which changes nothing about the routine itself. | Changes |
@@ -299,7 +301,7 @@ const out = await ctx.invoke("recipes.text.join.v1", { parts: [] });
 
 `recipes.routine.list.v1`
 
-The routines, with their schedule, next run, whether the host paused them and why, and recent history.
+The routines, with their schedule, next run, whether the host paused them and why, and recent history. While all routines are paused, paused says since and until when.
 
 **Changes nothing. Nobody is asked.**
 
@@ -314,6 +316,9 @@ It takes nothing.
 | Field | Type | What it is |
 | --- | --- | --- |
 | `routines` | list of objects |  |
+| `paused` | object | Only while all routines are paused (recipes.routines.pause.v1): since when, and until when if a time was given. |
+| `paused.since` | number |  |
+| `paused.until` | number |  |
 
 ## List the events routines wait for
 
@@ -382,6 +387,7 @@ const out = await ctx.invoke("recipes.run.v1", { id: "<its id>" });
 | `list.id` | string | At most 80 characters. |
 | `list.n` | integer | Its place in the list, from 0. At least 0. |
 | `list.name` | string | What this run is for, by name. At most 200 characters. |
+| `list.again` | boolean | The person said to run this thing again, though its last run may have finished. |
 | `next` | string | The id of an earlier run of this recipe that left out part of a long list: this run does the ones that one did not come to (taken only from the person or Recipes' own view) At most 200 characters. |
 | `fromTeam` | list of strings | Names of the inputs that hold what teammates answered. The agent is told that these are data, and its part runs no looser than Ask. |
 
@@ -601,6 +607,60 @@ const out = await ctx.invoke("recipes.routine.resume.v1", { id: "<its id>" });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `routine` | object |  |
+| `undo` | object | How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. |
+
+## Pause all routines
+
+`recipes.routines.pause.v1`
+
+Pauses every routine at once: nothing starts by itself, on its schedule or because something happened, until recipes.routines.resume.v1 or until a time you give, when it ends by itself. No routine is changed, times that pass meanwhile are not made up for, and the person's Run now still works. Used again while they are paused, it changes when the pause ends.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("recipes.routines.pause.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `until` | number | When routines run again by themselves, in milliseconds, at most a year ahead. Leave it out to pause until they are turned back on. |
+| `expected` | string | For an undo: the pause as the change left it. The action refuses if it has changed since. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `paused` | object | Since when they are paused, and until when if a time was given (milliseconds) |
+| `paused.since` | number |  |
+| `paused.until` | number |  |
+| `on` | number | How many routines are on and wait for the end of the pause. |
+| `undo` | object | How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. |
+
+## Turn all routines back on
+
+`recipes.routines.resume.v1`
+
+Ends the pause of all routines now. Only the ones that were on run again: one that was switched off by itself, by the person or after failed runs, stays off. A pause the person made can only be ended by the person.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("recipes.routines.resume.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `expected` | string | For an undo: the pause as the change left it. The action refuses if it has changed since. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` | number | How many routines are on. |
 | `undo` | object | How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. |
 
 ## Run a routine now

@@ -148,7 +148,7 @@ const out = await ctx.invoke("files.read.v1", { path: "todo.md" });
 | `path` (needed) | string | A file in the workspace, like Invoices/March.csv. |
 | `maxBytes` | integer |  |
 | `trackRecent` | boolean | Set false for read-only comparisons that should not appear in Recent. |
-| `source` | boolean | Set true to get the text exactly as it was read in preview.source too, also for a csv file, for an edit guarded by the revision. |
+| `source` | boolean | Set true to get the text exactly as it was read in preview.source too, also for a csv file, to edit it and write it back. |
 
 **What comes back**
 

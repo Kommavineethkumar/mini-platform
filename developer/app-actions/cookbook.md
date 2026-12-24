@@ -166,6 +166,7 @@ It takes nothing.
 | `toBuy[].name` | string |  |
 | `toBuy[].amount` | string | Like “2” or “200 g”. |
 | `toBuy[].for` | list of strings | What each part of it is for. |
+| `toBuy[].whoGets` | string | Who said they get it, if anyone. |
 | `leftOver` | list of objects | What teammates said is left over of the dinners of the last days, the latest first. |
 | `leftOver[].name` | string |  |
 | `leftOver[].date` | string | The day of the dinner, YYYY-MM-DD. |

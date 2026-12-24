@@ -10,6 +10,7 @@ See which subscriptions and bills come out next, what they cost in a year, and w
 | [List all bills](#list-all-bills) | Lists every subscription and regular bill with its amount, next date and what it costs in a year, cancelled ones too, and what they cost together. | Reads |
 | [See one bill](#see-one-bill) | Returns one bill with its past payments, the prices it has had and what it has cost this year. | Reads |
 | [See the next 12 months](#see-the-next-12-months) | Returns this month and the eleven after it, each with its total and its bills. | Reads |
+| [See payments between two days](#see-payments-between-two-days) | Lists the payments of all bills between two days, past ones too, with a sum of what is paid, what waits to be paid and what is still coming. | Reads |
 | [Export the bills](#export-the-bills) | Returns every bill as a file: csv for a spreadsheet, which bills.import.v1 reads back exactly, or ics for a calendar, where each bill repeats as it is paid. | Reads |
 | [Check a list of bills before importing](#check-a-list-of-bills-before-importing) | Says what importing a CSV file would add, which bills are already here and which rows are left out and why. | Reads |
 | [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, or null. | Reads |
@@ -297,6 +298,43 @@ It takes nothing.
 | `months[].bills[].estimated` | boolean | The amount is an estimate, because the bill changes each time. |
 | `months[].bills[].times` | integer | Payments in the month. |
 | `months[].bills[].date` | string | The first of them. |
+
+## See payments between two days
+
+`bills.payments.v1`
+
+Lists the payments of all bills between two days, past ones too, with a sum of what is paid, what waits to be paid and what is still coming. A payment made by hand counts on the day it was paid. Use this when they ask which bills they paid in a month. For what is left of the month's money, use spending.overview.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("bills.payments.v1", { from: "…", to: "…" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `from` (needed) | string | First day, like 2026-12-01. |
+| `to` (needed) | string | Last day, included. At most 400 days in all. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `currency` | string | ISO 4217 code. |
+| `today` | string |  |
+| `payments` | list of objects |  |
+| `payments[].id` | string | The bill's id. |
+| `payments[].name` | string |  |
+| `payments[].date` | string | The payment's own day. |
+| `payments[].day` | string | The day it counts on: the one it was paid on, else its own. |
+| `payments[].amount` | number |  |
+| `payments[].estimated` | boolean | The amount is an estimate, because the bill changes each time. |
+| `payments[].state` | "paid", "waiting", "coming" | waiting: its day has come, and it is not marked as paid. |
+| `paid` | number | Sum. |
+| `waiting` | number | Sum. |
+| `coming` | number | Sum. |
 
 ## Export the bills
 

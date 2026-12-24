@@ -506,8 +506,8 @@ const out = await ctx.invoke("trips.update.v1", { trip: "…" });
 | `when` | string | For a trip without dates, roughly when, like “Some time in May”. At most 80 characters. |
 | `places` | string | The places it goes to, like “Florence, Pisa, Lucca”. At most 200 characters. |
 | `note` | string | At most 2000 characters. |
-| `movePlan` | boolean | True to move everything on the plan by as many days as the first day moves. Bookings keep their dates. |
-| `moveOnly` | list of strings | With movePlan, the ids of the only things on the plan to move. Left out: everything. |
+| `movePlan` | boolean | True to move everything on the plan, and the days of what is still to do before the trip, by as many days as the first day moves. Bookings keep their dates. |
+| `moveOnly` | list of strings | With movePlan, the ids of the only things on the plan or to do before to move. Left out: everything. |
 
 **What comes back**
 
