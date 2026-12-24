@@ -99,6 +99,7 @@ import { walkthroughOn } from "./walkthroughState";
 import { teamFound } from "../teamFound";
 import { startTeamGroups, teamGroupAsk } from "../teamGroups";
 import { startTeamTakes, teamTakeAsk } from "../teamTakes";
+import { startTeamWants, teamFindAsk, teamWantAsk } from "../teamWants";
 import { startTeamPassages, teamLineFor, teamPassageAsk } from "../teamPassages";
 import { pickLabel, pickTab } from "../teamPicks";
 import { askTeamLink, teamLinkAsk } from "../teamLinks";
@@ -146,6 +147,8 @@ const LazyVideoNotes = lazyModule(() => import("./VideoNotes").then((m) => m.Vid
 const LazyReadLaterPage = lazyModule(() => import("./ReadLater").then((m) => m.ReadLaterPage));
 const LazyPageUpdatesPage = lazyModule(() => import("./PageUpdates").then((m) => m.PageUpdatesPage));
 const LazyTeamPageDialog = lazyModule(() => import("./TeamPageDialog").then((m) => m.TeamPageDialog));
+const LazyTeamWantDialog = lazyModule(() => import("./TeamWantDialog").then((m) => m.TeamWantDialog));
+const LazyTeamFindDialog = lazyModule(() => import("./TeamWantDialog").then((m) => m.TeamFindDialog));
 const LazyTeamTakeDialog = lazyModule(() => import("./TeamTakeDialog").then((m) => m.TeamTakeDialog));
 const LazyTeamPassageDialog = lazyModule(() => import("./TeamPassageDialog").then((m) => m.TeamPassageDialog));
 const LazyTeamGroupDialog = lazyModule(() => import("./TeamGroupDialog").then((m) => m.TeamGroupDialog));
@@ -763,6 +766,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     stops.push(startTeamGroups());
     stops.push(startTeamPassages());
     stops.push(startTeamTakes());
+    stops.push(startTeamWants());
     stops.push(startTeamSites());
     stops.push(startTeamWatches());
     stops.push(startSiteSearches());
@@ -2146,6 +2150,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       {teamSiteAsk.value && <LazyTeamSiteDialog />}
       {teamWatchAsk.value && <LazyTeamWatchDialog />}
       {teamPassageAsk.value && <LazyTeamPassageDialog />}
+      {teamWantAsk.value && <LazyTeamWantDialog />}
+      {teamFindAsk.value && <LazyTeamFindDialog />}
       {teamTakeAsk.value && <LazyTeamTakeDialog />}
       {teamGroupAsk.value && <LazyTeamGroupDialog />}
       {(packetOpen || packetRevision) && <LazyPacketDialog key={packetRevision?.snapshotId ?? "new-packet"} revisionLink={packetRevision ?? undefined}

@@ -153,6 +153,7 @@ export function useSharedList(team: CollabScope | undefined, today: string): Sha
         return { message: `${lineText(out.line)}${out.moved ? ` is now under ${groupName(out.line.group)}` : " is saved"}.`, undo: back };
       },
       async remove(what) {
+        const read = () => readShared((room?.entries() ?? []) as readonly SharedEntry[]), was = read().gets;
         const { out, back } = await change((s) => {
           const gone = linesOf(s).filter((l) => ("ids" in what ? what.ids.includes(l.id) : "ticked" in what ? !isLeft(l) : true));
           if (!gone.length) throw problem("ids" in what ? GONE : "ticked" in what ? "Nothing is ticked." : "The shopping list is empty.", "not_found");
@@ -160,7 +161,12 @@ export function useSharedList(team: CollabScope | undefined, today: string): Sha
           return gone;
         }, keepBought);
         told({ shopping: "everything" in what ? "emptied it" : "ticked" in what ? "cleared what was bought" : out.length === 1 ? "took a thing off" : `took ${out.length} things off` });
-        return { message: "everything" in what ? "Emptied the shared list." : out.length === 1 ? `Took ${out[0]?.name} off the list.` : `Took ${counted(out.length, "ticked thing")} off the list.`, undo: back };
+        return { message: "everything" in what ? "Emptied the shared list." : out.length === 1 ? `Took ${out[0]?.name} off the list.` : `Took ${counted(out.length, "ticked thing")} off the list.`, undo: async () => {
+          await back();
+          // Back on the list, it is mine to get again. What someone else had said is theirs to say.
+          const cur = read(), again = out.filter((l) => was[l.id]?.id === me.id && !cur.gets[l.id] && cur.shopping.lines[l.id] && !cur.got[l.id]);
+          try { await send(again.map((l) => ({ op: "set", id: getsKey(l.id), value: { name: me.name } }))); } catch (e) { throw plain(e); }
+        } };
       },
     },
   };

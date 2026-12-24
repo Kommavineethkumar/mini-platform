@@ -1,6 +1,6 @@
 // The page watcher's actions, answered by the Browser's headless worker, so all of it works with no Browser view open.
 // What each takes and answers is documented in docs/design/page-watch.md; the deciding is core/step.ts, the reading load.ts.
-import { admit, dayOf, emptyLedger, finished, started, type Conditions, type Ledger } from "../core/backgroundLimits";
+import { admit, dayOf, emptyLedger, finished, started, type Conditions, type Ledger, type Power } from "../core/backgroundLimits";
 import { readPartRef, type PartRef } from "../core/pagePart";
 import { onNeverList, readNeverList, NEVER_KV_KEY } from "../core/lookAgain";
 import { blockedBy, parsePolicy } from "../core/orgRules";
@@ -148,16 +148,16 @@ const troubleState = async (ctx: Ctx): Promise<TroubleState> => (await get<Troub
 // ------------------------------------------------------------------ the schedule
 
 /** One entry of the host's scheduler for all watches, there only while something is watched. Written only when it has to change. */
-async function syncSchedule(ctx: Ctx, watches: readonly Watch[]): Promise<void> {
-  const every = tickMinutes(watches);
+async function syncSchedule(ctx: Ctx, watches: readonly Watch[], behind = false): Promise<void> {
+  const every = tickMinutes(watches, behind);
   const held = ((await ctx.cap("schedule", "list", {}))?.schedules as { id?: string; enabled?: boolean; spec?: { kind?: string; minutes?: number } }[] | undefined)?.find((s) => s.id === TICK_ID);
   if (every === null) { if (held) await ctx.cap("schedule", "remove", { id: TICK_ID }); return; }
   if (held?.enabled && held.spec?.kind === "every" && held.spec.minutes === every) return;
   await ctx.cap("schedule", "set", { id: TICK_ID, action: TICK_ACTION, every: `${every}m`, enabled: true, label: "Check the pages you watch" });
 }
 
-/** What is known about the computer now. A place for battery, memory and "Pause background work" (core/backgroundLimits.ts `Conditions`). */
-const conditions = async (_ctx: Ctx): Promise<Conditions> => ({});
+/** Free memory, a busy processor, the battery and "Pause background work" (core/backgroundLimits.ts). An older Mini cannot say: nothing waits then. */
+const conditions = async (ctx: Ctx): Promise<Conditions> => ((await ctx.cap("host.webview", "conditions", {}).catch(() => null)) as Conditions | null) ?? {};
 
 // ------------------------------------------------------------------ one check
 
@@ -196,14 +196,14 @@ async function save(ctx: Ctx, before: Watch, s: Settled): Promise<Ran | null> {
 }
 
 /** Read the page and judge it. A check that breaks is a failed one like any other: a watch never stays due without a word. */
-async function runCheck(ctx: Ctx, w: Watch, allowed: { loadMs: number; loadBytes: number }): Promise<{ settled: Settled; bytes: number }> {
+async function runCheck(ctx: Ctx, w: Watch, allowed: { loadMs: number; loadBytes: number }, o: { waiting: boolean; power?: Power }): Promise<{ settled: Settled; bytes: number }> {
   const from = Date.now(), blocked = blockedFor(ctx, w.owner);
   if (blocked(w.url)) return { settled: failed(w, "blocked", { now: from, ms: 0 }), bytes: 0 };
-  const [memory, page] = await Promise.all([readMemory(ctx, w.id), loadPage(ctx, w.url, { ...(w.via ? { via: w.via } : {}), ...(w.part ? { part: w.part } : {}), allowed, ...enoughFor(w.rule, w.shop, blocked) }).catch((e): Loaded => {
+  const [memory, page] = await Promise.all([readMemory(ctx, w.id), loadPage(ctx, w.url, { ...(w.via ? { via: w.via } : {}), ...(w.part ? { part: w.part } : {}), allowed, waiting: o.waiting, ...enoughFor(w.rule, w.shop, blocked) }).catch((e): Loaded => {
     ctx.log?.("page watch: a page could not be read", String((e as { code?: string })?.code ?? "error"));
     return { ok: false, problem: "mini_error", bytes: 0 };
   })]);
-  const took = () => ({ now: Date.now(), ms: Date.now() - from });
+  const took = () => ({ now: Date.now(), ms: Date.now() - from, ...(o.power ? { power: o.power } : {}) });
   let watch = w, s: Settled;
   if (!page.ok) s = failed(w, page.problem, { ...took(), ...(page.retryAfter ? { retryAfter: page.retryAfter } : {}) });
   else if (blocked(page.reading.url)) s = failed(w, "blocked", took());
@@ -229,14 +229,15 @@ async function runCheck(ctx: Ctx, w: Watch, allowed: { loadMs: number; loadBytes
 }
 
 /** Load a page within what background pages may cost, and count it. `held` says until when it has to wait. */
-export async function withinLimits<T>(ctx: Ctx, id: string, ask: { dueAt?: number; byPerson: boolean }, load: (allowed: { loadMs: number; loadBytes: number }) => Promise<{ out: T; bytes: number }>): Promise<{ out: T } | { held: number; why: Waits }> {
+export async function withinLimits<T>(ctx: Ctx, id: string, ask: { dueAt?: number; byPerson: boolean }, load: (allowed: { loadMs: number; loadBytes: number }, power?: Power) => Promise<{ out: T; bytes: number }>): Promise<{ out: T } | { held: number; why: Waits }> {
+  const computer = await conditions(ctx);
   const now = Date.now(), ledger = (await get<Ledger>(ctx, WATCH_KV.ledger)) ?? emptyLedger(now);
-  const may = admit(ledger, { dueAt: ask.dueAt ?? now, byPerson: ask.byPerson }, now, await conditions(ctx));
+  const may = admit(ledger, { dueAt: ask.dueAt ?? now, byPerson: ask.byPerson }, now, computer);
   if (!may.go) return { held: may.retryAt, why: may.why };
   await ctx.cap("storage.kv", "set", { key: WATCH_KV.ledger, value: started(ledger, id, now) });
   let bytes: number | undefined;
   try {
-    const r = await load(may);
+    const r = await load(may, computer.power);
     bytes = r.bytes;
     return { out: r.out };
   } finally {
@@ -245,7 +246,7 @@ export async function withinLimits<T>(ctx: Ctx, id: string, ask: { dueAt?: numbe
   }
 }
 async function lookAt(ctx: Ctx, w: Watch, byPerson: boolean): Promise<Settled | { held: number; why: Waits }> {
-  const r = await withinLimits(ctx, w.id, { ...(w.nextAt ? { dueAt: w.nextAt } : {}), byPerson }, async (allowed) => { const { settled, bytes } = await runCheck(ctx, w, allowed); return { out: settled, bytes }; });
+  const r = await withinLimits(ctx, w.id, { ...(w.nextAt ? { dueAt: w.nextAt } : {}), byPerson }, async (allowed, power) => { const { settled, bytes } = await runCheck(ctx, w, allowed, { waiting: byPerson, ...(power ? { power } : {}) }); return { out: settled, bytes }; });
   return "held" in r ? r : r.out;
 }
 const heldNow = (retryAt: number) => fail("conflict", "Mini is busy with other pages. Try again in a moment.", { reason: "held", retryAt });
@@ -437,7 +438,7 @@ export const watchActions = {
     const cannot = (problem: ProblemCode) => fail("unavailable", problemWords(problem), { reason: problem });
     if (blocked(url)) throw cannot("blocked");
     // Sent on to a site that is not allowed: what came is not read, and the page is not opened for more.
-    const r = await withinLimits(ctx, "prices", { byPerson: who.kind === "person" }, async (allowed) => { const page = await loadPage(ctx, url, { allowed, enough: (p) => blocked(p.url) || plansOf(p).length > 0 }); return { out: page, bytes: page.bytes }; });
+    const r = await withinLimits(ctx, "prices", { byPerson: who.kind === "person" }, async (allowed) => { const page = await loadPage(ctx, url, { allowed, waiting: who.kind === "person", enough: (p) => blocked(p.url) || plansOf(p).length > 0 }); return { out: page, bytes: page.bytes }; });
     if ("held" in r) throw heldNow(r.held);
     if (!r.out.ok) throw cannot(r.out.problem);
     const problem = blocked(r.out.reading.url) ? "blocked" : readingProblem(r.out.reading, url);
@@ -489,7 +490,7 @@ export const watchActions = {
       // After all of them, so what matched in one go is one notice.
       await tellTrouble(ctx, waits).catch(() => {});
       await follow(ctx);
-      await syncSchedule(ctx, await readWatches(ctx)).catch(() => {});
+      await syncSchedule(ctx, await readWatches(ctx), checked < due.length).catch(() => {});
     }
     return { checked, matched, waiting: Math.max(0, due.length - checked) };
   },
