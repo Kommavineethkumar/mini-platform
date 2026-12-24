@@ -28,6 +28,7 @@ import { LazyParts } from "./parts/LazyParts";
 import { followSet, watchFolders } from "./liveWatch";
 import { lazyModule } from "./lazy";
 import { isFullPath } from "@mini/kit/src/workspacePath";
+import { askForFolder, lookForFolder } from "@mini/sdk/workspaceFolder";
 import { fileToOpen, openPath } from "./openPath";
 import { type Lang, MAX_OPEN_BYTES, basename, dirname, extname, fileUrlPath, folderHints, isMarkdownPath, join, kindLabel, langOf, looksBinary, relPath, toHostPath, wrapsLines, langNamed } from "./paths";
 import { Reviews, parseReview, wrongProject, type Review } from "./review";
@@ -742,6 +743,8 @@ export function App() {
   /** List the folder and every expanded one again. `fresh`: a change just happened here, so a listing already running is not enough. */
   const reloadTree = useCallback((fresh: boolean) => { void loadDir("", fresh); expandedRef.current.forEach((p) => void loadDir(p, fresh)); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; }, [loadDir]);
   const refreshTree = useCallback(() => reloadTree(true), [reloadTree]);
+  // No folder yet: the tree comes as soon as there is one, without a reload.
+  useEffect(() => (noWorkspace ? lookForFolder(mini, () => void loadDir("")) : undefined), [noWorkspace, loadDir]);
   const expandedRef = useRef(expanded); expandedRef.current = expanded;
 
   /** Read a tab from disk, preserving a recovery draft even when the disk version is no longer readable. */
@@ -2808,8 +2811,8 @@ export function App() {
   return (
     <div ref={rootRef} class={`ed mini-root${compact ? " compact" : ""}${shell ? " in-shell" : ""}`}>
       {(noWorkspace || fatal) && !tab?.draft && !tab?.unavailable && <div class="center ed-blocker">{noWorkspace ?
-        <Empty icon="folder" title="No workspace folder yet" sub="Editor works on the folder of your current workspace. Set one in Settings › Workspaces, then come back."
-          action={<Button kind="primary" onClick={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "workspaces" } })}>Open Workspace settings</Button>} /> :
+        <Empty icon="folder" title="No workspace folder yet" sub="Editor opens the files in your workspace's folder, and there isn't one yet."
+          action={<Button kind="primary" icon="folder" onClick={() => askForFolder(mini)}>Set up a folder</Button>} /> :
         <Empty icon="warn" title="Editor can't open your files" sub={fatal!} action={<Button icon="refresh" onClick={() => { setFatal(null); void loadDir(""); }}>Try again</Button>} />}</div>}
       {/* Over the file while the drawer is open: a press beside the list puts it away, as with any menu. */}
       {showTree && compact && <button type="button" class="tree-scrim" tabIndex={-1} aria-label="Close the file list" onClick={() => setShowTree(false)} />}

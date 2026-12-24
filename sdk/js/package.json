@@ -81,6 +81,10 @@
       "types": "./src/broughtFile.ts",
       "default": "./src/broughtFile.ts"
     },
+    "./workspaceFolder": {
+      "types": "./src/workspaceFolder.ts",
+      "default": "./src/workspaceFolder.ts"
+    },
     "./kept": {
       "types": "./src/kept.ts",
       "default": "./src/kept.ts"

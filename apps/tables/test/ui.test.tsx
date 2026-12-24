@@ -248,6 +248,24 @@ describe("a table that is no file yet", () => {
     expect([host.text("Tea prices.csv"), host.title, line()]).toEqual(["Item,Price\r\nBlack,4.50\r\n<b>Green</b>,5\r\n", "Tea prices.csv", ""]);
   });
 
+  it("sets up a folder from the Save dialog where there is none, and saves by itself once it is there", async () => {
+    await mount();
+    await given(table);
+    host.fault = () => { throw Object.assign(new Error("no folder is available for this app (the workspace has no folder, or the granted folders do not exist)"), { code: "forbidden", detail: { reason: "no_workspace_folder" } }); };
+    await press("Save");
+    await press("Save table");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("This workspace has no folder to save in yet.");
+    await press("Set up a folder");
+    expect(host.opened.at(-1)).toMatchObject({ app: "core", view: "settings", params: { section: "workspaces", edit: "ws-a", focus: "folder" } });
+    await act(async () => { window.dispatchEvent(new Event("focus")); }); // back without one: still asked
+    await wait();
+    expect(document.querySelector("[role=dialog]")).not.toBeNull();
+    host.fault = undefined;
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await wait();
+    expect([host.text("Tea prices.csv"), host.title]).toEqual(["Item,Price\r\nBlack,4.50\r\n<b>Green</b>,5\r\n", "Tea prices.csv"]);
+  });
+
   it("is refused in words when it is not a table", async () => {
     await mount();
     await given({ name: "x", columns: "a", rows: [] });
