@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanWords, comingRows, draftTime, dueRow, entryId, inValue, minutesLeft, newDraft, nextPlanChange, noMorePlans, overOf, planLengths, planProblem, planRows, PLANS_ALL, whenInLine, whenWords, type InEntry } from "../src/focusTogether";
+import { cleanWords, comingRows, draftTime, dueRow, entryId, inValue, minutesLeft, movedValue, movedWords, newDraft, nextPlanChange, noMorePlans, overOf, planKey, planLengths, planProblem, planRows, PLANS_ALL, whenInLine, whenWords, type InEntry } from "../src/focusTogether";
 import { clashOf, clashWords } from "../src/nextEvent";
 
 const MIN = 60_000, at = (h: number, m = 0, s = 0, day = 3) => new Date(2026, 5, day, h, m, s).getTime();
@@ -129,4 +129,42 @@ it("finds the event at that time, the person's own before the team's", () => {
   expect(clashWords(must(during(ev("All hands", "15:00", "16:00"))), clock)).toBe("All hands is on the team schedule at 15:00.");
   expect(during(ev("Not theirs", "15:00", "16:00", { yours: false }), null, ev("Bad", "soon", "later"))).toBeUndefined();
   expect(clashOf(null, true, START, START + 1)).toBeUndefined();
+});
+
+describe("a plan that was moved", () => {
+  const terms = (start: number, minutes = 45, words = "") => ({ start, minutes, words }), FOUR = at(16), FIVE = at(17);
+  it("keeps what it was for as long as somebody may be in for that, the last few, and never what it is", () => {
+    const mine = inValue(terms(START), "me");
+    expect(movedValue(mine, terms(FOUR), "me", false)).toEqual(inValue(terms(FOUR), "me"));
+    const once = movedValue(mine, terms(FOUR), "me", true);
+    expect(once).toEqual({ ...inValue(terms(FOUR), "me"), was: [terms(START)] });
+    // Nobody went along yet, and it is moved again: the others are still in for the first time.
+    expect(movedValue(once, terms(FIVE), "me", false).was).toEqual([terms(START)]);
+    expect(movedValue(once, terms(FIVE), "me", true).was).toEqual([terms(START), terms(FOUR)]);
+    expect(movedValue(once, terms(START), "me", false)).toEqual(mine);
+    let v = mine;
+    for (let i = 1; i <= 6; i++) v = movedValue(v, terms(START + i * MIN), "me", true);
+    expect(v.was?.map((w) => (w.start - START) / MIN)).toEqual([3, 4, 5]);
+    expect(planProblem("p1:me", v)).toBeNull();
+    for (const was of [3, [1], [terms(START + 1)], [terms(START, 5)], Array.from({ length: 4 }, () => terms(START))]) expect(planProblem("p1:me", { ...mine, was })).toBe("was");
+  });
+  it("is told on the line of whoever is still in for what it was, by its newest move, and only while there is something to go along with", () => {
+    const moved = e("asha", { start: FOUR, was: [terms(START)] });
+    const [old, now] = planRows([e("me"), e("ben"), moved], "me", NOW);
+    expect(old).toMatchObject({ start: START, names: ["ben"], moved: { by: "asha", name: "asha", start: FOUR, key: planKey("p1", terms(FOUR)) } });
+    expect(now).toMatchObject({ key: planKey("p1", terms(FOUR)), names: ["asha"] });
+    expect(now?.moved).toBeUndefined();
+    expect(planRows([e("me"), moved, e("ben", { start: FIVE, was: [terms(START)], at: NOW })], "me", NOW)[0]?.moved?.by).toBe("ben");
+    // My own move is no news to me, another plan's tag is another plan, and one that has begun is not to be joined any more.
+    expect(planRows([e("ben"), e("me", { start: FOUR, was: [terms(START)] })], "me", NOW)[0]?.moved).toBeUndefined();
+    expect(planRows([e("me"), e("asha", { tag: "p2", start: FOUR, was: [terms(START)] })], "me", NOW)[0]?.moved).toBeUndefined();
+    expect(planRows([e("me", { start: FOUR }), e("asha", { was: [terms(FOUR)] })], "me", START + MIN).find((r) => r.me)?.moved).toBeUndefined();
+  });
+  it("is said in a few words", () => {
+    const from = terms(START, 45, "Writing");
+    expect(movedWords(from, terms(FOUR, 45, "Writing"), NOW, clock)).toBe("moved it to 16:00");
+    expect(movedWords(from, terms(at(9, 0, 0, 4), 60, "Writing"), NOW, clock)).toBe("moved it to tomorrow at 9:00, for 60 min");
+    expect(movedWords(from, terms(START, 60, "Writing"), NOW, clock)).toBe("made it 60 min");
+    expect(movedWords(from, terms(START), NOW, clock)).toBe("changed what it is for");
+  });
 });

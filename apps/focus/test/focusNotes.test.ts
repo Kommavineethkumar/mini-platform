@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanNote, newNote, noRoom, NOTE_MAX, noteProblem, NOTES_ALL, NOTES_EACH, notesFor, notesFrom, outdated, type NoteEntry } from "../src/focusNotes";
+import { cleanNote, newNote, noRoom, NOTE_MAX, noteProblem, NOTES_ALL, NOTES_EACH, notesFor, notesFrom, notesProblem, outdated, readBy, readId, readValue, sorted, type NoteEntry, type ReadEntry } from "../src/focusNotes";
 
 const NOW = Date.UTC(2026, 11, 24, 9), DAY = 86_400_000;
 const note = (by: string, to: string, text = "Tea?", o: Partial<NoteEntry> = {}): NoteEntry => ({ id: `${by}:1`, by, at: NOW, value: { to, toName: `${to} name`, name: `${by} name`, text }, ...o });
@@ -59,5 +59,27 @@ describe("bounds", () => {
     expect(outdated([old, young], "asha", NOW)).toEqual(["ben:1"]);
     expect(outdated([old, young], "vic", NOW)).toEqual([]);
     expect(outdated([{ ...old, pending: true }], "ben", NOW)).toEqual([]);
+  });
+});
+
+describe("one that was read", () => {
+  const read = (by: string, to: string, note = `${to}:1`, o: Partial<ReadEntry> = {}): ReadEntry => ({ id: readId(note), by, at: NOW, value: readValue({ with: to }, `${by} name`), ...o });
+  it("leaves who read it and for whom, never what it said, and an older Focus drops the entry", () => {
+    expect(read("asha", "ben")).toMatchObject({ id: "read:ben:1", value: { read: "ben", name: "asha name" } });
+    expect(notesProblem("read:ben:1", read("asha", "ben").value)).toBeNull();
+    expect(noteProblem("read:ben:1", read("asha", "ben").value)).not.toBeNull();
+    for (const bad of [null, {}, { read: "", name: "" }, { read: "ben" }, { read: "ben", name: "x".repeat(201) }, note("ben", "asha").value]) expect(notesProblem("read:ben:1", bad)).not.toBeNull();
+    expect(notesProblem("ben:1", read("asha", "ben").value)).not.toBeNull();
+    expect(notesProblem("ben:1", note("ben", "asha").value)).toBeNull();
+    const { notes, reads } = sorted([note("ben", "asha"), read("asha", "cara")]);
+    expect([notes.length, reads.length]).toEqual([1, 1]);
+  });
+  it("is told by person, once the note is gone, for a week", () => {
+    const e = [read("bo", "ben", "ben:3", { at: NOW - 1 }), read("asha", "ben", "ben:1"), read("asha", "ben", "ben:2"), read("asha", "ben", "ben:4", { at: NOW - 7 * DAY })];
+    expect(readBy([], e, "ben", NOW)).toEqual([{ id: "bo", name: "bo name", ids: ["read:ben:3"] }, { id: "asha", name: "asha name", ids: ["read:ben:1", "read:ben:2"] }]);
+    expect(readBy([note("ben", "asha")], e, "ben", NOW).flatMap((r) => r.ids)).toEqual(["read:ben:3", "read:ben:2"]);
+    expect(readBy([], e, "asha", NOW)).toEqual([]);
+    for (const who of ["ben", "asha"]) expect(outdated(e, who, NOW)).toEqual(["read:ben:4"]);
+    expect(outdated(e, "vic", NOW)).toEqual([]);
   });
 });

@@ -57,6 +57,8 @@ pub(crate) struct Inner {
     pub knowledge: Arc<crate::knowledge::jobs::Jobs>,
     /// Webhook inboxes: their bounds, and which have a drain waiting (`/me/webhook-inboxes`, `/hooks/{key}`).
     pub webhook_inbox: crate::service::webhook_inbox::Hub,
+    /// Apps' own servers that run here for a whole workspace; off until started with `MINI_PORTAL_APP_SERVERS=1`.
+    pub app_servers: Arc<crate::app_servers::AppServers>,
 }
 
 impl PortalState {
@@ -97,6 +99,10 @@ impl PortalState {
         self.inner.review_provider.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    pub fn app_servers(&self) -> &Arc<crate::app_servers::AppServers> {
+        &self.inner.app_servers
+    }
+
     /// Federation's settings, keys, peer cache and outbox wake-up.
     pub fn federation(&self) -> &crate::federation::Federation {
         &self.inner.federation
@@ -126,6 +132,7 @@ impl PortalState {
             review_provider: Default::default(),
             knowledge: Arc::new(crate::knowledge::jobs::Jobs::new(knowledge_root)),
             webhook_inbox: Default::default(),
+            app_servers: Default::default(),
         };
         Self {
             store,
@@ -783,6 +790,7 @@ pub fn router(state: PortalState) -> Router {
         )
         .route("/projects/{pid}/research-packets/{packet}/reservations/{prepare}", get(read_packet_preparation))
         .merge(agent_progress_routes())
+        .merge(crate::app_servers::routes())
         .route("/projects/{pid}/research-packets/{packet}/corrections",
             get(list_packet_corrections).post(create_packet_correction).layer(DefaultBodyLimit::max(4096)))
         .route("/projects/{pid}/research-packets/{packet}/correction-requests/{request}",
