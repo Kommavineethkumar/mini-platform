@@ -749,7 +749,7 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
         const last = lastRan(r.history);
         const lastStatus = last?.status ?? r.host?.lastStatus;
         // Files that arrive together are one start for the host and a run each here.
-        const kept = r.history.filter((h) => !h.missed).length, runs = r.when ? Math.max(r.host?.runs ?? 0, kept) : r.host?.runs ?? kept;
+        const kept = r.history.filter((h) => !h.missed).length, runs = r.when || r.triggerOnEvent ? Math.max(r.host?.runs ?? 0, kept) : r.host?.runs ?? kept;
         const createdBy = r.createdBy === "agent" ? "Created by the agent" : r.createdBy?.startsWith("app:") ? `Created by ${appInfo(r.createdBy.slice(4)).name}` : "";
         const asks = waitingIn(r.history, Date.now());
         // it ran by itself with nobody there, so its row says why it stopped and offers the one step that puts it right
