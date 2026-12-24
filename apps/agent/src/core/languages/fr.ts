@@ -27,6 +27,8 @@ export const rules: RuleTable = {
     [`(?:demande|consulte)(?:-| )moi${ADV},? (?:puis|et ensuite|ensuite) `, "ask me before "], ["(?:demande|consulte)(?:-| )moi(?: (?:avant|d'abord))$", "ask me first"],
     // Only.
     ["je ne veux (?:pas|plus|jamais) que tu", "jamais"], [`je ne veux (?:(?:pas|plus|jamais)(?: de| d')?|aucune?)(?= ${MEETING})`, "jamais"], ["interdiction (?:de|d')|(?:il est |c'est )?interdit (?:de|d')", "jamais"],
+    // "Only mails to Sam" says what, not whom.
+    ["(?:que|qu')(?= (?:des |d')(?:e-?mails?|mails?|messages?|sms|textos?|courriels?)(?!\\p{L}))", UNCLEAR],
     ["(?:pas|non) (?:seulement|uniquement|que)", UNCLEAR], [`(?:ne |n')((?:${NOT_ONLY}[\\p{L}'-]+ ){1,5})(?:que |qu')(?!(?:tu|je|il|elle|nous|vous|on) )`, "$1seulement "],
     ["(?:pas|jamais|aucune?)(?: de| d')? (.*?) (?:en )?(?:dehors|hors) (?:de |du creneau |des horaires )?(?=\\d|entre)", "$1 seulement de "], ["(?:ne |n')(\\S+) (?:jamais |pas |rien )(?:de |d')?(.*?)(?:en )?(?:dehors|hors) (?:de |du creneau |des horaires )?(?=\\d|entre)", "$1 $2seulement de "],
     // What it costs, before the clock takes the numbers.

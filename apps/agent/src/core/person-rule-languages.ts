@@ -35,7 +35,7 @@ export const RULE_LANGUAGES: readonly RuleLanguage[] = [{ code: "en", name: "Eng
 
 /** Everyday words of the languages in Latin letters, two of which say that a text is in one of them. */
 const EVERYDAY = [
-  "der|die|das|dem|den|ein|eine|einen|und|oder|ich|du|mich|mir|nicht|nichts|kein|keine|immer|zu|zum|zur|mit|mein|meine|meinen|meiner|von|vor|nach|bei|bitte|wenn|bevor|auf|fur|ist|sei",
+  "der|die|das|dem|den|ein|eine|einen|und|oder|ich|du|mich|mir|nicht|nichts|kein|keine|immer|zu|zum|zur|mit|mein|meine|meinen|meiner|von|vor|nach|bei|bitte|wenn|bevor|auf|fur|ist|sei|am|im|nie|mehr|als|aus|an",
   "el|los|las|una|un|que|con|mi|mis|siempre|por|para|del|de|en|no|nunca|antes|cuando|si|me|es|se|y|al|a|sin",
   "le|les|des|du|une|un|et|mes|mon|ma|toujours|avec|pour|dans|sur|ne|pas|jamais|avant|quand|si|tu|moi|de|la|a|en|sans|au|aux",
   "il|lo|gli|le|la|una|un|che|con|sempre|miei|mio|mia|per|della|dei|di|non|mai|prima|quando|se|mi|e|a|in|senza|alle",

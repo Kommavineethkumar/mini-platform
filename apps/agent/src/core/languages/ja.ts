@@ -58,7 +58,9 @@ export const rules: RuleTable = {
     ...clocks({ morning: "午前|朝の?|早朝の?", noon: "お?昼の?|正午の?", afternoon: "午後|昼過ぎの?", dusk: "夕方の?", evening: "夜の?|晩の?|夜間の?", small: "深夜の?|夜中の?|未明の?|真夜中の?", nextDay: "翌日の?|翌朝の?|翌|次の日の?" }, "から|[〜~ー-]", "(?:まで)?(?:の?間)?(?:には|に|は|の)?"),
     [`${T}_(?:より_?(?:も_?)?)?(?:以前|前(?!後)|まで(?!の|に)|より早[いく]|早[いく])${P}`, "before $1"], [`${T}_(?:以降|以後|(?:より_?(?:も_?)?)?(?:後|あと|遅[いく])|過ぎ(?!まで)|すぎ|を過ぎ(?:たら|て|る|た)|を?回ったら|から(?=_(?:は|しか|だけ|のみ)))${P}`, "after $1"],
     [`(?:正午|お?昼の?_12:00 pm|昼)_(?:より_?)?(?:以前|前|まで(?!の|に))${P}`, "before noon"], [`正午_(?:以降|以後|過ぎ|(?:より_?)?後)${P}`, "after noon"], ["毎週(?!末)|毎日_(?=(?:before|after|between|朝|夜|午))", " "],
-    [`(?:朝(?!食|会(?!議)|礼|一)|午前中?(?!\\d))${P}`, "in the morning"], [`午後(?!\\d)${P}`, "in the afternoon"], [`(?:夜間|深夜|真?夜中)${P}`, "at night"], [`(?:夕方|夜(?![勤食景更])|晩(?!ご飯|酌))${P}`, "in the evening"],
+    [`(?:朝(?!食|会(?!議)|礼|一)|午前中?(?!\\d))${P}`, "in the morning"], [`午後(?!\\d)${P}`, "in the afternoon"], [`(?:夜間|深夜|真?夜中)${P}`, "at night"], [`(?:夕方|晩(?!ご飯|酌))${P}`, "in the evening"],
+    // 夜 has no end before the morning.
+    [`夜(?![勤食景更])${P}`, "between 18:00 and 05:00"],
     // Days.
     ["(?:土日|週末|土曜日?_(?:と|や|・|、|も|か)_?日曜日?|土・日)(?!祝|・)", "on weekends"], ["平日", "on weekdays"],
     ...DAYS.flatMap(([c, d]): Pairs => [[`${c}曜日?`, d], [`(?<=day)_(?:から|[〜~ー-])_${c}(?![曜本中])`, `to ${d}`]]),
@@ -68,6 +70,8 @@ export const rules: RuleTable = {
     ["(?<=day|weekends|weekdays)_(?:より_?)?(?:前|以前|まで|以降|以後|の?後|後|から)", "unread"],
     // "Weekdays, only after 10" says nothing of the weekend, which one check cannot hold.
     [`(${W})_は、?_(?=(?:${W})_(?:に|の)?_(?:だけ|のみ|しか|以外))`, "unread $1"],
+    // "Before 9, except on Fridays" is no "outside Fridays before 9".
+    ["(?<=(?:before|after) [^。;]*)(?:sun|mon|tues|wednes|thurs|fri|satur)day_(?:に|の)?_以外|(?:sun|mon|tues|wednes|thurs|fri|satur)day_(?:に|の)?_以外(?=[^。;]*(?:before|after) )", "unread"],
     [`(${W})_(?:に|の)?_以外(?:の(?:日|時間帯?|時))?(?:には|にも|に|は|の)?`, "outside $1"],
     // "Only": beside a "no" it says to which day the "no" belongs ("週末だけは送らないで"); "しか…ない" is the real "only".
     [`(${W})_(?:に|の)?_しか(?=.*(?:ない|ません))`, "only $1"], [`(${W})_(?:に|の)?_(?:だけ|のみ)_(?:に|は|の)*(?=.*(?:ない|ません|な$|禁止|だめ|ダメ|駄目|やめて|避けて|控えて))`, "$1"], [`(${W})_(?:に|の)?_(?:だけ|のみ)_(?:に|は|の)*(?:して${AFTER}|です|$)?`, "only $1"],

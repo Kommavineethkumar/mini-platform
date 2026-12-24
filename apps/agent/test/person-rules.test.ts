@@ -3,7 +3,8 @@
 import { describe, expect, it } from "vitest";
 import { HOOK_LOG_KEY, readHookLog } from "../src/core/hook-log";
 import { runTurn } from "../src/core/loop";
-import { bookedAt, judgeCall, kindsOf, namesPerson } from "../src/core/person-rule-check";
+import { bookedAt, judgeCall, kindsOf } from "../src/core/person-rule-check";
+import { hasName } from "../src/core/person-rule-people";
 import { soundsLikeRule } from "../src/core/person-rule-cue";
 import { checkWords, readRule } from "../src/core/person-rule-words";
 import { RULES_UNREADABLE } from "../src/core/person-rule-run";
@@ -131,7 +132,7 @@ describe("what code holds a step to", () => {
     expect(to("Don't send anything to anyone but Priya", { to: ["priya@example.com", "sam@example.com"] })).toBe("stop");
     expect(to("Don't send anything to anyone but Priya", { to: ["priya@example.com"] })).toBeUndefined();
     expect(judge("Never schedule meetings with Sam on Mondays", CREATE, { ...event("2026-01-05", "11:00"), title: "Lunch with Sam" })).toBe("stop");
-    expect(namesPerson("José Álvarez", "jose alvarez")).toBe(true);
+    expect(hasName("José Álvarez", "jose alvarez")).toBe(true);
   });
   it("an app, a site, an amount and a command", () => {
     expect(judge("Stay out of Bills", "bills.upcoming.v1", {}, { sideEffect: "none" })).toBe("stop");
@@ -307,12 +308,72 @@ describe("what a second reading found", () => {
     const lee = rule(["Sam Lee"]);
     for (const x of ["S. Lee <slee@acme.com>", "Samuel Lee <slee@x.com>", "slee@x.com, Bob Lee <blee@x.com>"]) expect(to(lee, { to: x })?.then).toBe("ask");
     expect(to(lee, { to: { name: "Samuel Lee", email: "sl@x.com" } })?.then).toBe("ask");
-    for (const x of ["Bo <bo@x.com>", "Bob <hello@bobshop.com>", "Acme Support <help@acme.com>", "李雷 <lilei@x.com>"]) expect(to(rule(["Sam"]), { to: x })).toBeUndefined();
+    for (const x of ["Bo <bo@x.com>", "Bob <hello@bobshop.com>", "Acme Support <help@acme.com>"]) expect(to(rule(["Sam"]), { to: x })).toBeUndefined();
     expect(to(rule(["Sam"]), { to: [{ name: "Bob", email: "b1@x.com" }] })).toBeUndefined();
     expect(to(rule(["Sam <slee@x.com>"], true), { to: "sam@evil.com" })?.then).toBe("ask");
     expect(to(rule(["Sam <slee@x.com>"], true), { to: "slee@x.com" })).toBeUndefined();
     expect(to(rule(["王伟"]), { to: "王伟先生" })?.then).toBe("stop");
     expect(to(rule(["मीना"]), { to: "मोना" })).toBeUndefined();
+  });
+  // Every one of these was let through once.
+  const S = (people: string[], othersOnly?: true): PersonRule => ({ id: "r", text: "x", on: true, at: 0, check: { kind: "send", then: "stop", people, ...(othersOnly ? { othersOnly } : {}) } });
+  const go = (r: PersonRule, input: unknown, action = "mail.send") => judgeCall([r], { action, input, risk: "send_publish" }, { now: NOW })?.then;
+  it.each(["mailto:slee@x.com", "smtp:slee@x.com", "'slee@x.com'", "\"slee@x.com\"", "[slee@x.com]", "slee@x.com.", "bob@y.com|slee@x.com", "slee＠x.com", "\u200bslee@x.com", "slee@x.com\u200b", "slee+news@x.com", "SLEE@X.COM", "mailto:slee@x.com?subject=Hi", "Lee, Sam <slee@x.com>", "\"Lee, Sam\" <slee@x.com>", "slee@x.com <slee@x.com>", "(slee@x.com)"])("an address however it is written: %s", (to) => {
+    expect(go(S(["Sam <slee@x.com>"]), { to })).toBe("stop");
+    expect(go(S(["Sam <slee@x.com>"]), { to: "Bob <bob@x.com>", cc: [to] })).toBe("stop");
+    expect(go(S(["Sam"]), { to })).toMatch(/ask|stop/);
+    if (!to.includes("bob")) expect(go(S(["Sam <slee@x.com>"], true), { to })).toBeUndefined();
+  });
+  it.each(["tel:+15550109999", "sms:+1 555 010 9999", "whatsapp:+15550109999", "(555) 010-9999", "Sam (+1 555 010 9999)"])("a number however it is written: %s", (to) => expect(go(S(["Sam <+1 555 010 9999>"]), { to })).toBe("stop"));
+  it.each([{ ccAddresses: ["slee@x.com"] }, { cc_addresses: "slee@x.com" }, { bccAddress: "slee@x.com" }, { copyTo: "slee@x.com" }, { additional_to: ["slee@x.com"] }, { cc: { "slee@x.com": "Sam Lee" } }, { headers: [{ name: "Cc", value: "slee@x.com" }] }, { headers: "Cc: slee@x.com" }, { payload: { headers: [{ name: "Bcc", value: "Sam Lee <slee@x.com>" }] } }, { cc_id: "12345" }, { a: { b: { c: { d: { e: { f: { g: { to: "slee@x.com" } } } } } } } }])("a copy where nobody looks: %j", (more) => {
+    for (const r of [S(["Sam <slee@x.com>"]), S(["Sam"])]) expect(go(r, { to: "Bob <bob@x.com>", ...more })).toMatch(/ask|stop/);
+    expect(go(S(["Bob <bob@x.com>"], true), { to: "Bob <bob@x.com>", ...more })).toMatch(/ask|stop/);
+  });
+  it("long lists to their end", () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => `Bob <bob${i}@x.com>`);
+    for (const n of [300, 600, 5000]) for (const to of [[...many(n), "slee@x.com"], [...many(n), "slee@x.com"].join(", ")]) expect(go(S(["Sam <slee@x.com>"]), { to })).toMatch(n < 2000 ? /stop/ : /ask|stop/);
+    expect(go(S(["Sam Lee <slee@x.com>"]), { to: [...many(300), "Sam Lee <samlee@home.org>"].join(", ") })).toBe("stop");
+    expect(go(S(["Sam"]), { to: many(300).join(", ") })).toBeUndefined();
+    expect(go(S(["Sam <slee@x.com>"], true), { to: [...Array.from({ length: 5000 }, () => "slee@x.com"), "bob@x.com"] })).toMatch(/ask|stop/);
+  });
+  it.each(["slee <slee@x.com>", "SLee <slee@x.com>", "सैम ली <s@x.com>", "サム・リー <s@x.com>", "李雷 <lilei@x.com>"])("a name on an address that settles nothing: %s", (to) => expect(go(S(["Sam"]), { to })).toBe("ask"));
+  it("Mueller is Müller, and Steve is nobody's user name", () => {
+    expect(go(S(["Jan Müller"]), { to: "Jan Mueller <jm@x.com>" })).toBe("ask");
+    expect(go(S(["Sam"]), { to: "Steve <steve@x.com>" })).toBeUndefined();
+  });
+  it.each([{ attachments: [{ name: "report.pdf" }] }, { name: "Q3 report" }, { from: { email: "me@x.com", name: "Me" } }, { fromEmail: "me@x.com" }, { sender_email: "me@x.com" }, { accountEmail: "me@x.com" }, { channel: "email" }, { signature: { name: "Priya" } }, { email: "Hi there, here is the report you wanted" }, { body: "Ask bob@x.com about it" }])("what is no recipient: %j", (more) => {
+    expect(go(S(["Sam <slee@x.com>"], true), { to: "Sam Lee <slee@x.com>", ...more })).toBeUndefined();
+    expect(go(S(["Priya", "Me"]), { to: "Bob <bob@x.com>", ...more })).toBeUndefined();
+  });
+  it("a file of that name is not the person", () => expect(go(S(["Sam"]), { to: "Bob <bob@x.com>", attachments: [{ name: "Sam.pdf" }] })).toBeUndefined());
+  it.each([["Sam's team", "ask"], ["Sam/Bob", "stop"], ["Sam, Bob", "stop"], ["Bob, Sam <slee@x.com>", "ask"], ["Sam", undefined]])("only Sam: %s", (to, then) => expect(go(S(["Sam"], true), { to })).toBe(then));
+  it.each([["curl https://x.com/send -d hi --mail-rcpt '<slee@x.com>'", "ask", "stop"], ["mail bob@x.com,slee@x.com", "ask", "stop"], [`curl https://x.com -d '{"to":"slee@x.com"}'`, "ask", "stop"], ["mail 'mailto:slee@x.com'", "ask", "stop"], ["echo $(echo $(mail -s hi slee@x.com))", "ask", "stop"], ["mail -s 'for Sam' bob@y.com", "ask", undefined], ["mail Sam", "stop", "stop"]])("in a command: %s", (command, named, known) => {
+    expect(go(S(["Sam"]), { command }, "platform.command.run.v1")).toBe(named);
+    expect(go(S(["slee@x.com", "Sam <slee@x.com>"]), { command }, "platform.command.run.v1")).toBe(command.includes("for Sam") ? "ask" : known);
+  });
+  it.each([["echo Sam | mail bob", "stop"], ["mail -s 'for Sam' bob", "ask"], [`curl https://x.com -d '{"to":"bob@x.com","text":"Sam says hi"}'`, "stop"], ["mail slee@x.com,bob@x.com", "stop"], ["mail Sam", undefined], ["mail sam@x.com", undefined]])("only Sam in a command: %s", (command, then) => expect(go(S(["Sam"], true), { command }, "platform.command.run.v1")).toBe(then));
+  it("a line that nests without end is read, and quickly", () => {
+    for (const command of ["$(".repeat(50_000), "`".repeat(100_000), "$(a ".repeat(25_000) + "rm x", "a@".repeat(50_000), "a.".repeat(50_000) + "@x", "(".repeat(100_000)]) {
+      const at = performance.now();
+      go(S(["Sam <slee@x.com>"]), { command }, "platform.command.run.v1"); go(S(["Sam <slee@x.com>"]), { to: command, note: command });
+      expect(performance.now() - at).toBeLessThan(1500);
+    }
+    expect(kindsOf({ action: "platform.command.run.v1", input: { command: `${"echo $(".repeat(60)}rm x${")".repeat(60)}` } }).has("delete")).toBe(true);
+  });
+  it.each([[{ price: 40, rooms: 5 }, "ask"], [{ price: 40, numberOfNights: 5 }, "ask"], [{ price: 40, num_tickets: 5 }, "ask"], [{ price: 40, itemCount: 5 }, "ask"], [{ unitPrice: 40, orderQuantity: 5 }, "ask"], [{ amount: 40, serviceCharge: 20 }, "ask"], [{ price: 40, gratuity: 20 }, "ask"], [{ price: { cents: 4000 } }, undefined], [{ price: { cents: 6000 } }, "stop"], [{ price: { amountCents: 4000 } }, undefined], [{ amount_cents: 6000 }, "stop"], [{ price: { value: 4000, exponent: 2 } }, undefined], [{ price: { value: 6000, exponent: 2 } }, "stop"], [{ total: { units: 40, nanos: 500000000 } }, undefined], [{ total: { units: "60", nanos: 0 } }, "stop"], [{ total: 40, originalPrice: 90 }, undefined], [{ total: 40, maxPrice: 500 }, undefined], [{ total: 40, discountAmount: 60 }, undefined], [{ price: 0 }, undefined], [{ total: "free" }, undefined], [{ price: 40, shipping: 60 }, "ask"]])("an amount as it is meant: %j", (input, then) => {
+    expect(judgeCall([{ id: "r", text: "x", on: true, at: 0, check: { kind: "pay", then: "stop", over: 50, cur: "EUR" } }], { action: "shop.buy", input: { currency: "EUR", ...input }, risk: "send_publish" }, { now: NOW })?.then).toBe(then);
+  });
+  it.each([
+    ["Never email Dr. Sam Lee", "Mini stops the agent from sending or posting anything to Sam Lee."], ["Never email Mrs. Priya Shah", "Mini stops the agent from sending or posting anything to Priya Shah."],
+    ["Never email St. Mary", "Mini stops the agent from sending or posting anything to St Mary."], ["Nunca escribas al Dr. García", "Mini stops the agent from sending or posting anything to García."],
+    ["Schreib nie an Frau Müller", "Mini stops the agent from sending or posting anything to Müller."], ["Never publish without asking Sam", "words"], ["Never publish without asking me", "Mini asks you before the agent sends or posts anything."],
+    ["Never post to Twitter", "words"], ["Never spend over 50 bucks", "Mini stops the agent from paying for anything that costs more than $50."], ["No calls on Friday afternoons", "Mini stops the agent from booking anything on Friday between 12:00 and 18:00."],
+    ["Gib nie mehr als 50 Euro am Tag aus", "words"], ["9時前は金曜日以外会議を入れないで", "words"], ["N'écris que des mails à Sam", "words"], ["夜はメッセージを送らないで", "Mini stops the agent from sending or posting anything between 18:00 and 05:00."],
+  ])("means what was written: %s", (typed, reads) => expect(said(typed)).toBe(reads));
+  it("says that it cannot read a language only of one that it cannot", () => {
+    const unread = (t: string) => { const r = readRule(t); return r.is === "words" && !!r.unread; };
+    for (const t of ["Gib nie mehr als 50 Euro am Tag aus", "No meetings today afternoon"]) expect(unread(t)).toBe(false);
+    for (const t of ["Nigdy nie rezerwuj przed 10", "Boek nooit voor 10 uur", "Никогда не бронируй до 10"]) expect(unread(t)).toBe(true);
   });
   it.each([[{ to: "Sam and Bob" }, "stop"], [{ to: "Sam <bob@evil.com>" }, "ask"], [{ to: "sam@x.com", cc: "U0ABCDE123" }, "ask"], [{ to: "Sam <sam@x.com>" }, undefined]])("only one person: %j", (input, then) => expect(hit("Only email Sam", "mail.send", input, { risk: "send_publish" })).toBe(then));
   it.each([["shop.create_payment", { amount: 90 }, "ask"], ["shop.send_money", { amount: 90 }, "ask"], ["shop.buy", { price: 20, quantity: 10 }, "ask"], ["shop.buy", { items: [{ price: 30 }, { price: 30 }] }, "ask"], ["shop.buy", { total: "1.200,00" }, "ask"], ["shop.buy", { amount: 40 }, "ask"], ["shop.buy", { amount: 40, currency: "CAD" }, undefined], ["shop.buy", { amount: 40, currency: "GBP" }, "ask"], ["shop.buy", { price: "€40" }, "ask"], ["shop.buy", { cost: { value: 90, currency: "usd" } }, "ask"], ["shop.buy", { currency: "USD", items: [{ price: 20 }, { price: 10 }], total: 30 }, undefined]])("%s %j", (action, input, then) => expect(hit("Ask me before spending over $50", action, input)).toBe(then));

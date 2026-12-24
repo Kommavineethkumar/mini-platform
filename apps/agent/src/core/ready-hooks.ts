@@ -31,7 +31,7 @@ const base = (p: string) => p.replace(/\\/g, "/").split("/").pop()!.toLowerCase(
 
 // ---------------------------------------------------------------- reading a command
 
-interface Command { program: string; args: string[]; words: string[]; /** The program whose output is piped into this one. */ from?: string }
+export interface Command { program: string; args: string[]; words: string[]; /** The program whose output is piped into this one. */ from?: string }
 
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish", "cmd", "powershell", "pwsh"]);
 const ADMIN = new Set(["sudo", "doas", "pkexec", "runas"]);

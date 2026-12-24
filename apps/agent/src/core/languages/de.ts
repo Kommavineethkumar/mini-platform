@@ -82,7 +82,7 @@ export const rules: RuleTable = {
     ...clocks({ hour: "uhr|h", between: "zwischen", from: "von|ab", to: "bis(?: um)?", and: "und", before: "vor|fruher als|bis(?: um)?", after: "nach|spater als|ab", only: "nur|erst" }),
     ["vor(?= noon)", "before"], ["nach(?= noon)", "after"], ["vor", "before"],
     // Days.
-    [`(sonn|mon|diens|donners|frei|sams)tag ?(morgen|vormittag|nachmittag|abend|nacht)s?|mittwoch ?(morgen|vormittag|nachmittag|abend|nacht)s?`, "$1tag $2$3s"], ["(?<!\\p{L})tag (\\p{L}+s)", "mittwoch $1"],
+    [`(sonn|mon|diens|donners|frei|sams)tag ?(morgen|vormittag|nachmittag|abend|nacht)s?|mittwoch ?(morgen|vormittag|nachmittag|abend|nacht)s?`, "$1tag $2$3s"], ["(?<!\\p{L})tag ((?:morgen|vormittag|nachmittag|abend|nacht)s)", "mittwoch $1"],
     ["(?:am|jeden|an jedem) (?:morgen|vormittag)|morgens|vormittags", "in the morning"], ["(?:am|jeden|an jedem) nachmittag|nachmittags", "in the afternoon"], ["(?:am|jeden|an jedem) abend|abends", "in the evening"], ["in der nacht|jede nacht|nachts", "at night"],
     ["(?:(?:am|an(?: den)?|an jedem|jedes) )?wochenenden?|wochenends|(?:am )?(?:sa|sams?tags?) ?(?:/|und|&|-) ?(?:so|sonntags?)", "on weekends"], ["(?:an (?:den )?)?(?:werktagen?|wochentagen?|arbeitstagen?)|werktags|wochentags|unter der woche|(?:von )?mo ?(?:-|bis) ?fr", "on weekdays"],
     ...["so", "mo", "di", "mi", "do", "fr", "sa"].map((d, i): [string, string] => [`(?:(?<=am )|(?<=jeden )|(?<=(?:mo|di|mi|do|fr|sa|so|day)(?: und | oder |, ?|/| bis | ?- ?)))${d}\\.?|${d}(?=(?: und | oder |, ?|/| bis | ?- ?)(?:mo|di|mi|do|fr|sa|so)(?!\\p{L}))`, ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"][i]]),

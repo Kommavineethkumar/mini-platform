@@ -116,7 +116,7 @@ function takeWhen(text: string): Taken {
     return true;
   });
   if (from === undefined && to === undefined) {
-    take(/\b(?:in the|on|at) (mornings?|afternoons?|evenings?|nights?)\b|\bovernight\b/g, (g) => {
+    take(/(?:\b(?:in the|on|at) |(?<=day ))(mornings?|afternoons?|evenings?|nights?)\b|\bovernight\b/g, (g) => {
       if (from !== undefined) return false;
       const w = (g[0] ?? "night").replace(/s$/, "");
       [from, to] = w === "morning" ? [300, 720] : w === "afternoon" ? [720, 1080] : w === "evening" ? [1080, 1440] : [1320, 420];
@@ -175,6 +175,11 @@ function takePeople(text: string): { rest: string; people: string[] } {
   return { rest, people };
 }
 
+/** "Dr. Lee", "Frau Müller": how somebody is spoken to is no part of their name, and its full stop ends no sentence. */
+const HONORIFIC = /(?<!\p{L})(?:Dr|Dra|Mr|Mrs|Ms|Mx|Prof|Sr|Sra|Srta|Mme|Mlle|Sig|Hr|Fr|Herrn?|Frau|Monsieur|Madame|[Ss]eñor(?:a|ita)?|[Ss]enhora?|[Ss]ignora?|[Dd]octora?|[Pp]rofess(?:or|eur))\.? +(?=\p{Lu}\p{Ll})/gu;
+/** "Without asking Sam": Sam's yes, which nobody can hold but the agent. */
+const WITHOUT_SAM = /\b[Ww]ithout\s+(?:first\s+)?(?:asking|checking with|telling|confirming with)\s+(?!Mini\b)\p{Lu}/u;
+
 const LOOSER = /\b(?:don'?t|do not|never|stop|no need to|you needn'?t)\b[^,.;]{0,24}\b(?:ask(?:ing)?|check(?:ing)? with|confirm(?:ing)?|bother(?:ing)?|warn(?:ing)?)\b(?:[^,.;]*\b(?:me|us|permission|approval|before|first|again|every time|any ?more)\b|\s*$)|^(?:(?:always|just|automatically)\s+)?(?:allow|approve|say yes|accept)\b.{0,30}\b(?:requests?|questions?|permissions?|everything|anything)\b|\b(?:skip|turn off|switch off|disable|ignore|bypass)\b.{0,40}\b(?:questions?|permissions?|approvals?|safety|warnings?|checks?|rules?)\b/i;
 /** "Never ask Sam for money" is about Sam, not about Mini's questions. */
 const ASKS_SOMEBODY = /\bask(?:ing)?\s+(?!I\b)\p{Lu}/u;
@@ -185,10 +190,11 @@ const NEVER = /\b(?:never|do not|don'?t|no longer|avoid|stay out of|keep out of|
 
 /** "After 3 messages", "more than 5 things": a number of something, which is neither an hour nor money. */
 const COUNTED = /\b(?:before|after|past|until|till|from|over|above|more than)\s+\d+\s+(?!(?:on|or|and|in|at|to|for|with|from|every|any|the|my|without|unless|except|each|only|o'?clock|noon|a|p|am|pm|k|usd|eur|gbp|inr|jpy|cny|chf|cad|aud|sgd|brl|(?:sun|mon|tue|wed|thu|fri|sat)[a-z]*|weekdays?|weekends?|dollars?|euros?|pounds?|rupees?|yen|francs?|bucks?)\b)[a-z]+/;
-const ENGLISH = /\b(?:the|a|an|my|me|i|you|your|to|of|for|with|without|and|or|but|is|are|be|do|don't|not|never|always|only|ask|before|after|when|if|keep|use|write|make|in|on|at|from|any|all|please)\b/i;
+const ENGLISH = /\b(?:the|a|an|my|me|i|you|your|to|of|for|with|without|and|or|but|is|are|be|do|don't|not|never|always|only|ask|before|after|when|if|keep|use|write|make|in|on|at|from|any|all|please|no|more|than|over|under|today|tomorrow|send|book|buy|pay|spend|delete|afternoon|evening|tonight)\b/i;
 
 /** What Mini can hold of a rule by itself, in any language it reads (person-rule-languages.ts). `apps` are the ones whose names it may use. */
-export function readRule(typed: string, apps: readonly AppName[] = []): Reading {
+export function readRule(rule: string, apps: readonly AppName[] = []): Reading {
+  const typed = rule.normalize("NFC").replace(HONORIFIC, "").replace(/(?<!\p{L})St\. (?=\p{Lu})/gu, "St ");
   const plain: Reading = COUNTED.test(typed) ? { is: "words" } : readEnglish(typed, apps);
   if (plain.is !== "words" || !typed.trim()) return plain;
   const tries = inEnglish(typed, apps.map((a) => a.name));
@@ -217,6 +223,7 @@ function readEnglish(typed: string, apps: readonly AppName[], last = false): Rea
   let text = squash(typed.normalize("NFC").replace(/[’‘]/g, "'").replace(/[“”"]/g, "")).replace(/[.!\s]+$/, "")
     .replace(/^(?:(?:please|mini|rule|remember(?: to| that)?|from now on|in future|going forward|you should|you must|make sure (?:you|to))\s*[,:]?\s+)+/i, "");
   if (!text) return { is: "words" };
+  if (WITHOUT_SAM.test(text)) return { is: "words" };
   const without = WITHOUT_ME.test(text) && NEVER.test(text);
   if (!without && !ASKS_SOMEBODY.test(text) && LOOSER.test(text)) return { is: "looser" };
   let then: RuleCheck["then"] | undefined;
@@ -260,10 +267,10 @@ function readEnglish(typed: string, apps: readonly AppName[], last = false): Rea
   let low = joined(squash(who.rest).toLowerCase());
 
   let over: number | undefined, cur = "", overs = 0;
-  low = low.replace(/\b(?:over|above|more than|costs? more than|costing more than)\s+((?:us|ca|au|nz|hk|mx|[cars])?\$|[€£₹¥₩]|usd|eur|gbp|inr|jpy|cny|chf|brl|rs\.?)?\s*(\d[\d.,]*\d|\d)\s*(k)?\s*(\$|[€£₹]|dollars?|euros?|pounds?|rupees?|yen|usd|eur|gbp|inr|jpy|cny|chf|cad|aud|sgd|brl)?(?![\w])/g, (m, pre: string | undefined, n: string, k: string | undefined, post: string | undefined) => {
+  low = low.replace(/\b(?:over|above|more than|costs? more than|costing more than)\s+((?:us|ca|au|nz|hk|mx|[cars])?\$|[€£₹¥₩]|usd|eur|gbp|inr|jpy|cny|chf|brl|rs\.?)?\s*(\d[\d.,]*\d|\d)\s*(k)?\s*(\$|[€£₹]|dollars?|euros?|pounds?|rupees?|yen|usd|eur|gbp|inr|jpy|cny|chf|cad|aud|sgd|brl|bucks)?(?![\w])/g, (m, pre: string | undefined, n: string, k: string | undefined, post: string | undefined) => {
     const num = canonNumber(n), two = pre && post && pre !== post;
     // "$50 CAD" is Canadian; "€50 dollars" is nothing.
-    const mark = (two ? post : pre ?? post ?? "").replace(/^rs\.?$/, "inr");
+    const mark = (two ? post : pre ?? post ?? "").replace(/^rs\.?$/, "inr").replace("bucks", "dollars");
     overs++;
     if (num === undefined || (two && !(pre === "$" && /^(?:[a-z]{3}|dollars?)$/.test(post)))) return m;
     over = Number(num) * (k ? 1000 : 1);
@@ -289,6 +296,8 @@ function readEnglish(typed: string, apps: readonly AppName[], last = false): Rea
   if (kind === "send" && then === "stop" && !who.people.length && /^(?:repl|forward)/.test(low.slice(verb.at))) return { is: "words" };
   // "Messages from Sam" are not to Sam, and "everyone" is not "anyone".
   if (kind === "send" && (new RegExp(`\\bfrom ${MARK.person}`).test(low) || (!othersOnly && /\b(?:everyone|everybody)\b/.test(low)))) return { is: "words" };
+  // A place where many read is no person: "never post to Twitter".
+  if (kind === "send" && who.people.some((p) => !p.includes("@")) && /^(?:post|publish)/.test(low.slice(verb.at))) return { is: "words" };
   // "Never email me" and "never reply all" are about whom, which "me" and "all" do not say to code.
   if (kind === "send" && /\b(?:me|us|all)\b/.test(low)) return { is: "words" };
   // "Email Sam or post to Slack" is two rules: "or" may join two verbs or two of one sort, never a person and an app.

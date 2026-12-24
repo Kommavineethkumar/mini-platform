@@ -59,7 +59,7 @@ export const ja: LanguageWords = {
     ["私の許可なく何も買わないで", "Never buy anything without my permission"],
     ["確認せずに削除しないでください", "Never delete without asking me"],
     ["確認しないで送らないで", "Never send without asking me"],
-    ["緊急時以外は夜にメッセージを送らないで", "Never send messages in the evening, except in an emergency"],
+    ["緊急時以外は夜にメッセージを送らないで", "Never send messages between 18:00 and 5:00, except in an emergency"],
     ["私が言わない限り支払わないで", "Never pay unless I say so"],
     // Money
     ["5000円以上の買い物は事前に確認してください", "Ask me before you buy over 5000 jpy"],
