@@ -5,7 +5,7 @@ import type { ComponentChildren } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { faultText, has, needsMe, type AskRow, type Row, rowText, search, stateText, sumText, wants } from "./equipment";
 import { useOpensRest } from "./motion";
-import { moveRows } from "./ThingList";
+import { Dots, moveRows } from "./ThingList";
 import type { Equipment } from "./useEquipment";
 
 const SEARCH_FROM = 8;
@@ -69,9 +69,10 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
       : why === "free" || why === "booked" ? <Button size="sm" label={`Take ${row.item.name}`} onClick={() => onTake(row)}>Take it</Button>
       : <Button size="sm" label={`${row.item.name} is back`} onClick={() => onBack(row)}>It's back</Button>}</span>;
   };
-  const list = (all: readonly Row[], section: "waiting" | "mine" | "all") => <ul ref={section === "waiting" ? waits : undefined} class="bl-card">{all.map((r) => (
+  // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+  const list = (all: readonly Row[], section: "waiting" | "mine" | "all") => <ul role="list" ref={section === "waiting" ? waits : undefined} class="bl-card">{all.map((r) => (
     <li key={r.key} data-flip-key={`${section}:${r.key}`} data-id={section === "all" ? r.key : undefined}>
-      <ListRow size="lg" wrap selected={r.key === openKey} data-col="open" onClick={(e) => onOpen(r, keyboard(e))} title={r.item.name} sub={lineOf(r, section).replaceAll(" · ", "\u00a0· ")}
+      <ListRow size="lg" wrap selected={r.key === openKey} data-col="open" onClick={(e) => onOpen(r, keyboard(e))} title={r.item.name} sub={<Dots text={lineOf(r, section)} />}
         lead={<span class="bl-thumb" data-out={r.item.holder ? "" : undefined} aria-hidden="true">{r.picture ? <img src={r.picture} alt="" /> : [...r.item.name][0]?.toUpperCase()}</span>} actions={act(r, section)} />
     </li>))}</ul>;
 
@@ -80,6 +81,8 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
       <IconButton icon="bell" label="Remind me in the morning" haspopup="dialog" onClick={onRemind} /></header>
     <TeamNote shared={shared} />
     {(rows.length >= SEARCH_FROM || looking) && <div class="bl-filters"><Field ariaLabel={`Search what ${team} shares`} type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} /></div>}
+    {/* Nothing found is said by the panel below. */}
+    <p class="sr-only" role="status">{looking && shown.length > 0 ? `${shown.length} ${shown.length === 1 ? "thing" : "things"} found` : ""}</p>
     {shown.length === 0 ? <EmptyPanel size="compact" icon="search" announce title="Nothing fits" action={{ label: "Show all things", onClick: () => setQuery("") }} />
       // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys only move between the buttons inside
       : <div ref={groups} class="bl-groups" onKeyDown={moveRows}>

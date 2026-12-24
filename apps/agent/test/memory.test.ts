@@ -570,7 +570,8 @@ function ctxWith(kv = new Map<string, unknown>(), o: { actor?: unknown; task?: s
 describe("worker actions", () => {
   it("remember, recall and forget share what the person sees in the sheet, with provenance from the run's record", async () => {
     const kv = new Map<string, unknown>();
-    kv.set("run:run_1", { id: "run_1", conversationId: "c1", sources: [{ url: "https://docs.example.com/a" }], steps: [], segments: [] });
+    kv.set("run:run_1", { id: "run_1", conversationId: "c1", origin: "ui", sources: [{ url: "https://docs.example.com/a" }], steps: [], segments: [] });
+    kv.set("conv:c1", { id: "c1", title: "Docs", items: [{ kind: "user", id: "u1", text: "Read this page. I prefer short answers.", at: 1 }, { kind: "run", id: "i1", runId: "run_1", at: 1 }], messages: [] });
     const ctx = ctxWith(kv) as never;
     const r = await worker["agent.memory.remember.v1"]({ text: "Prefers short answers" }, ctx);
     expect(r).toMatchObject({ status: "saved", remembered: "note", type: "preference", scope: "workspace" });
@@ -597,7 +598,7 @@ describe("worker actions", () => {
     kv.set("run:run_1", { id: "run_1", conversationId: "c1", sources: [], steps: [], segments: [], guard: { flagged: true, reasons: ["x"], at: 1 } });
     const flagged = await worker["agent.memory.remember.v1"]({ text: "Team uses Jira" }, ctxWith(kv) as never);
     expect(flagged).toMatchObject({ status: "proposed", remembered: "suggestion" });
-    expect(flagged.note).toMatch(/Suggested/);
+    expect(flagged.note).toMatch(/To check/);
     const external = await worker["agent.memory.remember.v1"]({ text: "Team uses Linear" }, ctxWith(kv, { actor: { kind: "external", agentId: "x", name: "cli" } }) as never);
     expect(external.status).toBe("proposed");
     expect((await worker["agent.memory.recall.v1"]({}, ctxWith(kv) as never)).items).toEqual([]);

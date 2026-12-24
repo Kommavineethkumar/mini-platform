@@ -18,5 +18,5 @@ test("fields keep an edge, and the open item and chosen filter show, in Windows 
 });
 
 test("a character set that is on has an ink edge, not only a tint", () => {
-  expect(/\.checks input:checked \+ span \{([^}]*)\}/.exec(css("styles.css"))?.[1]).toContain("inset 0 0 0 1.5px var(--ink2)");
+  expect(/\.checks input:checked \+ span \{([^}]*)\}/.exec(css("styles.css"))?.[1]).toContain("inset 0 0 0 var(--bw-md) var(--ink2)");
 });

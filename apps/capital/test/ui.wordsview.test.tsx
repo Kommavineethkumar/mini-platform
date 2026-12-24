@@ -34,7 +34,7 @@ async function press(el: Element) { await act(async () => { (el as HTMLElement).
 async function width(w: number) {
   await act(async () => { (window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } }).happyDOM.setViewport({ width: w, height: 800 }); window.dispatchEvent(new Event("resize")); });
 }
-const tabs = () => [...host.querySelectorAll<HTMLButtonElement>('.cw-view [role="tab"]')];
+const tabs = () => [...host.querySelectorAll<HTMLButtonElement>('.cw-view [role="radio"]')];
 const tab = (label: string) => must(tabs().find((b) => b.textContent === label), label);
 const sentence = (id: string) => must(host.querySelector(`[data-sentence="${id}"]`));
 const litRows = () => [...host.querySelectorAll<HTMLElement>(".cw-lit")].map((e) => e.dataset.ref);
@@ -58,15 +58,15 @@ describe("Capital in plain sentences: the Sentences / Numbers switch", () => {
 
   it("shows both by default, then the sentences alone, then the numbers alone", async () => {
     await mount(); await openPatterns();
-    const group = must(host.querySelector('.cw-view [role="tablist"]'));
+    const group = must(host.querySelector('.cw-view [role="radiogroup"]'));
     expect(group.getAttribute("aria-label")).toBe("Show");
     expect(tabs().map((b) => b.textContent)).toEqual(["Both", "Sentences", "Numbers"]);
-    expect(tab("Both").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Both").getAttribute("aria-checked")).toBe("true");
     expect(host.querySelector(".cw")).not.toBeNull();
     expect(host.querySelector(".kpis")).not.toBeNull();
 
     await press(tab("Sentences"));
-    expect(tab("Sentences").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Sentences").getAttribute("aria-checked")).toBe("true");
     expect(host.querySelector(".cw")).not.toBeNull();
     expect(host.querySelector(".kpis")).toBeNull();
     expect(host.querySelector(".leverage")).toBeNull();
@@ -81,11 +81,11 @@ describe("Capital in plain sentences: the Sentences / Numbers switch", () => {
 
   it("moves with the arrow keys", async () => {
     await mount(); await openPatterns();
-    const group = must(host.querySelector('.cw-view [role="tablist"]'));
+    const group = must(host.querySelector('.cw-view [role="radiogroup"]'));
     await act(async () => { group.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
-    expect(tab("Sentences").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Sentences").getAttribute("aria-checked")).toBe("true");
     await act(async () => { group.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })); });
-    expect(tab("Numbers").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Numbers").getAttribute("aria-checked")).toBe("true");
   });
 
   it("is remembered on this device", async () => {
@@ -94,7 +94,7 @@ describe("Capital in plain sentences: the Sentences / Numbers switch", () => {
     expect(localStorage.getItem(WORDS_VIEW_KEY)).toBe("numbers");
     render(null, host);
     await mount(); await openPatterns();
-    expect(tab("Numbers").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Numbers").getAttribute("aria-checked")).toBe("true");
     expect(host.querySelector(".cw")).toBeNull();
     // Choosing reads nothing new: the hours already loaded are all it uses.
     expect(state.calls.every((c) => /hour\.list|backlog\.list|task\.list/.test(c))).toBe(true);
@@ -170,7 +170,7 @@ describe("Capital in plain sentences: each sentence links to its rows", () => {
     expect(localStorage.getItem(WORDS_VIEW_KEY)).toBe("both");
 
     await act(async () => { setWords({ labsCapitalWords: true }); });
-    expect(tab("Both").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Both").getAttribute("aria-checked")).toBe("true");
     const showRows = must(sentence("lead").querySelector(".cw-rows"));
     expect(showRows.getAttribute("aria-pressed")).toBe("false");
     expect(litRows()).toEqual([]);
