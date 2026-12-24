@@ -24,12 +24,12 @@ export function ChangedTestsLine({ near, run, changes, busy }: ChangedTestsProps
     let live = true;
     const t = setTimeout(() => {
       void (async () => {
-        const [n, m] = await Promise.all([near.near(), import("./near")]), c: ChangedTests | null = await n.changed(now.current);
+        const [d, m] = await Promise.all([near.desk(), import("./near")]), c: ChangedTests | null = await d.changed(now.current);
         if (live) setGot(c?.sets.length ? { rows: m.runsOf(c).slice(0, MOST), without: m.withoutLine(c), files: c.without } : null);
       })().catch(() => { if (live) setGot(null); }); // the list of changes is what this view is for
     }, SETTLE_MS);
     return () => { live = false; clearTimeout(t); };
-  }, [key, near.near]);
+  }, [key, near.desk]);
   if (!got) return null;
   return (
     <div class="gc-line near-line">
@@ -37,7 +37,7 @@ export function ChangedTestsLine({ near, run, changes, busy }: ChangedTestsProps
         <p key={`${r.folder}\n${r.command}`}><Icon name="play" size={12} /><span>{r.count}{got.rows.length > 1 && r.folder ? ` in ${r.folder}` : ""}</span>
           <Button size="sm" title={r.command} label={`Run them: ${r.count}${r.folder ? ` in ${r.folder}` : ""}`} disabled={busy} onClick={() => run(r)}>{"Run them"}</Button></p>
       ))}
-      {got.without && <p><span>{got.without}</span><Button size="sm" kind="ghost" icon="agent" title="Puts it in the Agent's box, for you to read and send" onClick={() => near.write(got.files)}>Ask for tests</Button></p>}
+      {got.without && <p><span>{got.without}</span><Button size="sm" kind="ghost" icon="agent" title="Puts it in the Agent's box, for you to read and send" onClick={() => void near.desk().then((d) => d.write(got.files))}>Ask for tests</Button></p>}
     </div>
   );
 }

@@ -3221,7 +3221,7 @@ export function App() {
           <Rare n={14}>{showEditor && code.off && <MenuItem icon="code" onClick={() => { setMoreMenu(null); void code.engine?.askAgain(); }}>Turn on code help</MenuItem>}</Rare>
           <Rare n={11}>{showEditor && problems.on && problems.told.now().count > 0 && <MenuItem icon="warn" shortcut={formatShortcut("F8")} onClick={() => { setMoreMenu(null); problems.step(1); }}>Next problem</MenuItem>}</Rare>
           <Rare n={8}>{names.on && <MenuItem icon="code" shortcut={formatShortcut("Mod+T")} onClick={() => names.find()}>Find a name</MenuItem>}</Rare>
-          <Rare n={9}>{tab && !tab.draft && !tab.unavailable && !folderGone && isText && nearWords(tab.path) && <MenuItem icon="code" shortcut={formatShortcut(NEAR_KEY)} onClick={() => { setMoreMenu(null); near.go(); }}>{nearWords(tab.path)}</MenuItem>}</Rare>
+          <Rare n={15}>{tab && !tab.draft && !tab.unavailable && !folderGone && isText && nearWords(tab.path) && <MenuItem icon="code" shortcut={formatShortcut(NEAR_KEY)} onClick={() => { setMoreMenu(null); near.go(); }}>{nearWords(tab.path)}</MenuItem>}</Rare>
           <Rare n={4}>{names.on && !!renameHost.state().end?.canUndo && <MenuItem icon="rotate-left" onClick={() => { setMoreMenu(null); void renameHost.undo().then(() => { const { end } = renameHost.state(); if (end) mini.ui.toast(end.line); }); }}>Undo the last rename</MenuItem>}</Rare>
           <Rare n={5}>{lines.on && showEditor && isText && <MenuItem icon="sliders" onClick={() => { setMoreMenu(null); lines.show(); }}>Sort and tidy lines</MenuItem>}</Rare>
           {/* The status bar has it too, or the last run's list does ("Run something else…"). */}
