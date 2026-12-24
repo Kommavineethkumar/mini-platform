@@ -271,6 +271,23 @@ describe("writing", () => {
     expect(said()).toEqual(["Over to @Priya"]);
   });
 
+  it("opened to mention somebody, puts them in the comment being written, once for each time it was asked", async () => {
+    const priya = { id: "u_priya", name: "Priya" };
+    await show(); await open({ mention: priya });
+    expect([box().value, document.activeElement, box().selectionStart]).toEqual(["@Priya ", box(), 7]);
+    await type(box(), "@Priya see page 2,");
+    await open({ mention: priya });
+    expect(box().value).toBe("@Priya see page 2,");
+    await open({ mention: { id: "u_dev", name: "Dev" } });
+    expect([box().value, box().selectionStart]).toEqual(["@Priya see page 2, @Dev ", 24]);
+    await press(box(), "Enter");
+    expect(portal.convs[0].messages[0].body).toBe("@{user:u_priya} see page 2, @{user:u_dev}");
+    expect(box().value).toBe("");
+    // From the hand-over it comes back to writing.
+    await open({ hand: true }); await open({ mention: priya });
+    expect(box().value).toBe("@Priya ");
+  });
+
   it("keeps the words when it could not be sent, and sends them once on Try again", async () => {
     await show(); await open();
     await type(box(), "Keep me");
