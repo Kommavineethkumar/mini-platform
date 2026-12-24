@@ -640,7 +640,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
           {!brief && (draftRows.size > 0 || draftsOnly) && <Button size="sm" pressed={draftsOnly} title="Drafts in this open Inbox" onClick={toggleDrafts}>Drafts</Button>}
         </div>
         {brief && convs.length > 0 && <TriageTabs t={triage} value={attention} unread={convs.length ? triage.inside.filter(c => unreadOf(c, me) > 0).length : 0} drafts={draftRows.size} onChange={setAttention} />}
-        {!brief && (kind !== "all" || new Set(convs.map((c) => c.kind)).size > 1) && <Segmented<KindFilter> label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />}
+        {!brief && (kind !== "all" || new Set(convs.map((c) => c.kind)).size > 1) && <Segmented<KindFilter> kind="choice" label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />}
       </search>
       {state === "loading" && <p class="tb-in-note"><Spinner /> Loading your conversations</p>}
       {state === "error" && <div class="tb-in-note"><ErrorNote error={error?.message ?? ""} /><Button size="sm" onClick={() => { setState("loading"); void load(); }}>Try again</Button></div>}
@@ -1453,7 +1453,7 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
       </>}>
       {sentMail ? <p role="status">Mail was sent. You can open the sent conversation without sending another copy.</p> : <>
         <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}>
-          <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => {
+          <Segmented<ConversationKind> kind="choice" label="Kind" value={kind} onChange={(k) => {
             if (submitting.current || discardReview.current) return;
             if (k !== "channel" && titleComposition.current) {
               setTitleComposition(false);
