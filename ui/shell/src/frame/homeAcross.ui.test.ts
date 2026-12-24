@@ -72,7 +72,7 @@ it("a lane a workspace, the one in front first, and the clash said in words", as
   due["acc/ws"] = [task("a"), task("b"), { ...task("c"), columnId: "done" }];
   await show();
   expect(section()?.querySelector("h3")?.textContent).toBe("Today across your workspaces");
-  expect(lanes().map((l) => l.querySelector(".ha-head")?.textContent)).toEqual(["PersonalHere", "Acme2 tasks due"]);
+  expect(lanes().map((l) => l.querySelector(".ha-head")?.textContent)).toEqual(["Personal Here", "Acme2 tasks due"]);
   expect([...root.querySelectorAll(".ha-event")].map((b) => b.textContent)).toEqual(["Dentist", "Design review"]);
   expect(plain(block("Design review").getAttribute("aria-label"))).toBe("Design review, 3:00 PM to 4:00 PM, Acme. Overlaps with Dentist in Personal");
   expect(block("Design review").querySelector("svg")).not.toBeNull();
