@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { FULL_TASK, WORK_PER_TASK, forTeam, linkOf, readLink, stored, type Work } from "../src/linkedWork";
 import type { KvStore } from "../src/personal";
 import { FULL_PRIVATE, PRIVATE_PER_BOARD, allLinks, appNames, changePrivate, faceOf, insidePath, isPrivate, keyOf, openAny, privateKey, privateLinkOf, readPrivate, withPrivate, type PrivateLink, type PrivateWork } from "../src/privateWork";
-import { NOT_A_PAGE, UNREADABLE, readTaskLink, taskLinkParams } from "../src/taskLinks";
+import { UNREADABLE, readTaskLink, taskLinkParams, thingSent } from "../src/taskLinks";
+import { readArrival } from "../src/arrive";
 
 // biome-ignore lint/suspicious/noTemplateCurlyInString: Mini's name for the workspace folder
 const WS = "${workspace}";
@@ -59,12 +60,15 @@ describe("what arrives", () => {
     expect(send("dev.mini.files", { path: "a" }, { title: `two\nlines ${"x".repeat(300)}` })).toMatchObject({ work: { title: expect.stringMatching(/^two lines x+…$/) } });
     for (const title of [undefined, "", " \n", 4]) expect(send("dev.mini.files", { path: "a" }, { title })).toMatchObject({ ok: false });
   });
-  it("turns a shared web address into a link to that page, and refuses any other address", () => {
-    const share = (data: unknown) => readTaskLink({ intent: "share.url", data });
-    expect(share({ url: "https://www.example.com/a?gclid=1", title: "A page", excerpt: "long words" })).toEqual({ ok: true, work: { from: "browser", title: "A page", back: { url: "https://www.example.com/a" } } });
-    expect(share({ url: "https://www.example.com/docs/" })).toMatchObject({ work: { title: "example.com/docs" } });
-    for (const data of [{ url: "mailto:a@b.test" }, { url: "nope" }, {}, null]) expect(share(data)).toEqual({ ok: false, message: NOT_A_PAGE });
-    expect([taskLinkParams({ intent: "open.url", data: {} }), taskLinkParams({ addWork: {} }), taskLinkParams(null)]).toEqual([null, null, null]);
+  it("makes a link of what was sent as a new task: its page, or the thing its app opens again", () => {
+    const sent = (intent: string, data: unknown, from = "dev.mini.browser") => { const a = readArrival({ intent, data, from }, "2026-12-24"); return a && thingSent(a); };
+    expect(sent("share.url", { url: "https://www.example.com/a?gclid=1", title: "A page", excerpt: "long words" })).toEqual({ from: "browser", title: "A page", back: { url: "https://www.example.com/a" } });
+    expect(sent("share.text", { text: "Ask Priya\nand Sam", title: "Launch notes", back: { view: "main", params: { noteId: "n1" } } }, "dev.mini.notes")).toEqual({ from: "notes", title: "Launch notes", back: { noteId: "n1" } });
+    expect(sent("share.text", { text: "Row 4", back: { view: "row", params: { row: 4 } } }, "com.acme.tables")).toEqual({ app: "com.acme.tables", title: "Row 4", back: { view: "row", params: { row: 4 } } });
+    // Words with no way back are words: there is nothing to link to.
+    expect(sent("share.text", { text: "Ask Priya" }, "dev.mini.notes")).toBeNull();
+    expect(sent("share.text", { text: "Ask Priya", back: { view: "main", params: { noteId: "n1", extra: 1 } } }, "dev.mini.notes")).toBeNull();
+    expect([taskLinkParams({ intent: "share.url", data: {} }), taskLinkParams({ addWork: {} }), taskLinkParams(null)]).toEqual([null, null, null]);
   });
 });
 

@@ -76,6 +76,8 @@ export interface EventDialogProps {
   asksFirst?: boolean;
   /** What to talk about (TalkView.tsx), above the form too and saved at once, like the answers. */
   talk?: ComponentChildren;
+  /** "Have things ready" (BringList.tsx, Labs), above the form too: only this person's, and saved at once. */
+  bring?: ComponentChildren;
   /** What Only me means here, and the choice to share when this person is busy (BusyView.tsx). Left out, nothing is shared. */
   onlyMeNote?: ComponentChildren;
   /** "Find a time" (Labs), or without it who shares that they are busy then: what to show for the people on the event. `pick` fills in the date, the start and the end. */
@@ -90,8 +92,8 @@ export interface EventDialogProps {
   notesFor?: ((changed: boolean) => ComponentChildren) | undefined;
   /** "Ask which time suits" (WhichTimeView.tsx): leave the form for it, with what it holds. Left out where nobody can be asked. */
   onAskTimes?: ((draft: Draft) => void) | undefined;
-  /** What the time was set aside for in another app: the words, its title there, and what opens it. */
-  about?: { said: string; title: string; open: () => void; /** How the task stands ("Fit my tasks", Labs). */ more?: ComponentChildren } | undefined;
+  /** What the time was set aside for in another app: the words, its title there and what opens it (left out where `more` lists several), and how it stands ("Fit my tasks", Labs). */
+  about?: { said: string; title?: string; open?: () => void; more?: ComponentChildren } | undefined;
   /** What the date and the times were read from, when another app sent words and not a time. Gone once they are changed. */
   said?: string | undefined;
   /** The apps here, for the name of the one an event came from. */
@@ -128,7 +130,7 @@ const hasExtras = (d: Draft): boolean =>
   d.repeat !== "none" || !!d.people.trim() || !!d.link.trim() || d.live || !!d.notes.trim();
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, talk, onlyMeNote, finder, elsewhere, early, blank, notesFor, onAskTimes, about, said, apps = null, onOpenOrigin, onSend }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, talk, bring, onlyMeNote, finder, elsewhere, early, blank, notesFor, onAskTimes, about, said, apps = null, onOpenOrigin, onSend }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is. Or from that date on: then it is that of a series starting there.
   const [which, setWhich] = useState<Which>("all");
@@ -189,7 +191,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
   }, [confirming, discard]);
   // The answers stand above the form. Someone who came to change the event still starts in its title. (The dialog has placed focus by now.)
   useEffect(() => {
-    if ((replies || talk) && !asksFirst) form.current?.querySelector<HTMLElement>("input:not(:disabled)")?.focus({ preventScroll: true });
+    if ((replies || talk || bring) && !asksFirst) form.current?.querySelector<HTMLElement>("input:not(:disabled)")?.focus({ preventScroll: true });
   }, []);
   const active = useRef(true);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
@@ -470,6 +472,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
     >
       {replies}
       {talk}
+      {bring}
       <form ref={form} class="event-form"
         onFocusCapture={e => { if (e.target instanceof HTMLElement) lastField.current = e.target; }}
         onCompositionStart={() => { composing.current = true; }}
@@ -532,7 +535,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
             <p class="when-said ask-times">Not sure when? <button type="button" onClick={() => onAskTimes(currentDraft.current)}>Ask which time suits</button></p>
           )}
           {!moreOpen && finding}
-          {about && <p class="when-said about-line">{about.said} <button type="button" class="about-open" onClick={about.open}>{about.title}</button></p>}
+          {about && <p class="when-said about-line">{about.said}{about.open && <> <button type="button" class="about-open" onClick={about.open}>{about.title}</button></>}</p>}
           {about?.more}
           {savedTiming && draft.visibility === initial.visibility && <section aria-label="Saved timing changes" class="when-said" role="status">
             {savedTiming === "unavailable" ? <p>The latest saved time can’t be confirmed here.</p> : <>

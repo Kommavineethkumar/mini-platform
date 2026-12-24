@@ -502,6 +502,8 @@ export function explain(e: unknown): string {
     return `The portal did not accept this because it contains what looks like a secret${paths.length ? ` (${paths.join(", ")})` : ""}. Remove it and try again.`;
   }
   const msg = ((e as { message?: string })?.message ?? String(e)).trim();
+  // Mini itself did not answer (it is starting again): said as such, on a personal board too, which has no portal.
+  if (code === "network_error" && msg.startsWith("Could not reach the Mini host")) return "Mini did not answer. Wait a moment and try again.";
   switch (code) {
     case "capability_not_granted":
     case "capability_not_declared":

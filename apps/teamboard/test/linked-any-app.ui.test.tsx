@@ -76,7 +76,7 @@ const mount = async (ctx = SHARED) => { await act(async () => render(<Board ctx=
 const FILES = FILES_ID;
 const link = (from: string | undefined, params: Record<string, unknown>, title = "plan.md", view = "main") => ({ intent: "task.link", data: { title, back: { view, params } }, from });
 const FILE = () => link(FILES, { path: "docs/plan.md" });
-const PAGE = () => ({ intent: "share.url", data: { url: "https://www.example.com/a?utm_source=x", title: "A page", excerpt: "long words" }, from: "dev.mini.browser" });
+const PAGE = () => link("dev.mini.browser", { url: "https://www.example.com/a?utm_source=x" }, "A page");
 const send = async (args: unknown) => { await act(async () => { for (const cb of [...h.commands]) cb(viewParamsCommand(args)); }); await settle(); };
 const dialog = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((d) => /Add to a/.test(d.textContent ?? ""));
 const sheetWork = () => document.querySelector<HTMLElement>('section[aria-label="Linked work"]');
@@ -199,8 +199,6 @@ it("goes by the app Mini names, never by the data, and refuses in words what it 
     await send(bad);
     expect(h.toastError.mock.calls).toEqual([["Board could not read what was sent, so nothing was added. Try again from the app you came from."]]);
   }
-  await send({ intent: "share.url", data: { url: "mailto:a@b.test" }, from: FILES });
-  expect(h.toastError).toHaveBeenLastCalledWith("Only a web page can be added to a task this way, so nothing was added.");
   expect(dialog()).toBeUndefined();
 });
 

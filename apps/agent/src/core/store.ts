@@ -2982,7 +2982,7 @@ export function titleFrom(text: string): string {
   const t = text.replace(/\s+/g, " ").trim();
   if (!t) return "New chat";
   const first = t.split(/(?<=[.?!])\s/)[0] ?? t;
-  const s = first.length <= 60 ? first : first.slice(0, 57).replace(/\s+\S*$/, "") + "…";
+  const s = first.length <= 60 ? first : first.slice(0, 57).replace(/\s+\S*$/, "").replace(/[\ud800-\udbff]$/, "") + "…";
   return s.replace(/[.]$/, "");
 }
 

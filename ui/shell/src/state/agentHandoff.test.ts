@@ -13,6 +13,17 @@ describe("a hand-off to the Agent is used once", () => {
     expect(withoutHandoff(AGENT, { skills: true })).toBeUndefined();
   });
 
+  it("so is something sent to the phone: Remote's view keeps nothing of it, and nothing saved is ever sent", () => {
+    const REMOTE = "dev.mini.remote", sent = { intent: "share.url", data: { url: "https://a.test" }, from: "dev.mini.browser" };
+    expect(withoutHandoff(REMOTE, sent)).toBeUndefined();
+    expect(withoutHandoff(REMOTE, { ...sent, pairAt: 1 })).toEqual({ pairAt: 1 });
+    expect(restingParams(REMOTE, sent)).toBeUndefined();
+    const at = { pairAt: 1 };
+    expect(restingParams(REMOTE, at)).toBe(at);
+    // The Browser's own hand-offs are its own to read.
+    expect(withoutHandoff("dev.mini.browser", sent)).toBe(sent);
+  });
+
   it("does not touch params without a hand-off, or another app's", () => {
     const at = { conversationId: "c1", agents: "1", agentRun: "r1" }, note = { text: "hello", prompt: "x" };
     expect(withoutHandoff(AGENT, at)).toBe(at);
@@ -88,7 +99,7 @@ describe("a link to put on a task is asked about once", () => {
   const link = { intent: "task.link", data: { title: "plan.md", back: { view: "main", params: { path: "docs/plan.md" } } }, from: "dev.mini.files" };
   const page = { intent: "share.url", data: { url: "https://example.com/a", title: "A" }, from: "dev.mini.browser" };
   it("leaves the pane once its frame has it, and is not kept in anything saved", () => {
-    for (const sent of [link, page]) {
+    for (const sent of [link]) {
       expect(withoutHandoff(BOARD, sent)).toBeUndefined();
       expect(restingParams(BOARD, { ...sent, task: "tsk_1" })).toEqual({ task: "tsk_1" });
       const l = toLayout({ mode: 1, items: [{ id: "a", appId: BOARD, viewId: "main", slot: "pane", params: sent }] });
