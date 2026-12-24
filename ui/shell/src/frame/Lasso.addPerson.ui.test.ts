@@ -17,7 +17,7 @@ import { intentAsk } from "./IntentChooser";
 import { Lasso } from "./Lasso";
 
 const NOTES = "dev.mini.notes", PEOPLE = "dev.mini.people";
-const USUAL = ["Summarize", "Translate", "Explain", "Copy", "Search the web", "Save to Notes", "Ask the Agent"];
+const USUAL = ["Summarize", "Translate", "Explain", "Copy", "Search the web", "Save to Notes", "Send to…", "Ask the Agent"];
 const ASHA = "Asha Rao\nNorthwind Studio\n+91 98765 43210\nasha@example.com";
 const app = (id: string, name: string, o: Record<string, unknown> = {}) => ({
   id, version: "1.0.0", enabled: true, manifest: { name, entry: { ui: "ui/index.html" }, views: [{ id: "main", slots: ["pane"] }], capabilities: [], actions: [], ...o },
@@ -111,9 +111,9 @@ describe("the press", () => {
 
 describe("a full card", () => {
   it("shows it whole up to ten rows", () => {
-    withOwn(2);
+    withOwn(1);
     select();
-    expect(labels()).toEqual([...USUAL, "Mine 1", "Mine 2", "Add to People"]);
+    expect(labels()).toEqual([...USUAL, "Mine 1", "Add to People"]);
   });
 
   it("comes after the person's own rows however many there are, and stays where the person moved it", () => {
