@@ -286,9 +286,11 @@ export default defineWorker<Actions>({
   async "teamboard.report.v1"(input, ctx) {
     const api = await readOnly(ctx, input?.project || undefined);
     const who = typeof input?.assignee === "string" ? input.assignee.trim() : "";
-    const direct = serverAssignee(who);
+    // A personal board has one person, and its tasks seldom name them: all of them are theirs.
+    const mine = isPersonal(ctx) && serverAssignee(who) === "me";
+    const direct = mine ? undefined : serverAssignee(who);
     let data = api ? await api.board({ assignee: direct }) : null;
-    if (api && data && who && direct === undefined) {
+    if (api && data && who && !mine && direct === undefined) {
       const found = assigneeUserId(resolveAssignee(who, data.people, ""));
       if (found) data = await api.board({ assignee: `user:${found}` });
     }

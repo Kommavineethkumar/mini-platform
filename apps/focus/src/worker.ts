@@ -192,7 +192,7 @@ async function digestList(i: Input, c: WorkerCtx) {
 }
 /** Summary view over the same records as focus.digest.list.v1. */
 async function digest(i: Input, c: WorkerCtx) {
- await settle(c);
+ if (i.asIs !== true) await settle(c); // a preview only reads: a block that ran out is left for the next call to end
  const raw=i.days === undefined ? 7 : i.days;
  if (typeof raw !== "number" || !Number.isInteger(raw) || raw<1 || raw>90) throw new Error("Days must be between 1 and 90");
  const log=await digests(c);
