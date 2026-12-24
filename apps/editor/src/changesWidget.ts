@@ -41,8 +41,9 @@ export function changesWidget(s: GitStatus, now = Date.now()): WidgetData {
     glance: { text: `${filesText(n)} to commit`, icon: "code" },
     items: files.slice(0, ROWS).map((f) => {
       const path = f.path.replace(/\/$/, ""), folder = path !== f.path, word = folder ? "New folder" : wordOf(f), gone = !f.untracked && word === "Deleted";
-      const sub = [dirname(path), word].filter(Boolean).join(" · ");
-      return { id: f.path, title: basename(path), ...(sub ? { subtitle: sub } : {}), icon: folder ? "folder" : iconOf(path), private: true, open: folder || gone || f.conflicted ? changes : { app: APP_ID, view: "main", params: { path } } };
+      const dir = dirname(path), sub = [dir.length > 200 ? `…${dir.slice(-199)}` : dir, word].filter(Boolean).join(" · ");
+      // A row holds at most 300 characters of each, or the whole widget is refused.
+      return { id: f.path.slice(-300), title: basename(path), ...(sub ? { subtitle: sub } : {}), icon: folder ? "folder" : iconOf(path), private: true, open: folder || gone || f.conflicted ? changes : { app: APP_ID, view: "main", params: { path } } };
     }),
     footer: { text: ["Look and commit", standing(s, String)].filter(Boolean).join(" · "), open: changes },
   };

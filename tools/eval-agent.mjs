@@ -53,13 +53,24 @@ export function keptScore(files = [BASELINE, ...jobScores()].map(readJson)) {
   return { passed: all.filter((t) => t.passed).length, modelCalls: sum(all, "modelCalls"), toolCalls: sum(all, "toolCalls"), usd: Number(sum(all, "usd").toFixed(4)), tasks };
 }
 
+/** Below this change in cost, and with the same steps, a task keeps the line it had: a kept score that moves in every change conflicts in every merge. */
+const SAME = 0.03;
+/** The new lines of a kept score, with the old line of every task that did about the same. */
+export function lines(now, was = {}) {
+  const same = (a, b) => b && a.passed === b.passed && a.modelCalls === b.modelCalls && a.toolCalls === b.toolCalls && Math.abs(a.usd - b.usd) <= b.usd * SAME;
+  const rows = Object.entries(now).map(([id, t]) => `    ${JSON.stringify(id)}: ${JSON.stringify(same(t, was[id]) ? was[id] : t).replaceAll(":", ": ").replaceAll(",", ", ").replace("{", "{ ").replace("}", " }")}`);
+  return `{\n  "tasks": {\n${rows.join(",\n")}\n  }\n}\n`;
+}
+
 /** Writes the kept scores, all of them or only those named, and returns the files. */
 function keep(tasks, only) {
   const files = new Map([["tasks", BASELINE], ...tasks.filter((t) => t.file).map((t) => [t.file, join(JOBS, `${t.file}.score.json`)])]);
   const unknown = only.filter((n) => !files.has(n));
   if (unknown.length) throw new Error(`There is no ${unknown.join(", ")}. There are ${[...files.keys()].join(", ")}.`);
   const written = [...files].filter(([name]) => !only.length || only.includes(name));
-  for (const [name, file] of written) writeFileSync(file, `${JSON.stringify(kept({ tasks: tasks.filter((t) => (t.file ?? "tasks") === name) }), null, 2)}\n`);
+  // A file in the middle of a merge cannot be read, and is written anew.
+  const before = (file) => { try { return readJson(file).tasks; } catch { return {}; } };
+  for (const [name, file] of written) writeFileSync(file, lines(kept({ tasks: tasks.filter((t) => (t.file ?? "tasks") === name) }).tasks, before(file)));
   return written.map(([, file]) => file);
 }
 
@@ -181,13 +192,13 @@ async function main(args) {
   const started = performance.now();
   const [mine, other, ...rest] = await Promise.all([score(ROOT, "tasks"), ref ? scoreOf(ref) : undefined, ...ALONGSIDE.map(async ([name, files]) => ({ name, ...(await vitest(ROOT, files)) }))]);
   const now = kept(mine.score);
-  const was = other ? kept(other.score) : keptScore();
+  const update = args.includes("--update"), was = other ? kept(other.score) : update ? undefined : keptScore();
   const text = `# Agent task score\n\n${render(mine.score, was, other?.name ?? "Kept score")}\n`;
   writeFileSync(join(OUT, "tasks.md"), text);
   console.log(text);
   for (const r of rest) console.log(`${r.ok ? "✓" : "✗"} ${r.name}: ${/Tests\s+(.+)/.exec(r.output)?.[1] ?? "did not run"}`);
-  const bad = [...worse(now, was), ...rest.filter((r) => !r.ok).map((r) => `${r.name} fails:\n${r.output.slice(-3000)}`)];
-  if (args.includes("--update")) {
+  const bad = [...(was ? worse(now, was) : []), ...rest.filter((r) => !r.ok).map((r) => `${r.name} fails:\n${r.output.slice(-3000)}`)];
+  if (update) {
     const files = keep(mine.score.tasks, args.slice(args.indexOf("--update") + 1).filter((a) => !a.startsWith("--") && a !== ref));
     console.log(`\nKept: ${now.passed} of ${mine.score.tasks.length} pass. Commit these with the change that moved them, and say why:\n${files.map((f) => `- ${relative(ROOT, f)}`).join("\n")}`);
     return rest.every((r) => r.ok) ? 0 : 1;

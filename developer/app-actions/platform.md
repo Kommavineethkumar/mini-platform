@@ -1336,6 +1336,7 @@ const out = await ctx.invoke("platform.clock.add.v1", { city: "…" });
 | `city` (needed) | string | A city ("Tokyo"), a short zone ("PST") or a time zone ("Europe/Paris"). At most 80 characters. |
 | `label` | string | The name to show, when it is not the city's own. At most 40 characters. |
 | `first` | boolean | Put it at the top. |
+| `at` | integer | Its place in the list, 0 for the top. At least 0. |
 
 **What comes back**
 

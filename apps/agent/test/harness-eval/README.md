@@ -12,6 +12,8 @@
 | `pnpm eval:agent --update trips` | Keeps the score of `tasks/jobs/trips.ts` only (`tasks` for `tasks.ts`). Use this when you add jobs, so that nobody else's score is in your change |
 | `pnpm eval:agent --live` | A real model does the tasks. **Costs money**; without its switches it only says what it needs and sends nothing |
 
+A task that did about the same keeps the line it had, so two changes seldom meet in a kept score. When they do, take either side and run `pnpm eval:agent --update` again: it writes a file it cannot read anew.
+
 The tasks also run in the normal `pnpm test`, where steps and cost may each rise by 15% before it fails.
 
 ### What the score proves

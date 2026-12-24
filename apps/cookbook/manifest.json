@@ -2445,7 +2445,7 @@
             "description": "What was done, as a sentence."
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "properties": {
               "action": {
                 "type": "string"

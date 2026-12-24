@@ -29,7 +29,7 @@ const refusal = async <K extends keyof Actions & string>(action: K, input: unkno
   expect(JSON.stringify([...host.kv])).toBe(before);
   return message;
 };
-const back = async (r: { undo?: Undo }): Promise<void> => { if (!r.undo) throw new Error("nothing to undo"); expect(r.undo.title.length).toBeLessThanOrEqual(80); await host.run(worker, r.undo.action, r.undo.input); };
+const back = async (r: { undo?: Undo | null }): Promise<void> => { if (!r.undo) throw new Error("nothing to undo"); expect(r.undo.title.length).toBeLessThanOrEqual(80); await host.run(worker, r.undo.action, r.undo.input); };
 const add = async (name: string, ingredients: string[] = [], over = {}): Promise<string> => (await run("cookbook.dish.add.v1", { name, ingredients, ...over })).dish.id;
 const names = async (query?: string): Promise<string[]> => (await run("cookbook.dishes.search.v1", query ? { query } : {})).dishes.map((d) => d.name);
 const list = async (): Promise<string[]> => (await run("cookbook.shopping.list.v1", {})).groups.flatMap((g) => g.items.map((i) => `${i.ticked ? "x " : ""}${i.name}${i.amount ? `, ${i.amount}` : ""}`));
@@ -214,6 +214,8 @@ describe("shopping", () => {
     const r = await run("cookbook.shopping.tick.v1", { name: "onion" });
     expect(r.message).toBe("Ticked Onions. 2 things left.");
     expect(await list()).toEqual(["Carrots", "Red onions", "x Onions, 2"]);
+    // Ticked again on a card that had not caught up: nothing changed, so there is nothing to take back.
+    expect((await run("cookbook.shopping.tick.v1", { id: r.item.id, ticked: true })).undo).toBeNull();
     await back(r);
     await run("cookbook.shopping.tick.v1", { name: "carrot" });
     await run("cookbook.shopping.tick.v1", { name: "red onion" });

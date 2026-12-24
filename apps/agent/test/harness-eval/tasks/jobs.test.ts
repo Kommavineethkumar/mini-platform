@@ -33,9 +33,10 @@ for (const f of files) describe(`jobs/${f.name}`, () => {
   it("takes about the steps and the cost it kept, or less", () => {
     const kept = join(__dirname, "jobs", `${f.name}.score.json`);
     if (!existsSync(kept)) return;
-    const was = JSON.parse(readFileSync(kept, "utf8")) as { modelCalls: number; usd: number }, now = scores.filter((s) => s.file === f.name);
-    expect(now.reduce((n, s) => n + s.modelCalls, 0)).toBeLessThanOrEqual(was.modelCalls * 1.15);
-    expect(now.reduce((n, s) => n + s.usd, 0)).toBeLessThanOrEqual(was.usd * 1.15);
+    const was = Object.values((JSON.parse(readFileSync(kept, "utf8")) as { tasks: Record<string, { modelCalls: number; usd: number }> }).tasks), now = scores.filter((s) => s.file === f.name);
+    const total = (of: "modelCalls" | "usd", all: { modelCalls: number; usd: number }[]) => all.reduce((n, s) => n + s[of], 0);
+    expect(total("modelCalls", now)).toBeLessThanOrEqual(total("modelCalls", was) * 1.15);
+    expect(total("usd", now)).toBeLessThanOrEqual(total("usd", was) * 1.15);
   });
 
   it("fails a player that only says it is done", async () => {
