@@ -88,6 +88,11 @@ function HoursDialog({ hours, weekStart, hour12, onSave, onClose }: { hours: Wor
   // A day off whose kept times are not whole, or the wrong way round, cannot spoil the rest: it takes the usual ones.
   const ready: WorkHours = { ...read, days: read.days.map((d, i) => (d.to > d.from ? d : { ...USUAL.days[i], from: 8 * 60, to: 18 * 60, on: false })) };
 
+  /** Only the fields that are wrong are marked, and they are described by the line that says why. */
+  const marked = (t: Typed, also = false): string | undefined => { const p = partOf(t); return problem && (also || !p || p.to <= p.from) ? problemId : undefined; };
+  // Every day by itself is right, so what is wrong is where the break lies.
+  const restMisplaced = parts.some((d) => d.on) && parts.every((d) => !d.on || (d.part !== null && d.part.to > d.part.from));
+
   const change = (next: TypedDay[]) => { setFailed(false); setDays(next); };
   const setDay = (day: number, patch: Partial<TypedDay>) => change(days.map((d, i) => (i === day ? { ...d, ...patch } : d)));
   const setAll = (patch: Partial<Typed>) => change(days.map((d) => ({ ...d, ...together, ...patch })));
@@ -133,24 +138,24 @@ function HoursDialog({ hours, weekStart, hour12, onSave, onClose }: { hours: Wor
         <div class="hours-block">
           <h3 class="lbl" id={strip}>Days you work</h3>
           <div class="hours-week" role="group" aria-labelledby={strip}>{order.map(dayButton)}</div>
+          <p class={`hours-sum${problem || failed ? " wrong" : ""}`} id={problemId} role="status">
+            {problem ?? (failed ? "Your hours could not be saved. Try again." : hoursSentence(ready, hour12))}
+          </p>
         </div>
         <div class="hours-block">
           <Checkbox checked={same} onChange={(v) => { setSame(v); if (v) setAll({}); }} label="Same for all days" />
-          {same ? <Times name="Working hours" shown value={together} onInput={setAll} wrong={problem ? problemId : undefined} />
+          {same ? <Times name="Working hours" shown value={together} onInput={setAll} wrong={marked(together)} />
             : <ul class="hours-rows">
                 {order.filter((d) => days[d]?.on).map((d) => {
                   const t = days[d];
-                  return t && <li key={d}><span class="hours-row-name">{dayName(d)}</span><Times name={dayName(d)} value={t} onInput={(patch) => setDay(d, patch)} wrong={problem ? problemId : undefined} /></li>;
+                  return t && <li key={d}><span class="hours-row-name">{dayName(d)}</span><Times name={dayName(d)} value={t} onInput={(patch) => setDay(d, patch)} wrong={marked(t)} /></li>;
                 })}
               </ul>}
         </div>
         <div class="hours-block">
           <Checkbox checked={rest !== null} onChange={(v) => { setFailed(false); setRest(v ? REST : null); }} label="Keep a break free" sub="Such as lunch. No time in it is offered or counted as free." />
-          {rest && <Times name="Break" shown value={rest} onInput={(patch) => { setFailed(false); setRest({ ...rest, ...patch }); }} wrong={problem ? problemId : undefined} />}
+          {rest && <Times name="Break" shown value={rest} onInput={(patch) => { setFailed(false); setRest({ ...rest, ...patch }); }} wrong={marked(rest, restMisplaced)} />}
         </div>
-        <p class={`hours-sum${problem || failed ? " wrong" : ""}`} id={problemId} role="status">
-          {problem ?? (failed ? "Your hours could not be saved. Try again." : hoursSentence(ready, hour12))}
-        </p>
       </div>
     </Dialog>
   );

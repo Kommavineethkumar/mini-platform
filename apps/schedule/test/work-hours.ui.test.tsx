@@ -84,6 +84,9 @@ it("gives each day its own hours, and one row for each day worked", async () => 
   await toggle("Monday");
   expect(document.querySelectorAll(".hours-rows li")).toHaveLength(4);
   // Together again: the first working day's hours for all.
+  // Only the day that is wrong is marked.
+  await act(async () => { const f = labelled("Friday, ends"); f.value = "07:00"; f.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect([labelled("Friday, ends"), labelled("Tuesday, ends")].map((f) => f.getAttribute("aria-invalid"))).toEqual(["true", null]);
   await tick("Same for all days");
   expect(said()).toBe("Tuesday to Friday, 8 AM to 6 PM.");
 });

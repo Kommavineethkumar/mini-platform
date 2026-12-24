@@ -1,6 +1,7 @@
 // "Working hours" against the real built packages and host: a person sets a week of their own in Schedule, and Schedule, the Board
 // and Capital go by it, in this workspace and in another one.
 import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
 import { check, done, setup, snap } from "./lib.mjs";
 
 const APP = "dev.mini.schedule", BOARD = "dev.mini.teamboard", CAPITAL = "dev.mini.capital";
@@ -64,22 +65,22 @@ try {
     assert.deepEqual([here.own, here.days[2].off], [true, true]);
     const times = await act("schedule.time.open.v1", { minutes: 60, from: iso(day(2)), limit: 2 });
     assert.deepEqual(times.times.map((x) => x.start.slice(11)), ["10:00", "12:00"]); // Friday is off now, so this is Sunday
-    const other = await call("POST", "/api/v1/local/workspaces", { name: "second", folder: `${t.host.workspace}/second` }).catch(() => null);
-    if (other?.id) {
-      await call("PUT", "/api/v1/contexts/active", { workspace: other.id });
-      assert.deepEqual(await ask(), here);
-      await call("PUT", "/api/v1/contexts/active", { workspace: t.host.workspaceId });
-    } else console.log("       (no second workspace could be made)");
+    mkdirSync(`${t.host.workspace}/second`);
+    const other = await call("POST", "/api/v1/local/workspaces", { name: "second", folder: `${t.host.workspace}/second` });
+    assert.ok(other.id, JSON.stringify(other));
+    await call("PUT", "/api/v1/contexts/active", { workspace: other.id });
+    assert.deepEqual(await ask(), here);
+    await call("PUT", "/api/v1/contexts/active", { workspace: t.host.workspaceId });
   });
   await check("Day, River, Everyone's day and the Agenda follow", async () => {
-    await frame.getByRole("button", { name: "Day", exact: true }).or(frame.getByRole("radio", { name: "Day", exact: true })).first().click();
+    await frame.getByRole("tab", { name: "Day", exact: true }).click();
     await frame.locator(".col").first().waitFor();
     assert.equal(await frame.locator(".off-hours").count(), 3);
     await snap(page, "day-light");
-    await frame.getByRole("button", { name: "River", exact: true }).or(frame.getByRole("radio", { name: "River", exact: true })).first().click();
+    await frame.getByRole("tab", { name: "River", exact: true }).click();
     await frame.locator(".river-pool").first().waitFor();
     await snap(page, "river-light");
-    await frame.getByRole("button", { name: "Agenda", exact: true }).or(frame.getByRole("radio", { name: "Agenda", exact: true })).first().click();
+    await frame.getByRole("tab", { name: "Agenda", exact: true }).click();
     assert.match(await frame.locator(".agenda-free").textContent(), /free until 7 PM/);
   });
   await page.close();
@@ -87,7 +88,8 @@ try {
   await check("the Board's Plan today counts to 7 PM without the break", async () => {
     await act("teamboard.task.create.v1", { title: "Write the launch announcement", column: "To do", due: iso(wed) });
     const b = await open({ settings: { labsPlanToday: true } }, BOARD);
-    await b.frame.getByText("Write the launch announcement").first().waitFor();
+    await b.frame.locator("[data-task]").first().waitFor();
+    await b.frame.locator(".tb-personal").first().click(); // the keyboard goes to the board
     await b.page.keyboard.press("t");
     await until("the sentence", async () => /before 7 PM/.test(await b.frame.locator(".pt-fit").textContent().catch(() => "")));
     assert.match(await b.frame.locator(".pt-fit").textContent(), /You have 5 hr 30 min free before 7 PM/); // 8 hr less an hour and an hour and a half
@@ -116,7 +118,7 @@ try {
     for (let i = 0; i < 14 && !(await active(d.frame)).startsWith("Working hours"); i++) await d.page.keyboard.press("ArrowDown");
     await d.page.keyboard.press("Enter");
     await d.frame.getByRole("dialog").waitFor();
-    const tab = async (want) => { for (let i = 0; i < 30 && !want.test(await active(d.frame)); i++) await d.page.keyboard.press("Tab"); assert.match(await active(d.frame), want); };
+    const tab = async (want) => { for (let i = 0; i < 80 && !want.test(await active(d.frame)); i++) await d.page.keyboard.press("Tab"); assert.match(await active(d.frame), want); };
     await tab(/^Thursday/);
     await d.page.keyboard.press("Space");
     assert.match(await said(d.frame), /^Sunday to Wednesday/);

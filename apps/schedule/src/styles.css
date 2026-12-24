@@ -514,7 +514,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .type-line .type-said strong { min-width: 0; color: var(--ink); font-weight: var(--fw-semibold); }
 
 /* ---------------------------------------------------------------- how full each day is (Labs: labsDayLoad), in Week's day heads */
-.schedule-app .with-loads .day-head { flex-wrap: wrap; row-gap: var(--sp-05); }
+.schedule-app .with-loads .day-head { flex-wrap: wrap; align-content: flex-start; row-gap: var(--sp-05); }
 .schedule-app .day-load { flex: 0 0 100%; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: 0 var(--sp-1); }
 .schedule-app .load-bar { height: 3px; border-radius: var(--r-pill); background: var(--hair); overflow: hidden; }
 .schedule-app .load-fill { display: block; height: 100%; border-radius: inherit; background: var(--progress); transform-origin: left; }
@@ -722,7 +722,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- working hours */
 /* Outside them a day is quieter, never switched off: an event can still be put anywhere, and stands on it as it does elsewhere. */
-.schedule-app .off-hours { position: absolute; left: 0; right: 0; background: var(--fill2); pointer-events: none; }
+.schedule-app .off-hours { position: absolute; left: 0; right: 0; background: var(--fill); pointer-events: none; }
 .hours-form { display: flex; flex-direction: column; gap: var(--sp-4); }
 .hours-form .hours-block { display: flex; flex-direction: column; gap: var(--sp-2); }
 .hours-form .lbl { margin: 0; }
@@ -733,16 +733,17 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .hours-form .hours-day[aria-pressed="true"] { border-color: var(--hair3); background: var(--raised); color: var(--ink); }
 .hours-form .hours-day:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .hours-form .hours-name { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
-.hours-form .hours-track { position: relative; width: 60%; height: 96px; overflow: hidden; border-radius: var(--r-sm); background: var(--fill2); }
+.hours-form .hours-track { position: relative; width: 60%; height: 80px; overflow: hidden; border-radius: var(--r-sm); background: var(--fill2); }
 .hours-form :is(.hours-fill, .hours-cut) { position: absolute; left: 0; right: 0; transition: top var(--t-move), height var(--t-move); }
 .hours-form .hours-fill { border-radius: var(--r-xs); background: var(--accent); }
 .hours-form .hours-cut { background: var(--raised); }
 .hours-form .hours-said { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 2lh; font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.hours-form .hours-times { display: flex; align-items: flex-end; gap: var(--sp-2); }
-.hours-form .hours-to { padding-bottom: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); }
+.hours-form .hours-times { flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: var(--sp-2); }
+.hours-form .hours-times > div { flex: 0 1 132px; min-width: 0; }
+.hours-form .hours-to { flex: none; padding-bottom: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); }
 .hours-form .hours-rows { display: flex; flex-direction: column; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }
 .hours-form .hours-rows li { display: flex; align-items: center; gap: var(--sp-3); }
-.hours-form .hours-row-name { flex: 0 1 12ch; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-body); }
-.hours-form .hours-sum { margin: 0; padding-top: var(--sp-3); border-top: 1px solid var(--hair); color: var(--ink2); font-size: var(--fs-sm); }
+.hours-form .hours-row-name { flex: 0 0 5.5rem; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-body); }
+.hours-form .hours-sum { margin: 0; color: var(--ink2); font-size: var(--fs-sm); }
 .hours-form .hours-sum.wrong { color: var(--danger-ink); }
 @media (forced-colors: active) { .hours-form .hours-fill { background: Highlight; } }

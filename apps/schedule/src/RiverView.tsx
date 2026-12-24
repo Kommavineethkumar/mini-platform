@@ -11,11 +11,11 @@ import { Button, Icon, Segmented } from "@mini/kit";
 import { OVERLAY_APP } from "./overlays";
 import { KIND_ICON, KIND_LABEL, atMinute, clock, dayFromKey, layoutDay, rangeLabel, startOfDay, statusOf, type Occurrence } from "./model";
 import {
-  NARROW_PX, aheadOf, aroundRest, buoyLabel, buoysOf, flagLabel, flagReach, flagsOf, freeLabel, isBuoy, islandsWords, layoutFor, narrowLabel, nextIslands, nowOnDay, planSpan,
+  NARROW_PX, aheadOf, buoyLabel, buoysOf, flagLabel, flagReach, flagsOf, freeLabel, inHours, isBuoy, islandsWords, layoutFor, narrowLabel, nextIslands, nowOnDay, planSpan,
   reachesOf, riverWindow, stonesOf,
   type Reach, type RiverLayout, type RiverTask, type Stretch,
 } from "./river";
-import { dayPart, worksOn } from "./workHours";
+import { dayPart, isOwn, offParts, worksOn } from "./workHours";
 import { useHours } from "./WorkHoursView";
 
 /** Pixels per minute down the pane: an hour is 72px, so a quarter-hour block still has room for a line of text. */
@@ -118,7 +118,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
     () => riverWindow([...stones, ...buoys.map((b) => ({ from: b.at, to: b.at + b.minutes })), ...flags.flatMap((f) => flagReach(f) ?? [])], nowMinute, dayPart(hours, day)),
     [stones, buoys, flags, nowMinute, hours, day],
   );
-  const { open, narrows } = useMemo(() => { const r = reachesOf(stones, win); return { ...r, open: aroundRest(r.open, worksOn(hours, day) ? hours.rest : null) }; }, [stones, win, hours, day]);
+  const { open, narrows } = useMemo(() => { const r = reachesOf(stones, win); return { ...r, open: inHours(r.open, isOwn(hours) && worksOn(hours, day) ? offParts(hours, day) : []) }; }, [stones, win, hours, day]);
   // Lanes side by side where events overlap, as in the day view; the occurrence rides along to be opened.
   const blocks = useMemo(() => layoutDay(islands.map((o) => ({ id: o.id, value: { start: o.value.start, end: o.value.end, occ: o } })), day, 15), [islands, day]);
   const y = (minute: number) => (minute - win.from) * px;

@@ -10,7 +10,7 @@ import { focusStretches } from "../src/holdFocus";
 import { freeLeft } from "../src/lengths";
 import { MINUTE, addDays, atMinute, dayFromKey, dayKey, startOfDay, weekDays, type Occurrence, type Person, type Span } from "../src/model";
 import { openTimesFor } from "../src/openTime";
-import { aroundRest, reachesOf, riverWindow } from "../src/river";
+import { inHours, reachesOf, riverWindow } from "../src/river";
 import { openTimes, workingDays } from "../src/shareFree";
 import { HOURS_KEY, USUAL, daysWords, dayPart, hoursOf, hoursProblem, hoursSentence, hoursWords, isOwn, longestSpan, mayReadHours, offParts, opensAt, readHours, toKeep, workLength, workSpans, type WorkHours } from "../src/workHours";
 
@@ -150,8 +150,9 @@ describe("everything that offers time goes by them", () => {
     const win = riverWindow([{ from: 9 * HOUR, to: 9.5 * HOUR }], null, dayPart(late, day));
     expect(win).toEqual({ from: 540, to: 1140 });
     const { open } = reachesOf([{ id: "a", title: "A", from: 600, to: 660 }], win);
-    expect(aroundRest(open, late.rest)).toEqual([{ from: 540, to: 600, after: "A" }, { from: 660, to: 780, before: "A" }, { from: 840, to: 1140 }]);
-    expect(aroundRest(open, null)).toBe(open);
+    expect(inHours(open, offParts(late, day))).toEqual([{ from: 660, to: 780, before: "A" }, { from: 840, to: 1140 }]);
+    expect(inHours(open, [])).toBe(open);
+    expect(inHours([{ from: 540, to: 660, after: "A" }], offParts(late, day))).toEqual([{ from: 600, to: 660, after: "A" }]);
   });
 });
 

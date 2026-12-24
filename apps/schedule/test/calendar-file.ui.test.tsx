@@ -152,7 +152,7 @@ it("offers no export while there is nothing to export, and no import where this 
   mock.kind = "personal";
   await start();
   await openMore();
-  expect([...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent?.trim())).toEqual(["Import a calendar file"]);
+  expect([...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent?.trim())).toEqual(["Import a calendar file", "Working hours"]);
 });
 
 it("imports a calendar file into a personal schedule after showing what it would add", async () => {

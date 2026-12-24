@@ -60,14 +60,13 @@ export function riverWindow(stones: Reach[], nowMinute: number | null, base: Rea
   return { from: Math.max(0, Math.floor(from / HOUR) * HOUR), to: Math.min(DAY_MINUTES, Math.ceil(to / HOUR) * HOUR) };
 }
 
-/** The open water without the break the person keeps free: it is not theirs to fill, so it is no part of what is called free. */
-export function aroundRest(open: Stretch[], rest: Reach | null): Stretch[] {
-  if (!rest) return open;
-  return open.flatMap((s) => {
-    if (rest.to <= s.from || rest.from >= s.to) return [s];
+/** The open water inside the working hours the person set: what lies in `off`, the break among it, is no part of what is called free. */
+export function inHours(open: Stretch[], off: readonly Reach[]): Stretch[] {
+  return off.reduce<Stretch[]>((left, o) => left.flatMap((s) => {
+    if (o.to <= s.from || o.from >= s.to) return [s];
     const { before, after } = s;
-    return [{ from: s.from, to: rest.from, ...(before === undefined ? {} : { before }) }, { from: rest.to, to: s.to, ...(after === undefined ? {} : { after }) }].filter((p) => p.to > p.from);
-  });
+    return [{ from: s.from, to: o.from, ...(before === undefined ? {} : { before }) }, { from: o.to, to: s.to, ...(after === undefined ? {} : { after }) }].filter((p) => p.to > p.from);
+  }), open);
 }
 
 const byTitle = (a: Stone, b: Stone) => (a.title < b.title ? -1 : a.title > b.title ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
