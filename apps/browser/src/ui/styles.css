@@ -991,6 +991,8 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .br-recent-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (forced-colors: active) { .br-recent-row[aria-selected="true"] { border: 1px solid CanvasText; } }
 
+/* X-ray counts change while it watches: digits of one width, so the rows do not shift. */
+:is(.xray, .xray-quick) { font-variant-numeric: tabular-nums; }
 /* Site information: the whole site name, however long (the start of a cut name can pass for another site), and what the connection is. */
 .site-host { font-weight: var(--fw-semibold); overflow-wrap: anywhere; line-height: var(--lh-tight, 1.25); }
 .site-state { display: flex; align-items: center; gap: var(--sp-1); margin-top: var(--sp-05); font-size: var(--fs-sm); }

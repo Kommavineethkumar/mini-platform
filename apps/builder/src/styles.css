@@ -610,6 +610,7 @@ select.inp { padding-right: var(--sp-2); }
 .issue { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--sp-2); align-items: start; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-in); background: var(--wash); border: 1px solid var(--hair); font-size: var(--fs-sm); }
 .issue.error { background: var(--danger-wash); }
 .issue.warn { background: var(--warn-wash); }
+.issue .msg { overflow-wrap: anywhere; }
 .issue .sev { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 62px; font-weight: var(--fw-semibold); }
 .issue.error .sev { color: var(--danger-ink); }
 .issue.warn .sev { color: var(--warn-ink); }
