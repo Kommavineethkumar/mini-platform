@@ -81,10 +81,10 @@ describe("the keyboard keeps its place on the board", () => {
 
   it("goes to the Filters button after Clear filters, and to the search after Show all tasks", async () => {
     await mount([mk("a", 0), mk("b", 1)]);
-    await press(button("Decisions"));
+    await press(button("Agents"));
     await press(button("Clear filters"));
     expect(at()).toBe("Filters");
-    await press(button("Decisions"));
+    await press(button("Agents"));
     await press(button("Show all tasks"));
     expect(at()).toBe("Search tasks");
   });

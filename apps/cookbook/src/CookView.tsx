@@ -1,5 +1,5 @@
 // Cooking from a dish: large text, the ingredients to tick off, and the steps one at a time or all together.
-import { Button, Checkbox, Disclosure, ErrorNote, LinkButton, Segmented, Skeleton, useDelayed } from "@mini/kit";
+import { Button, Checkbox, Disclosure, ErrorNote, LinkButton, Segmented, shortcutTitle, Skeleton, useDelayed } from "@mini/kit";
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { DishOut } from "./answers";
@@ -80,8 +80,8 @@ export function CookView({ id, name, servings, given, today, onBack }: { id: str
                     <p class="cook-text"><Words>{steps[step] ?? ""}</Words></p>
                   </div>
                   <div class="cook-nav">
-                    <Button size="lg" icon="left" disabled={step === 0} onClick={() => move(-1)}>Back</Button>
-                    {last ? <Button size="lg" kind="primary" onClick={() => { places.delete(id); onBack(); }}>Finish</Button> : <Button size="lg" kind="primary" onClick={() => move(1)}>Next step</Button>}
+                    <Button size="lg" icon="left" title={shortcutTitle("Step before", "Left")} disabled={step === 0} onClick={() => move(-1)}>Back</Button>
+                    {last ? <Button size="lg" kind="primary" onClick={() => { places.delete(id); onBack(); }}>Finish</Button> : <Button size="lg" kind="primary" title={shortcutTitle("Next step", "Right")} onClick={() => move(1)}>Next step</Button>}
                   </div>
                 </>
               )}

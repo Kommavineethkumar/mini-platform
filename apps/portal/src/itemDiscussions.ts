@@ -127,7 +127,7 @@ export function linkPlace(s: Orgs, l: ItemLink): { org: string; place: Place } |
 /** What a link is called here. The name is the index's or the shelf's, each checked; the link itself brings none. */
 export function linkWords(l: ItemLink, known: Known | undefined): { words: string; label: string } {
   const at = discussionTitle(l.app, l.key), item = known?.items?.get(at) ?? known?.shelf?.get(at);
-  return itemLinkWords(item && conversationWords(item.title) === null ? item.title : null, known?.apps?.get(l.app)?.name || appWords(l.app));
+  return itemLinkWords(item && conversationWords(item.title) === null ? item.title : null, known?.apps?.get(l.app)?.name || appWords(l.app), l.key);
 }
 
 /** Open what a link names, in the workspace or project it is in. Answers why not when that is none of this person's. */
