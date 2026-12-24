@@ -18,7 +18,7 @@ const SENT: { call: Call; first?: Call }[] = [
   { call: ["teamboard.task.create.v1", { title: "Book the van", notes: "For six", due: "2026-03-20" }] },
   { call: ["countdowns.add.v1", { name: "Goa", date: "2026-04-10" }] }, { call: ["watchread.add.v1", { name: "Dune", kind: "book" }] }, { call: SWIFT }, { call: ["vehicles.fill.v1", { vehicle: "Swift", odometer: 1000, amount: 30, cost: 3000 }], first: SWIFT },
   { call: ["vehicles.paper.v1", { vehicle: "Swift", what: "Insurance", until: "2026-06-01" }], first: SWIFT }, { call: ["workouts.log.v1", { name: "Morning", text: "Squat 3x5 60" }] }, { call: ["invoices.create.v1", { client: "Acorn", lines: [{ what: "Design", price: 50 }] }] },
-  { call: OSLO }, { call: ["trips.todo.add.v1", { trip: "Oslo", text: "Visa" }], first: OSLO }, { call: ["trips.packing.add.v1", { trip: "Oslo", items: ["Coat"] }], first: OSLO },
+  { call: ["qrcodes.save.v1", { text: "https://example.com" }] }, { call: OSLO }, { call: ["trips.todo.add.v1", { trip: "Oslo", text: "Visa" }], first: OSLO }, { call: ["trips.packing.add.v1", { trip: "Oslo", items: ["Coat"] }], first: OSLO },
   { call: ["trips.plan.add.v1", { trip: "Oslo", text: "Museum", day: "2026-05-02" }], first: OSLO }, { call: ["trips.booking.add.v1", { trip: "Oslo", title: "Hotel", type: "stay", from: "2026-05-02", to: "2026-05-05" }], first: OSLO },
 ];
 
