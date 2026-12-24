@@ -63,7 +63,7 @@ export function useLooksRoom(scope: CollabScope | undefined, on = true): LooksRo
       try {
         if (op.op === "del") { if (r.get(op.id)) await r.remove(op.id); } else await r.batch([op]);
       } catch (e) {
-        const code = (e as { code?: string } | null)?.code;
+        const code = (e as { collabCode?: string } | null)?.collabCode;
         throw new LooksError(code === "collab_too_large" ? FULL : code === "collab_forbidden" ? "You can look at this, but not change it." : "That did not go through. Try again.");
       }
     },

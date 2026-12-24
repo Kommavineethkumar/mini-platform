@@ -35,7 +35,13 @@ describe("in the review panel", () => {
     await asha.says("Chen");
     expect(asha.all(".look-who label").map((l) => l.textContent)).toEqual(["Ben", "Chen"]); // not Vera, who may only look
     expect(asha.button("Ask teammate")?.disabled).toBe(true);
+    expect(document.activeElement).toBe(asha.root.querySelector(".look-who input")); // the people, not the day below them
     await tick(asha, "Ben");
+    const date = asha.root.querySelector('.look-ask input[type="date"]') as HTMLInputElement;
+    Object.defineProperty(date, "validity", { configurable: true, value: { badInput: true } }); // a day typed halfway: the browser gives no value for it
+    await asha.press("Ask teammate");
+    await asha.says("That day is not finished.");
+    Reflect.deleteProperty(date, "validity");
     await tick(asha, "Chen");
     await asha.press("Ask 2 teammates");
     await asha.says("0 of 2 looked");
