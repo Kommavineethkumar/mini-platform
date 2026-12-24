@@ -433,7 +433,7 @@ export function App() {
   const listReady = !!index.room && list.status !== "loading" && list.status !== "closed";
   const sideList = useMemo(() => (listReady ? listSessions(list.entries, now) : null), [listReady, list.entries, now]);
   useSideSessions({
-    list: sideList, open: open && !offer ? open.opening.session : null,
+    list: sideList, open: open && !offer ? open.opening.session : null, elsewhere: offer ?? linked,
     onOpen: (opening) => { const scope = index.room?.scope.key; if (scope && scope === mini.collab.scope().key) { setOffer(null); setOpen({ opening, scope, from: "home", listVisit }); } },
     onHome: () => { setOffer(null); setOpen(null); setBack({ session: "", to: "title" }); },
   });
