@@ -208,6 +208,7 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .ag-sched > small { font-size: var(--fs-meta); color: var(--muted); }
 .ag-sched-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--sp-1); font-variant-numeric: tabular-nums; }
 .ag-sched-row > span { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.ag-sched-row > span > :is(svg, .icon):first-child { vertical-align: text-bottom; }
 .queue .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* A long saved or queued message keeps a readable width: its buttons move under it instead of squeezing it. */
 .queue { flex-wrap: wrap; }

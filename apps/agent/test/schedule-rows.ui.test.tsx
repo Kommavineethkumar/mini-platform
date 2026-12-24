@@ -27,7 +27,7 @@ async function start(...list: ChatSchedule[]) {
   await act(() => render(<Chat c={v.c} />, root));
   return v;
 }
-const rows = () => [...labelled("Schedules", root).querySelectorAll(".queue")].map((x) => x.querySelector("span")?.textContent?.trim());
+const rows = () => [...labelled("Schedules", root).querySelectorAll(".ag-sched-row")].map((x) => x.querySelector("span")?.textContent?.trim());
 
 it("says how often a schedule runs in words", () => {
   const at = (h: number, m: number) => new Date(2000, 0, 1, h, m).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
