@@ -1,11 +1,11 @@
 // One bill: where it stands, what can be done about it, its facts, the prices it has had and its past payments. Beside the list
 // where there is room (App.tsx), else in a sheet over it.
-import { AsideTime, Button, ErrorNote, IconButton, ListRow, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
+import { AsideTime, Button, ErrorNote, IconButton, ListRow, Skeleton, useKeepFocus, useListMotion, RollingFigures } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Amount, sayAmount, useMoney } from "./amounts";
 import { dateText, fullDate, spokenDates } from "./days";
-import { Figures, useChanged } from "./motion";
+import { useChanged } from "./motion";
 import { type BillOut, type BillPage as Page, capital, nextText, type PastPayment, paymentsWord, type PriceChange } from "./outlook";
 import { NewPrice, type PriceActs, PricePagePart } from "./PricePagePart";
 import { bills, explain } from "./useBills";
@@ -64,7 +64,7 @@ export function BillPage({ bill, today, version, spending, onPaid, onEdit, onRes
   return (
     <div ref={box} class="bi-page">
       <div class="bi-top">
-        <p class="bi-price-now"><b class="num"><Figures text={capital(say(bill.amount, bill.changesEachTime))} /></b> <span class="muted">{bill.howOften}</span></p>
+        <p class="bi-price-now"><b class="num"><RollingFigures text={capital(say(bill.amount, bill.changesEachTime))} /></b> <span class="muted">{bill.howOften}</span></p>
         <p>{headline(bill)}{bill.waiting > 1 && `, ${say(bill.waitingAmount, bill.estimated)} together`}</p>
         {bill.was && <p class="muted">{`It was ${say(bill.was.amount)} until ${bill.was.until}.`}</p>}
         {bill.becomes && <p class="muted">{`It will be ${say(bill.becomes.amount)} from ${bill.becomes.from}.`}</p>}
@@ -79,7 +79,7 @@ export function BillPage({ bill, today, version, spending, onPaid, onEdit, onRes
         <IconButton icon="more" label={`More for ${bill.name}`} haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); onMenu({ x: r.right - 210, y: r.bottom + 4, bill }); }} />
       </div>
       {bill.payMyself && !bill.cancelled && bill.next && <AsideTime host={mini} date={{ id: payId(bill.id, bill.next), title: bill.name, day: bill.next < today ? today : bill.next, open: { view: "main", params: { bill: bill.id } } }} />}
-      <dl class="bi-facts">{facts.map(([k, v]) => <div key={k} data-flip-key={`fact ${k}`}><dt>{k}</dt><dd>{k === "In a year" || k === "So far this year" ? <Figures text={String(v)} /> : v}</dd></div>)}</dl>
+      <dl class="bi-facts">{facts.map(([k, v]) => <div key={k} data-flip-key={`fact ${k}`}><dt>{k}</dt><dd>{k === "In a year" || k === "So far this year" ? <RollingFigures text={String(v)} /> : v}</dd></div>)}</dl>
       {bill.note && <section><h3 class="bi-group">Note</h3><p class="bi-note">{bill.note}</p></section>}
       {bill.pricePage && <PricePagePart bill={bill} page={bill.pricePage} watches={watches} today={today} {...on} />}
       {error ? <ErrorNote error={error} /> : !page ? <Skeleton height={34} /> : <>

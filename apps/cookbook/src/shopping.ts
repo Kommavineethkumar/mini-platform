@@ -3,7 +3,7 @@
 import { addUp, amountText, isUnit, sameFamily, type UnitId } from "./amount";
 import { dayInWords } from "./days";
 import { type Dish, ingredientsFor } from "./dish";
-import { apart, foodKey, type GroupId, GROUPS, guessGroup, isBasic, isGroup, shopName } from "./food";
+import { alike, apart, foodKey, type GroupId, GROUPS, guessGroup, isBasic, isGroup, shopName } from "./food";
 import { type Ingredient, ONLY_HOW, readAmount, readIngredient } from "./ingredient";
 
 export interface Part {
@@ -57,7 +57,7 @@ export function readShopping(v: unknown): Shopping {
     out.lines[l.id] = { id: l.id, name: l.name, group: isGroup(l.group) ? l.group : "other", parts: Array.isArray(l.parts) ? l.parts.flatMap(readPart) : [], at: typeof l.at === "number" ? l.at : 0, ...(typeof l.ticked === "number" ? { ticked: l.ticked } : {}) };
   }
   for (const [id, m] of Object.entries(isObj(s.meals) ? s.meals : {})) if (isObj(m) && str(m.date) && typeof m.serves === "number") out.meals[id] = { date: m.date, serves: m.serves };
-  for (const [key, g] of Object.entries(isObj(s.groups) ? s.groups : {})) if (isGroup(g)) out.groups[key] = g;
+  for (const [key, g] of Object.entries(isObj(s.groups) ? s.groups : {})) if (isGroup(g)) out.groups[alike(key)] = g;
   return out;
 }
 

@@ -61,7 +61,8 @@ export function StudyPanel({ api, title, path, all, share, onClose, onGoChapter,
   const map = team?.map ?? api.map, order = mapOrder(map);
   // Cards slide to where a change puts them: one removed or put back, one hung under another, the one that is open for words.
   // A new excerpt has its own arrival, from the page's side (.study-card[data-fresh]), so it is not a row of the list yet.
-  useListMotion(listRef, order.map((e) => e.id), { layout: `${api.focus ?? ""}/${order.map((e) => e.parent ?? "").join()}` });
+  // This PDF and All PDFs are two lists: the one chosen settles.
+  useListMotion(listRef, order.map((e) => e.id), { layout: `${api.focus ?? ""}/${order.map((e) => e.parent ?? "").join()}`, view: all.scope });
   const step = (id: string, by: number) => {
     const at = order.findIndex((e) => e.id === id), next = order[at + by];
     if (!next) return;
