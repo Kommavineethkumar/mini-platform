@@ -6,7 +6,7 @@ import type { Ref } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { formatShortcut, Icon, listStep, RollingNumber, useListMotion, useSettle } from "@mini/kit";
 import {
-  DAY_MINUTES, MINUTE, addDays, atMinute, clock, dayKey, daysBetween, layoutDay, minuteOfDay, moved, rangeLabel, repeatSaid, resized, snap,
+  DAY_MINUTES, KIND_ICON, KIND_LABEL, MINUTE, addDays, atMinute, clock, dayKey, daysBetween, layoutDay, minuteOfDay, moved, rangeLabel, repeatSaid, resized, snap,
   startOfDay, statusOf, type Block, type Entry, type Occurrence, type ScheduleEvent, type Span,
 } from "./model";
 import { folded } from "./appDates";
