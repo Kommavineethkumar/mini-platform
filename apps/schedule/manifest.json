@@ -33,11 +33,11 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Read due dates from the Board, sessions from Focus, hour plans from Capital and, with its Labs switch on, dated to-dos from Notes to show them on the calendar, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask"
+      "reason": "Read due dates from the Board, sessions from Focus, hour plans from Capital and, with its Labs switch on, dated to-dos from Notes to show them on the calendar, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask, and look in Notes whether an open event has notes of yours, and make them only when you press Take notes"
     },
     {
       "id": "shell.views",
-      "reason": "Open a live session in Creative, and open a task, Focus session or Capital hour in its own app when you click it on the calendar, and show Browser before opening an event's links"
+      "reason": "Open a live session in Creative, and open a task, Focus session or Capital hour in its own app when you click it on the calendar, and show Browser before opening an event's links, and open an event's notes in Notes when you press it"
     },
     {
       "id": "notify",

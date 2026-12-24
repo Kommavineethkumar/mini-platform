@@ -83,6 +83,8 @@ export type NotesActions = {
   "notes.search.v1": { input: { query: string; kind?: NoteKind; limit?: number }; output: { notes: SearchHit[] } };
   "notes.get.v1": { input: { id: string; expectedWorkspace?: string }; output: { note: NoteView } };
   "notes.todos.dated.v1": { input: { from: string; to: string; today?: string }; output: { todos: DatedTodo[]; more: boolean } };
+  "notes.meeting.find.v1": { input: import("./meeting/model").MeetingFindInput; output: import("./meeting/model").MeetingFindOutput };
+  "notes.meeting.start.v1": { input: import("./meeting/model").MeetingStartInput; output: import("./meeting/model").MeetingStartOutput };
   "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; kind?: NoteKind; agentAccess?: AgentAccess; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; undo?: UndoHint } };
   "notes.delete.v1": { input: { id: string; permanent?: boolean; expectedWorkspace?: string; expectedTrashedAt?: number; expectedUpdatedAt?: number }; output: { deleted: boolean; undo?: UndoHint } };
   "notes.restore.v1": { input: { id: string; expectedWorkspace?: string; expectedTrashedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };

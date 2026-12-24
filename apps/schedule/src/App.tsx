@@ -52,6 +52,8 @@ import { LAYOUT_KEY, nowOnDay, parseLayout, planTarget, riverLab, riverTasks, ta
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { ME_KEY, readMeIds, remindersOn, withMe } from "./reminders";
 import { CHANGED, bindJoiner, joinOccurrence, pickJoinable, type JoinAnswer } from "./joinAction";
+import { TakeNotes } from "./TakeNotes";
+import { meetingFacts, meetingId } from "./meetingNotes";
 import { bindCreator, createAsked, type CreateAnswer } from "./askedEvent";
 
 type Room = CollabRoom<ScheduleEvent, never>;
@@ -1269,6 +1271,14 @@ export function App() {
   };
 
   // "Find a time" (Labs, findTime.ts): goes by what is on this schedule and in the Only me room, never the event being edited.
+  /** "Take notes" on the event that is open: its own occurrence, from the event as it is stored. */
+  const notesFor = (s: Stored, day: string): EventDialogProps["notesFor"] => {
+    const meeting = meetingId(s.id, s.private, s.value, day), source = s.private ? privateRoom : room;
+    if (!meeting) return undefined;
+    return (changed) => <TakeNotes meeting={meeting} changed={changed} shared={!s.private && scope.kind !== "personal"}
+      current={() => roomFor(s.private) === source}
+      facts={() => meetingFacts(meeting, source?.get(s.id)?.value ?? s.value, day, me, hour12)} />;
+  };
   const finderFor = (id: string): EventDialogProps["finder"] => labs.findTime ? (value, onPick, series) => (
     <FindTime value={value} except={id} series={series} stored={stored} me={me} onlyMe={privateRoom !== null} offline={rs.status === "offline"}
       now={now} hour12={hour12} onPick={onPick} />
@@ -1558,6 +1568,7 @@ export function App() {
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}
           openLinks={openMeetingLinks}
           finder={finderFor(editing.id)}
+          notesFor={notesFor(editing, open.day)}
           elsewhere={elsewhere}
           onClose={() => setOpen(null)}
         />

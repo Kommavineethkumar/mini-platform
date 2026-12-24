@@ -9,6 +9,8 @@ import { capabilitiesFor, collabScopeKey, personalCollabScope, type CollabRole, 
 const mocks = vi.hoisted(() => ({
   state: { collab: undefined as unknown, context: { workspace: "ws_1", account: "acc_1" } as { workspace: string; account?: string; org?: string; project?: string } },
   toast: vi.fn(),
+  /** What this device's storage holds, and the view's listeners (the last one of each). */
+  stored: new Map<string, unknown>(), on: new Map<string, (value: unknown) => void>(),
   openView: vi.fn(),
   sidebar: new Map<string, (value: { id: string; action: string }) => Promise<unknown>>(),
   request: vi.fn<(method: string, path: string, body?: unknown) => Promise<unknown>>(),
@@ -23,9 +25,9 @@ vi.mock("@mini/sdk", async (actual) => ({
   mini: {
     get context() { return mocks.state.context; }, get collab() { return mocks.state.collab; },
     request: mocks.request,
-    kv: { get: async () => undefined, list: async () => [] },
+    kv: { get: async (key: string) => mocks.stored.get(key), list: async () => [] },
     settings: {}, view: { params: {}, slot: "pane" },
-    on: () => () => {}, handle: () => () => {}, sidebar: { on: (name: string, cb: (value: { id: string; action: string }) => Promise<unknown>) => {
+    on: (name: string, cb: (value: unknown) => void) => { mocks.on.set(name, cb); return () => {}; }, handle: () => () => {}, sidebar: { on: (name: string, cb: (value: { id: string; action: string }) => Promise<unknown>) => {
       mocks.sidebar.set(name, cb);
       return () => { mocks.sidebar.delete(name); };
     } },
@@ -1215,6 +1217,59 @@ describe("A note for today (labs)", () => {
   it("is offered for this device's own notes", async () => {
     await mount(personalCollabScope("ws_1", { workspace: "Design" }));
     expect(host.querySelector(".day-way")).toBeTruthy();
+  });
+});
+
+describe("One of my own notes, asked for in a team workspace (a meeting's notes, from Schedule)", () => {
+  const ask = async (noteId: string) => { await act(async () => { mocks.on.get("command")?.({ name: "view.params", args: { noteId } }); }); await tick(30); };
+  const bar = () => host.querySelector(".own-notes");
+  beforeEach(() => {
+    mocks.stored.set("note:n_local", note("n_local", "Only mine"));
+    mocks.api.update.mockImplementation(async (id: string, p: { text: string }) => ({ ...note(id, p.text, false, 2), title: p.text }));
+  });
+  afterEach(() => { mocks.stored.clear(); mocks.api.update.mockReset(); });
+
+  it("opens it among my own notes, says only I see them, and goes back to the team's", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Shared plan"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    await ask("n_local");
+    expect(textarea().value).toBe("Only mine");
+    expect(titles()).toEqual(["Only mine"]);
+    expect(bar()?.textContent).toContain("Your own notes, on this device. Only you see them.");
+    expect(byText("Project brief")).toBeUndefined();
+    expect(asha.presence().flatMap((p) => p.selection ?? [])).toEqual([]);
+    await type("Only mine, with more");
+    await vi.waitFor(() => expect(mocks.api.update).toHaveBeenCalledWith("n_local", { text: "Only mine, with more" }, "ws_1"));
+    expect(asha.entries().map((e) => e.id)).toEqual(["n_a"]);
+    await click(byText("Back to the team's notes"));
+    expect(bar()).toBeNull();
+    expect(titles()).toEqual(["Shared plan"]);
+    expect(byText("Project brief")).toBeTruthy();
+  });
+  it("a viewer may write in it, and a team's note asked for next shows the team's again", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Shared plan"));
+    await mount(teamScope("viewer"));
+    await ask("n_local");
+    expect(textarea().readOnly).toBe(false);
+    await ask("n_a");
+    expect(bar()).toBeNull();
+    expect(host.textContent).toContain("Shared plan");
+    expect(byText("Back to the team's notes")).toBeUndefined();
+  });
+  it("leaves the team's notes in sight for a note that is nowhere, or in Trash", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Shared plan"));
+    mocks.stored.set("note:n_old", { ...note("n_old", "Old"), trashedAt: 5 });
+    await mount(teamScope("member"));
+    for (const id of ["n_gone", "n_old"]) {
+      await ask(id);
+      expect(bar()).toBeNull();
+      expect(titles()).toEqual(["Shared plan"]);
+      expect(host.textContent).toContain("That note no longer exists.");
+    }
   });
 });
 

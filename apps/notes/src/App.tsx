@@ -44,6 +44,7 @@ import { useCables } from "./labs/useCables";
 import { useInk } from "./labs/useInk";
 import { useSeamLandings, useSeamSources } from "./labs/useSeams";
 import { useToday } from "./today/useToday";
+import { useOwnNotes } from "./ui/useOwnNotes";
 import type { DeleteReview, LinkReview, Mode, NotesRefs, PurgeChoice, SaveState, Sel } from "./ui/types";
 import type { KeptItem } from "@mini/sdk/kept";
 import { focusMore } from "./ui/EditorMenus";
@@ -202,6 +203,9 @@ export function App() {
   const [scope, setScope] = useState<CollabScope | null>(null);
   const [room, setRoom] = useState<NotesRoom | null>(null);
   const [personalCopy, setPersonalCopy] = useState(false);
+  /** In a team scope, the person's own notes on this device are shown instead of the team's (ui/useOwnNotes.tsx). */
+  const [own, setOwn] = useState(false);
+  const reach = useRef<(id: string) => Promise<void>>(async () => {});
   const [noteHidden, setNoteHidden] = useState(false);
   const [focused, setFocused] = useState(false);
   const [pillOpen, setPillOpen] = useState(false);
@@ -225,7 +229,7 @@ export function App() {
   const connectGen = useRef(0);
   const deniedAt = useRef(0);
   const rs = useCollabRoom<Note, NotesArrangement, NotesRoom>(room);
-  const team = !!scope && scope.kind !== "personal";
+  const team = !!scope && scope.kind !== "personal" && !own;
   /** The organisation a note here can be published to (orgPage.ts): a team workspace's own. A personal workspace has none. */
   const publishOrg = team || personalCopy ? ctx?.org : undefined;
   const [publishing, setPublishing] = useState<PublishTarget | null>(null);
@@ -395,7 +399,7 @@ export function App() {
     const gen = ++connectGen.current;
     teamRoom.current?.close(); teamRoom.current = null;
     if (copyRef.current) { roomRef.current?.close(); copyRef.current = false; setPersonalCopy(false); }
-    use(null);
+    use(null); setOwn(false);
     let s: CollabScope;
     try { s = c.scope(); } catch { connecting.current = false; return load(); }
     scopeRef.current = s; setScope(s);
@@ -679,6 +683,7 @@ export function App() {
   }, []);
 
   const openAtTodo = async (id: string, todo: ReturnType<typeof openParamOf>) => {
+    if (teamRoom.current) await reach.current(id);
     if (await openNote(id) && todo) showTodo(refs, id, todo);
   };
 
@@ -935,7 +940,7 @@ export function App() {
   const side = useSideRows(refs, {
     shown: personal && sel.kind === "note" ? { id: sel.id, title: current?.title ?? titleOf(draft), pinned: current?.pinned === true } : null, workspace: ctx?.workspace,
     composing: composingNote, flush, startNew,
-    openNote, showAll, back, denied, write: () => setMode((m) => (m === "preview" ? "write" : m)),
+    openNote: async (id, byId) => { if (teamRoom.current) await reach.current(id); return openNote(id, byId); }, showAll, back, denied, write: () => setMode((m) => (m === "preview" ? "write" : m)),
   });
   sideRows.current = { ...side, keepSpot: place.keepSpot };
   const isDeleteReviewCurrent = (review: DeleteReview) =>
@@ -1122,6 +1127,8 @@ export function App() {
   useRoomSync(refs, collabRefs, { room, selId, focused, readOnly, connect, load, flush, resetView, announce, unsynced, showConflict, baseFor, rebase, order, setScope, setNoteHidden, setNotes, setSel, setDraft, setSave, setSaveErr });
 
   const { openCopy, backToTeam, toggleSort: toggleRoomSort } = useCopyActions(collabRefs, { flush, load, connect, resetView, use, sortBy, announce, setPersonalCopy, setError, workspace });
+  const ownNotes = useOwnNotes(refs, collabRefs, { own, setOwn, flush, load, connect, resetView, use, backToTeam, announce });
+  reach.current = ownNotes.reach;
   /** Sort the list by title or by most recent: in a room, my own view of it; on this device, the app's "Sort notes by" setting. */
   const toggleSort = async () => {
     if (roomRef.current) return toggleRoomSort();
@@ -1336,7 +1343,8 @@ export function App() {
       {/* Every announcement in Notes is said through these two. */}
       <div class="sr-only" role="status" aria-live="polite">{said.polite}</div>
       <div class="sr-only" role="alert" aria-live="assertive">{said.assertive}</div>
-      {scope && (
+      {ownNotes.bar}
+      {scope && !own && (
         <CollabHeader scope={scope} rs={rs} room={room} width={width} shell={shell} team={team} personalCopy={personalCopy} readOnly={readOnly} teamRoom={teamRoom}
           openCopy={openCopy} backToTeam={backToTeam} notes={notes} pillOpen={pillOpen} setPillOpen={setPillOpen}
           briefOpen={briefOpen} onBrief={() => { setBriefShare(null); setBriefOwner(briefOpen ? null : briefIdentity); }} />
