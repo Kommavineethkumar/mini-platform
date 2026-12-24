@@ -42,7 +42,7 @@ export const NOT_FOR_AGENTS: ReadonlySet<string> = new Set([
   "schedule.meetings.next.v1", "schedule.task.events.v1", "schedule.with.person.v1", "spending.linked.v1",
   "spending.linked.update.v1", "tables.append.v1", "teamboard.portfolio.schedule.v1",
   // The person's own press: each app refuses anyone else.
-  "browser.media.control.v1", "browser.page.agentsRead.v1", "browser.page.copyMarkdownLink.v1", "browser.page.readAloud.v1",
+  "browser.media.control.v1", "browser.page.agentsRead.v1", "browser.page.answer.v1", "browser.page.copyMarkdownLink.v1", "browser.page.readAloud.v1",
   "browser.page.readLater.v1", "browser.page.snooze.undo.v1", "browser.page.takeNotes.v1", "browser.page.translate.v1",
   "browser.page.watch.v1", "browser.site.mute.v1", "browser.tabs.backToPin.v1", "browser.tabs.bookmarkAll.v1",
   "browser.tabs.bookmarkGroup.v1", "browser.tabs.closeUnpinned.v1", "browser.tabs.compare.v1", "browser.tabs.newInGroup.v1", "browser.tabs.pageSet.v1",
