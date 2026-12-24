@@ -3,6 +3,7 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { type PlanOut, planOut, recentText, savedWords, startScreen, weekWidget, workoutOut, type WorkoutOut, cursorOf, thisWeek } from "./answers";
+import { bringBack, copyFile, type CopyOut, deleteCopy, listCopies } from "./copies";
 import { toCsv } from "./csv";
 import { dayOf, isDay, monthOf, onDay } from "./days";
 import { type FileInput, type ImportedOut, type LastImport, lastImport, preview, type PreviewOut, run, takeBack as takeBackImport } from "./importActions";
@@ -50,6 +51,10 @@ export type Actions = {
   "workouts.setup.get.v1": { input: Record<string, never>; output: SetupOut };
   "workouts.setup.set.v1": { input: { weightUnit?: Units["weight"]; distanceUnit?: Units["distance"]; restSeconds?: number; guess?: boolean }; output: SetupOut };
   "workouts.export.v1": { input: Record<string, never>; output: { name: string; csv: string; rows: number; workouts: number } };
+  "workouts.copy.list.v1": { input: Record<string, never>; output: { copies: CopyOut[] } };
+  "workouts.copy.restore.v1": { input: { id: string }; output: { added: number; message: string } };
+  "workouts.copy.file.v1": { input: { id: string }; output: { name: string; text: string } };
+  "workouts.copy.delete.v1": { input: { id: string }; output: { message: string } };
   "workouts.import.preview.v1": { input: FileInput; output: PreviewOut };
   "workouts.import.v1": { input: FileInput & { name?: string }; output: ImportedOut };
   "workouts.import.undo.v1": { input: { id: string }; output: { removed: number; message: string } };
@@ -509,6 +514,10 @@ export default defineWorker<Actions>({
     return { name: "workouts.csv", ...toCsv(all), workouts: all.length };
   },
 
+  async "workouts.copy.list.v1"(_input, ctx) { return { copies: await listCopies(ctx) }; },
+  async "workouts.copy.restore.v1"(input, ctx) { return bringBack(ctx, input?.id); },
+  async "workouts.copy.file.v1"(input, ctx) { return copyFile(ctx, input?.id); },
+  async "workouts.copy.delete.v1"(input, ctx) { return deleteCopy(ctx, input?.id); },
   async "workouts.import.preview.v1"(input, ctx) { return preview(ctx, input, today()); },
   async "workouts.import.v1"(input, ctx) { return run(ctx, input, today(), newId); },
   async "workouts.import.undo.v1"(input, ctx) {

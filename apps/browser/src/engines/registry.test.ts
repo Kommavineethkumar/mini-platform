@@ -5,7 +5,7 @@ const get = vi.fn(async (): Promise<unknown> => savedRules);
 const set = vi.fn(async (_key: string, value: unknown) => {
   if (typeof value === "object" && value) savedRules = value as Record<string, string>;
 });
-const listeners = new Map<string, (value: any) => void>();
+const listeners = new Map<string, (value: unknown) => void>();
 vi.mock("../mini", () => ({ engineAction: vi.fn(), hostGet, mini: { app: { id: "dev.mini.browser" }, context: { workspace: "local:me" }, on: (event: string, fn: any) => { listeners.set(event, fn); return () => {}; }, kv: { get, set } } }));
 const R = await import("./registry");
 it("updates progress and the global engine immediately from host events", () => {

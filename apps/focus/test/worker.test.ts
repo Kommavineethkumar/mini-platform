@@ -123,7 +123,7 @@ it("claims an idle Focus session once across concurrent worker callers", async (
     { status: "rejected", reason: expect.objectContaining({ code: "conflict", message: "A focus block is already active" }) },
   ]);
   const winner = results.find(r => r.status === "fulfilled");
-  expect(c.store.get("focus.session")).toEqual((winner?.value as { session: unknown }).session);
+  expect(c.store.get("focus.session")).toEqual((winner?.value as { session: unknown } | undefined)?.session);
   expect(c.notifications).toHaveLength(1);
 });
 

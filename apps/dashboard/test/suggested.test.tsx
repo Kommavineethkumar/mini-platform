@@ -7,7 +7,7 @@ import { render } from "preact";
 import type { AudienceContext, SuggestionCard } from "@mini/types";
 import { redactWidgetOutput } from "@mini/types/redaction";
 
-let aud: AudienceContext = {};
+const aud: AudienceContext = {};
 vi.mock("@mini/sdk", () => ({
   mini: {
     get audience() { return aud; },

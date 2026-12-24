@@ -127,10 +127,15 @@ export function changeSays(c: Change): string {
 }
 const digits = (s: string | number | undefined): string => String(s ?? "").replace(/\D/g, "");
 const more = (n: number): string => (n ? `, and ${n} more ${n === 1 ? "change" : "changes"}` : "");
-/** The whole of it in one line: what matters most, and how much more there is. `now`: the price that `price` is about. */
-export function changesSay({ list, price: cost, stock }: Changes, now?: PricePoint): string {
-  // The line of the page with the price in it says the same again, and so do the short ones of a thing that is sold out: its button, its badge.
-  if (cost) return `${cost}${more(list.filter((c) => { const text = c.kind === "became" ? c.now : c.text; return !(now?.n !== undefined && digits(text).includes(digits(now.n))) && !(stock && text.length <= SHORT); }).length)}`;
+/** The changes that the word on the price does not say already: not the line of the page with the price in it, nor the short ones of a thing that is sold out, its button and its badge. `now`: the price that `price` is about. */
+export function beyondPrice({ list, price: cost, stock }: Changes, now?: PricePoint): Change[] {
+  if (!cost) return list;
+  return list.filter((c) => { const text = c.kind === "became" ? c.now : c.text; return !(now?.n !== undefined && digits(text).includes(digits(now.n))) && !(stock && text.length <= SHORT); });
+}
+/** The whole of it in one line: what matters most, and how much more there is. */
+export function changesSay(changes: Changes, now?: PricePoint): string {
+  const { list, price: cost } = changes;
+  if (cost) return `${cost}${more(beyondPrice(changes, now).length)}`;
   // A line that became another says most, then what is new.
   const best = list.find((c) => c.kind === "became") ?? list.find((c) => c.kind === "new") ?? list[0];
   return best ? `${changeSays(best)}${more(list.length - 1)}` : "Only dates, counters or single words are different";
