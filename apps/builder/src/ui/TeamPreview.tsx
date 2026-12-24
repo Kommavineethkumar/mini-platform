@@ -4,6 +4,7 @@ import { Button, IconButton } from "@mini/kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { DEFAULT_BLUEPRINT, draftOf } from "../core/blueprints";
 import { pinLabel, readPointed } from "../core/point";
+import { readSpot, type Spot } from "../core/teamSpots";
 import type { TeamApp, TeamPage, TeamPart } from "../core/teamApps";
 import type { Draft } from "../core/types";
 import { type Mark, readMarks, readToured, whereWords } from "../core/whereChanged";
@@ -30,18 +31,23 @@ export interface TeamPreviewProps {
   glow?: { path: string; key: number };
   /** The version to compare this one with, and what it is called in "compared with …". */
   compare?: { open: Open; name: string };
+  /** The parts that people commented on, and a press on the mark of one. */
+  spots?: readonly Spot[];
+  onSpot?: (s: Spot) => void;
   onPointed: (p: TeamPart) => void;
   onPointOff: () => void;
 }
 
-export function TeamPreview({ open, theme, pointing, part, glow, compare, onPointed, onPointOff }: TeamPreviewProps) {
+export function TeamPreview({ open, theme, pointing, part, glow, compare, spots = [], onSpot, onPointed, onPointOff }: TeamPreviewProps) {
   const draft = useMemo(() => drawn(open, "team.preview"), [open]);
   const [step, setStep] = useState<"drawing" | "late" | null>(null);
   const [found, setFound] = useState<string>();
   const name = useRef(compare?.name);
   const p = usePreview(draft, theme, true, true, 0, undefined, {
-    point: true, where: true,
+    point: true, where: true, spots: true,
     onEvent: (e) => {
+      const spot = readSpot(e, spots);
+      if (spot) { onSpot?.(spot); return; }
       if (e.type === "point-off") { onPointOff(); return; }
       const toured = e.type === "toured" ? readToured(e) : null, got = e.type === "pointed" ? readPointed(e) : null;
       if (toured) setFound(whereWords(toured, `compared with ${name.current}`) ?? `Nothing that shows is different from ${name.current}.`);
@@ -50,7 +56,8 @@ export function TeamPreview({ open, theme, pointing, part, glow, compare, onPoin
   });
   const { command } = p;
   // The frame forgets everything on a reload, so where the pointer stands is said again on every load.
-  const sync = useCallback(() => { command("point", { on: pointing }); command("pins", { paths: part ? [part.path] : [] }); }, [command, pointing, part?.path]);
+  const [marked, setMarked] = useState(true), marks = marked ? spots.map((s) => s.path) : [];
+  const sync = useCallback(() => { command("spots", { paths: marks }); command("point", { on: pointing }); command("pins", { paths: part ? [part.path] : [], plain: true }); }, [command, pointing, part?.path, marks.join("\n")]);
   useEffect(sync, [sync]);
   useEffect(() => { if (glow) command("glow", { paths: [glow.path] }); }, [glow?.key]);
   // The other version is drawn once, unseen, when someone asks; after that its parts are known.
@@ -82,6 +89,7 @@ export function TeamPreview({ open, theme, pointing, part, glow, compare, onPoin
       <div class="bd-team-under">
         <p class="muted small" role="status">{line}</p>
         {compare && <Button kind="ghost" size="sm" disabled={step === "drawing"} title={`Shows in the app what is new or changed compared with ${compare.name}`} onClick={show}>Show what changed</Button>}
+        {spots.length > 0 && <IconButton icon="chat" size={14} label="Mark the comments on the app" pressed={marked} onClick={() => setMarked(!marked)} />}
         <IconButton icon="refresh" size={14} label="Start the app again" onClick={p.reload} />
       </div>
     </>
