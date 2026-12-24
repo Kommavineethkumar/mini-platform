@@ -9,6 +9,8 @@ import { join } from "node:path";
 import { DEFAULT_MEMORY_CONFIG, MemoryEngine } from "../../../src/core/memory";
 import { remember, type RememberInput } from "../../../src/core/memory/actions";
 import type { ActionInfo, AskQuestion, AskResult, InvokeResponse, Mode } from "../../../src/core/types";
+import { createTestHost, type TestHost } from "@mini/sdk/testing";
+import cookbook from "../../../../cookbook/src/worker";
 import { FakePlatform } from "../../fake";
 
 /** Thursday 12 March 2026, 09:00 UTC. Every task happens on this morning. */
@@ -45,6 +47,8 @@ export interface Home {
   spending?: Entry[];
   board?: Task[];
   pages?: Page[];
+  /** Dishes in Cookbook, and what is planned: a day to a dish's name. Cookbook's own worker runs, on data in memory. */
+  cookbook?: { dishes: { name: string; minutes: number | null; ingredients: string[] }[]; week?: Record<string, string> };
 }
 
 /** What the person does when asked: about an action the host holds, or a question the agent puts to them. */
@@ -78,6 +82,7 @@ export class World extends FakePlatform {
   private approved = new Set<string>();
   private held = new Map<string, { action: string; input: Obj }>();
   private memory: MemoryEngine;
+  private kitchen: TestHost;
 
   constructor(home: Home = {}, private person: Person = () => "allow", private mode: Mode = "full") {
     super({ actions: installedActions() });
@@ -88,6 +93,8 @@ export class World extends FakePlatform {
     this.spending = structuredClone(home.spending ?? []);
     this.board = structuredClone(home.board ?? []);
     this.pages = home.pages ?? [];
+    this.kitchen = createTestHost({ now: new Date(`${TODAY}T09:00`) });
+    this.shelf = home.cookbook;
     this.now = () => (this.clock += 10);
     this.memory = new MemoryEngine({ kv: this.store, config: DEFAULT_MEMORY_CONFIG, now: () => this.clock, newId: () => `mem_${++this.made}` });
     this.invokeImpl = (action, input) => this.host(action, (input ?? {}) as Obj);
@@ -138,6 +145,19 @@ export class World extends FakePlatform {
   /** Actions that took effect and changed something. */
   get changes() {
     return this.ran.filter((r) => this.actions.find((a) => a.id === r.action)?.sideEffect !== "none" && !r.action.startsWith("browser.navigate"));
+  }
+
+  private shelf: Home["cookbook"];
+  /** Cookbook answers as itself: its rules (which dish fits an evening, what is on the list already) are what a task looks at. */
+  async cook<T>(action: string, input: Obj = {}): Promise<T> {
+    const back = this.kitchen.clock.install();
+    try {
+      const { dishes = [], week = {} } = this.shelf ?? {};
+      this.shelf = undefined;
+      for (const d of dishes) await this.kitchen.run(cookbook, "cookbook.dish.add.v1", d);
+      for (const [date, dish] of Object.entries(week)) await this.kitchen.run(cookbook, "cookbook.week.plan.v1", { date, dish });
+      return await this.kitchen.run<T>(cookbook, action, input);
+    } finally { back(); }
   }
 
   private id = (kind: string) => `${kind}_${++this.made + 100}`;
@@ -285,6 +305,7 @@ export class World extends FakePlatform {
       case "agent.memory.remember.v1":
         return remember(this.memory, input as RememberInput, { who: { author: "agent", runId: "run", chatId: "chat" }, ctx: { workspace: "home" } });
       default:
+        if (Object.hasOwn(cookbook, action)) return this.cook(action, input);
         // An action the pretend Mini does not play: said as such, so a task never passes on an empty success.
         return refuse("unavailable", `${action} is not available right now.`);
     }

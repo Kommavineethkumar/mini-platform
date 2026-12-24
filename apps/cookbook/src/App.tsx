@@ -17,6 +17,7 @@ import { ImportDialog } from "./ImportDialog";
 import { useSettled } from "./motion";
 import { everyWeek, makeNote, openNote, useEveryWeek, useNotes } from "./neighbours";
 import { focusSoon } from "./parts";
+import { namedText } from "./notEaten";
 import { PlanDialog, type Side } from "./PlanDialog";
 import { useRowStops } from "./rowStops";
 import { SAMPLES } from "./samples";
@@ -281,7 +282,7 @@ export function App() {
       </div>
       {files?.way === "import" && <ImportDialog dishes={data?.dishes ?? []} desk={desk} onClose={() => setFiles(null)} />}
       {files?.way === "export" && <ExportDialog dishes={data?.dishes ?? []} dish={files.dish} desk={desk} onClose={() => setFiles(null)} />}
-      {planning && data && <PlanDialog dish={planning} side={planning.team ? "shared" : side} weeks={{ ...(planning.team ? {} : { yours: { plan: ownWeek(data.week, desk).plan } }), ...(dinners?.plan?.mayWrite ? { shared: { plan: dinners.plan.plan, place: dinners.place } } : {}) }} dishes={planning.team ? teamRows : data.dishes} desk={desk} notFor={eaters?.notFor} onClose={() => setPlanning(null)} />}
+      {planning && data && <PlanDialog dish={planning} side={planning.team ? "shared" : side} weeks={{ ...(planning.team ? {} : { yours: { plan: ownWeek(data.week, desk).plan, notFor: namedText(data.week.avoid ?? []) } }), ...(dinners?.plan?.mayWrite ? { shared: { plan: dinners.plan.plan, place: dinners.place, notFor: eaters?.notFor } } : {}) }} dishes={planning.team ? teamRows : data.dishes} desk={desk} onClose={() => setPlanning(null)} />}
       {sharing && pot && data && <ShareDishesDialog one={sharing.one} dishes={data.dishes} shared={pot} rows={teamRows} desk={desk} onClose={() => setSharing(null)} onDone={() => { setSharing(null); if (screen.at === "tab") setSide("shared"); }} />}
       {held && (
         <Dialog title={held.screen.at === "form" ? "Open the new dish?" : "Leave without saving?"} sub="The dish you are writing is not saved yet." width={380} onClose={() => setHeld(null)}

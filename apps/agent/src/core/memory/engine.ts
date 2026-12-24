@@ -20,6 +20,7 @@ import { BM25_MIN, BM25_REL_MIN, MAX_DETAIL, MAX_TEXT, cleanAbout, cleanAliases,
 import { DEFAULT_MEMORY_CONFIG, DAY, webHostsSeen, hostIsNever, type MemoryConfig } from "./config";
 import { IMPORT_MAX_CHARS } from "./limits";
 import { SENSITIVE_WORD, firstSensitiveSite } from "./sensitiveHosts";
+import { foodNotes } from "./foods";
 import { renderTree, treeEntries, type MemoryFile, type TreeNames } from "./files";
 import { commitTree, diffHead, mergeLogs, prune, readHistory, withChanges, type Commit, type History } from "./history";
 import { pageValid, writePage, type ScopedPage } from "./onepager";
@@ -533,7 +534,10 @@ export class MemoryEngine {
     if (await this.off(ctx)) return { items: [], hits: [], pages: [] };
     const view = await this.view(ctx);
     const items = this.itemsOf(view, ctx);
-    return { items, hits: this.rank(query, items, {}, recallLimit(o.limit)), pages: o.pages === false ? [] : this.pagesOf(view) };
+    // What someone cannot eat comes first with a message about food, whatever words it shares with it.
+    const first = foodNotes(query, items), ids = new Set(first.map((i) => i.id));
+    const hits = [...first.map((item) => ({ item, score: 1 })), ...this.rank(query, items, {}, recallLimit(o.limit)).filter((h) => !ids.has(h.item.id))].slice(0, recallLimit(o.limit));
+    return { items, hits, pages: o.pages === false ? [] : this.pagesOf(view) };
   }
 
   /**

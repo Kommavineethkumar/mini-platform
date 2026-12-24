@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.cookbook",
   "name": "Cookbook",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1506,6 +1506,10 @@
                           "null"
                         ],
                         "description": "For how many its things were put on the shopping list. Null when they were not."
+                      },
+                      "notFor": {
+                        "type": "string",
+                        "description": "Set when it names a food to leave out, like Names peanuts."
                       }
                     },
                     "required": [
@@ -1527,6 +1531,13 @@
                 "meals"
               ]
             }
+          },
+          "avoid": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Foods the person said to leave out. Not there when there are none."
           }
         },
         "required": [
@@ -1659,6 +1670,316 @@
       "preview": {
         "kind": "text",
         "template": "Plans a dish, or a line like Leftovers, for the day you give or today"
+      }
+    },
+    {
+      "id": "cookbook.week.fill.v1",
+      "title": "Plan the week's dinners",
+      "description": "Plans meals for a week or some days in one step: a dish for each day that has nothing yet, chosen from the person's own dishes, and with shopping also what is missing on the shopping list, added up. What is planned already stays. For busy evenings, first read those days with schedule.events.list.v1 and give the ones with something on around dinner in “busy”; they get a quick dish or stay empty. Give in “avoid” only what the person said they or someone who eats along cannot or do not eat, all of it and in their words: never guess one and never leave one out. Foods kept with cookbook.avoid.change.v1 count by themselves. Tell the person what “message” says to look at. To plan one dish they name, use cookbook.week.plan.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "The first day, like 2026-12-24. Without it, today."
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31,
+            "description": "How many days (7 without it)."
+          },
+          "busy": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "description": "The day, like 2026-12-24."
+                },
+                "minutes": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "How long dinner may take that evening (30 without it)."
+                }
+              },
+              "required": [
+                "date"
+              ]
+            },
+            "description": "Evenings with little time to cook."
+          },
+          "skip": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Days to leave empty, like when they eat out."
+          },
+          "avoid": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Foods to leave out this time, like peanuts. Only what the person said."
+          },
+          "dishes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only pick from these, by id or name, the first ones first. Without it, what was not cooked for the longest time comes first."
+          },
+          "servings": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "For how many people. Without it, as each dish says."
+          },
+          "shopping": {
+            "type": "boolean",
+            "description": "true: also put what these days need on the shopping list."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "planned": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string"
+                },
+                "when": {
+                  "type": "string",
+                  "description": "The day in words."
+                },
+                "name": {
+                  "type": "string"
+                },
+                "dish": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "servings": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "minutes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "date",
+                "when",
+                "name",
+                "dish",
+                "servings",
+                "minutes"
+              ]
+            }
+          },
+          "kept": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "when": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "minutes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "names": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Foods to leave out that it names. The person has to look at it."
+                },
+                "tooLong": {
+                  "type": "boolean",
+                  "description": "It takes longer than there is time for that evening."
+                }
+              },
+              "required": [
+                "date",
+                "when",
+                "name",
+                "minutes",
+                "names",
+                "tooLong"
+              ]
+            },
+            "description": "What was planned already and was left as it is."
+          },
+          "empty": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "when": {
+                  "type": "string"
+                },
+                "why": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "date",
+                "when",
+                "why"
+              ]
+            },
+            "description": "Days that still have nothing."
+          },
+          "avoid": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The foods that were looked for."
+          },
+          "leftOut": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "names": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "names"
+              ]
+            },
+            "description": "Dishes that were not picked, with the food they name."
+          },
+          "unchecked": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Dishes that were not picked because no ingredients are written down."
+          },
+          "shopping": {
+            "type": "object",
+            "properties": {
+              "added": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "New things, and things there is more of now, with the amount in all."
+              },
+              "already": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Dinners whose things were on the list already."
+              },
+              "leftOut": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Basics the person always has, which were not added."
+              },
+              "notAdded": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Kept dinners that name a food to leave out: nothing was added for them."
+              },
+              "left": {
+                "type": "integer",
+                "description": "Things still to buy."
+              }
+            },
+            "required": [
+              "added",
+              "already",
+              "leftOut",
+              "notAdded",
+              "left"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "What was done, as a sentence."
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "planned",
+          "kept",
+          "empty",
+          "avoid",
+          "leftOut",
+          "unchecked",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Plans dinners for the days that have none; Undo takes them all back"
       }
     },
     {
@@ -2614,6 +2935,109 @@
       "preview": {
         "kind": "text",
         "template": "Takes things off the shopping list; Undo puts them back"
+      }
+    },
+    {
+      "id": "cookbook.avoid.get.v1",
+      "title": "See the foods to leave out",
+      "description": "Returns the foods the person said to leave out, like peanuts. Dishes that name one are not picked when a week is planned. An empty list says only that nothing was written down, not that they eat everything.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.avoid.change.v1",
+      "title": "Change the foods to leave out",
+      "description": "Keeps foods to leave out of planned dinners from now on, or takes some off that list. Use this only when the person says themselves that they, or someone who eats along, cannot or do not eat something, and take one off only when they say so. Write the food, like peanuts, without a name or a reason.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "add": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Foods to leave out from now on, like peanuts or shellfish."
+          },
+          "remove": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Foods that need not be left out any more."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "All foods that are left out now."
+          },
+          "planned": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Dinners of the next days that name an added food."
+          },
+          "message": {
+            "type": "string",
+            "description": "What was done, as a sentence."
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "items",
+          "planned",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes the foods to leave out; Undo puts them back"
       }
     },
     {

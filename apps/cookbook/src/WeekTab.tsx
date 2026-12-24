@@ -9,8 +9,10 @@ import { between, WEEK } from "./days";
 import type { Planned } from "./dinners";
 import type { DishRow } from "./dish";
 import { FillDialog } from "./FillDialog";
+import { LeaveOutDialog } from "./LeaveOutDialog";
 import { canFill, emptyDays } from "./fill";
 import type { Side } from "./PlanDialog";
+import { namedText } from "./notEaten";
 import { counted } from "./sentences";
 import { SideSwitch } from "./SideSwitch";
 import { RemindDialog, type useReminder } from "./RemindDialog";
@@ -42,7 +44,7 @@ export function WeekTab({ week, shared, side, onSide, dishes, rows, away, onWeek
   /** Opens the dish of a shared dinner. */
   onDinner: (m: Planned, cook: boolean) => void; /** What people here do not eat. */ eaters?: NotEaten; reminding: ReturnType<typeof useReminder>;
 }) {
-  const [moving, setMoving] = useState(false), [asking, setAsking] = useState(false), [eating, setEating] = useState(false), [filling, setFilling] = useState(false), [repeating, setRepeating] = useState(false);
+  const [moving, setMoving] = useState(false), [asking, setAsking] = useState(false), [eating, setEating] = useState(false), [filling, setFilling] = useState(false), [leaving, setLeaving] = useState(false), [repeating, setRepeating] = useState(false);
   const onShared = !!shared && side === "shared", ready = onShared && !!shared.plan;
   const movable = shared?.plan?.mayWrite ? week.days.filter((d) => d.date >= desk.today).flatMap((d) => d.meals) : [];
   // Mini draws who else has it open around the shared week. Nothing of one's own plan has a name for anyone else.
@@ -66,11 +68,19 @@ export function WeekTab({ week, shared, side, onSide, dishes, rows, away, onWeek
   const people = eaters?.people ? [{ label: "What people do not eat", icon: "users" as const, onSelect: () => setEating(true) }] : [];
   const free = ready && shared.plan?.mayWrite ? emptyDays(shared.plan.week, desk.today) : [], fillable = free.length > 0 && canFill(rows, shared?.all ?? [], desk.today);
   const fill = fillable ? [{ label: "Fill the empty days", icon: "cal" as const, onSelect: () => setFilling(true) }] : [];
+  /** One's own empty days are filled at once, with a way back: nobody else is asked. */
+  async function fillOwn(): Promise<void> {
+    try { const r = await call("cookbook.week.fill.v1", { from: week.from }); await desk.refresh(); desk.tell(r.message, r.undo); } catch (e) { desk.fail(e); }
+  }
+  const own = [
+    ...(dishes.length && emptyDays(week, desk.today).length ? [{ label: "Fill the empty days", icon: "cal" as const, onSelect: () => void fillOwn() }] : []),
+    { label: "Foods to leave out", icon: "minus" as const, onSelect: () => setLeaving(true) },
+  ];
   const again = ready && shared.plan?.mayWrite && !empty ? [{ label: "Plan these again", icon: "refresh" as const, onSelect: () => setRepeating(true) }] : [];
   return (
     <>
       {shared && <SideSwitch label="Whose week" place={shared.place} side={side} onSide={onSide} />}
-      {!onShared ? <WeekPage key="yours" plan={ownWeek(week, desk)} more={[...start, remind]} dishes={dishes} away={away} onWeek={onWeek} desk={desk} showList={showList("yours")} />
+      {!onShared ? <WeekPage key="yours" plan={ownWeek(week, desk)} more={[...start, ...own, remind]} notFor={namedText(week.avoid ?? [])} dishes={dishes} away={away} onWeek={onWeek} desk={desk} showList={showList("yours")} />
         : !shared.plan ? (shared.unreachable
           ? <EmptyPanel size="compact" icon="users" announce title="Mini cannot reach your team just now" body="The shared week shows here once it can. Your own is under Yours." />
           : <Waiting class="waiting" aria-busy="true"><Skeleton width="40%" height={24} /><Skeleton height={44} radius={8} /><Skeleton height={44} radius={8} /></Waiting>)
@@ -80,6 +90,7 @@ export function WeekTab({ week, shared, side, onSide, dishes, rows, away, onWeek
             hint={empty && shared.plan.mayWrite ? <div class="hint"><p class="muted">{`Everyone in ${shared.place} can plan a dinner here and say when they cook.`}</p>{fillable && <Button size="sm" onClick={() => setFilling(true)}>Fill the empty days</Button>}{movable.length > 0 && <Button size="sm" onClick={() => setMoving(true)}>{`Move ${counted(movable.length, "dinner")} from your week`}</Button>}</div> : undefined} />
         </>}
       {filling && shared && <FillDialog days={free} rows={rows} people={eaters?.people ?? []} shared={shared} desk={desk} onClose={() => setFilling(false)} />}
+      {leaving && <LeaveOutDialog was={week.avoid ?? []} desk={desk} onClose={() => setLeaving(false)} />}
       {repeating && shared?.plan && <AgainDialog week={shared.plan.week} shared={shared} desk={desk} onClose={() => setRepeating(false)} onPlanned={(from) => onWeek(between(desk.today, from) / WEEK)} />}
       {eating && eaters && <NotEatenDialog eaters={eaters} desk={desk} onClose={() => setEating(false)} />}
       {asking && <RemindDialog was={reminder} team={!!shared} onClose={() => setAsking(false)} onSave={async (next) => { await setReminder(next); setAsking(false); desk.tell(next.on ? `Reminder on, at ${clock(next.at)}.` : "Reminder off."); }} />}

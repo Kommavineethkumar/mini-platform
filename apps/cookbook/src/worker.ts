@@ -21,6 +21,7 @@ import { type GroupId, GROUPS, groupName, isGroup } from "./food";
 import { addPart, imports, PART_MAX, takeBackImport } from "./importRun";
 import { dinnerDates, everyDay } from "./forSchedule";
 import { dishPages, keptAbout, keptList } from "./kept";
+import { type EaterValue, eaterProblem, EATERS, namedIn, namedText, readEaters, readFoods, WORDS_MAX, wordsIn } from "./notEaten";
 import { readWhole } from "./paste";
 import { type DayOut, DAY_MAX, inOrder, lastDay, MEAL_NAME_MAX, type Meal, type MealOut, mealOut, weekOut } from "./plan";
 import { counted, listed, neededText, typedText } from "./sentences";
@@ -30,6 +31,7 @@ import {
 import { change, read, refuse, type State, takeBack } from "./store";
 import { tonightText } from "./tonight";
 import { toBuy, type ToBuyOut } from "./toBuy";
+import { BUSY_MINUTES, choose, type Filled, filledText, inTurn, isDinner, NAMES_MAX, PAST_DAYS } from "./weekFill";
 
 /** One of this app's own actions that takes a change back, for the view's toast and the launcher's Undo. */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
@@ -40,7 +42,10 @@ interface Which { id?: string; name?: string }
 export type NeedState = "new" | "there" | "changed" | "nothing";
 export interface NeededMeal { id: string; date: string; when: string; name: string; servings: number | null; state: NeedState; shoppedFor: number | null }
 export interface ShopInput { text?: string; dish?: string; servings?: number; from?: string; days?: number; meals?: string[]; again?: boolean }
-export interface WeekOut { from: string; to: string; today: string; days: DayOut[] }
+export interface WeekOut { from: string; to: string; today: string; days: DayOut[]; /** Foods the person said to leave out. */ avoid?: string[] }
+export interface FillInput { from?: string; days?: number; busy?: { date: string; minutes?: number }[]; skip?: string[]; avoid?: string[]; dishes?: string[]; servings?: number; shopping?: boolean }
+/** What went on the shopping list with the plan. `notAdded`: kept dinners that name a food to leave out. */
+export interface FilledShopping { added: string[]; already: string[]; leftOut: string[]; notAdded: string[]; left: number }
 export interface ListOut { groups: GroupOut[]; left: number; ticked: number; text: string }
 
 export type Actions = {
@@ -56,6 +61,9 @@ export type Actions = {
   "cookbook.team.v1": { input: Record<string, never>; output: TeamAnswer };
   "cookbook.week.get.v1": { input: { from?: string }; output: WeekOut };
   "cookbook.week.plan.v1": { input: { date?: string; dish?: string; text?: string; servings?: number; match?: boolean }; output: Said & { meal: MealOut } };
+  "cookbook.week.fill.v1": { input: FillInput; output: Said & Filled & { shopping?: FilledShopping } };
+  "cookbook.avoid.get.v1": { input: Record<string, never>; output: { items: string[] } };
+  "cookbook.avoid.change.v1": { input: { add?: string[]; remove?: string[] }; output: Said & { items: string[]; planned: string[] } };
   "cookbook.week.change.v1": { input: { meal: string; date: string; to?: string; servings?: number }; output: Said & { meal: MealOut } };
   "cookbook.week.remove.v1": { input: { meal: string; date: string }; output: Said & { meal: MealOut } };
   "cookbook.week.needs.v1": { input: { from?: string; days?: number }; output: { meals: NeededMeal[]; leftOut: string[] } };
@@ -165,6 +173,37 @@ const mealsBetween = (s: State, from: string, days: number): Meal[] => { const e
 async function dishesPlanned(ctx: WorkerCtx, days: readonly string[]): Promise<string[]> {
   const s = await read(ctx, { days }), wanted = new Set(days);
   return [...new Set(Object.values(s.meals).flatMap((m) => (m.dish && wanted.has(m.date) && s.rows.has(m.dish) ? [m.dish] : [])))];
+}
+
+// ------------------------------------------------------------------ foods to leave out
+
+/** Foods as they were said. A way of eating ("vegan") is refused with what to ask: what it leaves out is for the person to say. */
+function foodsOf(v: unknown, field: string): string[] {
+  if (v === undefined) return [];
+  if (!Array.isArray(v) || !v.every((x) => typeof x === "string")) throw refuse(`${field} must be a list of foods, like ["peanuts"].`);
+  try { return readFoods(v); } catch (e) { throw refuse(`${(e as Error).message} Ask the person which foods.`); }
+}
+const together = (...all: (readonly string[])[]): string[] => { const seen = new Set<string>(); return all.flat().filter((w) => { const k = flat(w); if (seen.has(k)) return false; seen.add(k); return true; }); };
+/** What this person wrote down for themselves where the team in front plans together. */
+async function saidToTeam(ctx: WorkerCtx, day: string): Promise<string[]> {
+  const copy = await besides(readHere<EaterValue>(ctx, EATERS, eaterProblem, day));
+  return copy ? readEaters(copy.entries).find((e) => e.id === copy.me)?.words ?? [] : [];
+}
+/** Many dishes, read in parts. */
+async function dishesOf(ctx: WorkerCtx, ids: readonly string[]): Promise<Map<string, Dish>> {
+  const out = new Map<string, Dish>();
+  for (let i = 0; i < ids.length; i += READ_DISHES) for (const d of Object.values((await read(ctx, { dishes: ids.slice(i, i + READ_DISHES) })).dishes)) out.set(d.id, d);
+  return out;
+}
+/** Which of `avoid` a planned meal names. One without a dish has only its name. */
+const namedInMeal = (avoid: readonly string[], m: Meal, dish: Dish | undefined): string[] => (avoid.length ? namedIn(avoid, dish ?? { name: m.name }) : []);
+
+/** The days given for `field`, each one of those that are planned. */
+function daysAmong(v: unknown, field: string, all: readonly string[]): string[] {
+  if (v === undefined) return [];
+  if (!Array.isArray(v)) throw refuse(`${field} must be a list.`);
+  for (const d of v) { if (!isDay(d)) throw refuse(`Each day in ${field} ${DAY_HELP}`); if (!all.includes(d)) throw refuse(`${d} in ${field} is not one of the days to plan, ${all[0]} to ${all.at(-1)}.`); }
+  return v as string[];
 }
 
 // ------------------------------------------------------------------ dinners onto the list
@@ -280,8 +319,71 @@ export default defineWorker<Actions>({
   // ---------------------------------------------------------------- the week
 
   async "cookbook.week.get.v1"(input, ctx) {
-    const from = dayFrom(input?.from, "from"), s = await read(ctx, { days: daysFrom(from), shopping: true });
-    return { from, to: lastDay(from), today: today(), days: weekOut(from, Object.values(s.meals), s.rows, s.shopping.meals, today()) };
+    const from = dayFrom(input?.from, "from"), range = daysFrom(from);
+    const s = await read(ctx, { days: range, dishes: await dishesPlanned(ctx, range), shopping: true });
+    const days = weekOut(from, Object.values(s.meals), s.rows, s.shopping.meals, today());
+    if (!s.avoid.length) return { from, to: lastDay(from), today: today(), days };
+    const has = (m: MealOut): string => { const d = m.dish ? s.dishes[m.dish] : undefined; return namedText(s.avoid)({ name: m.name, items: d ? wordsIn(d) : [] }); };
+    return { from, to: lastDay(from), today: today(), avoid: s.avoid, days: days.map((d) => ({ ...d, meals: d.meals.map((m) => { const notFor = d.date >= today() ? has(m) : ""; return notFor ? { ...m, notFor } : m; }) })) };
+  },
+
+  async "cookbook.week.fill.v1"(input, ctx) {
+    const day = today(), from = dayFrom(input?.from, "from"), all = daysFrom(from, daysOf(input?.days)).filter((d) => d >= day), servings = servingsOf(input?.servings);
+    if (!all.length) throw refuse("Those days are over. Plan from today on.");
+    if (input?.busy !== undefined && !(Array.isArray(input.busy) && input.busy.every((b) => typeof b === "object" && b !== null && (b.minutes === undefined || (Number.isInteger(b.minutes) && b.minutes >= 1))))) throw refuse('busy must be a list like [{ "date": "2026-12-24", "minutes": 20 }], with whole minutes.');
+    daysAmong(input?.busy?.map((b) => b.date), "busy", all);
+    const busy = new Map((input?.busy ?? []).map((b) => [b.date, b.minutes ?? BUSY_MINUTES])), skip = new Set(daysAmong(input?.skip, "skip", all)), said = foodsOf(input?.avoid, "avoid");
+    const s = await read(ctx, { days: [...daysFrom(addDays(day, -PAST_DAYS), PAST_DAYS), ...all] });
+    if (!s.rows.size) throw refuse("There are no dishes in the cookbook yet. Add a few first.", "not_found");
+    if (input?.dishes !== undefined && !(Array.isArray(input.dishes) && input.dishes.length)) throw refuse("dishes must be a list of ids or names.");
+
+    const avoid = together(s.avoid, await saidToTeam(ctx, day), said), meals = Object.values(s.meals), last = new Map<string, string>();
+    for (const m of meals) if (m.dish && m.date > (last.get(m.dish) ?? "")) last.set(m.dish, m.date);
+    const wanted = input?.dishes ? [...new Map(input.dishes.map((d) => { const row = dishIn(s, d); return [row.id, row]; })).values()] : inTurn([...s.rows.values()].filter(isDinner), last);
+    const open = wanted.filter((r) => (last.get(r.id) ?? "") < day), whole = avoid.length ? await dishesOf(ctx, open.map((r) => r.id)) : new Map<string, Dish>();
+    const names = new Map(open.map((r) => { const d = whole.get(r.id); return [r.id, d && avoid.length ? namedIn(avoid, d) : []]; }));
+    const unknown = (r: DishRow): boolean => avoid.length > 0 && !whole.get(r.id)?.ingredients.length;
+    const has = new Set(meals.map((m) => m.date)), choice = choose(all.filter((d) => !skip.has(d) && !has.has(d)), busy, open.filter((r) => !names.get(r.id)?.length && !unknown(r)), day);
+
+    const dishes = [...new Set([...choice.picks.map((p) => p.dish), ...await dishesPlanned(ctx, all)])];
+    const { out, undo } = await change(ctx, { days: all, dishes, shopping: true }, (now): Filled & { shopping?: FilledShopping; message: string } => {
+      const kept = mealsBetween(now, all[0] as string, all.length), taken = new Set(kept.map((m) => m.date)), not = (m: Meal): string[] => namedInMeal(together(now.avoid, avoid), m, m.dish ? now.dishes[m.dish] : undefined);
+      const planned = choice.picks.flatMap((p): Meal[] => {
+        const d = now.dishes[p.dish];
+        // Changed from another place since it was chosen: the day or the dish is left alone.
+        if (!d || taken.has(p.date)) return [];
+        const m: Meal = { id: newId("m"), date: p.date, at: Date.now(), name: d.name, dish: d.id, serves: servings ?? d.serves };
+        return not(m).length ? [] : [m];
+      });
+      for (const m of planned) now.meals[m.id] = m;
+      const filled: Filled = {
+        planned: planned.map((m) => { const { id, date, name, dish, servings: people, minutes } = mealOut(m, now.rows, {}); return { id, date, when: dayInWords(date, day), name, dish, servings: people, minutes }; }),
+        kept: kept.map((m) => { const { date, name, minutes } = mealOut(m, now.rows, {}), most = busy.get(date); return { date, when: dayInWords(date, day), name, minutes, names: not(m), tooLong: most !== undefined && minutes !== null && minutes > most }; }),
+        empty: choice.empty, avoid, leftOut: open.flatMap((r) => { const n = names.get(r.id) ?? []; return n.length ? [{ name: r.name, names: n }] : []; }).slice(0, NAMES_MAX), unchecked: open.filter(unknown).map((r) => r.name).slice(0, NAMES_MAX),
+      };
+      if (input?.shopping !== true) return { ...filled, message: filledText(filled, "") };
+      const clean = (m: Meal): boolean => !not(m).length, r = shopFor(now, [...kept, ...planned].filter(clean), false), notAdded = kept.filter((m) => m.dish && !clean(m)).map((m) => `${now.dishes[m.dish ?? ""]?.name ?? m.name} (${dayInWords(m.date, day)})`);
+      const text = [neededText(r.put, r.done, r.there, r.leftOut) || "There is nothing to buy for these days.", notAdded.length ? `Not on the list: what ${listed(notAdded)} needs.` : ""].filter(Boolean).join(" ");
+      return { ...filled, shopping: { added: r.put.lines.map(lineText), already: r.there, leftOut: r.leftOut, notAdded, left: left(now) }, message: filledText(filled, text) };
+    });
+    return { ...out, ...undoOf(undo, out.shopping ? "Take these dinners and what they need back" : "Take these dinners off the plan") };
+  },
+
+  async "cookbook.avoid.get.v1"(_input, ctx) { return { items: (await read(ctx)).avoid }; },
+
+  async "cookbook.avoid.change.v1"(input, ctx) {
+    const add = foodsOf(input?.add, "add"), gone = foodsOf(input?.remove, "remove"), day = today(), days = daysFrom(day, DAYS_MAX);
+    if (!add.length && !gone.length) throw refuse("Say which foods to add or to remove.");
+    const { out, undo } = await change(ctx, { days, dishes: await dishesPlanned(ctx, days) }, (s) => {
+      const missing = gone.find((w) => !s.avoid.some((x) => flat(x) === flat(w)));
+      if (missing) throw refuse(`“${missing}” is not one of the foods to leave out. They are: ${listed(s.avoid) || "none"}.`, "not_found");
+      const items = together(s.avoid.filter((x) => !gone.some((w) => flat(w) === flat(x))), add);
+      if (items.length > WORDS_MAX) throw refuse(`You can write down up to ${WORDS_MAX}. A group like meat or nuts counts as one.`);
+      s.avoid = items;
+      const planned = mealsBetween(s, day, DAYS_MAX).filter((m) => namedInMeal(add, m, m.dish ? s.dishes[m.dish] : undefined).length).map((m) => `${mealOut(m, s.rows, {}).name} (${dayInWords(m.date, day)})`);
+      return { items, planned, message: [items.length ? `Mini leaves out dishes that name ${listed(items)}.` : "No food is left out now.", planned.length ? `Already planned with it: ${listed(planned)}.` : ""].filter(Boolean).join(" ") };
+    });
+    return { ...out, ...undoOf(undo, "Put the foods to leave out back as they were") };
   },
 
   async "cookbook.week.plan.v1"(input, ctx) {
@@ -295,7 +397,9 @@ export default defineWorker<Actions>({
       s.meals[m.id] = m;
       return mealOut(m, s.rows, {});
     });
-    return { meal: out, message: `Planned ${out.name}${out.servings ? ` for ${out.servings}` : ""}, ${dayInWords(date, today())}.`, ...undoOf(undo, `Take ${out.name} off the plan`) };
+    const now = await read(ctx, { dishes: out.dish ? [out.dish] : [] }), names = namedIn(now.avoid, (out.dish && now.dishes[out.dish]) || { name: out.name });
+    const warn = names.length ? ` It names ${listed(names)}, which you leave out.` : "";
+    return { meal: out, message: `Planned ${out.name}${out.servings ? ` for ${out.servings}` : ""}, ${dayInWords(date, today())}.${warn}`, ...undoOf(undo, `Take ${out.name} off the plan`) };
   },
 
   async "cookbook.week.change.v1"(input, ctx) {
