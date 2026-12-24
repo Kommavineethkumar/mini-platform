@@ -509,6 +509,9 @@ const ADDED_RULES: readonly string[] = [
   // No key caps under a finger, and cut words in a one-line field end in an ellipsis.
   ':root[data-pointer="coarse"] :is(.btn .kbd, button > .kbd, [role="option"] .kbd, [aria-hidden="true"][title^="Press / "], [aria-hidden="true"][class$="-key"]){display:none}',
   ":where(input:not(:focus)){text-overflow:ellipsis}",
+  // The toasts mark themselves as behind a dialog or the command bar; asking the page is left for a kit that does not (toastsBehind.ts).
+  ':root .mini-toasts[data-behind="dialog"]{z-index: var(--z-dialog-scrim);}',
+  ':root .mini-toasts[data-behind="picker"]{z-index: var(--z-picker-scrim);}',
   // No icon slot in a menu where no row has an icon.
   ":is(.mini-menu, .mini-menu-rows):not(:has(.mi > .mi-ic:first-child:not(:empty))) .mi > .mi-ic:first-child{display: none;}",
 ];

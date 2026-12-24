@@ -959,8 +959,12 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 /* A modal dialog is the frontmost thing: toasts go behind it (and behind the palette) instead of lying on its buttons.
    On a narrow or short window a toast and a dialog's footer share the same corner; the toast is back in front as soon
    as the dialog closes. --z-dialog-scrim and --z-picker-scrim are the scrims' own layers (.mini-scrim, the shell's .pal-scrim). */
-:root:has(.mini-dialog) .mini-toasts { z-index: var(--z-dialog-scrim); }
-:root:has(.palette):not(:has(.mini-dialog)) .mini-toasts { z-index: var(--z-picker-scrim); }
+:root .mini-toasts[data-behind="dialog"] { z-index: var(--z-dialog-scrim); }
+:root .mini-toasts[data-behind="picker"] { z-index: var(--z-picker-scrim); }
+/* The stack marks itself (toastsBehind.ts). Asking the page instead made WebKit restyle every element of it each time a dialog
+   opened or closed, so the next two (a dialog wins, and a :not(:has()) would cost the same again) are left only for an app built with a kit that does not mark its stack yet. */
+:root:not([data-toasts-marked]):has(.palette) .mini-toasts { z-index: var(--z-picker-scrim); }
+:root:not([data-toasts-marked]):has(.mini-dialog) .mini-toasts { z-index: var(--z-dialog-scrim); }
 .mini-toasts > .mini-toast { position: absolute; right: 0; bottom: 0; width: 100%; pointer-events: auto;
   transform: translateY(calc(var(--i) * -10px)) scale(calc(1 - var(--i) * .05)); opacity: var(--o, 1); transform-origin: bottom center;
   transition: transform var(--dur-layout) var(--ease), opacity var(--dur-base) var(--ease); }
