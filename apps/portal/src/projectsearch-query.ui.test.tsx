@@ -24,6 +24,8 @@ vi.mock("./host", async original => ({
   },
 }));
 vi.mock("./portal", async original => ({ ...(await original<typeof import("./portal")>()), projectSearch: search }));
+// What the team is working from is drawn from the session's projects (kept-by-teams.ui.test.tsx); this person has none, so nothing of it is read here.
+vi.mock("./session", async (original) => ({ ...(await original<typeof import("./session")>()), useSession: () => ({ account: "acct", me: { user: { id: "me" } }, org: { id: "org", workspaces: [] } }) }));
 
 it("reports the first project search and limits an empty result to the records it can search", async () => {
   const root = document.body.appendChild(document.createElement("div"));

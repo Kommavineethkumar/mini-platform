@@ -6,6 +6,7 @@ import { isMiniAppId } from "@mini/types/appNames";
 import { appWords } from "../../state/askWords";
 import { intentOne } from "../../state/intents";
 import { summaryShown } from "../../state/summaryShown";
+import { REMINDER_FIRE } from "../../state/reminderTimersModel";
 import { numbersMasked } from "../../state/stainNumber";
 import { detailMasked, linesMasked } from "../../state/trustModel";
 
@@ -66,6 +67,30 @@ export function summarize(stats: Stats | undefined, events: readonly ActivityEve
  */
 export function isLookUp(e: ActivityEvent): boolean {
   return e.kind === "action.invoke" && e.actor.kind === "user" && e.result === "ok" && (e.detail as { sideEffect?: unknown } | undefined)?.sideEffect === "none";
+}
+
+/** How far apart two of the same may be and still be one line: longer than that, they are two occasions. */
+export const SAME_WITHIN_MS = 10 * 60_000;
+/** How many times a line stands for, when the first of them was, and the workspaces they were in, which a row does not say. */
+export interface Repeat { times: number; since: number; workspaces: readonly string[] }
+/**
+ * The same thing done again and again, with nothing in between, as one line: the newest, with how often. Only what went through folds;
+ * what failed, was refused or was decided is a line of its own. `line`: the words a row shows, so nothing that reads differently folds.
+ */
+export function foldRepeats(events: readonly ActivityEvent[], line: (e: ActivityEvent) => string): { rows: ActivityEvent[]; repeats: ReadonlyMap<string, Repeat> } {
+  const rows: ActivityEvent[] = [], repeats = new Map<string, Repeat>();
+  let last = "", before: ActivityEvent | undefined;
+  for (const e of events) {
+    const key = e.result === "ok" && e.kind !== "request.decided" && e.detail?.decision === undefined ? [e.kind, e.action, e.appId, e.task, JSON.stringify(e.actor), line(e)].join("\0") : "";
+    const head = rows[rows.length - 1];
+    if (key && head && before && key === last && before.at - e.at <= SAME_WITHIN_MS) {
+      const so = repeats.get(head.id), where = e.context?.workspace, places = so?.workspaces ?? (head.context?.workspace ? [head.context.workspace] : []);
+      repeats.set(head.id, { times: (so?.times ?? 1) + 1, since: e.at, workspaces: where && !places.includes(where) ? [...places, where] : places });
+    }
+    else rows.push(e);
+    last = key; before = e;
+  }
+  return { rows, repeats };
 }
 
 /** The apps with the most events in the range, busiest first, with each one's share of the busiest (0 to 1). */
@@ -307,8 +332,11 @@ export const callLineShown = (line: string): string => numbersMasked(line);
  * ("dev.mini.browser: Read Dashboard widgets" by Browser reads "Read Dashboard widgets"); where an app was installed is said by
  * the workspace's name. Only for what is shown: the search and Export JSON keep the log's own line.
  */
-export function eventLine(e: Pick<ActivityEvent, "kind" | "summary" | "actor">, apps: AppNames, workspaceName: (id: string) => string | undefined = () => undefined): string {
+export function eventLine(e: Pick<ActivityEvent, "kind" | "summary" | "actor"> & { action?: string | null }, apps: AppNames, workspaceName: (id: string) => string | undefined = () => undefined): string {
   if (e.kind === "retention.sweep") return "Cleared old records";
+  // "Scheduled run of Tea (Every 6 minutes) finished": the host keeps a reminder as a schedule, and how long it waits is not how often it comes.
+  const reminded = e.kind === "schedule.run" && e.action === REMINDER_FIRE ? /^(?:Scheduled run|Run now|Run) of (.+) \([^()]*\) finished$/.exec(e.summary)?.[1] : undefined;
+  if (reminded) return / timer is up$/.test(reminded) ? reminded : `Reminder: ${reminded}`;
   // "Check-ins sent create.task to Board (Add to the team board)": the Who column names the sender, and the intent's name is for apps.
   const sent = e.kind === "intent.delivered" ? / sent ([a-z0-9][a-z0-9._-]*) to (.+?)(?: \([^()]*\))?$/i.exec(e.summary) : null;
   if (sent?.[1] && sent[2]) return `Sent ${intentOne(sent[1])} to ${summaryShown(sent[2])}`;

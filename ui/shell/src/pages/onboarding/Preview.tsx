@@ -19,7 +19,7 @@ export function previewView(step: Step, start: Start, installing: boolean): Prev
   if (step === "apps" || (step === "done" && installing)) return "apps";
   if (step === "model") return "agent";
   if (step === "account" || step === "managed" || step === "portal") return "team";
-  if ((step === "welcome" || step === "team") && start !== "me") return "team";
+  if (step === "welcome" && start !== "me") return "team";
   return "home";
 }
 

@@ -21,3 +21,53 @@ export function daysSaid(days: readonly number[] | undefined): string {
   const names = [...d].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((x) => (d.length > 2 ? NAMES[x]!.slice(0, 3) : NAMES[x]!));
   return names.length === 1 ? names[0]! : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
+
+// ---------------------------------------------------------------- every month, every year
+
+/** Beside `at`, the first time: it comes again a month or a year later, on the same day at the same time on the clock. */
+export type Repeats = "month" | "year";
+export const readRepeats = (v: unknown): Repeats | undefined => (v === "month" || v === "year" ? v : undefined);
+const daysIn = (year: number, month: number): number => new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+
+/** The clock in a time zone, or that many minutes ahead of UTC. Months count from 0. */
+export interface Wall { year: number; month: number; date: number; minute: number }
+export type InZone = string | number;
+const offsetAt = (t: number, zone: InZone): number => {
+  if (typeof zone === "number") return zone * 60_000;
+  const p = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" }).formatToParts(new Date(t));
+  const n = (type: string): number => Number(p.find((x) => x.type === type)?.value);
+  return Date.UTC(n("year"), n("month") - 1, n("day"), n("hour") % 24, n("minute")) - Math.floor(t / 60_000) * 60_000;
+};
+export function wallAt(t: number, zone: InZone): Wall {
+  const d = new Date(t + offsetAt(t, zone));
+  return { year: d.getUTCFullYear(), month: d.getUTCMonth(), date: d.getUTCDate(), minute: d.getUTCHours() * 60 + d.getUTCMinutes() };
+}
+function momentOf(w: Wall, zone: InZone): number {
+  const as = Date.UTC(w.year, w.month, w.date, 0, w.minute), once = as - offsetAt(as, zone);
+  return as - offsetAt(once, zone); // settled across a clock change
+}
+
+/** The day of the month to come back to. `said` is kept when this month is only too short for it: the 31st shows on 28 February. */
+export function dayKept(at: Wall, said?: number): number {
+  return said !== undefined && said > at.date && at.date === daysIn(at.year, at.month) ? said : at.date;
+}
+/** The next time after `now` of one that was for `at`. `minute`: the time of day it is for, which a clock change may have moved once. */
+export function nextMoment(at: number, by: Repeats, zone: InZone, now: number, day?: number, minute?: number): number {
+  const w = wallAt(at, zone), date = day ?? w.date;
+  for (let i = 1; ; i++) {
+    const months = by === "month" ? w.month + i : w.month, year = w.year + (by === "month" ? Math.floor(months / 12) : i), month = months % 12;
+    const t = momentOf({ year, month, date: Math.min(date, daysIn(year, month)), minute: minute ?? w.minute }, zone);
+    if (t > now) return t;
+  }
+}
+
+const nth = (n: number): string => `${n}${n % 100 > 10 && n % 100 < 14 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
+/** What a repeating one is asked for as. */
+export interface RepeatWords { daily?: string; days?: readonly number[]; repeats?: Repeats; day?: number }
+/** "Every Thursday at 7:00 PM", "Every month on the 1st at 9:00 AM", "Every year on March 3 at 9:00 AM", in the zone of who reads it. Null for one that says something else. */
+export function repeatSaid(r: RepeatWords, at: number | null, clock: (t: number) => string): string | null {
+  if (at === null) return null;
+  if (r.repeats === "month") { const day = r.day ?? new Date(at).getDate(); return `Every month on the ${day === 31 ? "last day" : nth(day)} at ${clock(at)}`; }
+  if (r.repeats === "year") return `Every year on ${new Date(at).toLocaleDateString(undefined, { month: "long", day: "numeric" })} at ${clock(at)}`;
+  return r.daily ? `Every ${daysSaid(r.days)} at ${clock(at)}` : null;
+}

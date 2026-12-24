@@ -1,7 +1,8 @@
 // Where a thing sent to Schedule came from ("From Notes: Launch plan"). Pure. It is kept on the event beside what the event says
 // itself, so an event without one, and an older Schedule that has never heard of it, read as they always did. On an event others
-// see it is never kept: the way back to a private note must not reach the team, so the person's own device remembers it beside the
-// event instead (`ORIGINS_KEY`). What is stored may have been written by another version, so it is read again, strictly, wherever
+// see it is not kept: the way back to a private note must not reach the team, so the person's own device remembers it beside the
+// event instead (`ORIGINS_KEY`). One thing is not private there: a shape on this same workspace's or project's own Canvas board,
+// which everyone who sees the schedule can open (`sharedOrigin`). What is stored may have been written by another version, so it is read again, strictly, wherever
 // it is shown.
 
 /** The view params that open the thing again in the app that sent it (docs/CONTRACT.md § 3.8, `back`): ids only, never content. */
@@ -14,6 +15,8 @@ export interface Origin {
   back?: Back;
   /** The page it was about, http(s) only. */
   url?: string;
+  /** The sender says that everyone here can open it. Only `sharedOrigin` decides whether that is so. */
+  everyone?: true;
 }
 
 export const ORIGIN_LIMITS = { title: 120, back: 4096, url: 2048, name: 40 } as const;
@@ -59,7 +62,25 @@ export function readOrigin(v: unknown): Origin | null {
   const app = appId(v.app), title = oneLine(v.title, ORIGIN_LIMITS.title);
   if (!app || !title) return null;
   const back = readBack(v.back), url = webAddress(v.url);
-  return { app, title, ...(back ? { back } : {}), ...(url ? { url } : {}) };
+  return { app, title, ...(back ? { back } : {}), ...(url ? { url } : {}), ...(v.everyone === true ? { everyone: true as const } : {}) };
+}
+
+const CANVAS = "dev.mini.canvas", SHAPE = /^[a-z0-9]{1,16}:\d{1,9}$/;
+/** An id without what this device puts in front of it: a workspace is `<account here>/<workspace>`, and that account is another one on a teammate's computer. */
+export const bareId = (id: unknown): string => (typeof id === "string" ? id.slice(id.lastIndexOf("/") + 1) : "");
+/** The workspace, and the project when the schedule is a project's. */
+export interface OriginPlace { workspace: string; project?: string | null | undefined }
+
+/**
+ * Where an event that others see came from, when they can all go there: one shape on the own board of the very place whose schedule
+ * this is. A link with ids and nothing else, spelled out here field by field, since anyone who may write to the schedule may have
+ * written it. Null for anything else. `ws` in it is `place.workspace`: the bare id to store, this device's own to open it with.
+ */
+export function sharedOrigin(v: unknown, place: OriginPlace): Origin | null {
+  if (!isRecord(v) || v.everyone !== true || v.app !== CANVAS || !isRecord(v.back) || v.back.view !== "main" || !isRecord(v.back.params)) return null;
+  const { go, ws, prj, ...rest } = v.back.params, project = bareId(place.project);
+  if (Object.keys(rest).length || typeof go !== "string" || !SHAPE.test(go) || !bareId(ws) || bareId(ws) !== bareId(place.workspace) || (prj ?? "") !== project) return null;
+  return { app: CANVAS, title: "Canvas", back: { view: "main", params: { go, ws: place.workspace, ...(project ? { prj: project } : {}) } }, everyone: true };
 }
 
 /** Where the events others see came from, by the event's id: on this device only, the last 200. */

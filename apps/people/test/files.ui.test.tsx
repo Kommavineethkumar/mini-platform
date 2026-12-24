@@ -34,11 +34,11 @@ it("looks a dropped file over first, follows what is left out, writes once, and 
 
 it("says when a file cannot be read, and offers another", async () => {
   await mount(App, []);
-  await drop("picture.png", "%PNG\u0000\u0001");
+  await drop("contacts.vcf", "%PNG\u0000\u0001");
   expect(says()).toContain("This file could not be read");
   expect(button("Choose another file…")).toBeTruthy();
   await press("Close");
-  expect(button("Add someone")).toBeTruthy();
+  expect(button("Import a contacts file")).toBeTruthy();
 });
 
 const pair = () => [
@@ -107,4 +107,20 @@ it("saves everyone as a file", async () => {
   expect(await file?.text()).toContain("Zoe Park");
   expect(went).toHaveBeenCalledOnce();
   made.mockRestore(); went.mockRestore();
+});
+
+it("offers to try again when the recent changes cannot be read, and gives the keyboard to the list", async () => {
+  await mount(App, [person("Zoe Park"), person("Ben Okafor")]);
+  await press(/^ZPZoe Park/);
+  root.querySelector<HTMLElement>('main [aria-haspopup="menu"][aria-label="More"]')?.click(); await flush();
+  await press("Remove from People");
+  store.fail.set("people.changes.v1", { message: "Mini was busy." });
+  await press("More");
+  await press("Recent changes…");
+  expect(says()).toContain("Mini was busy.");
+  store.fail.clear();
+  await press("Try again");
+  expect(says()).not.toContain("Mini was busy.");
+  expect(maybe("Try again")).toBeUndefined();
+  expect(document.activeElement).toBe(button("Undo: Removed 1"));
 });

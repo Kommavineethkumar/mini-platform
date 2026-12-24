@@ -37,7 +37,6 @@ it("dismissing a finished run in the inbox leaves the keyboard on the next one",
   act(() => render(h(FrameInbox, {}), root));
   act(() => { inboxOpen.value = true; });
   await settle();
-  act(() => must([...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent?.startsWith("Agents"))).click());
   const dismiss = () => [...document.querySelectorAll<HTMLButtonElement>(".inbox button")].filter((b) => b.textContent === "Dismiss");
   expect(dismiss()).toHaveLength(2);
   act(() => { must(dismiss()[0]).focus(); must(dismiss()[0]).click(); });

@@ -110,3 +110,17 @@ describe("rows and columns", () => {
     expect([grid(e), e.count()]).toEqual([["a,b", "3,4", "new,"], 0]);
   });
 });
+
+describe("a press that changes very much", () => {
+  it("is counted, kept and saved without going through every row for every cell", async () => {
+    const n = 60_000, big = await (await openBook(strToU8(book({ One: [["a", "b"], ...Array.from({ length: n }, (_, i) => [String(i), "x"])] })))).sheet(0), e = new Edits(() => big);
+    const from = performance.now();
+    expect(e.typeAt(0, Array.from({ length: n }, (_, row) => ({ row, col: 1, text: "y" })))).toBe(true);
+    // Every second row goes, which leaves 30,000 stretches of one.
+    e.reshape(0, { rows: Array.from({ length: n / 2 }, (_, i) => [i * 2, 1] as const) }, { row: 1, col: 0 });
+    expect([e.count(), e.draft().cells.length]).toEqual([n, n / 2]);
+    e.undo(); e.undo();
+    expect([e.count(), e.changes()]).toEqual([0, []]);
+    expect(performance.now() - from).toBeLessThan(8000);
+  });
+});

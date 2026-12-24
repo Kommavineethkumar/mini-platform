@@ -58,8 +58,8 @@ describe("what a workspace receives", () => {
     const long = `${"word ".repeat(700)}end.`;
     expect(preview(draft(long)).blocked.join()).toContain("too long");
     const many = Array.from({ length: 700 }, (_, i) => `We looked at part number ${i} and it was fine.`).join(" ");
-    expect(preview(draft(many)).blocked).toEqual([]);
-    const all = preview(setKeepTranscript(draft(many), true));
+    expect(preview(draft(many)).blocked).toEqual(["This has more than 60 lines in one part. Take some out first."]);
+    const few = Array.from({ length: 50 }, (_, i) => `${"part ".repeat(120)}number ${i}.`).join(" "), all = preview(setKeepTranscript(draft(few), true));
     expect(must(all.handoff?.transcript).length).toBe(TRANSCRIPT_MOST + 1);
     expect(all.blocked.join()).toContain("Leave the transcript out");
     const wide = "எல்லாம் முடிந்தது ".repeat(100);
@@ -126,10 +126,9 @@ describe("what comes back from the room", () => {
 
   it("what is still open is mine first, then tasks to take, then questions, and leaves out what is somebody else's", () => {
     const tasks = [["t1", "Free"], ["t2", "Mine"], ["t3", "For me", "priya"], ["t4", "For Lee", "Lee"], ["t5", "Kim has it"], ["t6", "Done"]].map(([id, text, who]) => ({ id, text, ...(who ? { for: who } : {}) }));
-    const list = readHandoffs([e(H, "usr_sam", { ...ok, tasks }), e(takeKey(H, "t2"), "usr_me", { v: 1 }), e(takeKey(H, "t5"), "usr_kim", { v: 1 }), e(takeKey(H, "t6"), "usr_me", { v: 1, done: true })], "usr_me", 9);
-    const { points, others } = stillOpen(list, "Priya Rao");
+    const list = readHandoffs([e(H, "usr_sam", { ...ok, tasks }), e(takeKey(H, "t2"), "usr_me", { v: 1 }), e(takeKey(H, "t5"), "usr_kim", { v: 1 }), e(takeKey(H, "t6"), "usr_me", { v: 1, done: true })], "usr_me", 9, "Priya Rao");
+    const points = stillOpen(list);
     expect(points.map((p) => [p.why, p.text, p.point])).toEqual([["mine", "Mine", "task~t2"], ["forMe", "For me", "task~t3"], ["free", "Free", "task~t1"], ["question", "Who?", "question~q1"]]);
-    expect(others).toBe(2);
     expect([namesMe("PRIYA RAO", "Priya Rao"), namesMe("Pri", "Priya Rao"), namesMe("Rao", "Priya Rao"), namesMe("", "Priya Rao"), namesMe("Zoe\u0308", "Zo\u00EB")]).toEqual([true, false, false, false, true]);
   });
 

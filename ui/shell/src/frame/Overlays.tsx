@@ -2,7 +2,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren, ComponentType } from "preact";
 import { Banner, Button, Dialog, ErrorNote, Field, Kbd, MenuItem, MenuSep, Pill, Popover, ToastStack, UNDO_WINDOW_MS, formatShortcut, type StackToast } from "@mini/kit";
-import { pathExample, typedPath } from "../state/typedPath";
 import type { ApprovalRequest, Actor, Decision, MiniEvent, QuestionAnswer } from "@mini/types";
 import { api, decideShown, explain } from "../api/client";
 import { PASSWORD_NOTE, QUESTION_TEXT_MAX, buildAnswer, looksSecret, questionOf, questionShown } from "../pages/requests/logic";
@@ -40,6 +39,7 @@ import { focusDimActive, focusHeldRequests, unionHeld } from "../state/focusDimS
 import { glanceAudience } from "../state/glanceSafeStore";
 import { glanceNotice, glanceRequest } from "../state/glanceSafe";
 import { stainLabOn } from "../state/stainLab";
+import { FolderField } from "../pages/common/FolderField";
 import { StainHint } from "../pages/common/StainHint";
 import { validateWorkspace } from "../pages/settings/workspacesLogic";
 import { current as environment } from "../state/environments";
@@ -324,7 +324,7 @@ const inPalette = (typed: string): string => `${formatShortcut("Mod+K")}, then t
 export const SHORTCUTS: [string, [string, Keys][]][] = [
   ["General", [["Command palette", sc("Mod+K")], ["All apps", sc("Mod+Shift+A")], ["Settings", sc("Mod+,")], ["Keyboard shortcuts", sc("Mod+/")], ["Next workspace", sc("Ctrl+Shift+]")], ["Previous workspace", sc("Ctrl+Shift+[")], ["Switch workspace", "Two-finger swipe on the sidebar"], ["Close dialog or menu", sc("Esc")]]],
   ["Layout", [["Toggle sidebar", sc("Mod+\\")], ["Focus mode (hide sidebar)", sc("Mod+Shift+\\")], ["Peek at hidden sidebar", sc("Mod+Alt+\\")], ["Show or hide side panel", sc("Mod+;")], ["Hide side panels (full view)", sc("Mod+Shift+;")], ["One pane", sc("Mod+1")], ["Two panes", sc("Mod+2")], ["Three panes", sc("Mod+3")], ["Close view", sc("Mod+W")], ["Edit layout", sc("Mod+Shift+E")], ["Appearance & layout", sc("Mod+Shift+L")]]],
-  ["Workspace", [["Search this workspace", inPalette("what you are looking for")], ["Switch to a workspace by name", inPalette("its name")], ["Launch a recipe", inPalette("recipe")], ["Save this workspace as a recipe", inPalette("save recipe")]]],
+  ["Workspace", [["Search this workspace", inPalette("what you are looking for")], ["Switch to a workspace by name", inPalette("its name")], ["Start a workspace from a template", inPalette("template")], ["Save this workspace as a template", inPalette("save template")]]],
   ["Palette", [["Move through results", ["↑", "↓"]], ["Run", sc("Enter")], ["Edit fields", sc("Tab")], ["Ask the agent instead", sc("Mod+Enter")]]],
   ["Arrange", [["Move a view", "Drag its header"], ["Cancel a move", sc("Esc")], ["Resize panes", "Drag a grip, or press ← → on it"], ["Reset sizes", "Double-click a grip"], ...ARRANGE_CHORDS.map((c): [string, Keys] => [c.does, sc(c.chord)])]],
 ];
@@ -702,7 +702,7 @@ export function NewWorkspaceDialog() {
     <Dialog title="New personal workspace" sub={at.kind === "remote" ? `Only you use it. It stays on ${at.name.trim() || "the remote computer"}.` : "Only you use it. It stays on this computer."} width={440} onClose={close}
       footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={go}>Create</Button></>}>
       <Field label="Name" value={name} onInput={setName} error={errs.name} placeholder="Mini planning" autoFocus onEnter={go} />
-      <Field label="Folder (optional)" value={folder} onInput={(v) => setFolder(typedPath(v))} error={errs.folder} placeholder={pathExample("~/projects/mini")} mono hint="Apps that work with files start here." onEnter={go} />
+      <FolderField label="Folder (optional)" value={folder} onInput={setFolder} error={errs.folder} hint="Apps that work with files start here." onEnter={go} />
       <ErrorNote error={err} />
     </Dialog>
   );

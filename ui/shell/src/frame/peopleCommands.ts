@@ -9,6 +9,7 @@ import { placeOf } from "../state/peopleHereLogic";
 import { paletteOpen, toast } from "../state/store";
 import { alone } from "../state/teamSize";
 import { canSay, clearStatus, myStatus, statusForm, statusHint } from "../state/teamStatus";
+import { oddHourHint } from "../state/teamZone";
 
 export const PEOPLE_PREFIX = "people.";
 const GO = "people.go:", FOLLOW = "people.follow:", STOP = "people.stopFollowing", ASK = "people.ask:", ASK_ALL = "people.askEveryone";
@@ -18,8 +19,9 @@ const MAX = 12;
 type Row = { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean };
 
 export const PEOPLE_COMMANDS: Record<string, () => void> = {
-  openPeopleHere: () => { paletteOpen.value = false; openPeopleHere(); },
-  setStatus: () => { paletteOpen.value = false; if (!canSay.peek()) return; statusForm.value = true; openPeopleHere(); },
+  // With nobody to list, nothing is drawn: left open, it would come up by itself once somebody is there.
+  openPeopleHere: () => { paletteOpen.value = false; if (inboxTeam.peek() && !alone.peek()) openPeopleHere(); },
+  setStatus: () => { paletteOpen.value = false; if (!canSay.peek() || alone.peek()) return; statusForm.value = true; openPeopleHere(); },
   clearStatus: () => {
     paletteOpen.value = false;
     if (canSay.peek() && myStatus.peek()) void clearStatus().then((why) => { toast(why ? `Your status is not cleared. ${why}` : "Your status is cleared", { icon: why ? "warn" : "check" }); });
@@ -41,7 +43,7 @@ function askRows(): Row[] {
   const keys = ["ask", "join", "invite", "look", "together", "bring"];
   return [
     ...(canAskAll.value ? [{ name: ASK_ALL, title: "Ask everyone here to join you", sub: `In ${item.title}. ${sub}`, keywords: [...keys, "everyone", "all", "team", "people"], icon: "users", available: () => canAskAll.value }] : []),
-    ...canAsk.value.slice(0, MAX).map((p) => ({ name: `${ASK}${p.id}`, title: `Ask ${p.name} to join you in ${item.title}`, sub: statusHint(undefined, p) || sub, keywords: [...keys, ...words(p.name)], icon: "user", available: () => canAsk.value.some((x) => x.id === p.id) })),
+    ...canAsk.value.slice(0, MAX).map((p) => ({ name: `${ASK}${p.id}`, title: `Ask ${p.name} to join you in ${item.title}`, sub: statusHint(undefined, p) || [oddHourHint(undefined, [p]), sub].filter(Boolean).join(" "), keywords: [...keys, ...words(p.name)], icon: "user", available: () => canAsk.value.some((x) => x.id === p.id) })),
   ];
 }
 

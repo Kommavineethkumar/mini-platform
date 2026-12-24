@@ -36,7 +36,7 @@
 .bd-working[data-room] .bd-work-stage { grid-area: stage; padding: var(--sp-05) 0 0; background: none; }
 .bd-working[data-room="chat"] .bd-work-stage { padding-left: var(--sp-3); }
 .bd-working[data-room="chat"] .bd-thread { grid-area: chat; border-top: 1px solid var(--hair); }
-.bd-working[data-room="chat"] .bd-work-split { grid-area: split; border-top: 1px solid var(--hair); }
+.bd-working[data-room="chat"] .bd-work-split { grid-area: split; }
 .bd-under-start { grid-area: start; align-self: end; display: flex; align-items: center; min-height: 48px; padding-top: var(--sp-25); }
 .bd-under-end { grid-area: end; align-self: end; display: flex; align-items: center; justify-content: flex-end; min-height: 48px; padding-top: var(--sp-25); }
 .bd-working[data-room="chat"] .bd-under-start { padding-left: var(--sp-3); }
@@ -52,7 +52,7 @@
 /* The box stands open over this lower edge while the app is made: what it covers can be scrolled clear of it. */
 .bd-working[data-room="app"] .bd-build { padding-bottom: calc(var(--sp-12) * 3); }
 .bd-working[data-room] .bd-stage[data-pointing] .bd-stage-view, .bd-working[data-room] .bd-stage[data-editing] .bd-stage-view { outline-offset: 0; }
-.bd-working[data-room] :is(.bd-stage-busy, .bd-point-hint) { align-self: center; }
+.bd-working[data-room] :is(.bd-stage-busy, .bd-point-hint, .bd-real) { align-self: center; }
 
 /* The box to ask, docked: a strip of the row at rest. It grows upwards out of its place, so the row never moves. */
 .bd-thread-card { display: contents; }
@@ -90,6 +90,8 @@
 .bd-dock-turn { display: flex; align-items: flex-start; gap: var(--sp-2); padding-bottom: var(--sp-2); border-bottom: 1px solid var(--hair); }
 .bd-dock-turn > .bd-turn-say { flex: 1; min-width: 0; margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .bd-turn-mark.ok { color: var(--ok-ink); }
+/* A narrow window with the app on show: the same line, over the box, until it is read or dismissed. */
+.bd-thread-news > .bd-dock-turn { flex-wrap: wrap; padding: var(--sp-2) var(--sp-3) 0; border-bottom: 0; }
 .bd-dock-meta { flex: none; display: inline-flex; align-items: center; gap: var(--sp-05); min-height: calc(var(--fs-body) * var(--lh)); color: var(--muted); font-size: var(--fs-sm); }
 .bd-dock-meta > .bd-turn-act { min-height: 0; }
 .bd-dock-turn > .ib { margin: calc(-1 * var(--sp-05)) 0; }
@@ -106,6 +108,7 @@
 .bd-rail > .btn { flex: none; align-self: center; }
 .bd-shot { flex: none; position: relative; display: block; overflow: hidden; border-radius: var(--r-md); background: var(--ground); box-shadow: var(--card-shadow); }
 .bd-shot > iframe { position: absolute; inset: 0 auto auto 0; border: 0; transform-origin: 0 0; pointer-events: none; background: var(--ground); }
+.bd-shot > iframe:not([data-shown]) { visibility: hidden; }
 :is(.bd-rail-item, .bd-map-open):hover > .bd-shot { box-shadow: var(--card-lift); }
 :is(.bd-rail-item, .bd-map-open)[aria-current] > .bd-shot { outline: 2px solid var(--accent); outline-offset: 1px; }
 :is(.bd-rail-item, .bd-map-open):focus-visible { outline: none; }
@@ -132,3 +135,7 @@
 .bd-map-keeps > ul { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }
 .bd-map-keep { min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--card-shadow); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .bd-map-keep:hover { box-shadow: var(--card-lift); }
+/* Windows contrast themes take fills and shadows away: the app's window, the box and the little pictures keep a drawn edge. */
+@media (forced-colors: active) {
+  .bd-working[data-room] .bd-stage-view:not(.phone, .tablet), .bd-working[data-room] .bd-stage-view:is(.phone, .tablet) .bd-stage-frame, .bd-docked > .bd-thread-card, .bd-shot, .bd-map-keep { border: 1px solid CanvasText; }
+}

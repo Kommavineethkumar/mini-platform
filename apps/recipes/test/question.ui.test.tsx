@@ -62,6 +62,17 @@ const waiting = (asked: Partial<Asked>, o: Partial<RunOutput> = {}): RunOutput =
 const DONE: RunOutput = { id: "run_1", recipeId: "file-it", at: 1, durationMs: 9, via: "manual", status: "ok", summary: "3/3 steps done", steps: [] };
 const sheet = async (r = recipe([FIND, ASK, SAVE])) => { await act(() => render(<Detail recipe={r} actions={ACTIONS} installed={new Set()} onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root)); await settle(); };
 
+it("shows what a step would be given before a yes to it", async () => {
+  vi.spyOn(api, "run").mockResolvedValue(waiting({ kind: "yesno", choices: undefined, question: "Go ahead with “Send the summary”?", goAhead: true, given: { to: "me@example.org", text: "Rent" } } as never));
+  const answer = vi.spyOn(api, "answer").mockResolvedValue(DONE);
+  await sheet();
+  await press("Run");
+  expect(question()?.textContent).toContain("Go ahead with “Send the summary”?");
+  expect(question()?.querySelector(".rq-given")?.textContent).toMatch(/me@example\.org[\s\S]*Rent/);
+  await press("No");
+  expect(answer.mock.calls[0]?.[1]).toEqual({ yes: false });
+});
+
 it("asks in the sheet after what was found, with the first answer focused, and Enter goes on", async () => {
   vi.spyOn(api, "run").mockResolvedValue(waiting({}));
   const answer = vi.spyOn(api, "answer").mockResolvedValue(DONE);
@@ -162,12 +173,17 @@ it("opens the question from a routine's message, and its row says it waits", asy
   await press("Close");
 });
 
+/** Choose a step from "Add a step", by what it does. */
+const pickStep = async (says: string) => {
+  await act(async () => { document.querySelector<HTMLButtonElement>("[data-add] button:last-of-type")?.click(); }); await settle();
+  await act(async () => { [...document.querySelectorAll<HTMLButtonElement>(".pk-row")].find((b) => b.querySelector(".pk-t")?.textContent === says)?.click(); }); await settle();
+};
 it("makes a question in the editor, and a later step uses its answer by name", async () => {
   const save = vi.spyOn(api, "save").mockImplementation(async (r) => r);
   await act(() => render(<Editor recipe={recipe([FIND])} actions={ACTIONS} onClose={() => {}} onSaved={() => {}} />, root));
   expect([...document.querySelectorAll(".rc-checks label")].map((l) => l.textContent).join()).not.toContain("Ask me a question");
-  await press("Add question");
-  expect(document.querySelectorAll("[data-step]")[1]?.getAttribute("aria-label")).toBe("Step 2: ask me a question");
+  await pickStep("Ask me a question");
+  expect(document.querySelectorAll("[data-step]")[1]?.getAttribute("aria-label")).toBe("Step 2: Ask me: A question");
   await press("Save");
   expect(save).not.toHaveBeenCalled();
   expect(document.querySelector('[data-field="question"]')?.textContent).toContain("so write the question.");
@@ -178,8 +194,7 @@ it("makes a question in the editor, and a later step uses its answer by name", a
   await choose("The answer is", "list");
   expect([...control("Choose from").options].map((o) => o.textContent)).toEqual(["Choose…", "The notebooks step 1 finds", "Something else…"]);
   await choose("Choose from", "{{steps.0.output.notebooks}}");
-  await press("Add step");
-  await choose("Step 3", "notes.create.v1");
+  await pickStep("Write a new note");
   await press("Insert into Notebook ID");
   await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "ID of the answer to step 2: Which notebook?")?.click(); });
   await settle();
@@ -187,7 +202,7 @@ it("makes a question in the editor, and a later step uses its answer by name", a
   await press("Save");
   expect(save.mock.calls[0]?.[0].steps.slice(1)).toEqual([
     { action: QUESTION, label: "Which notebook?", input: { question: "Which notebook?", kind: "list", from: "{{steps.0.output.notebooks}}" } },
-    { action: "notes.create.v1", input: { notebookId: "{{steps.1.output.picked.id}}", text: "x" } },
+    { action: "notes.create.v1", label: "Write a new note", input: { notebookId: "{{steps.1.output.picked.id}}", text: "x" } },
   ]);
   expect(save.mock.calls[0]?.[0].actions).not.toContain(QUESTION);
 });

@@ -2,10 +2,12 @@
 // each button, tick box, box and undo it offers names an action its app declares. Then the everyday ones are pressed as the person:
 // a task added, ticked and put back; a note and a to-do written; a focus block started, paused, given more time and finished; an
 // hour planned and closed; a check-in posted; a task, a to-do, a chore and a habit put off from their rows and brought back; a person
-// added and starred; an idea put on a brainstorm; a table taken off the list. No browser is needed. KEEP=1 leaves the host up (its address is printed) to look at.
+// added and starred; an idea put on a brainstorm; a table taken off the list; and the ones a person set to one thing: a recipe run
+// and stopped, a note ticked and added to, a block of the chosen length, a folder, a deck, a trip packed. No browser is needed. KEEP=1 leaves the host up (its address is printed) to look at.
 // Run: node tools/e2e/widgets-in-place.e2e.mjs --binary target/debug/mini
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { startRealHost } from "./lib.mjs";
 
 const binary = process.argv[process.argv.indexOf("--binary") + 1];
@@ -23,7 +25,7 @@ const apps = readdirSync("apps").flatMap((dir) => { try { const m = JSON.parse(r
 // The host answers at most one forced run a second, so a look right after a press waits its turn.
 const looked = new Map();
 const read = async (app, widget, input) => {
-  const key = `${app}/${widget}`, wait = (looked.get(key) ?? 0) + 1100 - Date.now();
+  const key = `${app}/${widget}/${JSON.stringify(input ?? {})}`, wait = (looked.get(key) ?? 0) + 1100 - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   looked.set(key, Date.now());
   const s = await call("POST", "/widgets/read", { app, widget, force: true, ...(input ? { input } : {}) });
@@ -76,6 +78,20 @@ try {
     assert.equal(titled(await todos(), "Book the train"), undefined);
     await press(row.action.undo);
     assert.ok(titled(await todos(), "Book the train"));
+  });
+  await check("Board and Notes: a day read out of the words arrives in its own field, and what was added is taken back", async () => {
+    const day = (n) => { const d = new Date(Date.now() + n * 86_400_000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+    for (const [app, widget, due] of [["dev.mini.teamboard", "my-open", "due"], ["dev.mini.notes", "todos", "day"]]) {
+      const now = () => read(app, widget), d = await now(), out = [];
+      assert.equal(d.add.day, due);
+      for (const words of ["Pay rent", "Call Priya"]) out.push(await press(d.add, { [d.add.field]: words, [d.add.day]: day(1) }));
+      const row = titled(await now(), "Pay rent");
+      assert.deepEqual([row?.title, /^Due tomorrow/.test(row?.subtitle)], ["Pay rent", true], JSON.stringify(row));
+      // As one Undo for a pasted list does: the last first.
+      for (const o of out.reverse()) await press({ id: o.undo.action, input: o.undo.input });
+      const after = await now();
+      assert.deepEqual([titled(after, "Pay rent"), titled(after, "Call Priya")], [undefined, undefined]);
+    }
   });
   await check("Focus: start, add time, pause, go on, finish", async () => {
     const now = () => read("dev.mini.focus", "active");
@@ -182,6 +198,102 @@ try {
     assert.equal((await recent()).kind, "empty");
     await back(out);
     assert.equal(titled(await recent(), "Guest list.csv")?.subtitle, "Wedding");
+  });
+  // ---- one thing, chosen: what the sheet offers, the card set to it, and the card once that thing is gone.
+  const offered = async (app, widget, option, label, input = {}) => {
+    const o = apps.find((m) => m.id === app).widgets.find((w) => w.id === widget).options.find((x) => x.id === option);
+    const { choices } = await press({ id: o.from, input });
+    const c = choices.find((x) => x.label === label);
+    assert.ok(c, `no "${label}" among ${JSON.stringify(choices.map((x) => x.label))}`);
+    return { [option]: c.value };
+  };
+  const invoke = (id, input) => press({ id, input });
+  await check("Recipes: choose a recipe, run it from its card, stop one, and see how it went", async () => {
+    const asks = (await read("dev.mini.recipes", "run"));
+    assert.deepEqual([asks.kind, asks.chosen], ["empty", { ask: "recipe" }]);
+    const save = (id, title, steps, more = {}) => invoke("recipes.save.v1", { recipe: { id, title, description: "", icon: "wand", category: "notes", inputs: [], prompt: "", actions: ["notes.*"], mode: "ask", steps, ...more } });
+    await save("card-note", "Start a log", [{ action: "notes.create.v1", input: { text: "Written by a recipe" } }]);
+    const input = await offered("dev.mini.recipes", "run", "recipe", "Start a log"), card = () => read("dev.mini.recipes", "run", input);
+    assert.equal((await card()).chosen.text, "Start a log");
+    await press(button(await card(), "Run"));
+    const after = await card();
+    assert.deepEqual([after.glance.text, after.items[1].title], ["Last run worked", "Every step worked"]);
+    assert.ok(titled(await read("dev.mini.notes", "recent"), "Written by a recipe"));
+    // One that waits two seconds between its tries: the card has Stop meanwhile, and the step after is not run.
+    await call("PUT", "/apps/dev.mini.recipes/settings", { labsStepRetry: true });
+    await save("card-slow", "Slow one", [{ action: "notes.get.v1", input: { id: "n_nobody" }, onFail: "retry" }, { action: "notes.create.v1", input: { text: "Never written" } }]);
+    const slow = { recipe: "card-slow" }, run = press(button(await read("dev.mini.recipes", "run", slow), "Run"));
+    await new Promise((r) => setTimeout(r, 1200));
+    const going = await read("dev.mini.recipes", "run", slow);
+    assert.equal(going.glance.text, "Running");
+    await press(button(going, "Stop"));
+    assert.equal((await run).stopped, true);
+    assert.equal((await read("dev.mini.recipes", "run", slow)).glance.text, "Last run stopped");
+    assert.equal(titled(await read("dev.mini.notes", "recent"), "Never written"), undefined);
+    // Something to ask: the card opens the page, which asks.
+    await save("card-asks", "Asks first", [{ action: "notes.create.v1", input: { text: "{{who}}" } }], { inputs: [{ name: "who", label: "Who", type: "text", required: true }] });
+    const opens = await read("dev.mini.recipes", "run", { recipe: "card-asks" });
+    assert.deepEqual([opens.actions, opens.footer.open.params], [undefined, { recipeId: "card-asks" }]);
+    await invoke("recipes.delete.v1", { id: "card-note" });
+    assert.deepEqual((await card()).chosen, { ask: "recipe", gone: "recipe" });
+  });
+  await check("Recipes: a run from the card is held to the same rules as one from its page", async () => {
+    const { token } = await call("POST", "/apps/dev.mini.recipes/token", { instance: "page" });
+    const doomed = (await invoke("notes.create.v1", { text: "Stays here" })).id;
+    await invoke("recipes.save.v1", { recipe: { id: "card-wipe", title: "Wipe", description: "", icon: "wand", category: "notes", inputs: [], prompt: "", actions: ["notes.*"], mode: "ask", steps: [{ action: "notes.delete.v1", input: { id: doomed } }] } });
+    const fromPage = await (await fetch(`${host.url}/api/v1/actions/invoke`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ action: "recipes.run.v1", input: { id: "card-wipe" } }) })).json();
+    const fromCard = await press(button(await read("dev.mini.recipes", "run", { recipe: "card-wipe" }), "Run"));
+    const said = (r) => [r.status, r.steps.map((x) => [x.status, x.error])];
+    assert.deepEqual(said(fromCard), said(fromPage.output));
+    assert.equal(fromCard.steps[0].status, "skipped");
+    assert.ok((await invoke("notes.get.v1", { id: doomed })).note);
+  });
+  await check("Notes: one note, ticked, added to and put back", async () => {
+    assert.deepEqual((await read("dev.mini.notes", "one")).chosen, { ask: "note" });
+    const { id } = await invoke("notes.create.v1", { text: "Moving house\n\nKeys on Monday\n\n- [ ] Label the boxes" });
+    const input = await offered("dev.mini.notes", "one", "note", "Moving house"), card = () => read("dev.mini.notes", "one", input);
+    assert.deepEqual((await card()).items.map((i) => [i.title, i.private]), [["Keys on Monday", true], ["Label the boxes", true]]);
+    await type(await card(), "Return the keys");
+    const row = titled(await card(), "Return the keys");
+    assert.equal(row.action.icon, "check");
+    await press(row.action);
+    assert.equal(titled(await card(), "Return the keys"), undefined);
+    await press(row.action.undo);
+    assert.match((await invoke("notes.get.v1", { id })).note.text, /- \[ \] Label the boxes\n- \[ \] Return the keys$/);
+    await invoke("notes.delete.v1", { id });
+    assert.deepEqual((await card()).chosen, { ask: "note", gone: "note" });
+  });
+  await check("Focus: one length for one thing, on one button", async () => {
+    const input = { ...await offered("dev.mini.focus", "active", "length", "50 min"), about: "Write the report" }, card = () => read("dev.mini.focus", "active", input);
+    const idle = await card();
+    assert.deepEqual([idle.actions.map((a) => a.label), idle.chosen.text], [["Start 50 min"], "Write the report, 50 min"]);
+    await press(idle.actions[0]);
+    const on = await card();
+    assert.deepEqual([on.kind, on.progress.max, on.actions[0].label, typeof on.endsAt], ["progress", 50, "Pause", "number"]);
+    await press(button(on, "Finish"));
+    await offered("dev.mini.focus", "active", "about", "Write the report");
+  });
+  await check("Files: the newest files in one folder", async () => {
+    mkdirSync(join(host.workspace, "Scans"), { recursive: true });
+    ["old.pdf", "new.pdf"].forEach((name, i) => { writeFileSync(join(host.workspace, "Scans", name), "x"); utimesSync(join(host.workspace, "Scans", name), 1000 + i, 1000 + i); });
+    const input = await offered("dev.mini.files", "recent-files", "folder", "Scans"), d = await read("dev.mini.files", "recent-files", input);
+    assert.deepEqual([d.items.map((i) => i.title), d.footer.open.params, d.chosen], [["new.pdf", "old.pdf"], { folder: "Scans" }, { text: "Scans" }]);
+    assert.deepEqual((await read("dev.mini.files", "recent-files", { folder: "Gone" })).chosen, { gone: "folder" });
+  });
+  await check("Flashcards and Trips: one deck, one trip with what is left to pack", async () => {
+    for (const deck of ["Spanish", "Names"]) await invoke("flashcards.cards.add.v1", { deck, cards: [{ front: `${deck} 1`, back: "b" }, { front: `${deck} 2`, back: "b" }] });
+    const deck = await offered("dev.mini.flashcards", "due", "deck", "Spanish"), d = await read("dev.mini.flashcards", "due", deck);
+    assert.deepEqual([d.value, d.items.length, d.footer.open.params, d.chosen], [2, 1, { review: true, ...deck }, { text: "Spanish" }]);
+    const day = (n) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    await invoke("trips.add.v1", { name: "Hike", from: day(5), to: day(6) });
+    await invoke("trips.add.v1", { name: "Lisbon", from: day(40), to: day(44) });
+    const trip = await offered("dev.mini.trips", "next", "trip", "Lisbon"), card = () => read("dev.mini.trips", "next", trip);
+    await type(await card(), "Sun hat");
+    const row = titled(await card(), "Sun hat");
+    await press(row.action);
+    assert.equal(titled(await card(), "Sun hat"), undefined);
+    await press(row.action.undo);
+    assert.deepEqual([(await card()).chosen.text, titled(await card(), "Sun hat")?.action.label, (await read("dev.mini.trips", "next")).title], ["Lisbon", "Packed", "Hike"]);
   });
   if (process.env.KEEP) { console.log(`up ${host.url}`); await new Promise(() => {}); }
 } finally { if (!process.env.KEEP) await host.close(); }

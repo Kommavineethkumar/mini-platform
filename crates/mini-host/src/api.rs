@@ -131,6 +131,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/mcp/agent-ids/next", post(wag_next))
         .route("/mcp/servers/{name}", put(mcp_put).delete(mcp_delete))
         .route("/mcp/servers/{name}/start", post(mcp_start))
+        .route("/mcp/servers/{name}/tools", post(mcp_tools))
         .route("/mcp/servers/{name}/stop", post(mcp_stop))
         .route("/mcp/servers/{name}/enable", post(mcp_enable))
         .route("/mcp/servers/{name}/disable", post(mcp_disable))
@@ -140,6 +141,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/intents/deliver", post(deliver_intent).layer(axum::extract::DefaultBodyLimit::max(4 * 1024 * 1024)))
         .route("/fs/blob", get(crate::blob::get).head(crate::blob::get))
         .route("/actions", get(list_actions))
+        .route("/agent/apps/{id}", put(put_agent_use))
         .route("/actions/invoke", post(invoke).layer(axum::extract::DefaultBodyLimit::max(ACTION_BODY_LIMIT)))
         .route("/actions/ui-result", post(ui_result))
         .route("/grants", get(list_grants))
@@ -1960,7 +1962,12 @@ async fn refresh_policy(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult
 
 async fn mcp_list(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_sc()?;
-    ok(s.mcp.servers_json(&s))
+    let profile = s.profile.clone();
+    // Found out once, by a small command that tries to get out.
+    let can_limit = tokio::task::spawn_blocking(move || mini_caps::can_hold(&profile).is_ok()).await.unwrap_or(false);
+    let mut v = s.mcp.servers_json(&s);
+    v["canLimit"] = json!(can_limit);
+    ok(v)
 }
 
 /// Agent IDs (Labs): the issuer, the documents to publish and the recent grants.
@@ -1992,7 +1999,24 @@ async fn wag_next(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
 
 async fn mcp_put(State(s): State<S>, c: Caller, Path(name): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_sc()?;
-    ok(s.mcp.put_server(&s, &name, &b)?)
+    ok(off_worker(move || Ok(s.mcp.put_server(&s, &name, &b)?)).await?)
+}
+
+/// One tool of a server on or off (`{tool, on}`), or the person's yes to tools that changed (`{agree: {name: fp}}`), each as they
+/// read it. Only from Mini's own window: a script or a command of an agent must not be able to say it.
+async fn mcp_tools(State(s): State<S>, c: Caller, Path(name): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    if let Some(seen) = b.get("agree").and_then(Value::as_object) {
+        let seen = seen.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect();
+        let agreed = s.mcp.agree(&s, &name, None, &seen)?;
+        let mut v = s.mcp.server_named(&s, &name)?;
+        v["agreed"] = json!(agreed);
+        return ok(v);
+    }
+    match (b["tool"].as_str(), b["on"].as_bool()) {
+        (Some(tool), Some(on)) => ok(s.mcp.set_tool(&s, &name, tool, on)?),
+        _ => Err(err(ErrorCode::InvalidInput, "Say which tool and whether it is on, or what is agreed to.")),
+    }
 }
 
 async fn mcp_delete(State(s): State<S>, c: Caller, Path(name): Path<String>) -> ApiResult<Json<Value>> {
@@ -2002,7 +2026,7 @@ async fn mcp_delete(State(s): State<S>, c: Caller, Path(name): Path<String>) -> 
 
 async fn mcp_start(State(s): State<S>, c: Caller, Path(name): Path<String>) -> ApiResult<Json<Value>> {
     c.need_sc()?;
-    ok(s.mcp.start(&s, &name).await?)
+    ok(s.mcp.start(&s, &name, c.need_shell().is_ok()).await?)
 }
 
 async fn mcp_stop(State(s): State<S>, c: Caller, Path(name): Path<String>) -> ApiResult<Json<Value>> {
@@ -2097,14 +2121,37 @@ async fn views_open(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>)
 
 // ---------------------------------------------------------------- actions
 
-async fn list_actions(State(s): State<S>, _c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+async fn list_actions(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     let ctx = ctx_from_query(&s, &q)?;
-    ok(to_value(&env::list_actions(&s, &ctx)?))
+    let actions = env::list_actions(&s, &ctx)?;
+    if c.actor.is_agentic() {
+        return ok(to_value(&crate::app_limits::offered(&s, actions)?));
+    }
+    ok(crate::app_limits::marked(&s, &actions)?)
 }
 
-async fn invoke(State(s): State<S>, c: Caller, JsonBody(body): JsonBody<Value>) -> ApiResult<Response> {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgentUseBody {
+    r#use: String,
+}
+
+/// What agents may do with one app: `{use: "all" | "read" | "off"}` (app_limits.rs). S only: no app and no agent widens it.
+async fn put_agent_use(State(s): State<S>, c: Caller, Path(app): Path<String>, JsonBody(b): JsonBody<AgentUseBody>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(json!({ "apps": crate::app_limits::set(&s, &app, &b.r#use)? }))).await?)
+}
+
+async fn invoke(State(s): State<S>, c: Caller, headers: HeaderMap, JsonBody(body): JsonBody<Value>) -> ApiResult<Response> {
     let mode = dispatch::call_mode(&body);
     let mut req: InvokeRequest = serde_json::from_value(body).map_err(|e| err(ErrorCode::InvalidInput, format!("Request body is not valid: {e}")))?;
+    // Only a view on screen has a person in front of it: any other caller's word for it is dropped (ask_every.rs).
+    req.attended = req.attended && c.kind == TokenKind::App && c.instance.is_some() && c.surface.is_none();
+    // `mini call` from a command an agent runs has the person's token, and nobody was asked about this run (ask_every.rs).
+    if c.kind == TokenKind::Cli && headers.contains_key("x-mini-run-by-agent") {
+        crate::ask_every::refuse_command(&s, &req)?;
+        crate::app_limits::refuse_command(&s, &req)?;
+    }
     let pinned = match view_authority(&c)? {
         Some(view) => {
             req.context.get_or_insert_with(|| view.context.clone());
@@ -2930,6 +2977,9 @@ async fn put_core_settings(State(s): State<S>, c: Caller, engines: Option<axum::
     // A channel's state names who is connected: written here it would be a pairing nobody approved.
     if obj.keys().any(|key| key.starts_with("channels.")) {
         return Err(err(ErrorCode::Forbidden, "Use the Channels page in Settings for chat channel settings."));
+    }
+    if obj.contains_key(crate::app_limits::SETTING) {
+        return Err(err(ErrorCode::Forbidden, "Use PUT /api/v1/agent/apps/{id} to choose what agents may do with an app."));
     }
     // Nobody changes the launcher between its check here and its write below.
     let launcher = obj.contains_key(crate::launcher::SETTING).then(crate::launcher::writing);
@@ -3796,7 +3846,7 @@ mod tests {
 
     #[test]
     fn a_passed_through_answer_keeps_the_portals_retry_after() {
-        let r = |status, retry_after_ms| passthrough(portal::PortalResponse { status, content_type: "application/json".into(), body: b"{}".to_vec(), retry_after_ms });
+        let r = |status, retry_after_ms| passthrough(portal::PortalResponse { status, content_type: "application/json".into(), body: b"{}".to_vec(), retry_after_ms, from_app: false });
         let limited = r(429, Some(1500));
         assert_eq!((limited.status().as_u16(), limited.headers()["retry-after"].to_str().unwrap()), (429, "2"));
         assert!(r(200, None).headers().get("retry-after").is_none());

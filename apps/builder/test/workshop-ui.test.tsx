@@ -97,15 +97,15 @@ async function submitAs(store: WorkshopStore, version = "1.0.0", widen = false) 
   await show(store);
   await type(versionInput(), version);
   if (widen) await check("Also read tickets from another site");
-  await click("Run on fixture data");
+  await click("Try it on sample data");
   await click("Submit for review");
 }
 async function approveFirst(kv: KvLike) {
   const ben = await open(kv, BEN);
   await show(ben);
   await click(/^Review Support triage 1\.0\.0/);
-  await check("Acknowledge storage.kv");
-  await check("Acknowledge host.fs");
+  await check("Acknowledge Its own storage storage.kv");
+  await check("Acknowledge Files (read) host.fs");
   await click("Approve");
   return ben;
 }
@@ -116,11 +116,11 @@ describe("member: template → fixture → submit", () => {
     await show(await open(kv, ASHA));
     expect(present(button("Submit for review")).disabled).toBe(true);
     expect(byLabel("Fixture run")).toBeNull();
-    await click("Run on fixture data");
+    await click("Try it on sample data");
     const steps = present(byLabel("Fixture run"));
     expect(steps.textContent).toContain("triage.score.v1");
     expect(steps.textContent).toContain("passed");
-    expect(text()).toMatch(/Frozen: version 1\.0\.0 · sha256 [0-9a-f]{12} · permissions storage\.kv, host\.fs/);
+    expect(text()).toMatch(/Frozen: version 1\.0\.0 · sha256 [0-9a-f]{12} · permissions Its own storage, Files \(read and change\)/);
     expect(present(button("Submit for review")).disabled).toBe(false);
     await click("Submit for review");
     expect(text()).toContain("Support triage 1.0.0 is waiting for review.");
@@ -133,7 +133,7 @@ describe("member: template → fixture → submit", () => {
 
   it("changing the version drops the old run, so only what ran can be submitted", async () => {
     await show(await open(memoryKv(), ASHA));
-    await click("Run on fixture data");
+    await click("Try it on sample data");
     await type(versionInput(), "1.0.1");
     expect(present(button("Submit for review")).disabled).toBe(true);
     expect(byLabel("Fixture run")).toBeNull();
@@ -158,7 +158,7 @@ describe("member: template → fixture → submit", () => {
   it("removes a stalled fixture immediately when leaving Workshop", async () => {
     stallFixture = true;
     await show(await open(memoryKv(), ASHA));
-    await click("Run on fixture data");
+    await click("Try it on sample data");
     expect(fixtureFrame()).not.toBeNull();
     await act(async () => { render(null, root); });
     expect(fixtureFrame()).toBeNull();
@@ -219,9 +219,9 @@ describe("maintainer: review gate", () => {
     expect(present(byLabel("Package contents")).textContent).toContain("manifest.json");
     expect(present(byLabel("Permissions")).textContent).toMatch(/storage\.kv.*new/);
     expect(present(button("Approve")).disabled).toBe(true);
-    await check("Acknowledge storage.kv");
+    await check("Acknowledge Its own storage storage.kv");
     expect(present(button("Approve")).disabled).toBe(true);
-    await check("Acknowledge host.fs");
+    await check("Acknowledge Files (read) host.fs");
     expect(present(button("Approve")).disabled).toBe(false);
     await click("Approve");
     expect(present(byLabel("Review queue")).textContent).toContain("Nothing is waiting for review.");
@@ -247,8 +247,8 @@ describe("maintainer: review gate", () => {
     await submitAs(ben);
     await click("Review Support triage 1.0.0");
     expect(present(byLabel("Review of Support triage 1.0.0")).textContent).toContain("This is your own submission");
-    await check("Acknowledge storage.kv");
-    await check("Acknowledge host.fs");
+    await check("Acknowledge Its own storage storage.kv");
+    await check("Acknowledge Files (read) host.fs");
     expect(present(button("Approve")).disabled).toBe(true);
     expect(present(button("Reject")).disabled).toBe(true);
   });

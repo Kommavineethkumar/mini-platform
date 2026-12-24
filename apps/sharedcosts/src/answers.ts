@@ -3,14 +3,16 @@
 import type { LauncherAnswer, LauncherItem, WidgetData } from "@mini/types";
 import { currencyOf } from "./currencies";
 import { dayInWords, dayName } from "./days";
-import { balancesOf, confirmed, type Cost, effectsOf, type Entry, forMe, type Group, isPayment, ME, newestFirst, type Person, type Share, type Split, tally, worthOf } from "./group";
+import { balancesOf, confirmed, type Cost, effectsOf, type Entry, forMe, type Group, isPayment, ME, newestFirst, type Person, settleDay, type Share, type Split, tally, worthOf } from "./group";
 import { plainMoney, toDecimal } from "./money";
+import { comingUp } from "./monthly";
 import { type Move, settle } from "./split";
-import { called, capital, checkWords, confirmWords, forWords, groupState, needsCode, otherWords, paidWords, payWords, type Say, splitWords, stateWords, titleOf } from "./words";
+import { budgetWords, called, capital, checkWords, confirmWords, forWords, groupState, needsCode, otherWords, paidWords, payWords, type Say, settleWords, splitWords, stateWords, titleOf } from "./words";
 
 /** A group a team shares: with whom, by whom, whether that was the person themselves, and whether its costs are still to be read. */
 export interface SharedOut { with: string; by: string; mine: boolean; notRead?: boolean }
-export interface GroupRow { shared?: SharedOut; id: string; name: string; currency: string; people: string[]; archived: boolean; state: string; payments: number; costs: number; total: number; myBalance: number; mine: string; /** My shares are written into Spending, from this day on. */ intoSpending?: string; /** The trip these costs are for, by its id in Trips. */ trip?: string; /** Payments to me that I have not confirmed. */ toConfirm?: number; /** Costs of mine that a teammate asks to check. */ toCheck?: number }
+export interface BudgetOut { amount: number; left: number; text: string }
+export interface GroupRow { shared?: SharedOut; id: string; name: string; currency: string; people: string[]; archived: boolean; state: string; payments: number; costs: number; total: number; myBalance: number; mine: string; /** My shares are written into Spending, from this day on. */ intoSpending?: string; /** The trip these costs are for, by its id in Trips. */ trip?: string; /** The day the group settles up by, while something is still to be paid. */ settleBy?: string; /** What the group wants to spend in all, how much of it is left (below 0 when they are over it), and that in words. */ budget?: BudgetOut; /** Payments to me that I have not confirmed. */ toConfirm?: number; /** Costs of mine that a teammate asks to check. */ toCheck?: number }
 export interface PersonOut { /** Someone in the workspace said that this is them. */ linked?: boolean; id: string; name: string; me: boolean; balance: number; state: string; entries: number }
 export interface PayOut { from: string; to: string; amount: number; text: string }
 export interface EntryOut {
@@ -39,7 +41,7 @@ export interface EntryOut {
   /** My share was written into Spending. */
   inSpending?: true;
 }
-export interface GroupOut { shared?: SharedOut; id: string; name: string; currency: string; archived: boolean; state: string; total: number; costs: number; people: PersonOut[]; payments: PayOut[]; /** As in GroupRow. */ intoSpending?: string; trip?: string }
+export interface GroupOut { shared?: SharedOut; id: string; name: string; currency: string; archived: boolean; state: string; total: number; costs: number; people: PersonOut[]; payments: PayOut[]; /** As in GroupRow. */ intoSpending?: string; trip?: string; /** As in GroupRow. */ settleBy?: string; budget?: BudgetOut }
 export interface GroupFull extends GroupOut { entries: EntryOut[]; more: number; lastPayer: string | null }
 export interface ExplainLine { id: string; kind: "cost" | "payment"; date: string; what: string; paid: number; part: number; change: number }
 export interface ExplainOut { person: string; group: string; currency: string; balance: number; state: string; lines: ExplainLine[] }
@@ -52,6 +54,9 @@ const sentence = (p: Person | undefined, balance: number, code: string, say: Say
 const sharedOut = ({ team }: Group): { shared?: SharedOut } => (team ? { shared: { with: team.place, by: team.by.name, mine: team.by.id === team.self, ...(team.unread ? { notRead: true } : {}) } } : {});
 const NOT_READ = "Not read yet";
 const stateOf = (g: Group, sums: Parameters<typeof groupState>[0]): string => (g.team?.unread ? NOT_READ : groupState(sums));
+const settleOut = (g: Group): { settleBy?: string } => { const day = settleDay(g); return day ? { settleBy: day } : {}; };
+const budgetOut = ({ budget, currency }: Group, spent: number): { budget?: BudgetOut } =>
+  budget ? { budget: { amount: toDecimal(budget, currency), left: toDecimal(budget - spent, currency), text: budgetWords(spent, budget, currency, sayIn(currency)) } } : {};
 /** In a shared group nobody is "you" until the person said who they are in it. */
 const knowsMe = (g: Group): boolean => g.people.some((p) => p.me);
 /** The person's own balance in words, or how things stand when there is none to tell. */
@@ -62,7 +67,7 @@ export function groupRow(g: Group): GroupRow {
   return {
     id: g.id, name: g.name, currency: g.currency, people: g.people.map((p) => p.name), archived: !!g.archived, state: stateOf(g, g.sums), payments: g.sums.payments, costs: g.sums.costs,
     total: dec(g.sums.total), myBalance: dec(g.sums.mine), mine: knowsMe(g) ? sentence({ id: "", name: ME, me: true }, g.sums.mine, g.currency, say) : g.team?.unread ? NOT_READ : "You have not said who you are in this group",
-    ...sharedOut(g), ...(g.spend ? { intoSpending: g.spend } : {}), ...(g.trip ? { trip: g.trip } : {}), ...(g.sums.unsure ? { toConfirm: g.sums.unsure } : {}), ...(g.sums.asked ? { toCheck: g.sums.asked } : {}),
+    ...sharedOut(g), ...(g.spend ? { intoSpending: g.spend } : {}), ...(g.trip ? { trip: g.trip } : {}), ...settleOut(g), ...(g.team?.unread ? {} : budgetOut(g, g.sums.total)), ...(g.sums.unsure ? { toConfirm: g.sums.unsure } : {}), ...(g.sums.asked ? { toCheck: g.sums.asked } : {}),
   };
 }
 
@@ -71,7 +76,7 @@ export function groupOut(g: Group, entries: readonly Entry[]): GroupOut {
   return {
     id: g.id, name: g.name, currency: g.currency, archived: !!g.archived, state: stateOf(g, { entries: entries.length, payments: moves.length }), total: dec(total), costs,
     people: g.people.map((p, i) => ({ id: p.id, name: p.name, me: !!p.me, balance: dec(balances[i] ?? 0), state: sentence(p, balances[i] ?? 0, g.currency, say), entries: named[i] ?? 0, ...(p.user ? { linked: true } : {}) })),
-    payments: moves.map((m) => payOut(m, g, say)), ...sharedOut(g), ...(g.spend ? { intoSpending: g.spend } : {}), ...(g.trip ? { trip: g.trip } : {}),
+    payments: moves.map((m) => payOut(m, g, say)), ...sharedOut(g), ...(g.spend ? { intoSpending: g.spend } : {}), ...(g.trip ? { trip: g.trip } : {}), ...settleOut(g), ...budgetOut(g, total),
   };
 }
 
@@ -127,10 +132,11 @@ export function explain(g: Group, entries: readonly Entry[], person: Person): Ex
 export function summary(g: Group, entries: readonly Entry[], withCosts: boolean, myName: string, today: string): string {
   const people = g.people.map((p) => (p.me ? { id: p.id, name: myName } : p)), named: Group = { ...g, people }, say = sayIn(g.currency);
   const moves = settle(balancesOf(g, entries));
-  const lines = [g.name, "", ...(moves.length ? moves.map((m) => payOut(m, named, say).text) : [entries.length ? "Everyone is even." : "No costs yet."])];
+  const by = settleWords(settleDay(g), today, dayName);
+  const lines = [g.name, "", ...(moves.length ? [...moves.map((m) => payOut(m, named, say).text), ...(by ? ["", `${by}.`] : [])] : [entries.length ? "Everyone is even." : "No costs yet."])];
   if (withCosts && entries.length) {
     const total = entries.reduce((n, e) => n + (isPayment(e) ? 0 : worthOf(e, g.currency)), 0);
-    lines.push("", `Costs, ${say(total, g.currency)} in all:`);
+    lines.push("", `Costs, ${say(total, g.currency)} in all:`, ...(g.budget ? [`${budgetWords(total, g.budget, g.currency, say)}.`] : []));
     for (const e of [...entries].sort((a, b) => newestFirst(b, a))) {
       const day = dayName(e.date, today);
       lines.push(isPayment(e) ? `${day}: ${titleOf(e, people)} ${say(e.amount, g.currency)}` : `${day}: ${e.what}, ${say(worthOf(e, g.currency), g.currency)}. ${[aboutCost(e, people), otherWords({ ...e, ...e.other }, g.currency, say)].filter(Boolean).join(", ")}`);
@@ -143,17 +149,19 @@ export function summary(g: Group, entries: readonly Entry[], withCosts: boolean,
 const FORMULA = /^\s*'*[=+\-@\t\r|]/;
 const cell = (text: string): string => `"${(FORMULA.test(text) ? `'${text}` : text).replaceAll('"', '""')}"`;
 
-/** The last column: how a cost is split, where the columns before it cannot say it. files.ts reads it back. */
+/** The last column: how a cost is split and that it comes every month, where the columns before it cannot say it. files.ts reads it back. */
 export const KEPT = "Kept by Mini";
-function keptOf(e: Entry, g: Group): string {
-  if (isPayment(e) || (e.split === "equally" && e.paid.length === 1 && !g.people.some((p) => p.name.includes(",")))) return "";
+function keptOf(e: Entry, g: Group, monthly?: number): string {
+  if (isPayment(e) || (!monthly && e.split === "equally" && e.paid.length === 1 && !g.people.some((p) => p.name.includes(",")))) return "";
   const named = (shares: readonly Share[]): [string, number][] => shares.map(([id, n]) => [nameOf(g, id), n]);
-  return cell(JSON.stringify({ paid: named(e.paid), split: e.split, of: named(e.of), ...(e.items ? { items: e.items.map((i) => [i.what, i.amount, i.for.map((id) => nameOf(g, id))]) } : {}) }));
+  return cell(JSON.stringify({ paid: named(e.paid), split: e.split, of: named(e.of), ...(e.items ? { items: e.items.map((i) => [i.what, i.amount, i.for.map((id) => nameOf(g, id))]) } : {}), ...(monthly ? { monthly } : {}) }));
 }
 
 /** Every entry as one row, oldest first, with a column for each person: what it did to their balance. The columns add up to the balances. */
 export function toCsv(g: Group, entries: readonly Entry[]): string {
   const { digits } = currencyOf(g.currency), fixed = (n: number): string => toDecimal(n, g.currency).toFixed(digits);
+  // Only the last of each kind is said to come again: the ones before it did.
+  const next = comingUp(entries);
   const names = (ids: readonly string[]): string => ids.map((id) => nameOf(g, id)).join(", ");
   const rows = [...entries].sort((a, b) => newestFirst(b, a)).map((e) => {
     const effects = effectsOf(e, g.currency), other = isPayment(e) ? undefined : e.other;
@@ -161,7 +169,7 @@ export function toCsv(g: Group, entries: readonly Entry[]): string {
       e.date, isPayment(e) ? "Payment" : "Cost", cell(isPayment(e) ? "" : e.what), cell(isPayment(e) ? nameOf(g, e.from) : names(e.paid.map(([id]) => id))), cell(isPayment(e) ? nameOf(g, e.to) : names(e.of.map(([id]) => id))),
       fixed(isPayment(e) ? e.amount : worthOf(e, g.currency)), g.currency,
       ...(other && !isPayment(e) ? [toDecimal(e.amount, other.currency).toFixed(currencyOf(other.currency).digits), other.currency, cell(`1 ${other.flipped ? g.currency : other.currency} = ${other.rate} ${other.flipped ? other.currency : g.currency}`)] : ["", "", ""]),
-      cell(e.note ?? ""), ...g.people.map((p) => { const x = effects.find((y) => y.person === p.id); return fixed(x ? x.paid - x.part : 0); }), keptOf(e, g),
+      cell(e.note ?? ""), ...g.people.map((p) => { const x = effects.find((y) => y.person === p.id); return fixed(x ? x.paid - x.part : 0); }), keptOf(e, g, !isPayment(e) && next.has(e.id) ? e.monthly : undefined),
     ].join(",");
   });
   const head = ["Date", "Kind", "What", "Paid by", "For", "Amount", "Currency", "Amount as paid", "Currency as paid", "Rate", "Note", ...g.people.map((p) => cell(p.name)), KEPT].join(",");

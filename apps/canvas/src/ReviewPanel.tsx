@@ -3,8 +3,8 @@
 // is an ordinary thread in the board's comments room, pinned to the shape and shown on its frame for everyone else.
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { isCollabPermissionError } from "@mini/sdk";
-import { Button, ErrorNote, frameHidden, IconButton, Pill, Segmented, Spinner } from "@mini/kit";
+import { isCollabPermissionError, mini } from "@mini/sdk";
+import { Button, ErrorNote, frameHidden, IconButton, Pill, Segmented, Spinner, LinkButton } from "@mini/kit";
 import { clipChoice, clipOps } from "./clip";
 import type { EditConfirmation } from "./edits";
 import { MAX_COMMENT, newThread, noteId, textProblem, type Author, type Note, type Thread, type ThreadId, type ThreadView } from "./feedback";
@@ -153,7 +153,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
             </label>
           ))}
         </details>}
-        {p.readOnly && all.length > 0 && <p class="chat-note" role="note">You can look but not edit: your access to this board is view only.</p>}
+        {p.readOnly && all.length > 0 && <p class="chat-note" role="note">You can look but not edit: your access to this board is view only. <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></p>}
         {unknown > 0 && (
           <p class="chat-note" role="note" data-note="unknown-kind">
             {one ? "Mini does not recognise this shape, so it cannot be edited here. It stays on the board unchanged."
@@ -562,7 +562,7 @@ function PinnedComments(p: ReviewPanelProps & {
           {p.threads.map((v) => (
             <li key={v.id} class="chat-msg" data-resolved={v.value.resolved && !v.pending ? "" : undefined}>
               <div class="chat-meta">{v.value.author ? <span class="chat-who">{v.value.author.id === p.me.id ? "You" : v.value.author.name || "Someone"}</span> : <QuestionFrom />}
-                {v.pending ? <Pill kind="warn">Awaiting confirmation</Pill> : v.value.resolved ? <Pill kind="ok" icon="check">Resolved</Pill> : v.replies.length > 0 && <span>{plural(v.replies.length, "reply")}</span>}</div>
+                {v.pending ? <Pill kind="warn">Awaiting confirmation</Pill> : v.value.resolved ? <Pill kind="ok" icon="check">Resolved</Pill> : v.replies.length > 0 && <span>{v.replies.length === 1 ? "1 reply" : `${v.replies.length} replies`}</span>}</div>
               <p class="chat-body">{v.value.text}</p>
             </li>
           ))}

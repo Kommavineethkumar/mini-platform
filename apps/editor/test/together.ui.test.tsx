@@ -23,7 +23,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
   fs: mocks, context: mocks.context, handle: () => () => {}, view: {}, cap: mocks.invoke, ui: { setTitle: () => {}, toast: mocks.toast, toastError: mocks.toastError },
-  kv: { get: async (k: string) => mocks.kept.get(k) ?? null, set: async (k: string, v: unknown) => { mocks.kept.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { mocks.kept.delete(k); } },
+  kv: { get: async (k: string) => mocks.kept.get(k) ?? null, set: async (k: string, v: unknown) => { mocks.kept.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { mocks.kept.delete(k); }, list: async (prefix = "") => [...mocks.kept.keys()].filter((k) => k.startsWith(prefix)) },
   get settings() { return mocks.settings; },
   get collab() { return mocks.collab; },
   shared: { did: mocks.did, show: (item: unknown) => { mocks.shown.push(item); }, onOpen: (fn: (key: string) => unknown) => { mocks.openers.add(fn); return () => { mocks.openers.delete(fn); }; } },
@@ -252,7 +252,7 @@ describe("one's own file", () => {
   it("keeps typing while offline and sends it on the way back", async () => {
     await mount(); const ben = await start(), room = mine.find((r) => r.name.startsWith("together."));
     await act(async () => { room?.line(false); });
-    expect(text(bar())).toContain("You are offline. What you type is kept here and goes out when you are back.");
+    expect(text(bar())).toContain("You are offline. What you type is kept here and goes out when you are back online.");
     await type(0, "offline ");
     ben.type(PLAN.length, "meanwhile\n");
     await settle(500);
@@ -409,6 +409,74 @@ describe("a teammate's file", () => {
     await press(button("Leave"));
     expect(dialog()).toBeNull();
     expect(bar()).toBeNull();
+  });
+  const words = () => [...mocks.kept.entries()].filter(([k]) => k.includes("together.words"));
+  const closeWindow = () => { act(() => render(null, root)); root.remove(); mine.length = 0; localStorage.clear(); };
+  it("keeps what was typed offline when the window closes, and gives it back with the text", async () => {
+    const { ben } = await joined(), room = mine.find((r) => r.name.startsWith("together."));
+    await type(0, "Ada ");
+    await until(() => expect(ben.text).toBe(`Ada ${PLAN}`));
+    await act(async () => { room?.line(false); });
+    await type(0, "offline ");
+    await until(() => expect(words()).toHaveLength(1));
+    closeWindow();
+    const copied = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    await mount();
+    await settle(1_700);
+    expect(bar()).toBeNull(); // the text is still there: they come back with it
+    await press(button("Join Ben Ito in cart.js"));
+    await until(() => expect(text(bar())).toContain("You wrote something here before, and it did not reach your team. Your words are kept."));
+    expect(doc()).toBe(`Ada ${PLAN}`);
+    // Typing goes on, and they stay until they are taken.
+    await type(0, "more ");
+    await until(() => expect(ben.text).toBe(`more Ada ${PLAN}`));
+    expect(words()).toHaveLength(1);
+    await press(button("Copy my words"));
+    expect(copied.mock.calls).toEqual([["offline "]]);
+    await until(() => expect(words()).toEqual([]));
+    expect(text(bar())).toContain("Ben Ito's cart.js.");
+  });
+  it("keeps it too when the workspace is left, and gives it back when the text is over by then", async () => {
+    const { ben, lobby } = await joined(), room = mine.find((r) => r.name.startsWith("together."));
+    await act(async () => { room?.line(false); });
+    await type(0, "offline ");
+    const go = async (ws: string) => {
+      scope = scopeOf("workspace", ws); mocks.context.workspace = ws;
+      await say("context", { workspace: ws });
+      await act(async () => { for (const fn of [...onScope]) fn(scope); });
+      await settle(50);
+    };
+    await go("ws-b");
+    expect(words().map(([k]) => k.includes("w%3Aws-a:"))).toEqual([true]);
+    await settle(1_700);
+    expect(bar()).toBeNull(); // nothing of it in another workspace
+    await act(async () => { ben.go(); await lobby.remove(liveId("benstext01")); lobby.close(); });
+    await go("ws-a");
+    await until(() => expect(text(bar())).toContain("You wrote something in Ben Ito's cart.js, and it may not have reached your team."));
+    await press(button("Let them go"));
+    expect(bar()).toBeNull();
+    await until(() => expect(words()).toEqual([]));
+  });
+  it("offers nothing back that did arrive, or that the person let go", async () => {
+    const { ben } = await joined(), room = mine.find((r) => r.name.startsWith("together."));
+    // The answer to the last step never comes before the window closes, but the step is there.
+    if (room) { const write = room.writeNow.bind(room); room.writeNow = async (op) => { await write(op); return new Promise<number>(() => {}); }; }
+    await type(0, "Ada ");
+    await until(() => expect(ben.text).toBe(`Ada ${PLAN}`));
+    await until(() => expect(words()).toHaveLength(1));
+    closeWindow();
+    await mount();
+    await until(() => expect(button("Join Ben Ito in cart.js")).toBeTruthy());
+    await press(button("Join Ben Ito in cart.js"));
+    await until(() => expect(text(bar())).toContain("Ben Ito's cart.js."));
+    expect(words()).toEqual([]);
+    const now = mine.find((r) => r.name.startsWith("together."));
+    await act(async () => { now?.line(false); });
+    await type(0, "offline ");
+    await until(() => expect(words()).toHaveLength(1));
+    await press(button("Leave"));
+    await press(button("Don't save", dialog() ?? document));
+    await until(() => expect(words()).toEqual([]));
   });
   it.each(["Leave", "Close cart.js"])("still sends the last words when it is closed right after them (%s)", async (how) => {
     const { ben } = await joined(), room = mine.find((r) => r.name.startsWith("together."));

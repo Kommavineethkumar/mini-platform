@@ -85,8 +85,8 @@ describe("reading the pasted list", () => {
     expect(planList(WHO, "Smith, Ana\nJones, Ben").byCommas).toBeUndefined();
   });
   it("says when there are too many, and reads no endless text", () => {
-    const p = planList(WHO, Array.from({ length: 63 }, (_, i) => `n${i}`).join("\n"));
-    expect(planLine(p)).toBe("63 values are too many: a list can make up to 50 runs. Take 13 out.");
+    const p = planList(WHO, Array.from({ length: 113 }, (_, i) => `n${i}`).join("\n"));
+    expect(planLine(p)).toBe("113 values are too many: a list can hold up to 100. Take 13 out.");
     expect(planList(WHO, "x\n".repeat(200_000)).problem).toContain("more than a list can hold");
     expect(planList(WHO, "x".repeat(4001)).bad[0]?.why).toBe("Name is too long.");
   });
@@ -132,4 +132,8 @@ it("a long list does not push the other recipes out of the runs kept", () => {
   expect(kept.slice(-2)).toEqual([{ recipeId: "b" }, { recipeId: "c" }]);
   const all = Array.from({ length: 21 }, (_, i) => ({ recipeId: `r${i}` }));
   expect(keepRuns(all, 20)).toEqual(all.slice(0, 20));
+});
+
+it("a row says what its run made or changed, by name", () => {
+  expect(gave({ steps: [{ action: "notes.append.v1", status: "ok", ms: 1, output: { id: "n1", created: false, note: { id: "n1", title: "Daily log" } }, made: { name: "Daily log" } }] } as never)).toBe("Daily log");
 });

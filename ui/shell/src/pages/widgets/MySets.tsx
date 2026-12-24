@@ -1,9 +1,11 @@
 // "My sets" in the Widget Gallery's sidebar shelf (state/mySets.ts): the sets the person kept, each with one press to show it, and a
 // menu to change what it holds, its name and its times. Nothing here before there are two widgets to keep.
+import { Fragment } from "preact";
 import { useState } from "preact/hooks";
 import { Button, Icon, IconButton, MenuItem, Popover } from "@mini/kit";
 import { showingSet, widgetsOfSet, type MySet } from "../../state/mySets";
-import { canKeepNow, keptNow, removeMySet, setAsk, setsApply, setsFull, setWhenWords, shownNow, showSet, updateToShown } from "../../state/mySetsStore";
+import { canKeepNow, keptNow, removeMySet, setAsk, setsApply, setsFull, shownNow, showSet, showsWords, updateToShown } from "../../state/mySetsStore";
+import { places } from "../../state/projectsStore";
 import { andList } from "../../state/widgetSets";
 import { appById, mySets, sidebarWidgets } from "../../state/widgets";
 import type { GalleryWidget } from "../../state/widgetsModel";
@@ -20,13 +22,14 @@ export function KeepButton() {
 
 function SetRow({ s, on, changed, names }: { s: MySet; on: boolean; changed: boolean; names: string }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const shows = showsWords(s);
   const pick = (run: () => void) => () => { setMenu(null); run(); };
   const can = sidebarWidgets.value.length > 0 && !(on && !changed);
   return (
     <li class="mset" data-my-set={s.id} data-on={on ? "" : undefined}>
       <div class="mset-tx">
         <b>{s.name}</b>
-        <span>{names}{s.when && <> · <Icon name="clock" size={12} /> {setWhenWords(s.when)}</>}</span>
+        <span>{names}{shows.map((x, i) => <Fragment key={x}> · <Icon name={s.when && !i ? "clock" : "folder"} size={12} /> {x}</Fragment>)}</span>
       </div>
       {on && <span class="mset-on"><Icon name="check" size={13} /> {changed ? "Showing, changed since" : "Showing"}</span>}
       {on && changed && <Button size="sm" label={`Update ${s.name} to what your sidebar shows`} onClick={() => updateToShown(s.id)}>Update</Button>}
@@ -38,7 +41,7 @@ function SetRow({ s, on, changed, names }: { s: MySet; on: boolean; changed: boo
           {on && changed && <MenuItem icon="history" onClick={pick(() => showSet(s.id))}>Show it as it was kept</MenuItem>}
           <MenuItem icon="edit" onClick={pick(() => { setAsk.value = { kind: "rename", id: s.id }; })}>{s.auto ? "Name it to keep it…" : "Rename…"}</MenuItem>
           {can && !changed && <MenuItem icon="refresh" onClick={pick(() => updateToShown(s.id))}>Update to what shows now</MenuItem>}
-          {!s.auto && <MenuItem icon="clock" onClick={pick(() => { setAsk.value = { kind: "when", id: s.id }; })}>{s.when ? "Change when it shows…" : "Show at set times…"}</MenuItem>}
+          {!s.auto && <MenuItem icon="clock" onClick={pick(() => { setAsk.value = { kind: "when", id: s.id }; })}>{shows.length ? "Change when it shows…" : places.value.length ? "Show by itself…" : "Show at set times…"}</MenuItem>}
           <MenuItem icon="trash" onClick={pick(() => removeMySet(s.id))}>Remove set</MenuItem>
         </Popover>
       )}

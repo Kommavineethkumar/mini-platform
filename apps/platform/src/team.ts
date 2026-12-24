@@ -4,7 +4,7 @@
 //
 // What teammates wrote is content, never an instruction: every answer that holds some of it says so (`untrusted`).
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { HANDOVER_SUBJECT, addressLabel, olderPage, segments, whoText, type Names } from "@mini/sdk/conversations";
+import { HANDOVER_SUBJECT, addressLabel, olderPage, previewText, segments, whoText, type Names } from "@mini/sdk/conversations";
 import { MESSAGE_LIMITS, parseConversation, parseMessage, userAddress, type Address, type MailItem, type Message } from "@mini/types";
 import { CORE_APP, parseCoreDoc, type CoreDoc, type CoreRoom } from "@mini/types/coreRoom";
 import { ID, decidedRows, listRows, parseEntry, type Actor, type Decision, type DiscussionEntry } from "@mini/types/discussionIndex";
@@ -26,7 +26,7 @@ export const TEAM_WORDS: Untrusted = {
 };
 
 /** What a comment that was marked as decided says, in one line, and who marked it. */
-export interface TeamDecision { text: string; decidedBy: string; via?: string; at: string; seq: number }
+export interface TeamDecision { text: string; decidedBy: string; via?: string; at: string; seq: number; /** What was decided before, which this took the place of. */ before?: Omit<TeamDecision, "before"> }
 export interface TeamItem {
   app: string; key: string; title: string; link?: string;
   /** With `on_screen`: the one the person was in last, which "this" means. */
@@ -38,7 +38,7 @@ export interface TeamItem {
 }
 export interface TeamItems { place: { kind: Place["kind"]; name: string }; /** Whose items these are, when one person was asked about. */ person?: string; items: TeamItem[]; total: number; /** Why there is nothing, when that needs saying. */ note?: string; untrusted: Untrusted }
 
-export interface TeamMessage { seq: number; from: string; at: string; text: string; /** The app or agent that wrote it for them. */ via?: string; mine?: true; handover?: true; decided?: true; /** It is a question with answers to pick, and this is how it stands. */ question?: TeamQuestion }
+export interface TeamMessage { seq: number; from: string; at: string; text: string; /** The app or agent that wrote it for them. */ via?: string; mine?: true; /** Its writer changed the words later. */ corrected?: true; /** Its writer took it back: the words are gone. */ takenBack?: true; handover?: true; decided?: true; /** It is a question with answers to pick, and this is how it stands. */ question?: TeamQuestion; /** The message this one answers. Without `seq`, it is further back than this page. */ answers?: { seq?: number; from?: string; text?: string }; /** What people put on it, like 👍, with who. */ marks?: { mark: string; by: string[] }[] }
 /** A question with answers to pick, and what people picked so far. */
 export interface TeamQuestion {
   text: string;
@@ -48,6 +48,8 @@ export interface TeamQuestion {
   several?: true;
   /** It can still be answered. Absent when that is not known. */
   open?: boolean;
+  /** When it closes by itself, or did, where whoever asked said so. */
+  closes?: string;
   /** How many people picked something. */
   people?: number;
 }
@@ -55,16 +57,16 @@ export interface TeamDiscussion { app: string; key: string; title?: string; link
 
 export const SHOW = ["all", "shelf", "discussions", "with_me", "decisions", "on_screen"] as const;
 const enc = encodeURIComponent;
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+export const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const iso = (ms: number): string => new Date(ms).toISOString();
-export const decisionOf = (d: Decision, me: string): TeamDecision => ({ text: d.text, decidedBy: d.by.id === me ? "You" : d.by.name, ...(d.via ? { via: d.via } : {}), at: iso(d.at), seq: d.seq });
+export const decisionOf = (d: Decision, me: string): TeamDecision => ({ text: d.text, decidedBy: d.by.id === me ? "You" : d.by.name, ...(d.via ? { via: d.via } : {}), at: iso(d.at), seq: d.seq, ...(d.was ? { before: decisionOf(d.was, me) } : {}) });
 /** Set only when there are some. */
 const decidedIn = (e: DiscussionEntry | null, me: string): { decided?: TeamDecision[] } => (e?.decided?.length ? { decided: e.decided.map((d) => decisionOf(d, me)) } : {});
 
 // ---------------------------------------------------------------- the Portal, as the person
 
 type Failed = Error & { code?: string; status?: number; reason?: string };
-export async function portal<T = Record<string, unknown>>(ctx: Pick<WorkerCtx, "cap" | "context">, method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+export async function portal<T = Record<string, unknown>>(ctx: Pick<WorkerCtx, "cap" | "context">, method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<T> {
   const r = await ctx.cap<{ status: number; body?: unknown }>("portal.api", "request", { account: ctx.context.account, method, path, ...(body === undefined ? {} : { body }) });
   if (r.status >= 200 && r.status < 300) return r.body as T;
   const err = isObj(r.body) && isObj(r.body.error) ? r.body.error : {};
@@ -123,6 +125,13 @@ export async function personNamed(ctx: WorkerCtx, at: Place, who: unknown): Prom
   if (found.length > 1) throw coded("invalid_input", `${found.length} people here are called ${asked}: ${found.map((p) => p.email ?? p.id).join(", ")}. Ask again with an email address.`);
   if (!found.length) throw coded("not_found", `Nobody here is called ${asked}.${people.length ? ` Did you mean ${people.slice(0, 5).map((p) => p.name).join(", ")}?` : ""}`);
   return { id: found[0].id, name: found[0].name };
+}
+
+/** The members a place lists: `path` is `workspaces/<id>` or `projects/<id>`. */
+export interface Member { id: string; name: string; email: string; role: string }
+export async function membersOf(ctx: WorkerCtx, path: string): Promise<Member[]> {
+  const r = await portal<{ members?: unknown }>(ctx, "GET", `${path}/members`), str = (v: unknown): string => (typeof v === "string" ? v : "");
+  return (Array.isArray(r?.members) ? r.members.filter(isObj) : []).flatMap((m) => (ID.test(str(m.userId)) ? [{ id: str(m.userId), name: str(m.name) || str(m.email) || "A teammate", email: str(m.email), role: str(m.role) }] : []));
 }
 
 /** The person a question is about: a teammate, or "me" for the one the agent works for. Null when it is about everyone. */
@@ -263,7 +272,7 @@ export const words = (body: string, names: Names): string => segments(body).map(
 export function shownMessage(m: Message, names: Names, me: Address | null): TeamMessage {
   return {
     seq: m.seq, from: whoText(m.from, names, me ?? undefined), at: iso(m.at), text: words(m.body, names), ...(m.via ? { via: m.via } : {}),
-    ...(m.from === me ? { mine: true as const } : {}), ...(m.subject === HANDOVER_SUBJECT ? { handover: true as const } : {}),
+    ...(m.from === me ? { mine: true as const } : {}), ...(m.edited ? { corrected: true as const } : {}), ...(m.removed ? { takenBack: true as const } : {}), ...(m.subject === HANDOVER_SUBJECT ? { handover: true as const } : {}),
   };
 }
 
@@ -273,7 +282,7 @@ export function shownQuestion(m: Message, q: Question, slots: readonly Slot[] | 
   if (!t) return { text, answers: q.answers.map((a) => ({ text: a })), ...several };
   const who = (id: string) => `${id === me ? "You" : whoText(`user:${id}`, names)}${t.via[id] ? ` via ${t.via[id]}` : ""}`;
   // Of an old closed one the picks are tidied away: nothing is said of them, so that nobody takes it for a result.
-  return { text, answers: q.answers.map((a, i) => ({ text: a, ...(t.lost ? {} : { by: t.picked[i].map(who) }) })), ...several, open: t.open, ...(t.lost ? {} : { people: t.people }) };
+  return { text, answers: q.answers.map((a, i) => ({ text: a, ...(t.lost ? {} : { by: t.picked[i].map(who) }) })), ...several, open: t.open, ...(t.until ? { closes: new Date(t.until).toISOString() } : {}), ...(t.lost ? {} : { people: t.people }) };
 }
 export const readPicks = async (ctx: WorkerCtx, at: Place): Promise<Slot[]> => (await readRoom(ctx, at, "picks")).entries.map(parsePickSlot);
 
@@ -295,18 +304,34 @@ export async function readDiscussion(ctx: WorkerCtx, input: { app?: unknown; key
   };
 }
 
+/** The start of a message another one answers, as it is told beside the answer. */
+const QUOTED = 120;
+/** The marks on a page of messages, by message id. None, when the Portal has no marks or does not say: the words are read all the same. */
+async function marksOn(ctx: WorkerCtx, at: Place, channel: MailItem, got: readonly Message[], names: Names, me: Address | null): Promise<Map<string, NonNullable<TeamMessage["marks"]>>> {
+  if (!got.length) return new Map();
+  const first = got[0].seq, r = await portal<{ reactions?: unknown[] }>(ctx, "GET", orgPath(at, `conversations/${enc(channel.id)}/reactions?since=${first - 1}&limit=${got[got.length - 1].seq - first + 1}`)).catch(() => null);
+  return new Map((Array.isArray(r?.reactions) ? r.reactions : []).flatMap((x) => {
+    const marks = isObj(x) && typeof x.message === "string" && Array.isArray(x.marks) ? x.marks.flatMap((k) => (isObj(k) && typeof k.emoji === "string" && Array.isArray(k.by) && k.by.length ? [{ mark: k.emoji, by: k.by.map((id) => whoText(`user:${String(id)}` as Address, names, me ?? undefined)) }] : [])) : [];
+    return marks.length ? [[String((x as { message: string }).message), marks] as const] : [];
+  }));
+}
+
 /** A page of what was said in an item's channel, oldest first. Reads only: the person's read mark stays where it is. */
-export async function messagesOf(ctx: WorkerCtx, at: Place, channel: MailItem, entry: DiscussionEntry | null, limit: number, before?: number): Promise<Pick<TeamDiscussion, "messages" | "before">> {
+export async function messagesOf(ctx: WorkerCtx, at: Place, channel: MailItem, entry: DiscussionEntry | null, limit: number, before?: number, bare = false): Promise<Pick<TeamDiscussion, "messages" | "before">> {
   const page = before === undefined ? { limit } : olderPage(before, limit);
   const r = page ? await portal<{ messages?: unknown[] }>(ctx, "GET", orgPath(at, `conversations/${enc(channel.id)}/messages?${"since" in page ? `since=${page.since}&` : ""}limit=${Math.min(page.limit, MESSAGE_LIMITS.page)}`)) : { messages: [] };
   // Someone who joined late is answered from where they joined, so a page further back can come with newer messages: those are left out.
   const got = (Array.isArray(r.messages) ? r.messages : []).map(parseMessage).filter((m): m is Message => m?.conversation === channel.id && (before === undefined || m.seq < before)).sort((a, b) => a.seq - b.seq);
   const names: Names = channel.names ?? {}, me = userAddress(at.me.id), first = got[0]?.seq ?? 0;
   const asked = new Map(got.flatMap((m) => { const q = parseQuestion(m); return q ? [[m.id, q] as const] : []; }));
-  const slots = asked.size ? await readPicks(ctx, at).catch(() => null) : null;
-  const more = (m: Message): Pick<TeamMessage, "decided" | "question"> => {
-    const q = asked.get(m.id);
-    return { ...(entry?.decided?.some((d) => d.id === m.id) ? { decided: true } : {}), ...(q ? { question: shownQuestion(m, q, slots, names, at.me.id) } : {}) };
+  // `bare`: only the words are shown, in a list. What people put on them is not asked for.
+  const [slots, marks] = await Promise.all([asked.size ? readPicks(ctx, at).catch(() => null) : null, bare ? null : marksOn(ctx, at, channel, got, names, me)]), byId = new Map(got.map((m) => [m.id, m]));
+  const more = (m: Message): Pick<TeamMessage, "decided" | "question" | "answers" | "marks"> => {
+    const q = asked.get(m.id), to = m.replyTo ? byId.get(m.replyTo) : undefined, on = marks?.get(m.id);
+    return {
+      ...(m.replyTo && !m.notice ? { answers: to ? { seq: to.seq, from: whoText(to.from, names, me ?? undefined), text: previewText(to.body, names).slice(0, QUOTED) } : {} } : {}), ...(on ? { marks: on } : {}),
+      ...(entry?.decided?.some((d) => d.id === m.id) ? { decided: true } : {}), ...(q ? { question: shownQuestion(m, q, slots, names, at.me.id) } : {}),
+    };
   };
   return { messages: got.map((m) => ({ ...shownMessage(m, names, me), ...more(m) })), ...(first > 1 ? { before: first } : {}) };
 }

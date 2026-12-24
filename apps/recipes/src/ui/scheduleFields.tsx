@@ -2,6 +2,7 @@
 import { Checkbox, Field, NumberField, Segmented, Select, TimeField } from "@mini/kit";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { defaultCatchUp, deviceTzOffset, deviceZone, type ScheduleForm, validZone, zoneOffsetAt } from "../core";
+import { perDayOf } from "../eventRest";
 import { type CalendarKind, isCalendarKind } from "../calendar";
 import { CalendarFields, MoreChoices, useCalendarFields } from "./CalendarFields";
 import { focusFell } from "./focus";
@@ -37,7 +38,7 @@ export function useActiveSheet(onClose: () => void) {
 export function useScheduleFields(
   given: ScheduleForm,
   saved: { schedule: ScheduleForm; tzOffsetMinutes?: number; enabled?: boolean; skipUntil?: number } | undefined,
-  defaults: { every: number; at: string },
+  defaults: { every: number; at: string; days?: number[] },
 ) {
   // A routine that only waits for an event has no times yet: turned to a schedule, it starts as a new one does.
   const none = given.kind === "event";
@@ -47,7 +48,7 @@ export function useScheduleFields(
   const [every, setEvery] = useState(String(sug.every ?? defaults.every));
   const [unit, setUnit] = useState<"minutes" | "hours">(sug.kind === "hours" ? "hours" : "minutes");
   const [at, setAt] = useState(sug.at ?? defaults.at);
-  const [days, setDays] = useState<number[]>(sug.days ?? [1, 2, 3, 4, 5]);
+  const [days, setDays] = useState<number[]>(sug.days ?? defaults.days ?? [1, 2, 3, 4, 5]);
   const [cron, setCron] = useState(sug.cron ?? "0 9 * * 1-5");
   const cal = useCalendarFields(sug);
 
@@ -138,6 +139,8 @@ export function ScheduleMoreControls({
   setTrigger,
   cooldown,
   setCooldown,
+  perDay,
+  setPerDay,
 }: {
   form: ScheduleForm;
   tz: number;
@@ -152,7 +155,10 @@ export function ScheduleMoreControls({
   setTrigger: (v: string) => void;
   cooldown: string;
   setCooldown: (v: string) => void;
+  perDay: string;
+  setPerDay: (v: string) => void;
 }) {
+  const most = perDay || String(perDayOf({ triggerOnEvent: trigger }) ?? "");
   return (
     <>
       {!onEvent && (
@@ -181,6 +187,14 @@ export function ScheduleMoreControls({
           label="Wait before it can start again (seconds)"
           value={cooldown === "" ? null : Number(cooldown)}
           onInput={(v) => setCooldown(v == null ? "" : String(v))}
+          steppers
+        />
+      )}
+      {trigger && (
+        <NumberField
+          label="Most times in a day"
+          value={most === "" ? null : Number(most)}
+          onInput={(v) => setPerDay(v == null ? "" : String(v))}
           steppers
         />
       )}

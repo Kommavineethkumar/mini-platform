@@ -9,7 +9,7 @@ use crate::acp_registration::proc_guard::{self, HostKey, ProbeGroup};
 use crate::acp_registration::{rpc, Protocol, Registration};
 use crate::acp_session::{Place, Sessions};
 use crate::agent_failure::{self, Tail};
-use mini_contract::{BoxFuture, LocalTurn};
+use mini_contract::{BoxFuture, LocalProject, LocalTurn};
 use serde_json::{json, Value};
 use std::{collections::HashMap, future::Future, path::Path, sync::Arc, time::Duration};
 use tempfile::TempDir;
@@ -23,6 +23,8 @@ type TurnResult = Result<Value, &'static str>;
 
 /// How long a turn may take, not counting the time it waits for the person.
 const TURN_LIMIT: Duration = Duration::from_secs(180);
+/// The same in a project folder, where an agent writes many files, builds and tests. The person can stop it at any time.
+const PROJECT_TURN_LIMIT: Duration = Duration::from_secs(30 * 60);
 /// The most choices of an agent's permission request that the person is shown.
 const PERMISSION_CHOICES: usize = 8;
 /// How long a stopped agent gets to say its turn has ended before its process is ended.
@@ -31,6 +33,8 @@ const STOP_CONFIRM: Duration = Duration::from_secs(10);
 const FIRST_PROMPT: u64 = 4;
 /// The most a runtime may write in one turn.
 const OUTPUT_LIMIT: u64 = 16 * 1024 * 1024;
+/// The same in a project folder: ten times the time, and the files it writes and reads are in what it reports.
+const PROJECT_OUTPUT_LIMIT: u64 = 160 * 1024 * 1024;
 /// What a turn comes to when the person stopped it.
 const STOPPED: &str = "The turn was cancelled.";
 
@@ -262,7 +266,13 @@ pub(crate) async fn run(
     accounts: &[Vec<String>],
 ) -> TurnResult {
     registration.validate()?;
-    let limit = TurnLimit::new(TURN_LIMIT);
+    let (budget, late) = match &turn.project {
+        None => (TURN_LIMIT, "The runtime did not complete the turn within three minutes."),
+        // Pi is started without tools, so it could not read the folder.
+        Some(_) if registration.protocol() == Protocol::Pi => return Err("Pi has no tools in Mini, so it cannot work in a project folder. Choose another agent for this chat."),
+        Some(_) => (PROJECT_TURN_LIMIT, "The agent did not finish within 30 minutes. What it changed is still in the project folder."),
+    };
+    let limit = TurnLimit::new(budget);
     let asker = Asker {
         limit: &limit,
         permit: permit.as_ref(),
@@ -273,7 +283,7 @@ pub(crate) async fn run(
     let work = kept_turn(kept, account, &registration, model, accounts, turn, tx, &asker);
     tokio::select! {
         result = proc_guard::on_behalf(HostKey::of(kept), work) => result,
-        _ = limit.spent() => Err("The runtime did not complete the turn within three minutes."),
+        _ = limit.spent() => Err(late),
     }
 }
 
@@ -421,6 +431,7 @@ fn start(
     protocol: Protocol,
     cwd: &Path,
     model: &str,
+    edit: bool,
 ) -> Result<(Child, ProbeGroup, ChildStdin, Output, Tail), &'static str> {
     let mut command = registration.command();
     // Read to its end by `Tail`, so a talkative agent never fills the pipe and stalls.
@@ -430,7 +441,7 @@ fn start(
     match protocol {
         Protocol::Pi => crate::pi_runtime::configure(&mut command),
         Protocol::Claude => {
-            crate::claude_runtime::configure_turn(&mut command);
+            crate::claude_runtime::configure_turn(&mut command, edit);
             if model != "default" {
                 command.arg("--model").arg(model);
             }
@@ -465,7 +476,10 @@ pub(crate) struct Session {
     /// The agent's reply so far in a turn it confirmed was stopped. `None` when the last turn
     /// was not stopped, or the agent did not confirm it.
     interrupted: Option<String>,
-    _workdir: TempDir,
+    /// The empty folder made for an agent with no project. `None` when it works in the person's project folder.
+    _workdir: Option<TempDir>,
+    /// The project folder the agent works in, if any.
+    project: Option<LocalProject>,
     protocol: Protocol,
     /// The ACP session or Codex thread the turns belong to. Empty for Claude Code and Pi, which hold
     /// one conversation per process.
@@ -577,12 +591,17 @@ impl Session {
         registration: &Registration,
         model: &str,
         accounts: &[Vec<String>],
+        project: Option<&LocalProject>,
     ) -> Result<Self, &'static str> {
         let protocol = registration.protocol();
-        let workdir = workdir()?;
-        let cwd = workdir.path();
+        let workdir = if project.is_none() { Some(workdir()?) } else { None };
+        let cwd = match (&workdir, project) {
+            (Some(own), _) => own.path(),
+            (None, Some(project)) => project.folder.as_path(),
+            (None, None) => return Err("Could not create the runtime working directory."),
+        };
         let (mut child, group, mut input, mut output, mut stderr) =
-            start(registration, protocol, cwd, model)?;
+            start(registration, protocol, cwd, model, project.is_some_and(|p| p.edit))?;
         let mark = kept.harness().started(account, &registration.name, crate::harness::harness_of(protocol));
         let opened = match protocol {
             Protocol::Acp => acp_open(&mut input, &mut output, cwd, model).await,
@@ -614,6 +633,7 @@ impl Session {
             interrupted: None,
             cwd: cwd.display().to_string(),
             _workdir: workdir,
+            project: project.cloned(),
             protocol,
             id,
             prompt: FIRST_PROMPT - 1,
@@ -644,7 +664,7 @@ impl Session {
     async fn ask(&mut self, text: &str) -> Result<(), &'static str> {
         self.prompt += 1;
         // The limit is for one turn, and a kept agent has more than one.
-        self.output.set_limit(OUTPUT_LIMIT);
+        self.output.set_limit(if self.project.is_some() { PROJECT_OUTPUT_LIMIT } else { OUTPUT_LIMIT });
         let prompt = match self.protocol {
             Protocol::Acp => {
                 json!({"jsonrpc":"2.0","id":self.prompt,"method":"session/prompt","params":{
@@ -652,7 +672,7 @@ impl Session {
                 }})
             }
             Protocol::Claude => crate::claude_runtime::prompt(text),
-            Protocol::Codex => crate::codex_runtime::prompt(self.prompt, &self.id, text),
+            Protocol::Codex => crate::codex_runtime::prompt(self.prompt, &self.id, text, self.project.as_ref().is_some_and(|p| p.edit)),
             Protocol::Pi => crate::pi_runtime::prompt(text),
         };
         send(&mut self.input, prompt).await
@@ -848,7 +868,9 @@ async fn kept_turn(
         .map(|name| (account.to_owned(), name.clone()));
     // A kept agent is taken up again only under the same rules: one started before an organization limited Claude
     // accounts, or under another list, is ended and a new one is opened and checked.
-    let started = json!({"model":model,"as":registration,"accounts":accounts}).to_string();
+    // The same goes for the project folder and what may be changed in it without asking.
+    let project = turn.project.as_ref();
+    let started = json!({"model":model,"as":registration,"accounts":accounts,"project":project.map(|p| (&p.folder, p.edit))}).to_string();
     let mut resumed = None;
     if let Some(thread) = &thread {
         if let Some((mut session, news)) = kept.resume(thread, &started, &turn.messages) {
@@ -861,8 +883,12 @@ async fn kept_turn(
     let mut session = match resumed {
         Some(session) => session,
         None => {
-            let mut session = Session::open(kept, account, registration, model, accounts).await?;
-            if let Err(error) = session.ask(&turn.prompt).await {
+            let mut session = Session::open(kept, account, registration, model, accounts, project).await?;
+            let asked = match project {
+                Some(_) => crate::agent_project::briefed(&turn.prompt),
+                None => turn.prompt.clone(),
+            };
+            if let Err(error) = session.ask(&asked).await {
                 return Err(session.why(error).await);
             }
             session
@@ -1073,6 +1099,36 @@ mod tests {
         assert_eq!(outcome, "out of time");
     }
 
+    /// An agent that takes the prompt and never answers, on a clock that jumps to the next thing due.
+    #[cfg(unix)]
+    #[tokio::test(start_paused = true)]
+    async fn a_turn_in_a_project_folder_gets_thirty_minutes_and_any_other_three() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = r#"while IFS= read -r line; do
+  case "$line" in
+    *'"initialize"'*) printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}' ;;
+    *'"session/new"'*) printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s1"}}' ;;
+  esac
+done"#;
+        let registration = || Registration {
+            name: "Fake".into(),
+            command: "/bin/sh".into(),
+            args: vec!["-c".into(), script.into()],
+            profile: None,
+            allow_turns: true,
+        };
+        let project = LocalProject { folder: dir.path().to_path_buf(), edit: true };
+        for (project, minutes) in [(None, 3), (Some(project), 30)] {
+            let turn = LocalTurn { prompt: "hello".into(), project, ..LocalTurn::default() };
+            let (tx, _rx) = mpsc::channel(8);
+            let began = Instant::now();
+            let error = run(&Sessions::default(), "acct", registration(), "default", &turn, &tx, None, &[]).await.unwrap_err();
+            assert_eq!(began.elapsed().as_secs() / 60, minutes, "{error}");
+            assert!(error.contains(if minutes == 3 { "three minutes" } else { "30 minutes" }), "{error}");
+        }
+        assert!(dir.path().is_dir(), "the person's folder stays when the agent ends");
+    }
+
     /// A stopped turn ends the agent's whole process tree: the fake runtime forks a `sleep 20` while it works on the
     /// prompt, and once the person stops the turn no descendant is left. Before, only the agent itself was killed.
     #[cfg(unix)]
@@ -1147,6 +1203,7 @@ done"#;
             prompt: "hello".into(),
             conversation: Some("c1".into()),
             messages: vec![said("user", "hello")],
+            ..LocalTurn::default()
         };
         let (tx, mut rx) = mpsc::channel(8);
         let stop = async {
@@ -1163,6 +1220,7 @@ done"#;
             prompt: "hello partial more".into(),
             conversation: Some("c1".into()),
             messages: vec![said("user", "hello"), said("assistant", "partial"), said("user", "more")],
+            ..LocalTurn::default()
         };
         let (tx, _rx) = mpsc::channel(8);
         run(&kept, "acct", registration(), "default", &second, &tx, None, &[]).await.unwrap();
@@ -1298,13 +1356,14 @@ done
         let fake = FakeClaude::signed_in_as("ana@acme.com");
         let kept = Sessions::default();
         let said = |role: &str, text: &str| (role.to_owned(), text.to_owned());
-        let first = LocalTurn { prompt: "hello".into(), conversation: Some("c1".into()), messages: vec![said("user", "hello")] };
+        let first = LocalTurn { prompt: "hello".into(), conversation: Some("c1".into()), messages: vec![said("user", "hello")], ..LocalTurn::default() };
         one_turn(&kept, &fake, &accounts(&[&["acme.com"]]), &first).await.unwrap();
         // The same conversation under the same rule carries on in the same process.
         let second = LocalTurn {
             prompt: "hello hello back more".into(),
             conversation: Some("c1".into()),
             messages: vec![said("user", "hello"), said("assistant", "hello back"), said("user", "more")],
+            ..LocalTurn::default()
         };
         one_turn(&kept, &fake, &accounts(&[&["acme.com"]]), &second).await.unwrap();
         assert_eq!(fake.lines("log").len(), 1, "a kept process is not started again");
@@ -1313,6 +1372,7 @@ done
             prompt: "again".into(),
             conversation: Some("c1".into()),
             messages: vec![said("user", "hello"), said("assistant", "hello back"), said("user", "more"), said("assistant", "hello back"), said("user", "again")],
+            ..LocalTurn::default()
         };
         let error = one_turn(&kept, &fake, &accounts(&[&["acme.com"], &["beta.io"]]), &third).await.unwrap_err();
         assert_eq!(error, crate::claude_runtime::ACCOUNT_NOT_ALLOWED);

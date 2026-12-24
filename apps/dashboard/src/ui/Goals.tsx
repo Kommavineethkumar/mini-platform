@@ -11,6 +11,7 @@ import { foldsAway, movedWords, type Goal } from "../core/goals";
 import { teamGoals, type TeamGoals } from "../goalsState";
 import type { Store } from "../store";
 import { modal, toBar } from "./ctx";
+import { useWanted } from "./goto";
 import { GoalBar, GoalWords } from "./GoalWay";
 import { MoreMenu } from "./MoreMenu";
 import { audience, showsAll } from "./Redacted";
@@ -30,6 +31,7 @@ function Card({ store, team, list, now }: { store: Store; team: TeamGoals; list:
   const folded = list.filter((g) => foldsAway(g, now)), open = list.filter((g) => !folded.includes(g)), writes = team.canWrite.value;
   useListMotion(rows, open.map((g) => g.key));
   useEffect(() => { if (!folded.length) setUnfolded(false); }, [folded.length]);
+  useWanted("goals", (key) => { if (folded.some((g) => g.key === key)) setUnfolded(true); });
   // A goal can go under the keyboard: removed here or by somebody else. The next one takes it over, and after the last one the bar.
   useKeepFocus(box);
   useLayoutEffect(() => {

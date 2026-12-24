@@ -17,7 +17,7 @@ const preset = (id: string) => presetById(id)!;
 describe("arrangement presets", () => {
   it("offers the eight split & pane arrangements", () => {
     expect(ARRANGEMENT_PRESETS.map((p) => p.id)).toEqual(["solo", "split-even", "split-focus-left", "split-focus-right", "triple-even", "triple-center", "main-dock", "split-dock"]);
-    expect(ARRANGEMENT_PRESETS.map((p) => p.short)).toEqual(["Full", "50/50", "67/33", "33/67", "3 Cols", "25/50/25", "Main + Dock", "Split + Dock"]);
+    expect(ARRANGEMENT_PRESETS.map((p) => p.short)).toEqual(["One", "Halves", "Wide left", "Wide right", "Thirds", "Wide middle", "One + below", "Two + below"]);
     for (const p of ARRANGEMENT_PRESETS) expect(p.weights).toHaveLength(p.mode);
   });
 
@@ -79,7 +79,7 @@ describe("arrangement presets", () => {
   });
 
   it("describes shapes", () => {
-    expect(shapeLabel({ mode: 1, weights: [1] })).toBe("Full");
+    expect(shapeLabel({ mode: 1, weights: [1] })).toBe("One view");
     expect(shapeLabel({ mode: 2, weights: [2, 1] })).toBe("67/33");
     expect(shapeLabel({ mode: 3, weights: [1, 2, 1], dock: {} })).toBe("25/50/25 + Dock");
     expect(normalizeWeights([800, 400])).toEqual([1.333, 0.667]);
@@ -167,7 +167,7 @@ describe("capturing and applying saved layouts", () => {
     expect(suggestName(scene, 3, title, true, ["agent + notes + term"])).toBe("Agent + Notes + Term 2");
     expect(suggestName(scene, 3, title, false)).toBe("Focus 67/33 + Dock");
     expect(suggestName({ mode: 2, items: [v("a"), v("b")] }, 3, title, false)).toBe("Split 50/50");
-    expect(suggestName({ mode: 1, items: [] }, 3, title, true)).toBe("Single stage");
+    expect(suggestName({ mode: 1, items: [] }, 3, title, true)).toBe("One view");
   });
 });
 

@@ -6,7 +6,7 @@
 import { useState } from "preact/hooks";
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
 import { askConfirm, contexts, openCore, signOut, switchContext, toast } from "../../state/store";
-import { current, currentLink, environmentsAvailable, linkLabel } from "../../state/environments";
+import { current, currentLink, environments, environmentsAvailable, linkLabel } from "../../state/environments";
 import { EnvironmentList } from "../EnvironmentMenu";
 import { THIS_DEVICE } from "../../state/thisDevice";
 import { MORE_LABEL, useMoreFold } from "../menuFold";
@@ -48,7 +48,7 @@ export function AccountMenu({ x, y, down, onClose }: { x: number; y: number; dow
       <MenuItem icon="gear" onClick={() => { onClose(); openCore("settings", "accounts"); }}>Account and organisations…</MenuItem>
       {environmentsAvailable.value && (envOpen
         ? <EnvironmentList onClose={onClose} sep={!!t?.accounts.length} />
-        : <MenuItem icon={env.kind === "local" ? "laptop" : "server"} sub={env.kind === "local" ? undefined : linkLabel(link)} onClick={() => { keepPlace(); setEnvOpen(true); }}>{`Environment: ${env.name}…`}</MenuItem>)}
+        : <MenuItem icon={env.kind === "local" ? "laptop" : "server"} sub={env.kind === "local" ? undefined : linkLabel(link)} onClick={() => { keepPlace(); setEnvOpen(true); }}>{env.kind === "local" && !environments.value.some((e) => e.kind === "remote") ? "Open Mini on another computer…" : `Computer: ${env.name}…`}</MenuItem>)}
       {!!t?.accounts.length && !envOpen && <MenuSep />}
       {t?.accounts.map((a) => (
         <MenuItem key={a.id} icon="logout" onClick={() => { onClose(); askConfirm({ title: "Sign out?", body: `This removes ${a.user.email} and its organisations from this computer. Their cached data and org-scoped apps are removed too. Personal workspaces stay.`, confirm: "Sign out", danger: true, run: () => signOut(a.id) }); }}>

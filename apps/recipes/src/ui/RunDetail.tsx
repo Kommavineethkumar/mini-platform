@@ -1,12 +1,13 @@
 // A run in a routine's history that opens (Labs, `labsRunDetail`): what is different from the last good run before it, then
 // each step with what it returned, from what the history already keeps (../runDiff.ts).
-import { Icon, LinkButton } from "@mini/kit";
+import { Icon, LinkButton, useMakesRoom, useUnfold } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type RunRecord, type StepResult, formatWhen, stepName } from "../core";
 import { type RunDiff, changeWords, diffRun, keptOutput } from "../runDiff";
 import { LongText, ReadableValue } from "./Readable";
 import { isLong, maskSecrets } from "../readable";
+import { plainWhy } from "../whyFailed";
 
 const STEP: Record<StepResult["status"], { word: string; icon: string }> = {
   ok: { word: "Done", icon: "check" },
@@ -20,6 +21,8 @@ const FIRST = 6;
 
 function Different({ d, tz, many }: { d: RunDiff | null; tz: number; many: boolean }) {
   const [all, setAll] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
+  useMakesRoom(list, all ? "all" : "", `:scope > :nth-child(n + ${FIRST + 1})`);
   if (!d) return <div class="rc-sub">No earlier run in this list finished, so there is nothing to compare it with.</div>;
   if (!d.compared && !d.tooLong.length) return <div class="rc-sub">None of its steps can be compared with the last good run.</div>;
   const since = formatWhen(d.since, tz, Date.now());
@@ -28,7 +31,7 @@ function Different({ d, tz, many }: { d: RunDiff | null; tz: number; many: boole
     <section class="rd-diff" aria-label="What is different">
       <div class="pr-cap">{d.changes.length ? `Different from the last good run (${since})` : d.compared ? `Nothing is different from the last good run (${since})` : "Not compared with the last good run"}</div>
       {shown.length > 0 && (
-        <ul class="rd-changes">
+        <ul ref={list} class="rd-changes">
           {shown.map(({ step, change }, i) => (
             <li key={i} data-change={change.kind}><Icon name={MARK[change.kind]} size={12} /><span class="rv-text">{many ? <span class="rv-quiet">{step}. </span> : null}{changeWords(change)}</span></li>
           ))}
@@ -55,7 +58,7 @@ export function RunBody({ run, history, tz, did, share }: { run: RunRecord; hist
             return (
               <li key={i} class="pr-step" data-fate={FATE[s.status]}>
                 <div class="pr-head"><Icon name={STEP[s.status].icon} size={12} /><span class="pr-name"><span class="rc-sub">{i + 1}.</span> <span title={s.action}>{stepName(s)}</span></span><span class="pr-fate">{s.quiet ? "Not needed" : STEP[s.status].word}</span></div>
-                {(s.error || s.note) && <div class="rc-sub rv-text">{maskSecrets([s.error, s.note].filter(Boolean).join(". "))}</div>}
+                {(s.error || s.note) && <div class="rc-sub rv-text">{plainWhy(maskSecrets([s.error?.replace(/\.$/, ""), s.note].filter(Boolean).join(". ")))}</div>}
                 {(s.status === "ok" || s.times) && s.output !== undefined && <ReadableValue value={kept.value} />}
                 {kept.cut && <div class="rc-sub">Only the start was kept.</div>}
               </li>
@@ -73,9 +76,11 @@ export function RunBody({ run, history, tz, did, share }: { run: RunRecord; hist
 export function RunRow({ run, history, tz, did, share, start, children }: { run: RunRecord; history: RunRecord[]; tz: number; /** What it did (RunDid.tsx). */ did?: ComponentChildren; /** The button that shares what it made (Results.tsx). */ share?: ComponentChildren; start?: boolean; children: ComponentChildren }) {
   const [open, setOpen] = useState(!!start);
   useEffect(() => { if (start) setOpen(true); }, [start]);
+  const row = useRef<HTMLDivElement>(null);
+  const pressed = useUnfold(row, open);
   return (
-    <div class="rd">
-      <button type="button" class="h rd-open" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <div ref={row} class="rd">
+      <button type="button" class="h rd-open" aria-expanded={open} onClick={() => { pressed(); setOpen(!open); }}>
         <span class="chev"><Icon name={open ? "down" : "right"} size={12} /></span>{children}
       </button>
       {open && <RunBody run={run} history={history} tz={tz} did={did} share={share} />}

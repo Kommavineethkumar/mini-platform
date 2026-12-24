@@ -41,7 +41,6 @@ export const LAB_PLAIN_NAMES: Readonly<Record<string, string>> = {
   "Suggest more room for the Agent": "lab-leash",
   "Use other programs, with your OK": "lab-desktop",
   "Try accessibility settings first": "lab-a11ypreview",
-  "A card for finished downloads": "lab-downloads",
   "Hide details when others can see": "lab-glance",
   "Glide between apps": "lab-glide",
   "A note with a new app version": "lab-firstlook",
@@ -98,4 +97,7 @@ export const LAB_PLAIN_NAMES: Readonly<Record<string, string>> = {
   "Opening and icon animation": "lab-unfold",
   "Screen pictures on Windows": "lab-winpicture",
   "Widgets at a glance": "lab-widgetglance",
+  "Today across your workspaces": "lab-acrossday",
+  "Keep things on Home": "lab-keptonhome",
+  "Keep a widget on screen": "lab-keepwidget",
 };

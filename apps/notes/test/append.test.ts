@@ -1,6 +1,7 @@
 // "Add to a note" (`notes.append.v1`): where the text goes (append.ts) and the action through the worker.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { appendAsk, appendText, newRunningNote, NOTE_FULL } from "../src/append";
+import { LINES_CHANGED } from "../src/appendUndo";
+import { appendAsk, appendText, newRunningNote, NOTE_FULL, notYetIn } from "../src/append";
 import { AGENTS_ONLY_READ, CHANGED_SINCE, MAX_TEXT, REVISION_GAP_MS, type Note, type UndoHint } from "../src/core";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
@@ -54,6 +55,7 @@ describe("where the text goes", () => {
       [{ text: "x" }, /"id" or "title"/], [{ text: "x", id: "n_1", title: "A" }, /"id" or "title"/],
       [{ text: "x", title: " " }, /"title" must have words/], [{ text: "x", title: "#" }, /"title" must have words/], [{ text: "x", title: "a\nb" }, /"title" must be one line/], [{ text: "x", title: 4 }, /"title" must be a string/],
       [{ text: "x", title: "a".repeat(201) }, /"title" is too long/], [{ text: "x", id: "n_1", heading: "##" }, /"heading" must have words/], [{ text: "x", id: "n_1", at: "middle" }, /"at" must be end or top/],
+      [{ text: "x", id: "n_1", once: 1 }, /"once" must be true or false/], [{ text: "x", id: "n_1", heading: "A", once: true, replace: true }, /one of them/],
     ];
     for (const [input, says] of bad) expect(() => appendAsk(input), JSON.stringify(input)?.slice(0, 80)).toThrow(says);
     expect(() => add("a".repeat(MAX_TEXT - 2), "xyz")).toThrow(NOTE_FULL);
@@ -78,21 +80,21 @@ describe("notes.append.v1", () => {
     const { id } = await make("# Log\n\n- a", ctx);
     later();
     const got = await worker["notes.append.v1"]({ id, text: "- b" }, ctx);
-    expect(got).toMatchObject({ id, created: false, note: { text: "# Log\n\n- a\n- b", title: "Log", updatedAt: now }, undo: { action: "notes.revisions.restore.v1", input: { id, expectedUpdatedAt: now } } });
+    expect(got).toMatchObject({ id, created: false, note: { text: "# Log\n\n- a\n- b", title: "Log", updatedAt: now }, undo: { action: "notes.append.undo.v1", input: { id, updatedAt: now, lines: 1 } } });
     expect((await worker["notes.revisions.list.v1"]({ id }, ctx)).revisions.map((r) => r.text)).toEqual(["# Log\n\n- a"]);
     later();
     await press(got.undo, ctx);
     expect(text(store, id)).toBe("# Log\n\n- a");
   });
 
-  it("its undo leaves the note alone once it was edited after", async () => {
+  it("its undo leaves the note alone once the line is no longer there", async () => {
     const { ctx, store } = fakeCtx();
     const { id } = await make("# Log", ctx);
     later();
     const got = await worker["notes.append.v1"]({ id, text: "- b" }, ctx);
     later();
     await worker["notes.update.v1"]({ id, text: "# Log\n\nmine" }, ctx);
-    await expect(press(got.undo, ctx)).rejects.toThrow(CHANGED_SINCE);
+    await expect(press(got.undo, ctx)).rejects.toThrow(LINES_CHANGED);
     expect(text(store, id)).toBe("# Log\n\nmine");
   });
 
@@ -146,6 +148,22 @@ describe("notes.append.v1", () => {
     await expect(worker["notes.append.v1"]({ id, text: "x", expectedWorkspace: "local:other" }, ctx)).rejects.toThrow(/Workspace changed/);
     expect(writes()).toBe(before);
     expect(text(store, id)).toBe("# Plan");
+  });
+
+  it("with once, adds only the lines the note does not have, and leaves a note that has them all as it is", async () => {
+    const { ctx, store, calls } = fakeCtx();
+    const { id } = await make("# Log\r\n\r\n- a\r\n- b", ctx);
+    expect(notYetIn("# Log\r\n\r\n- a  ", "- a\n- b")).toBe("- b");
+    later();
+    await worker["notes.append.v1"]({ id, text: "- b\n- c", once: true }, ctx);
+    expect(text(store, id)).toBe("# Log\r\n\r\n- a\r\n- b\r\n- c");
+    const writes = () => calls.filter((c) => c.op.startsWith("set")).length, before = writes();
+    expect(await worker["notes.append.v1"]({ id, text: "- b\n- c", once: true }, ctx)).toMatchObject({ id, created: false, note: { id } });
+    expect(writes()).toBe(before);
+    await worker["notes.append.v1"]({ id, text: "- c" }, ctx);
+    expect(text(store, id)).toMatch(/- c\r\n- c$/);
+    await worker["notes.delete.v1"]({ id }, ctx);
+    await expect(worker["notes.append.v1"]({ id, text: "- c", once: true }, ctx)).rejects.toThrow(/in Trash/);
   });
 
   it("when someone else saves in between, adds to what the note says now", async () => {

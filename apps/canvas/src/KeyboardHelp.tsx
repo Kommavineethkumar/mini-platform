@@ -11,6 +11,7 @@ import { commands } from "./commands";
 import type { ToolEntry } from "./kinds";
 import { FLAG_KEYS } from "./layerFlags";
 import { MENU_SHORTCUT, isTyping } from "./navigation";
+import { SIZE_KEYS } from "./textSize";
 import { TIDY_ITEMS, TIDY_UP_KEY } from "./Tidy";
 
 /** The key that opens the sheet. */
@@ -27,8 +28,8 @@ export const ALT = "Alt";
 export interface KeyRow { label: string; keys: readonly string[]; hold?: boolean }
 export interface KeyGroup { title: "Tools" | "Edit" | "Selection" | "View"; rows: KeyRow[] }
 
-/** The sheet's rows. A view-only board leaves out the keys that change it; `comment` adds the Agent's comment key, `vote` a running dot vote's. */
-export function shortcutGroups({ tools, readOnly, comment, vote }: { tools: readonly ToolEntry[]; readOnly: boolean; comment: boolean; vote?: boolean }): KeyGroup[] {
+/** The sheet's rows. A view-only board leaves out the keys that change it; `comment` adds the Agent's comment key, `vote` a running dot vote's, `dates` those of a timeline, and `find` is false when a person turned Find off. */
+export function shortcutGroups({ tools, readOnly, comment, vote, dates, find = true }: { tools: readonly ToolEntry[]; readOnly: boolean; comment: boolean; vote?: boolean; dates?: boolean; find?: boolean }): KeyGroup[] {
   const groups: KeyGroup[] = [];
   if (!readOnly) {
     groups.push({ title: "Tools", rows: tools.filter((t) => t.key).map((t) => ({ label: t.label, keys: [t.key.toUpperCase()] })) });
@@ -38,10 +39,13 @@ export function shortcutGroups({ tools, readOnly, comment, vote }: { tools: read
       { label: "Copy", keys: ["Mod+C"] },
       { label: "Cut", keys: ["Mod+X"] },
       { label: "Paste", keys: ["Mod+V"] },
+      { label: "Copy how the selected shape looks", keys: ["Mod+Alt+C"] },
+      { label: "Give the selection the copied look", keys: ["Mod+Alt+V"] },
       { label: "Duplicate; again to repeat the step", keys: ["Mod+D"] },
       { label: "Delete", keys: ["Delete", "Backspace"] },
       { label: "Type in the selected shape, or name a frame", keys: ["Enter"] },
       { label: "While typing in a sticky note, start the next one", keys: ["Tab"] },
+      { label: "Tick the line you are typing in a checklist", keys: ["Mod+Enter"] },
       { label: "Rename a row in Layers", keys: ["F2"] },
       { label: "Move a row up or down in Layers", keys: ["Alt+Up", "Alt+Down"] },
       { label: "Place the picked tool's shape in the middle of the view", keys: ["Enter"] },
@@ -61,6 +65,8 @@ export function shortcutGroups({ tools, readOnly, comment, vote }: { tools: read
       { label: "Move further", keys: [`Shift+${ARROWS}`] },
       { label: "Make wider, narrower, taller or shorter", keys: [`Mod+Shift+${ARROWS}`] },
       { label: "Add a connected shape", keys: [`Alt+${ARROWS}`] },
+      { label: "Make the text larger", keys: [SIZE_KEYS.larger] },
+      { label: "Make the text smaller", keys: [SIZE_KEYS.smaller] },
       { label: "Put in a new frame", keys: ["Mod+G"] },
       { label: "Bring to front", keys: ["]"] },
       { label: "Send to back", keys: ["["] },
@@ -71,6 +77,7 @@ export function shortcutGroups({ tools, readOnly, comment, vote }: { tools: read
       { label: "Tidy up in even rows", keys: [TIDY_UP_KEY] },
       ...TIDY_ITEMS.map((it) => ({ label: it.label, keys: [it.keys] })),
     );
+    if (dates) selection.push({ label: "Move earlier or later on a timeline", keys: ["Mod+Left", "Mod+Right"] });
     if (comment) selection.push({ label: "Comment for the Agent", keys: ["C"] });
   }
   if (vote) selection.push({ label: "In a dot vote, give the selected shape a dot or take it back", keys: ["."] });
@@ -82,6 +89,7 @@ export function shortcutGroups({ tools, readOnly, comment, vote }: { tools: read
     { label: "Move around the board, with nothing selected", keys: [ARROWS] },
     { label: "Go through the rows of Layers", keys: [ARROWS] },
     { label: "Drag to move around the board", keys: ["Space"], hold: true },
+    ...(find ? [{ label: "Find words on the board", keys: ["Mod+F"] }] : []),
     { label: "Zoom in", keys: ["Mod+="] },
     { label: "Zoom out", keys: ["Mod+-"] },
     { label: "Zoom to fit", keys: ["Shift+1"] },

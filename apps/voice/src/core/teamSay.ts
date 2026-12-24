@@ -1,12 +1,12 @@
 // A message to the team, as plain data: words that somebody spoke or typed in Voice and sent to everyone in the workspace, perhaps
 // meant for one of them, with short answers. Pure: no room, no storage, no DOM. It has a room of its own, so an older Voice goes on
 // reading its handoffs. As with those (teamHandoff.ts), an entry counts only when the portal says it was written by the person its key names.
-import { ANSWER_MOST, isPerson, namesMe, plain, type Answer, type RoomEntry } from "./teamHandoff";
+import { ANSWER_MOST, idIn, isForMe, isPerson, plain, type Answer, type RoomEntry } from "./teamHandoff";
 
-export interface NewMessage { text: string; /** Who it is meant for, as a name somebody typed; "" for everyone. */ to: string }
+export interface NewMessage { text: string; /** Who it is meant for, as a name; "" for everyone. */ to: string; /** That person's id at the portal, when they were picked from the people there. */ toId?: string }
 export interface TeamMessage extends NewMessage {
   key: string; by: string; mine: boolean; at: number;
-  /** It was meant for somebody of my name. */
+  /** It was meant for me. */
   forMe: boolean;
   /** Kept on this device until there is a connection. */
   waiting: boolean;
@@ -60,9 +60,9 @@ export function readTeamMessages(entries: readonly RoomEntry[], me: { id: string
     answers.set(k.message, [...(answers.get(k.message) ?? []), { key: e.id, by: by(e, v), mine: e.by === me.id, text, at: at(e), waiting: !!e.pending }]);
   }
   return good.filter(({ k }) => k.kind === "t").map(({ e, v, text }): TeamMessage => {
-    const to = plain(v.to, TO_MOST), mine = e.by === me.id;
+    const to = plain(v.to, TO_MOST), toId = to && idIn(v.toId), mine = e.by === me.id;
     return {
-      key: e.id, by: by(e, v), mine, at: at(e), text, to, forMe: !mine && !!to && namesMe(to, me.name), waiting: !!e.pending,
+      key: e.id, by: by(e, v), mine, at: at(e), text, to, ...(toId ? { toId } : {}), forMe: !mine && isForMe(to, toId, me), waiting: !!e.pending,
       answers: (answers.get(e.id) ?? []).sort((a, b) => a.at - b.at || a.key.localeCompare(b.key)),
     };
   }).sort((a, b) => Number(b.waiting) - Number(a.waiting) || b.at - a.at || a.key.localeCompare(b.key));

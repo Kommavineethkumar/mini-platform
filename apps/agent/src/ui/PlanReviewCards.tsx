@@ -11,7 +11,7 @@ export { PlanCard } from "./PlanCard";
 
 type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
 
-const card: JSX.CSSProperties = { border: "1px solid var(--agent-line)", borderRadius: "var(--r-xl)", background: "var(--raised)", padding: "var(--sp-3) var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", minWidth: 0 };
+const card: JSX.CSSProperties = { borderRadius: "var(--r-xl)", background: "var(--raised)", padding: "var(--sp-3) var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", minWidth: 0 };
 const headRow: JSX.CSSProperties = { display: "flex", alignItems: "flex-start", gap: "var(--sp-2)", minWidth: 0 };
 const titleStyle: JSX.CSSProperties = { flex: 1, minWidth: 0, fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)", overflowWrap: "anywhere" };
 const meta: JSX.CSSProperties = { fontSize: "var(--fs-meta)", color: "var(--muted)" };
@@ -171,7 +171,7 @@ export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
             const status = fixes.get(requestKey);
             const locked = !!status && status !== "not-sent";
             return (
-              <li key={key} class={`review-finding ${f.severity}`} style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-md)", padding: "var(--sp-2) var(--sp-25)", display: "flex", flexDirection: "column", gap: 5, minWidth: 0 }}>
+              <li key={key} class={`review-finding ${f.severity}`} style={{ borderRadius: "var(--r-md)", padding: "var(--sp-2) var(--sp-25)", display: "flex", flexDirection: "column", gap: 5, minWidth: 0 }}>
                 <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)", minWidth: 0 }}>
                   <Pill kind={sev.kind} icon={sev.icon}>{sev.label}</Pill>
                   {f.file && <span class="review-loc" title={f.file} style={filePill}><PathName path={`${f.file}${typeof f.line === "number" ? `:${f.line}` : ""}`} /></span>}

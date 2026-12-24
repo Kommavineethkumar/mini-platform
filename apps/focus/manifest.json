@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.22.0",
+  "version": "0.31.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "A calm focus timer. Private, unless you let your team see when you are focusing, plan a time together or leave someone a note.",
+  "description": "A calm focus timer. Private, unless you let your team see when you are focusing, plan a time together, say what you want to finish in a shared block, leave someone a note or choose who may reach you while you focus.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
@@ -36,15 +36,15 @@
     },
     {
       "id": "notify",
-      "reason": "Offer gentle focus notifications"
+      "reason": "Offer gentle focus notifications, and say when a teammate you chose leaves a note that can't wait"
     },
     {
       "id": "shell.views",
-      "reason": "Return to Capital, and open a page that waited for you in the Browser"
+      "reason": "Return to Capital, open a page that waited for you in the Browser, and open Schedule on the day of a time you kept free, or at the rest of your day when you press for it"
     },
     {
       "id": "actions.invoke",
-      "reason": "See what is next on your Schedule, suggest what to focus on from today's plan in Capital and your Board tasks, and when you press for it move a task to done, tick a to-do in its note or add a line to the note a block came from"
+      "reason": "See what is next on your Schedule, when your team keeps time free of meetings, and which times suit a plan to focus together and who is away then, list your team from Board when you choose who may reach you, suggest what to focus on from today's plan in Capital and your Board tasks, and, when you press for it, move a task to done, tick a to-do in its note, add a line to the note a block came from or keep a time to focus together free in your Schedule"
     },
     {
       "id": "schedule",
@@ -54,27 +54,35 @@
   "actions": [
     {
       "id": "focus.session.start.v1",
-      "title": "Session start",
-      "description": "Manage your private focus blocks.",
+      "title": "Start a focus block",
+      "description": "Starts a focus block with a name and a length in minutes, 25 when none is given. Use this when the person wants to focus now. Refused while another block runs or is paused; for a rest, use focus.break.start.v1.",
       "input": {
         "type": "object",
         "properties": {
           "title": {
-            "type": "string"
+            "type": "string",
+            "title": "What it is for",
+            "description": "The name of the focus block"
           },
           "minutes": {
             "type": "integer",
+            "title": "How many minutes",
+            "description": "How long the block lasts",
             "minimum": 10,
             "maximum": 180
           },
           "linkedHourId": {
-            "type": "string"
+            "type": "string",
+            "description": "The planned hour in Capital that the block is for, if there is one."
           },
           "category": {
-            "type": "string"
+            "type": "string",
+            "title": "Category",
+            "description": "What it is counted under in Focus"
           },
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           },
           "linkedTaskId": {
             "type": "string",
@@ -85,15 +93,96 @@
             "description": "From an app only: the view params that open the thing the block is about again in that app (docs/CONTRACT.md § 3.8), ids only"
           },
           "linkedNoteId": {
-            "type": "string"
+            "type": "string",
+            "description": "The note that the block is about, if there is one."
           }
         }
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "session": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "completed",
+                  "cancelled"
+                ]
+              },
+              "startedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "endsAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "durationMin": {
+                "type": "number",
+                "description": "minutes it was planned for"
+              },
+              "remainingMs": {
+                "type": "number",
+                "description": "what is left while it is paused"
+              },
+              "completedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "category": {
+                "type": "string"
+              },
+              "linkedTaskId": {
+                "type": "string",
+                "description": "the Board task it is for"
+              },
+              "linkedNoteId": {
+                "type": "string",
+                "description": "the note it is about"
+              },
+              "linkedHourId": {
+                "type": "string",
+                "description": "the Capital hour it is for"
+              }
+            },
+            "required": [
+              "title",
+              "status",
+              "startedAt",
+              "endsAt",
+              "durationMin"
+            ],
+            "description": "The block that began"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Focus' own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "session"
+        ]
       },
       "sideEffect": "local",
+      "card": { "undo": { "state": "undoable", "note": "You can stop it in Focus" } },
       "preview": {
         "kind": "text",
         "template": "Starts a private focus block, 25 minutes unless you give the minutes; refused while one is running"
@@ -102,42 +191,211 @@
     },
     {
       "id": "focus.session.status.v1",
-      "title": "Session status",
-      "description": "Manage your private focus blocks.",
+      "title": "Check on your focus block",
+      "description": "Says whether a focus block runs or is paused, what it is about, how much time is left and how many were finished today. Use this when the person asks about the block that is on. For past days, use focus.session.digest.v1.",
       "input": {
         "type": "object",
         "properties": {
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         }
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "idle when no block runs or is paused",
+            "enum": [
+              "idle",
+              "active",
+              "paused"
+            ]
+          },
+          "session": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "completed",
+                  "cancelled"
+                ]
+              },
+              "startedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "endsAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "durationMin": {
+                "type": "number",
+                "description": "minutes it was planned for"
+              },
+              "remainingMs": {
+                "type": "number",
+                "description": "what is left while it is paused"
+              },
+              "completedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "category": {
+                "type": "string"
+              },
+              "linkedTaskId": {
+                "type": "string",
+                "description": "the Board task it is for"
+              },
+              "linkedNoteId": {
+                "type": "string",
+                "description": "the note it is about"
+              },
+              "linkedHourId": {
+                "type": "string",
+                "description": "the Capital hour it is for"
+              }
+            },
+            "required": [
+              "title",
+              "status",
+              "startedAt",
+              "endsAt",
+              "durationMin"
+            ],
+            "description": "The running or paused block, else the last one. Left out when there was none"
+          },
+          "remainingSeconds": {
+            "type": "number",
+            "description": "0 when idle"
+          },
+          "progress": {
+            "type": "number",
+            "description": "0 to 1"
+          },
+          "todayCount": {
+            "type": "number",
+            "description": "blocks finished today"
+          }
+        },
+        "required": [
+          "status",
+          "remainingSeconds",
+          "progress",
+          "todayCount"
+        ]
       },
       "sideEffect": "local",
       "handler": "worker"
     },
     {
       "id": "focus.session.pause.v1",
-      "title": "Session pause",
-      "description": "Manage your private focus blocks.",
+      "title": "Pause your focus block",
+      "description": "Pauses the running focus block and keeps the time that is left. Use this when the person is interrupted and will go on. To stop for good, use focus.session.complete.v1 or focus.session.cancel.v1.",
       "input": {
         "type": "object",
         "properties": {
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           },
           "expectedTimer": {
             "type": "object",
-            "description": "The timer as you last saw it; the action refuses if it has changed since."
+            "description": "Leave out unless you must be sure: the block as you last read it. Refused if it has changed since."
           }
         }
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "session": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "completed",
+                  "cancelled"
+                ]
+              },
+              "startedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "endsAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "durationMin": {
+                "type": "number",
+                "description": "minutes it was planned for"
+              },
+              "remainingMs": {
+                "type": "number",
+                "description": "what is left while it is paused"
+              },
+              "completedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "category": {
+                "type": "string"
+              },
+              "linkedTaskId": {
+                "type": "string",
+                "description": "the Board task it is for"
+              },
+              "linkedNoteId": {
+                "type": "string",
+                "description": "the note it is about"
+              },
+              "linkedHourId": {
+                "type": "string",
+                "description": "the Capital hour it is for"
+              }
+            },
+            "required": [
+              "title",
+              "status",
+              "startedAt",
+              "endsAt",
+              "durationMin"
+            ],
+            "description": "The block as it is now"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Focus' own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "session"
+        ]
       },
       "sideEffect": "local",
       "preview": {
@@ -148,23 +406,103 @@
     },
     {
       "id": "focus.session.resume.v1",
-      "title": "Session resume",
-      "description": "Manage your private focus blocks.",
+      "title": "Resume your focus block",
+      "description": "Goes on with the paused focus block, with the time that was left. Use this when the person is back. To start a new one, use focus.session.start.v1.",
       "input": {
         "type": "object",
         "properties": {
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           },
           "expectedTimer": {
             "type": "object",
-            "description": "The timer as you last saw it; the action refuses if it has changed since."
+            "description": "Leave out unless you must be sure: the block as you last read it. Refused if it has changed since."
           }
         }
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "session": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "completed",
+                  "cancelled"
+                ]
+              },
+              "startedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "endsAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "durationMin": {
+                "type": "number",
+                "description": "minutes it was planned for"
+              },
+              "remainingMs": {
+                "type": "number",
+                "description": "what is left while it is paused"
+              },
+              "completedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "category": {
+                "type": "string"
+              },
+              "linkedTaskId": {
+                "type": "string",
+                "description": "the Board task it is for"
+              },
+              "linkedNoteId": {
+                "type": "string",
+                "description": "the note it is about"
+              },
+              "linkedHourId": {
+                "type": "string",
+                "description": "the Capital hour it is for"
+              }
+            },
+            "required": [
+              "title",
+              "status",
+              "startedAt",
+              "endsAt",
+              "durationMin"
+            ],
+            "description": "The block as it is now"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Focus' own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "session"
+        ]
       },
       "sideEffect": "local",
       "preview": {
@@ -175,23 +513,88 @@
     },
     {
       "id": "focus.session.complete.v1",
-      "title": "Session complete",
-      "description": "Manage your private focus blocks.",
+      "title": "Finish your focus block now",
+      "description": "Ends the running or paused focus block now and counts the minutes focused so far. Use this when the person is done early. To stop and count nothing, use focus.session.cancel.v1.",
       "input": {
         "type": "object",
         "properties": {
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           },
           "expectedTimer": {
             "type": "object",
-            "description": "The timer as you last saw it; the action refuses if it has changed since."
+            "description": "Leave out unless you must be sure: the block as you last read it. Refused if it has changed since."
           }
         }
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "session": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "completed",
+                  "cancelled"
+                ]
+              },
+              "startedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "endsAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "durationMin": {
+                "type": "number",
+                "description": "minutes it was planned for"
+              },
+              "remainingMs": {
+                "type": "number",
+                "description": "what is left while it is paused"
+              },
+              "completedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "category": {
+                "type": "string"
+              },
+              "linkedTaskId": {
+                "type": "string",
+                "description": "the Board task it is for"
+              },
+              "linkedNoteId": {
+                "type": "string",
+                "description": "the note it is about"
+              },
+              "linkedHourId": {
+                "type": "string",
+                "description": "the Capital hour it is for"
+              }
+            },
+            "required": [
+              "title",
+              "status",
+              "startedAt",
+              "endsAt",
+              "durationMin"
+            ],
+            "description": "The finished block"
+          }
+        },
+        "required": [
+          "session"
+        ]
       },
       "sideEffect": "local",
       "preview": {
@@ -202,23 +605,103 @@
     },
     {
       "id": "focus.session.cancel.v1",
-      "title": "Session cancel",
-      "description": "Manage your private focus blocks.",
+      "title": "Cancel your focus block",
+      "description": "Stops the running or paused focus block and counts nothing. Use this when the block should not count. To keep the time focused so far, use focus.session.complete.v1. focus.session.restore.v1 brings it back for 10 minutes.",
       "input": {
         "type": "object",
         "properties": {
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           },
           "expectedTimer": {
             "type": "object",
-            "description": "The timer as you last saw it; the action refuses if it has changed since."
+            "description": "Leave out unless you must be sure: the block as you last read it. Refused if it has changed since."
           }
         }
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "session": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "completed",
+                  "cancelled"
+                ]
+              },
+              "startedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "endsAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "durationMin": {
+                "type": "number",
+                "description": "minutes it was planned for"
+              },
+              "remainingMs": {
+                "type": "number",
+                "description": "what is left while it is paused"
+              },
+              "completedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "category": {
+                "type": "string"
+              },
+              "linkedTaskId": {
+                "type": "string",
+                "description": "the Board task it is for"
+              },
+              "linkedNoteId": {
+                "type": "string",
+                "description": "the note it is about"
+              },
+              "linkedHourId": {
+                "type": "string",
+                "description": "the Capital hour it is for"
+              }
+            },
+            "required": [
+              "title",
+              "status",
+              "startedAt",
+              "endsAt",
+              "durationMin"
+            ],
+            "description": "The block as it is now"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Focus' own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "session"
+        ]
       },
       "sideEffect": "local",
       "preview": {
@@ -235,11 +718,12 @@
         "type": "object",
         "properties": {
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           },
           "expectedTimer": {
             "type": "object",
-            "description": "The timer as you last saw it; the action refuses if it has changed since."
+            "description": "Leave out unless you must be sure: the block as you last read it. Refused if it has changed since."
           },
           "status": {
             "type": "string",
@@ -253,7 +737,86 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "session": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "completed",
+                  "cancelled"
+                ]
+              },
+              "startedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "endsAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "durationMin": {
+                "type": "number",
+                "description": "minutes it was planned for"
+              },
+              "remainingMs": {
+                "type": "number",
+                "description": "what is left while it is paused"
+              },
+              "completedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "category": {
+                "type": "string"
+              },
+              "linkedTaskId": {
+                "type": "string",
+                "description": "the Board task it is for"
+              },
+              "linkedNoteId": {
+                "type": "string",
+                "description": "the note it is about"
+              },
+              "linkedHourId": {
+                "type": "string",
+                "description": "the Capital hour it is for"
+              }
+            },
+            "required": [
+              "title",
+              "status",
+              "startedAt",
+              "endsAt",
+              "durationMin"
+            ],
+            "description": "The block as it is now"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Focus' own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "session"
+        ]
       },
       "sideEffect": "local",
       "preview": {
@@ -265,7 +828,7 @@
     {
       "id": "focus.session.extend.v1",
       "title": "Add time to a focus block, or end it sooner",
-      "description": "Gives the running or paused focus block more minutes: 5 when no number is given. With endsAt instead, a running block ends at that time, sooner or later than it would have. A block is at most 180 minutes long.",
+      "description": "Gives the running or paused focus block more minutes: 5 when no number is given. With endsAt instead, a running block ends at that time, sooner or later. Use this when the person needs more or less time. A block is at most 180 minutes long.",
       "input": {
         "type": "object",
         "properties": {
@@ -278,17 +841,97 @@
             "description": "The time a running block should end instead, as a date and time like 2026-12-24T10:55:00Z. Leave the minutes out."
           },
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           },
           "expectedTimer": {
             "type": "object",
-            "description": "The timer as you last saw it; the action refuses if it has changed since."
+            "description": "Leave out unless you must be sure: the block as you last read it. Refused if it has changed since."
           }
         }
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "session": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "completed",
+                  "cancelled"
+                ]
+              },
+              "startedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "endsAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "durationMin": {
+                "type": "number",
+                "description": "minutes it was planned for"
+              },
+              "remainingMs": {
+                "type": "number",
+                "description": "what is left while it is paused"
+              },
+              "completedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "category": {
+                "type": "string"
+              },
+              "linkedTaskId": {
+                "type": "string",
+                "description": "the Board task it is for"
+              },
+              "linkedNoteId": {
+                "type": "string",
+                "description": "the note it is about"
+              },
+              "linkedHourId": {
+                "type": "string",
+                "description": "the Capital hour it is for"
+              }
+            },
+            "required": [
+              "title",
+              "status",
+              "startedAt",
+              "endsAt",
+              "durationMin"
+            ],
+            "description": "The block with its new end"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Focus' own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "session"
+        ]
       },
       "sideEffect": "local",
       "preview": {
@@ -299,8 +942,8 @@
     },
     {
       "id": "focus.session.rename.v1",
-      "title": "Say what a focus block is about",
-      "description": "Changes the name of the running or paused focus block. Its time, its length and its linked task stay as they are.",
+      "title": "Rename your focus block",
+      "description": "Changes what the running or paused focus block is about. Its time, length and linked task stay as they are. Use this when the person says they are working on something else.",
       "input": {
         "type": "object",
         "properties": {
@@ -309,11 +952,12 @@
             "description": "What the block is about, on one line."
           },
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           },
           "expectedTimer": {
             "type": "object",
-            "description": "The timer as you last saw it; the action refuses if it has changed since."
+            "description": "Leave out unless you must be sure: the block as you last read it. Refused if it has changed since."
           }
         },
         "required": [
@@ -322,26 +966,108 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "session": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "completed",
+                  "cancelled"
+                ]
+              },
+              "startedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "endsAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "durationMin": {
+                "type": "number",
+                "description": "minutes it was planned for"
+              },
+              "remainingMs": {
+                "type": "number",
+                "description": "what is left while it is paused"
+              },
+              "completedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "category": {
+                "type": "string"
+              },
+              "linkedTaskId": {
+                "type": "string",
+                "description": "the Board task it is for"
+              },
+              "linkedNoteId": {
+                "type": "string",
+                "description": "the note it is about"
+              },
+              "linkedHourId": {
+                "type": "string",
+                "description": "the Capital hour it is for"
+              }
+            },
+            "required": [
+              "title",
+              "status",
+              "startedAt",
+              "endsAt",
+              "durationMin"
+            ],
+            "description": "The block with its new name"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Focus' own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "session"
+        ]
       },
       "sideEffect": "local",
       "handler": "worker"
     },
     {
       "id": "focus.session.alarm.v1",
-      "title": "Session alarm",
-      "description": "Scheduled wake-up that completes a focus block whose time has run out, or says that a break is over. Safe to run more than once.",
+      "title": "End a focus block whose time is up",
+      "description": "For Mini itself: the timer that ends a focus block whose time is up, or says that a break is over. To end a block, use focus.session.complete.v1; to end a break, use focus.break.end.v1.",
       "input": {
         "type": "object",
         "properties": {
           "startedAt": {
-            "type": "string"
+            "type": "string",
+            "description": "When the block that the timer is for began."
           },
           "endsAt": {
-            "type": "string"
+            "type": "string",
+            "description": "When that block should end."
           },
           "breakUntil": {
-            "type": "number"
+            "type": "number",
+            "description": "When the break is over, in milliseconds since 1970."
           }
         }
       },
@@ -355,7 +1081,7 @@
     {
       "id": "focus.together.times.v1",
       "title": "Keep my times to focus together",
-      "description": "Focus hands over the times to focus together that the person said they are in for, so that the island can say when one begins. Nothing starts by itself.",
+      "description": "For Mini itself: Focus hands over the times to focus together that the person said they are in for, so that Mini can say when one begins. Nothing starts by itself. To start a block now, use focus.session.start.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -382,14 +1108,16 @@
                 "start",
                 "end"
               ]
-            }
+            },
+            "description": "The planned times: start and end in milliseconds since 1970, what it is for, and how many others are in."
           },
           "place": {
             "type": "string",
             "description": "The team or project they were planned in."
           },
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         },
         "required": [
@@ -409,8 +1137,8 @@
     },
     {
       "id": "focus.together.due.v1",
-      "title": "A time to focus together begins",
-      "description": "Scheduled wake-up that says in the island that a planned time begins, with Start on it. Safe to run more than once.",
+      "title": "Say that a time to focus together begins",
+      "description": "For Mini itself: the timer that says a planned time to focus together begins. To start a block now, use focus.session.start.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -429,7 +1157,7 @@
     {
       "id": "focus.together.start.v1",
       "title": "Start the planned focus time",
-      "description": "Start your own block for a time to focus together that has begun and that you said you are in for. It ends when everyone's does.",
+      "description": "For Mini itself: the Start button on a time to focus together that has begun and that the person is in for. The block ends when everyone's does. To start any other block, use focus.session.start.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -438,7 +1166,8 @@
             "description": "When the time began, in milliseconds since 1970."
           },
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         },
         "required": [
@@ -458,22 +1187,26 @@
     },
     {
       "id": "focus.session.digest.v1",
-      "title": "Session digest",
-      "description": "Summary view: totals, focused minutes per day, categories and streak over the last days, built from the same records as focus.digest.list.v1. `text` says it in words, without what a block was about.",
+      "title": "Sum up your focus totals",
+      "description": "Adds up the finished focus blocks of the last days: blocks and minutes in all, for each day and category, and the streak. Use this when the person asks how much they focused. For the blocks one by one, use focus.digest.list.v1.",
       "input": {
         "type": "object",
         "properties": {
           "days": {
             "type": "integer",
+            "title": "How many days",
+            "description": "How many days to add up, today included. 7 when left out.",
             "minimum": 1,
             "maximum": 90
           },
           "asIs": {
             "type": "boolean",
+            "title": "Leave a finished block alone",
             "description": "Only read: a block whose time is up is not ended and counted first."
           },
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         }
       },
@@ -501,8 +1234,8 @@
     },
     {
       "id": "focus.digest.list.v1",
-      "title": "Digest list",
-      "description": "Per-session records of completed focus blocks (title, category, links, planned and focused minutes, one-line summary), newest first. Cancelled sessions are not included.",
+      "title": "List finished blocks",
+      "description": "Lists finished focus blocks one by one, newest first, with the name, category, links and the minutes planned and focused. Cancelled blocks are not in it. Use this when the person asks what they focused on. For sums, use focus.session.digest.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -519,7 +1252,8 @@
             "description": "Most records to return (default 20). Focus keeps the latest 200."
           },
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         }
       },
@@ -539,8 +1273,8 @@
     },
     {
       "id": "focus.task.time.v1",
-      "title": "Time focused on a task",
-      "description": "How many minutes of finished focus blocks were for one Board task, and when the last of them ended, from the blocks kept on this device. With since when older blocks are no longer kept. Answered only to Board and to the person.",
+      "title": "Read the time focused on a task",
+      "description": "For Mini itself: tells Board how many minutes of finished focus blocks were for one task, and when the last one ended. It answers only Board and the person. To find blocks and their linked tasks, use focus.digest.list.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -549,7 +1283,8 @@
             "description": "The task's id on Board."
           },
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         },
         "required": [
@@ -580,45 +1315,102 @@
     },
     {
       "id": "focus.presets.list.v1",
-      "title": "Presets list",
-      "description": "Manage your private focus blocks.",
+      "title": "List your block lengths",
+      "description": "Lists the lengths offered when a focus block begins, each with a name. Use this to see them, and always before focus.presets.save.v1, which replaces the whole list.",
       "input": {
         "type": "object",
         "properties": {
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         }
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "presets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "minutes": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "title",
+                "minutes"
+              ]
+            }
+          }
+        },
+        "required": [
+          "presets"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"
     },
     {
       "id": "focus.presets.save.v1",
-      "title": "Presets save",
-      "description": "Manage your private focus blocks.",
+      "title": "Replace your block lengths",
+      "description": "Replaces the whole list of lengths offered when a focus block begins. Use this when the person wants to add, change or remove a length: read focus.presets.list.v1 first and send every length they keep. For one block of another length, use focus.session.start.v1.",
       "input": {
         "type": "object",
         "properties": {
           "presets": {
             "type": "array",
             "items": {
-              "type": "object"
-            }
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "description": "The name shown for this length, such as Deep block."
+                },
+                "minutes": {
+                  "type": "integer",
+                  "minimum": 15,
+                  "maximum": 180,
+                  "description": "How long it is, in minutes."
+                }
+              },
+              "required": [
+                "title",
+                "minutes"
+              ]
+            },
+            "description": "The whole new list, in the order to show it. A length that is not in it is gone."
           },
           "expectedPresets": {
             "type": "array",
-            "description": "The saved preset list reviewed before replacing it.",
+            "description": "The list as you read it before the change. Refused if it has changed since.",
             "items": {
-              "type": "object"
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "description": "The name shown for this length, such as Deep block."
+                },
+                "minutes": {
+                  "type": "integer",
+                  "minimum": 15,
+                  "maximum": 180,
+                  "description": "How long it is, in minutes."
+                }
+              },
+              "required": [
+                "title",
+                "minutes"
+              ]
             }
           },
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         },
         "required": [
@@ -634,13 +1426,14 @@
     },
     {
       "id": "focus.widget.active.v1",
-      "title": "Widget active",
-      "description": "Manage your private focus blocks.",
+      "title": "Show your focus block in a widget",
+      "description": "For Mini itself: the focus block, its lengths and this week's days for the Focus widget. To read the block, use focus.session.status.v1.",
       "input": {
         "type": "object",
         "properties": {
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         }
       },
@@ -654,7 +1447,7 @@
     {
       "id": "focus.launcher.timer.v1",
       "title": "Show the focus timer in the launcher",
-      "description": "The focus block as a screen of Mini's launcher. To read it, use focus.session.status.v1.",
+      "description": "For Mini itself: the focus block as a screen of Mini's launcher. To read it, use focus.session.status.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -675,13 +1468,14 @@
     },
     {
       "id": "focus.sites.now.v1",
-      "title": "Which sites wait now",
-      "description": "Tells Mini's Browser which of the sites you chose wait while your focus block runs, until when, and what the block is about. It answers only the Browser and you, never an agent or another app.",
+      "title": "Read which sites wait now",
+      "description": "For Mini itself: tells Mini's Browser which of the sites the person chose wait while a focus block runs, until when, and what the block is about. It answers only the Browser and the person, never an agent or another app. To read the block, use focus.session.status.v1.",
       "input": {
         "type": "object",
         "properties": {
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         }
       },
@@ -699,7 +1493,7 @@
     {
       "id": "focus.sites.keep.v1",
       "title": "Keep a page for later",
-      "description": "Mini's Browser hands over the address and title of a page that waited during your focus block, or takes it back once you opened it. Focus keeps them on this device for a day at most. It takes them only from the Browser, never from an agent or another app.",
+      "description": "For Mini itself: Mini's Browser hands over a page that waited during a focus block, or takes it back once it was opened. Kept on this device for a day at most, taken only from the Browser and never from an agent or another app. To read the block, use focus.session.status.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -708,17 +1502,20 @@
             "description": "One time you reached for a page."
           },
           "url": {
-            "type": "string"
+            "type": "string",
+            "description": "The address of the page that waited."
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The title of that page."
           },
           "opened": {
             "type": "boolean",
             "description": "You opened it after all, so it is no longer kept."
           },
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         },
         "required": [
@@ -737,19 +1534,65 @@
       "handler": "worker"
     },
     {
+      "id": "focus.widget.lengths.v1",
+      "title": "List the lengths a widget can start",
+      "description": "For Mini itself: the person's own block lengths, to choose one from for the Focus widget. For other uses, use focus.presets.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "focus.widget.abouts.v1",
+      "title": "List what a widget can start a block for",
+      "description": "For Mini itself: what the person's last blocks were for, to choose one from for the Focus widget. For other uses, use focus.digest.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "focus.break.start.v1",
       "title": "Take a break",
-      "description": "Starts a break of 1 to 60 minutes (5 when no number is given). Mini shows the time left and says when it is over. Refused while a focus block is on.",
+      "description": "Starts a break of 1 to 60 minutes, 5 when no number is given. Mini shows the time left and says when it is over. Use this when the person wants a rest. Refused while a focus block runs or is paused; to rest inside one, use focus.session.pause.v1.",
       "input": {
         "type": "object",
         "properties": {
           "minutes": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 60
+            "maximum": 60,
+            "description": "How long the break lasts, in minutes."
           },
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         }
       },
@@ -774,13 +1617,14 @@
     },
     {
       "id": "focus.break.end.v1",
-      "title": "End the break",
-      "description": "Ends the break that is on. Does nothing when there is none.",
+      "title": "End your break",
+      "description": "Ends the break that is on, and does nothing when there is none. Use this when the person is back. To start working, use focus.session.start.v1 after it.",
       "input": {
         "type": "object",
         "properties": {
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         }
       },
@@ -892,7 +1736,7 @@
     {
       "id": "active",
       "title": "Focus",
-      "description": "The time left in your focus block, with pause, 5 more minutes and finish. When none is on: start one, and see how long you focused today.",
+      "description": "The time left in your focus block, with pause, 5 more minutes and finish. When none is on: start one, and see how long you focused today and on the last 7 days. It can start one length, for one thing.",
       "action": "focus.widget.active.v1",
       "sizes": [
         "s",
@@ -939,7 +1783,33 @@
         },
         "markdown": "Focus · 12m left"
       },
-      "privacy": "private"
+      "privacy": "private",
+      "options": [
+        {
+          "id": "length",
+          "label": "Length",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "My lengths"
+            }
+          ],
+          "from": "focus.widget.lengths.v1"
+        },
+        {
+          "id": "about",
+          "label": "What it is for",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "Nothing set"
+            }
+          ],
+          "from": "focus.widget.abouts.v1"
+        }
+      ]
     }
   ],
   "settings": [
@@ -954,7 +1824,7 @@
       "key": "labsParkThought",
       "type": "boolean",
       "title": "Labs: Park a thought",
-      "description": "While a focus block runs or is paused, a small field under the timer takes a line you want out of your head and shows only how many wait. Once the block ends, the lines are listed: make one a task on the Team board (assigned to you) or keep it as a note when those apps are installed, copy it, or clear it with an undo. Up to 50 lines of 300 characters, kept on this device for each workspace. Off by default; also in Settings › Labs.",
+      "description": "While a focus block runs or is paused, a small field under the timer takes a line you want out of your head and shows only how many wait. Once the block ends, the lines are listed: make one a task on the Team board (assigned to you) or keep it as a note when those apps are installed, copy it, or clear it with an undo. Up to 50 lines of 300 characters, kept on this device for each workspace. Notes that teammates left you and you keep for later are listed there with this off too. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

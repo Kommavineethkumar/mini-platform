@@ -15,6 +15,7 @@ const REFUSED: Record<PickRefusal, string> = {
   typed: "A card can't show a box people type in. Pick something the page shows.",
   empty: "That part has nothing to show. Try a part around it.",
   full: `A card shows up to ${MAX_PARTS} parts. Click one again to let it go.`,
+  frame: "That part belongs to another site shown inside this page.",
 };
 
 export function CardPartsBar({ front }: { front: string | undefined }) {

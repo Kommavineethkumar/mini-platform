@@ -24,6 +24,8 @@ export interface WebviewEvent {
    * `answerDownload` before the file lands, `held` when it also paused the transfer. `denied` on the `failed` of a denied one.
    */
   held?: boolean; awaitsAnswer?: boolean; denied?: boolean;
+  /** `download` `completed`: the host's id for {@link wv.keepDownload}. Absent for private and agent pages, and from an older host. */
+  keepId?: string;
   state?: "started" | "progress" | "completed" | "failed" | "confirmed"; filename?: string | null; name?: string | null; path?: string | null;
   /** `navigated` (CR B3c). */
   canGoBack?: boolean; canGoForward?: boolean;
@@ -124,14 +126,14 @@ export const wv = {
   /** `engine` is `"system"` or an engine pack's id (CONTRACT § 3.6); without it the host uses `browser.engine`. `scale` is the display's pixel ratio for off-screen engines. */
   // Through the SDK's `mini.webview.create` (no container, so no iframe fallback: `unsupported_role` reaches pages.ts).
   // The page is then driven by id; the SDK handle is dropped, which leaves nothing behind (it listens only when subscribed).
-  create: async (a: { url: string; bounds: Bounds; visible?: boolean; private?: boolean; agent?: boolean; project?: string; engine?: string; scale?: number; thirdPartyCookies?: "allow" | "block"; startGround?: string }): Promise<WebviewCreated> => {
+  create: async (a: { url: string; bounds: Bounds; visible?: boolean; private?: boolean; agent?: boolean; project?: string; engine?: string; scale?: number; thirdPartyCookies?: "allow" | "block"; startGround?: string; startHold?: string[] }): Promise<WebviewCreated> => {
     const made = await mini.webview.create({
       url: a.url, bounds: toBounds(a.bounds), visible: !!a.visible, private: !!a.private, agent: !!a.agent, viewInstance: viewInstance(),
       // Every download of a Browser page waits for its answer where the engine can (pages.ts answers at once, by the
       // organization's rule); an engine that cannot ignores it and the download runs as before.
       holdDownloads: true,
       ...(a.project ? { project: a.project } : {}),
-      ...(a.engine ? { engine: a.engine } : {}), ...(a.scale ? { scale: a.scale } : {}), ...(a.thirdPartyCookies ? { thirdPartyCookies: a.thirdPartyCookies } : {}), ...(a.startGround ? { startGround: a.startGround } : {}),
+      ...(a.engine ? { engine: a.engine } : {}), ...(a.scale ? { scale: a.scale } : {}), ...(a.thirdPartyCookies ? { thirdPartyCookies: a.thirdPartyCookies } : {}), ...(a.startGround ? { startGround: a.startGround } : {}), ...(a.startHold ? { startHold: a.startHold } : {}),
     });
     return made.created ?? { id: made.id };
   },
@@ -175,7 +177,8 @@ export const wv = {
     }
     return call("setBounds", { id, bounds, ...(scale ? { scale } : {}), ...(radius !== undefined ? { radius } : {}) });
   },
-  show: (id: string) => call("show", { id }),
+  /** `front`: above the window's other pages too (a live piece over the page it lies on). A desktop without it only shows the page. */
+  show: (id: string, opts?: { front?: boolean }) => call("show", opts?.front ? { id, front: true } : { id }),
   /** `reason: "occluded"`: the window is off screen or behind another; the host throttles the page and never hibernates it for that. */
   hide: (id: string, opts?: { reason?: "occluded" }) => call("hide", opts?.reason ? { id, reason: opts.reason } : { id }),
   back: (id: string) => call<NavigationResult>("back", { id }),
@@ -185,6 +188,8 @@ export const wv = {
   cancelDownload: (id: string, downloadId: string) => call<{ ok?: boolean }>("cancelDownload", { id, downloadId }),
   /** Answer a download whose `started` event said `awaitsAnswer` (CONTRACT § 3.1.1). An engine that does not wait rejects `unsupported_role`. */
   answerDownload: (id: string, downloadId: string, allow: boolean) => call<Record<string, never>>("answerDownload", { id, downloadId, allow }),
+  /** Put a copy of a finished download in the folder of `workspace` (CONTRACT § 3.1.1). The path that comes back is the one in that folder. */
+  keepDownload: (args: { keepId: string; folder: string; name?: string; workspace?: string }) => call<{ path?: unknown; size?: unknown; copied?: unknown }>("keepDownload", args),
   /** See {@link MuteResult}. An older host answers without `state`; one without the op rejects it as unknown (`not_found` "no operation", or `unsupported_role`), and only then does the caller fall back to eval. */
   setMuted: (id: string, muted: boolean, requestId?: string) => call<MuteResult>("setMuted", requestId === undefined ? { id, muted } : { id, muted, requestId }),
   close: (id: string) => call("close", { id }),
@@ -238,7 +243,7 @@ export const wv = {
   /** Delete every bit of site data of one project profile, in every engine (Prompt 33). The Browser closes its tabs first. */
   clearStore: (store: string) => call<{ store: string; cleared: string[] }>("clearStore", { store }),
   /**
-   * Clear browsing data (CONTRACT § 3.1.1 `data.clear`, PAR10): cookies, cached files or site data of one store, for every site
+   * Clear cookies and site data (CONTRACT § 3.1.1 `data.clear`, PAR10): cookies, cached files or site data of one store, for every site
    * or the origins named, from `since` on or for all time; in `engine`, else the host's default. An engine that cannot do what
    * was asked refuses with `unsupported` and `detail.reason` (core/clearData.ts says it in words); it never pretends.
    */

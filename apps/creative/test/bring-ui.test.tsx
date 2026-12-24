@@ -9,7 +9,7 @@ import { voteId, type Card, type Entry, type Item, type Kind, type SessionInfo }
 import { sharedRoom } from "./support/sharedRoom";
 
 type Shared = ReturnType<typeof sharedRoom>;
-const ANA = { id: "u_ana", name: "Ana" }, BEN = { id: "u_ben", name: "Ben Okafor" }, NOW = Date.now(), HOUR = 3_600_000;
+const BEN = { id: "u_ben", name: "Ben Okafor" }, NOW = Date.now(), HOUR = 3_600_000;
 const fx = vi.hoisted(() => ({
   room: undefined as unknown, me: { id: "u_ana", name: "Ana" }, viewOnly: false, settings: {} as Record<string, unknown>,
   commands: new Set<(c: { name: string }) => void>(), count: vi.fn(), read: vi.fn(), look: vi.fn(), take: vi.fn(),
@@ -30,7 +30,7 @@ vi.mock("@mini/sdk", async (original) => ({
     kv: { get: async () => undefined, set: async () => {} }, ui: { setTitle: () => {}, openView: () => {} },
   },
 }));
-const { Session } = await import("../src/Session");
+const { MORE_SESSION, Session } = await import("../src/Session");
 
 const WEB = { account: "a", org: "acme", workspace: "a/design", project: "web" };
 const listed = (id: string, title: string, o: Partial<SessionInfo> = {}) => ({ id, value: { title, kind: "brainstorm" as Kind, by: BEN, at: NOW - 48 * HOUR, ...o } });
@@ -67,7 +67,7 @@ const session = async (kind: Kind = "brainstorm") => {
   await act(async () => { render(<Session opening={{ session: "here", title: "Names", kind }} onBack={() => {}} />, root); });
   await until(() => expect(root.querySelector('[data-card="q"]')).toBeTruthy());
 };
-const open = async (kind?: Kind) => { await session(kind); await press("More"); await press(BRING); };
+const open = async (kind?: Kind) => { await session(kind); await press("More"); if (!button(BRING)) await press(MORE_SESSION); await press(BRING); };
 const choose = async (title = "Home page ideas") => { await act(async () => { const row = [...(sheet()?.querySelectorAll<HTMLElement>(".session-open") ?? [])].find((r) => r.querySelector(".t")?.textContent === title); if (!row) throw new Error(`No ${title}`); row.click(); }); await settle(); };
 
 describe("the row", () => {

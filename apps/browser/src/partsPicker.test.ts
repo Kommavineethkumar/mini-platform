@@ -1,7 +1,7 @@
 // The live half of picking several parts: it follows the page, ends once, and shares one turn with the one-part picker.
 import { beforeEach, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
-import { PICKER_SAY, PICKER_STOP, PICKER_WIDEN } from "./core/partsPicker";
+import { PICKER_OUTLINE, PICKER_SAY, PICKER_STOP, PICKER_WIDEN } from "./core/partsPicker";
 
 const tabs = signal<{ tabs: Record<string, unknown>[] }>({ tabs: [] }), pages = signal<Record<string, unknown>>({});
 let says: unknown = { parts: [] };
@@ -34,6 +34,16 @@ it("ends when the person does", async () => {
   says = { parts: [{ path: "#a", says: "A" }], end: "done" };
   await vi.waitFor(() => expect(o.onEnd).toHaveBeenCalledWith("done"));
   expect(o.onChange).toHaveBeenLastCalledWith(expect.objectContaining({ end: "done" })); expect(taken).toBe(false);
+});
+it("hands over the page with the part marked when a deep pick is done", async () => {
+  const o = { ...opts(), deep: true }, outline = { v: 1, page: ["body", 0] };
+  evalIn.mockImplementation(async (_t, s) => (s === PICKER_SAY ? says : s === PICKER_OUTLINE ? outline : true));
+  const p = await pickParts("t", o);
+  expect(await p?.outline()).toBe(outline);
+  says = { parts: [{ path: "#mini-part-1", says: "A" }], end: "done" };
+  await vi.waitFor(() => expect(o.onEnd).toHaveBeenCalledWith("done", outline));
+  expect(await p?.outline()).toBeNull();
+  evalIn.mockImplementation(async (_t, s) => (s === PICKER_SAY ? says : true));
 });
 it("ends when the page moves on, and says nothing of the new one", async () => {
   const o = opts(); await pickParts("t", o); await vi.waitFor(() => expect(o.onChange).toHaveBeenCalledTimes(1));

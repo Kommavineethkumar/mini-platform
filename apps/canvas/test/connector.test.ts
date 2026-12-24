@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { arrowhead, distanceTo, elbow, labelSpot, pointAlong, routeBetween, sideAnchor, type Anchor } from "../src/connector";
+import { arrowhead, distanceTo, elbow, labelSpot, pointAlong, routeBetween, sideAnchor, type Anchor, labelNudged, nudgesLabel } from "../src/connector";
+import { connector } from "./fixtures/boards";
 import { connectorBetween, duplicateOps, quickAddOps, reattachOps, QUICK_GAP } from "../src/connectorOps";
 import {
   buildTree, emptyHistory, isConnector, moveOps, record, removeOps, stepHistory, transact, validShape,
@@ -290,6 +291,14 @@ describe("connector operations", () => {
     expect(reattachOps(loose, id("a:3"), "to", { shape: id("a:2") })).toEqual([{ op: "update", id: "a:3", patch: { to: { shape: "a:2", side: "auto" } } }]);
   });
 
+  it("quick-adds a shape that can be moved from one that is locked", () => {
+    const doc = docOf([["a:1", box({ locked: true, textSize: "large", text: "Start" })]]);
+    const next = transact(doc, need(quickAddOps(world(doc), id("a:1"), "right", { shape: id("n:1"), line: id("n:2") }))).doc;
+    expect("locked" in need(next.get(id("n:1")))).toBe(false);
+    expect(next.get(id("n:1"))).toMatchObject({ textSize: "large" });
+    expect(next.get(id("a:1"))).toEqual(doc.get(id("a:1")));
+  });
+
   it("quick-adds a connected copy beside a shape, and a second one beside the first rather than on top of it", () => {
     const doc = docOf([["a:1", box({ kind: "diamond", w: 120, h: 80, fill: "ok", text: "Start" })]]);
     const ops = need(quickAddOps(world(doc), id("a:1"), "right", { shape: id("n:1"), line: id("n:2") }));
@@ -360,5 +369,29 @@ describe("where a label stands on its line", () => {
   it("is the middle near the middle, and on a short line", () => {
     expect(labelSpot(flat, { x: 210, y: 0 })).toBeUndefined();
     expect(labelSpot([{ x: 0, y: 0 }, { x: 40, y: 0 }], { x: 5, y: 0 })).toBeUndefined();
+  });
+});
+
+describe("a label moved with the arrow keys", () => {
+  const flat = [{ x: 0, y: 0 }, { x: 200, y: 0 }], bent = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }];
+  it("goes as far along the line as the key says, the way the arrow points, and stops short of the ends", () => {
+    expect(labelNudged(flat, undefined, { x: 1, y: 0 })).toBe(0.505);
+    expect(labelNudged(flat, undefined, { x: -10, y: 0 })).toBe(0.45);
+    expect(labelNudged([...flat].reverse(), undefined, { x: 10, y: 0 })).toBe(0.45);
+    expect(labelNudged(flat, 0.85, { x: 10, y: 0 })).toBe(0.88);
+    expect(labelNudged(flat, 0.88, { x: 10, y: 0 })).toBeNull();
+    expect(labelNudged(flat, 0.45, { x: 0, y: 10 })).toBeNull();
+    expect(labelNudged([{ x: 0, y: 0 }, { x: 40, y: 0 }], undefined, { x: 1, y: 0 })).toBeNull();
+  });
+  it("rests in the middle on its way past, and goes on round a corner", () => {
+    expect(labelNudged(flat, 0.45, { x: 10, y: 0 })).toBeUndefined();
+    expect(labelNudged(bent, 0.75, { x: 0, y: 10 })).toBe(0.8);
+    expect(labelNudged(bent, 0.75, { x: 10, y: 0 })).toBe(0.8);
+  });
+  it("is for a line held at both ends that has words", () => {
+    const end = (n: number) => ({ shape: `a:${n}` as ShapeId, side: "auto" as const }), line = connector({ from: end(1), to: end(2), text: "yes" });
+    expect(nudgesLabel(line)).toBe(true);
+    expect(nudgesLabel({ ...line, text: "" })).toBe(false);
+    expect(nudgesLabel({ ...line, to: { x: 0, y: 0 } })).toBe(false);
   });
 });

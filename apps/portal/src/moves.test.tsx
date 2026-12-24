@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Table } from "@mini/kit";
 import { Arrive, Panel, Reveal, Rows, TableRows } from "./moves";
+import { Below, Told } from "./sections/answerParts";
 
 interface Played { el: HTMLElement; frames: Keyframe[]; onfinish: (() => void) | null; oncancel: (() => void) | null; cancel: () => void }
 let played: Played[] = [];
@@ -104,4 +105,24 @@ it("what stands under a list, or under a part a press shows, follows it; nothing
   expect(played.filter((p) => p.frames[0]?.opacity === 0).map((p) => p.el.textContent)).toEqual(["domains"]);
   played = []; show(page(["a"]));
   expect(moved()).toEqual([["end", "translate(0px, 40px)"]]);
+});
+
+it("the box of an answer pushes the rows under its row, and lines a read brings are simply there until the answer is given", () => {
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+    const top = [...root.querySelectorAll("li, .field")].filter((n) => !n.closest("[data-exit]") && n !== this && !!(n.compareDocumentPosition(this) & Node.DOCUMENT_POSITION_FOLLOWING)).length * 40;
+    return { left: 0, top, right: 100, bottom: top + 40, width: 100, height: 40, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+  });
+  const row = (o: { box?: boolean; line?: boolean; over?: boolean }) => <ul>
+    <li>first<Told lines={o.line && <span class="field">what this does</span>} over={o.over} /><Below panel={o.box && <section class="field">box</section>} /></li>
+    <li>next</li>
+  </ul>;
+  const next = () => slid().filter(([text]) => text === "next").map(([, by]) => by);
+  press(); show(row({})); show(row({ line: true }));
+  expect(next()).toEqual([]);
+  show(row({ line: true, box: true }));
+  expect(next()).toEqual(["translate(0px, -40px)"]);
+  played = []; show(row({ line: true }));
+  expect(next()).toEqual(["translate(0px, 40px)"]);
+  played = []; show(row({ over: true }));
+  expect(next()).toEqual(["translate(0px, 40px)"]);
 });

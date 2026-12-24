@@ -26,7 +26,7 @@ export function comingWidget(rows: readonly ThingRow[], have: number, today: str
   // Undo lends it out again as it was. Who has it stays inside the button: nothing that is said names them.
   const back = (id: string) => {
     const loan = loans.get(id);
-    return loan ? { action: { id: "belongings.returned.v1", label: "It's back", icon: "check", input: { id }, done: "Marked as back", undo: { id: "belongings.lend.v1", input: { id, to: loan.to, since: loan.since, ...(loan.back ? { back: loan.back } : {}) } } } } : {};
+    return loan ? { action: { id: "belongings.returned.v1", label: "It's back", icon: "check", input: { id, loan: { to: loan.to, since: loan.since } }, done: "Marked as back", undo: { id: "belongings.lend.v1", input: { id, to: loan.to, since: loan.since, ...(loan.back ? { back: loan.back } : {}) } } } } : {};
   };
   const late = (c: Coming) => { const loan = c.kind === "back" && c.date < today ? loans.get(c.id) : undefined; return loan && `${overdue(daysBetween(c.date, today))} · ${loan.to} has it`; };
   const items: WidgetItem[] = [
@@ -69,7 +69,7 @@ export function findScreen(rows: readonly ThingRow[], query: string, today: stri
   const mine = found.slice(0, SCREEN_ROWS).map((r) => item(r, today, currency));
   return {
     screen: "list", search: "app", placeholder: shared ? "Name, place, or who has it" : "Name, place, maker, serial number",
-    ...(shared ? { sections: [{ title: "My things", items: mine }, shared] } : { items: mine }),
+    ...(shared ? { sections: [{ title: "Yours", items: mine }, shared] } : { items: mine }),
     empty: rows.length || shared ? { title: "Nothing fits", text: "Try fewer words, or part of the name." } : { title: "Nothing written down yet", text: "Add the first thing with “Add a belonging”, or open Belongings." },
   };
 }

@@ -157,7 +157,7 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
   };
 
   return (
-    <Section title="Run handoffs" sub="Review what a teammate chose to share before taking responsibility. A decision here does not start an Agent run." gap={12}>
+    <Section title="Handed-over work" sub="Look at what a teammate shares with you before you take their agent's work over. Your answer here does not start an agent." gap={12}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center" }}>
         <Segmented label="Handoff direction" value={direction} onChange={(d) => { reviewOffer(null); setDirection(d); }}
           items={[{ value: "received", label: "Received" }, { value: "sent", label: "Sent" }]} />
@@ -165,7 +165,7 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
       </div>
       {linkGone && <p role="status">This offer is no longer here. The sender may have taken it back.</p>}
       {res.loading && view.data && !rows.length && <p role="status">Checking {direction} handoffs…</p>}
-      <Async res={view} isEmpty={() => !res.loading && !rows.length} empty={<EmptyState icon="agent" title="No run handoffs" sub={direction === "received" ? "Offers sent to you appear here." : "Offers you send to a teammate appear here."} />}>
+      <Async res={view} isEmpty={() => !res.loading && !rows.length} empty={<EmptyState icon="agent" title="Nothing handed over" sub={direction === "received" ? "Offers sent to you appear here." : "Offers you send to a teammate appear here."} />}>
         {() => !res.error && rows.length ? (
           <Rows keys={rows.map((offer) => offer.id)} view={direction} class="portal-list" aria-label={direction === "received" ? "Received handoffs" : "Sent handoffs"}>
             {rows.map((offer) => {
@@ -174,11 +174,11 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
               return (
                 <li class="portal-row" key={offer.id}>
                   <button type="button" class="portal-rowbtn" aria-current={offer.id === open?.id ? "true" : undefined} onClick={e => reviewOffer(offer.id, e.detail === 0 ? e.currentTarget : undefined)}>
-                    <span style={{ flex: 1 }}><b>{offer.task}</b>
+                    <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}><b>{offer.task}</b>
                       <span class="muted" style={{ display: "block" }}>{placeOf(offer)}</span>
                       <span class="muted" style={{ display: "block" }}>{direction === "received" ? "From" : "To"} {person.name ?? s.nameOf(person.id)}</span>
                     </span>
-                    <Pill kind={status === "offered" ? "warn" : "neutral"}>{handoffStatus[status]}</Pill>
+                    <span class="pt-row-tags"><Pill kind={status === "offered" ? "warn" : "neutral"}>{handoffStatus[status]}</Pill></span>
                   </button>
                 </li>
               );
@@ -342,7 +342,7 @@ function Review({ account, offer, place, now, titleRef, refreshing, refresh, cur
       {offer.completedSteps.length > 0 && <div><b>Completed steps</b><ul>{offer.completedSteps.map((item) => <li key={item.id}>{item.title}</li>)}</ul></div>}
       {offer.evidence.length > 0 && <div><b>Shared evidence</b><ul>{offer.evidence.map((item) => (
         <li key={item.snapshotId}>{item.accessible
-          ? <Button size="sm" kind="ghost" disabled={refreshing} onClick={() => void openEvidence(item.snapshotId)}>{evidenceLabel(item)}</Button>
+          ? <Button class="pt-flush" size="sm" kind="ghost" disabled={refreshing} onClick={() => void openEvidence(item.snapshotId)}>{evidenceLabel(item)}</Button>
           : <span>You don’t have access to this evidence.</span>}</li>
       ))}</ul></div>}
       <div><b>Decision needed</b><p>{offer.decision.question}</p></div>

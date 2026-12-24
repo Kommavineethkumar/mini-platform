@@ -48,6 +48,8 @@ export function DishForm({ id, paste, sent, tags, unsaved, onSaved, onBack }: {
   /** `reading`: the box for a whole recipe is in place of the fields. */
   const [text, setText] = useState(sent?.text ?? ""), [reading, setReading] = useState(!!paste), [wasPasted, setWasPasted] = useState(!!sent?.text);
   const [problem, setProblem] = useState<{ field: string; text: string } | null>(null), [error, setError] = useState("");
+  /** More details: open when something in it has a value, until the person opens or closes it. */
+  const [more, setMore] = useState<boolean | null>(null), filled = useMemo(() => !!(d?.tags || d?.notes || d?.source), [d === null, start, wasPasted]);
   const [busy, setBusy] = useState(false), [leaving, setLeaving] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const set = (patch: Partial<Draft>): void => { setProblem(null); setD((was) => (was ? { ...was, ...patch } : was)); };
@@ -80,7 +82,7 @@ export function DishForm({ id, paste, sent, tags, unsaved, onSaved, onBack }: {
   async function save(): Promise<void> {
     if (!d || busy) return;
     const fields = fieldsOf(d), wrong = dishProblem(fields);
-    if (wrong) { setProblem(wrong); focusSoon(() => field(wrong.field)); return; }
+    if (wrong) { setProblem(wrong); if (["tags", "notes", "source"].includes(wrong.field)) setMore(true); focusSoon(() => field(wrong.field)); return; }
     setBusy(true);
     setError("");
     try {
@@ -95,7 +97,7 @@ export function DishForm({ id, paste, sent, tags, unsaved, onSaved, onBack }: {
   const wrong = (name: string): string | undefined => (problem?.field === name ? problem.text : undefined);
   return (
     <form ref={form} class="form" onSubmit={(e) => { e.preventDefault(); if (reading) read(); else void save(); }}>
-      <Top title={id ? "Edit dish" : reading || (wasPasted && !sent) ? "Paste a whole recipe" : sent ? "Save as a dish" : "Add a dish"} back={{ label: "Go back", go: leave }} focus={false} />
+      <Top title={id ? "Edit dish" : reading || (wasPasted && !sent) ? "Paste a whole recipe" : sent ? "Save as a dish" : "Add dish"} back={{ label: "Go back", go: leave }} focus={false} />
       {!d ? <ErrorNote error={error} /> : reading ? (
         // Keyed, so that no button of one becomes the button in the same place of the other while it is pressed.
         <Fragment key="text">
@@ -117,19 +119,19 @@ export function DishForm({ id, paste, sent, tags, unsaved, onSaved, onBack }: {
           </div>
           {lines.length > 0 && <Disclosure title="How they are understood" defaultOpen={wasPasted && kept > 0}><Understood lines={lines} /></Disclosure>}
           <div data-field="steps"><TextArea label="Steps, one on each line" rows={Math.min(14, Math.max(5, stepLines(d.steps).length * 2))} value={d.steps} error={wrong("steps")} onInput={(steps) => set({ steps })} /></div>
-          <div data-field="tags">
-            <Field label="Tags" value={d.tags} error={wrong("tags")} onInput={(t) => set({ tags: t })} placeholder="quick, soup" hint="A few words to find it by, with commas between." />
-            {offered.length > 0 && <ChipGroup class="offered" label="Tags you use">{offered.map((t) => <Chip key={t.name} size="sm" icon="plus" onClick={() => set({ tags: [...chosen, t.name].join(", ") })}>{t.name}</Chip>)}</ChipGroup>}
-          </div>
-          <Disclosure key={`${start.name}${wasPasted}`} title="Notes and where it came from" defaultOpen={!!(d.notes || d.source)}>
+          <Disclosure title="More details" sub={id ? undefined : "Tags, notes, where it came from"} open={more ?? filled} onToggle={setMore}>
             <div class="fields">
+              <div data-field="tags">
+                <Field label="Tags" value={d.tags} error={wrong("tags")} onInput={(t) => set({ tags: t })} placeholder="quick, soup" hint="A few words to find it by, with commas between." />
+                {offered.length > 0 && <ChipGroup class="offered" label="Tags you use">{offered.map((t) => <Chip key={t.name} size="sm" icon="plus" onClick={() => set({ tags: [...chosen, t.name].join(", ") })}>{t.name}</Chip>)}</ChipGroup>}
+              </div>
               <TextArea label="Notes" rows={3} value={d.notes} error={wrong("notes")} onInput={(notes) => set({ notes })} />
               <div data-field="source"><Field label="Link" type="url" value={d.source} error={wrong("source")} onInput={(source) => set({ source })} placeholder="https://" /></div>
             </div>
           </Disclosure>
           <ErrorNote error={error} />
           <div class="do sticky">
-            <BusyButton kind="primary" type="submit" busy={busy} busyLabel="Saving…">Save dish</BusyButton>
+            <BusyButton kind="primary" type="submit" busy={busy} busyLabel="Saving…">{id || sent || wasPasted ? "Save dish" : "Add dish"}</BusyButton>
             {wasPasted ? <Button onClick={() => { setWasPasted(false); readText(); }}>Back to the text</Button> : <Button onClick={leave}>Cancel</Button>}
           </div>
         </Fragment>

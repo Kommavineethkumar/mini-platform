@@ -5,7 +5,7 @@
 // about this" (to Creative) for a frame or a selection. Nothing here touches the host: App.tsx reads the board, commits the
 // ops and opens the view. Everything that arrives is untrusted text from another app: only the fields named below are read,
 // each is cut to a length, and anything malformed refuses the whole hand-off with a plain sentence.
-import { parseSource, readWorkScreen, type SourceRef, type WorkScreen } from "@mini/sdk";
+import { boardThing, parseSource, readWorkScreen, type BoardThing, type SourceRef, type WorkScreen } from "@mini/sdk";
 import type { SmallPicture } from "@mini/sdk/picture";
 import { between } from "./fractional";
 import { SOURCE_LINE } from "./fromLine";
@@ -14,6 +14,7 @@ import { edgePos, isBox, type BoxKind, type BoxShape, type Doc, type DocOp, type
 import { SKETCH_NAME, screenSketch, sketchCount, sketchSize } from "./screenSketch";
 import { quoteStickyHeight } from "./seams";
 import { LINE, TEXT_SIZE, wrapLines } from "./textLayout";
+import { THING_CARD, type Thing } from "./things";
 
 export const HANDOFF_KEY = "handoff";
 export const HANDOFF_V = 1;
@@ -92,7 +93,11 @@ export interface BoardArrival {
   groups: { title: string; items: string[]; sources?: (SourceRef | null)[] }[];
   /** A sketch of the screen (Trail, Labs; screenSketch.ts): a Builder app's parts in page order, read only with the lab on. */
   screen?: WorkScreen;
+  /** The one whole thing this is, from a research app only (sdk boardHandoff.ts): a live card where the board takes one (`useThings` `sent`), in place of the groups. */
+  thing?: BoardThing;
   back?: Back;
+  /** Creative's selected cards as slides: each note becomes a frame to present, after one with the title. */
+  slides?: true;
 }
 
 export type Read<T> = { ok: true; value: T } | { ok: false; reason: string } | null;
@@ -134,8 +139,8 @@ export function readBoardArrival(params: unknown, now: number, o: { screen?: boo
   if (total > BOARD_LIMITS.total) return refuse(`Canvas takes at most ${BOARD_LIMITS.total} notes at a time.`);
   const about = typeof h.about === "string" ? cut(lines(h.about), BOARD_LIMITS.about) : "";
   const back = isResearch(from) ? undefined : readBack(from, h.back);
-  const screen = o.screen && from === "builder" ? readWorkScreen(h.screen) : null;
-  return { ok: true, value: { id: h.id, from, title, groups, ...(about ? { about } : {}), ...(screen ? { screen } : {}), ...(back ? { back } : {}) } };
+  const screen = o.screen && from === "builder" ? readWorkScreen(h.screen) : null, thing = isResearch(from) ? boardThing(h.thing) : null;
+  return { ok: true, value: { id: h.id, from, title, groups, ...(about ? { about } : {}), ...(screen ? { screen } : {}), ...(thing ? { thing } : {}), ...(back ? { back } : {}), ...(from === "creative" && h.slides === true && total > 0 ? { slides: true as const } : {}) } };
 }
 
 /** An item from a research app: its words, and where they came from when that reads. Null when it has no words of its own. */
@@ -193,6 +198,7 @@ const filled = (h: BoardArrival) => h.groups.filter((g) => g.items.length > 0);
 export function arrivalSize(h: BoardArrival): number {
   if (h.screen) return 1 + 1 + sketchSize(h.screen);
   const groups = filled(h);
+  if (h.slides) return 2 + 2 + 2 * groups.reduce((n, g) => n + g.items.length, 0);
   return 1 + 1 + groups.length + groups.reduce((n, g) => n + g.items.length, 0);
 }
 
@@ -215,7 +221,8 @@ export function textHeight(text: string, w: number): number {
 export function arrivalOps(h: BoardArrival, t: ArrivalTarget): ArrivalResult {
   const parts: ArrivalPart[] = [];
   const sketch = h.screen ? screenSketch(h.screen) : null;
-  const groups = sketch ? [] : filled(h);
+  const slides = h.slides ? slideParts(h) : null;
+  const groups = sketch || slides ? [] : filled(h);
   // The frames first, to know how wide the heading may be; the heading is laid out above them once that is known.
   let x = 0, notes = 0, tallest = 0;
   if (sketch) {
@@ -224,7 +231,8 @@ export function arrivalOps(h: BoardArrival, t: ArrivalTarget): ArrivalResult {
     x = sketch.w + FRAME_GAP;
     tallest = sketch.h;
   }
-  const frameCount = sketch ? 1 : groups.length;
+  if (slides) { parts.push(...slides.parts); x = slides.w + FRAME_GAP; tallest = slides.h; }
+  const frameCount = sketch ? 1 : slides ? slides.count : groups.length;
   for (const g of groups) {
     const cols = g.items.length > 6 ? 2 : 1;
     const heights = g.items.map((i) => quoteStickyHeight(i, NOTE_W, NOTE_MIN, TEXT_SIZE));
@@ -260,8 +268,35 @@ export function arrivalOps(h: BoardArrival, t: ArrivalTarget): ArrivalResult {
   return { ...placeParts(parts, { w: width, h: height }, t), frames: frameCount, notes, ...(sketch ? { parts: sketch.parts.length } : {}) };
 }
 
+/** A slide's size on the board, sixteen by nine: small, so its words are large when it is presented. */
+const SLIDE = { w: 320, h: 180, pad: 28, row: 4 } as const;
+/** One frame for the title and one for each card, in rows, each with its words in one text box; a long card makes its frame taller. */
+function slideParts(h: BoardArrival): { parts: ArrivalPart[]; w: number; h: number; count: number } {
+  const all = [{ name: h.title, words: [h.title, h.about].filter(Boolean).join("\n\n") }, ...h.groups.flatMap((g) => g.items.map((i) => ({ name: cut(line(withoutVotes(i)), BOARD_LIMITS.groupTitle), words: withoutVotes(i) })))];
+  const parts: ArrivalPart[] = [], inner = SLIDE.w - 2 * SLIDE.pad;
+  let y = 0, w = 0;
+  for (let r = 0; r < all.length; r += SLIDE.row) {
+    const row = all.slice(r, r + SLIDE.row), tall = Math.max(SLIDE.h, ...row.map((s) => textHeight(s.words, inner) + 2 * SLIDE.pad));
+    row.forEach((s, i) => {
+      const frame = parts.length, at = textHeight(s.words, inner);
+      parts.push({ kind: "frame", x: i * (SLIDE.w + FRAME_GAP), y, w: SLIDE.w, h: tall, text: s.name });
+      parts.push({ kind: "text", x: SLIDE.pad, y: Math.round((tall - at) / 2), w: inner, h: at, text: s.words, in: frame });
+    });
+    w = Math.max(w, row.length * (SLIDE.w + FRAME_GAP) - FRAME_GAP);
+    y += tall + HEAD_GAP;
+  }
+  return { parts, w, h: y - HEAD_GAP, count: all.length };
+}
+
 /** One shape of an arrival as it is laid out: its box from the arrival's own top-left corner, or from the frame `in` it. */
-export interface ArrivalPart { kind: BoxKind; x: number; y: number; w: number; h: number; text: string; in?: number; fill?: Fill; stroke?: Fill; source?: SourceRef | null; picture?: SmallPicture }
+export interface ArrivalPart { kind: BoxKind; x: number; y: number; w: number; h: number; text: string; in?: number; fill?: Fill; stroke?: Fill; source?: SourceRef | null; picture?: SmallPicture; thing?: Thing }
+
+/** A sent thing as its one card, where any arrival goes. */
+export const arrivalCard = (thing: Thing, t: ArrivalTarget): ArrivalResult =>
+  ({ ...placeParts([{ kind: "rect", x: 0, y: 0, w: THING_CARD.w, h: THING_CARD.h, text: thing.title, fill: "neutral", stroke: "neutral", thing }], THING_CARD, t), frames: 0, notes: 0 });
+/** Said of it, and the button that puts its words down in its place, when some came along. */
+export const CARD_SUB = "It is a card that stays up to date.", AS_NOTES = "Use sticky notes";
+export const hasWords = (h: BoardArrival): boolean => h.groups.some((g) => g.items.some((i) => i !== h.thing?.title));
 
 /**
  * The create ops for laid-out parts, `size` as a whole: to the right of everything on the board and top-aligned with it, or
@@ -290,7 +325,7 @@ export function placeParts(parts: readonly ArrivalPart[], size: { w: number; h: 
     const shape: BoxShape = {
       kind: p.kind, parent: { id: parent, pos: pos(parent) },
       x: inside ? p.x : origin.x + p.x, y: inside ? p.y : origin.y + p.y, w: Math.round(p.w), h: Math.round(p.h), rot: 0,
-      fill: p.fill ?? fills.fill, stroke: p.stroke ?? fills.stroke, text: p.text, ...(p.source ? { source: p.source } : {}), ...(p.picture ? { picture: p.picture } : {}),
+      fill: p.fill ?? fills.fill, stroke: p.stroke ?? fills.stroke, text: p.text, ...(p.source ? { source: p.source } : {}), ...(p.thing ? { thing: p.thing } : {}), ...(p.picture ? { picture: p.picture } : {}),
     };
     const id = ids[i];
     if (id === undefined) continue;
@@ -327,7 +362,8 @@ export function arrivalCount(frames: number, notes: number): string {
  * The notice's second line: what was actually added. A hand-off with no items adds its title and nothing else. A sketch of the
  * screen (`parts`): "1 frame with 7 parts is on the board."
  */
-export function arrivalSentence(frames: number, notes: number, parts?: number): string {
+export function arrivalSentence(frames: number, notes: number, parts?: number, slides = false): string {
+  if (slides) return `${frames} slides are on the board, ready to present.`;
   if (parts) return `${sketchCount(parts)} is on the board.`;
   const what = arrivalCount(frames, notes);
   if (!what) return "Its title is on the board. Nothing else was sent.";
@@ -500,15 +536,19 @@ export interface OpenedApp { id: string; name: string }
  */
 export const sendTo = (to: SenderKey, params: unknown, host: SendHost, where?: { view: string; slot?: string }): Promise<Sent> => openApp({ id: APP_ID[to], name: APP_NAME[to] }, params, host, where);
 
+/** Why an app cannot take anything now (it is missing or switched off), in words; null when it can, or the list cannot be read. */
+export async function appProblem(to: OpenedApp, host: Pick<SendHost, "request">): Promise<string | null> {
+  const apps = await host.request("GET", APPS_PATH).catch(() => null);
+  if (!Array.isArray(apps)) return null;
+  const app = apps.find((a) => rec(a)?.id === to.id) as { enabled?: unknown } | undefined;
+  return !app ? notInstalled(to.name) : app.enabled === false ? turnedOff(to.name) : null;
+}
+
 /** `sendTo` for any app, by its id and name (Add to a task… opens Board, addWork.ts). */
 export async function openApp(to: OpenedApp, params: unknown, host: SendHost, where: { view: string; slot?: string } = { view: "main" }): Promise<Sent> {
   try {
-    const apps = await host.request("GET", APPS_PATH).catch(() => null);
-    if (Array.isArray(apps)) {
-      const app = apps.find((a) => rec(a)?.id === to.id) as { enabled?: unknown } | undefined;
-      if (!app) return { ok: false, message: notInstalled(to.name) };
-      if (app.enabled === false) return { ok: false, message: turnedOff(to.name) };
-    }
+    const message = await appProblem(to, host);
+    if (message) return { ok: false, message };
     host.openView({ app: to.id, ...where, params });
     return { ok: true };
   } catch (e) {

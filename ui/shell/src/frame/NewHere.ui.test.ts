@@ -7,10 +7,14 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { apps, contexts, layout, status } from "../state/store";
 import { newHere, resetNewHereForTests } from "../state/newHereStore";
-import { resetShelfForTests } from "../state/teamShelf";
+import { activeTeamScope } from "../state/itemDiscussions";
+import { loadShelf, resetShelfForTests } from "../state/teamShelf";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
+import { bundledApps, resetBundledAppsForTest } from "../state/bundledApps";
 import { firstPos, shelfValue } from "../state/teamShelfLogic";
 import { storySheet } from "../state/starters";
+import { canDoSheet, closeCanDo } from "../state/canDoStore";
+import { closeWhoSees, seeSheet } from "../state/whoCanSeeStore";
 import { NewHereCard } from "./NewHereCard";
 
 const BOARD = "dev.mini.teamboard", NOTES = "dev.mini.notes", DAY = 864e5;
@@ -70,10 +74,10 @@ describe("who sees it", () => {
     joined(1);
     portal.answers["workspaces/ws/board"] = board([{ id: "t1", title: "Write the plan", column: "todo", due: "2027-01-04", assignee: "user:u_me" }, { id: "t2", title: "Spare", column: "todo", assignee: null }]);
     portal.shelf = kept;
-    portal.started = { value: { set: "launch", name: "A launch", byName: "Asha", at: Date.now() - DAY }, seq: 1, by: "u_asha", at: 1 };
+    portal.started = { value: { set: "launch", name: "A launch", byName: "Asha", at: Date.now() }, seq: 1, by: "u_asha", at: 1 };
     await show();
     expect(must(card()).querySelector("h2")?.textContent).toBe("Welcome to Design");
-    expect(texts(".new-here-sub")[0]).toMatch(/^A workspace at Acme.*Asha started it with “A launch”/);
+    expect(texts(".new-here-sub")[0]).toMatch(/^A workspace at Acme.*Asha started it with “A launch” just now\.$/);
     expect(texts(".new-here-who")).toEqual(["AshaLeads it", "BenLooks after it"]);
     expect(texts(".home-row-title")).toEqual(["Write the plan", "Atlas brief"]);
     expect(texts(".new-here-first")).toEqual(["Start here"]);
@@ -94,10 +98,30 @@ describe("who sees it", () => {
     // Nobody is named in the project itself: it is open to the workspace, whose people are named.
     expect(texts(".new-here-who").length).toBe(2);
     // It has been going for a while, so there is a past to read, for them alone.
-    expect(texts(".new-here-acts button")).toEqual(["Read the story so far", "Got it"]);
+    expect(texts(".new-here-acts button")).toEqual(["Read the story so far", "Introduce yourself", "Got it"]);
     await act(async () => { must(card()).querySelector<HTMLElement>(".new-here-acts button")?.click(); });
     expect(storySheet.value?.label.project).toBe("Atlas");
     expect(portal.calls.filter((c) => c.startsWith("GET orgs/")).length).toBe(1);
+  });
+  it("tells a guest and a viewer what they can do here and how to ask for more, and offers them nothing they cannot do", async () => {
+    joined(1);
+    portal.shelf = kept;
+    const role = (org: string, ws: string) => { const t = structuredClone(tree()) as { accounts: { orgs: { role: string; workspaces: { role: string }[] }[] }[] }; t.accounts[0].orgs[0].role = org; t.accounts[0].orgs[0].workspaces[0].role = ws; contexts.value = t as never; };
+    role("guest", "member");
+    portal.answers["workspaces/ws/board"] = board([{ id: "t2", title: "Spare", column: "todo", assignee: null }]);
+    await show();
+    expect(texts(".look-only p")).toEqual(["You are a guest of Acme. You can open and read everything that is shared here, but not change it or write messages."]);
+    expect(texts(".home-row-title")).toEqual(["Atlas brief"]);
+    expect(texts(".new-here-acts button")).toEqual(["Read what the team keeps", "Got it"]);
+    await press("Ask for access");
+    expect(seeSheet.value).toMatchObject({ ask: true, scope: { label: { workspace: "Design" } } });
+    closeWhoSees();
+    role("member", "viewer");
+    await again();
+    expect(texts(".look-only p")).toEqual(["You can open and read everything that is shared here, but not change it."]);
+    role("member", "member");
+    await again();
+    expect(texts(".look-only p")).toEqual([]);
   });
   it("is not whoever made the place, nor someone alone in it, and neither is asked about again", async () => {
     joined(1);
@@ -135,7 +159,7 @@ describe("how it goes", () => {
     await show();
     await press("Open the first task");
     expect(layout.value.items.map((p) => p.appId)).toContain(BOARD);
-    expect(texts(".new-here-acts button")).toEqual(["Read what the team keeps", "Got it"]);
+    expect(texts(".new-here-acts button")).toEqual(["Read what the team keeps", "Introduce yourself", "Got it"]);
     await press("Atlas brief");
     expect(card()).toBeNull();
     await again();
@@ -158,11 +182,29 @@ describe("how it goes", () => {
     await again();
     expect(card()).toBeNull();
   });
+  it("offers the apps the team works in that are not here", async () => {
+    joined(1);
+    portal.shelf = kept;
+    apps.value = apps.value.filter((a) => a.id !== NOTES);
+    bundledApps.value = new Map([[NOTES, { packageId: NOTES, version: "1.0.0", source: "local", name: "Notes" }]]) as never;
+    await show(); await act(async () => { await loadShelf(must(activeTeamScope.value)); });
+    expect(texts(".new-here-acts button")).toEqual(["Add Notes, which your team uses", "Introduce yourself", "Got it"]);
+    resetBundledAppsForTest();
+  });
   it("a thing whose app is turned off is not offered", async () => {
     joined(1);
     portal.answers["workspaces/ws/board"] = board([{ id: "t1", title: "Write the plan", column: "todo", assignee: "user:u_me" }]);
     apps.value = [];
     await show();
-    expect(texts(".new-here-acts button")).toEqual(["Got it"]);
+    expect(texts(".new-here-acts button")).toEqual(["See what your team can do", "Introduce yourself", "Got it"]);
+  });
+  it("a place with nothing in it yet points to what a team can do, and that is all it adds", async () => {
+    joined(1);
+    await show();
+    expect(texts(".home-row-title")).toEqual([]);
+    expect(texts(".new-here-acts button")).toEqual(["See what your team can do", "Introduce yourself", "Got it"]);
+    await press("See what your team can do");
+    expect(canDoSheet.value?.label.workspace).toBe("Design");
+    closeCanDo();
   });
 });

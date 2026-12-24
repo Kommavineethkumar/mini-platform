@@ -1,13 +1,16 @@
 // Park a thought (Labs, Focus's own `labsParkThought` setting, off by default). A line written during a block is put aside and
 // waits until the block is over, when it can become a task or a note, be copied, or be cleared. Pure: useParked.ts keeps the
-// list and ParkThought.tsx draws it.
+// list and ParkThought.tsx draws it. A note that a teammate left (focusNotes.ts) can be kept in the same list, with who it is from,
+// and is there with the lab off too.
+import { cleanName } from "./inFocus";
 
 /** The `storage.kv` key, one list per workspace on this device. */
 export const PARKED_KEY = "focus.parked";
 /** The most lines kept, and the most characters in one. */
 export const PARKED_MAX = 50, THOUGHT_MAX = 300;
+const FROM_MAX = 200;
 
-export interface Thought { id: string; text: string; at: number }
+export interface Thought { id: string; text: string; at: number; /** Who left it, when it came as a note. */ from?: string }
 
 /** A line as it is kept: one line, no spaces round it, at most `THOUGHT_MAX` characters and never half a character. */
 export function cleanThought(text: string): string {
@@ -16,6 +19,9 @@ export function cleanThought(text: string): string {
   const cut = line.slice(0, THOUGHT_MAX);
   return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
 }
+
+/** A note from a teammate as a thought. The same words of it are the same thought, however often they are kept. */
+export const thoughtOf = (n: { id: string; seq: number; text: string; who: string }, now: number): Thought => ({ id: `note-${n.id.slice(n.id.lastIndexOf(":") + 1)}-${n.seq}`, text: cleanThought(n.text), at: now, from: n.who });
 
 /** What was stored, oldest first, without anything that is not a thought. */
 export function parseParked(v: unknown): Thought[] {
@@ -26,7 +32,8 @@ export function parseParked(v: unknown): Thought[] {
     const text = typeof o.text === "string" ? cleanThought(o.text) : "";
     if (typeof o.id !== "string" || !o.id || seen.has(o.id) || !text) return [];
     seen.add(o.id);
-    return [{ id: o.id, text, at: typeof o.at === "number" && Number.isFinite(o.at) ? o.at : 0 }];
+    const from = typeof o.from === "string" ? cleanName(o.from.slice(0, FROM_MAX)) : "";
+    return [{ id: o.id, text, at: typeof o.at === "number" && Number.isFinite(o.at) ? o.at : 0, ...(from ? { from } : {}) }];
   }).slice(-PARKED_MAX);
 }
 

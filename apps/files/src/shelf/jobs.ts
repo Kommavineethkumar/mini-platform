@@ -2,6 +2,7 @@
 // it could not finish, and leaves nothing half done on the list.
 import { clearRoom, type CopyRoom, OFFLINE, type OpenRoom, sendCopy, settle, ShelfProblem, withRoom } from "./copy";
 import type { Device } from "./device";
+import { type Opening, openedRoom } from "./opened";
 import { checkFile, copyRoom, MAX_SHARED_BYTES, newToken, type Person, piecesFor, sha256, type SharedFile, shelfRows, talkRoom } from "./shelf";
 import { checkStory, cleanNote, type Story, tidyOf, type Version, VERSIONS_ROOM, versionsIn, withNext } from "./versions";
 
@@ -35,12 +36,17 @@ export function shelfWords(e: unknown): string {
   return "Something went wrong, so nothing changed. Try again.";
 }
 
-/** One change to the list, now or not at all. */
-async function change(desk: Desk, op: Parameters<NonNullable<ListRoom["writeNow"]>>[0]): Promise<void> {
-  if (!desk.list.writeNow) throw new ShelfProblem(OLD_MINI);
-  try { await desk.list.writeNow(op, () => !desk.signal.aborted); }
+type Op = Parameters<NonNullable<ListRoom["writeNow"]>>[0];
+/** One change at its exact revision. "Offline" is only said when nothing was sent: once it was, a missing answer proves nothing. */
+async function sendNow(room: ListRoom, op: Op, current: () => boolean): Promise<void> {
+  if (!room.writeNow) throw new ShelfProblem(OLD_MINI);
+  if (room.status !== "live") throw new ShelfProblem(OFFLINE);
+  try { await room.writeNow(op, current); }
   catch (e) { throw refused(e) ? e : new ShelfProblem(UNSURE); }
 }
+const unsure = (e: unknown) => e instanceof ShelfProblem && e.message === UNSURE;
+/** One change to the list, now or not at all. */
+const change = (desk: Desk, op: Op): Promise<void> => sendNow(desk.list, op, () => !desk.signal.aborted);
 const must = (desk: Desk) => {
   if (desk.signal.aborted || desk.list.scope.key !== desk.scopeKey) throw new ShelfProblem("The workspace changed, so this stopped.");
   if (desk.list.readOnly) throw new ShelfProblem("You can look here, but not change what is shared.");
@@ -118,12 +124,16 @@ const withVersions = <T>(desk: Desk, work: (room: ListRoom) => Promise<T>): Prom
   return await work(room);
 }, checkStory);
 
-/** Say which versions there are: now, or not at all. */
-async function tell(desk: Desk, room: ListRoom, id: string, versions: Version[]): Promise<void> {
-  const value: Story = { v: 1, id, by: { id: desk.me.id, name: desk.me.name }, at: (desk.now ?? Date.now)(), versions }, row = room.get(id);
+/** Say which versions there are: now, or not at all. Without an answer the list is still as it was, and that is what teammates see. */
+const tell = (desk: Desk, room: ListRoom, id: string, versions: Version[]): Promise<void> =>
+  putNow(room, id, { v: 1, id, by: { id: desk.me.id, name: desk.me.name }, at: (desk.now ?? Date.now)(), versions } satisfies Story, () => !desk.signal.aborted)
+    .catch((e) => { throw unsure(e) ? new ShelfProblem(OFFLINE) : e; });
+
+/** One entry of a room, new or in place of the one that is there: now, or not at all. */
+export async function putNow(room: ListRoom, id: string, value: unknown, current: () => boolean = () => true): Promise<void> {
+  const row = room.get(id);
   if (row?.seq && !row.pending) {
-    if (!room.writeNow) throw new ShelfProblem(OLD_MINI);
-    await room.writeNow({ op: "set", id, value, ifSeq: row.seq }, () => !desk.signal.aborted);
+    await sendNow(room, { op: "set", id, value, ifSeq: row.seq }, current);
     return;
   }
   let stored = false;
@@ -131,6 +141,11 @@ async function tell(desk: Desk, room: ListRoom, id: string, versions: Version[])
   if (stored) return;
   await room.batch([{ op: "del", id }]).catch(() => {});
   throw new ShelfProblem(OFFLINE);
+}
+
+/** Take one entry out: now, or not at all. One that is not there is fine. */
+export async function dropNow(room: ListRoom, id: string, seq = room.get(id)?.seq): Promise<void> {
+  if (seq) await sendNow(room, { op: "del", id, ifSeq: seq }, () => true);
 }
 
 export interface UpdateOptions {
@@ -176,7 +191,7 @@ async function update(desk: Desk, told: ListRoom, id: string, file: Pick<Bytes, 
     spoke = true;
     await change(desk, { op: "set", id, value, ifSeq: row.seq ?? 0 });
   } catch (e) {
-    if (!(e instanceof ShelfProblem && e.message === UNSURE)) {
+    if (!unsure(e)) {
       if (spoke) await (before.length ? tell(desk, told, id, before) : told.batch([{ op: "del", id }])).catch(() => {});
       await abandon(desk, copy);
     }
@@ -195,7 +210,17 @@ async function update(desk: Desk, told: ListRoom, id: string, file: Pick<Bytes, 
   return value;
 }
 
-/** Off the list first, so no one opens a copy that is half gone. Then its bytes, the version before and its comments. */
+/**
+ * Say that this person opened the version in use. The room is noted on this device first and stays noted while the file is shared:
+ * an older Files that stops sharing it knows nothing of this room, and then `sweep` clears it here.
+ */
+export async function sayOpened(device: Device, room: ListRoom, file: SharedFile, me: Person, now: number): Promise<void> {
+  const name = openedRoom(file.id);
+  await device.change("loose", (all) => { all[name] ??= { at: now }; });
+  await putNow(room, me.id, { v: 1, by: { id: me.id, name: me.name }, version: file.version, at: now } satisfies Opening);
+}
+
+/** Off the list first, so no one opens a copy that is half gone. Then its bytes, the version before, its comments and who opened it. */
 export async function stopSharing(desk: Desk, file: SharedFile): Promise<void> {
   must(desk);
   const row = desk.list.get(file.id);
@@ -204,7 +229,7 @@ export async function stopSharing(desk: Desk, file: SharedFile): Promise<void> {
   // When they can't be read, the file still goes, and `tidyVersions` clears the rest later.
   const used = usedCopies(desk, file.id), kept = await withVersions(desk, async (told) => versionsIn(told.get(file.id), file.by.id)).catch(() => []);
   must(desk);
-  const rooms = [...new Set([copy, ...kept.map((v) => v.copy).filter((c) => !used.has(c))].map(copyRoom)), talkRoom(file.id)];
+  const rooms = [...new Set([copy, ...kept.map((v) => v.copy).filter((c) => !used.has(c))].map(copyRoom)), talkRoom(file.id), openedRoom(file.id)];
   await loosen(desk, rooms, true).catch(() => {});
   if (row) await change(desk, { op: "del", id: file.id, ifSeq: row.seq ?? 0 });
   await desk.device.change("mine", (all) => { delete all[file.id]; }).catch(() => {});
@@ -238,10 +263,12 @@ export async function tidyVersions(desk: Desk): Promise<void> {
 /** Clear what earlier runs left: copies nothing on the list points at. */
 export async function sweep(desk: Desk): Promise<void> {
   if (desk.signal.aborted || desk.list.status !== "live" || desk.list.readOnly) return;
-  const listed = new Set([...desk.list.entries().map((row) => talkRoom(row.id)), ...[...usedCopies(desk)].map(copyRoom)]);
+  const opened = new Set(desk.list.entries().map((row) => openedRoom(row.id)));
+  const listed = new Set([...opened, ...desk.list.entries().map((row) => talkRoom(row.id)), ...[...usedCopies(desk)].map(copyRoom)]);
   const all = await desk.device.read("loose"), now = (desk.now ?? Date.now)();
   const due = Object.entries(all).filter(([room, note]) => !listed.has(room) && (note.drop || now - note.at > ABANDONED_MS)).map(([room]) => room);
-  const kept = Object.keys(all).filter((room) => listed.has(room));
+  // A room that says who opened a file stays noted for as long as the file is shared.
+  const kept = Object.keys(all).filter((room) => listed.has(room) && !opened.has(room));
   if (kept.length) await settled(desk, kept);
   await clear(desk, due.slice(0, 20));
 }

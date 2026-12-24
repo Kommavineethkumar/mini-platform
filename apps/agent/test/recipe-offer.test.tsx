@@ -5,7 +5,7 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runTurn } from "../src/core/loop";
 import { systemPrompt } from "../src/core/prompt";
-import { recipeOffers, recipePrompt } from "../src/core/recipeOffer";
+import { recipeOffers, weekOffer, recipePrompt } from "../src/core/recipeOffer";
 import { PROGRESSIVE_TOOL_THRESHOLD } from "../src/core/tools";
 import type { ActionInfo, Run, Step } from "../src/core/types";
 import { RecipeOffers } from "../src/ui/RecipeOffer";
@@ -43,13 +43,16 @@ describe("a run", () => {
     expect(p.waits).toEqual([]);
     expect(recipeOffers(r.run)).toEqual([expect.objectContaining({ title: "My week in one note", when: "Every Friday at 17:00", params })]);
   });
-  it("has the two lookups from the start when there are many tools, and none of what saves or runs", async () => {
+  it("has the search from the start when there are many tools, the offer once a recipe is found, and none of what saves or runs", async () => {
     const many: ActionInfo[] = Array.from({ length: PROGRESSIVE_TOOL_THRESHOLD + 5 }, (_, i) => action(`notes.a${i}.v1`));
     const p = new FakePlatform({ actions: [...many, FIND, OFFER, CREATE], script, invoke });
     await runTurn(p, { text: ask, options: opts() });
-    const names = (p.requests[0]?.tools ?? []).map((t) => t.name);
-    expect(names).toEqual(expect.arrayContaining(["recipes__find__v1", "recipes__offer__v1"]));
-    expect(names).not.toContain("recipes__routine__create__v1");
+    const [first, second] = p.requests.map((r) => (r.tools ?? []).map((t) => t.name));
+    expect(first).toContain("recipes__find__v1");
+    expect(first).not.toContain("recipes__offer__v1");
+    expect(second).toContain("recipes__offer__v1");
+    for (const r of p.requests) expect((r.tools ?? []).map((t) => t.name)).not.toContain("recipes__routine__create__v1");
+    expect(p.invocations.map((x) => x.action)).toEqual(["recipes.find.v1", "recipes.offer.v1"]);
   });
 });
 
@@ -66,6 +69,19 @@ describe("the card", () => {
     await act(() => button?.click());
     expect(openView).toHaveBeenCalledWith({ app: "dev.mini.recipes", view: "main", params });
     expect(invoke).not.toHaveBeenCalled();
+  });
+  it("shows Set up my week when that is the answer, and only opens it there", async () => {
+    const setUp = { title: "Set up my week", text: "One sheet", examples: [{ recipeId: "day-sheet", title: "Today on one page", does: "x" }], open: { app: "dev.mini.recipes", view: "main", params: { setUp: true, recipeId: "nope" } } };
+    const found = step({ action: "recipes.find.v1", output: { recipes: [], setUp } }), openView = vi.fn(), invoke = vi.fn();
+    await act(() => render(<RecipeOffers run={{ steps: [found] }} c={{ mini: { ui: { openView }, invoke } } as never} />, root));
+    expect(root.textContent).toContain("Set up my week");
+    expect(root.textContent).toContain("Today on one page");
+    expect(root.textContent).toContain("Nothing runs until you press Turn on there.");
+    await act(() => root.querySelector("button")?.click());
+    expect(openView.mock.calls[0]?.[0]).toMatchObject({ app: "dev.mini.recipes", view: "main", params: { setUp: true } });
+    expect(openView.mock.calls[0]?.[0].params).not.toHaveProperty("recipeId");
+    expect(invoke).not.toHaveBeenCalled();
+    for (const s of [step({ action: "recipes.find.v1", status: "error", output: { setUp } }), step({ action: "recipes.find.v1", output: { recipes: [] } }), step({ output: { setUp } })]) expect(weekOffer({ steps: [s] } as Pick<Run, "steps">)).toBeUndefined();
   });
   it("is left out for a step that failed or answers with something else, and shows a second offer of one recipe once", () => {
     const of = (...steps: Step[]) => recipeOffers({ steps } as Pick<Run, "steps">);

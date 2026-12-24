@@ -143,7 +143,7 @@ button.fact-page[aria-current="true"] { box-shadow: inset 0 0 0 1px var(--accent
 .tbl-spot:is([data-on], :focus-within) { outline: 1px solid var(--accent); outline-offset: 2px; border-radius: var(--r-2xs); }
 @media (hover: none) { .tbl-spot > .btn { opacity: 1; pointer-events: auto; } }
 @media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .tbl-spot > .btn { transition: opacity var(--dur-fast) var(--ease); } }
-.reflow .tbl-under { display: flex; justify-content: flex-end; margin: calc(-1 * var(--sp-2)) 0 var(--sp-4); }
+.reflow .tbl-under { display: flex; justify-content: flex-end; margin: calc(-1 * var(--sp-2)) 0 var(--sp-4); padding-right: var(--bw); /* the page cuts off what stands outside it, the button's edge too */ }
 .tbl-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
 .tbl-head { display: inline-flex; align-items: center; align-self: flex-start; gap: var(--sp-2); font-size: var(--fs-body); }
 .tbl-grid { flex: none; overflow: auto; max-height: min(46vh, 420px); border: 1px solid var(--hair); border-radius: var(--r-md); font-size: var(--fs-sm); }
@@ -187,6 +187,9 @@ button.note-marker::after { content: ""; position: absolute; inset: -3px; border
 button.note-marker:hover { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); /* style-ok: a halo says it can be pressed, not a raised surface */ }
 .note-marks .note-marker { position: absolute; right: 3px; pointer-events: auto; }
 .note-marker[data-current], .note[data-shown] .note-go .note-marker { background: var(--ink-read); color: var(--page-bg); }
+.note-marker[data-resolved]:not([data-current]) { border-color: var(--hair3); color: var(--muted); }
+.note-marks [data-resolved]:not([data-current]) .note-line { border-bottom-color: var(--hair3); }
+.reflow .note-words[data-resolved]:not([data-current]) { text-decoration-color: var(--hair3); }
 .note-marker-count { margin-left: var(--sp-05); font-weight: var(--fw-medium); }
 .note[data-shown] { border-color: var(--accent); }
 

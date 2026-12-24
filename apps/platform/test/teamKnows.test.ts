@@ -1,7 +1,7 @@
 // What the team has written down, for an agent: its words, who to ask, and a word explained for everybody.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { wordValue } from "@mini/types/teamWords";
+import { wordId, wordValue } from "@mini/types/teamWords";
 import { askValue } from "@mini/types/whoToAsk";
 import worker from "../src/worker";
 import { fakePortal, type FakePortal } from "./fakePortal";
@@ -56,6 +56,16 @@ describe("platform.team.words.read", () => {
     expect(p.sent).toEqual([]);
   });
 
+  it("finds who does it by what they wrote about themselves, though they are on no list", async () => {
+    const p = filled({ about: [["u_vic", { v: 1, name: "Vic", does: "Lights and sound", reach: "Mornings" }], ["u_ben", { v: 1, name: "Ben", does: "Invoices" }], ["u_leo", { v: 1, name: "Leo", does: "Sound" }]], status: [["u_vic", { v: 1, text: "Out", at: 1 }]] });
+    // Leo left, so he is not named.
+    expect(await read(p, { about: "sound?" })).toMatchObject({ ask: [], people: [{ name: "Vic", about: { does: "Lights and sound", reach: "Mornings" }, status: { text: "Out" } }], total: 1 });
+    expect((await read(p, { about: "billing" })).ask).toEqual([expect.objectContaining({ ask: "Ben", about: { does: "Invoices" } })]);
+    expect(await read(p)).not.toHaveProperty("people");
+    const cannot = await read(filled({ refuse: { "core/about": { status: 503, code: "upstream_error", message: "No." } } }), { about: "billing" });
+    expect([cannot.ask.length, cannot.gaps]).toEqual([1, ["What people wrote about themselves could not be read just now."]]);
+  });
+
   it("says what could not be read, and fails when that is everything", async () => {
     const no = { status: 503, code: "upstream_error", message: "Try later." };
     const r = await read(filled({ refuse: { "core/words": no } }));
@@ -72,6 +82,8 @@ describe("platform.team.words.explain", () => {
     expect(p.rooms.words.get("word:c")?.value).toEqual({ v: 1, word: "zed", means: "The last letter", asked: ben, byName: "Asha", via: "Mini agent" });
     expect(await explain(p, { title: "QBR", text: "Quarterly review.\nIn the first week." })).toEqual({ word: "QBR", means: "Quarterly review.\nIn the first week." });
     expect((await read(p, { about: "qbr" })).words).toMatchObject([{ word: "QBR", writtenBy: "You", via: "Mini agent" }]);
+    // Where a teammate who adds it at the same moment would write it too: then the Portal takes one of them.
+    expect(p.rooms.words.has(wordId([], "qbr", () => "x"))).toBe(true);
   });
 
   it("changes no word that is explained, and writes only what the card showed", async () => {

@@ -3,8 +3,8 @@
 // "Share a recipe as a file" writes (recipeFile.ts): no ids, routines, runs or typed inputs, and no secrets. What comes back was
 // written by others: it is read like any file, never run, and becomes a recipe of the person's own only once they add a copy.
 //
-// The same room holds the changes teammates suggest (suggestions.ts), the results of runs they share (teamResults.ts) and who runs
-// a shared recipe (teamRuns.ts).
+// The same room holds the changes teammates suggest (suggestions.ts), the results of runs they share (teamResults.ts), who runs
+// a shared recipe (teamRuns.ts), who covers for them (teamCover.ts) and what someone asks the team before a run (teamAsks.ts).
 //
 // Whose an entry is goes by the portal's word (`entry.by`), never by what the entry says of itself.
 import type { CollabRoomOptions, Kv, MiniCollab } from "@mini/sdk";
@@ -15,6 +15,8 @@ import { type OpenedRecipe, makeRecipeFile, readRecipeFile, stepRows } from "./r
 import { changeWords, diffValues } from "./runDiff";
 import { eachLong, whenWords } from "./stepEach";
 import { type AnswerValue, type Offer, type Suggestion, type SuggestionValue, answerId, asOpened, authorOf, hasChanges, isRecord, noteToSend, personName, readAnswer, readSuggestion, sameContent, sorted, spent, suggestId, suggestionList } from "./suggestions";
+import { ANSWER_MOST, type AskValue, QUESTION_MOST, type ReplyValue, type TeamAsk, asWritten, askId, askList, askerOf, cleanQuestion, readAsk, readReply, replyId } from "./teamAsks";
+import { type Cover, type CoverOffer, type CoverValue, type CoverWord, type CoversValue, type OfferValue, type Times, coverId, coverList, coversId, coversValue, offerId, offerList, readCover, readCovers, readOffer, spentCover } from "./teamCover";
 import { type RunsValue, type TeamRunner, readRuns, runnerList, runsId } from "./teamRuns";
 import { type NewResult, type ResultValue, type TeamResult, cleanLine, cleanText, readResult, resultId, resultList, secretIn } from "./teamResults";
 
@@ -66,6 +68,30 @@ export interface TeamRecipes {
   /** Say that this person runs a shared recipe, and when, in place of what they said before. */
   tellRuns(item: string, when: string): Promise<void>;
   stopRuns(item: string): Promise<void>;
+  /** The asks for cover that are not over, and who offers it. What changes them needs a connection: both sides have to see the same. */
+  covers(): Cover[];
+  offers(): CoverOffer[];
+  offerCover(item: string, to: string): Promise<void>;
+  stopOffering(o: CoverOffer): Promise<void>;
+  askCover(item: string, times: Times, until: { until: number; day: string }): Promise<void>;
+  /** Tell the team that this person's own runs are skipped while somebody covers. */
+  skipsOwn(c: Cover): Promise<void>;
+  /** Take the ask back: this person runs it themselves. */
+  stopCover(c: Cover): Promise<void>;
+  /** Say yes to an ask. Rejects when somebody else was first, or it is gone. */
+  coverFor(c: Cover): Promise<void>;
+  /** Tell how this person's own cover stands, as its yes said it would. */
+  tellCover(c: Cover, word: CoverWord): Promise<void>;
+  stopCovering(c: Pick<Cover, "item" | "person">): Promise<void>;
+  /** What people ask the team, newest first, each with its answers. */
+  asks(): TeamAsk[];
+  /** Ask the team. `on`: what it is for (`askedFor`). `instead`: this person's own questions that make room for it, once it is there. */
+  ask(text: string, on: string, instead: readonly string[]): Promise<void>;
+  /** Close a question of one's own. Its answers go with it. */
+  stopAsking(key: string): Promise<void>;
+  /** Answer a question, in place of what this person answered before. `read`: the question as they read it. */
+  reply(ask: string, text: string, read?: string): Promise<void>;
+  takeBack(ask: string): Promise<void>;
   onChange(f: () => void): () => void;
   close(): void;
 }
@@ -131,8 +157,8 @@ export type TellDid = (words: string, item: { key: string; title: string }) => v
 export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">, tell?: TellDid): Promise<TeamRecipes | null> {
   const scope = collab.scope(), me = scope.self?.id;
   if (scope.kind === "personal" || !me) return null;
-  type Value = SharedValue | SuggestionValue | AnswerValue | ResultValue | RunsValue;
-  const options: CollabRoomOptions<Value> = { scope: "team", presenceMs: 0, maxEntryBytes: ENTRY_MOST, validate: (_id, v) => (read(v) || readSuggestion(v) || readAnswer(v) || readResult(v) || readRuns(v) ? null : "not a shared recipe") };
+  type Value = SharedValue | SuggestionValue | AnswerValue | ResultValue | RunsValue | AskValue | ReplyValue | CoverValue | CoversValue | OfferValue;
+  const options: CollabRoomOptions<Value> = { scope: "team", presenceMs: 0, maxEntryBytes: ENTRY_MOST, validate: (_id, v) => (read(v) || readSuggestion(v) || readAnswer(v) || readResult(v) || readRuns(v) || readAsk(v) || readReply(v) || readCover(v) || readCovers(v) || readOffer(v) ? null : "not a shared recipe") };
   const room = await collab.room<Value, never>(TEAM_ROOM, options);
   const by = personName(scope.self?.name) || "A teammate";
   const heard = new Set<() => void>();
@@ -147,7 +173,29 @@ export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">
   const onRecipe = (id: string, words: string, key: string) => { const t = list().find((x) => x.key === key); if (t && !t.waiting) say(id, words, { key, title: t.opened.recipe.title }); };
   const drop = (id: string) => tried(async () => { if (room.get(id)?.by === me) await room.remove(id); });
   const list = () => teamList(room.entries(), me);
-  const tidy = async () => { for (const id of spent(room.entries(), me, new Set(list().map((t) => t.key)))) await room.remove(id).catch(() => undefined); };
+  const close = async (key: string) => {
+    if (askerOf(key) !== me) return;
+    await drop(key);
+    // Left behind, an answer is shown nowhere, and whoever wrote it clears it with what they do next.
+    for (const e of room.entries()) if (e.id === replyId(key, e.by)) await room.remove(e.id).catch(() => undefined);
+  };
+  const tidy = async () => { const shared = new Set(list().map((t) => t.key)); for (const id of [...spent(room.entries(), me, shared), ...spentCover(room.entries(), me, shared)]) await room.remove(id).catch(() => undefined); };
+  const connected = () => { if (room.status !== "live") throw new Error("You are not connected. Try again once you are back online, so that you both see the same."); };
+  /** Written for good, or not at all: what would wait for a connection is taken back. `ifSeq`: only over what was read. */
+  const now = async (id: string, value: Value, ifSeq?: number) => {
+    connected();
+    const before = room.get(id);
+    await tried(async () => {
+      const e = await room.update(id, value, ifSeq === undefined ? undefined : { ifSeq });
+      if (!e.pending) return;
+      await (before?.by === me ? room.update(id, before.value) : room.remove(id)).catch(() => undefined);
+      throw new Error("not stored");
+    });
+  };
+  const gone = async (id: string) => { connected(); await drop(id); };
+  const covers = () => coverList(room.entries(), me);
+  const still = (c: Cover) => covers().find((x) => x.item === c.item && x.person === c.person && x.id === c.id);
+  const shared = (item: string) => { if (!list().some((t) => t.key === item)) throw new Error("This recipe is not shared any more."); };
   return {
     canWrite: () => room.capabilities.canWrite && room.status !== "closed" && room.status !== "access-removed",
     status: () => room.status,
@@ -206,6 +254,81 @@ export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">
       await tidy();
     },
     stopRuns: (item) => drop(runsId(item, me)),
+    covers,
+    offers: () => offerList(room.entries(), me),
+    async offerCover(item, to) {
+      shared(item);
+      const id = offerId(item, to, me);
+      await now(id, { v: 1, kind: "offer", by });
+      onRecipe(id, "offered to cover for a teammate", item);
+      await tidy();
+    },
+    stopOffering: (o) => gone(offerId(o.item, o.to, me)),
+    async askCover(item, times, until) {
+      shared(item);
+      const value = readCover({ v: 1, kind: "cover", id: newId("c"), by, ...until, ...times });
+      if (!value) throw new Error("Choose a day within a year.");
+      const id = coverId(item, me);
+      await now(id, value);
+      onRecipe(id, "asked for cover", item);
+      await tidy();
+    },
+    async skipsOwn(c) {
+      const cur = still(c), id = coverId(c.item, me), value = readCover(room.get(id)?.value);
+      if (!cur?.who || !value) throw new Error("Nobody covers for you any more, so your own runs go on.");
+      await now(id, { ...value, skips: true });
+    },
+    stopCover: (c) => gone(coverId(c.item, me)),
+    async coverFor(c) {
+      connected();
+      shared(c.item);
+      const cur = still(c), id = coversId(c.item, c.person);
+      if (!cur) throw new Error(`${c.by} does not ask for cover any more, so nothing was turned on.`);
+      // This person too, in another window: a second yes would turn a second routine on.
+      if (cur.who) throw new Error(cur.who.mine ? `You cover for ${c.by} already.` : `${cur.who.by} said yes first, so nothing was turned on here.`);
+      // Over an answer to an earlier ask, or over none: of two people at once the portal takes only the first.
+      try { await now(id, coversValue(by, c.id, { on: true }), room.get(id)?.seq ?? 0); }
+      catch (e) { const who = still(c)?.who; throw who && !who.mine ? new Error(`${who.by} said yes first, so nothing was turned on here.`) : e; }
+      if (!still(c)?.who?.mine) throw new Error(`${c.by} does not ask for cover any more, so nothing was turned on.`);
+      onRecipe(id, "covers for a teammate", c.item);
+      await tidy();
+    },
+    async tellCover(c, word) {
+      const id = coversId(c.item, c.person), cur = still(c);
+      if (!cur?.who?.mine) throw new Error(`You do not cover for ${c.by} any more.`);
+      await now(id, coversValue(by, c.id, word), room.get(id)?.seq ?? 0);
+      if (!word.on) await tidy();
+    },
+    stopCovering: (c) => gone(coversId(c.item, c.person)),
+    asks: () => askList(room.entries(), me),
+    async ask(text, on, instead) {
+      const value = readAsk({ v: 1, kind: "ask", by, text, on });
+      if (!value) throw new Error("There is nothing to ask yet. Write your question.");
+      if ([...text.trim()].length > QUESTION_MOST) throw new Error("This question is too long. Shorten it first.");
+      if (secretIn(value.text)) throw new Error("This holds what looks like a password or key. Take it out, then ask.");
+      // Two windows can both offer to ask: a second question would hide the answers to the first.
+      if (on && askList(room.entries(), me).some((a) => a.mine && a.on === on && !instead.includes(a.key))) throw new Error("You ask the team for this already. Cancel this to see the answers.");
+      const id = askId(newId("q"), me);
+      await put(id, value);
+      say(id, "asked the team something", { key: id, title: value.text });
+      for (const key of instead) await close(key).catch(() => undefined);
+      await tidy();
+    },
+    stopAsking: close,
+    async reply(ask, text, read) {
+      const to = room.get(ask), question = to && askerOf(ask) === to.by ? cleanQuestion(readAsk(to.value)?.text) : "";
+      if (!question) throw new Error("This question is closed, so it takes no more answers.");
+      if (read !== undefined && read !== question) throw new Error("The question changed while you wrote. Read it again, then send your answer.");
+      const value: ReplyValue = { v: 1, kind: "reply", by, text: cleanText(text), to: asWritten(to?.value) };
+      if (!value.text) throw new Error("There is no answer yet. Write one first.");
+      if (value.text.length > ANSWER_MOST) throw new Error("This answer is too long. Shorten it first.");
+      if (secretIn(value.text)) throw new Error("This holds what looks like a password or key. Take it out, then send it.");
+      const id = replyId(ask, me), before = room.get(id);
+      await put(id, value);
+      if (!before) say(id, "answered", { key: ask, title: question });
+      await tidy();
+    },
+    takeBack: (ask) => drop(replyId(ask, me)),
     onChange(f) { heard.add(f); const off = (["change", "access", "status", "replaced"] as const).map((t) => room.subscribe(t, () => f())); return () => { heard.delete(f); for (const o of off) o(); }; },
     close: () => room.close(),
   };
@@ -295,7 +418,8 @@ function lines(r: Recipe): Map<string, string> {
   put("Description", r.description);
   for (const i of r.inputs) put(`What it asks you for, ${i.label}`, inputHolds(i));
   for (const s of r.steps) {
-    const step = put(`Step “${s.label ?? s.action}”`, [s.action, s.ask ? "asks first" : "", s.onFail === "retry" ? "tries again" : s.onFail ? "carries on" : ""].filter(Boolean).join(", "));
+    const step = put(`Step “${s.label ?? s.action}”`, [s.action, s.onFail === "retry" ? "tries again" : s.onFail ? "carries on" : ""].filter(Boolean).join(", "));
+    put(`${step}, its “Ask me first”`, s.ask ? "on" : "");
     put(`${step}, when it runs`, [s.each ? eachLong(s.each) : "", s.when ? whenWords(s.when, r.inputs) : ""].filter(Boolean).join(", "));
     for (const row of stepRows(s.input)) if (row.value) put(`${step}, ${row.label}`, row.value);
   }

@@ -2,6 +2,7 @@
 // entries are activities of the shell's own (islandActivities.ts), made here from Platform tools' list of reminders.
 import type { ActivityEventBody } from "@mini/sdk/activities";
 import type { MiniEvent } from "@mini/types";
+import { readAbout, type ReminderAbout } from "@mini/types/reminderAbout";
 
 /** The registry's owner name for them. No app has this id: a press is answered by the shell (`shellActivities`). */
 export const TIMER_OWNER = "core.timer";
@@ -14,14 +15,14 @@ export const NEAR_MS = 60 * 60_000;
 export const TIMERS_MAX = 3;
 export const LATE_MS = 2 * 60_000;
 
-export interface Timer { id: string; text: string; at: number }
+export interface Timer { id: string; text: string; at: number; about?: ReminderAbout }
 
 /** The one-time reminders of an answer, soonest first. One that repeats is a habit, not a timer, and never counts down. */
 export function readTimers(out: unknown): Timer[] {
   const list = (out as { reminders?: unknown } | null | undefined)?.reminders;
   if (!Array.isArray(list)) return [];
-  return list.flatMap((r: { id?: unknown; text?: unknown; when?: unknown; nextAt?: unknown } | null) =>
-    (r && typeof r.id === "string" && r.id && typeof r.text === "string" && r.when === "Once" && typeof r.nextAt === "number" ? [{ id: r.id, text: r.text, at: r.nextAt }] : []))
+  return list.flatMap((r: { id?: unknown; text?: unknown; when?: unknown; nextAt?: unknown; about?: unknown } | null) =>
+    (r && typeof r.id === "string" && r.id && typeof r.text === "string" && r.when === "Once" && typeof r.nextAt === "number" ? [{ id: r.id, text: r.text, at: r.nextAt, ...(readAbout(r.about) ? { about: readAbout(r.about) } : {}) }] : []))
     .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
 }
 
@@ -58,8 +59,9 @@ export const NOTICE_MS = 60_000;
 /** What a reminder that has just come says, when a notice from `appId` is one; anything else is null. */
 export const remindedOf = (appId: string | undefined, text: string): string | null => (appId === REMINDERS_APP && text.startsWith("Reminder: ") && text.length > 10 ? text.slice(10) : null);
 
-/** What "Again in 10 min" sets. An unnamed timer is called after its length, so it takes the new one. */
-export const againInput = (text: string, now: number) => ({ text: text.replace(/^\d+-(?:minute|hour) timer is up$/, "10-minute timer is up"), at: new Date(now + AGAIN_MS).toISOString() });
+export const HOUR_MS = 60 * 60_000;
+/** What "Again in 10 min" and "In 1 hour" set. An unnamed timer is called after its length, so it takes the new one. */
+export const againInput = (text: string, now: number, about?: ReminderAbout, wait: number = AGAIN_MS) => ({ ...(about ? { about } : {}), text: text.replace(/^\d+-(?:minute|hour) timer is up$/, wait === HOUR_MS ? "1-hour timer is up" : "10-minute timer is up"), at: new Date(now + wait).toISOString() });
 
 /** True for the event that says a reminder was set, taken off or shown, whoever did it. */
 export function remindersChanged(ev: MiniEvent): boolean {

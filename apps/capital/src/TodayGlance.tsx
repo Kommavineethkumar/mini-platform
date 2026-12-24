@@ -25,7 +25,7 @@ export function NowCard({ hours, onClose }: { hours: Row[]; onClose?: (hour: Row
   const live = currentHour(hours, now);
   if (!live) return null;
   const left = `${minutes(live.remaining)} left`;
-  return <section class="now-card" aria-label="Current hour">
+  return <section class="now-card" data-flip-key="now" aria-label="Current hour">
     <p class="now-head"><span class="now-label">Now</span><strong>{String(live.hour.intention)}</strong>
       {onClose && <button type="button" class="now-close" aria-label={`Close out ${String(live.hour.intention)} now`} onClick={() => onClose(live.hour)}>Close out</button>}</p>
     <progress max={60} value={live.elapsed} aria-label="Time used this hour" aria-valuetext={`${minutes(live.elapsed)} in, ${left}`} />
@@ -33,11 +33,12 @@ export function NowCard({ hours, onClose }: { hours: Row[]; onClose?: (hour: Row
   </section>;
 }
 
-/** Up to four of the person's most-used intentions; a tap fills the intention and its category. */
-export function IntentionChips({ hours, intention, onPick }: { hours: Row[]; intention: string; onPick: (pick: QuickIntention) => void }) {
-  const picks = topIntentions(hours);
-  if (picks.length === 0) return null;
+/** Up to four of the person's most-used intentions; a tap fills the intention and its category. `first`: what gets the week to the hours wanted, with its reason (Labs). */
+export function IntentionChips({ hours, intention, onPick, first }: { hours: Row[]; intention: string; onPick: (pick: QuickIntention) => void; first?: { title: string; category: string; note: string } | null }) {
+  const picks = topIntentions(hours).filter(p => p.intention.toLowerCase() !== first?.title.toLowerCase());
+  if (picks.length === 0 && !first) return null;
   return <fieldset class="intent-chips" aria-label="Recent intentions">
+    {first && <button key="first" type="button" class="intent-chip" aria-pressed={intention.trim() === first.title} title={`${first.title}. ${first.note}`} onClick={() => onPick({ intention: first.title, category: first.category })}>{first.title}<span class="quiet"> · {first.note}</span></button>}
     {picks.map(p => <button key={p.intention} type="button" class="intent-chip" aria-pressed={intention.trim() === p.intention} onClick={() => onPick(p)}>{p.intention}</button>)}
   </fieldset>;
 }

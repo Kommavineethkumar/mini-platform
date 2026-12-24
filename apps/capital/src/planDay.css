@@ -10,7 +10,7 @@
 .pd-day > p { margin: 0; }
 .pd-day > .pd-kept { margin-bottom: var(--sp-3); font-size: var(--fs-sm); }
 .pd-day > ol { margin: 0 0 var(--sp-3); padding: 0; list-style: none; }
-.pd-day li { display: grid; grid-template-columns: 112px minmax(0, 1fr) minmax(0, 200px) auto; align-items: center; gap: var(--sp-2); padding: var(--sp-15) 0; border-top: 1px solid var(--hair); }
+.pd-day li { display: grid; grid-template-columns: 112px minmax(0, 1fr) minmax(0, 200px) auto; align-items: center; gap: var(--sp-2); padding: var(--sp-15) 0; border-top: 1px solid var(--hair-0); }
 .pd-day li:first-child { border-top: 0; padding-top: 0; }
 .pd-day li > strong { font-size: var(--fs-body); font-weight: var(--fw-medium); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .pd-day li > .pd-time, .pd-day li > .pd-cat { font-size: var(--fs-sm); text-overflow: ellipsis; }

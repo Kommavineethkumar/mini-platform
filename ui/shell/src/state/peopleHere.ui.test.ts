@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // "Who is here" at work: what this window sends and when, who it shows, and following someone.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { batch } from "@preact/signals";
+import { batch, effect } from "@preact/signals";
 import { COLLAB_LIMITS } from "@mini/types";
 import { HostError, api } from "../api/client";
 import { lockedNow } from "./audience";
@@ -9,9 +9,9 @@ import { resetCollab, setAppCollabMode } from "./collabScope";
 import { beatCoreRoom } from "./coreRooms";
 import { PRESENCE_TTL_MS } from "./inboxLogic";
 import { FOLLOW_IDLE_MS } from "./peopleHereLogic";
-import { SHOW_OPEN_KEY, __resetPeopleHereForTests, follow, followedPerson, following, goToPerson, peopleHere, setShowOpen, showOpen, stopFollowing, wirePeopleHere } from "./peopleHere";
+import { SHOW_OPEN_KEY, __resetPeopleHereForTests, follow, followedPerson, followersHere, following, goToPerson, peopleHere, peopleReached, setShowOpen, showOpen, stopFollowing, wirePeopleHere } from "./peopleHere";
 import { sharedForgot, sharedSaid, sharedViews } from "./sharedItems";
-import { apps, contexts, eventTaps, focused, focusedId, layout } from "./store";
+import { apps, connection, contexts, eventTaps, focused, focusedId, layout } from "./store";
 import { must } from "../testSupport";
 
 vi.mock("./coreRooms", async (orig) => ({ ...(await orig<typeof import("./coreRooms")>()), beatCoreRoom: vi.fn(async () => {}) }));
@@ -51,7 +51,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: 10_000_000 });
   vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { headers: { "content-type": "application/json" } })));
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (hidden ? "hidden" : "visible") });
-  hidden = false; locked.value = false;
+  hidden = false; locked.value = false; connection.value = "online";
   contexts.value = tree(team);
   apps.value = [app(CANVAS, "Canvas"), app(TERM, "Terminal"), app("dev.mini.vault", "Vault")] as never;
   show("p1");
@@ -143,6 +143,68 @@ describe("what is sent", () => {
     beats.mockClear();
     await vi.advanceTimersByTimeAsync(COLLAB_LIMITS.presenceMs * 3);
     expect(beats.mock.calls.filter((c) => !c[2].bye).length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("what it costs", () => {
+  const MIN = 60_000, tick = COLLAB_LIMITS.presenceMs;
+  const signedIn = (status: string) => { const t = tree(team) as unknown as { accounts: { status?: string }[] }; must(t.accounts[0]).status = status; return t as never; };
+  it("sends nothing while Mini is offline, and says where the person is once it is back", async () => {
+    await start();
+    for (const [off, on] of [[() => { connection.value = "reconnecting"; }, () => { connection.value = "online"; }], [() => { contexts.value = signedIn("offline"); }, () => { contexts.value = signedIn("online"); }]] as const) {
+      off(); beats.mockClear();
+      await vi.advanceTimersByTimeAsync(10 * MIN);
+      share("p1", `at-${beats.mock.calls.length}`);
+      await vi.advanceTimersByTimeAsync(10 * MIN);
+      expect(beats).not.toHaveBeenCalled();
+      on();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(beats).toHaveBeenCalledTimes(1);
+      expect(last().body.live).toMatchObject({ app: CANVAS });
+    }
+  });
+  it("comes back by itself after an answer that said nothing about the room", async () => {
+    await start();
+    for (const status of [401, 413]) {
+      beats.mockRejectedValue(new HostError(status, { code: "x", message: "No" } as never));
+      await vi.advanceTimersByTimeAsync(tick);
+      beats.mockClear(); beats.mockResolvedValue(undefined);
+      await vi.advanceTimersByTimeAsync(tick * 2);
+      expect(beats, String(status)).toHaveBeenCalledTimes(2);
+    }
+  });
+  it("asks a room that was closed again once the Portal was away and is back", async () => {
+    beats.mockRejectedValue(new HostError(404, { code: "not_found", message: "No" } as never));
+    await start();
+    beats.mockClear(); beats.mockResolvedValue(undefined);
+    for (const t of [...eventTaps]) t({ type: "portal.resync", account: "acc" } as never);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(beats).toHaveBeenCalledTimes(1);
+  });
+  it("an app that changes its title every second does not send every second", async () => {
+    await start();
+    beats.mockClear();
+    for (let i = 0; i < 300; i++) { share("p1", "clock", `12:0${i}`); await vi.advanceTimersByTimeAsync(1000); }
+    expect(beats.mock.calls.length).toBeLessThanOrEqual(5 * 20);
+    // Left alone for a while, the next change is told within a second again.
+    await vi.advanceTimersByTimeAsync(MIN); beats.mockClear();
+    share("p1", "plan"); await vi.advanceTimersByTimeAsync(1000);
+    expect(last().body.live).toMatchObject({ key: "plan" });
+  });
+  it("25 people who stay where they are draw nothing again, and one who moves draws once", async () => {
+    await start();
+    const say = (key = "plan") => { for (let i = 0; i < 25; i++) hear(at(key, { since: 5, with: "u_me" }), { id: `p${i}`, name: `Person ${i}` }); };
+    say();
+    let drawn = 0;
+    const stop = effect(() => { peopleHere.value; peopleReached.value; followersHere.value; drawn++; });
+    drawn = 0;
+    for (let i = 0; i < 9; i++) { await vi.advanceTimersByTimeAsync(tick); say(); }
+    expect(drawn).toBe(0);
+    hear(at("budget", { since: 9, with: "u_me" }), { id: "p3", name: "Person 3" });
+    expect(drawn).toBe(1);
+    hear(undefined, { id: "p3", bye: true });
+    expect(peopleHere.value).toHaveLength(24);
+    stop();
   });
 });
 

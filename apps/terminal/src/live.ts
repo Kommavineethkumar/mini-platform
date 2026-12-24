@@ -1,7 +1,7 @@
 // One xterm.js instance bound to one host PTY session. Output arrives as binary frames over the PTY websocket (see
 // ptylink.ts for the flow control that keeps a flood from burying the webview); keystrokes go back the same way.
 import { focusOrFirstKey } from "@mini/kit/src/firstKey";
-import { AfterFail } from "./afterFailBar";
+import type { AfterFail } from "./afterFailBar";
 import { outputText } from "./cmdStatus";
 import { FitAddon } from "@xterm/addon-fit";
 import type { ISearchOptions, SearchAddon } from "@xterm/addon-search";
@@ -87,9 +87,11 @@ export interface LiveHooks {
   /** Labs, Drop files to paste paths: something was dropped on this pane. Only names and URLs were read, never a file's contents. */
   onDropped?(drop: Dropped, id: string): void;
   /** Labs, Commands in this session and Errors you can open: a session's command log changed. */
-  onLogChange?(): void;
+  onLogChange?(id?: string): void;
   /** Labs, What to do after a command fails: its Run again and Ask the Agent were pressed in this session. */
   onRunAgain?(id: string): void;
+  /** Another app opened this session for this very command, to run it (task.ts). */
+  openedFor?(id: string, command: string | null): boolean;
   /** Run only the tests that failed again: the runner's own command for them, in the folder they ran in. */
   onRunOnly?(id: string, command: string, cwd: string): void;
   /** Put this command at the prompt, for the person to start. */
@@ -161,6 +163,11 @@ let webglMod: Promise<typeof import("@xterm/addon-webgl")> | null = null;
 const loadWebgl = () => (webglMod ??= import("@xterm/addon-webgl"));
 let searchMod: Promise<typeof import("@xterm/addon-search")> | null = null;
 const loadSearch = () => (searchMod ??= import("@xterm/addon-search"));
+
+/** The line after a failure (Labs): loaded with its switch, and in the tests from the start, which look right after a command. */
+let afterFailMod: typeof import("./afterFailBar") | null = null;
+const loadAfterFail = async () => { afterFailMod ??= await import("./afterFailBar"); };
+if ((import.meta as unknown as { env?: { MODE?: string } }).env?.MODE === "test") void loadAfterFail();
 
 const realDeps: RendererDeps = {
   probe: (() => { let v: GlProbe | null = null; return () => (v ??= probeGl()); })(),
@@ -472,16 +479,16 @@ export class LiveSession {
 
   /** Make or drop the command log and the pinned line, as the Labs settings say. Off, neither exists and no mark is kept. */
   private syncCommandLabs(): void {
-    const { labsCommandList, labsStickyCommand, labsOpenErrors, labsLocalSite, labsOutputFilter, labsSetups, labsSayIt, labsSessionNote } = this.settings;
-    if (!(labsCommandList || labsStickyCommand || labsOpenErrors || labsLocalSite || labsOutputFilter || labsSetups || labsSayIt || labsSessionNote)) {
+    const { labsCommandList, labsStickyCommand, labsOpenErrors, labsLocalSite, labsOutputFilter, labsSetups, labsSayIt, labsSessionNote, labsAtWork } = this.settings;
+    if (!(labsCommandList || labsStickyCommand || labsOpenErrors || labsLocalSite || labsOutputFilter || labsSetups || labsSayIt || labsSessionNote || labsAtWork)) {
       this.sticky?.dispose(); this.sticky = null;
       this.log?.dispose(); this.log = null;
       return;
     }
-    this.log ??= new SessionLog(this.term, { cwd: () => this.cwd, changed: () => { this.sticky?.schedule(); this.o.hooks.onLogChange?.(); } });
+    this.log ??= new SessionLog(this.term, { cwd: () => this.cwd, changed: () => { this.sticky?.schedule(); this.o.hooks.onLogChange?.(this.id); } });
     const log = this.log;
     log.errors = labsOpenErrors;
-    log.localSites = labsLocalSite;
+    log.localSites = labsLocalSite || labsAtWork;
     if (labsStickyCommand) this.sticky ??= new StickyCommand(this.el, this.term, log, () => { if (this.id) this.o.hooks.onFocus?.(this.id); this.term.focus(); }, () => this.covering);
     else { this.sticky?.dispose(); this.sticky = null; }
     this.o.hooks.onLogChange?.();
@@ -489,8 +496,10 @@ export class LiveSession {
 
   private syncAfterFail(): void {
     if (!this.settings.labsAfterFail) { this.afterFail?.dispose(); this.afterFail = null; return; }
+    // The switch may have gone off, or the pane, by the time the code is here.
+    if (!afterFailMod) { void loadAfterFail().then(() => { if (!this.disposed) this.syncAfterFail(); }, () => { /* asked for again with the next session or setting */ }); return; }
     const h = this.o.hooks;
-    this.afterFail ??= new AfterFail(this.el, this.term, this.last, {
+    this.afterFail ??= new afterFailMod.AfterFail(this.el, this.term, this.last, {
       covering: () => this.covering,
       canAsk: () => h.askAvailable?.() ?? true,
       went: () => h.onFocus?.(this.id),
@@ -498,6 +507,7 @@ export class LiveSession {
       ask: () => h.onAskLast?.(this.id),
       tell: () => h.tellOf?.(this.id) ?? null,
       again: () => h.onRunAgain?.(this.id),
+      openedFor: (command) => h.openedFor?.(this.id, command) ?? false,
       only: (command, cwd) => h.onRunOnly?.(this.id, command, cwd),
       put: (command, cwd) => h.onPutNext?.(this.id, command, cwd),
       list: () => (this.settings.labsOpenErrors && h.onListErrors ? () => h.onListErrors?.() : null),
@@ -795,7 +805,7 @@ export class LiveSession {
 
   private key(e: KeyboardEvent): boolean {
     if (pasteChord(e, this.o.os)) return false; // the webview's own paste follows, and `onPaste` takes it
-    const sc = shortcutFor(e, this.o.os, this.term.hasSelection(), this.settings.labsCommandList, this.settings.labsSayIt, this.settings.labsScripts);
+    const sc = shortcutFor(e, this.o.os, this.term.hasSelection(), this.settings.labsCommandList, this.settings.labsSayIt, this.settings.labsScripts, this.settings.labsAtWork);
     if (!sc) return true;
     e.preventDefault();
     const h = this.o.hooks;

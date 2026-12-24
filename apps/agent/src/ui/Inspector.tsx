@@ -12,6 +12,7 @@ import { downloadText } from "./export";
 // context and permission rules), the rules that applied in the run (AGT-17), the agent's health as this view knows it,
 // and the open bot's health.
 import { Button, Dialog, EmptyPanel, Icon, IconButton, LinkButton, MenuItem, Pill, Popover, Tabs, ago, useSettle, SETTLE_SM } from "@mini/kit";
+import { useArrive } from "./motion";
 import type { ComponentChildren } from "preact";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { guideCovers } from "../core/team/guide";
@@ -95,7 +96,7 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
         <div>
           {head("Attempts")}
           <ol style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18, fontSize: "var(--fs-sm)" }}>
-            {run.attempts!.map((a) => <li>{a.model ?? "model"}{a.fallback ? " (fallback)" : ""}{a.compacted ? ", after a summary" : ""}{a.error ? `: ${a.error}` : ""}</li>)}
+            {run.attempts!.map((a) => <li>{a.model ?? "model"}{a.fallback ? " (backup)" : a.asked ? " (you chose it)" : ""}{a.compacted ? ", after a summary" : ""}{a.error ? `: ${a.error}` : ""}</li>)}
           </ol>
         </div>
       )}
@@ -168,7 +169,7 @@ function GoalCard({ goal, c, chatId }: { goal: Goal; c: Controller; chatId: stri
     `Continuations: ${goal.usage.continuations} / ${goal.limits.maxContinuations}`,
   ];
   return (
-    <section aria-label="Goal" style={{ border: "1px solid var(--agent-line)", borderRadius: "var(--r-xl)", background: "var(--raised)", padding: "var(--sp-3) var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", minWidth: 0 }}>
+    <section aria-label="Goal" style={{ border: "1px solid transparent", borderRadius: "var(--r-xl)", background: "var(--raised)", boxShadow: "var(--c-card-sh, var(--card-shadow))", padding: "var(--sp-3) var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", minWidth: 0 }}>
       {head("Goal")}
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start" }}>
         <div style={{ flex: 1, fontWeight: 650, overflowWrap: "anywhere" }}>{goal.objective}</div>
@@ -380,7 +381,7 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
         {empty("Could not read all saved snapshots.")}
         <Button size="sm" onClick={net.retry}>Retry saved snapshots</Button>
       </div>}
-      {net.diffs.map((diff) => <div key={diff.path}><DiffView diff={diff} maskNumbers onOpenInEditor={isFile(diff.path) && !leavesNothing(diff.unified) ? (p, line) => openFileAt(c, p, line, undefined, chatKinFrom(conv, s.runs, run)) : undefined} />{!diff.complete && <span>Incomplete: snapshots unavailable or too large.</span>}</div>)}
+      {net.diffs.map((diff) => <div key={diff.path}><DiffView diff={diff} maskNumbers onOpenInEditor={isFile(diff.path) && !leavesNothing(diff.unified) ? (p, line) => openFileAt(c, p, line, undefined, chatKinFrom(conv, s.runs, run), run) : undefined} />{!diff.complete && <span>Incomplete: snapshots unavailable or too large.</span>}</div>)}
       {unavailablePaths.map(path => <div class="muted" key={path}>{shownMasked(path)}: Incomplete: snapshots unavailable.</div>)}
       {!net.diffs.length && !unavailablePaths.length && !net.checking && !net.retry && empty("No net changes in available snapshots.")}
       <details class="ag-fold ag-step-diffs"><summary>Individual step diffs</summary>
@@ -392,7 +393,7 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
         const note = notes[path];
         return (
           <div key={st.id} class="ag-change" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
-            <DiffView diff={diff} maskNumbers onOpenInEditor={(p, line) => openFileAt(c, p, line, undefined, chatKinFrom(conv, s.runs, run))} />
+            <DiffView diff={diff} maskNumbers onOpenInEditor={(p, line) => openFileAt(c, p, line, undefined, chatKinFrom(conv, s.runs, run), run)} />
             {kept(path) && (
               <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", flexWrap: "wrap", fontSize: "var(--fs-meta)" }}>
                 {note && <span class="ag-change-note" role={note.conflict ? "alert" : "status"} style={{ flex: 1, minWidth: 0, color: note.conflict ? "var(--danger-ink)" : "var(--muted)" }}>{shownMasked(note.text)}</span>}
@@ -857,6 +858,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
   // Over the thread (`sheet`) it takes the keyboard when the keyboard opened it. Closed from inside, the keyboard goes back
   // to where it was, or to the header's Details button.
   const panel = useRef<HTMLElement>(null);
+  useArrive(panel);
   const cameFrom = useRef<HTMLElement | null>(null);
   const shown = !!s.inspectorOpen;
   useEffect(() => {
@@ -932,7 +934,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
             <>
               {agentsRun && runId && agentsRun.id !== runId && (
                 <div class="ag-agents-earlier" role="note">
-                  <span>Sub-agents of an earlier run.</span>
+                  <span>Helpers of an earlier run.</span>
                   {run ? <LinkButton onClick={() => c.set({ agentFocus: undefined })}>Show the latest run</LinkButton>
                     : <span>The latest run’s details aren’t available.</span>}
                 </div>

@@ -7,7 +7,7 @@ import type { BoardData, Ctx } from "../src/core";
 import { personalApi, personalKey } from "../src/personal";
 import { sentBy } from "../src/origins";
 import { privateKey, readPrivate, type PrivateWork } from "../src/privateWork";
-import { WORK_TASKS_MAX, madeAsked, tasksOfWork } from "../src/workTasks";
+import { LINKED_MAX, WORK_TASKS_MAX, linkedWork, madeAsked, tasksOfWork } from "../src/workTasks";
 import worker, { workerStore } from "../src/worker";
 import { PRIYA, fakePortal } from "./fake-portal";
 import { device, mineScope, teamNet } from "./team";
@@ -42,6 +42,26 @@ it("answers the tasks a note is on: open first, then as they were linked, with t
   ] });
   // A session is the same session under the name it has now.
   expect((await ask({ from: "creative", back: { session: "s1", title: "Retro, May", kind: "review" } }, p.ctxFor())).tasks.map((t) => t.id)).toEqual([login]);
+});
+
+it("knows an event by its id, whichever of its dates it is asked from", async () => {
+  const p = fakePortal(), day = (d: string): Work => ({ from: "schedule", title: "Standup", back: { eventId: "e1", day: d } });
+  await create({ title: "Fix login" }, p.ctxFor());
+  p.rooms.set(ROOM, rows(["tsk_1", day("2027-01-15"), 1]));
+  expect((await ask(about(day("2027-02-19")), p.ctxFor())).tasks.map((t) => t.id)).toEqual(["tsk_1"]);
+  expect((await ask({ from: "schedule", back: { eventId: "e2", day: "2027-01-15" } }, p.ctxFor())).total).toBe(0);
+});
+
+it("tells which tasks an event is on to Schedule and to the person alone, and refuses anyone else before anything is read", async () => {
+  const p = fakePortal(), day = "2027-01-15", kv = new Map<string, unknown>();
+  await create({ title: "Fix login" }, p.ctxFor());
+  p.rooms.set(ROOM, rows(["tsk_1", { from: "schedule", title: "Standup", back: { eventId: "e1", day } }, 1]));
+  const question = { from: "schedule", back: { eventId: "e1", day } } as const;
+  for (const actor of [{ kind: "user" } as WorkerCtx["actor"], app("dev.mini.schedule")]) expect((await ask(question, withKv(p, actor, kv))).total).toBe(1);
+  p.calls.length = 0;
+  for (const [actor, more] of [[{ kind: "agent" }, {}], [{ kind: "external", name: "x" }, {}], [app("dev.mini.notes"), {}], [app("dev.mini.schedule"), { task: "run_1" }], [{ kind: "user" }, { task: "run_1" }]] as const)
+    await expect(ask(question, withKv(p, actor as WorkerCtx["actor"], kv, more as Partial<WorkerCtx>)), JSON.stringify([actor, more])).rejects.toMatchObject({ code: "forbidden" });
+  expect(p.calls).toEqual([]);
 });
 
 it("answers a viewer too, and only reads", async () => {
@@ -99,7 +119,7 @@ it("lists twenty at most and says how many there are", async () => {
 
 it("refuses a question it cannot read, before anything is read", async () => {
   const p = fakePortal();
-  for (const bad of [undefined, {}, { from: "mail", back: {} }, { from: "toString", back: {} }, { from: "notes" }, { from: "notes", back: { noteId: "../n" } }, { from: "notes", back: { noteId: "n1", x: 1 } }])
+  for (const bad of [undefined, {}, { from: "mail", back: {} }, { from: "toString", back: {} }, { from: "notes" }, { from: "notes", back: { noteId: "../n" } }, { from: "notes", back: { noteId: "n1", x: 1 } }, { from: "schedule", back: { eventId: "e1", day: "2027-02-30" } }])
     await expect(ask(bad as Parameters<typeof ask>[0], p.ctxFor())).rejects.toMatchObject({ code: "invalid_input" });
   expect(p.calls).toEqual([]);
 });
@@ -241,8 +261,10 @@ it("makes the task when only the link cannot be kept, and says so", async () => 
 
 it("refuses an item it cannot read, or one of another app, before a task is made", async () => {
   const p = fakePortal();
-  for (const work of [null, "x", [], {}, { from: "creative", title: "x" }, { ...CARD, at: 1 }, { ...CARD, title: "two\nlines" }, { ...CARD, back: { ...CARD.back, card: "v:c1:me" } }, { ...NOTE, from: "mail" }])
+  for (const work of [null, "x", [], {}, { from: "creative", title: "x" }, { ...CARD, at: 1 }, { ...CARD, title: "two\nlines" }, { ...CARD, back: { ...CARD.back, card: "v:c1:me" } }, { ...NOTE, from: "mail" }, { from: "schedule", title: "Standup", back: { eventId: "e1", day: "2027-01-15" } }])
     await expect(makeFrom(p, { work }), JSON.stringify(work)).rejects.toMatchObject({ code: "invalid_input" });
+  // Not from Schedule itself either: only its own "Add to a task…" knows that everyone on this board sees the event.
+  await expect(makeFrom(p, { work: { from: "schedule", title: "Dentist", back: { eventId: "e1", day: "2027-01-15" } } }, { kind: "app", appId: "dev.mini.schedule" })).rejects.toMatchObject({ code: "invalid_input" });
   await expect(makeFrom(p, { work: NOTE }, { kind: "app", appId: "dev.mini.creative" })).rejects.toMatchObject({ code: "forbidden" });
   expect([p.tasks, p.calls]).toEqual([[], []]);
   expect((await makeFrom(p, { work: CARD }, { kind: "app", appId: "dev.mini.creative" })).linked).toBe(true);
@@ -265,4 +287,44 @@ it("keeps the link of a personal board where the board on this device reads it, 
   await room.update(old.key, stored(old));
   expect(room.get(old.key)?.seq).toBe(4);
   expect((await ask(about(CARD), ctx)).tasks.map((t) => t.id)).toEqual([task.id]);
+});
+
+describe("everything of one canvas board that is on a task", () => {
+  const linked = worker["teamboard.work.linked.v1"], TEAM = "canvas.team.abcdef";
+  const shapes = (go: string | undefined, board?: string): Work => ({ from: "canvas", title: "Login flow", back: { ...(go ? { go } : {}), ...(board ? { board } : {}) } });
+  it("is answered in one read, with each task as it stands: open first, then as they were linked, and one board at a time", async () => {
+    const p = fakePortal({ canWrite: false }), q = fakePortal();
+    for (const o of [{ title: "Ship it", column: "done" }, { title: "Fix login", column: "doing", assignee: "Priya" }, { title: "Tell support" }]) await create(o, q.ctxFor());
+    p.tasks.push(...q.tasks);
+    const [ship, login, support] = p.tasks.map((t) => t.id) as [string, string, string];
+    p.rooms.set(ROOM, rows([ship, shapes("s:1"), 1], [support, shapes("s:1"), 3], [login, shapes("s:2,s:3"), 2], [login, shapes(undefined), 4], [login, shapes("s:9", TEAM), 5], [login, NOTE, 6], ["tsk_gone", shapes("s:4"), 7]));
+    // Someone who may only view the Board hears the same, and nothing is written.
+    expect(await linked({ from: "canvas" }, p.ctxFor())).toEqual({ total: 4, links: [
+      { back: { go: "s:2,s:3" }, task: { id: login, title: "Fix login", column: "Doing", done: false, assignee: PRIYA.name } },
+      { back: { go: "s:1" }, task: { id: support, title: "Tell support", column: "To do", done: false } },
+      { back: {}, task: expect.objectContaining({ id: login }) },
+      { back: { go: "s:1" }, task: { id: ship, title: "Ship it", column: "Done", done: true } },
+    ] });
+    expect(p.calls.map((c) => `${c.method} ${c.path}`)).toEqual([`GET ${ROOM}`, "GET projects/prj_1/board"]);
+    expect(await linked({ from: "canvas", board: TEAM }, p.ctxFor())).toMatchObject({ total: 1, links: [{ back: { go: "s:9", board: TEAM } }] });
+  });
+  it("leaves out what one person linked for themselves alone", async () => {
+    const p = fakePortal();
+    await create({ title: "Fix login" }, p.ctxFor());
+    const kv = new Map<string, unknown>([[privateKey(p.ctxFor().context as Ctx), { v: 1, links: [{ task: "tsk_1", at: 1, app: "dev.mini.canvas", title: "Login flow", back: { view: "main", params: { go: "s:1" } } }] }]]);
+    expect(await linked({ from: "canvas" }, withKv(p, app("dev.mini.canvas"), kv))).toEqual({ links: [], total: 0 });
+  });
+  it("lists five hundred at most, and says how many there are", async () => {
+    const links = new Map([["a", Array.from({ length: LINKED_MAX + 3 }, (_, i) => linkOf("a", shapes(`s:${i + 1}`), i) as NonNullable<ReturnType<typeof linkOf>>)]]);
+    const data = { board: { columns: [{ id: "todo", name: "To do" }] }, tasks: [{ id: "a", title: "A", column: "todo" }] } as unknown as BoardData;
+    const r = await linkedWork(null, links, async () => data);
+    expect([r.links.length, r.total, r.links[0]?.back]).toEqual([LINKED_MAX, LINKED_MAX + 3, { go: "s:1" }]);
+  });
+  it("passes a refusal on, and refuses what it cannot read before anything is read", async () => {
+    const p = fakePortal(), ctx = p.ctxFor();
+    for (const bad of [undefined, {}, { from: "schedule" }, { from: "notes" }, { from: "canvas", board: "../x" }, { from: "canvas", board: 4 }]) await expect(linked(bad as never, ctx), JSON.stringify(bad)).rejects.toMatchObject({ code: "invalid_input" });
+    expect(p.calls).toEqual([]);
+    const refused: WorkerCtx = { ...ctx, cap: async <T,>() => ({ status: 403, body: { error: { code: "forbidden", message: "No." } } }) as T };
+    await expect(linked({ from: "canvas" }, refused)).rejects.toMatchObject({ code: "forbidden" });
+  });
 });

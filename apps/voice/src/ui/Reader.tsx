@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { VNode } from "preact";
 import { mini } from "@mini/sdk";
-import { ago, Banner, Button, Icon, IconButton, LinkButton, MenuItem, Popover, reducedMotion, Select, TextArea } from "@mini/kit";
+import { ago, Banner, Button, Icon, IconButton, LinkButton, MenuItem, Popover, reducedMotion, Select, TextArea, textPx } from "@mini/kit";
 import { appLabel, minutesLeft, readPasted, type Block, type Readable, type ToRead } from "../core/readAloud";
 import { isReading, type ReadingState } from "../core/reading";
 import { KEPT_DAYS, type KeptPlace } from "../core/readKept";
@@ -52,7 +52,7 @@ function NeedsVoice({ reader, host, onDownload }: { reader: ReaderState; host: P
         <span class="rd-tile" aria-hidden="true"><Icon name="speaker" size={18} /></span>
         <div class="grow wide">
           <h2 class="title">Mini needs a voice to read aloud</h2>
-          <p class="sub">{canDownload ? "This computer has none of its own. Download one, and what it reads never leaves this computer." : "This computer has none of its own. Add a provider that can speak, such as OpenAI, in Settings › Models. What it reads is sent there."}</p>
+          <p class="sub">{canDownload ? "This computer has none of its own. Download one, and what it reads never leaves this computer." : "This computer has none of its own. Add an AI service that can speak, such as OpenAI, in Settings › Models. What it reads is sent there."}</p>
         </div>
         {canDownload
           ? <Button size="sm" kind="primary" icon="download" onClick={onDownload}>Download a voice</Button>
@@ -297,7 +297,7 @@ function ReaderView({ reader, text, state: s, none, onVoice, onAdd }: { reader: 
           <IconButton icon="right" label="Forward a sentence" shortcut="ArrowRight" disabled={s.phase === "done" || s.at >= doc.sentences.length - 1} onClick={() => reading.forward()} />
           <span class="rd-gap" />
           {canKeep && <Button class="rd-keepit" kind="ghost" icon="bookmark" title="Keep the sentence being read as a note, a task or an event (K)" onClick={keep}>Keep this</Button>}
-          <Select ariaLabel="Speed" width={76} value={String(reader.rate)} options={READ_RATES.map((r) => ({ value: String(r), label: `${r}×` }))} onChange={(x) => reader.setRate(Number(x))} />
+          <Select ariaLabel="Speed" width={textPx(76)} value={String(reader.rate)} options={READ_RATES.map((r) => ({ value: String(r), label: `${r}×` }))} onChange={(x) => reader.setRate(Number(x))} />
         </div>
         <p class="sub num rd-say">{keptSaid ? <span role="status">{keptSaid}</span> : <>{readingLine(s, doc, reader.rate, reader.busy && !on, reader.coming)}{doc.code && s.phase !== "done" && " · Code is shown, not read"}</>}</p>
         {reader.sentTo && <p class="sub rd-say">Read by {reader.sentTo}. The text is sent there to be spoken.</p>}

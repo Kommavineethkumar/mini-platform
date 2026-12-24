@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { host } from "./labHost";
-import { putBack, without } from "../src/lengths";
+import { lengthKeys, putBack, without } from "../src/lengths";
 
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./labHost")).host.mini }));
 const { App } = await import("../src/App");
@@ -36,6 +36,35 @@ it("takes a saved length off, and Undo puts it back where it stood and picked as
   expect(button("Start 40m focus")).toBeDefined();
   expect(button("Undo")).toBeUndefined();
   expect(document.activeElement).toBe(button("Remove Wrting, 40 minutes"));
+});
+
+it("saves a length with Enter from either field, and goes to the one that is wrong", async () => {
+  await mount();
+  const name = root.querySelector<HTMLInputElement>(".custom-row label:not(.mins) input"), mins = root.querySelector<HTMLInputElement>(".custom-row .mins input");
+  if (!name || !mins) throw new Error("No fields");
+  const write = async (f: HTMLInputElement, text: string) => { await act(async () => { f.focus(); f.value = text; f.dispatchEvent(new Event("input", { bubbles: true })); }); };
+  const enter = async (more: object = {}) => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...more })); }); await flush(); };
+  await write(mins, "45"); await enter();
+  expect(host.store().get(KEY)).toEqual(SAVED);
+  expect(root.querySelector("#preset-error")?.textContent).toContain("Enter a name");
+  expect(document.activeElement).toBe(name);
+  await write(name, "Reading"); await write(mins, "5"); act(() => name.focus()); await enter();
+  expect(host.store().get(KEY)).toEqual(SAVED);
+  expect(document.activeElement).toBe(mins);
+  await write(mins, "45");
+  // Choosing a word in an input method is no save.
+  await enter({ isComposing: true });
+  expect(host.store().get(KEY)).toEqual(SAVED);
+  await enter();
+  expect(host.store().get(KEY)).toEqual([...SAVED, { title: "Reading", minutes: 45 }]);
+  expect(button("Start 45m focus")).toBeDefined();
+});
+
+it("starts with four lengths in plain words, each under Add or remove a length", async () => {
+  host.store().delete(KEY);
+  await mount();
+  expect(root.querySelector("details.custom > summary")?.textContent).toBe("Add or remove a length");
+  expect(rows()).toEqual(["Short block", "Deep block", "Long block", "Full hour"]);
 });
 
 it("keeps the last length: it has no Remove", async () => {
@@ -73,4 +102,10 @@ it("takes off and puts back by place, and never the only one", () => {
   expect(change?.next).toEqual(SAVED.slice(0, 2));
   // The list got shorter since: it goes to the end.
   expect(change && putBack(SAVED.slice(0, 1), change.removed)).toEqual([SAVED[0], SAVED[2]]);
+});
+
+it("names a length the same after another one is taken off, and tells two that are alike apart", () => {
+  const all = [{ title: "Deep", minutes: 50 }, { title: "Quick", minutes: 15 }, { title: "Quick", minutes: 15 }];
+  expect(new Set(lengthKeys(all)).size).toBe(3);
+  expect(lengthKeys(all.slice(1))).toEqual(lengthKeys(all).slice(1));
 });

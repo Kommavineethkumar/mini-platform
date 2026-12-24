@@ -180,9 +180,10 @@ pub enum Effect {
 #[derive(Debug, Clone, PartialEq)]
 enum State {
     Idle,
-    Capturing { gen: u64, waiting: BTreeSet<String>, shots: Vec<Shot>, deadline: Instant },
-    Painting { gen: u64, deadline: Instant },
-    Hidden { gen: u64 },
+    Capturing { gen: u64, pages: BTreeSet<String>, waiting: BTreeSet<String>, shots: Vec<Shot>, deadline: Instant },
+    Painting { gen: u64, pages: BTreeSet<String>, deadline: Instant },
+    /// `pages`: the ones a picture was asked for. One the app showed later has none (see [`Occlusion::refresh`]).
+    Hidden { gen: u64, pages: BTreeSet<String> },
     Lifted { gen: u64, region: Region },
 }
 
@@ -241,7 +242,7 @@ impl Occlusion {
     pub fn generation(&self) -> Option<u64> {
         match &self.state {
             State::Idle => None,
-            State::Capturing { gen, .. } | State::Painting { gen, .. } | State::Hidden { gen } | State::Lifted { gen, .. } => Some(*gen),
+            State::Capturing { gen, .. } | State::Painting { gen, .. } | State::Hidden { gen, .. } | State::Lifted { gen, .. } => Some(*gen),
         }
     }
 
@@ -260,12 +261,20 @@ impl Occlusion {
 
     /// The shell holds occlusion (first time, or a renewal). `visible` are the pages on screen now; `lift` says
     /// whether every open overlay can be drawn over live pages (used only in [`Mode::Lift`]). An overlay that cannot
-    /// joining a lifted shell turns the hold into snapshots; the other way round the snapshots stay until the end.
+    /// joining a lifted shell turns the hold into snapshots. Once only liftable ones are left (a dialog closed and its
+    /// toast is still up) the hidden pages come back live under them.
     pub fn on(&mut self, visible: Vec<String>, lift: bool, now: Instant) -> Vec<Effect> {
         self.lease_until = Some(now + LEASE);
         match self.state {
             State::Idle => {}
             State::Lifted { .. } if !lift => return self.lifted_to_snapshots(visible, now),
+            State::Hidden { .. } if lift && self.mode == Mode::Lift => {
+                self.gen += 1;
+                let gen = self.gen;
+                self.state = State::Lifted { gen, region: Region::default() };
+                // The shell drops its pictures when it hears it is lifted.
+                return vec![Effect::Show, Effect::Lift { gen }];
+            }
             _ => return vec![],
         }
         self.gen += 1;
@@ -275,6 +284,20 @@ impl Occlusion {
             return vec![Effect::Lift { gen }];
         }
         self.start_capturing(gen, visible, now)
+    }
+
+    /// Only small boxes (a toast) hold occlusion now, over pages that are hidden. A page the app showed meanwhile has no
+    /// picture, so its place would stay empty for as long as the box is up: show the pages and take new pictures. Each
+    /// page is asked for once, so one that gives no picture does not make them come and go.
+    pub fn refresh(&mut self, visible: Vec<String>, now: Instant) -> Vec<Effect> {
+        match &self.state {
+            State::Hidden { pages, .. } if visible.iter().any(|id| !pages.contains(id)) => {}
+            _ => return vec![],
+        }
+        self.gen += 1;
+        let mut fx = vec![Effect::Show];
+        fx.extend(self.start_capturing(self.gen, visible, now));
+        fx
     }
 
     /// The window could not lift its shell (no superview, a class it cannot extend): snapshots from now on, for this
@@ -314,10 +337,11 @@ impl Occlusion {
             // No picture to take: the shell still learns it may show its overlay at once. `visible` counts only the
             // system's own page views; a built-in Chromium page is a view of another kind and has no picture, so it is
             // hidden first, or it would stay in front of the overlay.
-            self.state = State::Hidden { gen };
+            self.state = State::Hidden { gen, pages: BTreeSet::new() };
             return vec![Effect::Hide, Effect::Paint { gen, shots: vec![] }];
         }
-        self.state = State::Capturing { gen, waiting: visible.iter().cloned().collect(), shots: vec![], deadline: now + SNAPSHOT_TIMEOUT };
+        let pages: BTreeSet<String> = visible.iter().cloned().collect();
+        self.state = State::Capturing { gen, waiting: pages.clone(), pages, shots: vec![], deadline: now + SNAPSHOT_TIMEOUT };
         vec![Effect::Snapshot { gen, ids: visible }]
     }
 
@@ -347,18 +371,18 @@ impl Occlusion {
     }
 
     fn start_painting(&mut self, now: Instant) -> Vec<Effect> {
-        let State::Capturing { gen, shots, .. } = std::mem::replace(&mut self.state, State::Idle) else { return vec![] };
+        let State::Capturing { gen, pages, shots, .. } = std::mem::replace(&mut self.state, State::Idle) else { return vec![] };
         let mut shots = shots;
         shots.sort_by(|a, b| a.id.cmp(&b.id));
-        self.state = State::Painting { gen, deadline: now + ACK_TIMEOUT };
+        self.state = State::Painting { gen, pages, deadline: now + ACK_TIMEOUT };
         vec![Effect::Paint { gen, shots }]
     }
 
     /// The shell says it painted the snapshots of generation `seq`.
     pub fn painted(&mut self, seq: u64) -> Vec<Effect> {
-        match self.state {
-            State::Painting { gen, .. } if gen == seq => {
-                self.state = State::Hidden { gen };
+        match &mut self.state {
+            State::Painting { gen, pages, .. } if *gen == seq => {
+                self.state = State::Hidden { gen: *gen, pages: std::mem::take(pages) };
                 vec![Effect::Hide]
             }
             _ => vec![],
@@ -371,7 +395,7 @@ impl Occlusion {
         match std::mem::replace(&mut self.state, State::Idle) {
             State::Idle => vec![],
             State::Capturing { gen, .. } | State::Painting { gen, .. } => vec![Effect::Clear { gen }],
-            State::Hidden { gen } => vec![Effect::Show, Effect::Clear { gen }],
+            State::Hidden { gen, .. } => vec![Effect::Show, Effect::Clear { gen }],
             State::Lifted { gen, .. } => vec![Effect::Lower, Effect::Clear { gen }],
         }
     }
@@ -381,12 +405,11 @@ impl Occlusion {
         if self.active() && self.lease_until.is_some_and(|t| now >= t) {
             return self.off();
         }
-        match &self.state {
+        match &mut self.state {
             State::Capturing { deadline, .. } if now >= *deadline => self.start_painting(now),
-            State::Painting { gen, deadline } if now >= *deadline => {
+            State::Painting { gen, pages, deadline } if now >= *deadline => {
                 // The acknowledgement got lost: the overlay matters more than a perfect swap.
-                let gen = *gen;
-                self.state = State::Hidden { gen };
+                self.state = State::Hidden { gen: *gen, pages: std::mem::take(pages) };
                 vec![Effect::Hide]
             }
             _ => vec![],
@@ -542,7 +565,7 @@ mod tests {
         let t0 = Instant::now();
         let mut o = Occlusion::with_mode(Mode::Lift);
         assert_eq!(o.on(vec!["a".into()], false, t0), vec![Effect::Snapshot { gen: 1, ids: vec!["a".into()] }]);
-        // a liftable overlay joining a snapshot hold does not flip it back
+        // nothing left but liftable ones before the pictures are up: the swap finishes first
         assert!(o.on(vec!["a".into()], true, t0).is_empty());
         o.off();
         // a lifted hold that a non-liftable overlay joins: down, the shell told, then pictures
@@ -553,6 +576,37 @@ mod tests {
         );
         assert!(!o.lifted() && o.region(2, region(&[rect(0.0, 0.0, 1.0, 1.0)], false)).is_empty());
         assert_eq!(o.mode(), Mode::Lift, "the next hold may lift again");
+    }
+
+    #[test]
+    fn a_page_comes_back_under_the_toast_a_dialog_leaves_behind() {
+        // An app hides its own page for its dialog, so the hold starts with nothing on screen.
+        let t0 = Instant::now();
+        let mut o = Occlusion::with_mode(Mode::Lift);
+        assert_eq!(o.on(vec![], false, t0), vec![Effect::Hide, Effect::Paint { gen: 1, shots: vec![] }]);
+        // Another beat of the dialog changes nothing. Saving closes it, the app shows its page, the toast holds on.
+        assert!(o.on(vec![], false, t0).is_empty() && o.hiding());
+        assert_eq!(o.on(vec!["a".into()], true, t0), vec![Effect::Show, Effect::Lift { gen: 2 }]);
+        assert!(o.lifted() && !o.hiding());
+        assert!(o.on(vec!["a".into()], true, t0).is_empty(), "its next beat");
+        assert!(o.refresh(vec!["a".into()], t0).is_empty(), "a live page needs no picture");
+        assert_eq!(o.off(), vec![Effect::Lower, Effect::Clear { gen: 2 }]);
+    }
+
+    #[test]
+    fn where_nothing_lifts_a_page_shown_under_a_toast_gets_a_picture_once() {
+        let t0 = Instant::now();
+        let mut o = Occlusion::new();
+        o.on(vec![], true, t0);
+        assert!(o.refresh(vec![], t0).is_empty());
+        assert!(o.on(vec!["a".into()], true, t0).is_empty());
+        assert_eq!(o.refresh(vec!["a".into()], t0), vec![Effect::Show, Effect::Snapshot { gen: 2, ids: vec!["a".into()] }]);
+        assert!(o.refresh(vec!["a".into()], t0).is_empty(), "already on its way");
+        // It gives none: the place stays empty, and the page does not blink with every beat.
+        assert_eq!(o.shot(2, "a", None, t0), vec![Effect::Paint { gen: 2, shots: vec![] }]);
+        assert_eq!(o.painted(2), vec![Effect::Hide]);
+        assert!(o.refresh(vec!["a".into()], t0).is_empty());
+        assert_eq!(o.refresh(vec!["a".into(), "b".into()], t0), vec![Effect::Show, Effect::Snapshot { gen: 3, ids: vec!["a".into(), "b".into()] }]);
     }
 
     #[test]

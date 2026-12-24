@@ -299,11 +299,11 @@ fn who_of_rule(actor_kind: &str) -> LineWho {
     LineWho { kind: actor_kind.to_string(), name: name.into(), id: None, harness: None }
 }
 
-fn who_of_actor(actor: &Actor) -> LineWho {
+fn who_of_actor(state: &HostState, actor: &Actor) -> LineWho {
     match actor {
         Actor::Agent { app_id, .. } => LineWho { kind: "agent".into(), name: actor.label(), id: Some(app_id.clone()), harness: None },
         Actor::External { agent_id, name } => LineWho { kind: "external".into(), name: name.clone(), id: Some(agent_id.clone()), harness: None },
-        Actor::App { app_id } => LineWho { kind: "app".into(), name: app_id.clone(), id: Some(app_id.clone()), harness: None },
+        Actor::App { app_id } => LineWho { kind: "app".into(), name: crate::app_words::asker(state, actor), id: Some(app_id.clone()), harness: None },
         Actor::User | Actor::System => LineWho { kind: "user".into(), name: "you".into(), id: None, harness: None },
     }
 }
@@ -440,7 +440,7 @@ pub fn line_from_task_yes(state: &HostState, r: &ApprovalRequest, now: i64) -> O
         id,
         source: "task".into(),
         decision: RuleDecision::Allow,
-        who: who_of_actor(&r.actor),
+        who: who_of_actor(state, &r.actor),
         kind,
         action: r.action.clone().or_else(|| r.capability.clone()).unwrap_or_default(),
         r#where: place.to_string(),
@@ -586,7 +586,7 @@ pub fn vouched(state: &HostState, r: &ApprovalRequest, now: i64) -> MiniResult<O
         r#ref: LineRef { store: "vouch".into(), id: r.id.clone() },
         source: "vouch".into(),
         decision: RuleDecision::Allow,
-        who: who_of_actor(&r.actor),
+        who: who_of_actor(state, &r.actor),
         kind,
         action: r.action.clone().unwrap_or_default(),
         where_label: where_label(&place),
@@ -988,10 +988,11 @@ const STAIN_UNDONE: &str = "stainUndone";
 fn rebuild_card(state: &HostState, r: &mut ApprovalRequest, ctx: &Context, app: &mini_contract::InstalledApp, def: &mini_contract::ActionDef, stain: &mini_contract::Stain) {
     let agent_id = crate::card::of(r).and_then(|c| c.agent_id);
     let own = crate::card::own_of(state, ctx);
+    let asker = crate::app_words::asker(state, &r.actor);
     if let Some(m) = r.detail.as_object_mut() {
         m.remove("card");
     }
-    crate::card::attach(r, &crate::card::CardInputs { app: Some(app), def: Some(def), stain: Some(stain), own: Some(&own), agent_id });
+    crate::card::attach(r, &crate::card::CardInputs { app: Some(app), def: Some(def), asker: Some(&asker), stain: Some(stain), own: Some(&own), agent_id, known: None });
 }
 
 /// `actions.invoke/unswap` `{ request }` (TRUST-HOST.md, Stain): Undo on the Agent's card for the swaps the person made on a

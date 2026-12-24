@@ -7,7 +7,7 @@
 import { computed, signal } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { HostError, api, explain, req } from "../api/client";
-import { readCoreRoom, readTeamRoom, teamRoomPath, writeCoreRoom, type CoreEntry } from "./coreRooms";
+import { readCoreRoom, readTeamRoom, startersIn, teamRoomPath, writeCoreRoom, type CoreEntry } from "./coreRooms";
 import { asHello, keptFor, mailKey, parseComing, waiting } from "./coming";
 import { HELLO_KEPT_MS, CREW_MAX, cleanWords, freeTasks, helloId, helloValue, isTold, lookAt, newcomers, noNews, parseCrews, parseHello, putCrew, type Crew, type CrewBook, type Hello } from "./firstDay";
 import { bare } from "./inboxLogic";
@@ -15,6 +15,7 @@ import { activeTeamScope, eventIn } from "./itemDiscussions";
 import { CORE } from "./layout";
 import { parseBoard, type BoardTask, type Member, type OnBoard } from "./newHere";
 import { STARTER_APPS } from "./starterApps";
+import { sameRead } from "./sameRead";
 import { placePath, starterAppHere } from "./starters";
 import { connection, toast } from "./store";
 import { randomWord } from "./starterValues";
@@ -24,15 +25,17 @@ const list = (v: unknown, key: string): Record<string, unknown>[] => { const l =
 const get = (scope: CollabScope, path: string) => api.portal<unknown>(scope.account ?? "", "GET", path);
 
 export const membersOf = (raw: unknown): Member[] => list(raw, "members").flatMap((m) => (typeof m.userId === "string" && typeof m.name === "string" ? [{ userId: m.userId, name: m.name, role: typeof m.role === "string" ? m.role : "", ...(typeof m.email === "string" && m.email ? { mail: m.email.toLowerCase() } : {}) }] : []));
+/** Who is listed at `path`, a project or a workspace. Several parts of Home ask for it at once (sameRead.ts). */
+export const membersIn = async (scope: CollabScope, path: string): Promise<Member[]> => membersOf(await sameRead(`members ${scope.account} ${path}`, () => get(scope, `${path}/members`)));
 /** Who is in a place. A project may be open to its whole workspace without naming anybody but the person: then it is the workspace's. */
 export async function peopleOf(scope: CollabScope, me: string): Promise<Member[]> {
-  const own = membersOf(await get(scope, `${placePath(scope)}/members`));
-  return scope.kind === "project" && !own.some((m) => m.userId !== me) ? membersOf(await get(scope, `workspaces/${encodeURIComponent(bare(scope.workspaceId))}/members`)) : own;
+  const own = await membersIn(scope, placePath(scope));
+  return scope.kind === "project" && !own.some((m) => m.userId !== me) ? membersIn(scope, `workspaces/${encodeURIComponent(bare(scope.workspaceId))}`) : own;
 }
 /** Every hello left in a place, and what was kept for `people` before they were here (coming.ts). */
 export const readHellos = async (scope: CollabScope, people: readonly Pick<Member, "userId" | "mail">[] = []): Promise<Hello[]> => (await readLeft(scope, people)).hellos;
 async function readLeft(scope: CollabScope, people: readonly Pick<Member, "userId" | "mail">[]): Promise<{ hellos: Hello[]; /** The tasks that wait for somebody who is not here yet. */ kept: Map<string, string> }> {
-  const all = (await readCoreRoom(scope, "starters"))?.entries ?? [], ahead = all.flatMap((e) => parseComing(e) ?? []), who = new Map<string, string>();
+  const all = await startersIn(scope), ahead = all.flatMap((e) => parseComing(e) ?? []), who = new Map<string, string>();
   if (ahead.length) for (const m of people) if (m.mail) who.set(await mailKey(bare(scope.orgId ?? ""), m.mail), m.userId);
   return { hellos: [...all.flatMap((e) => parseHello(e) ?? []), ...ahead.flatMap((c) => { const to = who.get(c.key); return to && to !== c.by.id ? [asHello(c, to)] : []; })], kept: keptFor(waiting(ahead, new Set(who.keys()), Date.now())) };
 }
@@ -59,7 +62,7 @@ export async function lookWhoJoined(): Promise<void> {
   if (!scope || !place || !me || !scope.capabilities.canWrite || connection.peek() !== "online" || Date.now() - (asked.get(place) ?? 0) < AGAIN_MS) return;
   asked.set(place, Date.now());
   try {
-    const members = membersOf(await get(scope, `${placePath(scope)}/members`));
+    const members = await membersIn(scope, placePath(scope));
     if (members.length > CREW_MAX) return;
     const was = book()[place], crew = lookAt(was, members.map((m) => m.userId), Date.now());
     if (!was || JSON.stringify(was) !== JSON.stringify(crew)) save(place, crew);
@@ -89,20 +92,20 @@ export function helpedElsewhere(ev: MiniEvent): void {
 
 // ------------------------------------------------------------------ the dialog
 
-export const helpSheet = signal<{ scope: CollabScope; to?: string } | null>(null);
-export function openHelp(to?: string, scope = activeTeamScope.peek()): void { if (scope?.self && scope.capabilities.canWrite) helpSheet.value = { scope, ...(to ? { to } : {}) }; }
+export const helpSheet = signal<{ scope: CollabScope; to?: string; /** They have started already: it is about what comes next. */ next?: boolean } | null>(null);
+export function openHelp(to?: string, scope = activeTeamScope.peek(), next = false): void { if (scope?.self && scope.capabilities.canWrite) helpSheet.value = { scope, ...(to ? { to } : {}), ...(next ? { next } : {}) }; }
 export const closeHelp = (): void => { helpSheet.value = null; };
 
-export interface FirstDay { members: Member[]; board: OnBoard; hellos: Hello[]; /** Tasks a teammate keeps for somebody who is not here yet, and for whom. */ kept: Map<string, string>; events: CoreEntry[]; busy: CoreEntry[] }
+export interface FirstDay { members: Member[]; board: OnBoard; hellos: Hello[]; /** Tasks a teammate keeps for somebody who is not here yet, and for whom. */ kept: Map<string, string>; events: CoreEntry[]; busy: CoreEntry[]; /** The busy times could not be read. */ missing: boolean }
 /** What the dialog needs to know. Reads only. */
 export async function readFirstDay(scope: CollabScope): Promise<FirstDay> {
-  const meets = starterAppHere(STARTER_APPS.event.id), app = STARTER_APPS.event.id;
+  const meets = starterAppHere(STARTER_APPS.event.id);
   const people = peopleOf(scope, scope.self?.id ?? "");
-  const [members, board, { hellos, kept }, events, busy] = await Promise.all([
+  const [members, board, { hellos, kept }, times] = await Promise.all([
     people, get(scope, `${placePath(scope)}/board`), people.then((p) => readLeft(scope, p)),
-    meets ? readTeamRoom(scope, app, "schedule") : [], meets ? readTeamRoom(scope, app, "schedule-busy").catch(() => []) : [],
+    meets ? readTimes(scope) : { events: [], busy: [], missing: false },
   ]);
-  return { members, board: parseBoard(board), hellos, kept, events, busy };
+  return { members, board: parseBoard(board), hellos, kept, ...times };
 }
 
 /** Why it was not done, in words. */
@@ -114,6 +117,23 @@ const write = async (scope: CollabScope, op: { op: "set"; id: string; value: unk
   const r = path ? await req<{ applied?: { seq: number }[] } | null>("POST", path, { session, ops: [op] }) : null;
   return r?.applied?.[0]?.seq ?? null;
 };
+/** Put one event in the place's Schedule, and take it back while nobody has changed it. Throws `NotDone` with the reason. */
+export async function putEvent(scope: CollabScope, value: unknown): Promise<{ id: string; seq: number }> {
+  const id = crypto.randomUUID(), seq = await write(scope, { op: "set", id, value, ifSeq: 0 }).catch((e: unknown) => { throw new NotDone(whyNot(e, scope)); });
+  if (seq === null) throw new NotDone("Schedule did not take the event.");
+  return { id, seq };
+}
+/** False when somebody has changed it since. */
+export const dropEvent = async (scope: CollabScope, event: { id: string; seq: number }): Promise<boolean> =>
+  (await write(scope, { op: "del", id: event.id, ifSeq: event.seq })) !== null || !(await readTeamRoom(scope, STARTER_APPS.event.id, "schedule")).some((e) => e.id === event.id);
+/** What stands in the way of a time: the place's events and the busy times people share there. `missing`: those could not be read. */
+export interface TimesRead { events: CoreEntry[]; busy: CoreEntry[]; missing: boolean }
+export const readTimes = async (scope: CollabScope): Promise<TimesRead> => {
+  const [events, busy] = await Promise.all([readTeamRoom(scope, STARTER_APPS.event.id, "schedule"), readTeamRoom(scope, STARTER_APPS.event.id, "schedule-busy").catch(() => null)]);
+  return { events, busy: busy ?? [], missing: !busy };
+};
+/** The same once more, right before somebody is invited: busy times that cannot be read now are taken as they were a moment ago. */
+export const readTimesAgain = async (scope: CollabScope, was: TimesRead): Promise<TimesRead> => { const now = await readTimes(scope); return now.missing && !was.missing ? { ...was, events: now.events } : now; };
 const nobody = { assignee: null, assigneeLabel: null };
 
 /** Give the task, set the event and leave the hello. Throws `NotDone` with the reason, and then nothing is left of it. */
@@ -126,11 +146,7 @@ export async function giveFirstDay(scope: CollabScope, to: Member, pick: { task?
         .catch((e) => { throw e instanceof HostError && e.status === 409 ? new NotDone(`Somebody took “${title}” a moment ago. Choose another task.`) : e; });
       given.task = { id, title, updatedAt: r?.task?.updatedAt ?? 0 };
     }
-    if (pick.event) {
-      const id = crypto.randomUUID(), seq = await write(scope, { op: "set", id, value: pick.event, ifSeq: 0 });
-      if (seq === null) throw new NotDone("Schedule did not take the event.");
-      given.event = { id, seq };
-    }
+    if (pick.event) given.event = await putEvent(scope, pick.event);
     const doc = (await readCoreRoom(scope, "starters"))?.entries ?? [], id = helloId(to.userId, me.id), was = doc.find((e) => e.id === id);
     const value = helloValue({ to: to.userId, byName: me.name, at, words: cleanWords(pick.words), task: given.task ? { id: given.task.id, title: given.task.title } : null, event: given.event?.id ?? null });
     // What was left long ago goes with it, so the room does not fill up.

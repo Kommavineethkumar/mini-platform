@@ -10,7 +10,7 @@ const tabs = signal<{ activeId: string; tabs: Record<string, unknown>[] }>({ act
 const copyPageImage = vi.fn(), savePageImage = vi.fn(), addPageImageToChat = vi.fn();
 const openTab = vi.fn(), copyText = vi.fn(), quietToast = vi.fn();
 vi.mock("../pages", () => ({ pages, evalIn: vi.fn(), control: vi.fn(), inspectTab: vi.fn(), reopenTab: vi.fn() }));
-vi.mock("../state", () => ({ tabs }));
+vi.mock("../state", () => ({ tabs, settings: { value: {} } }));
 vi.mock("../mini", () => ({ mini: { context: { workspace: "w" }, intents: { send: vi.fn() } } }));
 vi.mock("../live", () => ({ quietToast }));
 vi.mock("../tabActions", () => ({ copyText, openTab, splitTab: vi.fn() }));
@@ -45,7 +45,7 @@ const more = () => act(() => { row("More…")?.click(); });
 
 it("image_hit_shows_copy_save_and_add_to_chat_within_ten_rows", () => {
   show();
-  expect(labels()).toEqual(["Back", "Forward", "Reload", "Copy image", "Save image", "Add to chat", "Send image to…", "Ask the agent about this page", "More…"]);
+  expect(labels()).toEqual(["Back", "Forward", "Reload", "Copy image", "Save image", "Add to chat", "Send image to…", "Add image to collection…", "Ask the agent about this page", "More…"]);
   expect(labels().length).toBeLessThanOrEqual(10);
 });
 

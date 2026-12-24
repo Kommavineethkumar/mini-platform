@@ -15,6 +15,8 @@ import { TEAM_PAGES_MAX, TEAM_PAGES_ROOM, cleanWhy, findTeamPage, isNew, markedR
 import { teamGroupRows, type TeamGroup, type TeamGroupPage, type TeamGroupRow } from "./core/teamGroups";
 import { teamPassageRows, type TeamPassage, type TeamPassages } from "./core/teamPassages";
 import { teamSiteRows, type TeamSiteNote, type TeamSiteRow } from "./core/teamSites";
+import { teamTakeRows, type TeamTake, type TeamTakes } from "./core/teamTakes";
+import { teamWantRows, type TeamFind, type TeamWant, type TeamWantRow } from "./core/teamWants";
 import { teamLinkRows, type TeamLink, type TeamLinkRow } from "./core/teamLinks";
 import { teamRoomProblem } from "./core/teamRoom";
 import { isWalkKey, parseWalkKey, walkCallRows, type WalkCall, type WalkCallRow } from "./core/walkthroughCall";
@@ -34,6 +36,10 @@ export const teamPages = signal<readonly TeamRow[]>([]);
 export const teamGroups = signal<readonly TeamGroupRow[]>([]);
 /** The passages teammates point each other to on the pages of the list, by page (teamPassages.ts), also from that room. */
 export const teamPassages = signal<TeamPassages>({});
+/** What people took from the pages of the list, by page (teamTakes.ts), also from that room. */
+export const teamTakes = signal<TeamTakes>({});
+/** What teammates look for, and the pages given for it (teamWants.ts), also from that room. */
+export const teamWants = signal<readonly TeamWantRow[]>([]);
 /** Who picked which pages of the shared groups, and what was chosen (teamPicks.ts), also from that room. */
 export const teamPicks = signal<TeamPicks>({});
 /** The notes the team keeps on sites (teamSites.ts), also from that room. */
@@ -56,7 +62,7 @@ const hidden = signal<ReadonlySet<string>>(new Set());
 /** The page being discussed, in the tab it is in. */
 const discussed = signal<{ key: string; tab: string; url: string } | null>(null);
 
-type Held = TeamEntry | TeamGroup | TeamGroupPage | TeamPassage | TeamPicked | TeamChoice | TeamSiteNote | TeamLink | WalkCall;
+type Held = TeamEntry | TeamGroup | TeamGroupPage | TeamPassage | TeamPicked | TeamChoice | TeamSiteNote | TeamTake | TeamWant | TeamFind | TeamLink | WalkCall;
 type Room = CollabRoom<Held, never>;
 const listEntries = (r: Room) => r.entries().filter((e): e is CollabEntry<TeamEntry> => /^[pr]:/.test(e.id));
 let room: Room | null = null;
@@ -73,7 +79,7 @@ export const REFUSED: Record<Refusal, string> = {
   here: "Only this computer can open that page, so it can’t go on the team reading list.",
 };
 const FULL = `The team reading list is full (${TEAM_PAGES_MAX} pages). Remove some, then add this one.`;
-const GONE = "That page is no longer on the team reading list.";
+export const GONE = "That page is no longer on the team reading list.";
 /** The reason a change did not go, after what did not happen. */
 export function teamWhy(e: unknown, what: string, full = FULL): string {
   const code = String((e as { collabCode?: unknown } | null)?.collabCode ?? "");
@@ -93,6 +99,10 @@ function look() {
   if (JSON.stringify(rows) !== JSON.stringify(was)) teamPages.value = rows;
   if (JSON.stringify(groups) !== JSON.stringify(teamGroups.peek())) teamGroups.value = groups;
   if (JSON.stringify(passages) !== JSON.stringify(teamPassages.peek())) teamPassages.value = passages;
+  const takes = teamTakeRows(room.entries(), rows, me()?.id);
+  if (JSON.stringify(takes) !== JSON.stringify(teamTakes.peek())) teamTakes.value = takes;
+  const wants = teamWantRows(room.entries(), me()?.id);
+  if (JSON.stringify(wants) !== JSON.stringify(teamWants.peek())) teamWants.value = wants;
   if (JSON.stringify(picks) !== JSON.stringify(teamPicks.peek())) teamPicks.value = picks;
   if (JSON.stringify(sites) !== JSON.stringify(teamSites.peek())) teamSites.value = sites;
   if (JSON.stringify(links) !== JSON.stringify(teamLinks.peek())) teamLinks.value = links;
@@ -111,6 +121,8 @@ function leave() {
   teamPages.value = [];
   teamGroups.value = [];
   teamPassages.value = {};
+  teamTakes.value = {};
+  teamWants.value = [];
   teamPicks.value = {};
   teamSites.value = [];
   teamLinks.value = [];
@@ -177,6 +189,9 @@ export const canAskTeamPage = (t: Tab | null | undefined): boolean =>
   teamPagesStatus.value === "ready" && !teamPlace.value.readOnly && theirs(t) && typeof teamOffer(t) === "object";
 export const teamRowOf = (t: Tab | null | undefined): TeamRow | undefined => (theirs(t) ? findTeamPage(teamPages.value, t.url) : undefined);
 
+/** The row of the list for an address, when it is on it. */
+export const teamRowOfUrl = (url: string): TeamRow | undefined => findTeamPage(teamPages.value, url);
+
 /** Show what would be shared of a page, for the person to add, or say why it cannot be. Nothing has gone anywhere yet. */
 export function askTeamPage(p: { url: string; title: string; private?: boolean }): void {
   const offer = teamOffer(p);
@@ -191,8 +206,8 @@ export function sendPage(p: { url: string; title: string; private?: boolean }): 
   if (row) void discussTeamPage(row, "handOver"); else teamAsk.value = { offer, send: true };
 }
 /** Add the page, then ask who it is for. */
-export async function addAndSend(offer: Offer, title: string, words: string): Promise<string | null> {
-  const sorry = await putTeamPage(`p:${uid("t")}`, offer, title, words);
+export async function addAndSend(offer: Offer, title: string, words: string, needed = ""): Promise<string | null> {
+  const sorry = await putTeamPage(`p:${uid("t")}`, offer, title, words, needed);
   if (sorry) return sorry;
   const row = findTeamPage(teamPages.peek(), offer.url);
   if (row) void discussTeamPage(row, "handOver");
@@ -211,29 +226,29 @@ export const TEAM_CLOSED = "The team reading list is not open. Try again in a mo
 /** Said by the shell: the dialog it was done in has closed, and a page the system draws would cover the Browser's own corner. */
 export const said = (at: Room, id: string, words: string) => { mini.ui.toast(at.get(id)?.pending ? `${words} The team sees it when you’re back online.` : words); };
 
-export async function addTeamPage(offer: Offer, title: string, words: string): Promise<string | null> {
-  const id = `p:${uid("t")}`, sorry = await putTeamPage(id, offer, title, words), at = teamHere();
+export async function addTeamPage(offer: Offer, title: string, words: string, needed = ""): Promise<string | null> {
+  const id = `p:${uid("t")}`, sorry = await putTeamPage(id, offer, title, words, needed), at = teamHere();
   if (!sorry && at) said(at.room, id, "Added to the team reading list.");
   return sorry;
 }
 /** The page as an entry of its own, and nothing said when it went. */
-export async function putTeamPage(id: string, offer: Offer, title: string, words: string): Promise<string | null> {
+export async function putTeamPage(id: string, offer: Offer, title: string, words: string, needed = ""): Promise<string | null> {
   const at = teamHere();
   if (!at?.self) return TEAM_CLOSED;
   if (at.room.entries().filter((e) => e.id.startsWith("p:")).length >= TEAM_PAGES_MAX) return FULL;
   const reason = cleanWhy(words);
   // Its title goes through the same cleaning as the page's own.
   const named = teamOffer({ url: offer.url, title });
-  const value: TeamPage = { v: 1, url: offer.url, title: typeof named === "object" ? named.title : "", ...(reason ? { why: reason } : {}), at: Date.now(), by: { id: at.self.id, name: at.self.name } };
+  const value: TeamPage = { v: 1, url: offer.url, title: typeof named === "object" ? named.title : "", ...(reason ? { why: reason } : {}), ...(needed ? { needed } : {}), at: Date.now(), by: { id: at.self.id, name: at.self.name } };
   try { await at.room.update(id, value); return null; } catch (e) { return teamWhy(e, "That page was not added."); }
 }
 
-export async function changeTeamPage(id: string, title: string, words: string): Promise<string | null> {
+export async function changeTeamPage(id: string, title: string, words: string, needed = ""): Promise<string | null> {
   const at = teamHere(), was = at?.room.get(id);
   if (!at) return TEAM_CLOSED;
   if (!was || !("url" in was.value) || was.by !== at.self?.id) return GONE;
-  const { why: _old, ...rest } = was.value as TeamPage, reason = cleanWhy(words), named = teamOffer({ url: rest.url, title });
-  try { await at.room.update(id, { ...rest, title: typeof named === "object" ? named.title : "", ...(reason ? { why: reason } : {}) }); said(at.room, id, "Saved."); return null; } catch (e) { return teamWhy(e, "That was not saved."); }
+  const { why: _old, needed: _day, ...rest } = was.value as TeamPage, reason = cleanWhy(words), named = teamOffer({ url: rest.url, title });
+  try { await at.room.update(id, { ...rest, title: typeof named === "object" ? named.title : "", ...(reason ? { why: reason } : {}), ...(needed ? { needed } : {}) }); said(at.room, id, "Saved."); return null; } catch (e) { return teamWhy(e, "That was not saved."); }
 }
 
 export async function removeTeamPage(id: string): Promise<string | null> {
@@ -250,8 +265,8 @@ export async function removeTeamPage(id: string): Promise<string | null> {
 export async function restoreTeamPage(row: TeamRow): Promise<string | null> {
   const at = teamHere();
   if (!at?.self) return TEAM_CLOSED;
-  const { id, v, url, title, at: added, by, why: reason } = row;
-  try { await at.room.update(id, { v, url, title, at: added, by, ...(reason ? { why: reason } : {}) }); return null; } catch (e) { return teamWhy(e, "That page is not back."); }
+  const { id, v, url, title, at: added, by, why: reason, needed } = row;
+  try { await at.room.update(id, { v, url, title, at: added, by, ...(reason ? { why: reason } : {}), ...(needed ? { needed } : {}) }); return null; } catch (e) { return teamWhy(e, "That page is not back."); }
 }
 
 export async function markTeamPage(id: string, read: boolean): Promise<string | null> {

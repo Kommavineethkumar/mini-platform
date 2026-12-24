@@ -9,6 +9,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { ApprovalRequest } from "@mini/types";
 import { Toasts } from "./Overlays";
+import { placeFan } from "./toastLift";
 import { setKeepClear } from "../state/keepClear";
 import { dismissedRequests, pendingRequests, toasts } from "../state/store";
 
@@ -67,6 +68,20 @@ it("rests above the row the keyboard is on, moves on with it, and comes down whe
   await go(low);
   expect(REST - lift()).toBe(750 - 8);
   low.remove(); high.remove();
+});
+it("at phone widths the commands button leaves a message box its Send, and the notices stand above the button", () => {
+  const fan = document.createElement("div"); fan.className = "phone-fan";
+  const btn = document.createElement("button"); btn.className = "pf-button"; fan.append(btn); document.body.append(fan);
+  Object.defineProperty(btn, "offsetWidth", { value: 52 });
+  const up = () => Number.parseFloat(fan.style.getPropertyValue("--fan-lift") || "0");
+  btn.getBoundingClientRect = () => ({ left: 1200, right: 1252, width: 52, height: 52, top: 750 - up(), bottom: 802 - up(), x: 1200, y: 750 - up() }) as DOMRect;
+  expect(placeFan()).toEqual([]);
+  act(() => { messageBox(712, 396, 868); pendingRequests.value = [request("a")]; });
+  expect(802 - up()).toBe(712 - 8);
+  expect(REST - lift()).toBe(712 - 8 - 52 - 8);
+  act(() => setKeepClear("chat", null));
+  expect(up()).toBe(0);
+  fan.remove();
 });
 it("the shell's sheet moves the stack by that much, over the kit's own place", () => {
   const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles.css"), "utf8");

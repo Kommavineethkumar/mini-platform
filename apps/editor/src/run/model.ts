@@ -2,14 +2,17 @@
 // run comes from Terminal's own module (`apps/terminal/src/projectCommands.ts`), what a failed command said from Terminal's
 // reader of compiler and test output (`ui/kit/src/problems.ts`), so both apps read them the same way.
 import { isSecretLine } from "../../../terminal/src/history";
-import { findProblems, type ProblemKind, shownPath, worthReading } from "@mini/kit/src/problems";
+import { findProblems, type ProblemKind, shownPath, stripAnsi, worthReading } from "@mini/kit/src/problems";
 import type { CommandKind, ProjectCommand } from "../../../terminal/src/projectCommands";
 import { changesBetween } from "../changes/model";
 import { type CodeSelection, fenced, lineRange, locationOf } from "../ask";
 import { relCandidates } from "../paths";
+import type { Problem } from "../problems/list";
 
-/** A command to run: one the project offers, or a line the person typed (`typed`). */
-export interface Runnable { name: string; command: string; folder: string; kind: CommandKind | "typed"; does?: string }
+/** A command to run: one the project offers, a line the person typed (`typed`), or one test or group of tests (`test`, plan.ts). */
+export interface Runnable { name: string; command: string; folder: string; kind: CommandKind | "typed" | "test"; does?: string }
+/** The same one for the same command in the same folder. */
+export const runKey = (r: Pick<Runnable, "command" | "folder">): string => `${r.folder}\n${r.command}`;
 export const sameRun = (a: Runnable | null | undefined, b: Runnable | null | undefined): boolean => !!a && !!b && a.command === b.command && a.folder === b.folder;
 export const typedRun = (line: string): Runnable | null => { const command = line.trim(); return command ? { name: command, command, folder: "", kind: "typed" } : null; };
 
@@ -18,7 +21,9 @@ export const typedRun = (line: string): Runnable | null => { const command = lin
 /** What was run in this workspace, the last one first. */
 export interface Remembered extends Runnable { at: number; /** The Terminal session it ran in, to take again while it is there. */ session?: string }
 export const MAX_REMEMBERED = 12;
-const KINDS: readonly string[] = ["script", "make", "cargo", "python", "go", "php", "gradle", "maven", "file", "typed"];
+/** Single tests are many and near at hand in their files, so only the last few keep a place in the list. */
+const MAX_TESTS = 3;
+const KINDS: readonly string[] = ["script", "make", "cargo", "python", "go", "php", "gradle", "maven", "file", "typed", "test"];
 
 export function readRemembered(raw: unknown): Remembered[] {
   if (!Array.isArray(raw)) return [];
@@ -30,7 +35,8 @@ export function readRemembered(raw: unknown): Remembered[] {
 }
 /** A typed line that looks like it holds a password or a key is run and forgotten. */
 export function remember(list: readonly Remembered[], what: Runnable, at: number, session?: string): Remembered[] {
-  const rest = list.filter((r) => !sameRun(r, what));
+  let tests = what.kind === "test" ? 1 : 0;
+  const rest = list.filter((r) => !sameRun(r, what) && (r.kind !== "test" || ++tests <= MAX_TESTS));
   if (isSecretLine(what.command)) return rest.slice(0, MAX_REMEMBERED);
   return [{ name: what.name, command: what.command, folder: what.folder, kind: what.kind, at, ...(session ? { session } : {}) }, ...rest].slice(0, MAX_REMEMBERED);
 }
@@ -42,7 +48,7 @@ export function remember(list: readonly Remembered[], what: Runnable, at: number
 export function pickList(offered: readonly ProjectCommand[], remembered: readonly Remembered[]): Runnable[] {
   const before = remembered.flatMap((r): Runnable[] => {
     const now = offered.find((o) => sameRun(o, r));
-    return now ? [now] : r.kind === "typed" || r.kind === "file" ? [r] : [];
+    return now ? [now] : r.kind === "typed" || r.kind === "file" || r.kind === "test" ? [r] : [];
   });
   return [...before, ...offered.filter((o) => !before.some((b) => sameRun(b, o)))];
 }
@@ -106,6 +112,24 @@ export async function readRun(output: string, ran: { command: string; cwd: strin
   return { files, errors: said.errors, warnings: said.warnings, more: said.more };
 }
 
+/**
+ * Whether a run of one test found no test to run, which most runners call a success: its name is only made while the tests run, or
+ * it is switched off.
+ */
+export function ranNothing(output: string, command: string): boolean {
+  const lines = output.split("\n").map((l) => stripAnsi(l).trimEnd()), some = (r: RegExp) => lines.some((l) => r.test(l));
+  // Vitest and Jest: "Tests  2 skipped (2)", "Tests:  2 skipped, 2 total".
+  const tests = lines.filter((l) => /^\s*Tests:?\s+\d+ (?:skipped|todo|passed|failed)\b/.test(l)).pop();
+  if (tests) return !/\b[1-9]\d* (?:passed|failed)\b/.test(tests);
+  const cargo = lines.flatMap((l) => /^test result: \S+ (\d+) passed; (\d+) failed;/.exec(l)?.slice(1).map(Number) ?? []);
+  if (cargo.length) return cargo.every((n) => n === 0);
+  if (some(/^ok\s+\S+\s.*\[no tests to run\]$/)) return !some(/^(?:ok|FAIL)\s+\S+\s+[\d.]+s$/);
+  // Node calls the file itself a test that passed when nothing in it matched.
+  const file = lines.map((l) => /^(?:✔|ok \d+ -) (\S.*?\.[cm]?[jt]sx?)(?: \([\d.]+ms\))?$/.exec(l)?.[1]).find(Boolean);
+  if (some(/^(?:ℹ|#) tests 0$/) || (file && command.includes(file) && some(/^(?:ℹ|#) tests 1$/) && some(/^(?:ℹ|#) suites 0$/))) return true;
+  return some(/^Error: No tests found\.?$/) || some(/^error: regex .* matched 0 tests\b/) || (some(/^=+ no tests ran in /) && some(/^ERROR: not found: /));
+}
+
 /** The last lines a person would read, for a failure that names no place: without the typed line and the prompt after it. */
 export function lastLines(output: string, command = "", max = 12): string[] {
   const lines = output.trim().split("\n").map((l) => l.trimEnd());
@@ -139,6 +163,23 @@ export function partOf(text: string, col?: number): { from: number; to: number }
   const m = word.exec(text);
   if (m) return { from: col - 1, to: col - 1 + m[0].length };
   return /\s/.test(text[col - 1] ?? " ") ? whole : { from: col - 1, to: col };
+}
+
+// ------------------------------------------------------------------ the same mistake, from Code help
+
+const plain = (s: string): string => (s.split("\n", 1)[0] ?? "").replace(/\s+/g, " ").trim().replace(/\.$/, "").toLowerCase();
+/**
+ * Whether Code help (../code) says the same as a run did, on the same line: word for word, or by the compiler's own number for it.
+ * rustc words some mistakes otherwise than rust-analyzer does, and its number is not in what a run is read for, so there the
+ * exact place decides. When it is not sure, both are shown.
+ */
+export function sameMistake(error: Pick<RunError, "kind" | "message" | "path">, p: Problem, samePlace: boolean): boolean {
+  if (!p.program || (p.grade ?? "error") !== error.kind) return false;
+  const [, said = error.message, code = ""] = /^(.*) \(([A-Z]*\d+)\)$/s.exec(error.message) ?? [];
+  if (plain(said) === plain(p.exact ?? p.words)) return true;
+  const theirs = p.name?.split(" ").pop() ?? "";
+  if (code) return code === theirs || code === `TS${theirs}`;
+  return samePlace && error.path.endsWith(".rs") && /^E\d{4}$/.test(theirs);
 }
 
 // ------------------------------------------------------------------ stepping

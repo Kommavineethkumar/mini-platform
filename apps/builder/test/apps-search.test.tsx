@@ -83,7 +83,7 @@ describe("New apps", () => {
 
 describe("Duplicate an app", () => {
   it("names the copy so it never clashes", async () => {
-    const { duplicateName } = await import("../src/ui/StartScreen");
+    const { duplicateName } = await import("../src/core/duplicateName");
     expect(duplicateName("Tally")).toBe("Tally copy");
     expect(duplicateName("Tally", ["Tally copy"])).toBe("Tally copy 2");
     expect(duplicateName("Tally copy", ["Tally copy", "tally copy 2"])).toBe("Tally copy 3");
@@ -212,6 +212,8 @@ describe("Describe hint", () => {
     expect(startHint("")).toMatch(/^Enter to make it/);
     expect(startHint("timer")).toMatch(/^A few more words help/);
     expect(startHint("a timer for my tea")).toMatch(/^Enter to make it/);
+    expect(startHint("", [], true)).toBe("Tap Make it when you are ready");
+    expect(startHint("timer", [], true)).toMatch(/^A few more words help/);
     const { WORK_STARTERS } = await import("../src/core/examples");
     expect(WORK_STARTERS.map((x) => startHint(x.text))).toContain("Change any of it first, or make it as it is");
   });

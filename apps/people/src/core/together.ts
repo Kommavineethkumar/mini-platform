@@ -20,6 +20,8 @@ export type Answer = { ok: true; value: unknown } | { ok: false; why: Why };
 export interface Sources {
   /** Schedule's answers, one per stretch of days. */
   events: Answer[];
+  /** Schedule's answer about the events only the person can see: the ones that name this contact. Left out when it was not asked. */
+  own?: Answer;
   /** Notes' answers, one per search. */
   notes: Answer[];
   /** The whole board. */
@@ -136,7 +138,7 @@ const dayKey = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}
 /** The local day `n` days from the one `now` is in; calendar days, so a clock change does not shift it. */
 const dayFrom = (now: number, n: number): string => { const d = new Date(now); return dayKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
 /** `YYYY-MM-DD`, with or without `THH:mm`, local, in ms. */
-function localTime(v: unknown): number | undefined {
+export function localTime(v: unknown): number | undefined {
   const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/.exec(str(v));
   if (!m) return undefined;
   const [y = 0, mo = 0, d = 0, h = 0, mi = 0] = m.slice(1).map((x) => Number(x ?? 0));
@@ -157,6 +159,8 @@ export function eventAsks(now: number): EventsAsk[] {
   for (let b = -1; b >= -BACK_DAYS; b -= STRETCH_DAYS) add(Math.max(-BACK_DAYS, b - STRETCH_DAYS + 1), b);
   return asks;
 }
+/** What Schedule is asked about the events only the person can see: whom, over the same days. */
+export const ownAsk = (c: Contact, now: number): { who: string[]; from: string; to: string } => ({ who: noteQueries(c), from: dayFrom(now, -BACK_DAYS), to: dayFrom(now, AHEAD_DAYS) });
 /** The rest of a stretch that held more events than one answer: from the day the answer stopped on. Null when there is none to ask. */
 export function restOf(ask: EventsAsk, answer: unknown): EventsAsk | null {
   const a = rec(answer);
@@ -260,7 +264,10 @@ const reached = (list: unknown, limit: number): boolean => Array.isArray(list) &
  */
 export function gather(contact: Contact, sources: Sources, now: number): Gathered {
   const terms = termsOf(contact), events = sources.events.map(readable);
-  const met = meetings(values(events), contact, terms, now);
+  const own = rec(sources.own?.ok ? sources.own.value : null), told = own !== null && own.off !== true && !str(own.problem);
+  const met = meetings([...values(events), ...(told ? [own] : [])], contact, terms, now);
+  // Schedule looked through the private ones itself: the busy blocks beside them have nothing to add.
+  if (told) met.hidden = 0;
   const work = sources.tasks.ok ? tasks(sources.tasks.value, values(sources.assigned ?? []), contact, terms, now) : [];
 
   const coming = met.rows.filter((r) => isComing(r, now)).sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
@@ -278,7 +285,7 @@ export function gather(contact: Contact, sources: Sources, now: number): Gathere
     if (!bad || bad.ok) continue;
     if (answers.some((a) => a.ok)) partial = true; else missing.push({ app, why: bad.why });
   }
-  partial ||= values(events).some((v) => rec(v)?.incomplete === true) || values(sources.notes).some((v) => reached(rec(v)?.notes, NOTES_LIMIT))
+  partial ||= (told && own.incomplete === true) || values(events).some((v) => rec(v)?.incomplete === true) || values(sources.notes).some((v) => reached(rec(v)?.notes, NOTES_LIMIT))
     || values([sources.tasks]).some((v) => reached(rec(v)?.tasks, TASKS_LIMIT));
   return { rows, missing, more: coming.length + open.length + earlier.length - rows.length, hidden: met.hidden, partial };
 }

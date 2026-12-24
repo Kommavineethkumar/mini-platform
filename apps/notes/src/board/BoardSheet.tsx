@@ -1,7 +1,7 @@
 // The sheet of "Add to-dos to Board": the note's open to-dos as tasks to check (and under them its decisions, decided.ts), one press that adds them one after another,
 // and the ones Board has already, with one press that ticks what is finished there. The rules are in model.ts, the calls and
 // the record of what was sent in send.ts.
-import { Button, Checkbox, DateField, ErrorNote, Field, Icon, NumberField, Select, Sheet, Spinner, useKeepClear } from "@mini/kit";
+import { Button, Checkbox, DateField, ErrorNote, Field, Icon, NumberField, Select, Sheet, Spinner, useKeepClear, useMakesRoom, Waiting } from "@mini/kit";
 import { mini, type Context } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { extractActionItemLines } from "../core";
@@ -14,6 +14,13 @@ import "./board.css";
 /** How adding one line went. */
 type Went = { is: "adding"; waiting?: boolean } | { is: "added"; id: string | null } | { is: "failed"; why: string };
 interface Ready extends Rows { board: BoardNow; /** What a decision's task gets in its notes. */ decided: string | null }
+
+/**
+ * The button in the footer changes under the pointer (Add, Stop, Try again, Close), so the second click of a double click is no
+ * press of its own there. Stop is also deaf for a moment after it comes, for a double or a held Enter.
+ */
+const once = (go: () => void) => (e: MouseEvent) => { if (e.detail < 2) go(); };
+const STOP_AFTER_MS = 500;
 
 export interface BoardSheetProps {
   noteId: string; text: string; createdAt?: number | undefined; updatedAt?: number | undefined; at: Context | undefined; personal: boolean; me: string | null; readOnly: boolean; deps: BoardDeps;
@@ -39,7 +46,7 @@ export function BoardSheet(p: BoardSheetProps) {
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
   const [ticking, setTicking] = useState(false);
   const [tickWhy, setTickWhy] = useState<string | null>(null);
-  const live = useRef(true), running = useRef(false), stop = useRef(false), ends = useRef(new AbortController()), reading = useRef(0);
+  const live = useRef(true), running = useRef(false), stop = useRef(false), began = useRef(0), ends = useRef(new AbortController()), reading = useRef(0);
   const seen = useRef(new Set<string>());
   const status = useRef<HTMLParagraphElement>(null);
   const now = useRef({ text: p.text, went }); now.current = { text: p.text, went };
@@ -89,7 +96,7 @@ export function BoardSheet(p: BoardSheetProps) {
 
   const add = async () => {
     if (running.current || !ready || !todo.length || empty.length || cannot.length || untitled) return;
-    running.current = true; stop.current = false; ends.current = new AbortController(); setSaid("");
+    running.current = true; stop.current = false; began.current = performance.now(); ends.current = new AbortController(); setSaid("");
     const fields = Object.fromEntries(asks.map((n) => [n.id, needValue(n, needs[n.id] ?? "")]));
     let added = 0, not = 0, had = 0, moved = false;
     for (const [i, r] of todo.entries()) {
@@ -133,6 +140,7 @@ export function BoardSheet(p: BoardSheetProps) {
     setTicked(ok); setTicking(false); setTickWhy(bad);
   };
 
+  const halt = () => { if (performance.now() - began.current < STOP_AFTER_MS) return; stop.current = true; ends.current.abort(); };
   const close = () => { stop.current = true; p.onClose(); };
   const where = p.personal ? "Tasks go to your own board on this device. Only you see them." : `Tasks go to ${ready?.board.name ?? "the team"}. Everyone there sees them.`;
   const tells = !p.personal && todo.some((r) => r.who && r.who !== p.me);
@@ -147,12 +155,12 @@ export function BoardSheet(p: BoardSheetProps) {
     <Sheet title={name} sub={from ? `From ${from}` : undefined} width={520} scrim onClose={close} footer={<>
       <p ref={status} class="nb-said" role="status" tabIndex={-1}>{line}</p>
       {(ready || problem) && <Button kind="ghost" onClick={() => p.openBoard()}>Open Board</Button>}
-      {busy ? <Button onClick={() => { stop.current = true; ends.current.abort(); }}>Stop</Button>
-        : todo.length || (!ready && !problem) ? <Button kind="primary" disabled={!ready || empty.length > 0 || cannot.length > 0 || untitled} onClick={() => void add()}>{!ready ? "Add tasks" : failed ? `Try again, ${tasksWord(todo.length)}` : `Add ${tasksWord(todo.length)}`}</Button>
-          : <Button onClick={close}>Close</Button>}
+      {busy ? <Button onClick={once(halt)}>Stop</Button>
+        : todo.length || (!ready && !problem) ? <Button kind="primary" disabled={!ready || empty.length > 0 || cannot.length > 0 || untitled} onClick={once(() => void add())}>{!ready ? "Add tasks" : failed ? `Try again, ${tasksWord(todo.length)}` : `Add ${tasksWord(todo.length)}`}</Button>
+          : <Button onClick={once(close)}>Close</Button>}
     </>}>
       {!ready ? problem ? <div class="nb-stop"><ErrorNote error={`Board could not be read. ${problem}`} /><Button size="sm" onClick={() => void load()}>Try again</Button></div>
-        : <p class="nb-say" role="status"><Spinner color="currentColor" label="" /> Reading Board</p> : <div ref={body} class="nb-body">
+        : <Waiting class="nb-say" role="status"><Spinner color="currentColor" label="" /> Reading Board</Waiting> : <div ref={body} class="nb-body">
         {offered.length > 0 && <>
           <p class="nb-say">{where}{from && todos.length > 0 && ` Each ${decisions.length ? "to-do" : "task"} says which note it is from.`}{tells && " Board tells the people you give one to."}{ready.namesStay && " Names stay in the titles, because this board is only yours."}</p>
           {asks.length > 0 && <Needs asks={asks} cannot={cannot} values={needs} people={ready.board.people} me={p.me} disabled={!!busy} onChange={(id, v) => setNeeds((x) => ({ ...x, [id]: v }))} />}
@@ -190,7 +198,8 @@ function Offer({ row: r, went, people, me, busy, dated, onDate, edit, onOpen }: 
   row: Row; went: Went | undefined; people: BoardNow["people"]; me: string | null; busy: boolean; dated: boolean;
   onDate: () => void; edit: (change: (r: Row) => Row) => void; onOpen: (task: string) => void;
 }) {
-  const box = useRef<HTMLLIElement>(null);
+  const box = useRef<HTMLLIElement>(null), main = useRef<HTMLDivElement>(null);
+  useMakesRoom(main, r.on ? "parts" : "", ":scope > .nb-parts");
   if (went?.is === "added") {
     return <li class="nb-row nb-is-added"><span class="nb-mark"><Icon name="check" size={14} /></span>
       <div class="nb-main"><span class="nb-t">{r.title}</span><span class="nb-hint">On Board</span></div>
@@ -200,7 +209,7 @@ function Offer({ row: r, went, people, me, busy, dated, onDate, edit, onOpen }: 
   return (
     <li ref={box} class="nb-row" data-off={r.on ? undefined : ""}>
       <Checkbox checked={r.on} disabled={busy} label={<span class="sr-only">Add “{r.title}”</span>} onChange={(on) => edit((x) => ({ ...x, on }))} />
-      <div class="nb-main">
+      <div ref={main} class="nb-main">
         <input class="inp" aria-label="Task title" title={r.title.length > 50 ? r.title : undefined} value={r.title} maxLength={TITLE_MAX} readOnly={busy} aria-invalid={r.on && !r.title.trim() ? true : undefined}
           onInput={(e) => { const title = e.currentTarget.value; edit((x) => ({ ...x, title })); }} />
         {r.on && !r.decision && <div class="nb-parts">

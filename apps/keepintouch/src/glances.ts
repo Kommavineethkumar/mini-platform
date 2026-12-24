@@ -67,6 +67,6 @@ function item({ row: r, notes, phone, email }: { row: PersonRow; notes: readonly
 export function findScreen(people: readonly Parameters<typeof item>[0][], today: string, next?: string): LauncherAnswer {
   return {
     screen: "list", placeholder: "Find a person", search: "app", items: people.map((p) => item(p, today)), ...(next ? { next } : {}),
-    empty: { title: "Nobody found", text: "Try part of a name, a circle, or a word from your notes." },
+    empty: { title: "Nobody found", text: "Try part of a name, a group, or a word from your notes." },
   };
 }

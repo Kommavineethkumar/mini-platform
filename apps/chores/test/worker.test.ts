@@ -1,5 +1,6 @@
 import { checkWidgetData } from "@mini/sdk";
 import { createTestHost } from "@mini/sdk/testing";
+import type { WorkerCtx } from "@mini/sdk/worker";
 import { checkActionPreview } from "@mini/types/actionPreview";
 import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, launcherSearchOf, type LauncherAction, type LauncherItem } from "@mini/types/launcher";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -20,13 +21,13 @@ async function run<K extends keyof Actions>(action: K, input: Actions[K]["input"
   if (!action.includes("widget") && !action.includes("launcher")) expect(misfit(out, (schema ?? {}) as Schema), action).toBeNull();
   return out;
 }
-const undo = (u: { action: string; input: Record<string, unknown> } | undefined) => host.run(worker, u?.action ?? "", u?.input);
+const undo = (u: { action: string; input: Record<string, unknown> } | null | undefined) => host.run(worker, u?.action ?? "", u?.input);
 const add = async (name: string, rhythm = "3 months", x: Partial<Actions["chores.add.v1"]["input"]> = {}) => (await run("chores.add.v1", { name, rhythm, ...x })).chore;
 const names = async () => (await run("chores.list.v1", {})).chores.map((c) => c.name);
 
 describe("the manifest", () => {
   it("describes exactly the actions the worker has, with previews that hold", () => {
-    expect(manifest.actions.map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
+    expect(manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
     for (const a of manifest.actions) {
       if (a.sideEffect === "none") continue;
       expect(checkActionPreview((a as { preview?: unknown }).preview, a.input), a.id).toMatchObject({ ok: true });
@@ -79,7 +80,7 @@ describe("done", () => {
     expect(first).toMatchObject({ already: false, date: "2026-12-24", chore: { times: 1, when: "due 24 Mar", doneToday: true } });
     const second = await run("chores.done.v1", { name: "water filter" });
     expect(second).toMatchObject({ already: true, chore: { times: 1 } });
-    expect(second.undo).toBeUndefined();
+    expect(second.undo).toBeNull();
     await undo(first.undo);
     expect((await run("chores.last.v1", { name: "water filter" })).total).toBe(0);
   });
@@ -215,7 +216,7 @@ describe("looking", () => {
     await add("Clean the oven", "1 month", { lastDone: "2026-11-26" });
     const before = await run("chores.widget.due.v1", {});
     const row = (title: string) => before.items?.find((i) => i.title === title);
-    expect(row("Water the plants")?.more?.map((a) => [a.label, a.hint, a.input])).toMatchObject([["Put off a day", "Fri 25 Dec", { to: "2026-12-25" }], ["Put off a week", "Thu 31 Dec", { by: "week" }]]);
+    expect(row("Water the plants")?.more?.map((a) => [a.label, a.hint, a.input])).toMatchObject([["Put off a day", "Fri 25 Dec", { to: "2026-12-25" }], ["Put off a week", "Thu 31 Dec", { to: "2026-12-31" }]]);
     expect(row("Clean the oven")?.more?.[0]?.input).toMatchObject({ to: "2026-12-27" });
     for (const [n, due] of [[0, "2026-12-25"], [1, "2026-12-31"]] as const) {
       const a = row("Water the plants")?.more?.[n];
@@ -224,6 +225,32 @@ describe("looking", () => {
       await undo(out.undo);
       expect(await run("chores.widget.due.v1", {})).toEqual(before);
     }
+  });
+  it("puts a chore that was put off before back to the day it had, also when that day is past", async () => {
+    const { id } = await add("Air the beds", "1 week", { lastDone: "2026-12-01" });
+    await run("chores.putoff.v1", { id, to: "2026-12-25" });
+    host.clock.set(new Date(2026, 11, 26, 9, 0));
+    const before = await run("chores.widget.due.v1", {}), row = before.items?.find((i) => i.id === id);
+    expect(row?.subtitle).toBe("Overdue 1 day");
+    const out = await host.run(worker, row?.more?.[0]?.id ?? "", row?.more?.[0]?.input) as Actions["chores.putoff.v1"]["output"];
+    expect(out.chore.when).toBe("put off to 27 Dec");
+    await undo(out.undo);
+    expect(await run("chores.widget.due.v1", {})).toEqual(before);
+    // Put off to another day since: the old Undo leaves that alone.
+    const again = await run("chores.putoff.v1", { id, to: "2026-12-28" });
+    await run("chores.putoff.v1", { id, to: "2026-12-30" });
+    await expect(undo(again.undo)).rejects.toThrow("changed since");
+    expect((await run("chores.last.v1", { id })).chore.due).toBe("2026-12-30");
+  });
+  it("does nothing twice: a second press on the same card neither puts off again nor takes away what was there", async () => {
+    const { id } = await add("Air the beds", "1 week", { lastDone: "2026-12-01" });
+    const row = (await run("chores.widget.due.v1", {})).items?.find((i) => i.id === id), week = row?.more?.[1];
+    await host.run(worker, week?.id ?? "", week?.input);
+    const twice = await host.run(worker, week?.id ?? "", week?.input) as Actions["chores.putoff.v1"]["output"];
+    expect([twice.chore.due, twice.undo]).toEqual(["2026-12-31", null]);
+    // Marked done in the app with a note, then again on a card that had not caught up: that press has nothing to undo.
+    await run("chores.done.v1", { id, note: "Both mattresses" });
+    expect((await host.run(worker, row?.action?.id ?? "", row?.action?.input) as { undo: unknown }).undo).toBeNull();
   });
   it("counts the rows a full widget leaves out", async () => {
     for (let i = 0; i < 15; i++) await add(`Chore ${i}`);
@@ -261,4 +288,19 @@ describe("looking", () => {
     expect((await run("chores.widget.due.v1", {})).kind).toBe("list");
     expect(performance.now() - at).toBeLessThan(500);
   });
+});
+
+describe("chores.linked.items.v1", () => {
+  const ask = (input: Actions["chores.linked.items.v1"]["input"], actor: WorkerCtx["actor"]) => host.run(worker, "chores.linked.items.v1", input, { actor });
+  const PERSON = { kind: "app", appId: "dev.mini.platform" } as const;
+  it("names chores by their key or by words, with when they are due, and leaves out one that is gone", async () => {
+    const { id } = await add("Change the water filter", "every 3 months", { lastDone: "2026-11-02", notes: "Under the sink" });
+    await add("Wash the car");
+    const row = { key: `mine:${id}`, title: "Change the water filter", kind: "Chore", detail: "Due 2 Feb" };
+    expect(await ask({ keys: [`mine:${id}`, id, "mine:gone"] }, PERSON)).toEqual({ items: [row] });
+    expect(await ask({ query: "filter" }, { kind: "agent", runId: "r1", appId: "dev.mini.agent" })).toEqual({ items: [row] });
+    await run("chores.delete.v1", { id });
+    expect(await ask({ keys: [`mine:${id}`] }, PERSON)).toEqual({ items: [] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "filter" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
 });

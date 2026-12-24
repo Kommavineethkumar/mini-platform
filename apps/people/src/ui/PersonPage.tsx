@@ -12,6 +12,7 @@ import { type At, Connected, type ConnectedProps } from "./Connected";
 import { copyText, dialled, mailLink, safeLink } from "./device";
 import { howSoon } from "./days";
 import { dayProblem, type Form, formOf, PersonFields, tidyForm } from "./PersonFields";
+import { hasNamesake } from "../core/beside";
 import { KeepInTouchSection, type KeepInTouchProps } from "./KeepInTouchSection";
 import { Face, PagePhoto, type PagePhotoProps, PhotoRows } from "./Photo";
 import { StarMark } from "./PeopleList";
@@ -104,13 +105,13 @@ export function PersonPage(p: PersonPageProps) {
       <Details contact={c} today={today} onAdd={() => onForm(formOf(c))} />
       <Connected {...p.connected} contact={c} mine={p.mine} picking={picking} onPick={setPicking} />
       <About key={c.id} contact={c} onSave={onSave} onError={setError} onReload={p.onReload} onLost={p.onLost} />
-      {!p.mine && <KeepInTouchSection contact={c} today={today} onSay={p.onSay} />}
+      {!p.mine && <KeepInTouchSection contact={c} namesake={hasNamesake(c, p.connected.people)} today={today} onSay={p.onSay} />}
       <TogetherSection contact={c} />
       {menu && (
         <Popover x={menu.x} y={menu.y} width={220} label={`More for ${name}`} onClose={() => setMenu(null)}>
           {p.connected.list?.length === 0 && <MenuItem icon="users" onClick={() => { setMenu(null); setPicking(menu); }}>Connect someone…</MenuItem>}
           <PhotoRows has={!!c.photo} choose={() => { setMenu(null); picture.current?.click(); }} onRemove={() => { setMenu(null); p.photo.onRemove(); }} />
-          <MenuItem icon="qr" onClick={() => { setMenu(null); p.onShowCode(); }}>Show as a code…</MenuItem>
+          <MenuItem icon="qr" onClick={() => { setMenu(null); p.onShowCode(); }}>Show as a QR code…</MenuItem>
           <MenuItem icon="download" onClick={() => { setMenu(null); p.onSaveFile(); }}>Save as a file…</MenuItem>
           <MenuItem icon="user" check={p.mine} onClick={() => { setMenu(null); p.onMine(); }}>This is me</MenuItem>
           <MenuSep />

@@ -2,11 +2,12 @@
 // itself: a line is words (core/lines.ts), and pressing it opens the post it came from.
 import { Button, Skeleton } from "@mini/kit";
 import { useEffect } from "preact/hooks";
+import { playsText } from "../core/plays";
 import type { Story } from "../core/stories";
 import type { Post } from "../core/types";
 import { Sun } from "./marks";
 import { keyOf, type Reading } from "./params";
-import { Rows } from "./Rows";
+import { FoldList, Rows } from "./Rows";
 import { useShortRun, WATCHED, type ShortRun, type Stop } from "./shortRun";
 import type { State, Store } from "./store";
 import { plural } from "./words";
@@ -50,14 +51,13 @@ export function ShortVersion({ store, state, run, reading, onOpen }: { store: St
           <Button size="sm" onClick={() => run.again()}>{now.stop ? "Try again" : "Shorten the rest"}</Button>
         </div>
       )}
-      <Rows>
+      <Rows keys={now.groups.flatMap((g) => [...g.shown, ...g.folded]).filter(here).map((s) => s.lead.id)}>
         {now.groups.map((g) => {
           const site = g.siteId === WATCHED ? { title: "Watched" } : state.sites.find((s) => s.id === g.siteId);
           return site && [...g.shown, ...g.folded].some(here) && (
             <section key={g.siteId} class="group" aria-labelledby={`short-${g.siteId}`}>
               <h3 class="brief-site" id={`short-${g.siteId}`} dir="auto">{site.title}</h3>
-              {/* biome-ignore lint/a11y/noRedundantRoles: a list without bullets loses its role in Safari */}
-              <ul role="list">
+              <FoldList few={g.shown.filter(here).length} all={now.unfolded.has(g.siteId)}>
                 {g.shown.map(row)}
                 {now.unfolded.has(g.siteId) ? g.folded.map(row) : g.folded.length > 0 && (
                   <li class="row fold"><div class="row-main">
@@ -68,7 +68,7 @@ export function ShortVersion({ store, state, run, reading, onOpen }: { store: St
                     }}>{`${g.folded.length} more from ${site.title}`}</button>
                   </div></li>
                 )}
-              </ul>
+              </FoldList>
             </section>
           );
         })}
@@ -96,17 +96,17 @@ function ShortRow({ story, run, state, reading, quiet, onOpen }: { story: Story<
   const own = line?.own === true, titled = own && line.text !== post.title;
   const read = [post, ...also].every((p) => p.readAt);
   return (
-    <li class="row" data-dim={read ? "" : undefined}>
+    <li class="row" data-flip-key={story.lead.id} data-dim={read ? "" : undefined}>
       <div class="row-main">
         {/* The post's title is what the line came from: named while there is no line yet, and there on pointing. */}
         <button type="button" class="row-hit" data-row={key(post)} aria-current={current(post)} title={post.title} aria-label={line ? undefined : post.title} aria-busy={line ? undefined : "true"} onClick={() => onOpen(post)}>
           {line ? <span class="row-title brief-line" dir="auto" key="line">{line.text}</span> : <span class="brief-wait" key="wait"><Skeleton width="94%" height={11} /><Skeleton width="52%" height={11} /></span>}
         </button>
-        {(read || titled || (own && !quiet) || why.length > 0) && (
+        {(read || titled || post.plays || (own && !quiet) || why.length > 0) && (
           <p class="brief-also">
             {why.map((w) => w && <span key={w} dir="auto">{w}</span>)}
-            {read && <span>Read</span>}
-            {own && !quiet && <span>In its own words</span>}
+            {read && <span>{post.plays ? "Seen" : "Read"}</span>}
+            {post.plays ? <span>{playsText(post.plays)}</span> : own && !quiet && <span>In its own words</span>}
             {titled && <span dir="auto">{post.title}</span>}
           </p>
         )}

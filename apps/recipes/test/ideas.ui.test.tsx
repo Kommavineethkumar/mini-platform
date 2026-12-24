@@ -137,7 +137,7 @@ it("Make a recipe opens the editor filled in; nothing is saved, kept as a draft 
   expect(note).toContain("Nothing is saved or run until you press Save.");
   expect(note).toContain("Text for step 1, create a note");
   expect(note).toContain("Step 2 sends data out, so it is set to ask you first on every run. For that the recipe is in Full mode");
-  expect(editor.querySelector("details")?.open).toBe(true);
+  expect([...editor.querySelectorAll("details")].find((d) => d.textContent?.startsWith("More options"))?.open).toBe(true);
   expect([...kv.keys()].filter((k) => k !== "device")).toEqual([IDEAS_KEY]);
   expect(save).not.toHaveBeenCalled();
   await press("Save");

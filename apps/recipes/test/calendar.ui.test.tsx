@@ -56,7 +56,7 @@ it("keeps the calendar choices behind More choices, and goes there with the focu
     await press(s.root, "More choices");
     expect([...s.root.querySelectorAll('[aria-label="More choices"] button')].map((b) => b.textContent)).toEqual(["Every month", "Every few weeks", "Once"]);
     expect(document.activeElement?.textContent).toBe("Every month");
-    expect(s.root.querySelector('[aria-label="How often"] [aria-selected="true"]')?.textContent).toBe("Daily");
+    expect(s.root.querySelector('[aria-label="How often"] [aria-checked="true"]')?.textContent).toBe("Daily");
   } finally { await s.close(); }
 });
 

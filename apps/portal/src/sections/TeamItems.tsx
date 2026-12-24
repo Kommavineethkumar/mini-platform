@@ -3,7 +3,7 @@
 // (docs/design/collaboration-framework.md, "Shared items"); nothing here writes. The pure part is ../teamItems.ts.
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Chip, ChipGroup, LinkButton, Pill, Section, ago } from "@mini/kit";
+import { Button, Chip, ChipGroup, LinkButton, Pill, Section, ago } from "@mini/kit";
 import { mayWriteTasks } from "../answerHere";
 import { appsAt, isForbidden, mini } from "../host";
 import { appAt, appsIn, openItem, placeId, type AppHere, type Place } from "../itemDiscussions";
@@ -13,7 +13,7 @@ import { PackageIcon } from "../PackageIcon";
 import * as api from "../portal";
 import { boardContext, isClosed, type ProjectRow } from "../projects";
 import { useSession, type Session } from "../session";
-import { TEAM_LIMIT, TEAM_PLACES, appChips, inTurn, isWith, itemAt, itemWords, lately, placesOf, teamItems, type NamedPlace, type TeamItem } from "../teamItems";
+import { TEAM_LIMIT, TEAM_PLACES, appChips, inTurn, isWith, itemAt, itemWords, lately, placesOf, teamItems, type AppChip, type NamedPlace, type TeamItem } from "../teamItems";
 import { bare } from "../util";
 import { ownFirst } from "../workspaceHome";
 import { meOf } from "./answerParts";
@@ -71,8 +71,8 @@ async function readPlace(account: string, org: string, me: string, { place }: Na
   return { items: found, apps, failed, at: Date.now() };
 }
 
-/** The items of these places, read while `on`: what was read in the last minute is not read again, except when the organisation changed. */
-function useTeamItems(places: readonly NamedPlace[], on: boolean) {
+/** The items of these places, read while `on`: what was read in the last minute (`fresh`) is not read again, except when the organisation changed. */
+export function useTeamItems(places: readonly NamedPlace[], on: boolean, fresh = STALE_MS) {
   const s = useSession();
   const org = bare(s.org.id), me = bare(s.me.user.id);
   const list = JSON.stringify([s.account, me, org, ...places.map((p) => placeId(p.place))]);
@@ -85,7 +85,7 @@ function useTeamItems(places: readonly NamedPlace[], on: boolean) {
     onlyOld.current = false;
     return inTurn(places, AT_ONCE, async (at) => {
       const key = keyOf(at), was = kept.get(key);
-      if (was && !was.failed && !all && Date.now() - was.at < STALE_MS) return { at, read: was };
+      if (was && !was.failed && !all && Date.now() - was.at < fresh) return { at, read: was };
       return { at, read: await readOnce(key, () => readPlace(s.account, org, me, at, was)) };
     }, () => turn.current === mine);
   }, [list], !on, ["tree"]);
@@ -94,15 +94,15 @@ function useTeamItems(places: readonly NamedPlace[], on: boolean) {
   oldest.current = res.data?.length ? Math.min(...res.data.map((r) => r.read.at)) : 0;
   useEffect(() => {
     if (!on) return;
-    try { return mini.onActive?.((active) => { if (active && oldest.current && Date.now() - oldest.current >= STALE_MS) void again(); }); }
+    try { return mini.onActive?.((active) => { if (active && oldest.current && Date.now() - oldest.current >= fresh) void again(); }); }
     catch { return; /* outside the shell nothing says so */ }
   }, [on]);
   return { reads: res.data, failed: !!res.data?.some((r) => r.read.failed), loading: res.loading, again };
 }
 
-interface Row { key: string; item: TeamItem; app: string; off: string | null; /** Said on the row only where the rows are of several places. */ where?: string | undefined }
+export interface Row { key: string; item: TeamItem; app: string; off: string | null; /** Said on the row only where the rows are of several places. */ where?: string | undefined }
 
-const rowOf = (item: TeamItem, read: Read): Row => ({ key: `${placeId(item.place)} ${item.id}`, item, ...appAt(item.app, read.apps, item.place.kind) });
+export const rowOf = (item: TeamItem, read: Read): Row => ({ key: `${placeId(item.place)} ${item.id}`, item, ...appAt(item.app, read.apps, item.place.kind) });
 
 function ItemRow({ row, s, now }: { row: Row; s: Session; now: number }) {
   const { item, app, off, where } = row, me = bare(s.me.user.id), at = itemAt(item, now);
@@ -125,23 +125,36 @@ function ItemRow({ row, s, now }: { row: Row; s: Session; now: number }) {
   );
 }
 
-/** The rows, five until all are asked for, and a chip for each app when a long list mixes several. */
-function ItemList({ rows, label }: { rows: readonly Row[]; label: string }) {
+/** A chip for each app, to see the things of that one alone. Draws nothing for a list that needs none (`appChips`). */
+export function AppChips({ chips, total, pick, onPick }: { chips: readonly AppChip[]; total: number; pick: string; onPick: (app: string) => void }) {
+  if (!chips.length) return null;
+  const on = (c: AppChip) => c.apps[0] === pick;
+  return <ChipGroup label="Show the things of one app">
+    <Chip size="sm" pressed={!chips.some(on)} count={total} onClick={() => onPick("")}>All</Chip>
+    {chips.map((c) => <Chip key={c.apps[0]} size="sm" pressed={on(c)} count={c.count} onClick={() => onPick(on(c) ? "" : c.apps[0] ?? "")}>{c.name}</Chip>)}
+  </ChipGroup>;
+}
+
+/** The rows, five until all are asked for. */
+export function ItemRows({ rows, label }: { rows: readonly Row[]; label: string }) {
   const s = useSession();
   const [all, setAll] = useState(false);
-  const [pick, setPick] = useState("");
   const now = Date.now();
-  const chips = appChips(rows.map((r) => ({ app: r.item.app, name: r.app }))), chip = chips.find((c) => c.apps[0] === pick);
-  const chosen = chip ? rows.filter((r) => chip.apps.includes(r.item.app)) : rows;
-  return <>
-    {chips.length > 0 && <ChipGroup label="Show the things of one app">
-      <Chip size="sm" pressed={!chip} count={rows.length} onClick={() => setPick("")}>All</Chip>
-      {chips.map((c) => <Chip key={c.apps[0]} size="sm" pressed={c === chip} count={c.count} onClick={() => setPick(c === chip ? "" : c.apps[0] ?? "")}>{c.name}</Chip>)}
-    </ChipGroup>}
+  return (
     <div>
-      <ul class="portal-list" aria-label={label}>{(all ? chosen : chosen.slice(0, TEAM_LIMIT)).map((r) => <ItemRow key={r.key} row={r} s={s} now={now} />)}</ul>
-      {chosen.length > TEAM_LIMIT && <div class="portal-showmore"><LinkButton tone="muted" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all (${chosen.length})`}</LinkButton></div>}
+      <ul class="portal-list" aria-label={label}>{(all ? rows : rows.slice(0, TEAM_LIMIT)).map((r) => <ItemRow key={r.key} row={r} s={s} now={now} />)}</ul>
+      {rows.length > TEAM_LIMIT && <div class="portal-showmore"><LinkButton tone="muted" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all (${rows.length})`}</LinkButton></div>}
     </div>
+  );
+}
+
+/** The rows, with a chip for each app when a long list mixes several. */
+function ItemList({ rows, label }: { rows: readonly Row[]; label: string }) {
+  const [pick, setPick] = useState("");
+  const chips = appChips(rows.map((r) => ({ app: r.item.app, name: r.app }))), chip = chips.find((c) => c.apps[0] === pick);
+  return <>
+    <AppChips chips={chips} total={rows.length} pick={pick} onPick={setPick} />
+    <ItemRows rows={chip ? rows.filter((r) => chip.apps.includes(r.item.app)) : rows} label={label} />
   </>;
 }
 
@@ -191,7 +204,7 @@ export function teamTalk(s: Session, places: readonly NamedPlace[]): { known: Te
   };
 }
 
-const withYou = (rows: readonly Row[], me: string): string => { const n = rows.filter((r) => isWith(r.item, me)).length; return n ? `${n} with you` : ""; };
+export const withYou = (rows: readonly Row[], me: string): string => { const n = rows.filter((r) => isWith(r.item, me)).length; return n ? `${n} with you` : ""; };
 
 /** On a project's Home. Someone who may write reads in one line how things get here; anyone else sees nothing until there is something. */
 export function ProjectItems({ row }: { row: ProjectRow }) {
@@ -248,13 +261,16 @@ function TeamsList({ on }: { on: boolean }) {
   const s = useSession(), me = bare(s.me.user.id);
   const places = placesOf(s.org.workspaces), asked = places.slice(0, TEAM_PLACES);
   const { reads, failed, loading, again } = useTeamItems(asked, on && asked.length > 0);
-  const found = lately((reads ?? []).flatMap(({ at, read }) => read.items.map((i) => ({ ...rowOf(i, read), where: at.name }))), me, Date.now());
+  const every = (reads ?? []).flatMap(({ at, read }) => read.items.map((i) => ({ ...rowOf(i, read), where: at.name })));
+  const found = lately(every, me, Date.now());
   if (!found.length && !failed) return null;
   // Said once, beside the title, when it is the same for every row.
   const one = new Set(found.map((r) => placeId(r.item.place))).size === 1 ? found[0]?.where : undefined;
   const rows = one ? found.map((r) => ({ ...r, where: undefined })) : found;
   return (
-    <Section title="With your teams" sub={[one, withYou(rows, me)].filter(Boolean).join(" · ") || undefined}>
+    <Section title="With your teams" sub={[one, withYou(rows, me)].filter(Boolean).join(" · ") || undefined}
+      // Only when something older is left out here: the rest of a long list opens in place.
+      right={every.length > found.length && <Button size="sm" kind="ghost" label="See all kept by your teams" onClick={() => s.go("shared", { tab: "kept" })}>See all</Button>}>
       {rows.length > 0 && <ItemList rows={rows} label="What your teams are working from" />}
       {rows.length > 0 && places.length > asked.length && <p class="muted pt-team-note">These are from the first {asked.length} of your {places.length} workspaces and projects.</p>}
       {failed && <NotChecked words="Some workspaces and projects could not be checked." checking={loading} onRetry={() => void again()} />}

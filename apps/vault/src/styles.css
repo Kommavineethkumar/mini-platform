@@ -99,7 +99,8 @@ h1, h2, h3, p { margin: 0; }
   gap: var(--sp-15);
 }
 .count {
-  font: var(--fw-medium) var(--fs-meta) var(--mono);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-medium);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   background: var(--c-badge-c, var(--fill2));
@@ -162,9 +163,8 @@ h1, h2, h3, p { margin: 0; }
   display: inline-flex;
   padding: var(--sp-05);
   gap: var(--sp-05);
-  background: var(--fill);
-  box-shadow: inset 0 0 0 1px var(--hair);
-  border-radius: var(--c-seg-r, 7px);
+  background: var(--c-seg-c, var(--fill2));
+  border-radius: var(--c-seg-r, var(--r-md));
 }
 .segments button {
   border: 0;
@@ -174,13 +174,13 @@ h1, h2, h3, p { margin: 0; }
   padding: 0 9px;
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
-  border-radius: var(--c-thumb-r, 5px);
+  border-radius: var(--c-thumb-r, var(--r-sm));
 }
 .segments button:hover { color: var(--ink); }
 .segments button.active {
   background: var(--c-thumb-c, var(--raised));
   color: var(--ink);
-  box-shadow: var(--c-thumb-sh, var(--card-shadow));
+  box-shadow: var(--c-thumb-sh, var(--pill-shadow));
 }
 
 /* List + detail */
@@ -203,7 +203,7 @@ h1, h2, h3, p { margin: 0; }
   box-shadow: var(--c-card-sh, var(--card-shadow));
   overflow: hidden;
 }
-.item-row + .item-row { border-top: 1px solid var(--hair); }
+.item-row + .item-row { border-top: 1px solid var(--hair-0); }
 .item-row.selected { background: var(--c-row-sel-c, var(--sel)); }
 .item {
   width: 100%;
@@ -222,8 +222,14 @@ h1, h2, h3, p { margin: 0; }
 .item:active, .item-row.selected .item:active { background: var(--press); }
 /* Inside the row: the list clips what hangs outside it, and the ring lost its sides. */
 .item:focus-visible { outline-offset: -2px; }
-/* Beside the details the list is narrow: the chips give way before the name does. */
-.item > .chip.mini-chip { flex: 0 1 auto; min-width: 0; }
+/* Where the list is narrow the chip goes under the site, so the name has the line. */
+.item-marks { flex: none; display: inline-flex; flex-wrap: wrap; gap: var(--sp-1); }
+.with-detail .item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; row-gap: var(--sp-1); }
+.with-detail .item-marks { grid-area: 2 / 2; }
+@media (max-width: 480px) {
+  .item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; row-gap: var(--sp-1); }
+  .item-marks { grid-area: 2 / 2; }
+}
 .item > svg:last-child { color: var(--faint); flex: none; }
 .item-icon {
   width: 28px;
@@ -234,7 +240,7 @@ h1, h2, h3, p { margin: 0; }
   border-radius: var(--c-tile-r, 7px);
   background: var(--fill2);
   color: var(--ink2);
-  box-shadow: var(--c-tile-sh, inset 0 0 0 1px var(--hair));
+  box-shadow: var(--c-tile-sh, none);
 }
 .item-icon.lg {
   width: 32px;
@@ -249,7 +255,7 @@ h1, h2, h3, p { margin: 0; }
   white-space: nowrap;
 }
 .item-text strong { font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--ink); }
-.item-text small { color: var(--muted); font: var(--fs-meta) var(--mono); margin-top: 1px; }
+.item-text small { color: var(--muted); font-size: var(--fs-meta); margin-top: 1px; }
 
 /* Detail inspector */
 @media (min-width: 641px) { .shell:not(.changing) .detail { position: sticky; top: var(--sp-3); } }
@@ -292,7 +298,7 @@ h1, h2, h3, p { margin: 0; }
   margin: 0 0 var(--sp-25);
   border-radius: var(--c-group-r, var(--r-md));
   background: var(--wash);
-  box-shadow: var(--c-group-sh, inset 0 0 0 1px var(--hair));
+  box-shadow: var(--c-group-sh, none);
 }
 .fields > div {
   display: grid;
@@ -301,7 +307,7 @@ h1, h2, h3, p { margin: 0; }
   align-items: center;
   padding: 7px var(--sp-25);
 }
-.fields > div + div { border-top: 1px solid var(--hair); }
+.fields > div + div { border-top: 1px solid var(--hair-0); }
 .fields dt { color: var(--muted); font-size: var(--fs-sm); }
 .fields dd {
   margin: 0;
@@ -335,9 +341,9 @@ h1, h2, h3, p { margin: 0; }
 .totp-card {
   margin-top: var(--sp-3);
   padding: var(--sp-3);
-  border-radius: var(--c-card-r, var(--r-md));
+  border-radius: var(--c-group-r, var(--r-md));
   background: var(--wash);
-  box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair));
+  box-shadow: var(--c-group-sh, none);
 }
 .totp-heading {
   display: flex;
@@ -358,9 +364,10 @@ h1, h2, h3, p { margin: 0; }
   align-items: center;
   justify-content: space-between;
   color: var(--muted);
-  font-size: var(--fs-meta);
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
+.delete-area > span { flex: 1 0 100%; color: var(--ink2); font-size: var(--fs-sm); } /* the question on its line, its two answers under it */
 .delete-area {
   display: flex;
   align-items: center;
@@ -415,6 +422,8 @@ h1, h2, h3, p { margin: 0; }
   box-shadow: 0 0 0 var(--bw-md) var(--focus-ring);
 }
 .field input[type="password"] { font-family: var(--mono); letter-spacing: 0.04em; }
+.field input[type="password"]::placeholder { font-family: var(--sans); letter-spacing: normal; } /* words, not a secret */
+.field :is(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
 .field textarea { resize: vertical; line-height: var(--lh); }
 .field small { display: block; margin-top: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); }
 .field select.inp { display: block; width: 100%; margin-top: var(--sp-1); font-size: var(--field-fs); font-weight: var(--fw-regular); }
@@ -506,7 +515,7 @@ h1, h2, h3, p { margin: 0; }
   display: inline-flex;
   align-items: center;
   gap: var(--sp-1);
-  box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair));
+  box-shadow: var(--c-btn-sh, none);
 }
 .inline-btn:hover, .secret-inline-actions .mk-swap:hover:not(:disabled) {
   background: var(--sel-strong);
@@ -593,6 +602,7 @@ h1, h2, h3, p { margin: 0; }
 .easy-note { margin-bottom: var(--sp-25); }
 
 .strength {
+  min-height: var(--hit-sm); /* as tall as the slider beside it, so the two share a middle */
   display: inline-flex;
   align-items: center;
   gap: var(--sp-15);
@@ -678,7 +688,7 @@ h1, h2, h3, p { margin: 0; }
 .change-body h4 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: 20px; color: var(--ink2); }
 .change-step.now h4 { color: var(--ink); font-weight: var(--fw-semibold); }
 .change-body p { margin: var(--sp-05) 0 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); text-wrap: pretty; }
-.change-ask { margin-top: var(--sp-3); padding: var(--sp-25); border-radius: var(--c-group-r, var(--r-md)); background: var(--wash); box-shadow: var(--c-group-sh, inset 0 0 0 1px var(--hair)); }
+.change-ask { margin-top: var(--sp-3); padding: var(--sp-25); border-radius: var(--c-group-r, var(--r-md)); background: var(--wash); box-shadow: var(--c-group-sh, none); }
 .change-ask p { margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); text-wrap: pretty; }
 .change-ask p + p { margin-top: var(--sp-15); }
 /* On a login whose new password waits in a note of its own (KeptNote). */
@@ -716,11 +726,15 @@ h1, h2, h3, p { margin: 0; }
 /* Kept by Mini for itself: rows to read, not to press. */
 .minis-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .minis-list li { display: flex; align-items: center; gap: var(--sp-25); }
-.minis-list .item-text small { font: inherit; font-size: var(--fs-meta); white-space: normal; }
+.minis-list .item-text small { font-size: var(--fs-meta); white-space: normal; }
 
 /* Windows contrast themes take fills and shadows away: fields had no edge there, and nothing showed the open item or the chosen filter. */
 @media (forced-colors: active) {
-  .search, .secret-box, .segments, .change-n, .change-ask, .item-list, .detail, .create-card, .studio, .totp-card, .fields, .checks span, .inline-btn, .use-generated, .field > input, .field textarea, .input-action input { border: 1px solid ButtonText; }
+  .search, .secret-box, .segments, .change-n, .change-ask, .held-delete, .beside-note, .item-list, .detail, .create-card, .studio, .totp-card, .fields, .checks span, .inline-btn, .use-generated, .field > input, .field textarea, .input-action input { border: 1px solid ButtonText; }
   .segments button.active, .checks input:checked + span { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .item-row.selected { outline: 2px solid Highlight; outline-offset: -2px; }
 }
+
+/* More contrast: a group that stands on its fill alone gets a drawn edge, since the fill is too close to the ground to show one. */
+@media (prefers-contrast: more) { :root :is(.fields, .totp-card, .held-delete, .beside-note, .change-ask) { box-shadow: inset 0 0 0 var(--bw) var(--hair2); } }
+:root[data-contrast="more"] :is(.fields, .totp-card, .held-delete, .beside-note, .change-ask) { box-shadow: inset 0 0 0 var(--bw) var(--hair2); }

@@ -92,6 +92,16 @@ export function centredRoom(band: { left: number; width: number }, free: { left:
   return Math.max(0, Math.floor(2 * (Math.min(centre - free.left, free.right - centre) - gap)));
 }
 
+/** How far the pill moves off the middle of the band, in px (minus is left), so that it stands in the free stretch and not on a button.
+ *  0 while it fits in the middle, and while the free stretch is too small to hold it anywhere. */
+export function pillShift(centre: number, free: { left: number; right: number }, pill: number, gap = 8): number {
+  if (pill <= 0 || free.right - free.left < pill + 2 * gap) return 0;
+  const from = centre - pill / 2, to = centre + pill / 2;
+  if (to > free.right - 4) return Math.floor(free.right - gap - to);
+  if (from < free.left + 4) return Math.ceil(free.left + gap - from);
+  return 0;
+}
+
 /** What stays free between the band's title group and the pill: a gap to tell them apart, and to drag the window by. */
 export const TITLE_GAP = 20;
 /** The pill always leaves the title this much for the view's name (its icon included), however long the pill's own text is. */
@@ -120,7 +130,9 @@ export function dockRect(slot: { left: number; width: number; height?: number } 
   const hi = room && Number.isFinite(fit) ? Math.max(lo, Math.min(room.right, winWidth - 8) - w) : winWidth - 8 - w;
   const x = Math.max(lo, Math.min(centre - w / 2, hi));
   // The pill is centred in the band whatever its height (30 px with a mouse, 44 under a finger: --isl-h); the slot has that height.
-  const pill = slot?.height && slot.height > 0 && slot.height < g.bar.h ? slot.height : 30;
+  // An app that draws its pill lower than the slot (30 px in the finger's 44) is centred by its own height, not hung from the slot's top.
+  const place = slot?.height && slot.height > 0 && slot.height < g.bar.h ? slot.height : 30;
+  const pill = want.h > 0 ? Math.min(want.h, place) : place;
   return { x: Math.round(x), y: Math.max(0, Math.round((g.bar.h - pill) / 2)), w, h: want.h };
 }
 

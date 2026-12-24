@@ -3,6 +3,7 @@
 // works through rooms of her own. Mini's sidebar, toasts and shared items are faked.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
+import { Icon } from "@mini/kit";
 import { act } from "preact/test-utils";
 import { type CollabRole, type CollabScope, personalCollabScope } from "@mini/types";
 
@@ -34,11 +35,12 @@ vi.mock("@mini/sdk", async (actual) => {
   };
 });
 import type { SidebarEntry } from "@mini/sdk";
+import { BOARD_MADE } from "@mini/types/projectBoard";
 import { App } from "../src/App";
 import { type Note, validNote } from "../src/feedback";
 import { type BoxShape, validShape } from "../src/model";
 import { besideBoard, MAX_TEAM_BOARDS, TEAM_BOARD_ELSEWHERE, TEAM_BOARD_MISSING, TEAM_FULL, TEAM_LIST_ROOM, TEAM_OFFLINE, type TeamBoardEntry } from "../src/teamBoards";
-import { moreRow } from "./fixtures/boardMenus";
+import { closeMenus, moreRow } from "./fixtures/boardMenus";
 import { fakeCollab, fakeKv, relay, teamScope } from "./teamNet";
 
 for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as const) {
@@ -132,6 +134,24 @@ it("lets the sidebar's New board choose between the team and only this person", 
   await press(button("Make board"));
   expect(listed()).toEqual([]);
   expect(rows().map((r) => [r.title, r.subtitle])).toEqual([["Design", "Team board"], ["My sketches", "Board on this device"]]);
+});
+
+it("tells Mini of a board of the person's own made here, for the project the window is in, and never of a team's", async () => {
+  const posted: { type?: string; board?: string }[] = [];
+  Object.defineProperty(window, "parent", { configurable: true, value: { postMessage: (m: { type?: string }) => { posted.push(m); } } });
+  try {
+    await mount();
+    await press(await moreRow("New team board", host));
+    await nameIt("Launch plan");
+    await press(button("Make board"));
+    expect(posted.filter((m) => m.type === BOARD_MADE)).toEqual([]);
+    await command("create", { id: "" });
+    await nameIt("My sketches");
+    await press(button("Make board"));
+    const own = rows().find((r) => r.title === "My sketches")?.id;
+    expect(own).toMatch(/^canvas\.copy\./);
+    expect(posted.filter((m) => m.type === BOARD_MADE)).toEqual([{ mini: 1, type: BOARD_MADE, board: own }]);
+  } finally { Object.defineProperty(window, "parent", { configurable: true, value: window }); }
 });
 
 it("shows a teammate's new board without a reload, follows its new name, and opens it with her shapes", async () => {
@@ -328,12 +348,22 @@ it("shares a board of the person's own as a copy, and keeps theirs", async () =>
   mocks.params = { board: "canvas.copy.mine" };
   await act(async () => { render(<App />, host); });
   await settle();
+  // Its place is in the menu itself, not behind More…, and it is told apart from a board nobody else sees.
+  await press(host.querySelector<HTMLElement>('.bar [aria-label="More"]'));
+  const menu = [...document.querySelectorAll('[role="menuitem"]')].map((r) => r.textContent);
+  expect(menu).toEqual(expect.arrayContaining(["New private board", "New team board", "Share with the team"]));
+  await closeMenus();
   await press(await moreRow("Share with the team", host));
   await nameIt("For everyone");
   await press(button("Share board"));
   const [board] = listed();
   if (!board) throw new Error("not shared");
   expect(board.title).toBe("For everyone");
+  // Good news has a check mark, as every other notice of something done.
+  const check = document.createElement("div");
+  render(<Icon name="check" size={15} />, check);
+  const told = [...host.querySelectorAll(".mini-toast")].find((t) => t.textContent?.includes("has a copy of"));
+  expect(told?.querySelector("svg")?.innerHTML).toBe(check.querySelector("svg")?.innerHTML);
   expect(net.room(board.id).entries.size).toBe(2);
   expect(active()).toEqual(["For everyone"]);
   expect(rows().filter((r) => r.subtitle === "Board on this device")).toHaveLength(1);

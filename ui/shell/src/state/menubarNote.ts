@@ -6,11 +6,11 @@ import { appById } from "./store";
 import { readWidget, widgetStates } from "./widgets";
 import { buttonAllowed, instanceKey, topbarChip } from "./widgetsModel";
 
-type Ref = { app: string; widget: string };
+type Ref = { app: string; widget: string; input?: Record<string, unknown> };
 
 /** Nothing until the widget has answered, or while it is off. Its words are its glance and a button's label, never a name. */
 export function menubarNote(w: Ref): string | undefined {
-  const app = appById.value.get(w.app), st = widgetStates.value[instanceKey(w.app, w.widget)];
+  const app = appById.value.get(w.app), st = widgetStates.value[instanceKey(w.app, w.widget, w.input)];
   const data = st?.data as { kind?: string; actions?: { id: string }[]; empty?: { action?: { id: string } } } | null | undefined;
   if (!app || !data || st?.status === "off") return undefined;
   const privacy = app.manifest.widgets?.find((x) => x.id === w.widget)?.privacy;
@@ -26,6 +26,6 @@ export function menubarNote(w: Ref): string | undefined {
 export async function readForNotes(list: readonly Ref[], stop: () => boolean): Promise<void> {
   for (const w of list) {
     if (stop()) return;
-    if (!widgetStates.peek()[instanceKey(w.app, w.widget)]) await readWidget({ app: w.app, widget: w.widget });
+    if (!widgetStates.peek()[instanceKey(w.app, w.widget, w.input)]) await readWidget({ app: w.app, widget: w.widget, input: w.input });
   }
 }

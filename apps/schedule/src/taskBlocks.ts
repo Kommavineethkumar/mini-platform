@@ -2,11 +2,11 @@
 // Notes ("Fit my tasks"): what each one is for, and what has become of it. Pure. A block is an ordinary Only me event whose `about`
 // names the task (model.ts); the Board, or Notes, says whether it is done. What neither says is never guessed: a task that is not
 // in their answers has no state at all.
-import { BOARD_APP, thingsOf, todoKey, todoWords, type Ref, type Thing } from "./about";
+import { BOARD_APP, projectIn, thingsOf, todoKey, todoWords, type Ref, type Thing } from "./about";
 import { NOTES_APP } from "./meetingNotes";
 import { FIT_DAYS, deadlineOf } from "./fitTasks";
 import { MINUTE, addDays, dayFromKey, daysBetween, eventProblem, expandEvents, isAbout, startOfDay, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
-import { boardRows, notesOverlays, type BoardRow } from "./overlays";
+import { boardRows, notesOverlays, type BoardRow, type OverlayItem } from "./overlays";
 import { endWith, quickTitle } from "./quickThings";
 import { listWords } from "./river";
 import { holdLabel } from "./holdFocus";
@@ -21,7 +21,7 @@ export interface PlanTask extends Omit<BoardRow, "assignee" | "column"> {
 }
 export interface NoteLine { id: string; title: string; /** Where in the note, as Notes' own view param `todo` ("line:words"); left out for one that is ticked. */ at?: string }
 /** A task of the Board. */
-export type BoardTask = PlanTask & Pick<BoardRow, "column">;
+export type BoardTask = PlanTask & Pick<BoardRow, "column"> & { /** In a team, who else has it, as a person says it; left out for the person's own and one nobody has. */ with?: string };
 
 /**
  * The tasks in the Board's answers. `all` is the whole board; `mine` the same question for the person's own, asked only in a team
@@ -37,7 +37,8 @@ export function boardTasks(all: unknown, mine: unknown | null): BoardTask[] | nu
   return [...(own ?? []), ...rows].flatMap(({ assignee, ...t }) => {
     if (seen.has(t.id)) return [];
     seen.add(t.id);
-    return [{ ...t, mine: ids ? ids.has(t.id) : !/^(?:bot|agent):/.test(assignee) }];
+    const bot = /^(?:bot|agent):/.test(assignee), others = ids && !ids.has(t.id) && assignee ? (bot ? "An agent" : assignee.slice(0, 60)) : "";
+    return [{ ...t, mine: ids ? ids.has(t.id) : !bot, ...(others ? { with: others } : {}) }];
   });
 }
 
@@ -46,10 +47,14 @@ export const TODO_DAYS = 14;
 
 /** The dated to-dos in what `notes.todos.dated.v1` answers, soonest first. Two with the same words in one note are one: nothing tells them apart. Null when it is not an answer. */
 export function noteTasks(answer: unknown): PlanTask[] | null {
-  const items = notesOverlays(answer), seen = new Set<string>();
-  if (!items) return null;
-  return items.flatMap((i): PlanTask[] => {
-    const { noteId, todo } = i.open.params ?? {}, title = todoWords(i.title);
+  const items = notesOverlays(answer);
+  return items && itemTasks(items);
+}
+/** The same from the to-dos the calendar shows on their days ("To-dos from your notes", Labs). */
+export function itemTasks(items: readonly OverlayItem[]): PlanTask[] {
+  const seen = new Set<string>();
+  return items.filter((i) => i.source === "notes").flatMap((i): PlanTask[] => {
+    const { noteId, todo } = (i.open.params ?? {}) as Record<string, string | undefined>, title = todoWords(i.title);
     const id = noteId ? todoKey(noteId, title) : "";
     if (!noteId || seen.has(id) || !isAbout({ app: NOTES_APP, task: noteId, title })) return [];
     seen.add(id);
@@ -67,7 +72,7 @@ export function tickedTasks(answer: unknown): PlanTask[] {
 }
 
 /** What a block says it is for. */
-export const refOf = (t: PlanTask): Ref => (t.note ? { app: NOTES_APP, task: t.note.id, title: t.title } : { app: BOARD_APP, task: t.id, title: t.title });
+export const refOf = (t: PlanTask): Ref => (t.note ? { app: NOTES_APP, task: t.note.id, title: t.title } : { app: BOARD_APP, task: t.id, title: t.title, ...projectIn(t.project) });
 
 export interface TaskBlock {
   id: string; /** What it is for: one task, or a few quick to-dos. */ of: Thing[]; value: ScheduleEvent; private: boolean;
@@ -112,7 +117,7 @@ export function keeping(b: TaskBlock, left: Thing[]): ScheduleEvent {
   if (!first || left.length === of.length || !value.about) return value;
   return {
     ...value, end: endWith(value, of.length, left.length), title: value.title === quickTitle(of.length) ? titleOf(left) : value.title,
-    about: { app: first.app, task: first.task, title: first.title, ...(rest.length ? { also: rest.map(({ task, title }) => ({ task, title })) } : {}) },
+    about: { app: first.app, task: first.task, title: first.title, ...projectIn(value.about.project), ...(rest.length ? { also: rest.map(({ task, title }) => ({ task, title })) } : {}) },
   };
 }
 
@@ -146,13 +151,16 @@ export function sortTasks(tasks: PlanTask[], week: Span, now: number): { first: 
   return { first: soon.flatMap(({ t }) => (t.note && (day(t) ?? 0) < back ? [] : [t])), others: open.filter((x) => !x.t.note && !soon.includes(x)).map((x) => x.t) };
 }
 
-/** The person's open tasks due in the week shown that have no time ahead of them. */
+/**
+ * The person's tasks that the panel would tick for the week shown: due in it or earlier, with no time ahead of them. None when
+ * nothing is due in that week itself: what is only late is no news about it.
+ */
 export function withoutTime(tasks: PlanTask[], blocks: TaskBlock[], week: Span, now: number): PlanTask[] {
-  return tasks.filter((t) => {
-    const day = t.due ? dayFromKey(t.due) : null;
-    return t.mine && !t.done && day !== null && day >= week.start && day < week.end && setAside(blocks, t.id, now).length === 0;
-  });
+  const none = sortTasks(tasks, week, now).first.filter((t) => setAside(blocks, t.id, now).length === 0);
+  return none.some((t) => !isEarlier(t, week)) ? none : [];
 }
+/** Due before the week shown. */
+export const isEarlier = (t: Pick<PlanTask, "due">, week: Span): boolean => ((t.due && dayFromKey(t.due)) || week.start) < week.start;
 
 // ------------------------------------------------------------------ words
 
@@ -177,9 +185,10 @@ export const whenSaid = (s: Span, now: number, hour12: boolean): string => (Math
 /** The times of one task: "Tue 10 – 11 AM and Wed 2 – 3 PM". */
 export const timesSaid = (spans: Span[], now: number, hour12: boolean): string => listWords(spans.map((s) => whenSaid(s, now, hour12)));
 
-/** "4 tasks due this week have no time set aside." */
-export function noTimeSaid(count: number, thisWeek: boolean): string {
-  return `${count} ${count === 1 ? "task" : "tasks"} due ${thisWeek ? "this week" : "in the week shown"} ${count === 1 ? "has" : "have"} no time set aside.`;
+/** "4 tasks due this week have no time set aside.", in the panel's own words for the week. `earlier`: some were due before it. `board`: only the Board was asked. */
+export function noTimeSaid(count: number, thisWeek: boolean, { earlier = false, board = false } = {}): string {
+  const when = thisWeek ? `this week${earlier ? " or earlier" : ""}` : earlier ? "by the end of the week shown" : "in the week shown";
+  return `${count} ${board ? "Board " : ""}${count === 1 ? "task" : "tasks"} due ${when} ${count === 1 ? "has" : "have"} no time set aside.`;
 }
 /** "2 blocks passed while their tasks are still open." */
 export const slippedSaid = (count: number): string =>
@@ -202,7 +211,7 @@ export const titleOf = (of: Pick<Ref, "title">[]): string => (of.length > 1 ? qu
 export function fitBlock(o: { of: Ref[]; me: Person; at: Span }): ScheduleEvent | null {
   const [first, ...rest] = o.of;
   if (!first) return null;
-  const about = { app: first.app, task: first.task, title: titleOf([first]), ...(rest.length ? { also: rest.map(({ task, title }) => ({ task, title })) } : {}) };
+  const about = { app: first.app, task: first.task, title: titleOf([first]), ...projectIn(first.project), ...(rest.length ? { also: rest.map(({ task, title }) => ({ task, title })) } : {}) };
   const value: ScheduleEvent = { title: titleOf(o.of), kind: "build", start: o.at.start, end: o.at.end, host: o.me, attendees: [], notes: noteOf(o.of), about };
   return eventProblem(value) === null ? value : null;
 }

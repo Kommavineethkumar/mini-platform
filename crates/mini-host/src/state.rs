@@ -535,6 +535,8 @@ pub struct HostState {
     pub wire: WireBus,
     /// The engine whose pages send `frames`, asked for their newest when a socket lost some ([`HostState::frames_after_lag`]).
     pub frame_source: std::sync::OnceLock<std::sync::Weak<crate::engines::chromium::Chromium>>,
+    /// Finished downloads the person may keep a copy of in the workspace's folder (engines/kept_downloads.rs).
+    pub kept_downloads: crate::engines::kept_downloads::KeptDownloads,
     /// Helpers apps keep running (service.rs).
     pub services: Arc<crate::service::Services>,
     /// Ids of requests that changed status (decided or expired).
@@ -548,6 +550,8 @@ pub struct HostState {
     pub ended_tasks: Mutex<HashSet<String>>,
     /// Apps whose stored data is being moved to a new version or put back (Task 13): other writes to it are refused meanwhile.
     pub moving: crate::apps::migrate::Moving,
+    /// The changes agent runs listed first, and what the person's one yes to each list still covers (together.rs).
+    pub together: crate::together::Lists,
     /// Sessions apps publish with `notify/sessions` (chats, runs, anything with a view to reopen): app id → rows. In memory only: a
     /// session is a thing that is happening now, and an app republishes when it starts.
     pub app_sessions: Mutex<HashMap<String, Vec<Value>>>,
@@ -561,6 +565,8 @@ pub struct HostState {
     /// Labs "Stain": the address-like tokens agent runs read on web pages, per run, with the site (stain_origins.rs). In
     /// memory only, bounded, a day long.
     pub stain_origins: Mutex<crate::stain_origins::Index>,
+    /// The names behind the ids an agent acts on, for the words of its approval cards (item_names.rs). In memory only, bounded.
+    pub item_names: Mutex<crate::item_names::Index>,
     /// ACP agents kept for the next turn of their conversations (acp_session.rs).
     pub(crate) acp_sessions: crate::acp_session::Sessions,
     pub shell_token: String,
@@ -637,10 +643,14 @@ impl HostState {
         self.port.store(p, Ordering::Relaxed)
     }
 
-    pub fn emit(&self, event: Event) {
+    pub fn emit(&self, mut event: Event) {
         if event.kind == FRAME_EVENT {
             self.send_frame(event);
             return;
+        }
+        // Before anyone hears of it, so an app that presses at once finds its download known.
+        if event.kind == "webview.event" {
+            self.kept_downloads.note(&mut event);
         }
         if matches!(
             event.kind.as_str(),
@@ -1136,18 +1146,23 @@ const TEAM_FOLDERS: &str = "core:team-folders";
 
 /// A folder as the person typed it, checked: a leading `~` is their home folder, and what is stored is the full path.
 pub fn folder_from(raw: &str) -> MiniResult<String> {
+    let folder = expand_home(raw)?;
+    let folder = folder.to_str().ok_or_else(|| MiniError::invalid("Folder must be a path Mini can read."))?.to_string();
+    validate_folder(&folder)?;
+    Ok(folder)
+}
+
+/// A typed path with a leading `~` made the person's home folder. Not checked.
+pub(crate) fn expand_home(raw: &str) -> MiniResult<PathBuf> {
     let raw = raw.trim();
-    let folder = match raw.strip_prefix('~') {
+    Ok(match raw.strip_prefix('~') {
         Some(rest) if rest.is_empty() || rest.starts_with(std::path::is_separator) => {
             let home = std::env::home_dir().ok_or_else(|| MiniError::invalid("Your home folder could not be found."))?;
             let rest = rest.trim_start_matches(std::path::is_separator);
             if rest.is_empty() { home } else { home.join(rest) }
         }
         _ => PathBuf::from(raw),
-    };
-    let folder = folder.to_str().ok_or_else(|| MiniError::invalid("Folder must be a path Mini can read."))?.to_string();
-    validate_folder(&folder)?;
-    Ok(folder)
+    })
 }
 
 pub fn validate_folder(f: &str) -> MiniResult<()> {

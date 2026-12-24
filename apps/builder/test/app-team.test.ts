@@ -8,6 +8,8 @@ import { isTeamKey, newTeamKey, teamKeyFor } from "../src/core/app/team";
 import { draftOf } from "../src/core/blueprints";
 import { revive } from "../src/core/edit";
 import { installPackage } from "../src/core/package";
+import { composeApp } from "../src/core/ready/compose";
+import { SPECS } from "../src/core/ready/specs";
 import { unzipStored } from "../src/core/zip";
 import type { AppDraft, Draft } from "../src/core/types";
 
@@ -15,6 +17,7 @@ const TABLES = '<script type="application/json" data-mini-tables>{"deals":{"one"
 const SCRIPT = `
 const deals = mini.table("deals"), list = document.getElementById("list");
 window.people = () => mini.people();
+window.first = () => deals.all()[0].id;
 window.drop = () => deals.remove(deals.all()[0].id);
 const draw = () => { list.textContent = deals.all().map((d) => d.name + ":" + d.stage).join(","); };
 deals.onChange(draw); draw();
@@ -89,7 +92,7 @@ describe("two people and one app", () => {
     await says(kim, "Sam shares"); kim.press("Open the shared records");
     await says(sam, "Kim has it open too.");
     // What was there when Kim came is not news; it is known once the records were on screen for a moment.
-    await vi.waitFor(() => expect(JSON.stringify([...kim.kv.values()])).toContain('"visit"'), { timeout: 6000 });
+    await vi.waitFor(() => expect(JSON.stringify([...kim.kv.keys()])).toContain('/visit"'), { timeout: 6000 });
     expect(kim.bar()).not.toContain("new change");
     sam.add("Beta");
     await says(kim, "1 new change");
@@ -113,7 +116,7 @@ describe("two people and one app", () => {
     const kim = o.person("Kim");
     await says(kim, "Sam shares"); kim.press("Open the shared records");
     await see(kim.list, "Acme:New");
-    await vi.waitFor(() => expect(JSON.stringify([...kim.kv.values()])).toContain('"visit"'), { timeout: 6000 });
+    await vi.waitFor(() => expect(JSON.stringify([...kim.kv.keys()])).toContain('/visit"'), { timeout: 6000 });
     sam.el("#win").click();
     await says(kim, "1 new change"); kim.press("1 new change");
     await says(kim, "Sam changed AcmeStage: Won");
@@ -128,6 +131,18 @@ describe("two people and one app", () => {
     expect(kim.bar()).not.toContain("new change");
   }, 15_000);
 
+  it("says that a teammate works on the same records with a newer version of the app, and who is still on an older one", async () => {
+    const o = office(draft()), sam = o.person("Sam");
+    await says(sam, "Only you can see these records");
+    sam.press("Share"); await says(sam, "Share this app's records"); sam.press("Share with Sales"); await says(sam, "Shared with Sales");
+    const kim = o.person("Kim", "member", { version: "0.1.1" });
+    await says(kim, "Sam shares"); kim.press("Open the shared records");
+    await says(sam, "Kim has a newer version of this app.");
+    expect(kim.bar()).not.toContain("version");
+    sam.press("Manage"); await says(sam, "0.1.1, and you have 0.1.0.");
+    kim.press("Manage"); await says(kim, "Sam has an older version of this app than you.");
+  });
+
   it("a task a teammate puts one's name on stands first, and says so before the list is opened", async () => {
     const tables = TABLES.replace('"stage":', '"owner":"text","stage":');
     const o = office(draft(html(tables, `${SCRIPT}\nwindow.give = (name, owner) => deals.add({ name, owner });`))), sam = o.person("Sam");
@@ -135,7 +150,7 @@ describe("two people and one app", () => {
     sam.press("Share"); await says(sam, "Share this app's records"); sam.press("Share with Sales"); await says(sam, "Shared with Sales");
     const kim = o.person("Kim");
     await says(kim, "Sam shares"); kim.press("Open the shared records"); await says(sam, "Kim has it open too.");
-    await vi.waitFor(() => expect(JSON.stringify([...kim.kv.values()])).toContain('"visit"'), { timeout: 6000 });
+    await vi.waitFor(() => expect(JSON.stringify([...kim.kv.keys()])).toContain('/visit"'), { timeout: 6000 });
     const { give } = sam.win as unknown as { give(name: string, owner: string): void };
     const names = (kim.win as unknown as { people(): { name: string; me: boolean }[] }).people();
     give("Call Acme", names.find((p) => p.me)?.name ?? ""); await says(kim, "1 new change, with your name");
@@ -143,6 +158,132 @@ describe("two people and one app", () => {
     kim.press("2 new changes, 1 with your name");
     await says(kim, "Sam added Call AcmeOwner: you");
     expect(kim.bar().indexOf("Call Acme")).toBeLessThan(kim.bar().indexOf("Print it"));
+  }, 15_000);
+
+  it("what is said about a record stays with it, in the app itself, and reaches the person it names", async () => {
+    const o = office(draft()), sam = o.person("Sam");
+    await says(sam, "Only you can see these records");
+    expect(sam.bar()).not.toContain("Comment");
+    sam.add("Acme"); await see(sam.list, "Acme:New");
+    sam.press("Share"); await says(sam, "Share this app's records"); sam.press("Share with my 1 record"); await says(sam, "Shared with Sales");
+    const kim = o.person("Kim");
+    await says(kim, "Sam shares"); kim.press("Open the shared records"); await see(kim.list, "Acme:New");
+    await vi.waitFor(() => expect(JSON.stringify([...kim.kv.keys()])).toContain('/visit"'), { timeout: 6000 });
+    const type = (p: typeof sam, text: string) => { const b = p.el("[data-mini-team-bar] .mt-box"); b.value = text; b.dispatchEvent(new p.win.Event("input", { bubbles: true }) as unknown as Event); };
+    sam.press("Comment"); await says(sam, "Everyone in Sales can read these.");
+    sam.press("Acme"); await says(sam, "Comments on Acme");
+    type(sam, "@Kim, who calls them?"); sam.press("Comment");
+    await says(sam, "@Kim, who calls them?You");
+    await says(kim, "1 new comment, with your name");
+    kim.press("1 new comment, with your name"); await says(kim, "Sam commented on Acme");
+    kim.press("Sam commented on Acme"); await says(kim, "@Kim, who calls them?Sam");
+    type(kim, "I do, today."); kim.press("Comment");
+    await says(sam, "I do, today.Kim");
+    // The records are what they were: nothing said about one is in it.
+    expect(kim.list()).toBe("Acme:New");
+    kim.press("Back"); await says(kim, "New since you were last here"); kim.press("Got it"); await says(kim, "2 comments");
+  }, 15_000);
+
+  it("the app's own page can lead to the comments on one record, and says how many there are", async () => {
+    const own = `${SCRIPT}
+const talk = document.createElement("button"); talk.id = "talk"; document.body.append(talk);
+const say = () => { const d = deals.all()[0], c = d && mini.comments("deals", d.id); talk.textContent = c ? c.count + " comments" : "none"; talk.onclick = () => c.open(); };
+deals.onChange(say); say();
+window.keys = () => Object.keys(mini.comments("deals", deals.all()[0].id));
+window.other = () => { try { mini.comments("people", "x"); } catch (e) { return e.message; } };`;
+    const o = office(draft(html(TABLES, own))), sam = o.person("Sam");
+    await says(sam, "Only you can see these records");
+    sam.add("Acme"); await see(sam.list, "Acme:New");
+    // Private records have nobody to say anything about them.
+    expect(sam.el("#talk").textContent).toBe("none");
+    sam.press("Share"); await says(sam, "Share this app's records"); sam.press("Share with my 1 record"); await says(sam, "Shared with Sales");
+    await see(() => sam.el("#talk").textContent, "0 comments");
+    const kim = o.person("Kim"), vi1 = o.person("Vi", "viewer");
+    for (const p of [kim, vi1]) { await says(p, "Sam shares"); p.press("Open the shared records"); await see(p.list, "Acme:New"); }
+    sam.el("#talk").focus(); sam.el("#talk").click();
+    await says(sam, "Comments on Acme");
+    // Who only looks has nothing to open until somebody said something.
+    expect(vi1.el("#talk").textContent).toBe("none");
+    const box = sam.el("[data-mini-team-bar] .mt-box"); box.value = "Who calls them?"; box.dispatchEvent(new sam.win.Event("input", { bubbles: true }) as unknown as Event);
+    sam.press("Comment");
+    for (const p of [sam, kim, vi1]) await see(() => p.el("#talk").textContent, "1 comments");
+    kim.el("#talk").click(); await says(kim, "Who calls them?Sam");
+    // The app learns how many there are and no word of them.
+    expect((kim.win as unknown as { keys(): string[] }).keys()).toEqual(["count", "open"]);
+    expect((kim.win as unknown as { other(): string }).other()).toBe('This app has no table called "people".');
+    // Closed again, the person is back on what they pressed.
+    sam.press("Close"); await see(() => (sam.win.document.activeElement as unknown as HTMLElement | null)?.id, "talk");
+  }, 15_000);
+
+  it("so does the window Mini draws for a record, which makes way for them", async () => {
+    const o = office(draft()), sam = o.person("Sam");
+    // The window's own shadow root is closed to the page; the test holds on to it.
+    let root: ShadowRoot | undefined;
+    const proto = sam.win.Element.prototype as unknown as { attachShadow(i: object): ShadowRoot }, was = proto.attachShadow;
+    proto.attachShadow = function (this: object, i: object) { const r = was.call(this, i); if ((this as Element).tagName === "MINI-RECORD") root = r; return r; };
+    const feet = () => [...(root?.querySelectorAll("footer button") ?? [])] as HTMLElement[];
+    const show = () => { const id = (sam.win as unknown as { first(): string }).first(); sam.send({ type: "command", name: "view.params", args: { table: "deals", record: id } }); };
+    await says(sam, "Only you can see these records");
+    sam.add("Acme"); await see(sam.list, "Acme:New");
+    show(); await see(() => feet().map((b) => b.textContent), ["Edit"]);
+    sam.press("Share"); await says(sam, "Share this app's records"); sam.press("Share with my 1 record"); await says(sam, "Shared with Sales");
+    show(); await see(() => feet().map((b) => b.textContent), ["Comment", "Edit"]);
+    feet()[0]?.click();
+    await says(sam, "Comments on Acme");
+    expect(root?.querySelector("dialog")?.open ?? false).toBe(false);
+  }, 15_000);
+
+  it("and the record's page in a ready-made app", async () => {
+    const spec = SPECS.find((s) => s.id === "customers") ?? SPECS[0];
+    if (!spec) throw new Error("no ready-made app");
+    const d = draft(composeApp(spec).html), o = office(d), sam = o.person("Sam", "member", { kv: [["tb:customers:c1", { id: "c1", createdAt: 1, updatedAt: 1, name: "Bo Lind" }]] });
+    // happy-dom has no Option constructor; every browser does.
+    // biome-ignore lint/complexity/useArrowFunction: the page calls it with new, which an arrow function does not allow
+    vi.stubGlobal("Option", function (words: string, value: string) { const el = sam.win.document.createElement("option"); el.textContent = words; el.setAttribute("value", value); return el; });
+    await says(sam, "Only you can see these records");
+    const said = sam.el("#record-said");
+    sam.send({ type: "command", name: "view.params", args: { table: "customers", record: "c1" } });
+    await see(() => sam.el("#record-name").textContent, "Bo Lind");
+    expect(said.hidden).toBe(true);
+    sam.press("Share"); await says(sam, "Share this app's records"); sam.press("Share with my 1 record"); await says(sam, "Shared with Sales");
+    // The shared records take the place of the person's own; the page stays on the same one.
+    await see(() => [sam.el("#record").hidden, sam.el("#record-name").textContent, said.hidden, said.textContent], [false, "Bo Lind", false, "Comment"]);
+    said.click();
+    await says(sam, "Comments on Bo Lind");
+    vi.unstubAllGlobals();
+  }, 15_000);
+
+  it("the team's \"What changed\" hears that something was done, not to what, and a press there opens what is new", async () => {
+    const o = office(draft()), sam = o.person("Sam");
+    const did = (p: typeof sam) => p.toShell.filter((m) => m.type === "shared.did").map((m) => ({ words: m.words, item: m.item }));
+    await says(sam, "Only you can see these records");
+    sam.add("Mine"); await see(sam.list, "Mine:New");
+    expect(did(sam)).toEqual([]);
+    sam.press("Share"); await says(sam, "Share this app's records");
+    sam.press("Share with my 1 record"); await says(sam, "Shared with Sales");
+    const item = { key: "records:deals", title: "Deals" };
+    await see(() => did(sam), [{ words: "shared these records", item }]);
+
+    const kim = o.person("Kim");
+    await says(kim, "Sam shares"); kim.press("Open the shared records");
+    await vi.waitFor(() => expect(JSON.stringify([...kim.kv.keys()])).toContain('/visit"'), { timeout: 6000 });
+    expect(did(kim)).toEqual([]);
+    sam.add("Secret name");
+    await says(kim, "1 new change");
+    sam.el("#win").click(); await see(kim.list, "Mine:Won,Secret name:New");
+    await see(() => did(sam).slice(1), [{ words: "added a deal", item }, { words: "changed a deal", item }]);
+    expect(JSON.stringify(did(sam))).not.toContain("Secret name");
+    // What a teammate did and arrived here is theirs to tell.
+    expect(did(kim)).toEqual([]);
+
+    kim.send({ type: "command", id: "c1", name: "view.params", args: { sharedItem: "records:deals" } });
+    await says(kim, "New since you were last here");
+    expect(kim.bar()).toContain("Sam added Secret name");
+    kim.press("Got it");
+    await vi.waitFor(() => expect(kim.bar()).not.toContain("New since"), { timeout: 3000 });
+    kim.send({ type: "command", id: "c2", name: "view.params", args: { sharedItem: "records:deals" } });
+    kim.send({ type: "command", id: "c3", name: "view.params", args: { sharedItem: "somebody's words" } });
+    expect(kim.bar()).not.toContain("New since");
   }, 15_000);
 
   it("a viewer who tries to change a shared record is told, and sees what is really there", async () => {

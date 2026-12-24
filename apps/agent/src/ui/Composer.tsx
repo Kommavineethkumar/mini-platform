@@ -1,5 +1,7 @@
 import { shownRunStatus } from "./childRequests";
 import { TextCount } from "./TextCount";
+import { PART_WORDS } from "../core/askSet";
+import { isCodingAgent } from "../core/project-folder";
 import { attachmentDisplayName } from "../core/launch";
 import { takeBack } from "../core/cable";
 import { swapOnce } from "../core/seam-box";
@@ -7,30 +9,38 @@ import { swapOnce } from "../core/seam-box";
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
 import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, useFocusScope, useKeepClear, useListMotion, type EffortLevel, type ModelOption } from "@mini/kit";
+import { listStep } from "@mini/kit/src/keys";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { expandSlashTemplate, isStarterSkill, skillByPlainName, slashSuggestions, starterSkillFits, usable, type SlashSuggestion } from "../core/skills";
+import { expandSlashTemplate, heldSkill, isStarterSkill, skillByPlainName, slashSuggestions, starterSkillFits, usable, type SlashSuggestion } from "../core/skills";
 import type { BotProposal } from "../core/bot-offer";
 import type { TeamBotOffer } from "../core/team-bot-offer";
 import { withSkill } from "../core/paletteSkills";
 import { SKILL_INPUT_CHARS } from "../core/skillSteps";
+import { leftOutLine } from "../core/skillFromChat";
+import { SAVE_AS_SKILL } from "./MessageMenu";
 import { bringable } from "../core/chatBring";
+import { pickedRefId } from "../core/picked";
+import { REF_ICON } from "../core/sources";
 import { dayLabel } from "../core/stream/days";
 import { pastMessages, recallStep, type Recalled } from "./pastMessages";
 import { BUILTIN_TEMPLATES, UI_SLASH_COMMANDS, mentionAt, savedWords, type AtMention, type MentionKind } from "../core/templates";
 import { CHAT_MODE_INFO, CHAT_MODES, chatModeOf, foldsWork, type ChatMode } from "../core/chat-mode";
 import { INTERACTION_MODES, type BudgetQuestion, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate, type RunOwnerView } from "../core/types";
+import { worthLooking } from "../core/team/asked";
+import { SHARED_REF } from "../core/team/next";
 import { slashPrompts, type TeamPrompt } from "../core/team/prompts";
 import { readSettings } from "../core/settings";
 import { modelKey } from "../platform/common";
+import { type AppPick, attachPick, canPick, isAppMention, MAX_SHARED, sharePicks, suggestPicks, useAppMentions } from "./appMentions";
 import { notesAction, suggestNotes, useNoteMentions, type NotePick } from "./noteMentions";
 import { HeldMessage, connectModel, useHeldMessage } from "./NoModel";
-import { TodoList, attIcon, checklistOverBox, kTokens, openModelSettings, openView, toast, toastError } from "./common";
+import { TodoList, checklistOverBox, PRIVATE_CHIP, chipIcon, chipLock, kTokens, openModelSettings, openView, toast, toastError } from "./common";
 import { FILE_SEARCH_WAIT_MS, NO_FILE_FOUND, PAGE_SUMMARY_PROMPT, SLASH_FILTERS, VIDEO_SUMMARY_PROMPT, attachedLine, fileSearchQuery, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, suggestPages, type FileMatch, type OpenTab, type PagePick, type SlashFilter } from "./composerAdd";
 import { TOKEN_NOTE } from "./contextSummary";
 import { MemoryPop } from "./ChatMemory";
-import { besideRows, type BesideRow } from "./besideChips";
+import { besideHeld, besideRows, type BesideRow } from "./besideChips";
 import type { AttachSource, BotCancelState, Controller, ForeignRun, SkillOfferUi, UiState } from "./controller";
 import type { SkillAsk } from "./uiState";
 import { foreignRunWords, viewKind, type RecoveredDraft } from "./uiState";
@@ -41,10 +51,10 @@ import { HeroOrb } from "./DitherBackdrop";
 import { chatFile, chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
 import { EFFORT_INFO, effortFor } from "./effort";
 import { PICKER_ACCEPT, dragHasFiles, imageFiles, imageSrc, shortName } from "./images";
-import { OFFICE_ACCEPT, OFFICE_ATTACH, droppedPdf, officeFiles } from "./officeText";
+import { OFFICE_ACCEPT, OFFICE_ATTACH, documentFiles } from "./officeText";
 import { takeSkillDrop } from "./skillDrop";
 import { lazyModule } from "./lazy";
-import { TeamDoor } from "./team/door";
+import { type Door, TeamDoor } from "./team/door";
 import { RunSummaryCard } from "./RunSummaryCard";
 import { ContextStrip, DictateButton, Listening, NowStrip, ToolChips, useDictation, useShades } from "./Shades";
 import { dictationOffered, recognitionCtor } from "./shadesModel";
@@ -59,7 +69,7 @@ import { stainFlavourOf } from "./copy";
 import { useCustomsPaste } from "./CustomsPaste";
 import { queuedShown } from "./numbersShown";
 import { TalkButton } from "./voiceCall";
-import { keyOf, whileAny } from "./motion";
+import { keyOf, useWordsLand, whileAny } from "./motion";
 import { type FileHit, pathLike, placeQuery, useFileMentions } from "./yourwork/files";
 import { readPlace } from "./yourwork/place";
 
@@ -69,6 +79,7 @@ const LazyFromYourWork = lazyModule(() => import("./yourwork/FromYourWork").then
 const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").then((m) => m.ContextReviewPanel));
 /** Reads the prompts a team shares. Fetched with the first "/" in a team workspace. */
 const LazyPromptList = lazyModule(() => import("./team/PromptList").then((m) => m.PromptList));
+const LazyAskedLine = lazyModule(() => import("./team/AskedLine").then((m) => m.AskedLine));
 
 // ---------------------------------------------------------------- menus
 
@@ -100,10 +111,12 @@ function Menu({ children, onClose, opener, label, align = "left", width = 280, b
         }
         onClose();
       }
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const at = document.activeElement;
+      const steps = e.key === "ArrowDown" || e.key === "ArrowUp" || ((e.key === "Home" || e.key === "End") && !(at instanceof HTMLInputElement));
+      if (steps) {
         const items = [...(el?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
-        const i = items.indexOf(document.activeElement as HTMLButtonElement);
-        items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+        const to = listStep(e.key, items.indexOf(at as HTMLButtonElement), items.length, true);
+        if (to !== null) items[to]?.focus();
         e.preventDefault();
       }
     };
@@ -201,7 +214,7 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
           {CHAT_MODES.map((m) => row(words.preset === m, () => c.setChatMode(m), CHAT_MODE_INFO[m].label, CHAT_MODE_INFO[m].sub, CHAT_MODE_INFO[m].icon))}
           {planFirst !== undefined && !moreOpen && (
             <button type="button" role="menuitemcheckbox" aria-checked={planFirst} class="mrow" onClick={() => void c.setPlanFirst(!planFirst)}>
-              <span class="l"><Icon name="list" size={12} />{PLAN_FIRST_LABEL}<span style={{ flex: 1 }} />{planFirst && <Icon name="check" size={13} />}</span>
+              <span class="l"><Icon name="list" size={14} />{PLAN_FIRST_LABEL}<span style={{ flex: 1 }} />{planFirst && <Icon name="check" size={14} />}</span>
               <span class="s">{PLAN_FIRST_SUB}</span>
             </button>
           )}
@@ -525,7 +538,7 @@ function SkillOfferBody({ c, o, focusComposer }: { c: Controller; o: SkillOfferU
           </div>
         </>}
         {(o.phase === "preview" || o.phase === "saving") && draft && <SkillPreview c={c} o={o} draft={draft} onCancel={leave} />}
-        {o.phase === "saved" && draft && <div class="q" role="status">{`/${draft.name} saved. Type / to use it.`}</div>}
+        {o.phase === "saved" && draft && <div class="q" role="status">{`/${draft.name} saved. The Agent uses it when a task fits, or type / to pick it.`}</div>}
       </div>
     </section>
   );
@@ -667,7 +680,7 @@ function SkillPreview({ c, o, draft, onCancel }: { c: Controller; o: SkillOfferU
   const composingNow = useRef(false);
   const [composing, setComposing] = useState(false);
   const compose = (active: boolean) => { composingNow.current = active; setComposing(active); };
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!o.fromChat);
   const stepsField = useRef<HTMLTextAreaElement>(null);
   const edited = useRef(false);
   const saving = o.phase === "saving";
@@ -697,6 +710,7 @@ function SkillPreview({ c, o, draft, onCancel }: { c: Controller; o: SkillOfferU
           else if (e.key === "Escape" && !saving) { e.preventDefault(); e.stopPropagation(); onCancel(); }
         }} />
       <div class="sub">{draft.description}</div>
+      {o.fromChat && <div class="sub">{`Written from what you asked in this chat. Read the steps before you save, and take out any names. ${leftOutLine(o.leftOut ?? [])}`.trim()}</div>}
       <button type="button" class="plan-risks-toggle" aria-expanded={open} aria-controls={stepsId} onClick={() => { edited.current = true; setOpen(!open); }} style={{ marginTop: "var(--sp-1)" }}>{open ? "Hide steps" : "Show steps"}</button>
       {/* Hidden, not removed, once opened: what the person typed stays through Hide steps and a refused save. */}
       {(open || edited.current) && (
@@ -759,13 +773,13 @@ const SLASH_ICON: Record<SlashSuggestion["kind"], string> = { saved: "pin", team
 const SUGGESTIONS_ID = "ag-suggestions";
 const suggestionId = (i: number) => `${SUGGESTIONS_ID}-${i}`;
 
-/** The `/` list's "Save last run as skill…" row: the run it saves and what pressing it does. */
-interface SaveLastRow { title: string; onSave: () => void }
+/** The `/` list's last row: this chat as a skill, or, where skills can't be saved, its last run as a recipe. */
+interface SaveLastRow { label: string; sub: string; onSave: () => void }
 
 /**
  * The `/` menu: commands, prompt templates and skills, each under its own heading, each skill with where it comes from.
- * With team skills about, All / Mine / Team chips over it (AGT-30); with a finished last run in this chat, a "Save last
- * run as skill…" row under it. `active` is the row Enter and Tab take; the save row is the one after the last item.
+ * With team skills about, All / Mine / Team chips over it (AGT-30); with a finished last run in this chat, a "Save as a
+ * skill…" row under it. `active` is the row Enter and Tab take; the save row is the one after the last item.
  */
 function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { items: SlashSuggestion[]; active: number; onPick: (name: string) => void; skills: readonly SkillInfo[]; filter?: SlashFilter; onFilter?: (f: SlashFilter) => void; save?: SaveLastRow }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -803,8 +817,8 @@ function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { 
       })}
       {save && (
         <button type="button" role="option" tabIndex={-1} id={suggestionId(items.length)} aria-selected={active === items.length} class="mrow ag-slash-save" onMouseDown={(e) => { e.preventDefault(); save.onSave(); }}>
-          <span class="l"><Icon name="wand" size={14} />Save last run as skill…</span>
-          <span class="s">Keeps “{save.title}” in Recipes, as Save as recipe in its run does</span>
+          <span class="l"><Icon name="wand" size={14} />{save.label}</span>
+          <span class="s">{save.sub}</span>
         </button>
       )}
       </div>
@@ -815,7 +829,9 @@ function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { 
 // ---------------------------------------------------------------- @ mentions
 
 /** A row of the "@" list. A tab group's row is a `tab` row that carries the group's not-yet-attached tabs in `tabs`. */
-export interface MentionItem { kind: MentionKind; id: string; label: string; sub?: string; icon: string; tabs?: OpenTab[]; /** A visited or bookmarked page: what a pick attaches. */ page?: PagePick; /** `@cart.ts:12`: the line that goes along with the file. */ line?: number }
+export interface MentionItem { kind: MentionKind; id: string; label: string; sub?: string; icon: string; tabs?: OpenTab[]; /** A visited or bookmarked page: what a pick attaches. */ page?: PagePick; /** `@cart.ts:12`: the line that goes along with the file. */ line?: number; /** A task, an event or an app: what a pick reads into its chip. */ pick?: AppPick }
+
+const rowOf = (it: MentionItem): string => `${it.kind}:${it.id}`;
 
 /** The person's tab groups with at least two open tabs not attached yet, named, in the order the Browser lists them. */
 function tabGroupItems(tabs: readonly OpenTab[], attached: ReadonlySet<string | undefined>, q: string): MentionItem[] {
@@ -841,9 +857,11 @@ function tabGroupItems(tabs: readonly OpenTab[], attached: ReadonlySet<string | 
  * from two typed letters or `@history:`) comes between the tabs and the chats, two of the rows left over, or all of them for
  * `@history:`. A note (`notes`, from two typed letters of its title or `@note:`) sits with them, two of the rows left over, or
  * all of them for `@note:`; the list never holds more than eight rows. Workspace files (`files`, found by their name) follow the bots
- * and skills, at most three; they come first, up to six, when what is typed can only be a file (`@cart.ts`, `@file:cart`).
+ * and skills, at most three; they come first, up to six, when what is typed can only be a file (`@cart.ts`, `@file:cart`). Board
+ * tasks, Schedule events and Builder's apps (`apps`, from two typed letters or `@task:`, `@event:`, `@app:`) follow the notes, at
+ * most three together, and leave half of the rows left over to pages and chats when there are any.
  */
-export function mentionItems(s: UiState, text: string, m: AtMention, sources: AttachSource[] = [], tabs: OpenTab[] = [], pages: readonly PagePick[] = [], notes: readonly NotePick[] = [], files: readonly FileHit[] = []): MentionItem[] {
+export function mentionItems(s: UiState, text: string, m: AtMention, sources: AttachSource[] = [], tabs: OpenTab[] = [], pages: readonly PagePick[] = [], notes: readonly NotePick[] = [], files: readonly FileHit[] = [], apps: readonly AppPick[] = []): MentionItem[] {
   const explicit = text.slice(m.start + 1).toLowerCase().startsWith(`${m.kind}:`);
   const q = m.query.toLowerCase();
   const out: MentionItem[] = [];
@@ -861,7 +879,7 @@ export function mentionItems(s: UiState, text: string, m: AtMention, sources: At
   }
   const { path, line } = placeQuery(m.query), onlyFile = m.kind === "file" || (!explicit && line !== undefined && pathLike(path));
   const canFile = sources.some((x) => x.needsPath), at = line ? { line } : {};
-  const named: MentionItem[] = canFile && want("file") ? files.slice(0, onlyFile ? 6 : 3).map((f) => ({ kind: "file", id: f.path, label: `${f.name}${line ? `:${line}` : ""}`, sub: f.sub, icon: "file", ...at })) : [];
+  const named: MentionItem[] = canFile && want("file") ? files.slice(0, onlyFile ? 6 : 3).map((f) => ({ kind: "file", id: f.path, label: `${f.name}${line ? `:${line}` : ""}`, sub: `File · ${f.sub}`, icon: "file", ...at })) : [];
   if (onlyFile && path && canFile && !named.length) out.push({ kind: "file", id: path, label: m.query, sub: "Attach this file", icon: "file", ...at });
   const attached = new Set((s.attachments ?? []).filter((a) => a.kind === "page" && a.refId).map((a) => a.refId));
   const open: MentionItem[] = want("tab")
@@ -886,16 +904,21 @@ export function mentionItems(s: UiState, text: string, m: AtMention, sources: At
   const noted: MentionItem[] = want("note") && (explicit || q.length >= 2) ? suggestNotes(notes, q, held, explicit).map((n) => ({ kind: "note", id: n.id, label: n.title, sub: "Note", icon: "note" })) : [];
   const free = Math.max(0, 8 - others.length - shown.length);
   const picked = noted.slice(0, explicit ? free : Math.min(2, free));
-  const left = free - picked.length;
+  const before = free - picked.length, usual = explicit ? 0 : Math.min(2, visited.length) + Math.min(3, chats.length);
+  const offered = suggestPicks(apps.filter((p) => want(p.from.kind)), q, held, explicit), share = Math.min(MAX_SHARED, Math.max(before - usual, Math.ceil(before / 2)));
+  const inApps = (explicit ? offered.slice(0, before) : q.length >= 2 ? sharePicks(offered, share) : [])
+    .map((p): MentionItem => ({ kind: p.from.kind, id: pickedRefId(p.from), label: p.title, sub: p.sub, icon: REF_ICON[p.from.kind], pick: p }));
+  const left = before - inApps.length;
   const places = visited.slice(0, explicit ? left : Math.min(2, left));
   const room = explicit ? left - places.length : Math.min(3, left - places.length);
-  return [...others, ...shown, ...picked, ...places, ...chats.slice(0, Math.max(0, room))];
+  return [...others, ...shown, ...picked, ...inApps, ...places, ...chats.slice(0, Math.max(0, room))];
 }
 
 /** What the "@" list says when it has nothing to offer: pages the person has not visited yet, or words nothing matches. */
 export function noMentionsNote(at: AtMention): string {
   const q = at.query.trim();
   if (at.kind === "history") return q ? `No visited or bookmarked pages match \u201C${q}\u201D.` : "No visited or bookmarked pages yet. Pages you visit in Browser show up here.";
+  if (at.kind === "file") return "Type two letters of a file's name.";
   if (at.kind === "note") return q ? `No notes match \u201C${q}\u201D.` : "No notes with a title here yet.";
   return `Nothing matches \u201C${q}\u201D.`;
 }
@@ -903,6 +926,7 @@ export function noMentionsNote(at: AtMention): string {
 export function MentionMenu({ s, items, active, onPick, empty }: { s: UiState; items: MentionItem[]; active: number; onPick: (it: MentionItem) => void; empty?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const room = useRoomAbove(ref, 300);
+  useEffect(() => { ref.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }); }, [active, items.length]);
   // A list with nothing to pick says why as a plain note: a listbox may only hold options.
   const note = !items.length && !!empty;
   return (
@@ -918,7 +942,50 @@ export function MentionMenu({ s, items, active, onPick, empty }: { s: UiState; i
   );
 }
 
-type AddView = "main" | "files" | "context" | "image";
+type AddView = "main" | "files" | "context" | "image" | "project";
+
+/** The project folder of the chat on screen, when a coding agent is chosen for it: only such an agent works in one. */
+function shownProject(s: UiState): string | undefined {
+  return codingAgentChosen(s) ? (s.conv ? s.conv.projectFolder : s.projectFolder) : undefined;
+}
+const codingAgentChosen = (s: UiState) => !s.conv?.bot && isCodingAgent(s.recoveredDraftModel?.chosen ?? s.recoveredDraftModel?.original ?? s.model);
+
+/** The most folders the list shows before "More folders…" (docs/dev/SIMPLE_FIRST.md, a menu's budget). */
+const FOLDERS_SHOWN = 7;
+
+/** The folders of the workspace, to give one to this chat's coding agent (docs/AGENT_HARNESSES.md, "In a project folder"). */
+function ProjectFolders({ c, current, onDone }: { c: Controller; current?: string; onDone: () => void }) {
+  const [found, setFound] = useState<string[] | "failed">();
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    let here = true;
+    c.projectFolders().then((names) => { if (here) setFound(names); }, () => { if (here) setFound("failed"); });
+    return () => { here = false; };
+  }, [c]);
+  const pick = (name: string | undefined) => { onDone(); if (name !== current) void c.setProjectFolder(name); };
+  const row = (name: string | undefined, label: string, sub?: string) => (
+    <button type="button" role="menuitemradio" aria-checked={name === current} class="mrow" key={label} onClick={() => pick(name)}>
+      <span class="l"><Icon name={name ? "folder" : "x"} size={14} />{label}<span style={{ flex: 1 }} />{name === current && <Icon name="check" size={14} />}</span>
+      {sub && <span class="s">{sub}</span>}
+    </button>
+  );
+  const line = (text: string) => <p class="muted" role="status" style={{ margin: "var(--sp-05) var(--sp-15) var(--sp-1)", fontSize: "var(--fs-sm)" }}>{text}</p>;
+  if (!found) return line("Reading your folders…");
+  const names = found === "failed" ? [] : found;
+  // The folder in use stays in sight, wherever it is in the list.
+  const shown = all ? names : names.filter((name, i) => i < FOLDERS_SHOWN || name === current);
+  return (
+    <>
+      {names.length > 0 && line("In the folder you choose, the agent can change files without asking each time. For anything else it asks you as before.")}
+      {found === "failed" && line("Mini could not read this workspace's folder. Check in Settings that the workspace has one.")}
+      {found !== "failed" && !names.length && line("There are no project folders here yet. Ask Mini's own agent to start a project, then choose it here.")}
+      {(current || names.length > 0) && row(undefined, "No project folder", "The agent only answers")}
+      {current && !names.includes(current) && row(current, current, "Not in this workspace now")}
+      {shown.map((name) => row(name, name))}
+      {shown.length < names.length && <button type="button" role="menuitem" class="mrow" onClick={() => setAll(true)}><span class="l"><Icon name="more" size={14} />More folders…</span></button>}
+    </>
+  );
+}
 
 /**
  * "+ Add", headed "Add to this message" (AGT-03): three rows, each opening what it holds, and "From your work" (yourwork/): the last
@@ -926,6 +993,7 @@ type AddView = "main" | "files" | "context" | "image";
  * - Attach files…: a file by its path, when an installed app can read files.
  * - Add context: what the installed apps can read now (this page, the terminal), and a mention or a "/" command.
  * - Add an image: from disk (or paste or drop one), or a Browser screenshot when Browser can take one.
+ * With a coding agent chosen (Claude Code, Codex) there is one more: the project folder it builds in.
  */
 function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, onCompare, hero }: { c: Controller; s: UiState; sources: AttachSource[]; onPickImages: () => void; onPickDocuments: () => void; onInsert?: (text: string) => void; /** Labs (Compare sources): set while the message holds sources that can be compared. */ onCompare?: () => void; hero?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -949,7 +1017,8 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
     c.besideViews().then((v) => { if (!stale) setBeside(besideRows(v, s.attachments)); }, () => {});
     return () => { stale = true; };
   }, [open, c]);
-  const besideNew = beside.filter((r) => !s.attachments.some((a) => a.refId === r.id));
+  const besideNew = beside.filter((r) => !besideHeld(r.id, s.attachments));
+  const besideFiles = new Set(besideNew.flatMap((r) => (r.view.kind === "item" && r.view.item.kind === "file" ? [r.view.item.path] : [])));
   const fileSrc = sources.find((x) => x.needsPath);
   const shots = sources.filter((x) => x.kind === "image" && !x.needsPath);
   const context = sources.filter((x) => x !== fileSrc && !shots.includes(x));
@@ -992,19 +1061,26 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
       </button>
       {open && (
         <Menu label="Add to this message" opener={opener} onClose={close} width={260} below={hero}>
-          <div class="menu-head">{view === "files" ? "Attach files" : view === "context" ? "Add context" : view === "image" ? "Add an image" : "Add to this message"}</div>
+          <div class="menu-head">{view === "project" ? "Project folder" : view === "files" ? "Attach files" : view === "context" ? "Add context" : view === "image" ? "Add an image" : "Add to this message"}</div>
           <div ref={body} style={{ display: "contents" }}>
             {view === "main" && (
               <>
-                {fileSrc && row("file", "Attach files…", "A file by name or path, or a Word, Excel or PowerPoint file", () => setView("files"))}
+                {fileSrc && row("file", "Attach files…", "A file by name or path, or a PDF, Word, Excel or PowerPoint file", () => setView("files"))}
                 {(context.length > 0 || onInsert) && row("doc", "Add context", contextSub.charAt(0).toUpperCase() + contextSub.slice(1), () => setView("context"))}
-                {besideNew.length > 0 && row("doc", "What's beside this", besideNew.slice(0, 3).map((r) => r.label).join(", ") + (besideNew.length > 3 ? ` and ${besideNew.length - 3} more` : ""), () => { close(); void c.attachAllBeside(); })}
+                {besideNew.length > 0 && row("doc", "What's beside this", besideNew.slice(0, 3).map((r) => `${r.what}: ${r.label}`).join(", ") + (besideNew.length > 3 ? ` and ${besideNew.length - 3} more` : ""), () => { close(); void c.attachAllBeside(); })}
                 {row("upload", "Add an image", shots.length ? "From disk or a Browser screenshot; or paste or drop one" : "PNG, JPEG, HEIC, WebP or GIF; or paste or drop one", () => {
                   if (shots.length) setView("image");
                   else { close(); onPickImages(); }
                 })}
                 {onCompare && row("grid", "Compare sources…", "A table of what each one says, with its own words", () => { close(); onCompare(); })}
-                {typeof c.attachRead === "function" && <LazyFromYourWork c={c} onDone={close} />}
+                {typeof c.attachRead === "function" && <LazyFromYourWork c={c} onDone={close} beside={besideFiles} />}
+                {codingAgentChosen(s) && row("folder", "Project folder…", shownProject(s) ? `The agent builds in ${shownProject(s)}` : "Let this agent build an app in one of your folders", () => setView("project"))}
+              </>
+            )}
+            {view === "project" && (
+              <>
+                {back}
+                <ProjectFolders c={c} onDone={close} {...(shownProject(s) ? { current: shownProject(s)! } : {})} />
               </>
             )}
             {view === "files" && fileSrc && (
@@ -1016,7 +1092,7 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
                 </form>
                 {matches.map((m) => <div key={m.path} style={{ display: "contents" }}>{row("file", m.name, m.folder || "Top of the workspace", () => { void c.attach(fileSrc, m.path); close(); })}</div>)}
                 {looked && !matches.length && <p class="muted" role="status" style={{ margin: "var(--sp-05) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>{NO_FILE_FOUND}</p>}
-                {row("file", "From this computer…", "Word, Excel or PowerPoint", () => { close(); onPickDocuments(); })}
+                {row("file", "From this computer…", "PDF, Word, Excel or PowerPoint", () => { close(); onPickDocuments(); })}
               </>
             )}
             {view === "context" && (
@@ -1027,6 +1103,9 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
                   <>
                     {row("agent", "Mention a bot or skill", "Type @ to hand the message to a bot, or attach a skill or memory", () => { close(); onInsert("@"); })}
                     {!!notesAction(s.actions ?? [], "search") && row("note", "A note…", "Find one of your notes by its title", () => { close(); onInsert("@note:"); })}
+                    {canPick(c, "task") && row("kanban", "A task…", "Find one on your board by its title", () => { close(); onInsert("@task:"); })}
+                    {canPick(c, "event") && row("cal", "An event…", "Find one of the next 30 days by its title", () => { close(); onInsert("@event:"); })}
+                    {canPick(c, "app") && row("box", "An app in Builder…", "Find one you are making by its name", () => { close(); onInsert("@app:"); })}
                     {row("layers", "Commands and templates", "Type / for commands, prompt templates and skills", () => { close(); onInsert("/"); })}
                   </>
                 )}
@@ -1048,15 +1127,17 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
 
 /** What is going with the next message: context chips and image thumbnails, each removable. */
 function AttachmentChips({ c, s }: { c: Controller; s: UiState }) {
+  const project = shownProject(s);
   return (
     <>
+      {project && <Chip key="project-folder" icon="folder" title={`The agent builds in the folder ${project} of your workspace. A message may work for up to 30 minutes.`} removeLabel={`Stop using the folder ${project}`} onRemove={() => void c.setProjectFolder(undefined)}>{shortName(project, 32)}</Chip>}
       {s.attachments.map((a, i) => {
         const src = imageSrc(a);
         const name = attachmentDisplayName(s.attachments, i, true);
         return src ? (
           <Chip key={keyOf(a)} class="img-chip" lead={<img src={src} alt={a.label} />} title={`${a.label} · image, sent with your next message`} onRemove={() => c.detach(i)}>{shortName(a.label, 32)}</Chip>
         ) : (
-          <Chip key={keyOf(a)} icon={attIcon(a.kind)} title={`${name} · ${a.text.length.toLocaleString()} characters, sent with your next message`} onRemove={() => c.detach(i)}>{name}</Chip>
+          <Chip key={keyOf(a)} icon={chipIcon(a)} title={`${name} · ${a.text.length.toLocaleString()} characters, sent with your next message${a.private ? `\n${PRIVATE_CHIP}` : ""}`} {...chipLock(a)} onRemove={() => c.detach(i)}>{a.part ? `${shortName(name, 28)} · ${PART_WORDS[a.part]}` : name}</Chip>
         );
       })}
     </>
@@ -1319,7 +1400,7 @@ export function unknownSlash(text: string, skills: SkillInfo[] = [], templates: 
   const m = SLASH_LINE.exec(t);
   if (!m || m[2] !== undefined || /\s/.test(t)) return undefined;
   const name = m[1]!.toLowerCase();
-  if (slashSuggestions(`/${name}`, skills, templates, 1).length) return undefined;
+  if (name === "skill" || slashSuggestions(`/${name}`, skills, templates, 1).length) return undefined; // `/skill` saves this chat as one
   return name;
 }
 
@@ -1330,6 +1411,13 @@ function useTeamSlash(text: string, s: UiState) {
   const [found, setFound] = useState(NO_TEAM);
   const list = useMemo(() => found.of !== key || !found.all.length ? [] : slashPrompts(found.all, [...UI_SLASH_COMMANDS, ...BUILTIN_TEMPLATES, ...(s.templates ?? []), ...(s.skills ?? [])].map((x) => x.name)), [found, key, s.templates, s.skills]);
   return { list, scope: door && text.startsWith("/") ? door.scope : undefined, onPrompts: useCallback(setFound, []) };
+}
+
+/** The team to look for a chat about the same thing, from a new chat's first words on. No room is opened before those. */
+function useAskedBefore(text: string, on: boolean): Door | undefined {
+  const door = useContext(TeamDoor), began = useRef(false);
+  if (door && on && !began.current && worthLooking(text)) began.current = true;
+  return on && began.current ? door : undefined;
 }
 
 /** `to` is the bot this composer writes to, by name: the box is labelled and, while nothing is running, hinted with it. */
@@ -1346,6 +1434,8 @@ function DraftWait() {
   return slow ? <div class="ag-slash-unknown ag-draft-wait" role="status">Checking the saved draft…</div> : null;
 }
 
+/** The box that is just being replaced had the keyboard. */
+let keyboardHere = false;
 export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c: Controller; s: UiState; compact?: boolean; placeholder?: string; to?: string; onTasks?: () => void; hero?: ComposerHero }) {
   const [text, setText] = useState("");
   /** What the box holds as of the last render, for a callback that runs later (a chat that could not be brought). */
@@ -1353,6 +1443,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   textNow.current = text;
   const [caret, setCaret] = useState(0);
   const [sel, setSel] = useState(0);
+  const [selRow, setSelRow] = useState<string>();
   const [slashFilter, setSlashFilter] = useState<SlashFilter>("all");
   const [mentionOff, setMentionOff] = useState(-1);
   /** The person's open tabs the "@" list offers, asked for once each time the list opens. */
@@ -1363,6 +1454,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const [tabSlow, setTabSlow] = useState(false);
   const [drag, setDrag] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
+  /** Words a press elsewhere put in the box, counted, and whether it held some already. */
+  const landed = useRef({ n: 0, beside: false });
+  useWordsLand(ta, landed.current.n, landed.current.beside);
   /** Counts every change to the text (typing, a fill, a prefill, a restored draft): a send clears the box only if none
    *  came after it, so the same words typed again while it was going are a new draft, not the message that left. */
   const edits = useRef(0);
@@ -1490,6 +1584,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         // hand-off's words, never replaced by them; a draft that already holds them (a restored message) is not doubled.
         const next = pre.skill ? withSkill(existing, pre.skill) : !existing || existing.includes(pre.text) ? existing || pre.text : `${existing}\n\n${pre.text}`;
         edits.current++;
+        if (next !== existing) landed.current = { n: landed.current.n + 1, beside: !!existing };
         setText(next);
         c.saveDraft(convId, next);
         if (pre.send && next === pre.text) holdPrefill.current?.(edits.current);
@@ -1612,7 +1707,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       };
       if (name === "schedule") { void c.send(submitted).then(sent => { if (sent) done(); }); return; }
       // Write a skill from one sentence. The card opens at once; the text stays in the box when it could not be started.
-      if (name === "skill" && !taken) { void c.draftSkillFromSentence(arg).then((started) => { if (started) done(); }); return; }
+      // With no sentence, it is this chat that becomes the skill.
+      if (name === "skill" && !taken) { void (arg.trim() || !c.canSaveChatSkill?.() ? c.draftSkillFromSentence(arg) : c.saveChatAsSkill()).then((started) => { if (started) done(); }); return; }
       if (!taken && UI_COMMANDS.has(name)) {
         void uiCommand(name, arg, how).then((r) => { if (r !== false) done(typeof r === "string" ? r : ""); });
         return;
@@ -1644,7 +1740,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   // Sent with no model: the words wait in the box, and go by themselves once there is one (NoModel.tsx).
   const holdFor = noModels && !modelCheckFailed;
   const { held, hold, drop } = useHeldMessage({ edit: edits.current, ready: s.models.length > 0 && !draftLocked && !s.failedSend, send: () => submitNow() });
-  holdPrefill.current = holdFor ? hold : undefined;
+  holdPrefill.current = holdFor || (!s.modelsLoaded && !modelCheckFailed) ? hold : undefined;
   const submit = (flip = false) => {
     if (!holdFor) { submitNow(flip); return; }
     if (!text.trim() || !draftWritable()) return;
@@ -1783,8 +1879,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   };
   const sources = c.attachSources();
   const team = useTeamSlash(text, s);
+  const asked = useAskedBefore(text, !convId && !s.failedSend && !draftLocked);
   const slashAll = slashSuggestions(text, s.skills ?? [], s.templates ?? [], 40, team.list);
-  // AGT-30: All / Mine / Team over the list when team skills are about, and "Save last run as skill…" under it.
+  // AGT-30: All / Mine / Team over the list when team skills are about, and "Save as a skill…" under it.
   const teamChips = slashAll.length > 0 && hasTeamSkills(s.skills ?? []);
   const slash = teamChips ? slashSkillFilter(slashAll, s.skills ?? [], slashFilter) : slashAll;
   const query = /^\/([a-z0-9_-]*)$/i.exec(text)?.[1]?.toLowerCase();
@@ -1819,6 +1916,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   }, [wantPages, queryTerm, visited, c, convId]);
   const found = useNoteMentions(c, mentionOpen >= 0 && (at?.kind === "note" || !text.slice(mentionOpen + 1).startsWith(`${at?.kind}:`)) ? `${convId ?? ""}:${mentionOpen}` : undefined, queryTerm, at?.kind === "note");
   const inWork = useFileMentions(c, mentionOpen >= 0 && sources.some((x) => x.needsPath) && (at?.kind === "file" || !text.slice(mentionOpen + 1).startsWith(`${at?.kind}:`)) ? `${convId ?? ""}:${mentionOpen}` : undefined, at);
+  const appKind = isAppMention(at?.kind) ? at.kind : undefined;
+  const inApps = useAppMentions(c, mentionOpen >= 0 && (appKind || !text.slice(mentionOpen + 1).startsWith(`${at?.kind}:`)) ? `${convId ?? ""}:${mentionOpen}` : undefined, queryTerm, appKind);
   const tabReading = tabRead && s.attaching === "page";
   useEffect(() => {
     setTabSlow(false);
@@ -1826,15 +1925,18 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     const t = setTimeout(() => setTabSlow(true), 3000);
     return () => clearTimeout(t);
   }, [tabReading]);
-  const mentions = at && at.start !== mentionOff ? mentionItems(s, text, at, sources, openTabs, pages, found.notes, inWork.files) : [];
+  const mentions = at && at.start !== mentionOff ? mentionItems(s, text, at, sources, openTabs, pages, found.notes, inWork.files, inApps.picks) : [];
   // An empty list is explained once the visited-page answer is in, so "still looking" is never shown as "nothing".
-  const mentionNote = at && at.start === mentionOpen && !mentions.length && found.is !== "waiting" && !inWork.waiting && (at.kind === "note" || (wantPages && pagesFor === queryTerm && (at.kind === "history" || at.kind === "bot"))) ? (at.kind === "note" && found.is !== "in" ? "Notes could not be searched right now." : noMentionsNote(at)) : undefined;
+  const mentionNote = at && at.start === mentionOpen && !mentions.length && found.is !== "waiting" && !inWork.waiting && !inApps.waiting && (at.kind === "note" || appKind || (at.kind === "file" && !queryTerm && sources.some((x) => x.needsPath)) || (wantPages && pagesFor === queryTerm && (at.kind === "history" || at.kind === "bot"))) ? (appKind ? inApps.note : at.kind === "note" && found.is !== "in" ? "Notes could not be searched right now." : noMentionsNote(at)) : undefined;
   const menuLen = slashOpen ? slash.length + (lastRun ? 1 : 0) : mentions.length;
   const unknown = slashOpen ? undefined : unknownSlash(text, s.skills ?? [], s.templates ?? []);
+  const heldHere = unknown ? heldSkill(unknown, s.skills ?? []) : undefined;
   // A lone skill name is still an ordinary message; this only offers the `/name` form on a button.
   const plainSkill = !running && !foreign && !draftLocked && !noModels && !s.failedSend && !s.recoveredDraftModel ? skillByPlainName(text, s.skills ?? [], s.templates ?? []) : undefined;
-  const active = Math.min(sel, Math.max(0, menuLen - 1));
-  useEffect(() => setSel(0), [text, slashFilter]);
+  // Rows come in as each app answers: the one the person moved to stays the chosen one, wherever it then is.
+  const movedTo = slashOpen || !selRow ? -1 : mentions.findIndex((it) => rowOf(it) === selRow);
+  const active = movedTo >= 0 ? movedTo : Math.min(sel, Math.max(0, menuLen - 1));
+  useEffect(() => { setSel(0); setSelRow(undefined); }, [text, slashFilter]);
   useEffect(() => { if (!text.startsWith("/")) setSlashFilter("all"); }, [text]);
   const pickMention = (it: MentionItem) => {
     if (!at || !draftWritable()) return;
@@ -1875,6 +1977,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     // A visited or bookmarked page joins as a link: its title and address, with nothing read from the page.
     else if (it.kind === "history") { if (it.page) c.attachLink(it.page); }
     else if (it.kind === "note") void c.attachNote(it.id, it.label);
+    else if (it.pick) void attachPick(c, it.pick);
     // A skill is invoked by its name at the start of the message.
     else if (it.kind === "skill") next = `/${it.id} ${next.replace(/^\/\S+\s*/, "")}`;
     next = it.kind === "skill" ? next.replace(/\s+$/, " ") : next;
@@ -1907,6 +2010,11 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     window.addEventListener("focus", claim);
     return () => window.removeEventListener("focus", claim);
   }, [compact]);
+  // A new chat gets its id with the first message, and the box is drawn anew: the keyboard goes on in it.
+  useLayoutEffect(() => {
+    if (keyboardHere) { keyboardHere = false; ta.current?.focus({ preventScroll: true }); }
+    return () => { if (ta.current && document.activeElement === ta.current) { keyboardHere = true; queueMicrotask(() => { keyboardHere = false; }); } };
+  }, []);
   const wasSlash = useRef(false);
   useEffect(() => {
     // Typing "/" is the cue to refresh the list (an app may have been installed since the view opened).
@@ -1928,12 +2036,17 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     const saved = s.templates?.find((t) => t.saved && t.name === name);
     fill(saved ? savedWords(saved) : `/${name} `);
   };
-  /** "Save last run as skill…": the run view's Save as recipe, for this chat's last run. The "/" only opened the list. */
+  /** The row under the "/" list. The "/" only opened the list, so it goes. */
   const savingLast = useRef(false);
+  const chatSkill = slashOpen && !!lastRun && typeof c.canSaveChatSkill === "function" && c.canSaveChatSkill();
   const saveLast = async () => {
     if (!lastRun || savingLast.current) return;
     savingLast.current = true;
     fill("");
+    if (chatSkill) {
+      await c.saveChatAsSkill().finally(() => { savingLast.current = false; });
+      return;
+    }
     try {
       const result = await c.saveRecipe(lastRun);
       if (result.where === "unconfirmed") toastError(c, saveRunMessage(result));
@@ -1973,7 +2086,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const mode = modeWords(imode, s.mode);
   // Images: pasted, dropped on the composer, or picked from disk. Other files are refused in words.
   const takeImages = (files: File[], label?: string) => { if (files.length) void c.attachImageFiles?.(files, label); };
-  // Word, Excel and PowerPoint files: dropped or picked from disk, read in the window.
+  // PDF, Word, Excel and PowerPoint files: dropped or picked from disk, read in the window.
   const takeDocuments = (files: File[]) => { if (files.length) void c.attachDocumentFiles?.(files); };
   const box = useRef<HTMLDivElement>(null);
   // Mini's notices stay off the box and what sits on it (queued messages, notes); on the welcome page, off the box alone.
@@ -2016,16 +2129,13 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       if (words) live.current.c.noteHandedIn?.(words);
       if (!takes(e)) return;
       e.preventDefault();
-      const pics = imageFiles(e.dataTransfer), docs = officeFiles(e.dataTransfer);
+      const pics = imageFiles(e.dataTransfer), docs = documentFiles(e.dataTransfer);
       if (pics.length) live.current.takeImages(pics, "Dropped image");
       if (docs.length) live.current.takeDocuments(docs);
       // A skill file, the folder it is in, or a package of skills: shown in the Skills sheet to read, and saved only from there.
       const skill = !pics.length && !docs.length ? takeSkillDrop(e.dataTransfer) : undefined;
       if (skill && live.current.c.addSkillFile) void live.current.c.addSkillFile(skill);
-      else if (!pics.length && !docs.length) {
-        const pdf = droppedPdf(e.dataTransfer) && live.current.c.attachSources?.().some((x) => x.openPdf);
-        live.current.c.set?.({ error: pdf ? OFFICE_ATTACH.pdfDropped : OFFICE_ATTACH.refused });
-      }
+      else if (!pics.length && !docs.length) live.current.c.set?.({ error: OFFICE_ATTACH.refused });
     };
     const on: [string, (e: DragEvent) => void][] = [["dragenter", enter], ["dragover", over], ["dragleave", leave], ["drop", drop]];
     for (const [name, fn] of on) el.addEventListener(name, fn as EventListener);
@@ -2188,7 +2298,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         )}
         {/* Preserve the focused input as the welcome screen inserts sibling divs during startup. */}
         <div key="composer" ref={box} class={`composer${hero ? " hero" : ""}${drag ? " drag" : ""}`}>
-          {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images or Word, Excel or PowerPoint files to attach them, or a skill file to add it</div>}
+          {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images or PDF, Word, Excel or PowerPoint files to attach them, or a skill file to add it</div>}
           {shades && <NowStrip c={c} s={s} quiet={porthole && !!previewRun(s, true)} />}
           {hero && <div class="composer-id"><HeroOrb />
             {/* One line at every width: beside "Review context" the line is cut with an ellipsis, so the row keeps its height. */}
@@ -2196,7 +2306,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             {/* Beside the agent's line, so a typed draft never adds a row to the tools or moves Send. */}
             {canReview && <Button size="sm" kind="ghost" class="composer-review chips-end" title={REVIEW_TITLE} disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}>Review context</Button>}
           </div>}
-          {(s.attachments.length > 0 || compact || (shades && (s.research || !!s.ensemble))) && (
+          {(s.attachments.length > 0 || !!shownProject(s) || compact || (shades && (s.research || !!s.ensemble))) && (
             <div class="chips">
               <AttachmentChips c={c} s={s} />
               <CompareChip c={c} s={s} disabled={noModels || !!s.failedSend} onOpen={openCompare} />
@@ -2208,9 +2318,15 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             </div>
           )}
           {team.scope && <LazyPromptList key={team.scope.key} c={c} scope={team.scope} onPrompts={team.onPrompts} />}
-          {slashOpen && <SlashMenu items={slash} active={active} onPick={pick} skills={s.skills ?? []} {...(teamChips ? { filter: slashFilter, onFilter: setSlashFilter } : {})} {...(lastRun ? { save: { title: lastRunTitle(lastRun), onSave: () => void saveLast() } } : {})} />}
+          {slashOpen && <SlashMenu items={slash} active={active} onPick={pick} skills={s.skills ?? []} {...(teamChips ? { filter: slashFilter, onFilter: setSlashFilter } : {})} {...(lastRun ? { save: { ...(chatSkill ? { label: SAVE_AS_SKILL, sub: "Keeps how you wanted this chat's task done, to use again" } : { label: "Save the last task as a recipe", sub: `Keeps “${lastRunTitle(lastRun)}” in Recipes` }), onSave: () => void saveLast() } } : {})} />}
           {(mentions.length > 0 || !!mentionNote) && <MentionMenu s={s} items={mentions} active={active} onPick={pickMention} empty={mentionNote} />}
-          {unknown && (
+          {unknown && heldHere && (
+            <div class="ag-skill-run" role="status">
+              <span>{heldHere.state === "off" ? <><b>/{heldHere.name}</b> is turned off.</> : <><b>/{heldHere.name}</b> is waiting for you to read it.</>}</span>
+              <Button size="sm" kind="ghost" onClick={() => void (heldHere.state === "off" ? c.openSkills() : c.openSkills(heldHere.id))}>{heldHere.state === "off" ? "Open Skills" : "Read it"}</Button>
+            </div>
+          )}
+          {unknown && !heldHere && (
             <div class="ag-slash-unknown" role="status">
               <Icon name="warn" size={12} color="var(--warn-ink)" />
               <span>There is no command, template or skill called <b>/{unknown}</b>. Type <kbd>/</kbd> to see the list.</span>
@@ -2296,7 +2412,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
                 e.preventDefault();
               } else if (menuLen > 1 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
                 e.preventDefault();
-                setSel((active + (e.key === "ArrowDown" ? 1 : -1) + menuLen) % menuLen);
+                const next = (active + (e.key === "ArrowDown" ? 1 : -1) + menuLen) % menuLen, it = slashOpen ? undefined : mentions[next];
+                setSel(next);
+                setSelRow(it && rowOf(it));
               } else if (askOpen && e.key === "Escape") {
                 // Back in the box with the choice still up: Escape takes the choice down and leaves the words.
                 e.preventDefault();
@@ -2323,6 +2441,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               }
             }}
           />
+          {/* Under the words, so it is the next stop after them. */}
+          {asked && <LazyAskedLine key={asked.scope.key} c={c} scope={asked.scope} text={text} held={s.attachments.flatMap((a) => a.kind === "chat" && a.refId?.startsWith(SHARED_REF) ? [a.refId.slice(SHARED_REF.length)] : [])} onSee={asked.see} />}
           <input ref={picker} type="file" accept={PICKER_ACCEPT} multiple hidden aria-hidden="true" tabIndex={-1} class="visually-hidden" data-image-picker
             onChange={(e) => { const el = e.currentTarget; takeImages(imageFiles({ files: el.files }), "Image"); el.value = ""; }} />
           <input ref={docPicker} type="file" accept={OFFICE_ACCEPT} multiple hidden aria-hidden="true" tabIndex={-1} class="visually-hidden" data-office-picker

@@ -13,12 +13,14 @@ const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
   listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
   settings: {} as Record<string, unknown>, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(), apps: [] as unknown,
+  handled: {} as Record<string, (input: unknown) => unknown>,
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
     app: { id: "dev.mini.keepintouch" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle },
     typed: () => ({ call }), call,
+    handle: (name: string, fn: (input: unknown) => unknown) => { shell.handled[name] = fn; return () => { delete shell.handled[name]; }; },
     get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
     request: async () => { if (shell.apps instanceof Error) throw shell.apps; return shell.apps; },
@@ -81,6 +83,36 @@ const file = async (name: string, content: string | Uint8Array) => {
 const primary = async () => { await act(async () => { dialog()?.querySelector<HTMLElement>(".btn.primary")?.click(); }); await settle(); };
 
 describe("first run", () => {
+  const NAMES = "Their names, one on each line";
+  const box = () => root.querySelector<HTMLTextAreaElement>(".kt-names textarea");
+  const said = async (name: string, when: string) => { const row = [...root.querySelectorAll(".kt-asks li")].find((li) => li.textContent?.startsWith(name)); await act(async () => { [...(row?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.textContent === when)?.click(); }); };
+  it("shows whose turn it is from names alone, and when each last talked", async () => {
+    await mount(); await settle(20);
+    expect(document.activeElement).toBe(box());
+    await type(NAMES, "Maya\nTheo, every 2 weeks\nAda, friend");
+    expect(text()).toContain("every 2 weeks"); expect(text()).toContain("every month · Friends");
+    await said("Maya", "3 months ago"); await said("Theo", "A week ago"); await said("Ada", "A month ago");
+    await press("Add 3 people");
+    expect(group("Say hello")).toMatch(/Maya.*Ada/);
+    expect(group("Say hello")).not.toContain("Theo");
+    expect(text()).toContain("Added 3 people");
+    await press("Undo");
+    expect(box()?.value).toBe("");
+  });
+  it("has one rhythm for everyone, which can be another, and takes a name without a last talk", async () => {
+    await mount();
+    await type(NAMES, "Maya"); await pick("How often you want to talk", "week"); await press("Add Maya");
+    expect((await host.run<{ person: { every: string; talks: unknown[] } }>(worker, "keepintouch.person.get.v1", { name: "Maya" })).person).toMatchObject({ every: "week", talks: [] });
+    expect(box()).toBeNull();
+  });
+  it("is ready to type in when it is asked to start, and leaves a list with people as it is", async () => {
+    shell.view.params = { startWith: "first" };
+    await mount(); await settle(20);
+    expect(document.activeElement).toBe(box());
+    await add("Leena"); await act(async () => { render(null, root); }); await mount();
+    await act(async () => { send("params", { startWith: "first" }); }); await settle(20);
+    expect(box()).toBeNull(); expect(document.activeElement).toBe(document.body);
+  });
   it("offers one thing to do, and adds someone with Enter", async () => {
     await mount();
     expect(root.querySelectorAll(".btn.primary")).toHaveLength(1);
@@ -97,8 +129,7 @@ describe("first run", () => {
   });
   it("keeps what was typed when something is wrong, and says it beside it", async () => {
     await mount();
-    await press("A friend");
-    expect(button("Friends").getAttribute("aria-pressed")).toBe("true");
+    await press("Add person");
     await primary();
     expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("Give the person's name.");
     await type("Name", "Bo"); await type("Birthday: day", "29"); await pick("Birthday: month", "2");
@@ -110,7 +141,7 @@ describe("first run", () => {
   it("takes a circle of one's own, a rhythm and other dates", async () => {
     await mount();
     await press("Add person"); await type("Name", "Bo");
-    await press("New circle"); await key(await type("Name of the new circle", "Choir"), "Enter");
+    await press("New group"); await type("Name of the new group", "Choir"); await press("Add group");
     expect(button("Choir").getAttribute("aria-pressed")).toBe("true");
     await pick("How often you want to talk", "month"); await type("Last talked (optional)", "2026-11-01");
     await press("More details"); await press("Add a date");
@@ -159,6 +190,9 @@ describe("home", () => {
     expect(group("Coming up")).toBe("");
     await type("Search people and notes", "zzz"); await settle(250);
     expect(text()).toContain("Nobody fits “zzz”");
+    // With a group chosen it says where it looked.
+    await press("Family");
+    expect(text()).toContain("Nobody in Family fits “zzz”");
     await press("Show everyone");
     expect(group("Everyone")).toContain("Someone 5");
   });
@@ -229,6 +263,19 @@ describe("home", () => {
     expect(text()).toContain("Try again in a moment.");
     expect(has("Talked to Leena today")).toBe(true);
   });
+  it("reads a person's page again when the first try failed", async () => {
+    const real = shell.call;
+    shell.call = (a, i) => (a === "keepintouch.person.get.v1" ? Promise.reject(new Error("Mini was busy.")) : real(a, i));
+    wide = true;
+    await mount();
+    await press("Leena");
+    expect(text()).toContain("The rest about Leena could not be read");
+    expect(text()).toContain("Mini was busy.");
+    shell.call = real;
+    await press("Try again");
+    expect(text()).not.toContain("could not be read");
+    expect(text()).toContain("Worth remembering");
+  });
 });
 
 describe("one person", () => {
@@ -261,6 +308,20 @@ describe("one person", () => {
     expect(side()).toContain("Given 24 December 2026");
     await press("Change: Headlamp"); await type("Given on (optional)", ""); await press("Save changes");
     expect(has("Headlamp, given today")).toBe(true);
+  });
+  it("keeps a promise until it is done", async () => {
+    await press("Add a promise");
+    await type("What you promised", "Lend the tent"); await key(await type("For which day (optional)", "2026-12-26"), "Enter");
+    expect(side()).toMatch(/You promised.*Lend the tentFor Saturday 26 Dec/);
+    expect(group("You promised")).toContain("Lend the tent");
+    await press("Lend the tent, done");
+    expect(side()).toContain("Done 24 December 2026");
+    expect(group("You promised")).toBe("");
+    await press("Undo");
+    expect(group("You promised")).toContain("Lend the tent");
+    await press("Change: Lend the tent"); await press("Remove");
+    expect(side()).not.toContain("Lend the tent");
+    expect(has("Add a promise")).toBe(true);
   });
   it("notes a talk of another day with what was said, and shows it", async () => {
     await press("Another day");
@@ -298,12 +359,22 @@ describe("files", () => {
     await press("More"); await press("Import contacts…");
     await file("c.vcf", vcf(["Zoë", "1990-01-02"], ["ann", "1980-05-05"], ["Bo"]));
     expect(ticks()).toEqual([["annAlready here · 5 May 1980", false], ["Bo", false], ["Zoë2 January 1990", true]]);
-    await pick("Put them in a circle", "Friends");
+    await pick("Put them in a group", "Friends");
     await press("Add 1 person");
     expect(group("Everyone")).toMatch(/Ann.*Zoë/);
     expect(group("Everyone")).not.toContain("Bo");
     await press("Undo");
     expect(group("Everyone")).not.toContain("Zoë");
+  });
+  it("shows contacts brought in from Mini in the same window, and turns them away while a person is being written", async () => {
+    await mount();
+    const bring = async (id: string) => { let said: unknown; await act(async () => { said = shell.handled["file.bring"]?.({ id, file: new File([vcf(["Zoë", "1990-01-02"])], "c.vcf") }); }); await settle(20); return said; };
+    expect(await bring("1")).toEqual({ taken: true });
+    expect(ticks()).toEqual([["Zoë2 January 1990", true]]);
+    expect(group("Everyone")).toBe("");
+    await press("Cancel");
+    await press("Add person");
+    expect(await bring("2")).toEqual({ taken: false, why: "Finish or close what is open in Keep in touch first." });
   });
   it("adds 2,000 and takes them back", async () => {
     await mount();

@@ -8,13 +8,13 @@ import { api, type DetectedView, type ModelProvider, type ProviderDiscovery } fr
 import { useAction } from "../pages/common/hooks";
 import { shellNavigate, shellOpenApp, shellToast } from "../pages/common/shell";
 import { Code } from "../pages/common/ui";
-import { PROVIDER_KINDS } from "../pages/settings/modelsLogic";
+import { KEY_PAGES, PROVIDER_KINDS } from "../pages/settings/modelsLogic";
 import { connectModelAsk } from "../state/connectModel";
 import { openUrl } from "../state/openUrl";
+import { watchSignIn } from "../state/signInWatch";
 import { appById, modelsTick } from "../state/store";
 import { OLLAMA_PULL, foundRows, modelReady, modelsFor, ollamaEmpty, ollamaHere, type FoundRow, type KeyKind } from "./connectModelLogic";
 
-const KEY_PAGES: Record<KeyKind, string> = { anthropic: "https://console.anthropic.com/settings/keys", openai: "https://platform.openai.com/api-keys" };
 const OLLAMA_PAGE = "https://ollama.com/download";
 const TERMINAL = "dev.mini.terminal";
 const kindOf = (k: KeyKind) => PROVIDER_KINDS.find((p) => p.value === k) ?? { label: k, sample: "" };
@@ -81,7 +81,8 @@ export function ConnectModel({ first, onClose }: { first: "found" | "key"; onClo
         // The person asked for it to be used, so it is on for the agent as soon as it answers.
         await api.setAcpTurns(id, true).catch(() => undefined);
         shellOpenApp(TERMINAL, undefined, { sessionId: s.sessionId });
-        shellToast(s.instruction ?? `Sign in to ${a.name} in the Terminal, then connect a model again.`);
+        shellToast(s.instruction ?? `Sign in to ${a.name} in the Terminal. Mini connects it when you are done.`);
+        watchSignIn({ id, sessionId: s.sessionId, name: a.name, used: true });
         onClose();
       }
     });

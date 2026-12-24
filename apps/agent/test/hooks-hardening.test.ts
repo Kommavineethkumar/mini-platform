@@ -504,8 +504,8 @@ describe("hook review fixes", () => {
 describe("approval wording for the agent's own tools", () => {
   it("names the command or task instead of an internal action id", async () => {
     const { virtualApprovalPrompt } = await import("../src/core/loop");
-    expect(virtualApprovalPrompt("bash_background", { command: "sh", args: ["-c", "npm test"], cwd: "/repo" })).toBe("Run in the background: sh -c npm test (in /repo)?");
-    expect(virtualApprovalPrompt("delegate", { task: "Review the diff" })).toBe("Start a sub-agent: Review the diff?");
+    expect(virtualApprovalPrompt("bash_background", { command: "sh", args: ["-c", "npm test"], cwd: "/repo" })).toBe("Run in the background, in this workspace only: sh -c npm test (in /repo)?");
+    expect(virtualApprovalPrompt("delegate", { task: "Review the diff" })).toBe("Start a helper: Review the diff?");
     expect(virtualApprovalPrompt("goal_update", {})).toBe("Allow the agent to use goal update?");
   });
 });

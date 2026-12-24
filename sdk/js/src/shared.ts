@@ -12,9 +12,12 @@ import {
   NO_SHARED_INFO, parseDid, parseSharedInfo, parseSharedItem, parseSharedKey, parseShownItem,
   type SharedAsk, type SharedInfo, type SharedItem, type ShownItem,
 } from "@mini/types/sharedItem";
+import { parsePickedItem, pickTitle, type PickedItem } from "@mini/types/sharedPick";
 import type { Context } from "@mini/types";
 
 export { SHARED_KEY_MAX, SHARED_PARAM, SHARED_TITLE_MAX, type SharedInfo, type SharedItem, type ShownItem } from "@mini/types/sharedItem";
+
+export type { PickedItem } from "@mini/types/sharedPick";
 
 export interface MiniShared {
   /**
@@ -24,6 +27,12 @@ export interface MiniShared {
    * own: for an app that already has one place to talk about the whole item.
    */
   show(item: ShownItem | null): void;
+  /**
+   * This view shows an item that can be linked to items of other apps, or none (`null`). Mini then offers "Linked items" for it, to this
+   * person alone. For their own bill, note or event the key is `mineKey(id)`; for one the team shares, the key `show` has. Naming it here
+   * tells nobody else of it. The app must answer `linked.items` (developer/linked-items.md).
+   */
+  linkable(item: SharedItem | null): void;
   /**
    * Show the item `key` names: called when the view was opened for it and on every later hand-off. It may be gone, or not be the
    * person's to see; say so in the app then. Returns the stop function.
@@ -50,6 +59,18 @@ export interface MiniShared {
    * that the rest of the workspace can open too. It does not become the item on show.
    */
   did(words?: string, item?: SharedItem): void;
+  /**
+   * The person chooses one of the team's items, from any app, in a list Mini draws over this one: what has an open discussion, is on the
+   * team shelf, or is open at a teammate or here. Call it from a press on a button of yours:
+   *
+   *   const item = await mini.shared.pick({ title: "Link a team item" });
+   *   if (item) insert(item.link);
+   *
+   * `title` is what stands over the list. Null when the person closed it, when it was not asked by a press in this view, and while
+   * another such list is open. Only items of the workspace or project this view works in are listed, and the app learns only of the
+   * chosen one. Never rejects.
+   */
+  pick(o?: { title?: string }): Promise<PickedItem | null>;
   /** The last thing Mini said about the item this view shows. */
   info(): SharedInfo;
   /** `cb(info)` now and whenever it changes, for a count beside the app's own button, or how many others are `here`. Returns the stop function. */
@@ -59,7 +80,12 @@ export interface MiniShared {
 export interface SharedHost {
   /** Posts to the shell; false while there is no shell to hear it yet. */
   post(type: string, payload: Record<string, unknown>): boolean;
+  /** Asks the shell and waits for its answer; rejects when none comes. */
+  request?(type: string, payload: Record<string, unknown>, timeoutMs: number): Promise<Record<string, unknown>>;
 }
+
+/** Choosing has no hurry: this only ends the wait on a Mini that does not know the question. */
+const PICK_WAIT_MS = 10 * 60_000;
 
 export interface SharedRuntime {
   api: MiniShared;
@@ -74,6 +100,7 @@ export interface SharedRuntime {
 export function makeShared(host: SharedHost): SharedRuntime {
   let item: ShownItem | null = null;
   let sent = "null";
+  let links: SharedItem | null = null, linksSent = "null";
   let info: SharedInfo = NO_SHARED_INFO;
   let waiting: string | null = null;
   const subs = new Set<(info: SharedInfo) => void>();
@@ -82,6 +109,10 @@ export function makeShared(host: SharedHost): SharedRuntime {
   const say = () => {
     const next = JSON.stringify(item);
     if (next !== sent && host.post("shared.show", { item })) sent = next;
+  };
+  const sayLinks = () => {
+    const next = JSON.stringify(links);
+    if (next !== linksSent && host.post("shared.linkable", { item: links })) linksSent = next;
   };
   const tell = (cb: (info: SharedInfo) => void) => { try { cb(info); } catch (e) { console.error("[mini] shared.onInfo listener failed", e); } };
   const run = (fn: (key: string) => unknown, key: string) => { void (async () => fn(key))().catch((e) => console.error("[mini] shared.onOpen listener failed", e)); };
@@ -102,6 +133,12 @@ export function makeShared(host: SharedHost): SharedRuntime {
         item = clean;
         say();
       },
+      linkable(next) {
+        const clean = next === null ? null : parseSharedItem(next);
+        if (next !== null && !clean) console.warn("[mini] shared.linkable: left out (needs a key of 1 to 120 characters and a title)");
+        links = clean;
+        sayLinks();
+      },
       onOpen(fn) {
         openers.add(fn);
         if (waiting !== null) { const key = waiting; waiting = null; run(fn, key); }
@@ -118,6 +155,11 @@ export function makeShared(host: SharedHost): SharedRuntime {
         // One that cannot be named is left out, not told about the item on show.
         if (named === undefined ? item : other) host.post("shared.did", { ...(said ? { words: said } : {}), ...(other ? { item: other } : {}) });
       },
+      async pick(o) {
+        const title = pickTitle(o?.title);
+        const answer = await host.request?.("shared.pick", title ? { title } : {}, PICK_WAIT_MS).catch(() => null);
+        return parsePickedItem(answer?.item);
+      },
       info: () => info,
       onInfo(cb) { subs.add(cb); tell(cb); return () => { subs.delete(cb); }; },
     },
@@ -126,7 +168,7 @@ export function makeShared(host: SharedHost): SharedRuntime {
       const key = (raw as { key?: unknown } | null)?.key;
       if (item && key === item.key) setInfo(parseSharedInfo(raw));
     },
-    connected() { sent = "null"; say(); },
+    connected() { sent = "null"; linksSent = "null"; say(); sayLinks(); },
     open(key) { if (openers.size) for (const fn of [...openers]) run(fn, key); else waiting = key; },
   };
 }

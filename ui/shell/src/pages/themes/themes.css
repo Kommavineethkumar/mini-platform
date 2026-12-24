@@ -94,7 +94,7 @@
 /* Under the middle window: the names, what the theme is about, and Use. */
 .th-info { position: absolute; top: var(--below); left: 0; right: 0; bottom: 0; overflow-y: auto; display: grid; align-content: start; justify-items: center; gap: var(--sp-25); padding: 0 var(--sp-6) var(--sp-4); text-align: center; }
 .th-tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1); }
-.th-tab { min-height: 40px; padding: 0 var(--sp-4); border-radius: var(--r-pill); color: var(--ink-2); font-size: var(--fs-lg); font-weight: var(--fw-medium); transition: background var(--t-swap, 0ms); }
+.th-tab { min-height: 40px; padding: 0 calc(var(--sp-4) / var(--text-scale)); border-radius: var(--r-pill); color: var(--ink-2); font-size: var(--fs-lg); font-weight: var(--fw-medium); transition: background var(--t-swap, 0ms); }
 .th-tab:not([aria-selected="true"]):hover { color: var(--ink); background: color-mix(in srgb, var(--chip) 50%, transparent); }
 .th-tab[aria-selected="true"] { background: var(--chip); color: var(--ink); }
 /* The tabs are the first row of a box that scrolls, which cuts anything drawn above it: their ring is drawn inside the pill. */

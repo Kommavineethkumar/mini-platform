@@ -314,6 +314,9 @@ export function keepSitting(items: readonly Sitting[], next: Sitting): Sitting[]
   const { past: _, ...rest } = next;
   return [{ ...rest, ...(past.length ? { past } : {}) }, ...items.filter((s) => s.path !== next.path)].slice(0, MAX_KEPT);
 }
+/** The ribbon of the PDF at `from` taken to `to` (home/carryMarks.ts); null when there is none, or that one has its own. */
+export const moveSitting = (items: Sitting[], from: string, to: string): Sitting[] | null =>
+  items.some((s) => s.path === from) && !items.some((s) => s.path === to) ? items.map((s) => (s.path === from ? { ...s, path: to } : s)) : null;
 /** The PDF an event's sitting was for. */
 export const sittingPath = (items: readonly Sitting[], id: string): string | null => items.find((s) => s.id === id || s.past?.includes(id))?.path ?? null;
 

@@ -60,7 +60,7 @@ describe("related sunk tabs (lab on, Most used)", () => {
     setTabsSort("weight");
     act(() => render(h(Both, {}), root));
     const g = offer();
-    expect(g?.getAttribute("aria-label")).toBe("Sunk tabs related to Spec");
+    expect(g?.getAttribute("aria-label")).toBe("Tabs in Later related to Spec");
     expect(g?.querySelector(".th-rs-t")?.textContent).toBe("“Old” moved to Later and is related to Spec.");
     expect([...(g?.querySelectorAll("li") ?? [])].map((li) => li.textContent)).toEqual(["Oldopened Spec"]);
     // Only Old is offered: Older is not related. Both are still in Later, and nothing was written.

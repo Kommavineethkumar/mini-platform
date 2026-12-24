@@ -1,10 +1,11 @@
 // AGT-23 · The ⋯ menu on a message or an answer: Copy, Quote in reply (adds the text, or the part of it selected, as a quote to the message box), (on a message; an answer has its copy icon always in view, so the menu
 // does not offer it twice; it offers Copy as plain text and, when it read something, Copy with sources instead), Save to Notes, Regenerate (the chat's last answer only; the answer it replaces is kept as a
-// version of the turn), Save as slides (an answer in sections or with a table), Put on a board (boardFromAnswer.ts), Make this a routine (routineFromChat.ts), and Fork from here behind a small card that says what the new chat keeps.
+// version of the turn), Save as slides (an answer in sections or with a table), Put on a board (boardFromAnswer.ts), Save as a skill (core/skillFromChat.ts), Make this a routine (routineFromChat.ts), Keep steps as a recipe (keepSteps.ts), Make an app from this (Labs: makeAppFrom.ts), Ask in another project… (a message only, AskElsewhere.tsx), and Fork from here behind a small card that says what the new chat keeps.
 // Forking is the local copy it always was (core/branch.ts `forkConversation`): nothing is sent and the agent does not run.
 // Send to… (a finished answer) hands it, or the part selected in it, to an app the person picks (sendTo.ts).
 // There is no Delete: the Agent cannot take one message out of a chat (a branch or a fork keeps every turn).
-import { Button, Icon, IconButton } from "@mini/kit";
+import { Button, Icon, IconButton, useMakeApp } from "@mini/kit";
+import { MAKE_APP_LABEL, makeAppRequest } from "@mini/sdk";
 import { createPortal } from "preact/compat";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { deckWorthy } from "@mini/deck/markdown";
@@ -12,6 +13,7 @@ import { forkPreview, type ForkPreview } from "../core/branch";
 import { isKept } from "../core/kept-answers";
 import { savedPromptOf } from "../core/templates";
 import type { Run, Source } from "../core/types";
+import { ASK_ELSEWHERE_ROW, AskElsewhere, useAskElsewhere } from "./AskElsewhere";
 import { TeamDoor } from "./team/door";
 import type { Controller } from "./controller";
 import { toast, toastError } from "./common";
@@ -19,6 +21,8 @@ import { copyText } from "./copy";
 import { answerBoard, sendAnswerToBoard } from "./boardFromAnswer";
 import { answerTitle, saveAsSlides } from "./slides";
 import { lazyModule } from "./lazy";
+import { KEEP_STEPS_LABEL } from "./keepSteps";
+import { makeAppFrom } from "./makeAppFrom";
 import { MAKE_ROUTINE_LABEL } from "./routineFromChat";
 import { SAVE_TO_NOTES_LABEL, openSaveToNotes, selectionIn, withSources } from "./notesFromChat";
 import { SEND_TO } from "@mini/sdk/sendTo";
@@ -32,6 +36,12 @@ const LazyWhereFrom = lazyModule(() => import("./WhereFrom").then((m) => m.Where
 
 const MODE_WORD: Record<string, string> = { plan: "Plan mode", review: "Review mode" };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** The same words here, in the "/" list and in the command bar. */
+export const SAVE_AS_SKILL = "Save as a skill…";
+
+/** The most rows a menu shows at once (docs/dev/SIMPLE_FIRST.md). */
+const MENU_MOST = 10;
 
 /** How much of a message "Quote in reply" carries into the message box. */
 export const QUOTE_MAX = 600;
@@ -127,10 +137,12 @@ export interface MessageMenuProps {
   run?: Run;
   /** Opens Recipes to send this answer's message on a schedule (routineFromChat.ts). Absent: not offered. */
   onRoutine?: () => void;
+  /** What keeps the run's steps as a recipe (keepSteps.ts), looked for when the menu opens. Undefined from it: not offered. */
+  keepSteps?: () => (() => Promise<void>) | undefined;
 }
 
 /** `at` is where a right-click opened it; from the button it hangs under the button. */
-type MessageOverlay = { anchor: HTMLElement; kind: "menu" | "fork"; picked?: string; /** The same words with their place, for "Where does this come from?". */ words?: Picked; /** The part of the answer's own text that was selected (Send to…). */ part?: string; at?: { x: number; y: number } };
+type MessageOverlay = { anchor: HTMLElement; kind: "menu" | "elsewhere" | "fork"; picked?: string; /** The same words with their place, for "Where does this come from?". */ words?: Picked; /** The part of the answer's own text that was selected (Send to…). */ part?: string; at?: { x: number; y: number }; /** Back from the panel this row opens: focus returns to it. */ back?: string };
 
 const pickedFor = (row: Element | null): Pick<MessageOverlay, "picked" | "words"> => { const words = pickedIn(row); return words ? { picked: words.text, words } : {}; };
 
@@ -158,10 +170,14 @@ export function plainTextOf(md: string): string {
 }
 
 /** The ⋯ button and its menu. Opening it changes nothing; only the card's Fork does, and that only copies. */
-export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources = [], board = false, onRegenerate, onRoutine, run }: MessageMenuProps) {
+export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources = [], board = false, onRegenerate, onRoutine, keepSteps, run }: MessageMenuProps) {
   const [open, paintOpen] = useState<MessageOverlay | null>(null);
   const currentOpen = useRef<MessageOverlay | null>(null);
-  const setOpen = (next: MessageOverlay | null) => { currentOpen.current = next; paintOpen(next); };
+  // Whether "More…" brought its rows in; a menu that opens again starts short.
+  const [all, setAll] = useState(false);
+  const revealed = useRef<HTMLDivElement>(null);
+  const makeApp = useMakeApp();
+  const setOpen = (next: MessageOverlay | null) => { currentOpen.current = next; setAll(false); paintOpen(next); };
   const [where, setWhere] = useState<WhereAsk>();
   const ref = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLSpanElement>(null);
@@ -217,23 +233,29 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
     setOpen(null);
     if (back?.isConnected) back.focus({ preventScroll: true });
   };
-  useLayoutEffect(() => {
+  const place = () => {
     const el = ref.current;
     if (!el || !open) return;
     const a = open.anchor.getBoundingClientRect();
     const box = el.getBoundingClientRect();
-    if (open.at && open.kind === "menu") {
+    if (open.at && open.kind !== "fork") {
       el.style.left = `${Math.max(4, Math.min(window.innerWidth - box.width - 4, open.at.x))}px`;
       el.style.top = `${Math.max(4, Math.min(window.innerHeight - box.height - 4, open.at.y))}px`;
       return;
     }
     el.style.left = `${Math.max(4, Math.min(window.innerWidth - box.width - 4, a.right - box.width))}px`;
     el.style.top = `${Math.max(4, Math.min(window.innerHeight - box.height - 4, a.bottom))}px`;
-  }, [open]);
+  };
+  const elsewhere = useAskElsewhere(c, itemId, !!open && what === "message");
+  useLayoutEffect(place, [open, all, elsewhere?.label]);
+  // The keyboard goes to the first row "More…" brought in.
+  useLayoutEffect(() => { if (all) revealed.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true }); }, [all]);
   useEffect(() => {
     if (!open) return;
-    (ref.current?.querySelector("button:not([disabled])") as HTMLElement | null)?.focus();
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
+    // "Ask in another project…" keeps its own focus and keys: Escape there comes back here.
+    const panel = open.kind === "elsewhere";
+    if (!panel) ref.current?.querySelector<HTMLElement>(open.back ?? "button:not([disabled])")?.focus();
+    const key = (e: KeyboardEvent) => { if (!panel && e.key === "Escape") { e.preventDefault(); close(); } };
     // A press anywhere outside the menu (its own button toggles it) closes it, the way a click on the page would.
     const away = (e: PointerEvent) => {
       const t = e.target as Node | null;
@@ -305,18 +327,74 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
   // Only an answer in sections, or with a table, is worth slides; read when the menu opens, not on every redraw.
   const slides = useMemo(() => open?.kind === "menu" && what === "answer" && deckWorthy(text), [open?.kind, what, text]);
   const stickies = useMemo(() => (open?.kind === "menu" && board && what === "answer" && notes ? answerBoard(notes, text, sources) : null), [open?.kind, board, what, notes?.id, text]);
+  const onKeepSteps = useMemo(() => (open?.kind === "menu" ? keepSteps?.() : undefined), [open?.kind, run]);
   const toSlides = async () => {
     const chat = c.state.conv;
     close();
     await saveAsSlides(c, answerTitle(text) ?? notes?.title ?? chat?.title ?? "Answer", text);
   };
+  // Words selected in the answer itself. What a step found or the thinking behind it, selected in the same row, does not go to Builder.
+  const from = open?.words?.range.commonAncestorContainer;
+  const part = (from?.nodeType === 1 ? (from as Element) : from?.parentElement)?.closest(".msg-agent") ? open?.words?.text : undefined;
+  const toBuilder = () => {
+    close();
+    if (!notes) return;
+    const failed = () => toastError(c, "Could not make an app from this answer. Try again.");
+    // The shell says every outcome but a send that breaks.
+    try { c.mini.intents.send(makeAppRequest(makeAppFrom(notes, text, part))).catch(failed); } catch { failed(); }
+  };
   const label = `More actions for this ${what}`;
+  const canMakeApp = makeApp && what === "answer" && !!notes && !!text.trim();
+  const canTeach = !!notes && what === "answer" && run?.status === "done" && !!c.canSaveChatSkill?.();
+  // A full menu would go past ten rows: what an answer can be turned into then waits behind "More…" and opens in place.
+  const rows = [!!text && !!open?.at, true, sources.length > 0, true, true, true, readable && open?.words, readable, slides, stickies, canTeach, onRoutine, onKeepSteps, canMakeApp, onRegenerate, true].filter(Boolean).length;
+  const long = rows > MENU_MOST;
+  const rarer = (
+    <>
+      {slides && (
+        <button type="button" role="menuitem" class="mrow" onClick={() => void toSlides()}>
+          <span class="l"><Icon name="present" size={14} />Save as slides</span>
+          <span class="s">A PowerPoint file you can edit</span>
+        </button>
+      )}
+      {stickies && (
+        <button type="button" role="menuitem" class="mrow" onClick={() => { close(); void sendAnswerToBoard(c, stickies); }}>
+          <span class="l"><Icon name="grid" size={14} />Put on a board</span>
+          <span class="s">{sources.length ? "Its points and sources as stickies in Canvas" : "Its points as stickies in Canvas"}</span>
+        </button>
+      )}
+      {canTeach && (
+        <button type="button" role="menuitem" class="mrow" onClick={() => { close(); void c.saveChatAsSkill(itemId); }}>
+          <span class="l"><Icon name="wand" size={14} />{SAVE_AS_SKILL}</span>
+          <span class="s">Keeps how you wanted this done, to use again</span>
+        </button>
+      )}
+      {onRoutine && (
+        <button type="button" role="menuitem" class="mrow" onClick={() => { close(); onRoutine(); }}>
+          <span class="l"><Icon name="clock" size={14} />{MAKE_ROUTINE_LABEL}</span>
+          <span class="s">Send the same message on a schedule</span>
+        </button>
+      )}
+      {onKeepSteps && (
+        <button type="button" role="menuitem" class="mrow" onClick={() => { close(); void onKeepSteps(); }}>
+          <span class="l"><Icon name="wand" size={14} />{KEEP_STEPS_LABEL}</span>
+          <span class="s">Does the same without the Agent</span>
+        </button>
+      )}
+      {canMakeApp && (
+        <button type="button" role="menuitem" class="mrow" onClick={toBuilder}>
+          <span class="l"><Icon name="puzzle" size={14} />{MAKE_APP_LABEL}</span>
+          <span class="s">{part ? "Opens Builder with the part you selected" : "Opens Builder with this answer"}</span>
+        </button>
+      )}
+    </>
+  );
   return (
     <>
       <span ref={button} class="ag-msg-more" {...(readable ? { [READABLE]: "" } : {})}><IconButton icon="more" size={14} label={label} haspopup="menu" expanded={!!open} onClick={(e) => { const a = e.currentTarget as HTMLElement; setOpen(open ? null : { anchor: a, kind: "menu", ...pickedFor(a.closest("[data-item]")), ...(notes ? { part: replySelection(a.closest("[data-item]")) } : {}) }); }} /></span>
       {where && run && notes && <LazyWhereFrom c={c} run={run} reply={text} chat={notes} ask={where} item={answerRow} onClose={() => { setWhere(undefined); button.current?.querySelector("button")?.focus({ preventScroll: true }); }} />}
       {open && createPortal(
-        <div ref={ref} class={`rowmenu ag-msg-menu${open.kind === "fork" ? " wide" : ""}`} data-seam-item={open.kind === "menu" ? itemId : undefined} {...(open.kind === "menu" ? { role: "menu", "aria-label": label } : { role: "dialog", "aria-label": "Fork from here" })}>
+        <div ref={ref} class={`rowmenu ag-msg-menu${open.kind === "menu" ? "" : " wide"}`} data-seam-item={open.kind === "menu" ? itemId : undefined} {...(open.kind === "menu" ? { role: "menu", "aria-label": label } : { role: "dialog", "aria-label": open.kind === "elsewhere" ? "Ask in" : "Fork from here" })}>
           {open.kind === "menu" ? (
             <>
               {text && (what === "message" || !!open.at) && <button type="button" role="menuitem" class="mrow" onClick={() => void copy()}><span class="l"><Icon name="copy" size={14} />Copy</span></button>}
@@ -348,6 +426,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                 <button type="button" role="menuitem" class="mrow" aria-haspopup="dialog" onClick={() => { close(); door.prompts(text.trim()); }}>
                   <span class="l"><Icon name="share" size={14} />Share as a prompt…</span>
                   <span class="s">{door.team} can use it too</span>
+                </button>
+              )}
+              {elsewhere && (
+                <button type="button" role="menuitem" class="mrow" data-ask-elsewhere="" aria-haspopup="dialog" onClick={() => setOpen({ ...open, kind: "elsewhere" })}>
+                  <span class="l"><Icon name="folder" size={14} />{elsewhere.label}</span>
+                  <span class="s">Your words, in a new chat there</span>
                 </button>
               )}
               {text.trim() && what === "answer" && (
@@ -386,22 +470,9 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                   <span class="s">Looks for each sentence in what it read</span>
                 </button>
               )}
-              {slides && (
-                <button type="button" role="menuitem" class="mrow" onClick={() => void toSlides()}>
-                  <span class="l"><Icon name="present" size={14} />Save as slides</span>
-                  <span class="s">A PowerPoint file you can edit</span>
-                </button>
-              )}
-              {stickies && (
-                <button type="button" role="menuitem" class="mrow" onClick={() => { close(); void sendAnswerToBoard(c, stickies); }}>
-                  <span class="l"><Icon name="grid" size={14} />Put on a board</span>
-                  <span class="s">{sources.length ? "Its points and sources as stickies in Canvas" : "Its points as stickies in Canvas"}</span>
-                </button>
-              )}
-              {onRoutine && (
-                <button type="button" role="menuitem" class="mrow" onClick={() => { close(); onRoutine(); }}>
-                  <span class="l"><Icon name="clock" size={14} />{MAKE_ROUTINE_LABEL}</span>
-                  <span class="s">Send the same message on a schedule</span>
+              {!long ? rarer : all ? <div ref={revealed} style={{ display: "contents" }}>{rarer}</div> : (
+                <button type="button" role="menuitem" class="mrow" onClick={() => setAll(true)}>
+                  <span class="l"><Icon name="more" size={14} />More…</span>
                 </button>
               )}
               {onRegenerate && (
@@ -421,6 +492,8 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                 <span class="s">{forkBlocked ?? `New chat with the history up to this ${what}`}</span>
               </button>
             </>
+          ) : open.kind === "elsewhere" ? elsewhere && (
+            <AskElsewhere c={c} {...elsewhere} onBack={() => setOpen({ ...open, kind: "menu", back: ASK_ELSEWHERE_ROW })} onClose={close} onResize={place} />
           ) : (
             <ForkCard key={itemId} c={c} itemId={itemId} onClose={close} current={() => currentOpen.current === open} />
           )}

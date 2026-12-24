@@ -8,7 +8,7 @@
 // by the page's title and by what the site itself marks up (schema.org, Open Graph, its video). The person's own card wins.
 // Pure: no DOM, no host calls, no clock.
 import type { PageCopy } from "@mini/types/pageCopy";
-import { validSelector } from "../elementView";
+import { validSelector } from "./elementPath";
 
 export const SITE_CARD_SCHEMA = "mini.siteCard/v1";
 export const MAX_PARTS = 4;

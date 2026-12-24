@@ -6,6 +6,7 @@ import { Button } from "@mini/kit";
 import { names } from "../state/firstDay";
 import { whatWords } from "../state/coming";
 import { noStepsYet, openSteps } from "../state/firstStepsStore";
+import { lookAbout, notSaidYet, openTeam } from "../state/aboutStore";
 import { helpedElsewhere, joined, lookWhoJoined, openHelp, settled } from "../state/firstDayStore";
 import { teamPlace } from "../state/homeTeamStore";
 import { placeName } from "../state/starters";
@@ -19,6 +20,8 @@ export function FirstDayCard({ quiet }: { quiet: boolean }) {
   const place = teamPlace(), online = connection.value === "online", it = joined.value;
   useEffect(() => { void lookWhoJoined(); }, [place, online]);
   useEffect(() => { eventTaps.add(helpedElsewhere); return () => { eventTaps.delete(helpedElsewhere); }; }, []);
+  const up = !!it;
+  useEffect(() => { if (up) void lookAbout(); }, [up, place, online]);
   if (!it || quiet) return null;
   const { scope, who, free } = it, one = who.length === 1, had = it.ahead.find((h) => h.to === who[0].userId);
   return (
@@ -28,6 +31,7 @@ export function FirstDayCard({ quiet }: { quiet: boolean }) {
       <div class="next-thing-acts">
         <Button size="sm" kind="primary" onClick={() => openHelp(who[0].userId, scope)}>{had ? `Say hello to ${who[0].name}…` : `Get ${who[0].name} started…`}</Button>
         {noStepsYet.value && <Button size="sm" onClick={() => openSteps(scope)}>Write first steps…</Button>}
+        {!noStepsYet.value && notSaidYet.value && <Button size="sm" onClick={() => openTeam({ write: true })}>Introduce yourself…</Button>}
         <Button size="sm" kind="ghost" onClick={() => { settled(scope, who.map((m) => m.userId)); keepHomeFocus(); }}>Not now</Button>
       </div>
     </section>

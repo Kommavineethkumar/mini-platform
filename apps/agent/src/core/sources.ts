@@ -4,8 +4,8 @@
 //
 // A web page is its address. Anything else (a PDF, a note, a chat) is the `SourceRef` Mini's apps share, so its chip opens it
 // again at the page (docs/design/sources.md). Everything here is pure; nothing opens or reads anything.
-import { parseSource, sourceKey, sourceLabel, sourceUrl, type SourceRef } from "@mini/sdk";
-import type { ContextAttachment, Run, Source, SourceHow, Step } from "./types";
+import { parseSource, placedSource, sourceKey, sourceLabel, sourceUrl, type SourceRef } from "@mini/sdk";
+import type { ContextAttachment, Run, Source, SourceHow, Step, TableSource } from "./types";
 import { outcomeUnknown } from "./unresolved";
 
 /** Most sources one result may add: a page's first links, a search's first hits. */
@@ -16,8 +16,8 @@ const words = (v: unknown): boolean => typeof v === "string" && !!v.trim();
 const isWeb = (url: unknown): url is string => typeof url === "string" && /^https?:\/\//i.test(url);
 const titleOf = (v: unknown): { title?: string } => (words(v) ? { title: (v as string).trim().slice(0, 120) } : {});
 
-/** The same source, for listing it once: a page by its exact address, a PDF whatever its page, a note or a chat by its id. */
-export const sourceId = (s: Source): string => (s.ref ? sourceKey(s.ref) : (s.url ?? ""));
+/** The same source, for listing it once: a page by its exact address, a PDF whatever its page, a note or a chat by its id, a table by what was asked of it. */
+export const sourceId = (s: Source): string => (s.ref ? sourceKey(s.ref) : s.table ? `table:${JSON.stringify([s.table.path, s.table.sheet, s.table.ask])}` : (s.url ?? ""));
 
 /** Two records of one source: the closer look wins; a page number, a quote and a title are kept from whichever has them. */
 function merged(a: Source, b: Source): Source {
@@ -76,6 +76,25 @@ function documentSource(kind: string, output: unknown, input: unknown): Source[]
   return ref?.kind === "document" ? [{ ref, ...titleOf(ref.title), how }] : [];
 }
 
+/** The files whose words a folder reading gave (`files.folder.read.v1`): a PDF opens in the Reader, any other file in Files. */
+function folderSources(output: unknown): Source[] {
+  const files = rec(output)?.files;
+  return (Array.isArray(files) ? files : []).flatMap((f): Source[] => {
+    const o = rec(f), ref = words(o?.text) ? parseSource({ kind: o?.kind === "pdf" ? "document" : "file", path: o?.path }) : null;
+    return ref && ref.kind !== "page" ? [{ ref, how: "read" }] : [];
+  });
+}
+
+const TABLES = /^tables\.(look|answer)\.v\d+$/;
+/** The table an answer was counted from, with the question, so its chip opens Tables at that answer. A look at its columns alone is no answer. */
+function tableSource(kind: string, output: unknown): Source[] {
+  const o = rec(output), at = kind === "answer" ? rec(o?.open) : o, path = at?.path;
+  if (!o || !at || typeof path !== "string" || !path || path.length > 1024 || (kind === "answer" && o.clear !== true)) return [];
+  const ask = kind === "answer" ? rec(at.ask) : undefined;
+  const table: TableSource = { path, ...(words(at.sheet) ? { sheet: at.sheet as string } : {}), ...(ask ? { ask } : {}), ...(ask && words(o.say) ? { say: (o.say as string).slice(0, 300) } : {}) };
+  return [{ table, ...titleOf(path.slice(path.lastIndexOf("/") + 1)), how: kind === "answer" ? "read" : "opened" }];
+}
+
 /** How the page a Browser result is about was met: its words came back, or it was only opened. */
 function metAt(action: string, o: Record<string, unknown>): SourceHow {
   // The page of a search is the search site's list, not a source of the answer.
@@ -89,6 +108,9 @@ function metAt(action: string, o: Record<string, unknown>): SourceHow {
 export function extractSources(action: string, output: unknown, input?: unknown): Source[] {
   const reader = READER.exec(action)?.[1];
   if (reader) return documentSource(reader, output, input);
+  if (action === "files.folder.read.v1") return folderSources(output);
+  const table = TABLES.exec(action)?.[1];
+  if (table) return tableSource(table, output);
   const out: Source[] = [];
   const push = (url: unknown, title: unknown, how: SourceHow) => {
     if (isWeb(url) && !out.some((s) => s.url === url)) out.push({ url, ...titleOf(title), how });
@@ -108,6 +130,20 @@ export function extractSources(action: string, output: unknown, input?: unknown)
   return out;
 }
 
+/** A kit icon for what is not a web page. */
+export const REF_ICON: Record<Exclude<SourceRef["kind"], "page">, string> = {
+  document: "book", note: "note", chat: "chat", task: "kanban", event: "cal", file: "file", board: "grid", session: "users", app: "box",
+};
+/** The app each kind is kept in, by the name a person knows it by. */
+export const REF_APP: Record<SourceRef["kind"], string> = {
+  page: "Browser", document: "Reader", note: "Notes", chat: "Agent", task: "Board", event: "Schedule", file: "Files", board: "Canvas", session: "Creative", app: "Builder",
+};
+
+/** The run's sources with the workspace and project they were read in, so each opens there later, wherever the person is then. */
+export const sourcesPlaced = (list: readonly Source[], context: unknown): Source[] => list.map((s) => (s.ref ? { ...s, ref: placedSource(s.ref, context) } : s));
+/** What a message carries, the same way. The same list when there is nothing to say. */
+export const attachmentsPlaced = (list: readonly ContextAttachment[], context: unknown): ContextAttachment[] => list.map((a) => (a.from ? { ...a, from: placedSource(a.from, context) } : a));
+
 // ---------------------------------------------------------------- what a message carries
 
 /** Where a page another app answered about is, or nothing when it says the page is private. */
@@ -125,8 +161,9 @@ export function pdfFrom(output: unknown, path?: string): SourceRef | undefined {
 
 /** The line that names an attachment's place to the model, or nothing when its text already does. It is data like the text. */
 export function placeLine(a: Pick<ContextAttachment, "from" | "url" | "text">): string {
-  const line = a.from?.kind === "page" ? `URL: ${a.from.url}` : a.from?.kind === "document" ? `PDF: ${a.from.path}${a.from.page ? `, page ${a.from.page}` : ""}` : "";
-  if (!line || a.text.includes(line) || (a.url && a.text.includes(`URL: ${a.url}`))) return "";
+  const line = a.from?.kind === "page" ? `URL: ${a.from.url}` : a.from?.kind === "document" ? `PDF: ${a.from.path}${a.from.page ? `, page ${a.from.page}` : ""}`
+    : a.from?.kind === "file" ? `File: ${a.from.path}${a.from.line ? `, line ${a.from.line}` : ""}` : "";
+  if (!line || a.text.includes(line) || (a.from?.kind === "file" && a.text.startsWith(`File: ${a.from.path}\n`)) || (a.url && a.text.includes(`URL: ${a.url}`))) return "";
   return `${line}\n\n`;
 }
 
@@ -206,13 +243,13 @@ export function shownSources(run: { sources?: readonly Source[]; steps?: readonl
   const all: Source[] = [];
   const known = howFromSteps(run.steps ?? []);
   for (const s of run.sources ?? []) {
-    if (!s || (!s.ref && !isWeb(s.url))) continue;
+    if (!s || (!s.ref && !s.table && !isWeb(s.url))) continue;
     const how = s.how ?? (s.url ? known.get(s.url) : undefined);
     addSources(all, [how && !s.how ? { ...s, how } : s]);
   }
   const read = all.filter((s) => !s.how || s.how === "read");
   // A page links to itself with a fragment, and a search finds it with a trailing slash: it is not listed again under the rest.
-  const place = (s: Source) => { const url = s.url ? sourceUrl(s.url) : null; return url ? sourceKey({ kind: "page", url }) : sourceId(s); };
+  const place = (s: Source) => { if (s.table) return `table:${s.table.path}`; const url = s.url ? sourceUrl(s.url) : null; return url ? sourceKey({ kind: "page", url }) : sourceId(s); };
   const seen = new Set(read.map(place));
   const other = all.filter((s) => {
     if (read.includes(s)) return false;
@@ -227,7 +264,7 @@ export const siteOf = (url: string | undefined): string => {
 };
 
 /** A source in a few words: "Title, p. 12" for a PDF, the title for a note, the title or the site for a page. */
-export const sourceName = (s: Source): string => (s.ref ? sourceLabel(s.ref.title || !s.title ? s.ref : { ...s.ref, title: s.title }) : (s.title?.trim() || siteOf(s.url)));
+export const sourceName = (s: Source): string => (s.table ? [s.title, s.table.say].filter(Boolean).join(" · ") : s.ref ? sourceLabel(s.ref.title || !s.title ? s.ref : { ...s.ref, title: s.title }) : (s.title?.trim() || siteOf(s.url)));
 
 // ---------------------------------------------------------------- as Markdown
 
@@ -245,9 +282,14 @@ export function sourceMarkdown(s: Source): string | null {
   switch (ref.kind) {
     case "page": return `[${title || siteOf(ref.url)}](${linkUrl(ref.url)})`;
     case "document": return [title && title !== ref.path ? title : "", `${plain(ref.path)}${ref.page ? `, page ${ref.page}` : ""}`].filter(Boolean).join(" · ");
-    case "file": return [title && title !== ref.path ? title : "", plain(ref.path)].filter(Boolean).join(" · ");
     case "note": return title ? `[[${title}]]` : "A note";
     case "chat": return title ? `${title} · a chat` : "A chat";
+    case "file": return [title && title !== ref.path ? title : "", `${plain(ref.path)}${ref.line ? `, line ${ref.line}` : ""}`].filter(Boolean).join(" · ");
+    case "event": return `${title || "An event"} · ${ref.day}`;
+    case "task": return title ? `${title} · a task` : "A task";
+    case "board": return title ? `${title} · a board` : "A board";
+    case "session": return title ? `${title} · a session` : "A session";
+    case "app": return title ? `${title} · an app` : "An app";
   }
 }
 
@@ -262,7 +304,7 @@ export function sourcesMarkdown(sources: readonly Source[], room = Number.POSITI
   return "";
 }
 
-/** The sources that may leave the Agent with an answer: the ones that were read, and none from a run that used a private tab. */
-export function keptSources(run: Pick<Run, "sources" | "steps" | "context">, wasPrivate: (run: Pick<Run, "context" | "steps">) => boolean): Source[] {
+/** The sources that may leave the Agent with an answer: the ones that were read, and none from a run that was private. */
+export function keptSources(run: Pick<Run, "sources" | "steps" | "context" | "private">, wasPrivate: (run: Pick<Run, "context" | "steps" | "private">) => boolean): Source[] {
   return wasPrivate(run) ? [] : shownSources(run).read;
 }

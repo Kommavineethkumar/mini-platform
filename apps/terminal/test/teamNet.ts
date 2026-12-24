@@ -36,6 +36,8 @@ export function portal() {
     delay(ms: number) { slow = ms; },
     /** Cut everyone off, and connect them again. */
     offline(on: boolean) { down = on; for (const m of members) m.deliver({ k: "status", status: on ? "offline" : "live" }); if (on) return; for (const k of kept) { const ops = take(k.ops, k.by); for (const m of members) m.deliver(m === k.from ? { k: "flushed", ops: k.ops, result: { head, applied: ops.map((op, i) => ({ i, seq: (op as { seq: number }).seq })), rejected: [] } } : { k: "ops", head, session: "", ops, origin: "remote" }); } kept = []; },
+    /** Connect again, and take nothing of what waited. */
+    refuse() { down = false; for (const m of members) m.deliver({ k: "status", status: "live" }); for (const k of kept) for (const m of members) if (m === k.from) m.deliver({ k: "flushed", ops: k.ops, result: { head, applied: [], rejected: k.ops.map((_, i) => ({ i, code: "too_large" })) } }); kept = []; },
     driver: (ctx: CollabDriverContext): CollabDriver => {
       const listeners = new Set<(m: CollabDriverEvent) => void>(), by = ctx.scope.self?.id ?? "";
       const me = { user: by, deliver: (m: CollabDriverEvent) => { for (const cb of [...listeners]) cb(m.k === "flushed" ? m : copy(m)); } };

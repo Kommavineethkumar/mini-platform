@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseCsv, readData, separatorOf, variableFor } from "../src/core/dataFile";
+import { parseCsv, pastedTable, readData, separatorOf, variableFor } from "../src/core/dataFile";
 import { Session } from "../src/core/session";
 
 describe("a data file", () => {
@@ -30,5 +30,18 @@ describe("a data file", () => {
     expect(r.result).toMatchObject({ ok: true, value: 2 });
     expect(s.addData("table.csv", [])).toBe("tableData"); // the same file again replaces it
     expect(s.variables().tableData).toEqual([]);
+  });
+});
+
+describe("a table pasted from a spreadsheet", () => {
+  it("is records named by its headings", () => {
+    expect(pastedTable('City\tSold\nOslo\t12\n"New\nYork"\t1,200\n')).toEqual([{ City: "Oslo", Sold: 12 }, { City: "New\nYork", Sold: "1,200" }]);
+  });
+  it("keeps the first row when it is no heading", () => {
+    expect(pastedTable("1\t2\n3\t4")).toEqual([{ "Column 1": 1, "Column 2": 2 }, { "Column 1": 3, "Column 2": 4 }]);
+    expect(pastedTable("\tMon\nAna\t3")).toEqual([{ "Column 1": "", "Column 2": "Mon" }, { "Column 1": "Ana", "Column 2": 3 }]);
+  });
+  it("leaves scripts and plain text alone", () => {
+    for (const text of ["", "one\ttwo", "a\tb\nc", "\tif (x)\n\treturn 1", "const a = 1;\t// one\nconst b = 2;\t// two", "rows.map((r) =>\tr.a)\nx\ty", "a,b\n1,2", "f(\t1)\ng(\t2)"]) expect(pastedTable(text), text).toBeNull();
   });
 });

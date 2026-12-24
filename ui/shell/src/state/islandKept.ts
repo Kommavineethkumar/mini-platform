@@ -74,13 +74,15 @@ export function applyKept(st: ActivityState, kept: KeptList, ctx: KeptCtx): { st
 // ---------------------------------------------------------------- what the person closed
 
 // Kept on this device, so a reload does not bring it back: the entry's app and id and when it started, never its words.
-const CLOSED_KEY = "mini.island.closed.v1";
+export const CLOSED_KEY = "mini.island.closed.v1";
 /** More than can be up at once (`MAX_TOTAL`), so none that is still up is forgotten. */
 const CLOSED_MAX = 64;
 
-function readClosed(): Record<string, number> {
+const readClosed = (): Record<string, number> => { try { return parseClosed(localStorage.getItem(CLOSED_KEY)); } catch { return {}; } };
+/** The kept list as another window wrote it. */
+export function parseClosed(raw: string | null): Record<string, number> {
   try {
-    const v: unknown = JSON.parse(localStorage.getItem(CLOSED_KEY) ?? "{}");
+    const v: unknown = JSON.parse(raw ?? "{}");
     return isObj(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, number] => isTime(e[1]))) : {};
   } catch { return {}; }
 }

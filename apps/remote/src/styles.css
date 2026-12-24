@@ -77,6 +77,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .tb-btn.hidden-tb { opacity: .8; }
 .tb-btn.pair.live { padding: 0; border-radius: var(--c-btn-r, var(--tb-radius)); background: var(--c-btn-c, var(--tb-pill)); box-shadow: var(--c-btn-sh, var(--pill-shadow)); color: var(--ok-ink); }
 @media (max-width: 620px) { .pair-word { display: none; } }
+@media (max-width: 760px) { .layout-strip .pair-word { display: none; } } /* the bar's own buttons need the room */
 .live-dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: var(--r-round); background: var(--ok); box-shadow: 0 0 0 2px var(--tb-bg); }
 
 .app-pill { max-width: 256px; padding-left: var(--sp-2); }
@@ -95,8 +96,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .tb-pill.alerts.dnd { color: var(--private); }
 
 .live { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; }
-/* A group has its own frame; one button alone is only itself, not a button inside a second ring. */
-.live:has(> :nth-child(2)) { padding: var(--sp-05); border-radius: var(--r-xl); background: var(--fill); box-shadow: inset 0 0 0 1px var(--line); }
+/* A group has its own quiet fill; one button alone is only itself, not a button inside a second box. */
+.live:has(> :nth-child(2)) { padding: var(--sp-05); border-radius: var(--r-xl); background: var(--fill); }
 .live-main { color: var(--tint, var(--ink)); }
 .mini-bar { width: 42px; height: 4px; border-radius: var(--r-2xs); background: var(--fill2); overflow: hidden; }
 .mini-bar > span { display: block; height: 100%; background: var(--tint, var(--progress)); }
@@ -208,6 +209,10 @@ textarea { resize: vertical; min-height: 64px; }
 .sec-head h2 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); color: var(--ink); letter-spacing: var(--track-title); }
 .sec-right { margin-left: auto; font-size: var(--fs-sm); }
 .card { background: var(--raised2); border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--sp-25); }
+/* In a section, which is a card already, a card is a quiet group with no edge. The bar that marks risk or priority is drawn on its own. */
+.deck-sec .card { --card-shadow: 0 0 transparent; background: var(--wash); box-shadow: none; }
+@media (prefers-contrast: more), (forced-colors: active) { .deck-sec .card { border: 1px solid var(--hair3); } }
+:root[data-contrast="more"] .deck-sec .card { border: 1px solid var(--hair3); }
 .row-btns { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 /* The last lines of the chosen terminal or chat. */
 .deck-sec pre.lo-out { max-height: 220px; padding: var(--sp-2) var(--sp-25); overflow: auto; border-radius: var(--r-md); background: var(--term-bg); color: var(--term-ink); box-shadow: inset 0 0 0 1px var(--hair); font: var(--fs-sm)/var(--lh) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -250,6 +255,7 @@ textarea { resize: vertical; min-height: 64px; }
 .ask { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-xl); background: var(--agent-wash); color: var(--agent-ink); }
 .ask input { flex: 1; background: var(--field); }
 .actions { display: flex; flex-direction: column; gap: var(--sp-2); }
+.act-all { align-self: flex-start; margin-top: var(--sp-1); }
 .act-none { margin: 0; padding: var(--sp-1) var(--sp-2); }
 .star { width: 28px; height: 28px; border: 0; border-radius: var(--r-md); background: none; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; flex: none; }
 @media (hover: hover) { .star:hover { background: var(--hover); color: var(--ink); } }
@@ -257,7 +263,7 @@ textarea { resize: vertical; min-height: 64px; }
 .star.on { color: var(--agent); }
 .star.on svg { fill: currentColor; }
 .stepper { display: inline-flex; align-items: center; gap: var(--sp-05); background: var(--fill); border-radius: var(--c-seg-r, var(--r-md)); padding: var(--sp-05); }
-.stepper button { width: 26px; height: var(--icon-hit); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--c-btn-c, var(--tb-pill)); box-shadow: var(--c-btn-sh, var(--pill-shadow)); }
+.stepper button { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: var(--icon-hit); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--c-btn-c, var(--tb-pill)); box-shadow: var(--c-btn-sh, var(--pill-shadow)); }
 @media (hover: hover) { .stepper button:hover { box-shadow: var(--c-btn-hov-sh, var(--hover-shadow)); } }
 .stepper button:active { background: var(--press); }
 .stepper .num { min-width: 32px; text-align: center; }
@@ -326,6 +332,7 @@ textarea { resize: vertical; min-height: 64px; }
 .topbar-list { display: flex; flex-direction: column; gap: var(--sp-2); }
 .topbar-list.compact { flex-direction: row; align-items: center; gap: var(--sp-15); }
 .sys { display: flex; flex-wrap: wrap; gap: var(--sp-15); align-items: center; }
+.sys-label { flex-basis: 100%; margin-top: var(--sp-1); font-size: var(--fs-sm); }
 .sys.compact { flex-wrap: nowrap; flex: none; }
 .seg { display: inline-flex; padding: var(--sp-05); border-radius: var(--c-seg-r, var(--r-lg)); background: var(--c-seg-c, var(--fill2)); gap: var(--sp-05); flex: none; }
 .seg button { border: 0; background: none; height: var(--icon-hit); padding: 0 var(--sp-25); border-radius: var(--c-thumb-r, var(--r-md)); font-size: var(--fs-sm); }
@@ -387,6 +394,8 @@ textarea { resize: vertical; min-height: 64px; }
 .running .actv:not(:has(> :is(.actv-body, .actv-rows, .bar))) { flex-direction: row; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
 .running .actv:not(:has(> :is(.actv-body, .actv-rows, .bar))) .actv-main { flex: 1 1 160px; }
 .running .m-h, .set-timer .m-h { margin: 0; }
+/* What a reminder said is the whole point of its card, so it is never cut short. */
+.actv-title.went-t { white-space: normal; overflow-wrap: anywhere; }
 .running .actv-cd { color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .timer-lengths { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-2); }
 .timer-lengths .tb-btn { justify-content: center; }
@@ -394,8 +403,9 @@ textarea { resize: vertical; min-height: 64px; }
 .timer-h { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
 .timer-moments { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--sp-2); }
 .timer-moments .tb-btn { justify-content: center; }
-.timer-pick { display: flex; gap: var(--sp-2); }
+.timer-pick { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .timer-pick .inp { flex: 1; min-width: 0; }
+.timer-pick .inp[type="datetime-local"] { flex-basis: 100%; }
 .kept { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .kept li { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) 0; }
 .kept li + li { border-top: 1px solid var(--hair); }
@@ -548,11 +558,19 @@ textarea { resize: vertical; min-height: 64px; }
 .tm-what { font-size: var(--fs-body); overflow-wrap: anywhere; }
 .tm-one .pp-acts { margin-top: var(--sp-1); }
 .tm-words { margin: 0; font-size: var(--fs-body); white-space: pre-line; overflow-wrap: anywhere; }
+.tm-pick { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); }
+.tm-pick .tb-btn { flex: 0 1 auto; max-width: 100%; height: auto; white-space: normal; text-align: start; overflow-wrap: anywhere; }
+.tm-sees { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .tm-reply { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-1); }
 .tm-reply > p { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .tm-one :is(.tb-btn, .btn) { min-height: 44px; /* style-ok: a thumb's size */ }
 
 /* "Your status" on the paired phone: one row until it is pressed or something is said. */
+/* What is about the team is one card of rows, so the actions of the app in front stay near. */
+.ms-group { background: var(--c-card-c, var(--raised)); border-radius: var(--c-card-r, var(--r-xl)); box-shadow: var(--c-card-sh, var(--card-shadow)); min-width: 0; }
+.ms-group:empty { display: none; }
+.ms-group > .deck-sec { background: none; border-radius: 0; box-shadow: none; padding: var(--sp-2) var(--sp-3); }
+.ms-group > .deck-sec + .deck-sec { border-top: 1px solid var(--line); }
 .ms-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
 .ms-top > .m-h { margin: 0; }
 .ms-words { font-size: var(--fs-body); overflow-wrap: anywhere; }
@@ -560,11 +578,17 @@ textarea { resize: vertical; min-height: 64px; }
 .ms-form > p { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .ms-do { display: flex; justify-content: flex-end; gap: var(--sp-15); }
 .mt-here, .mt-line { margin: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.mt-ask { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); margin-bottom: var(--sp-25); padding-bottom: var(--sp-25); border-bottom: 1px solid var(--line); }
+.mt-ask:has(+ .pp-said) { padding-bottom: 0; border-bottom: 0; }
+.mt-ask > p { margin: 0; overflow-wrap: anywhere; }
 .mt-list { list-style: none; margin: 0; padding: 0; }
 .mt-one { display: flex; align-items: center; gap: var(--sp-25); width: 100%; min-height: 44px; /* style-ok: a thumb's size */ padding: var(--sp-15) 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .mt-list li + li .mt-one { border-top: 1px solid var(--line); }
 .mt-one > span:last-child { display: flex; flex-direction: column; min-width: 0; }
 .ms :is(.tb-btn, .btn, .chip) { min-height: 44px; /* style-ok: a thumb's size */ }
+.wc-part { margin: var(--sp-15) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.ci .mini-seg { display: flex; }
+.ci .mini-seg > button { flex: 1; justify-content: center; min-height: 44px; /* style-ok: a thumb's size */ }
 
 /* The run on the phone (Labs: labs.runcard): a pinned card for each running Agent run on the Mac, with its plan, progress, Steer
    chips and a two-press Stop. The bar is the agent's own colour; Stop's second press is the only danger-filled control. */
@@ -580,6 +604,7 @@ textarea { resize: vertical; min-height: 64px; }
 .rc-status { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .rc-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); }
 .rc-step { display: grid; grid-template-columns: 1.2em 1fr; gap: var(--sp-1); color: var(--muted); }
+.rc-mark { display: inline-flex; align-items: center; justify-content: center; height: 1lh; }
 .rc-step.done { color: var(--muted); }
 .rc-step.done .rc-mark { color: var(--ok-ink); }
 .rc-step[aria-current="step"] { color: var(--ink); font-weight: var(--fw-semibold); }
@@ -650,6 +675,9 @@ fieldset.rc-panel { padding: 0; background: none; }
   .tb-btn.on, .tb-btn.follow-toggle.on, .tb-pill.on, .chip.on, .chip.follow.on, .sl-chip.on, .seg button.on, .pocket-opt[aria-pressed="true"], .tb-btn.rc-stop, .tb-btn.pp-next:not(:disabled) { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   .m-tabs button.on { border-top: 3px solid Highlight; }
   .panel, .notice, .rh-pad, .rc-card, .pp-notes, .sl-item, .actv { border: 1px solid CanvasText; }
+  .tb, .modal, .pair-card, .ms-group, .deck-sec, .stepper button { border: 1px solid CanvasText; }
+  .ms-group > .deck-sec { border: 0; }
+  .ms-group > .deck-sec + .deck-sec { border-top: 1px solid CanvasText; }
   .mini-bar, .rc-bar { border: 1px solid CanvasText; }
   .mini-bar > span, .rc-bar > i, .actv .bar > span, .live-dot, .pulse, .rh-dot { forced-color-adjust: none; background: Highlight; }
   .m-badge { border: 1px solid CanvasText; }

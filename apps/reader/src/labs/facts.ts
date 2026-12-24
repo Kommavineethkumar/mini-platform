@@ -22,6 +22,8 @@ export interface Fact {
   tag?: string;
   /** For a date: how far off it is, or that it is past, or that the order of its numbers is not certain. */
   when?: string;
+  /** For a date that is one certain day: days since 1970. Never a month, a stretch of time or a day that could be read two ways. */
+  day?: number;
   sentence: string;
   /** Every place it is found, the one `sentence` is from first; at most one a page. */
   places: Place[];
@@ -314,7 +316,7 @@ export async function findFacts(model: ReadingModel, today: number, opts: WorkOp
     if (kind === "dates") mine.sort((a, b) => { const x = rank(a.date), y = rank(b.date); return x[0] - y[0] || x[1] - y[1] || a.order - b.order; });
     groups[kind] = mine.slice(0, FACT_LIMIT).map(({ date, order: _order, ...r }, i): Fact => {
       const when = !date || date.relative ? undefined : date.day !== null ? (date.month ? monthWords : whenWords)(date.day, today) : /\p{L}/u.test(r.value) ? "No year given" : "Day and month order not certain";
-      return { id: `${kind}${i + 1}`, ...r, ...(date?.deadline ? { tag: "Deadline" } : {}), ...(when ? { when } : {}) };
+      return { id: `${kind}${i + 1}`, ...r, ...(date?.deadline ? { tag: "Deadline" } : {}), ...(when ? { when } : {}), ...(date?.sure && !date.month && date.day !== null ? { day: date.day } : {}) };
     });
     if (mine.length > FACT_LIMIT) more[kind] = mine.length - FACT_LIMIT;
   }

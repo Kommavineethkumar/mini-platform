@@ -255,10 +255,10 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
     {saved && <p role="status">Report submitted as version {saved.revision}. Submitting does not accept the work order.</p>}
     {saved && cleanup && <Button disabled={busy} onClick={()=>run(()=>clearConfirmedCheck(cleanup))}>Retry local cleanup</Button>}
     {pending && !saved && <div>
-      <p>Check the exact report submission before sending another.</p>
-      <Button disabled={busy} onClick={()=>check()}>Check exact submission</Button>
-      {absent && <><p>Dismissing clears only this device’s check. It does not cancel a delayed send.</p>
-        <Button disabled={busy} onClick={()=>check(true)}>Dismiss local submission check</Button></>}
+      <p>Mini could not tell whether your report was sent. Check before you send another.</p>
+      <Button disabled={busy} onClick={()=>check()}>Check whether it was sent</Button>
+      {absent && <><p>This stops the check on this device. It does not cancel a delayed send.</p>
+        <Button disabled={busy} onClick={()=>check(true)}>Stop checking this submission</Button></>}
     </div>}
     {!ready && person && error && !busy &&
       <Button onClick={readInitial}>Retry delivery check</Button>}

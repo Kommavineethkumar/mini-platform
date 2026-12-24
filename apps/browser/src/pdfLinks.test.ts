@@ -24,6 +24,12 @@ describe("PDF links, live (BRW-33)", () => {
     expect(open).toHaveBeenCalledWith(expect.objectContaining({ id: "d1" }));
   });
 
+  it("leaves a PDF alone that was saved together with other files", () => {
+    notePdfLink([started], [row({ batch: true })], { open, note });
+    expect(open).not.toHaveBeenCalled();
+    expect(note).not.toHaveBeenCalled();
+  });
+
   it("offers it instead when the person asked to be asked; Open in Reader opens it", () => {
     S.settings.value = { ...S.settings.value, pdfLinks: "ask" };
     notePdfLink([started], [row()], { open, note });

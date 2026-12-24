@@ -4,6 +4,7 @@
 import { isBox, MAX_TEXT, type Doc, type DocOp, type ParentId, type Rect, type ShapeId } from "./model";
 import { LIST_GAP, listNotesOps, readList, type ListRead } from "./listNotes";
 import type { Layout } from "./spatial";
+import { isChecklist } from "./checklist";
 import { boxBounds, localMatrix } from "./transform";
 
 /** Line ends as a text box keeps them. */
@@ -20,7 +21,7 @@ export function linesPasted(text: string): ListRead | null {
 /** The offer, in words: what was pasted, and the button. */
 export function pasteOffer(text: string): { words: string; make: string } | null {
   const read = linesPasted(text);
-  return read && { words: `Pasted ${read.notes} lines.`, make: `Make ${read.notes} notes` };
+  return read && { words: isChecklist(text) ? `Pasted as one checklist.` : `Pasted ${read.notes} lines.`, make: `Make ${read.notes} notes` };
 }
 
 /** What a note says with the pasted text taken out again; null when it no longer holds it as pasted. */
@@ -41,7 +42,7 @@ export function splitNoteOps(l: Pick<Layout, "doc" | "tree" | "bounds">, id: Sha
   const rest = withoutPaste(s.text ?? "", pasted);
   if (rest === null) return null;
   // As Tab does for the next note: a note that grew for a lot of words does not hand its height on.
-  const size = { w: s.w, h: Math.min(s.h, tall, Math.max(s.w, 160)) };
+  const size = { w: s.w, h: Math.min(s.h, tall, Math.max(s.w, 160)), ...(s.textSize ? { textSize: s.textSize } : {}) };
   const others = (into: ParentId): Rect[] => (l.tree.children.get(into) ?? []).flatMap((o) => { const b = l.doc.get(o); return isBox(b) && (o !== id || !!rest) ? [boxBounds(localMatrix(b), b.w, b.h)] : []; });
   const lay = (into: ParentId, x: number, y: number) => {
     const placed = listNotesOps(read, { doc: l.doc as Doc, tree: l.tree, parent: into, anchor: { x: 0, y: 0 }, nextId, base: s.fill, size });

@@ -10,6 +10,7 @@ import { isKnown, type ShapeId } from "./model";
 import { cardOf } from "./cards";
 import type { Layout } from "./spatial";
 import type { OrderSide } from "./stacking";
+import { SIZE_KEYS } from "./textSize";
 import { tidyActionFor, type SnapKeys, type TidyAction } from "./Tidy";
 import type { Input, Mode, Tool } from "./tools";
 
@@ -30,7 +31,9 @@ export interface KeyActs {
   duplicateSelection(): void;
   /** Mod+G puts a new frame round the selection. */
   frame?(): void;
-  /** Borrow a look (Labs): copy the selection's look or paste the copied one; false when the switch is off. */
+  /** > and < draw the words of the selection one size larger or smaller; false when nothing selected has words. */
+  textStep?(by: 1 | -1): boolean;
+  /** Copy the selection's look or paste the copied one. */
   borrowKey?(what: "copy" | "paste"): boolean;
   /** Cursor chat (Labs): open the bubble beside the pointer; false when the switch is off. */
   sayKey?(): boolean;
@@ -57,6 +60,8 @@ export interface KeyActs {
   pan?(dir: Dir, far: boolean): void;
   /** Mod+Shift+arrow makes the one selected shape wider, narrower, taller or shorter by a step. */
   resize?(dir: Dir): void;
+  /** Mod+Left and Mod+Right move what stands on a timeline a day, a week or a month earlier or later; false when nothing selected does. */
+  dateStep?(by: -1 | 1): boolean;
   /** Enter with a drawing tool picked: puts its shape in the middle of the view, or joins the two selected shapes with
    * the Connector tool. False when the tool is Select. */
   place?(): boolean;
@@ -150,6 +155,8 @@ export function useBoardKeys(host: KeyHost): void {
       if (onStage && !mod && !e.altKey && !e.shiftKey && (e.key === "PageDown" || e.key === "PageUp") && a.walk) { e.preventDefault(); a.walk(e.key === "PageDown" ? 1 : -1); return; }
       // Dot vote (Labs): before the mind map's keys, since a press on a node gives it a dot too.
       if (e.key === "." && !mod && !e.altKey && !e.isComposing && a.voteKey?.(e.repeat)) { e.preventDefault(); return; }
+      // Larger or smaller words, before the mind map's keys, which would type the sign into the node.
+      if ((e.key === SIZE_KEYS.larger || e.key === SIZE_KEYS.smaller) && !mod && !e.altKey && !e.isComposing && selRef.current.length && !roomRef.current?.readOnly && a.textStep?.(e.key === SIZE_KEYS.larger ? 1 : -1)) { e.preventDefault(); return; }
       // A selected mind map node has keys of its own (mindmap.tsx); any other selection keeps the ones below.
       if (a.mindKey(e)) return;
       if (mod && k === "a") { e.preventDefault(); a.setSelection(selectable(store.current)); return; }
@@ -172,6 +179,7 @@ export function useBoardKeys(host: KeyHost): void {
       const dir = QUICK_DIR[e.key];
       if (e.altKey && !mod && dir && selRef.current.length === 1) { e.preventDefault(); if (writes) a.quickAdd(dir); return; }
       if (mod && e.shiftKey && !e.altKey && dir && selRef.current.length) { e.preventDefault(); if (writes) a.resize?.(dir); return; }
+      if (mod && !e.shiftKey && !e.altKey && (dir === "left" || dir === "right") && a.dateStep?.(dir === "left" ? -1 : 1)) { e.preventDefault(); return; }
       if (mod || e.altKey) return;
       if (dir && onStage && !selRef.current.length && a.pan) { e.preventDefault(); a.pan(dir, e.shiftKey); return; }
       const [one, more] = selRef.current;
@@ -248,7 +256,7 @@ export function useLineUpKey(onKey: () => void, accepts: (target: HTMLElement | 
   }, []);
 }
 
-/** Find on the board (Labs): Mod+F, by its physical key, opens the find bar (or, while it is open, puts the focus back in its field). */
+/** Find on the board: Mod+F, by its physical key, opens the find bar (or, while it is open, puts the focus back in its field). */
 export function useFindKey(onKey: () => void, accepts: (target: HTMLElement | null) => boolean): void {
   const live = useRef({ onKey, accepts });
   live.current = { onKey, accepts };

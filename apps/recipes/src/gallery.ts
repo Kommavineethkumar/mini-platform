@@ -22,12 +22,13 @@ type Chore = Exclude<GroupId, "yours">;
 /** Within a group, the recipes most people want come first: only the first few of it show at rest (galleryView.ts). */
 const CHORE_OF: ReadonlyMap<string, Chore> = new Map<string, Chore>([
   ["tidy-folder", "tidy"], ["big-old-files", "tidy"], ["backup-notes", "tidy"], ["old-notes", "tidy"],
-  ["copy-folder-today", "tidy"], ["copy-file-today", "tidy"], ["folder-list", "tidy"], ["save-note-as-file", "tidy"],
-  ["daily-standup", "back"], ["daily-log", "back"], ["weekly-wrap-up", "back"],
+  ["spending-to-file", "tidy"], ["copy-folder-today", "tidy"], ["copy-file-today", "tidy"], ["folder-list", "tidy"], ["save-note-as-file", "tidy"],
+  ["daily-standup", "back"], ["daily-log", "back"], ["weekly-wrap-up", "back"], ["habits-in-log", "back"],
   ["day-sheet", "plan"], ["plan-tomorrow", "plan"], ["week-ahead", "plan"], ["open-todos", "plan"], ["forgotten-todos", "plan"], ["checklist-again", "plan"], ["carry-open-todos", "plan"], ["focus-and-log", "plan"], ["task-note", "plan"], ["task-focus", "plan"], ["task-next-week", "plan"], ["meeting-ready", "plan"], ["meeting-follow-up", "plan"], ["meeting-reminder", "plan"], ["board-update", "plan"], ["handed-todo", "plan"], ["handed-brief", "plan"], ["team-board-standup", "plan"],
   ["week-at-home", "home"], ["bills-next-week", "home"], ["shopping-for-week", "home"], ["chores-this-week", "home"], ["people-to-greet", "home"],
   ["return-or-claim", "home"], ["before-my-trip", "home"], ["money-this-month", "home"], ["habits-this-week", "home"],
-  ["watch-page", "web"], ["summarise-page", "web"], ["read-later-digest", "web"], ["weekly-reading-digest", "web"],
+  ["who-owes-whom", "home"], ["flashcards-ready", "home"], ["note-to-flashcards", "home"], ["belongings-to-file", "home"],
+  ["watch-page", "web"], ["summarise-page", "web"], ["read-later-digest", "web"], ["weekly-reading-digest", "web"], ["to-read-this-week", "web"], ["highlights-this-week", "web"],
   ["tabs-to-note", "web"], ["week-of-bookmarks", "web"], ["pages-i-read", "web"], ["open-my-pages", "web"],
   ["explain-terminal-error", "code"], ["review-file", "code"], ["what-i-committed", "code"],
 ]);
@@ -112,7 +113,7 @@ const SAME: readonly (readonly string[])[] = [
   ["big", "large", "huge"],
   ["meeting", "event", "appointment", "call"],
 ];
-const SMALL = new Set(["a", "an", "and", "for", "in", "into", "my", "of", "on", "the", "this", "to", "with"]);
+export const SMALL: ReadonlySet<string> = new Set(["a", "an", "and", "for", "in", "into", "my", "of", "on", "the", "this", "to", "with"]);
 
 export const plain = (s: string): string => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
 const hasWord = (hay: string, word: string): boolean => {
@@ -135,6 +136,9 @@ export function termsOf(q: string): Term[] {
   return terms;
 }
 
+/** Every other word for one of them ("clean up" and "organise" for "tidy"). */
+export const otherWords = (w: string): readonly string[] => SAME.filter((row) => row.includes(w)).flat();
+
 export const wordsOf = (r: Recipe): string => plain([
   r.title, r.description, groupLabel(groupOf(r)), CATEGORIES.find((c) => c.value === r.category)?.label ?? "Other",
   ...r.apps.map(appName), usesAgent(r) ? "Agent" : "",
@@ -144,19 +148,20 @@ const says = (hay: string, t: Term): boolean => (t.typed.length < 3 ? hasWord(ha
 /** Does this text hold the word asked for, or another word for it? */
 export const holdsTerm = (hay: string, t: Term): boolean => says(hay, t) || t.same.some((s) => hasWord(hay, s));
 
-/** The recipes that hold every word of `q`, those named so first. An empty search finds everything, in its own order. */
-export function searchRecipes(recipes: readonly Recipe[], q: string): Recipe[] {
+/** The things that hold every word of `q`, those named so first. An empty search finds everything, in its own order. */
+export function searchBy<T>(list: readonly T[], q: string, titleOf: (x: T) => string, allOf: (x: T) => string): T[] {
   const terms = termsOf(q);
-  if (!terms.length) return [...recipes];
-  const rank = (r: Recipe): number => {
-    const title = plain(r.title);
+  if (!terms.length) return [...list];
+  const rank = (x: T): number => {
+    const title = plain(titleOf(x));
     if (terms.every((t) => says(title, t))) return 0;
     if (terms.every((t) => holdsTerm(title, t))) return 1;
-    const all = wordsOf(r);
+    const all = allOf(x);
     return terms.every((t) => says(all, t)) ? 2 : terms.every((t) => holdsTerm(all, t)) ? 3 : 4;
   };
-  return recipes.map((r, i) => ({ r, i, n: rank(r) })).filter((x) => x.n < 4).sort((a, b) => a.n - b.n || a.i - b.i).map((x) => x.r);
+  return list.map((r, i) => ({ r, i, n: rank(r) })).filter((x) => x.n < 4).sort((a, b) => a.n - b.n || a.i - b.i).map((x) => x.r);
 }
+export const searchRecipes = (recipes: readonly Recipe[], q: string): Recipe[] => searchBy(recipes, q, (r) => r.title, wordsOf);
 
 // ---------------------------------------------------------------- what to offer first
 
@@ -172,7 +177,7 @@ export interface Here {
 }
 
 /** Could it run here now: its apps are installed and every action it names is there, but for a step it goes on without? */
-function works(r: Recipe, here: Here): boolean {
+export function worksHere(r: Recipe, here: Here): boolean {
   const known = new Set([...OWN_ACTIONS, ...here.actions].map((a) => a.id));
   const without = new Set(r.prompt.trim() ? [] : r.steps.filter((s) => s.onFail === "carry").map((s) => s.action));
   return !missingApps(r, new Set(here.actions.map((a) => a.appId))).length
@@ -204,7 +209,7 @@ export const weekOf = (now: number): number => Math.floor((now / DAY + 3) / 7);
  */
 export function startWith(here: Here, ran: ReadonlySet<string>, now: number): Recipe[] {
   if (!here.actions.length || ran.size >= ENOUGH_RUN) return [];
-  const own = here.recipes.filter((r) => r.builtin && works(r, here));
+  const own = here.recipes.filter((r) => r.builtin && worksHere(r, here));
   const at = own.length ? weekOf(now) % own.length : 0;
   const left = [...own.slice(at), ...own.slice(0, at)].filter((r) => !ran.has(r.id) && !here.routines.some((x) => x.recipeId === r.id));
   const out = pick(left, OFFER_MAX);
@@ -217,7 +222,7 @@ export function startWith(here: Here, ran: ReadonlySet<string>, now: number): Re
 
 /** At most three recipes that suit a schedule, for a person with no routine yet. */
 export const scheduleThese = (here: Here): Recipe[] =>
-  (here.actions.length ? pick(here.recipes.filter((r) => r.builtin && r.suggested && works(r, here)), OFFER_MAX) : []);
+  (here.actions.length ? pick(here.recipes.filter((r) => r.builtin && r.suggested && worksHere(r, here)), OFFER_MAX) : []);
 
 /** The recipes that were really run, from the kept runs (`KEY.recent`, as stored) and the routines' histories. A run skipped on purpose is none. */
 export function recipesRun(recent: unknown, routines: readonly { recipeId: string; history: readonly { status: string }[] }[]): Set<string> {

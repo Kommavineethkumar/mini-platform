@@ -7,6 +7,7 @@ import { Button, Icon, LinkButton, ago } from "@mini/kit";
 import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import { allUndone } from "../core/rewind-files";
 import type { Conversation, RanCommand } from "../core/types";
+import { sameWorkspace } from "../core/workspaceId";
 import { addCheckResult, useCheck } from "./checks";
 import { toastError } from "./common";
 import type { Controller, UiState } from "./controller";
@@ -29,7 +30,8 @@ export interface LatestChange {
   at: number;
 }
 
-const sent = (path: string): string => (isAbsolute(path) || path.startsWith("${") ? path : `${WORKSPACE}/${path.replace(/^(?:\.\/)+/, "")}`);
+/** A file as a hand-off names it, and as the Editor names it back (changesLink.ts). */
+export const sentPath = (path: string): string => (isAbsolute(path) || path.startsWith("${") ? path : `${WORKSPACE}/${path.replace(/^(?:\.\/)+/, "")}`);
 
 /** What the newest run that changed something left to look at. The command only while its turn is the chat's last: later words are about something else. */
 export function latestChange(conv: Pick<Conversation, "items" | "checkpoints"> | undefined): LatestChange | undefined {
@@ -42,14 +44,14 @@ export function latestChange(conv: Pick<Conversation, "items" | "checkpoints"> |
     if (!cp?.runId) continue;
     const asked = conv.items[turn];
     const ran = i > turn && asked?.kind === "user" ? asked.attachments?.filter((a) => a.ran).at(-1)?.ran : undefined;
-    return { runId: cp.runId, files: [...new Set(cp.files.flatMap((f) => (f.path ? [sent(f.path)] : [])))], ...(ran ? { ran } : {}), at: Math.max(cp.createdAt, ...cp.files.map((f) => f.at)) };
+    return { runId: cp.runId, files: [...new Set(cp.files.flatMap((f) => (f.path ? [sentPath(f.path)] : [])))], ...(ran ? { ran } : {}), at: Math.max(cp.createdAt, ...cp.files.map((f) => f.at)) };
   }
   return undefined;
 }
 
 /** Whether the Editor can show this chat's files: it is installed, and the chat works in the workspace on screen and not in its own folder copy. */
 const editorShows = (c: Controller, s: UiState, conv: Conversation): boolean =>
-  !conv.worktree && (!conv.projectWorkspace || conv.projectWorkspace === c.mini.context?.workspace) && !!s.actions?.some((a) => a.appId === EDITOR);
+  !conv.worktree && (!conv.projectWorkspace || sameWorkspace(conv.projectWorkspace, c.mini.context?.workspace)) && !!s.actions?.some((a) => a.appId === EDITOR);
 
 /** "See what changed": nothing where the Editor could not show it. `receipt`: as one more link of the receipt under a turn. */
 export function SeeChanges({ c, s, conv, change, receipt }: { c: Controller; s: UiState; conv: Conversation; change: LatestChange; receipt?: boolean }) {
@@ -57,7 +59,7 @@ export function SeeChanges({ c, s, conv, change, receipt }: { c: Controller; s: 
   const n = change.files.length;
   const see = () => {
     // A refusal is said by the shell. More files than one hand-off names: all of what changed, not a part that looks like all.
-    void c.mini.intents.send({ intent: "show.changes", data: { ...(n <= SENT_FILES_MAX ? { paths: change.files } : {}), ...(conv.title ? { title: conv.title.slice(0, 120) } : {}) } })
+    void c.mini.intents.send({ intent: "show.changes", data: { ...(n <= SENT_FILES_MAX ? { paths: change.files } : {}), ...(conv.title ? { title: conv.title.slice(0, 120) } : {}), run: { chat: conv.id, run: change.runId } } })
       .catch(() => toastError(c, "Could not open the Editor."));
   };
   return <>

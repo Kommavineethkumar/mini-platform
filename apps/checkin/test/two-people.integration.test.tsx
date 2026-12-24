@@ -120,7 +120,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a release checklist is one list for eve
     await a.cap("storage.kv", "set", { key: own, value: [{ id: "x", title: "Security review", reviewedAt: 5, reviewer: "Asha" }] });
 
     const pages3 = [await pageOf(a), await pageOf(b), await pageOf(v)] as const, [pa, pb, pv] = pages3;
-    for (const p of pages3) { const tab = await until("Release gates", () => [...p.root.querySelectorAll<HTMLElement>(".viewbar [role=radio], .viewbar button, .viewbar [role=tab]")].find(x => x.textContent?.trim() === "Release gates")); await act(async () => { tab.click(); }); }
+    for (const p of pages3) { const tab = await until("Milestones", () => [...p.root.querySelectorAll<HTMLElement>(".viewbar [role=radio], .viewbar button, .viewbar [role=tab]")].find(x => x.textContent?.trim() === "Milestones")); await act(async () => { tab.click(); }); }
     await pa.says("Nothing to sign yet. Add what has to be checked");
     await pa.says("kept only on this computer: “Security review”");
     await pv.says("Your access to this project is view only");
@@ -128,7 +128,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a release checklist is one list for eve
 
     // Both add a line in the same moment: both lines are there for all three.
     const add = async (p: Page, title: string) => {
-      const field = await until("the field", () => p.root.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]'));
+      const field = await until("the field", () => p.root.querySelector<HTMLInputElement>('input[placeholder="Checked on a phone"]'));
       await act(async () => { field.value = title; field.dispatchEvent(new Event("input", { bubbles: true })); });
       return until("Add", () => { const x = p.button("Add to the checklist"); return x && !x.disabled ? x : undefined; });
     };
@@ -429,7 +429,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a release on one person’s screen open
     for (const title of ["Alpha", "Beta"]) await t.admin("POST", `/projects/${t.project}/milestones`, { title });
     const spy = (m: Mini) => { const shown: ({ key: string; title: string } | null)[] = [], to: { open?: (key: string) => void } = {}; Object.defineProperty(m, "shared", { value: { show: (i: { key: string; title: string } | null) => { shown.push(i); }, onOpen: (cb: (key: string) => void) => { to.open = cb; return () => {}; } } }); return { shown, to }; };
     const sa = spy(a), sb = spy(b), [pa, pb] = [await pageOf(a), await pageOf(b)];
-    await viewOf(pa, "Release gates");
+    await viewOf(pa, "Milestones");
     const select = await until("the milestones", () => { const s = pa.root.querySelector<HTMLSelectElement>("select"); return s && s.options.length === 2 ? s : undefined; });
     const other = [...select.options].find(o => o.value !== select.value);
     await act(async () => { select.value = other?.value ?? ""; select.dispatchEvent(new Event("change", { bubbles: true })); });
@@ -559,7 +559,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a teammate is asked about a blocker whi
     await pa.press("Ask Cara about “API keys”");
     await see("the ask at Cara’s", pc, () => asked(pc).includes("Asha needs you: API keys"));
     await see("the viewer", pv, () => row(pv, "API keys").includes("Asked Cara, no answer yet"));
-    expect(pv.button(/^(On it|Not me|Ask|Stop asking)/)).toBeUndefined();
+    expect(pv.button(/^(On it|Not me|Ask (?!for access)|Stop asking)/)).toBeUndefined();
 
     // A few words, then on it. The words stay.
     await pc.press("Answer in a few words: “API keys”");
@@ -591,3 +591,70 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a teammate is asked about a blocker whi
     own.close();
   } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
 }, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("whoever comes back is told what came since, and a week summed up reaches the others without counting as a check-in", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP], project: "Launch" });
+  try {
+    const [a, b, v] = await Promise.all(t.people.map(p => p.mini(APP))) as [Mini, Mini, Mini];
+    const post = (mini: Mini, name: string, done: string, blockers: string) => mini.portal.request(t.of(name).account, "POST", `projects/${t.project}/updates`, { health: "on_track", body: `## Completed\n- ${done}\n\n## Up next\nNone\n\n## Blockers\n${blockers}`, syncProjectHealth: false });
+    const line = (p: Page) => p.root.querySelector(".since-line [role=status]")?.textContent ?? "";
+    await post(b, "Ben", "Set up", "- Legal review");
+    // The first visit says nothing, and is remembered for Asha alone.
+    const first = await pageOf(a);
+    await first.says("Set up");
+    const kept = async (m: Mini, who: string) => (await m.kv.list(key(m.context as never, "last-look:"))).some(k => k.endsWith(t.of(who).id.split("/").pop() ?? ""));
+    await until("remembered", () => kept(a, "Asha"));
+    expect(line(first)).toBe("");
+    await first.leave();
+    const ben = await pageOf(b);
+    await ben.press("Mark cleared: “Legal review”");
+    await until("cleared", () => ben.button("Undo"));
+    await post(b, "Ben", "Search", "- API keys");
+    await post(a, "Asha", "Plan", "None");
+
+    const back = await pageOf(await t.of("Asha").mini(APP));
+    await until("what came", () => /: Ben checked in, 1 thing is in the way, 1 was cleared\.$/.test(line(back))).catch(e => { throw new Error(`${e.message}\n${line(back)}`); });
+    expect([...back.root.querySelectorAll(".entry")].filter(e => e.querySelector(".since-new")).map(e => e.textContent?.includes("Search"))).toEqual([true]);
+    await back.press("Show me");
+    await back.says("1 of 2");
+    await back.press("Next");
+    await until("the cleared one", () => back.root.querySelector(".since-stop")?.textContent?.includes("cleared “Legal review”"));
+    await back.press("Done");
+    await until("kept", async () => { await back.leave(); return true; });
+    const third = await pageOf(await t.of("Asha").mini(APP));
+    await third.says("Search");
+    await new Promise(r => setTimeout(r, 1500));
+    expect(line(third)).toBe("");
+
+    // Asha posts the week. Everyone reads it, and nobody is called checked in by it. Vic may only copy.
+    await third.press("Sum up this week");
+    const box = await until("the text", () => document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea'));
+    expect(box.value).toContain("Completed\n- Plan (Asha)\n- Search (Ben)\n- Set up (Ben)");
+    expect(box.value).toContain("In the way\n- API keys (Ben)");
+    expect(box.value).not.toContain("Legal review");
+    await act(async () => { box.value = "All good, says Asha"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await third.press("Post as a project update");
+    await third.says("Summary posted. Everyone in Launch can read it");
+    const vic = await pageOf(v);
+    await vic.says("All good, says Asha");
+    await vic.press("Sum up this week");
+    await vic.says("view only, so you can copy this but not post it");
+    expect(vic.button("Post as a project update")).toBeUndefined();
+  } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
+}, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a teammate’s check-in shows on the others’ screens as it is written, and what they were typing stays", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: [APP, BOARD], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben");
+    const [a, b] = await Promise.all([asha.mini(APP), ben.mini(APP)]);
+    const pb = await pageOf(b);
+    await pb.says("No check-ins yet");
+    const box = await until("Completed", () => pb.root.querySelector<HTMLTextAreaElement>(".composer textarea"));
+    await act(async () => { box.value = "Half a line"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await a.portal.request(asha.account, "POST", `projects/${t.project}/updates`, { health: "on_track", body: "## Completed\n- Sent the invites\n\n## Up next\nNone\n\n## Blockers\nNone", syncProjectHealth: false });
+    // Ben presses nothing, and does not leave the page and come back.
+    await pb.says("Sent the invites");
+    expect(box.isConnected && box.value).toBe("Half a line");
+  } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
+}, 60_000);

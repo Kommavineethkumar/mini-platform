@@ -1,7 +1,7 @@
 // One's own message, corrected where it stands: "Edit" on it, its words in a box, and there also "Take back".
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
-import { type Names, type Person } from "@mini/sdk/conversations";
+import type { Names, Person } from "@mini/sdk/conversations";
 import type { Message } from "@mini/types";
 import { bodyOf, wordsOf } from "../changing";
 import { confirmDialog } from "../kitx";

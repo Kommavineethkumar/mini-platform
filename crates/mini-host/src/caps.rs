@@ -177,6 +177,9 @@ async fn call_as(
         // Other vault ops (`use`) are refused by the provider for apps; keep the grant check.
         dispatch::grant_constraints(state, &app, cap)?;
     }
+    if crate::service::asks_workspace(cap, op, &args) {
+        crate::service::check_workspace_grant(state, &app)?;
+    }
     if per_use_vault {
         vault_check(state, &actor, &app, op, &args, &ctx).await?;
     }
@@ -213,7 +216,7 @@ async fn call_as(
     // `skills.write` is only for the first-party Agent's own window on this computer. A run is refused here, before the rules and agent
     // mode below, so the person is never asked to approve a save that is certain to fail. The refusal is logged here
     // (the dispatcher's own log below runs only for calls that get past this point).
-    if cap == "skills.write" && matches!(op, "check" | "save" | "update" | "reset") {
+    if cap == "skills.write" && matches!(op, "check" | "save" | "update" | "reset" | "remove") {
         if let Err(e) = crate::skills::check_caller_context(&app, &actor, &ctx, relay_session.is_some()) {
             let rule_id = format!("cap:{cap}.{op}");
             state.log(&actor, Some(&app.id), "capability.call", Some(&rule_id), format!("Refused skills.write.{op}"), "error", json!({ "error": e }), task_of(&actor), Some(&ctx));
@@ -222,8 +225,9 @@ async fn call_as(
     }
 
     // Said before the rules below, so nobody is asked about a request that is certain to be refused.
-    if cap == "net.fetch" {
-        if let Err(e) = crate::net_ask::refuse_agents(&actor, &args) {
+    if matches!(cap, "net.fetch" | mini_caps::listen::CAPABILITY) {
+        let refused = if cap == "net.fetch" { crate::net_ask::refuse_agents(&actor, &args) } else { refuse_listen(&actor, &app.id, relay_session.is_some(), view.is_some()) };
+        if let Err(e) = refused {
             let rule_id = format!("cap:{cap}.{op}");
             state.log(&actor, Some(&app.id), "capability.denied", Some(&rule_id), format!("Refused {cap}.{op}"), "denied", json!({ "error": e }), task_of(&actor), Some(&ctx));
             return Err(e);
@@ -278,7 +282,7 @@ async fn call_as(
         "shell.views" if op == "readFixtureCheck" => crate::packet_presence::read(state, &app, &call, crate::packet_presence::Sender::AgentFixture),
         "shell.views" if op == "readPublicationCheck" => crate::packet_presence::read(state, &app, &call, crate::packet_presence::Sender::AgentPublication),
         "shell.views" if op == "readPlaybookCheck" => crate::packet_presence::read_playbook_checks(state, &app, &call),
-        "actions.invoke" => actions_invoke(state, &app, call).await,
+        "actions.invoke" => actions_invoke(state, &app, call, view.is_some()).await,
         "shell.views" => shell_views(state, &app, call, relay_session),
         "activity.read" => activity_read(state, call),
         #[cfg(feature = "agent-progress-checkpoints")]
@@ -286,7 +290,7 @@ async fn call_as(
         "portal.api" => portal::cap_request(state, call).await,
         "vault" if call.op == "fill" && call.args.get("requestId").is_some() => vault_answer_auth(state, &app, call).await,
         "notify" if call.op == "sessions" => notify_sessions(state, &app, call),
-        "notify" if call.op == "dnd" => notify_dnd(state),
+        "notify" if call.op == "dnd" => notify_dnd(state, &app),
         "skills.write" => skills_write(state, &app, call).await,
         crate::launcher::CAPABILITY => crate::launcher::call(state, &app, &call, relay_session),
         "browser.data" => Err(MiniError::new(
@@ -341,6 +345,23 @@ async fn call_as(
         }
     }
     result
+}
+
+/// `net.listen` opens a port on this computer, so only a view the person has open may ask: not an agent (whichever app it acts
+/// through), not a worker, a routine or anything else that runs with nobody there, and not a view opened over Relay, whose
+/// person sits at another computer than the one that would listen. The server ends with that view's stream.
+fn refuse_listen(actor: &Actor, app_id: &str, remote: bool, view: bool) -> MiniResult<()> {
+    let no = |message: &str, reason: &str| Err(MiniError::forbidden(message).with_detail(json!({ "reason": reason })));
+    if !matches!(actor, Actor::App { app_id: a } if a == app_id) {
+        return no("Only the person can do this, in the app's own window.", "agent");
+    }
+    if remote {
+        return no("This works only on the computer itself, not from another device.", "remote");
+    }
+    if !view {
+        return no("This works only while the app is open, from its own window.", "background");
+    }
+    Ok(())
 }
 
 /// The package id of the Vault app that comes with Mini.
@@ -565,7 +586,7 @@ async fn ask_for_capability(
             // Another app saving through Vault's own action (the Browser's offer) is named: the person answers that app.
             let (who, through) = match actor {
                 Actor::App { app_id } if app_id != &app.id => {
-                    let caller = crate::apps::find_app(state, app_id).ok().flatten().map_or_else(|| app_id.clone(), |a| a.manifest.name);
+                    let caller = crate::apps::find_app(state, app_id).ok().flatten().map_or_else(|| crate::app_words::name_from_id(app_id), |a| a.manifest.name);
                     (caller, format!(", through {}", app.manifest.name))
                 }
                 _ => (who.clone(), String::new()),
@@ -634,7 +655,8 @@ fn invoke_key_arg(args: &Value) -> MiniResult<Option<String>> {
     }
 }
 
-async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniResult<CapOutput> {
+/// `from_view`: called by an open view, not by a worker. Only then can its word that the person is there count (ask_every.rs).
+async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall, from_view: bool) -> MiniResult<CapOutput> {
     match call.op.as_str() {
         "invoke" => {
             let action = call.args.get("action").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("action is required"))?;
@@ -653,6 +675,7 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniRes
                 stain: call.args.get("stain").filter(|v| !v.is_null()).cloned(),
                 claim: None,
                 idempotency_key,
+                attended: from_view && call.args.get("attended") == Some(&Value::Bool(true)),
             };
             // External agents acting through the app keep their identity; otherwise the calling app.
             let actor = match &call.actor {
@@ -669,7 +692,7 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniRes
             } else {
                 crate::env::list_actions(state, &call.context)?
             };
-            Ok(CapOutput::Json(json!({ "actions": actions })))
+            Ok(CapOutput::Json(json!({ "actions": crate::app_limits::marked(state, &actions)? })))
         }
         "wait" => {
             // Same as GET /api/v1/requests/{id}/wait, for workers (no HTTP).
@@ -719,6 +742,13 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniRes
             let actor = dispatch::effective_actor(state, call.actor.clone(), Some(task), Some(app))?;
             let r = dispatch::ask_question(state, &actor, &call.args)?;
             Ok(CapOutput::Json(json!({ "request": r.id, "expiresAt": r.expires_at })))
+        }
+        // Several changes shown as one list, with one yes for all of them (CONTRACT § 4.3, together.rs): agent runs only.
+        "together" => {
+            let task = call.args.get("task").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("task is required"))?;
+            let actor = dispatch::effective_actor(state, call.actor.clone(), Some(task), Some(app))?;
+            let named: Option<Context> = call.args.get("context").filter(|c| !c.is_null()).map(|c| serde_json::from_value(c.clone())).transpose().map_err(|_| MiniError::invalid("context must name a workspace"))?;
+            Ok(CapOutput::Json(crate::together::propose(state, &actor, app, &call.args, named.as_ref().or(Some(&call.context)))?))
         }
         "endTask" => {
             let task = call.args.get("task").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("task is required"))?;
@@ -1042,11 +1072,12 @@ fn activity_read(state: &S, call: CapCall) -> MiniResult<CapOutput> {
 }
 
 /// `skills.write` (CONTRACT § 3.9): `check` says whether the caller may save; `save` creates one profile skill; `update`
-/// changes one (or makes a personal copy of a bundled one); `reset` removes that copy. `call_in`
+/// changes one (or makes a personal copy of a bundled one); `reset` removes that copy; `remove` takes away a skill
+/// the person saved. `call_in`
 /// has already refused every caller but the first-party Agent's own window ([`crate::skills::check_caller_context`]), so
 /// the Save click is the consent. The dispatcher logs only agentic callers, so the save is logged here.
 async fn skills_write(state: &S, app: &InstalledApp, call: CapCall) -> MiniResult<CapOutput> {
-    if !matches!(call.op.as_str(), "check" | "save" | "update" | "reset") {
+    if !matches!(call.op.as_str(), "check" | "save" | "update" | "reset" | "remove") {
         return Err(MiniError::not_found(format!("skills.write has no operation {}.", call.op)));
     }
     let (state, app) = (state.clone(), app.clone());
@@ -1063,6 +1094,7 @@ async fn skills_write(state: &S, app: &InstalledApp, call: CapCall) -> MiniResul
         let text = |key: &str| call.args.get(key).and_then(Value::as_str).ok_or_else(|| MiniError::invalid(format!("{key} is required")));
         let done = match call.op.as_str() {
             "reset" => crate::skills::reset(&state, &call.context, name),
+            "remove" => crate::skills::remove(&state, name),
             op => text("description").and_then(|d| {
                 text("body").and_then(|b| if op == "update" { crate::skills::update(&state, &call.context, name, d, b) } else { crate::skills::save(&state, &call.context, name, d, b) })
             }),
@@ -1071,10 +1103,12 @@ async fn skills_write(state: &S, app: &InstalledApp, call: CapCall) -> MiniResul
             (Ok(v), "save") => log(format!("Saved the skill {shown}"), "ok", json!({ "id": v["id"], "bytes": v["bytes"] })),
             (Ok(v), "update") if v["copied"] == true => log(format!("Made your own copy of the skill {shown}"), "ok", json!({ "id": v["id"], "bytes": v["bytes"] })),
             (Ok(v), "update") => log(format!("Changed the skill {shown}"), "ok", json!({ "id": v["id"], "bytes": v["bytes"] })),
+            (Ok(_), "remove") => log(format!("Removed the skill {shown}"), "ok", json!({ "name": shown })),
             (Ok(v), _) if v["reset"] == true => log(format!("Went back to the built-in skill {shown}"), "ok", json!({ "name": v["name"] })),
             (Ok(_), _) => {}
             (Err(e), "save") => log(format!("Could not save the skill {shown}"), "error", json!({ "error": e })),
             (Err(e), "update") => log(format!("Could not change the skill {shown}"), "error", json!({ "error": e })),
+            (Err(e), "remove") => log(format!("Could not remove the skill {shown}"), "error", json!({ "error": e })),
             (Err(e), _) => log(format!("Could not go back to the built-in skill {shown}"), "error", json!({ "error": e })),
         }
         done
@@ -1128,15 +1162,17 @@ async fn vault_answer_auth(state: &S, app: &mini_contract::InstalledApp, call: C
 /// `notify/dnd {}` → `{on, until}`: whether Mini's Do Not Disturb is on now, and when it ends if it was set to end (CR RH4).
 /// The same reader as the top-bar alerts and native notifications ([`crate::proactive::dnd_active`]), so an app that holds its
 /// own alerts back while the person is not to be disturbed agrees with Mini. `until` is null when Do Not Disturb is off, or on
-/// with no end. Nothing else about the person's settings is read.
-fn notify_dnd(state: &S) -> MiniResult<CapOutput> {
+/// with no end. `outside` says whether this app's notices show outside Mini's window at all (Settings > Notifications, for this
+/// app), so an app that promises to tell the person something can say where; null where there is no desktop to show them on.
+/// Nothing else about the person's settings is read.
+fn notify_dnd(state: &S, app: &mini_contract::InstalledApp) -> MiniResult<CapOutput> {
     let now = now_ms();
     let on = crate::proactive::dnd_active(state, now);
     let until = state.store.setting_get(crate::proactive::SETTING_DND_UNTIL).ok().flatten().and_then(|v| v.as_i64()).filter(|t| on && *t > now);
     let enabled = state.store.setting_get(crate::proactive::SETTING_DND).ok().flatten().and_then(|v| v.as_bool()) == Some(true);
     // Switched on with no end: `dnd.enabled` wins over an older `dnd.until`, so there is no end to report.
     let until = if enabled { None } else { until };
-    Ok(CapOutput::Json(json!({ "on": on, "until": until })))
+    Ok(CapOutput::Json(json!({ "on": on, "until": until, "outside": crate::delivery::shows_outside(state, &app.id) })))
 }
 
 fn notify_sessions(state: &S, app: &mini_contract::InstalledApp, call: CapCall) -> MiniResult<CapOutput> {
@@ -1200,6 +1236,19 @@ mod tests {
     use super::*;
     use crate::HostBuilder;
     use std::time::Duration;
+
+    #[test]
+    fn only_an_open_view_on_this_computer_may_open_a_port() {
+        let app = |id: &str| Actor::App { app_id: id.into() };
+        let why = |actor: Actor, remote, view| refuse_listen(&actor, "a.b.c", remote, view).err().map(|e| e.detail.unwrap()["reason"].as_str().unwrap().to_string());
+        assert_eq!(why(app("a.b.c"), false, true), None);
+        // A worker, a routine or anything else with no view behind it.
+        assert_eq!(why(app("a.b.c"), false, false).as_deref(), Some("background"));
+        assert_eq!(why(app("a.b.c"), true, true).as_deref(), Some("remote"));
+        for actor in [Actor::Agent { run_id: "r".into(), app_id: "a.b.c".into() }, Actor::Agent { run_id: "r".into(), app_id: "dev.mini.agent".into() }, Actor::External { agent_id: "x".into(), name: "X".into() }, Actor::User, Actor::System, app("d.e.f")] {
+            assert_eq!(why(actor.clone(), false, true).as_deref(), Some("agent"), "{actor:?}");
+        }
+    }
 
     fn host() -> (tempfile::TempDir, crate::Host) {
         let dir = tempfile::tempdir().unwrap();
@@ -1347,7 +1396,7 @@ mod tests {
                         constraints: json!({}),
                         env: crate::env::host_env(&h.state),
                     };
-                    let mut pending = std::pin::pin!(actions_invoke(&h.state, &app, call));
+                    let mut pending = std::pin::pin!(actions_invoke(&h.state, &app, call, false));
                     let first = pending
                         .as_mut()
                         .poll(&mut std::task::Context::from_waker(Waker::noop()));

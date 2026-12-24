@@ -308,7 +308,7 @@ describe("goal in the agent loop", () => {
         [tool("c1", "goal_complete", {}), done("tool_use")],
         (req) => {
           const refused = results(req.messages.at(-1)?.content ?? [])[0];
-          expect(refused).toMatchObject({ isError: true, content: expect.stringContaining("Did not happen in this run: files.remove.v1 (denied).") });
+          expect(refused).toMatchObject({ isError: true, content: expect.stringContaining("This was not done: files.remove.v1 (not allowed).") });
           return [tool("c2", "goal_complete", {}), done("tool_use")];
         },
         [text("Done."), done()],

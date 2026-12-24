@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { menuGroupNames, openMenuGroup } from "./test-support/moreMenu";
 
 const posted: Record<string, unknown>[] = [];
 vi.mock("./shell", async (orig) => ({ ...(await orig<typeof import("./shell")>()), postShell: (m: Record<string, unknown>) => { posted.push(m); } }));
@@ -48,6 +49,12 @@ const moreMenuRow = () => {
   const more = root.querySelector<HTMLButtonElement>('button[aria-label="More"]');
   return { more, row: () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === "Close unpinned tabs") };
 };
+/** More, its "More…", and the group about all the tabs, which is there once it holds more than one row. */
+const openTabRows = async (more: HTMLElement | null) => {
+  await act(async () => { need(more, "the More button").click(); await wait(); });
+  await act(async () => { need([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent === "More…"), "More…").click(); await wait(); });
+  if (menuGroupNames().includes("All your tabs")) await openMenuGroup("All your tabs");
+};
 const hooks = () => ({ toast: vi.fn(), toastError: vi.fn() });
 /** The arguments of the n-th toast a run raised. */
 const firstToast = (say: ReturnType<typeof hooks>, n = 0) => need(say.toast.mock.calls[n], `toast ${n}`);
@@ -90,7 +97,7 @@ it("a private tab in front offers nothing: no row in either menu, and a press cl
   expect(unpinnedToClose()).toEqual({ ids: [], left: 0 });
   expect(shellMenu().some((e) => e.id === "menu:closeUnpinned")).toBe(false);
   const { more, row } = moreMenuRow();
-  await act(async () => { need(more).click(); await wait(); });
+  await openTabRows(more);
   expect(row()).toBeUndefined();
   const before = ids();
   await call("toolbar.item", { id: "menu:closeUnpinned" });
@@ -211,7 +218,8 @@ it("the shell's menu offers the row only when two or more tabs qualify, above Cl
   const menu = shellMenu();
   expect(menu.find((e) => e.id === "menu:closeUnpinned")).toMatchObject({ label: "Close unpinned tabs", danger: true });
   const at = menu.findIndex((e) => e.id === "menu:closeUnpinned");
-  expect(menu.slice(at, at + 2).map((e) => e.id)).toEqual(["menu:closeUnpinned", "menu:closePrivate"]);
+  expect(menu.slice(at - 2, at).map((e) => e.id)).toEqual(["g:tabs", "menu:findInTabs"]);
+  expect(menu.at(-1)?.id).toBe("menu:closePrivate");
 });
 
 it("a press from the shell's menu closes the tabs, writes the ring once, and shows one toast with one Undo", async () => {
@@ -231,7 +239,7 @@ it("the Browser's own More menu shows the row in the danger style, and the press
   await open("keep", { pinned: true }); await openMany("a", 2);
   await settle();
   const { more, row } = moreMenuRow();
-  await act(async () => { need(more).click(); await wait(); });
+  await openTabRows(more);
   expect(row()).toBeTruthy();
   expect(need(row()).classList.contains("danger")).toBe(true);
   await act(async () => { need(row()).click(); await wait(150); });
@@ -341,12 +349,18 @@ const base: ToolbarInput = {
   snoozed: [], hasPrivateTabs: false, hosted: false, hostedTabs: false,
 };
 
-it("toolbarMenu: without the flag the menu is what it was; with it there is one row behind one new separator", () => {
+/** The rows a flag adds to the band's menu, and the group they stand in. */
+const added = (over: Partial<ToolbarInput>) => {
+  const before = new Set(toolbarMenu(base).map((e) => e.id));
+  return toolbarMenu({ ...base, ...over }).map((e) => e.id).filter((id) => !before.has(id));
+};
+it("toolbarMenu: without the flag the menu is what it was; with it there is one more row, with the others about all the tabs", () => {
   const today = toolbarMenu(base).map((e) => e.id);
   expect(toolbarMenu({ ...base, canCloseUnpinned: false }).map((e) => e.id)).toEqual(today);
-  const withRow = toolbarMenu({ ...base, canCloseUnpinned: true }).map((e) => e.id);
-  expect(withRow).toEqual([...today, "s6", "menu:closeUnpinned"]);
+  // The first row beside Find in all tabs makes the two a group.
+  expect(added({ canCloseUnpinned: true })).toEqual(["g:tabs", "menu:closeUnpinned"]);
   const both = toolbarMenu({ ...base, canCloseUnpinned: true, hasPrivateTabs: true }).map((e) => e.id);
-  expect(both.slice(-3)).toEqual(["s6", "menu:closeUnpinned", "menu:closePrivate"]);
-  for (const list of [withRow, both]) expect(list.some((id, i) => /^s\d$/.test(id) && /^s\d$/.test(list[i + 1] ?? ""))).toBe(false);
+  // Close all private tabs cannot be undone: it stands by itself, last.
+  expect(both.slice(-2)).toEqual(["s6", "menu:closePrivate"]);
+  expect(both.some((id, i) => /^s\d$/.test(id) && /^s\d$/.test(both[i + 1] ?? ""))).toBe(false);
 });

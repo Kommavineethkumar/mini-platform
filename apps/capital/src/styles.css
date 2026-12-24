@@ -12,6 +12,12 @@ body { margin: 0; background-color: var(--ground); background-image: none; color
 .masthead p { margin: 0; font-size: var(--fs-body); color: var(--muted); }
 h2 { margin-top: 0; }
 
+/* A filled part (the tabs, a plain button, a chip, a tile) shows its edge by its fill alone. Under more contrast it gets a line as well;
+   forced colours draw real borders further down. */
+:root { --cap-edge: 0 0 transparent; }
+@media (prefers-contrast: more) { :root { --cap-edge: inset 0 0 0 1px var(--hair); } }
+:root[data-contrast="more"] { --cap-edge: inset 0 0 0 1px var(--hair); }
+
 /* Section switcher: crisp flat segmented control */
 .sections {
   display: flex;
@@ -79,7 +85,7 @@ button:where(:not(.ib, .mi)) {
   font-weight: var(--fw-medium);
   border: 0;
   background: var(--fill2);
-  box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair));
+  box-shadow: var(--c-btn-sh, var(--cap-edge));
   border-radius: var(--c-btn-r, var(--r-sm));
   padding: 7px var(--sp-3);
   color: var(--ink);
@@ -87,7 +93,7 @@ button:where(:not(.ib, .mi)) {
   white-space: nowrap;
   transition: background var(--t-swap, 0ms), color var(--t-swap, 0ms);
 }
-button:where(:not(.ib, .mi)):hover:not(:disabled) { background: var(--hover); box-shadow: var(--c-btn-hov-sh, inset 0 0 0 1px var(--hair2)); }
+button:where(:not(.ib, .mi)):hover:not(:disabled) { background: var(--sel-strong); box-shadow: var(--c-btn-hov-sh, var(--cap-edge)); }
 /* Primary is the kit's accent button, the same blue as every other app's main action. */
 button.primary { background: var(--fill-sheen), var(--accent-fill); color: var(--on-accent); box-shadow: var(--fill-shadow); }
 button.primary:hover:not(:disabled) { background: var(--fill-sheen), var(--accent-fill); color: var(--on-accent); filter: brightness(1.07); box-shadow: var(--fill-shadow); }
@@ -154,9 +160,9 @@ input[type="file"]::file-selector-button {
   margin-right: var(--sp-25); padding: var(--sp-1) var(--sp-3);
   border: 0; border-radius: var(--c-btn-r, var(--r-sm));
   background: var(--fill2); color: var(--ink);
-  box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair)); cursor: default;
+  box-shadow: var(--c-btn-sh, var(--cap-edge)); cursor: default;
 }
-input[type="file"]::file-selector-button:hover { background: var(--hover); box-shadow: var(--c-btn-hov-sh, inset 0 0 0 1px var(--hair2)); }
+input[type="file"]::file-selector-button:hover { background: var(--sel-strong); box-shadow: var(--c-btn-hov-sh, var(--cap-edge)); }
 section > label { margin-top: var(--sp-3); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 section > button + button, section > button + label { margin-left: 0; }
@@ -169,7 +175,7 @@ section > button + button, section > button + label { margin-left: 0; }
 /* Ledger rows */
 article {
   padding: var(--sp-3) var(--sp-2);
-  border-top: 1px solid var(--hair);
+  border-top: 1px solid var(--hair-0);
   overflow-wrap: anywhere;
   transition: background var(--t-swap, 0ms);
 }
@@ -207,7 +213,7 @@ section > .mini-check { margin-top: 0; padding-bottom: var(--sp-25); }
   padding: var(--sp-3) var(--sp-35);
   border-radius: var(--c-card-r, var(--r-md));
   background: var(--wash);
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--cap-edge));
 }
 .kpi-l { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
 .kpi-v {
@@ -227,7 +233,7 @@ section > .mini-check { margin-top: 0; padding-bottom: var(--sp-25); }
   gap: 5px var(--sp-3);
   margin: 0;
   padding: var(--sp-2) 0;
-  border-top: 1px solid var(--hair);
+  border-top: 1px solid var(--hair-0);
   font-size: var(--fs-body);
   color: var(--ink);
 }
@@ -250,7 +256,7 @@ progress::-moz-progress-bar { background: var(--ink2); border-radius: var(--r-xs
   padding: 5px var(--sp-25);
   border-radius: var(--c-chip-r, var(--r-sm));
   background: var(--c-chip-c, var(--fill2));
-  box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair));
+  box-shadow: var(--c-chip-sh, var(--cap-edge));
   font-size: var(--fs-sm);
   color: var(--muted);
 }
@@ -275,7 +281,7 @@ form.top-form > :nth-child(2) { flex: 2 1 260px; } /* style-ok: a line of instru
 form.top-form > button { align-self: end; }
 
 /* Capital in plain sentences (Labs): the week as a few sentences above the numbers; each number opens what it rests on. */
-.cw { margin: var(--sp-3) 0 var(--sp-4); padding: var(--sp-3) var(--sp-35); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); }
+.cw { margin: var(--sp-3) 0 var(--sp-4); padding: var(--sp-3) var(--sp-35); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); box-shadow: var(--c-card-sh, var(--cap-edge)); }
 .cw-h { margin: 0 0 var(--sp-2); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .cw-list { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
 .cw-text { margin: 0; max-width: 68ch; font-size: var(--fs-lead); line-height: var(--lh); color: var(--ink); }

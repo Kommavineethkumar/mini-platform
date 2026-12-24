@@ -168,7 +168,7 @@ describe("Start › Your apps", () => {
     await act(async () => { render(h(App, { initial: draftOf("focus"), host: host() }), root); });
     await press("Start from a template");
     await until(() => root.querySelector(".bd-start") === null && document.querySelector('[role="dialog"]') !== null, "the template picker");
-    expect(root.querySelector('.bd-side [aria-current="page"]')?.textContent).toContain("Compose");
+    expect(root.querySelector('.bd-side [aria-current="page"]')?.textContent).toContain("Set up your app");
     // Leaving the picker without choosing goes back to where it was opened from.
     await press("Cancel");
     expect(root.querySelector(".bd-start")).not.toBeNull();
@@ -251,6 +251,11 @@ describe("what changed", () => {
     await press("Close", sheet as ParentNode);
     await press("Go back to this version", root.querySelectorAll(".bd-turn")[0] as ParentNode);
     await until(() => root.querySelectorAll(".bd-turn")[1]?.textContent?.includes("Undone") ?? false, "the later turn undone");
+    // The way forward is on the version itself, too.
+    await press("Bring back this version", root.querySelectorAll(".bd-turn")[1] as ParentNode);
+    await until(() => root.querySelectorAll(".bd-turn")[1]?.textContent?.includes("On screen") ?? false, "the later version on screen again");
+    await press("Go back to this version", root.querySelectorAll(".bd-turn")[0] as ParentNode);
+    await until(() => root.querySelectorAll(".bd-turn")[1]?.textContent?.includes("Undone") ?? false, "the later turn undone again");
     expect(named("Redo", root)?.disabled).toBe(false);
   });
 });

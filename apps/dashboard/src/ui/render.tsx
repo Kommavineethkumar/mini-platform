@@ -9,12 +9,12 @@ import { fmtNumber, fmtShort } from "../core/format";
 import { parseInline, parseMarkdown, type Block, type Inline } from "../core/markdown";
 import type { ActionRef, OpenTarget, WidgetData } from "../core/types";
 
-export interface Actions { open(t: OpenTarget): void; run(a: ActionRef): Promise<boolean> }
+export interface Actions { open(t: OpenTarget): void; run(a: ActionRef): Promise<boolean>; /** Several at once: why each was not done, or null. */ runMany?(list: ActionRef[]): Promise<(string | null)[]> }
 
 export const SERIES_COLORS = ["var(--wg-accent, var(--accent))", "var(--agent)", "var(--ok)", "var(--private)", "var(--progress)", "var(--warn-ink)"];
 
 /** The kit's action shape over the Dashboard's. */
-export const kitActions = (act: Actions): WgActions => ({ open: (t) => act.open(t), run: (a) => act.run(a as ActionRef) });
+export const kitActions = (act: Actions): WgActions => ({ open: (t) => act.open(t), run: (a) => act.run(a as ActionRef), runMany: act.runMany && ((list) => act.runMany?.(list as ActionRef[]) ?? Promise.resolve([])) });
 /** The Dashboard's richer chart (hover, axes, legend) and Markdown (links, lists) plugged into the kit's bodies. */
 export const DASH_SLOTS: WgSlots = { chart: (d) => <Chart d={d as WidgetData} />, markdown: (src) => <Markdown src={src} /> };
 

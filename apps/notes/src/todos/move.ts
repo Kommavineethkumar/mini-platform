@@ -1,7 +1,7 @@
 // "Not now" for a to-do in a note: the same line with its date moved, written the way the person wrote it. Pure logic; the worker reads
 // and saves. A line whose date cannot be moved without guessing (two dates, a range) is not offered the move.
 import { TASK_LINE, withoutPictures, type UndoHint, titleOf } from "../core";
-import { addDays, dateOf, datesIn, dueOf, findTodo } from "./model";
+import { addDays, dateOf, datesIn, dueOf, findTodo, standsAt } from "./model";
 
 export const TODO_CHANGED = "That to-do changed in its note since, so the note was left as it is. Open the note to change it there.";
 
@@ -38,6 +38,16 @@ export function movedWords(text: string, today: string, day: string): string | n
   return next !== text && dueOf(withoutPictures(next), today) === day ? next : null;
 }
 
+/**
+ * Words with a day written into them the way a list reads it: "Pay rent 25 Dec", with the year where it would otherwise mean another. It
+ * goes first when the words name a date themselves, because the first date of a line is when it is due.
+ */
+export function wordsWithDay(words: string, day: string, today: string): string {
+  const d = dateOf(day), short = `${d.getDate()} ${(MONTHS[d.getMonth()] ?? "").slice(0, 3)}`;
+  const reads = [`${words} ${short}`, `${words} ${short} ${d.getFullYear()}`, `${short} ${d.getFullYear()}: ${words}`];
+  return reads.find((line) => dueOf(withoutPictures(line), today) === day) ?? `${day}: ${words}`;
+}
+
 /** Tomorrow, and the Monday of next week. */
 export const laterDays = (today: string): { tomorrow: string; monday: string } => ({ tomorrow: addDays(today, 1), monday: addDays(today, 8 - (dateOf(today).getDay() || 7)) });
 
@@ -49,7 +59,7 @@ export function rewordIn(text: string, input: TodoWords): string {
   if (typeof input.text !== "string" || !input.text) throw new Error('"text" must be the words after the box');
   const words = input.words;
   if (typeof words !== "string" || !words.trim() || words !== words.trim() || /[\r\n]/.test(words) || words.length > 2000) throw new Error('"words" must be the new words, on one line');
-  const line = findTodo(text, { line: input.line, text: input.text }, false);
+  const line = standsAt(text, { line: input.line, text: words }, false) && words !== input.text ? -1 : findTodo(text, { line: input.line, text: input.text }, false);
   if (line < 0) throw new Error(TODO_CHANGED);
   const lines = text.split("\n"), raw = lines[line] ?? "", cr = raw.endsWith("\r") ? "\r" : "";
   const row = cr ? raw.slice(0, -1) : raw, at = row.lastIndexOf(input.text);

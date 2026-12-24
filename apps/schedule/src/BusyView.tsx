@@ -2,7 +2,7 @@
 // rules). The room is opened beside the shared schedule and only there: a personal workspace has none of this.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isCollabPermissionError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
-import { Button, Checkbox, ErrorNote, useCollabRoom } from "@mini/kit";
+import { Button, Checkbox, Disclosure, ErrorNote, useCollabRoom } from "@mini/kit";
 import { BUSY_DEVICE_KEY, BUSY_ROOM, HOW_IT_WORKS, WHAT_OTHERS_SEE, busyId, busyTimes, entriesOf, isCurrent, readBusy, readDevice, staleBusy, validBusy, type BusyTimes, type SharedBusy } from "./busy";
 import { dayLabel } from "./freeTime";
 import { startOfDay, type Person, type ScheduleEvent, type Stored } from "./model";
@@ -189,7 +189,7 @@ export function BusyChoice({ busy }: { busy: Busy }) {
     <>
       <p class="when-said">{on && !readOnly ? "Stays on this device. Others here see only that you are busy then." : "Stays on this device. It is not shared and not synced to anyone."}</p>
       {choice && (
-        <div class="busy-choice">
+        <Disclosure class="busy-choice" title={<>Share when I’m busy<span class="known-said"><span class="sr-only">, </span>{on ? "On" : "Off"}</span></>} defaultOpen={!on && elsewhere}>
           <Checkbox checked={on} disabled={working || (offline && !on)} onChange={(v) => void run(v)} label="Share when I’m busy"
             sub={`${WHAT_OTHERS_SEE} ${HOW_IT_WORKS}${on && elsewhere ? " Turning it off stops your other computers too." : ""}`} />
           {!on && elsewhere && (
@@ -199,7 +199,7 @@ export function BusyChoice({ busy }: { busy: Busy }) {
             </div>
           )}
           {offline && !on && <p class="busy-say" role="status">{left ? "You are offline. Others stop seeing when you are busy once you are back online." : "You are offline. Turn this on when you are back online."}</p>}
-        </div>
+        </Disclosure>
       )}
       {stuckUntil !== null && <p class="busy-say">You shared when you are busy here before your role changed. Your role can’t take it back; the last of those times is on {dayLabel(stuckUntil - 1)}.</p>}
       {state === "failed" && (

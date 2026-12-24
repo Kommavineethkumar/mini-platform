@@ -370,7 +370,7 @@ describe("a sub-agent's request in the full chat", () => {
       render(<RunBody run={p} c={c} />, root);
     });
     const summary = (text: string) => {
-      expect(one(".fan-card").getAttribute("aria-label")).toBe(`Parallel sub-agents: ${text}`);
+      expect(one(".fan-card").getAttribute("aria-label")).toBe(`Helpers: ${text}`);
       expect(one(".fan-top .num").textContent).toBe(text);
     };
     await show(other);
@@ -406,7 +406,7 @@ describe("a sub-agent's request in the full chat", () => {
         c.set({ runs: { parent: p, ...(fault === "missing record" ? {} : { child: asking }) } });
         render(<RunBody run={p} c={c} />, root);
       });
-      expect(one(".fan-card").getAttribute("aria-label")).toBe("Parallel sub-agents: 1 unconfirmed");
+      expect(one(".fan-card").getAttribute("aria-label")).toBe("Helpers: 1 unconfirmed");
       expect(one(".fan-top .num").textContent).toBe("1 unconfirmed");
       // Missing sub-agent cards retain only their pre-existing attempt to load a run; the heading introduces none.
       expect(load).toHaveBeenCalledTimes(fault === "missing record" ? 1 : 0);
@@ -618,10 +618,10 @@ describe("what the person answered, as a line", () => {
   it("says nothing it cannot read from the record", () => {
     expect(answeredLine(approval())).toBeUndefined();
     expect(answeredLine(question())).toBeUndefined();
-    expect(answeredLine(approval({ status: "denied", error: "The request expired before anyone answered." }))).toBeUndefined();
+    expect(answeredLine(approval({ status: "denied", error: "The request expired before anyone answered." }))).toMatch(/^No answer in time, so not done: /);
     expect(answeredLine(approval({ status: "error", error: "Failed" }))).toBeUndefined();
     expect(answeredLine(approval({ status: "stopped" }))).toBeUndefined();
-    expect(answeredLine(question({ status: "error", error: "Nobody answered in time." }))).toBeUndefined();
+    expect(answeredLine(question({ status: "error", error: "Nobody answered in time." }))).toMatch(/^No answer in time: /);
     // A step that never asked: no request on it.
     expect(answeredLine(step("x", { status: "ok" }))).toBeUndefined();
     expect(answeredLine(step("x", { status: "denied", error: "Not allowed by a rule." }))).toBeUndefined();

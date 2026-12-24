@@ -17,6 +17,7 @@ const SIGNS: Record<string, string> = { "€": "EUR", "£": "GBP", "₹": "INR",
 /** Signs several countries write: which one it is has to come from the page's own data. */
 const SHARED: Record<string, readonly string[]> = {
   $: ["USD", "CAD", "AUD", "NZD", "SGD", "HKD", "MXN", "ARS", "CLP", "COP", "TWD"], "¥": ["JPY", "CNY"], kr: ["SEK", "NOK", "DKK", "ISK"],
+  rs: ["INR", "PKR", "LKR", "NPR", "MUR"], "₨": ["PKR", "LKR", "NPR", "MUR"],
 };
 const DOLLARS: Record<string, string> = { us$: "USD", u$: "USD", ca$: "CAD", c$: "CAD", a$: "AUD", au$: "AUD", nz$: "NZD", s$: "SGD", hk$: "HKD", nt$: "TWD", mx$: "MXN", r$: "BRL" };
 const PER: Record<string, string> = { month: "month", mo: "month", monat: "month", mois: "month", mes: "month", pcm: "month", pm: "month", night: "night", nacht: "night", nuit: "night", day: "day", tag: "day", week: "week", pw: "week", year: "year", yr: "year", jahr: "year", an: "year", hour: "hour", hr: "hour", h: "hour", person: "person", pp: "person" };
@@ -59,7 +60,8 @@ const NUM = String.raw`\d[\d.,'’\s\u00a0\u202f]*`;
 const CUR = String.raw`(?:[A-Za-z]{1,2})?\$|[€£¥₹₩₺₽₪฿₫₴₦]|[A-Z]{3}|kr\.?|zł|Kč|Ft|lei`;
 const PRICE = new RegExp(String.raw`^(?:(${CUR})\s?(${NUM})|(${NUM})(${CUR}))(?:[.,]?[-–—]+)?\s*(?:(?:\/|per|a|an|pro)\s?([a-z]{1,8})|(pcm|p\.?m\.?|pw|pp))?\.?$`, "u");
 
-function currencyOf(sign: string, page: PageWords): string | null {
+/** The currency a sign or code stands for. A sign many countries share stays the site's own ("$ shop.example") unless the page says which. */
+export function currencyOf(sign: string, page: PageWords): string | null {
   const s = sign.toLowerCase().replace(/\.$/, "");
   if (SIGNS[s]) return SIGNS[s];
   if (DOLLARS[s]) return DOLLARS[s];
@@ -68,7 +70,7 @@ function currencyOf(sign: string, page: PageWords): string | null {
   if (many) return page.currency && many.includes(page.currency) ? page.currency : `${s} ${page.site ?? ""}`;
   return /^[A-Z]{3}$/.test(sign) && isCurrency(sign) ? sign : null;
 }
-const isCurrency = (code: string): boolean => {
+export const isCurrency = (code: string): boolean => {
   const known = (Intl as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf;
   try { return known ? known("currency").includes(code) : new Intl.NumberFormat("en", { style: "currency", currency: code }) !== null; } catch { return false; }
 };

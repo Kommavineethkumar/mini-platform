@@ -28,6 +28,8 @@ export interface ProjectInfo {
 const PROJECTS = "builder:projects:v2";
 /** A change an agent wrote for an app that is made already (core/appChange.ts): beside the app, so an open Builder never saves over it. */
 export const changeKey = (projectId: string) => `builder:change:${projectId}`;
+/** The rows of the spreadsheet an app was made from (core/keptRows.ts): beside the app, never in it. */
+export const ROWS_KEY = "builder:rows:";
 const CURRENT = "builder:current";
 /** How old a project's `updatedAt` may get before a save refreshes it in the list. */
 const PROJECT_TOUCH_MS = 60_000;
@@ -442,6 +444,15 @@ export class History<T> {
     this.future = [];
     this.current = next;
   }
+}
+
+/** The project list with a row for this app, for one kept outside the studio. What a row it had already says of when it was made stays. */
+export function withRow(raw: unknown, d: Draft & { projectId: string }, now: number): ProjectInfo[] {
+  const list = parseProjects(raw), known = list.find((entry) => entry.id === d.projectId);
+  const createdAt = known ? known.createdAt : now;
+  return [...list.filter((entry) => entry !== known), {
+    id: d.projectId, name: d.name, blueprint: d.blueprint, updatedAt: now, ...(createdAt ? { createdAt } : {}), ...(d.copyOf ? { copyOf: d.copyOf } : {}), ...(d.app ? { mark: markOf(d) } : {}),
+  }];
 }
 
 /**

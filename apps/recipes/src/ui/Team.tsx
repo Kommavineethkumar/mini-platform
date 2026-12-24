@@ -7,10 +7,13 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Recipe, BOT_TRIGGER, BUILTIN } from "../core";
 import { makeRecipeFile, readRecipeFile, recipeToAdd } from "../recipeFile";
 import { type Suggestion, hasChanges } from "../suggestions";
+import type { Cover } from "../teamCover";
 import type { ReadyResult } from "../teamReady";
 import { type Standing, type TeamRecipe, changesIn, recipeDigest, standing, withNotesOf } from "../teamRecipes";
 import { type RoutineRow, api } from "./api";
 import { whenWords } from "./fresh";
+import { AskedOfTeam, askMatches } from "./Asks";
+import { atRisk } from "./Cover";
 import { AppTiles, type CatalogueStatus, DiscussButton } from "./parts";
 import { ReadyLines, type ShareRun } from "./Ready";
 import { RecipeResults, ResultCards, resultMatches } from "./Results";
@@ -31,16 +34,17 @@ const YOURS: CameIn = { it: "The recipe", any: "A shared recipe", waits: "shared
 /** With this many or fewer there is nothing to search. */
 const FEW = 8;
 
-export function SharedTab({ team, ready, recipes, installed, catalogue, compact, bar, onOpen, onShareRun, onMine }: {
+export function SharedTab({ team, ready, recipes, installed, catalogue, compact, bar, onOpen, onAsk, onShareRun, onMine }: {
   team: Team; /** Results of this person that they could share. */ ready: readonly ReadyResult[]; recipes: readonly Recipe[] | null; installed: Set<string>; catalogue?: CatalogueStatus; compact: boolean;
   /** Where the search field is, for the "/" key. */
-  bar: RefObject<HTMLDivElement>; onOpen: (key: string) => void; onShareRun: ShareRun; onMine: () => void;
+  bar: RefObject<HTMLDivElement>; onOpen: (key: string) => void; /** Look at a question, or answer it. */ onAsk: (key: string, answer?: boolean) => void; onShareRun: ShareRun; onMine: () => void;
 }) {
   const [q, setQ] = useState("");
   const s = q.trim().toLowerCase();
   const shown = team.items.filter((t) => !s || `${t.opened.recipe.title} ${t.opened.recipe.description} ${t.by}`.toLowerCase().includes(s));
   const results = team.results.filter((r) => !s || resultMatches(r, s));
-  const found = shown.length + results.length, some = team.results.length > 0;
+  const asks = team.asks.filter((a) => !s || askMatches(a, s));
+  const found = shown.length + results.length + asks.length, some = team.results.length + team.asks.length > 0;
   const clear = () => { setQ(""); bar.current?.querySelector("input")?.focus({ preventScroll: true }); };
   const grid = useRovingGrid(shown.length);
   useListMotion(grid.props.ref, shown.map((t) => t.key), { view: q });
@@ -63,7 +67,7 @@ export function SharedTab({ team, ready, recipes, installed, catalogue, compact,
     <>
       <div ref={bar} class="rc-bar">
         <p class="rt-lead">Shared with everyone in {team.name}.{team.items.length > 0 && ` Open ${some ? "a recipe" : "one"} to see what it does before you add a copy.`}</p>
-        {(q || team.items.length + team.results.length > FEW) && (
+        {(q || team.items.length + team.results.length + team.asks.length > FEW) && (
           <div class="rc-search">
             <Field value={q} onInput={setQ} placeholder={some ? "Search what is shared" : "Search shared recipes"} icon="search" width={compact ? "100%" : 220}
               trailing={q ? <IconButton icon="x" size={12} label="Clear search" onClick={clear} /> : <span aria-hidden="true"><Kbd>/</Kbd></span>} />
@@ -73,11 +77,12 @@ export function SharedTab({ team, ready, recipes, installed, catalogue, compact,
       {away}
       <div class="sr-only" role="status">{s && found ? `${found} shared ${found === 1 ? (some ? "item" : "recipe") : some ? "items" : "recipes"} found` : ""}</div>
       {!s && <ReadyLines onTab team={team} ready={ready} onShare={onShareRun} />}
+      <AskedOfTeam team={team} asks={asks} view={s} onOpen={onAsk} />
       {results.length > 0 && <ResultCards results={results} offline={team.offline} view={s} onOpen={onOpen} />}
       {some && shown.length > 0 && <div class="rc-sec-h"><h2>Recipes</h2></div>}
       {found === 0 ? <Empty icon="search" title="No matches" sub={`Nothing shared mentions “${q.trim()}”.`} action={<Button icon="x" onClick={clear}>Clear search</Button>} /> : shown.length > 0 && (
         <div {...grid.props} class="rc-grid" data-mini-region="recipe-grid" data-mini-region-label="Shared recipes">
-          {shown.map((t, i) => <SharedCard key={t.key} t={t} is={standing(t, recipes, team.links)} asks={t.mine ? asksFor(team, t).length : 0} waiting={team.offline && t.waiting} tabIndex={grid.tabIndex(i)} installed={installed} catalogue={catalogue} onOpen={() => onOpen(t.key)} />)}
+          {shown.map((t, i) => <SharedCard key={t.key} t={t} is={standing(t, recipes, team.links)} asks={t.mine ? asksFor(team, t).length : 0} cover={team.canWrite && team.covers.some((c) => c.item === t.key && !c.mine && !c.who)} risk={team.covers.some((c) => c.item === t.key && atRisk(c))} waiting={team.offline && t.waiting} tabIndex={grid.tabIndex(i)} installed={installed} catalogue={catalogue} onOpen={() => onOpen(t.key)} />)}
         </div>
       )}
     </>
@@ -86,16 +91,18 @@ export function SharedTab({ team, ready, recipes, installed, catalogue, compact,
 
 const suggestions = (n: number): string => (n === 0 ? "" : n === 1 ? "1 suggestion" : `${n} suggestions`);
 
-function SharedCard({ t, is, asks, waiting, installed, catalogue, tabIndex, onOpen }: { t: TeamRecipe; is: Standing; /** How many teammates suggest changes to it. */ asks: number; waiting?: boolean; installed: Set<string>; catalogue?: CatalogueStatus; tabIndex: number; onOpen: () => void }) {
+function SharedCard({ t, is, asks, cover, risk, waiting, installed, catalogue, tabIndex, onOpen }: { t: TeamRecipe; is: Standing; /** How many teammates suggest changes to it. */ asks: number; /** Does somebody ask for cover for it? */ cover: boolean; /** May nobody run it, while this person skips theirs? */ risk: boolean; waiting?: boolean; installed: Set<string>; catalogue?: CatalogueStatus; tabIndex: number; onOpen: () => void }) {
   const { recipe } = t.opened;
   const id = `shared-${t.key}-meta`;
   const newer = is.is === "added" && is.newer, suggested = suggestions(asks);
   return (
     // biome-ignore lint/a11y/useSemanticElements: the card a recipe of one's own has, with a title and lines in it
-    <div data-flip-key={t.key} class="card rc-card" role="button" data-grid-cell data-grid-focus tabIndex={tabIndex} aria-label={`${recipe.title}${newer ? " (new version)" : is.is === "added" ? " (added)" : suggested && ` (${suggested})`}. ${recipe.description}`} aria-describedby={id} onClick={onOpen} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}>
+    <div data-flip-key={t.key} class="card rc-card" role="button" data-grid-cell data-grid-focus tabIndex={tabIndex} aria-label={`${recipe.title}${newer ? " (new version)" : is.is === "added" ? " (added)" : suggested && ` (${suggested})`}${cover ? " (cover asked for)" : risk ? " (check your cover)" : ""}. ${recipe.description}`} aria-describedby={id} onClick={onOpen} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}>
       <div class="top">
         <AppTiles recipe={recipe} installed={installed} catalogue={catalogue} />
         <span style={{ flex: 1 }} />
+        {cover && <span class="rc-new"><Badge kind="progress">Cover asked for</Badge></span>}
+        {risk && <span class="rc-new"><Badge kind="progress">Check your cover</Badge></span>}
         {suggested && <span class="rc-new"><Badge kind="progress">{suggested}</Badge></span>}
         {is.is === "added" && (newer ? <span class="rc-new"><Badge kind="progress">New version</Badge></span> : <span class="rc-kind">Added</span>)}
       </div>
@@ -115,12 +122,12 @@ function SharedCard({ t, is, asks, waiting, installed, catalogue, tabIndex, onOp
 const CHANGES = 8;
 
 /** A shared recipe: what it would do, and the one step that makes sense for this person next. */
-export function TeamSheet({ itemKey, suggest, team, discuss, recipes, routines, ready, onHeld, onSay, onChanged, onClose, onOpen, onResult, onShareRun, onAdded, onUpdated }: {
+export function TeamSheet({ itemKey, suggest, team, discuss, recipes, routines, ready, onHeld, onSay, onChanged, onClose, onOpen, onResult, onShareRun, onCover, onAdded, onUpdated }: {
   itemKey: string; /** Opened to suggest the changes this person made to their copy. */ suggest?: boolean; team: Team; discuss?: Discuss; recipes: readonly Recipe[]; /** Null until they are read. */ routines: readonly RoutineRow[] | null; ready: readonly ReadyResult[]; onClose: () => void;
   /** The view holds words that are not sent yet. */
   onHeld?: (held: boolean) => void; onSay: Say; onChanged: () => unknown;
   /** Open one of the person's own recipes. */
-  onOpen: (id: string) => void; /** Look at a result a teammate shared. */ onResult: (key: string) => void; onShareRun: ShareRun; onAdded: (r: Recipe) => void;
+  onOpen: (id: string) => void; /** Look at a result a teammate shared. */ onResult: (key: string) => void; onShareRun: ShareRun; onCover: (copy: Recipe, c: Cover) => void; onAdded: (r: Recipe) => void;
   /** A copy now holds the newer version. `back` puts the earlier one there again. */
   onUpdated: (r: Recipe, back?: () => Promise<void>) => void;
 }) {
@@ -136,10 +143,10 @@ export function TeamSheet({ itemKey, suggest, team, discuss, recipes, routines, 
   }, [live, recipes]);
   if (!shown) return null;
   return <SharedSheet key={shown.digest} now={live ?? shown} item={live ? { ...live, opened: shown.opened, digest: shown.digest } : shown} gone={!live && team.phase === "open"} next={live && live.digest !== shown.digest ? () => setShown(live) : undefined}
-    suggest={suggest && shown.digest === first} {...{ team, discuss, recipes, routines, ready, onHeld, onSay, onChanged, onClose, onOpen, onResult, onShareRun, onAdded, onUpdated }} />;
+    suggest={suggest && shown.digest === first} {...{ team, discuss, recipes, routines, ready, onHeld, onSay, onChanged, onClose, onOpen, onResult, onShareRun, onCover, onAdded, onUpdated }} />;
 }
 
-function SharedSheet({ item, now, gone, next, suggest, team, discuss, recipes, routines, ready, onHeld, onSay, onChanged, onClose, onOpen, onResult, onShareRun, onAdded, onUpdated }: Omit<Parameters<typeof TeamSheet>[0], "itemKey"> & { item: TeamRecipe; /** As it is shared now, for what is compared with it. */ now: TeamRecipe; gone: boolean; next?: () => void }) {
+function SharedSheet({ item, now, gone, next, suggest, team, discuss, recipes, routines, ready, onHeld, onSay, onChanged, onClose, onOpen, onResult, onShareRun, onCover, onAdded, onUpdated }: Omit<Parameters<typeof TeamSheet>[0], "itemKey"> & { item: TeamRecipe; /** As it is shared now, for what is compared with it. */ now: TeamRecipe; gone: boolean; next?: () => void }) {
   const { opened } = item;
   const is = standing(item, recipes, team.links);
   const copy = is.is === "added" ? is.recipe : undefined;
@@ -198,7 +205,7 @@ function SharedSheet({ item, now, gone, next, suggest, team, discuss, recipes, r
           {next && !gone && <div class="rf-note" role="status"><Icon name="warn" size={14} /><span class="rt-say">{by} shared a newer version while you were looking.</span><Button size="sm" onClick={next}>Show it</Button></div>}
           {is.is === "other" && !gone && <div class="rc-sub">Nothing is kept or run until you add it.{twin ? " You already have a recipe with this name. This one is added beside it." : ""}</div>}
           {copy && !newer && <div class="rf-note ok"><Icon name="check" size={14} /><span>You have this in your recipes{is.is === "added" && is.edited ? ", with changes of your own" : ""}.</span></div>}
-          {!gone && <WhoRuns team={team} item={item} recipes={recipes} routines={routines} ready={ready.filter((r) => r.item.key === item.key)} onShareRun={onShareRun} />}
+          {!gone && <WhoRuns team={team} item={item} recipes={recipes} routines={routines} ready={ready.filter((r) => r.item.key === item.key)} onShareRun={onShareRun} onChanged={onChanged} onCover={onCover} />}
           {!gone && <RecipeResults team={team} from={item.key} onOpen={onResult} />}
           {!gone && <Suggested team={team} item={item} onRead={setReading} onClear={(s) => void trying(async () => {
             // Taken just as it was sent: from here on the copy is one of what is shared now.

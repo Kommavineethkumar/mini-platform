@@ -135,7 +135,7 @@ it("keeps one More in the header and folds the order, the summary and the people
   expect(header().textContent).toContain("Brainstorm · 2 cards");
 
   await click(named(header(), "More"));
-  expect(items().map((i) => i.textContent?.trim())).toEqual(["Copy summary", "Put on a board", "Make an app from this", "Add to a task…", "Show people", "Voting", "Keyboard shortcuts?", "Oldest first", "Most votes first"]);
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Bring in from other apps…B", "Copy summary", "Put on a board", "Make an app from this", "Add to a task…", "Show people", "Voting", "Keyboard shortcuts?", "Oldest first", "Most votes first"]);
   expect(item("Oldest first")?.getAttribute("aria-current")).toBe("true");
   expect(root.querySelector(".lane .card .card-text")?.textContent).toBe("Customer day");
   await click(item("Most votes first"));
@@ -176,10 +176,19 @@ it("keeps move, edit and delete behind each card's More", async () => {
   expect(root.querySelector('textarea[aria-label="Card text"]')).not.toBeNull();
 });
 
+it("shows no list of one in a session on this device, and still has it in More", async () => {
+  fx.snap = hosting();
+  await open();
+  expect(root.querySelector("main.creative-app.alone")).not.toBeNull();
+  expect(root.querySelector('aside[aria-label="People"]')).toBeNull();
+  await click(named(root, "More"));
+  await click(item("Show people"));
+  expect(root.querySelector('aside[aria-label="People"]')).not.toBeNull();
+});
+
 it("offers to put a card on screen to the host of a running session", async () => {
   fx.snap = hosting();
   await open();
-  expect(root.querySelector('aside[aria-label="People"]')).not.toBeNull();
   await click(named(cardOf("Hack week"), "More for Hack week"));
   expect(items().map((i) => i.textContent?.trim())).toEqual(["Voted by Amy", "Put on screen", "Edit", "CopyCtrl+C", "SelectX", "Label", "Move to Shortlist", "Move to Decided", "More for this card", "Delete"]);
   // The ways on wait one step behind, and Back returns to the row that opened them.
@@ -364,7 +373,7 @@ it("has nothing to sort or copy on an empty board", async () => {
   const readout = header().querySelector(".heading .muted")?.textContent;
   expect(readout).toBe("Brainstorm");
   await click(named(header(), "More"));
-  expect(items().map((i) => i.textContent?.trim())).toEqual(["Add to a task…", "Show people", "Voting", "Keyboard shortcuts?"]);
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Bring in from other apps…B", "Add to a task…", "Show people", "Voting", "Keyboard shortcuts?"]);
 });
 
 it("keeps a draft but cannot silently undo another person's card edit", async () => {
@@ -615,7 +624,7 @@ it("puts the pointer in the first lane's add field when / is pressed outside a f
   expect(document.activeElement).toBe(other);
 });
 
-it("clears a typed card with Escape, then lets go of the field", async () => {
+it("lets go of the field with Escape and keeps a typed card as a draft, saying so", async () => {
   await open();
   const field = lane("Ideas").querySelector('textarea[aria-label="Add an idea"]') as HTMLInputElement;
   field.focus();
@@ -623,8 +632,13 @@ it("clears a typed card with Escape, then lets go of the field", async () => {
   expect(lane("Ideas").querySelector(".key-hint")).toBeNull();
   const esc = () => act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
   await esc();
-  expect(field.value).toBe("");
-  expect(document.activeElement).toBe(field);
+  expect(field.value).toBe("Half a thought");
+  expect(document.activeElement).not.toBe(field);
+  expect(lane("Ideas").querySelector(".card-field-foot")?.textContent).toBe("Kept as a draft");
+  // Typing on puts the line away; an empty field has nothing to keep.
+  field.focus();
+  await act(() => { field.value = ""; field.dispatchEvent(new Event("input", { bubbles: true })); });
   await esc();
   expect(document.activeElement).not.toBe(field);
+  expect(lane("Ideas").textContent).not.toContain("Kept as a draft");
 });

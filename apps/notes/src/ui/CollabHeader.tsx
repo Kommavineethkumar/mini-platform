@@ -1,8 +1,9 @@
 // The collaboration bar above the notes, in a workspace that has a scope: who is here, whether the notes are the team's or
 // my own copy, and the way to the project brief.
+import { mini } from "@mini/sdk";
 import { Button, CollabStatusPill, Dialog, PresenceStack, type CollabRoomState } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
-import { askWhom, type NotesArrangement, type NotesRoom } from "../collab";
+import type { NotesArrangement, NotesRoom } from "../collab";
 import type { Note, NoteView } from "../core";
 import type { Ref } from "./types";
 
@@ -16,13 +17,15 @@ export function CollabHeader({ scope, rs, room, width, shell, team, personalCopy
   notes: NoteView[] | null; pillOpen: boolean; setPillOpen: (open: boolean) => void;
   briefOpen: boolean; onBrief: () => void;
 }) {
+  // Alone in a personal workspace there is nobody here, no copy to switch to and no brief: a bar with only "Personal" on it is no choice.
+  if (!team && !personalCopy) return null;
   return (
     <header class="notes-head" data-mini-region="collab-bar" data-mini-region-label="Collaboration bar">
       <CollabStatusPill scope={scope} peers={rs.peers} status={room ? rs.status : undefined} compact={width < 360} personalCopy={personalCopy}
         readOnly={readOnly} workspaceLabel={shell ? "icon" : undefined}
         onPersonalCopy={team && (personalCopy || teamRoom.current) ? (on) => void (on ? openCopy(false) : backToTeam()) : undefined}
         onFork={team && !personalCopy && teamRoom.current ? () => void openCopy(true) : undefined}
-        askWhom={readOnly ? askWhom(scope) : undefined}
+        onWho={() => mini.collab.who?.()}
         editingLabel={(id) => notes?.find((n) => n.id === id)?.title}
         open={pillOpen} onOpenChange={setPillOpen} />
       {team && !personalCopy && rs.peers.length > 0 && <PresenceStack peers={rs.peers} onOverflow={() => setPillOpen(true)} />}

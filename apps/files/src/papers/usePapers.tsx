@@ -7,6 +7,7 @@ import { addSteps } from "../add/useAddFiles";
 import { useLabSwitch } from "../labSwitch";
 import type { MoreRow } from "../MoreMenu";
 import { parentPath } from "../policy";
+import { noteMade } from "../story/note";
 import { PapersSheet, type Start } from "./PapersSheet";
 import { inOrder, isPhoto, likelyPapers, MAX_PAGES, takenWith, type Item } from "./plan";
 
@@ -48,7 +49,7 @@ export function usePapers(needs: PapersNeeds): Papers {
   const show = (start: Start) => setOpen({ ...start, workspace: needs.workspace });
   const row = (onSelect: () => void): MoreRow => ({ key: "papers", label: LABEL, icon: "doc", onSelect });
 
-  const save = async (folder: string, name: string, pdf: Uint8Array): Promise<string> => {
+  const save = async (folder: string, name: string, pdf: Uint8Array, photos: readonly string[]): Promise<string> => {
     if (!needs.available()) throw new Error("Files is busy with another change. Try again in a moment.");
     let path = "", why = "Files could not save the PDF. Try again.";
     await needs.run(async (current) => {
@@ -58,6 +59,7 @@ export function usePapers(needs: PapersNeeds): Papers {
       path = added[0]?.path ?? "";
     }, (message) => { why = message; });
     if (!path) throw new Error(why);
+    void noteMade("photos", [{ path, of: photos }]);
     needs.made(path);
     return path;
   };

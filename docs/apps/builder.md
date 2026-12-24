@@ -18,7 +18,7 @@ work for one person alone, and Request desk and Team leave also for a team that 
 home in place, and `Surprise me` puts a random idea in the box.
 
 `Your apps` lists every kept app, with search and sorting from four apps on. The app that is open now comes first, marked
-`Open now`, and pressing it goes back to it; it can be renamed, duplicated and deleted there like the others. An app kept within
+`Last open`, and pressing it goes back to it; it can be renamed, duplicated and deleted there like the others. An app kept within
 the last day says `New` before when it was edited. `Continue <name>` shows only for work that is not an app yet. With no apps, one
 line says where they will be. `Start from a template`, which opens the developer studio's template picker, and `Keyboard
 shortcuts` are at the foot of the page. An app this Mini has installed says `In your Mini`, and its menu has `Open the app`.
@@ -48,7 +48,7 @@ to use them on.
 Under the app one row has the number of versions, the box to ask, and `View` (`Full width`, `Tablet`, `Phone`, `With sample data`,
 `Compare versions`, `Reload the app`). The box is one line until you write in it. It opens over the app's lower edge, with what
 the newest change did, and stays open while a change runs or while there is something to answer. Esc or `Back to the app` closes
-it; words you typed keep it open. Press the number of versions for the chat, with every version in it, beside the app, and `Hide the
+it; words you typed keep it open. Press `Chat and versions` for the chat, with every version in it, beside the app, and `Hide the
 chat` to give the app the window again. Drag the line between the chat and the app to give the chat another width; Builder keeps
 it, and a double-click brings back the usual one. Up in an empty box brings back the last thing you asked, and Up again older ones,
 to send again or change.
@@ -73,7 +73,8 @@ button: `Add to my Mini`, or `Update in my Mini` with `Open` beside it. When the
 **After it is published** an app can go on changing. `Change in Builder`, in the app's own menu and in its Library settings, opens it
 here. People keep the version they have until you publish again: the header says which one that is, and Publish lists what is new
 since. When a version would hide something people have put in, Publish and Share say what, and `Ask Builder to keep it` writes the ask
-for you. `Earlier versions` in Publish puts one you published before back on screen; publish it to give it to people
+for you. When people have an earlier version, Share also asks `What is new in it?`; they read your words once, at the top of the app,
+after they update. `Earlier versions` in Publish puts one you published before back on screen; publish it to give it to people
 ([how it works](../design/builder-updates.md)).
 For an app that a teammate makes, `Change in Builder` offers `Suggest a change…` instead: the maker reads it when they open the app, and
 tells you once it is in ([how it works](../design/builder-team-apps.md)).
@@ -92,7 +93,7 @@ Words typed in `Notes` or `Try another way` are still there after Esc or a press
 they are saved.
 
 Each change in the chat ends with one quiet line: `Version 3`, whether it is `On screen` or `Undone`, when, `Show changes` and
-`Go back`. While the first version is made, the stage lists the steps and, once Builder has planned it, what the app will do. An
+`Go back`, or `Bring back` on one that is undone. While the first version is made, the stage lists the steps and, once Builder has planned it, what the app will do. An
 ask that comes to nothing stays in the chat with why, `Try again` and `Change what I asked`. Once an app has seven changes, all
 but the last four fold into `8 earlier changes`: one line each, and a press opens a change in full. The version on screen never
 folds.
@@ -114,8 +115,10 @@ An app that keeps lists starts with a line that says `Only you can see these rec
 lets everyone in it work on the same records; guests and viewers can only look. Teammates are asked first, and their own records
 stay theirs. `Manage` goes back to your own records, stops sharing for everyone, or lets you suggest a change to the app. The line
 also says who else has the app open, and `3 new changes` lists what teammates added, changed (and in which field) or removed since
-you were last there. What a teammate put your name on stands first. Press one to open the record; **Put it back** beside a removed one brings it back for everyone. Design and limits:
+you were last there. What a teammate put your name on stands first. Press one to open the record; **Put it back** beside a removed one brings it back for everyone.
+`Comment` in the line, or beside a change, is for talking about one record: the comments stay with it, and `@Kim` puts one first for Kim. Design and limits:
 [Builder: records a workspace shares](../design/builder-team-data.md).
+While the app is closed, Mini's **What changed** says that a teammate added or changed something in it, or commented there; a press opens the app at the list of what is new.
 
 ## Several apps at once
 
@@ -154,6 +157,13 @@ what to do.
 
 `{ project }` in Builder's view params opens one of the person's apps; when it is not there any more, Start says so under
 `Your apps`.
+
+## Copy an app to another workspace (Labs)
+
+With **Copy an app to another workspace** on in Settings › Labs, `Copy to another workspace…` is under More and in an app's menu under
+Your apps, when you have another workspace. Mini asks where it goes and says what goes along and what stays. Copy the same app again
+to bring that copy to your newest version, or a copy to bring your changes back to the app it came from. When both were changed, Mini
+offers to put both together where that works ([how it works](../design/builder-carry.md)).
 
 ## Board kits (Labs)
 

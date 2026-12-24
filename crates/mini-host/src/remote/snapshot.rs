@@ -7,7 +7,7 @@ use super::{RelayShellEntry, ShellMirror, REMOTE_APP_ID};
 use crate::error::ApiError;
 use crate::state::{sha256_hex, HostState, S};
 use crate::{apps, bgwork, proactive, schedule};
-use mini_contract::{now_ms, Context, InstalledApp, RequestKind, RequestStatus};
+use mini_contract::{now_ms, Actor, Context, InstalledApp, RequestKind, RequestStatus};
 use mini_store::ActivityQuery;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -400,6 +400,15 @@ pub(super) fn latest_relay_entry(state: &S) -> Option<(String, RelayShellEntry)>
         .map(|(k, v)| (k.clone(), v.clone()))
 }
 
+/// Who asks, for the phone: the request's actor, and an app's name beside its id. The phone knows only the apps it can open.
+fn phone_actor(state: &S, actor: &Actor) -> Value {
+    let mut out = json!(actor);
+    if matches!(actor, Actor::App { .. }) {
+        out["name"] = json!(crate::app_words::asker(state, actor));
+    }
+    out
+}
+
 /// The phone's stacked form of a host card (spec 5.11): the four cells, title, risk and limits, without the preview. With
 /// Agent IDs (Labs) on, also the Agent ID line the full card shows, information only: never the full subject or the fence.
 fn phone_card(card: &Value) -> Value {
@@ -544,7 +553,7 @@ pub(super) fn build_snapshot_in(
                 "action": r.action,
                 "summary": r.summary,
                 "risk": r.risk,
-                "actor": r.actor,
+                "actor": phone_actor(state, &r.actor),
                 "createdAt": r.created_at,
                 "expiresAt": r.expires_at,
             });

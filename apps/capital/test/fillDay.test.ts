@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Row } from "../src/core";
 import { DAY, toMinutes, toTime } from "../src/dayTime";
-import { blocksOn, eventsOn, fillOn, finishedOn, guessCategory, leftOf, lineWords, offersFor, pressWords, sameThing, type Took, toSave } from "../src/fillDay";
+import { blocksOn, eventsOn, fillOn, finishedOn, guessCategory, leftOf, lineWords, offersFor, pressWords, sameThing, type Took, toSave, withoutPlans } from "../src/fillDay";
 
 const day = "2026-12-24";
 const m = (t: string) => toMinutes(t) as number;
@@ -88,6 +88,13 @@ describe("one entry for each clock hour", () => {
     expect(offers(list, rows, m("09:59"))).toEqual([]);
     // One brought in from an old backup has no change stamp to close it by.
     expect(say(list, [{ ...rows[0], updatedAt: undefined } as Row]).some(x => x.includes("closes"))).toBe(false);
+  });
+  it("never takes an hour Capital put on the schedule itself as something that happened", () => {
+    const at = (t: string) => new Date(`${day}T${t}:00`).getTime(), link = (title: string, from: string, to: string) => ({ eventId: title, title, start: at(from), end: at(to) });
+    const list = [took("meeting", "Write", "09:00", "10:00"), took("private", "A private event", "10:00", "11:00"), took("meeting", "Review", "11:00", "12:00"), took("focus", "Write", "09:00", "09:50")];
+    const links = { a: link("Write", "09:00", "10:00"), b: link("Read", "10:00", "11:00"), c: link("Review", "13:00", "14:00") };
+    expect(withoutPlans(list, links, day)).toEqual([list[2], list[3]]);
+    expect(withoutPlans(list, links, "2026-12-23")).toEqual(list);
   });
   it("does not offer again what was left out", () => {
     const list = [took("meeting", "A", "09:00", "10:00"), took("meeting", "B", "11:00", "12:00")];

@@ -2,9 +2,10 @@
 // The room is opened beside the shared schedule and only there: a personal workspace has none.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, isCollabPermissionError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
-import { Button, ErrorNote, Field, Icon, RollingNumber, useCollabRoom, useListMotion } from "@mini/kit";
+import { Button, ErrorNote, Field, Icon, LinkButton, RollingNumber, useCollabRoom, useListMotion } from "@mini/kit";
+import { useParts } from "./partsMotion";
 import {
-  ANSWERS, ANSWER_LABEL, NOTE_MAX, REPLIES_ROOM, dayOfReply, hasOthers, noteOf, readReplies, replyId, staleReplies, turnoutOf, validReply,
+  ANSWERS, ANSWER_LABEL, NOTE_MAX, REPLIES_ROOM, dayOfReply, hasOthers, lateChoices, lateSaid, myLate, noteOf, readReplies, replyId, staleReplies, turnoutOf, validReply,
   type Answer, type Attending, type Reply, type Said, type Turnout,
 } from "./replies";
 import type { Occurrence, Person, ScheduleEvent, Stored } from "./model";
@@ -26,9 +27,18 @@ export interface Replies {
   readOnly: boolean;
   offline: boolean;
   turnout: (o: Asked) => Turnout | undefined;
-  answer: (o: Asked, answer: Answer, note: string) => Promise<void>;
+  /** `late`: about how many minutes after the start they come; 0 takes that back, and left out it stays as it was. */
+  answer: (o: Asked, answer: Answer, note: string, late?: number) => Promise<void>;
+  /** "Can’t" for each of these times, as `answer` writes it. Gives what was there before for those that were taken. */
+  decline: (list: readonly Asked[]) => Promise<Declined[]>;
+  /** Puts back what was there before `decline`; answers how many changed since and stay as they are. */
+  putBack: (list: readonly Declined[]) => Promise<number>;
   retry: () => void;
 }
+/** One time that was declined: what this person's entries for it were, by id, and what was written. */
+export interface Declined { id: string; value: Reply; had: { id: string; value: Reply }[] }
+/** What the Portal takes in one request. */
+const OPS_MAX = 50;
 
 /**
  * `room`: the shared schedule. `gone`: whether an event is no longer in it, or null while that cannot be told. `owns`: the
@@ -94,20 +104,51 @@ export function useReplies({ room, stored, known, gone, owns, carried }: {
     };
   }, [ready, rs.readOnly, said, carried, events, known, self?.id, self?.name]);
 
-  const answer = async (o: Asked, choice: Answer, note: string) => {
+  /** What an answer writes: its entry, and which older ones it takes the place of. */
+  const written = (o: Asked, choice: Answer, note: string, late?: number) => {
     const event = events.get(o.eventId);
     if (!mine || !self || !event || o.private || live.current !== mine || !owns()) throw new Error("This schedule changed. Open the event again.");
     const id = replyId(o.eventId, o.day, self.id);
     const kept = noteOf(note);
-    const value: Reply = { answer: choice, start: o.start, of: event.start, name: noteOf(self.name), ...(kept ? { note: kept } : {}) };
+    const had = mine.get(id)?.value, min = choice !== "yes" ? 0 : late ?? (had?.start === o.start ? had.late ?? 0 : 0);
+    const value: Reply = { answer: choice, start: o.start, of: event.start, name: noteOf(self.name), ...(kept ? { note: kept } : {}), ...(min ? { late: min } : {}) };
     // An answer from before the event moved to another day is replaced, not left beside this one.
-    const old = (readReplies(mine.entries()).get(o.eventId) ?? []).filter((s) => s.by === self.id && s.id !== id && dayOfReply(event, s) === o.day);
-    await mine.batch([{ op: "set", id, value }, ...old.map((s) => ({ op: "del" as const, id: s.id }))]);
+    const own = (readReplies(mine.entries()).get(o.eventId) ?? []).filter((s) => s.by === self.id && (s.id === id || dayOfReply(event, s) === o.day));
+    return { room: mine, id, value, own, ops: [{ op: "set" as const, id, value }, ...own.filter((s) => s.id !== id).map((s) => ({ op: "del" as const, id: s.id }))] };
+  };
+  const answer = async (o: Asked, choice: Answer, note: string, late?: number) => { const w = written(o, choice, note, late); await w.room.batch(w.ops); };
+  const same = (a: unknown, b: Reply): boolean => { const r = a as Partial<Reply> | undefined; return r?.answer === b.answer && r.start === b.start && r.of === b.of && (r.note ?? "") === (b.note ?? ""); };
+  const decline = async (list: readonly Asked[]): Promise<Declined[]> => {
+    const all = list.map((o) => written(o, "no", "")), [first] = all;
+    if (!first) return [];
+    const before = all.map((w): Declined => ({ id: w.id, value: w.value, had: w.own.flatMap((s) => { const e = first.room.get(s.id); return e ? [{ id: s.id, value: e.value }] : []; }) }));
+    try {
+      let next: (typeof first.ops)[number][] = [];
+      for (const w of all) {
+        if (next.length + w.ops.length > OPS_MAX) { await first.room.batch(next); next = []; }
+        next.push(...w.ops);
+      }
+      await first.room.batch(next);
+    } catch (e) {
+      // Some may be there all the same: those can be put back, and the others are asked about again.
+      const taken = before.filter((b) => same(first.room.get(b.id)?.value, b.value));
+      if (taken.length === 0) throw new Error(explain(e));
+      return taken;
+    }
+    return before;
+  };
+  const putBack = async (list: readonly Declined[]): Promise<number> => {
+    if (!mine || live.current !== mine || !owns()) throw new Error("This schedule changed, so your answers were left as they are.");
+    const ours = list.filter((b) => same(mine.get(b.id)?.value, b.value));
+    const ops = ours.flatMap((b) => [...(b.had.some((h) => h.id === b.id) ? [] : [{ op: "del" as const, id: b.id }]), ...b.had.map((h) => ({ op: "set" as const, id: h.id, value: h.value }))]);
+    try { for (let i = 0; i < ops.length; i += OPS_MAX) await mine.batch(ops.slice(i, i + OPS_MAX)); }
+    catch (e) { throw new Error(explain(e)); }
+    return list.length - ours.length;
   };
 
   return {
     state: !room || !self?.id ? "off" : failed ? "failed" : ready ? "ready" : "opening",
-    readOnly: rs.readOnly, offline: rs.status === "offline", turnout, answer, retry: () => setAttempt((n) => n + 1),
+    readOnly: rs.readOnly, offline: rs.status === "offline", turnout, answer, decline, putBack, retry: () => setAttempt((n) => n + 1),
   };
 }
 
@@ -141,6 +182,8 @@ function Group({ label, people }: { label: string; people: Attending[] }) {
             <bdi>{p.me ? "You" : p.person.name}</bdi>
             {p.host && <span class="who-more"> · host</span>}
             {p.note && <span class="who-more"> · <bdi>{p.note}</bdi></span>}
+            {p.via && <span class="who-more"> · with <bdi>{p.via}</bdi></span>}
+            {p.late && <span class="who-more"> · about {p.late} min late</span>}
             {p.changed && <span class="who-more"> · before the time changed</span>}
           </li>
         ))}
@@ -194,6 +237,8 @@ export function WhoIsComing({ turnout, day, readOnly, over, offline, onAnswer }:
   const canAnswer = !readOnly && !over;
   const tooLong = draft !== null && draft.trim().length > NOTE_MAX;
   useListMotion(root, people.map((p) => p.person.id), { layout: people.map((p) => p.answer).join() });
+  // The first answer brings a line for a note with it.
+  useParts(root, { note: canAnswer && !!said && ".who-note", changed: canAnswer && !!said?.changed && ".who-changed" });
 
   const send = async (answer: Answer, note: string, done?: () => void) => {
     const turn = ++latest.current;
@@ -242,10 +287,10 @@ export function WhoIsComing({ turnout, day, readOnly, over, offline, onAnswer }:
           ))}
         </div>
       )}
-      {canAnswer && said?.changed && <p class="who-say">The time changed after you answered. Choose again, or press the same answer to keep it.</p>}
+      {canAnswer && said?.changed && <p class="who-say who-changed">The time changed after you answered. Choose again, or press the same answer to keep it.</p>}
       {canAnswer && said?.pending && offline && <p class="who-say">Not sent yet. It goes out when you are back online.</p>}
       {canAnswer && said && (
-        <div onFocusOut={saveNote}>
+        <div class="who-note" onFocusOut={saveNote}>
           <Field ariaLabel="Note with your answer" value={draft ?? said.note ?? ""} placeholder="Add a note, like 10 minutes late" onInput={setDraft} onEnter={saveNote}
             error={tooLong ? `Keep the note under ${NOTE_MAX} characters.` : undefined} />
         </div>
@@ -260,6 +305,42 @@ export function WhoIsComing({ turnout, day, readOnly, over, offline, onAnswer }:
       )}
       <p class="sr-only" role="status">{saved || news}</p>
     </section>
+  );
+}
+
+export interface LateProps { turnout: Turnout; start: number; end: number; now: number; readOnly: boolean; offline: boolean; /** 0 takes it back. */ onLate: (minutes: number) => Promise<void> }
+
+/** On the card of an event that is on or about to begin: who will be late, and one press to say so oneself. Nothing when nobody else is on it. */
+export function LateLine({ turnout, start, end, now, readOnly, offline, onLate }: LateProps) {
+  const root = useRef<HTMLDivElement>(null), busy = useRef(false), alive = useRef(true), move = useRef<string | null>(null);
+  const [asking, setAsking] = useState(false), [problem, setProblem] = useState<string | null>(null);
+  useLayoutEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  // What was pressed is gone: focus goes to what took its place.
+  useLayoutEffect(() => { if (move.current) { const to = root.current?.querySelector<HTMLElement>(move.current); if (to) { move.current = null; to.focus(); } } });
+  const theirs = lateSaid(turnout, start, now), mine = myLate(turnout, start, now), choices = readOnly ? [] : lateChoices(turnout, { start, end, now });
+  if (!theirs && mine === null && choices.length === 0) return null;
+  const say = async (minutes: number) => {
+    if (busy.current) return;
+    busy.current = true;
+    setProblem(null);
+    move.current = ".late-act";
+    try { await onLate(minutes); if (alive.current) setAsking(false); }
+    catch (e) { move.current = null; if (alive.current) setProblem(explain(e)); }
+    finally { busy.current = false; }
+  };
+  return (
+    <div class="late" ref={root}>
+      <p class={theirs ? "who-say" : "sr-only"} role="status">{theirs && <bdi>{theirs}</bdi>}</p>
+      {mine !== null ? <p class="who-say"><span role="status">You will be about {mine} min late. {turnout.mine?.pending && offline ? "The others see it when you are back online." : "The others see it."}</span>{" "}
+          {!readOnly && <LinkButton class="late-act" label="Take back that you will be late" onClick={(e) => { if (e.detail < 2) void say(0); }}>Take it back</LinkButton>}</p>
+        : choices.length > 0 && (asking ? (
+          <div class="late-ask" role="group" aria-label="How late will you be?" onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing) { e.stopPropagation(); move.current = ".late-act"; setAsking(false); } }}>
+            <span class="who-say" aria-hidden="true">About how late?</span>
+            {choices.map((m) => <Button key={m} size="sm" class="late-min" label={`About ${m} min late`} onClick={() => void say(m)}>{m} min</Button>)}
+          </div>
+        ) : <LinkButton class="late-act" tone="muted" onClick={() => { move.current = ".late-min"; setAsking(true); }}>I’ll be late</LinkButton>)}
+      {problem && <ErrorNote error={problem} />}
+    </div>
   );
 }
 

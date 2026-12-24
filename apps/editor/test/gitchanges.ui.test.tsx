@@ -82,7 +82,7 @@ it("off: git is never asked, the menu and Diff are as before, and the shortcut i
   const e = await chord();
   expect(e.defaultPrevented).toBe(false);
   expect((await more()).some((r) => /commit/i.test(r))).toBe(false);
-  await press(named("Diff"));
+  await press(named("Changes"));
   expect(named("Last commit")).toBeUndefined();
   expect(mocks.host.asked).toEqual([]);
   expect(root.querySelector(".cm-changes")).toBeNull();
@@ -191,14 +191,14 @@ it("compares with the last commit under Diff, and says that unsaved edits are no
   change();
   await mount(); await open("a.txt");
   await soon(() => expect(root.querySelector(".cm-changes")).not.toBeNull());
-  await press(named("Diff"));
+  await press(named("Changes"));
   await press(named("Last commit"));
   await soon(() => expect([...root.querySelectorAll(".dr:is(.add, .del) .tx")].map((r) => r.textContent)).toEqual(["line 12", "line twelve", "line 25"]));
   expect(root.querySelector(".pane-bar .what")?.textContent).toBe("Last commit → saved file");
   expect(root.querySelector(".pane-bar .num")?.textContent).toBe("+1 −2");
   await press(named("Edit"));
   await put("line 1\n", "line one\n");
-  await press(named("Diff"));
+  await press(named("Changes"));
   await soon(() => expect(root.querySelector(".pane-bar .what")?.textContent).toBe("Last commit → saved file, without your unsaved edits"));
   await soon(() => expect(root.querySelector(".pane-bar .num")?.textContent).toBe("+1 −2"));
   await open("same.txt");
@@ -248,7 +248,7 @@ it.each([
   expect((await key({ key: "F5", altKey: true })).defaultPrevented).toBe(false);
   expect((await more()).some((r) => r.startsWith("Changed files"))).toBe(row);
   await press(root.querySelector('[aria-label="More"]'));
-  await press(named("Diff"));
+  await press(named("Changes"));
   expect(named("Last commit")).toBeUndefined();
   await chord();
   await soon(() => expect(panel()?.textContent).toMatch(words));

@@ -1776,6 +1776,26 @@ async fn reap_idle_keeps_the_personal_browser_only_while_in_the_foreground() {
     assert!(a.stopping());
 }
 
+/// A private browser has nothing to keep warm: it goes half a minute after its last page, while the others wait out the idle time.
+#[tokio::test]
+async fn reap_idle_stops_a_private_browser_sooner() {
+    let f = Fixture::new().await;
+    *f.cr.idle.lock().unwrap() = Some(IDLE_DEFAULT);
+    let (private, private_done) = controlled_browser(&f, Store::Private, false);
+    let (agent, _agent_done) = controlled_browser(&f, Store::Agent, false);
+    private_done.send(true).unwrap();
+    let used = |ago: Duration| {
+        for b in [&private, &agent] {
+            *b.last_used.lock().unwrap() = Instant::now().checked_sub(ago).expect("a clock that has run for a minute");
+        }
+    };
+    used(IDLE_PRIVATE / 2);
+    assert_eq!(f.cr.reap_idle().await, 0, "a page closed a moment ago may be followed by another");
+    used(IDLE_PRIVATE);
+    assert_eq!(tokio::time::timeout(Duration::from_secs(5), f.cr.reap_idle()).await.expect("the private stop ends on exit"), 1);
+    assert!(private.stopping() && !agent.stopping());
+}
+
 #[tokio::test]
 async fn clear_store_deletes_only_that_project_profile() {
     let dir = tempfile::tempdir().unwrap();
@@ -1948,6 +1968,23 @@ async fn live_resize_and_fast_bounds_update_in_place_without_stopping_screencast
     let metrics = sent_on(&f, start, &session, "Emulation.setDeviceMetricsOverride").await;
     assert_eq!(metrics.len(), 7, "every distinct resize step sent device metrics");
     f.lifecycle("close", &id, None).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_page_at_rest_that_gets_a_new_size_is_pictured_again_though_chrome_sends_no_frame() {
+    // A bar above the page comes or goes, and the page itself has nothing new to draw: the old picture must not stay up, stretched.
+    let f = Fixture::new().await;
+    let id = resting_page(&f, "page").await;
+    let session = f.cr.tab_of(&id, "app").unwrap().session.clone();
+    let start = f.commands.lock().unwrap().len();
+    f.cr.set_bounds_fast(&id, "app", None, (400, 260), None).unwrap();
+    for _ in 0..40 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        if !sent_on(&f, start, &session, "Page.captureScreenshot").await.is_empty() {
+            return;
+        }
+    }
+    panic!("no picture of the page in its new size");
 }
 
 #[tokio::test]
@@ -2187,6 +2224,24 @@ impl Fixture {
     }
     fn cancels(&self, guid: &str) -> usize {
         self.commands.lock().unwrap().iter().filter(|c| c["method"]=="Browser.cancelDownload" && c["params"]["guid"]==guid).count()
+    }
+}
+
+#[tokio::test]
+async fn a_finished_download_of_the_persons_page_can_be_kept_and_no_other() {
+    let f=Fixture::new().await;
+    for (guid,app,kept) in [("g-k1","dev.mini.browser",true),("g-k2","app",false)] {
+        let id=f.cr.create(&f.browser.launch,app,&Context::default(),Store::Personal,"pane-1","about:blank",(400,300),1.0,false,82,false).await.unwrap().0;
+        let mut events=f.host.state.events.subscribe();
+        f.cr.download_event("test-engine",Store::Personal,&will_begin(guid));
+        std::fs::write(f.browser.downloads_dir.join(guid),"data").unwrap();
+        f.cr.download_event("test-engine",Store::Personal,&progress(guid,"completed"));
+        let seen=download_events(&mut events);
+        assert_eq!(seen.iter().map(|e| e["state"].as_str().unwrap()).collect::<Vec<_>>(),["started","completed"]);
+        assert!(seen.iter().all(|e| e.get("store").is_none()),"the store is the engine's word to the host: {seen:?}");
+        assert!(seen[0].get("keepId").is_none(),"not before it finished");
+        assert_eq!(seen[1]["keepId"].as_str().is_some_and(|k| k.starts_with("kd_")),kept,"{app}");
+        f.cr.close(&id,app,None).await.unwrap();
     }
 }
 

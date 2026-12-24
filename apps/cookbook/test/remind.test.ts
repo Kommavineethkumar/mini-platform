@@ -59,12 +59,21 @@ describe("of the shared dinners", () => {
     cooks("one", "u2", "Ben"); at(25, 9); dinner("one", "Dal", { date: "2026-12-25" }); put("b:one:u2", { name: "Ben", date: "2026-12-25", what: "salad" }, "u2");
     expect((await said())[1]).toBe("You and Asha cook tonight: Dal. You bring salad to Dal");
   });
+  it("says when it is ready to whoever brings something, once a cook said so", async () => {
+    dinner("one", "Dal"); put("c:one:u1", { name: "Asha", ready: "19:30" }); put("b:one:u2", { name: "Ben", date: TODAY, what: "salad" }, "u2");
+    expect((await said())[0]).toMatch(/^You bring salad to Dal tonight\. It is ready about 7:30\sPM$/);
+  });
   it("says when nobody cooks yet, and from which day it knows", async () => {
     dinner("one", "Dal");
     expect(await said()).toEqual(["Nobody cooks tonight yet: Dal"]);
     dinner("one", "Dal", { date: "2026-12-25" }); at(25, 9);
     expect((await said())[1]).toBe("Nobody cooks tonight yet, as of yesterday: Dal");
     expect(opens(1)).toEqual({ shared: "dinners" });
+  });
+  it("does not ask someone who may only look to cook", async () => {
+    host.kv.set("me:w:acc/org/ws", { v: 1, id: "u2", on: TODAY, in: "Studio", looks: true }); dinner("one", "Dal");
+    expect(await said()).toEqual([]);
+    await plan("Soup"); expect(await said()).toEqual(["Tonight: Soup"]);
   });
   it("leaves out what someone else cooks, a day out, one I am not in for, other days, and a place I left", async () => {
     dinner("one", "Dal"); cooks("one", "u1", "Asha"); dinner("two", "Eating out"); dinner("three", "Pie"); put("e:three:u2", { name: "Ben", date: TODAY, in: false }, "u2"); dinner("four", "Rice", { date: "2026-12-25" });

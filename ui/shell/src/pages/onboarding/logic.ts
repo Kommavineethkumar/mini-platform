@@ -3,14 +3,14 @@ import type { AccountNode, CatalogEntry } from "@mini/types";
 import type { DetectedAgent, DetectedState, DetectedView, EnvProvider, InstallReview, LocalPortalStatus, ModelProvider, ProviderDiscovery } from "../../api/client";
 
 export type Start = "me" | "org" | "portal";
-export type Step = "welcome" | "workspace" | "team" | "engine" | "apps" | "model" | "account" | "managed" | "portal" | "done";
+export type Step = "welcome" | "workspace" | "engine" | "apps" | "model" | "account" | "managed" | "portal" | "done";
 
-/** Every run opens the same way: Welcome, name the personal workspace, then the team step. */
-const OPENING: Step[] = ["welcome", "workspace", "team"];
+/** Every run opens the same way: Welcome, which asks who it is for, then the name of the personal workspace. */
+const OPENING: Step[] = ["welcome", "workspace"];
 /** Every run closes the same way: browser engine, starter apps, the agent's model. */
 const CLOSING: Step[] = ["engine", "apps", "model"];
 /**
- * One flow. The team step picks what sits in the middle: nothing (`me`, not now), joining a portal (`org`), or starting
+ * One flow. The card picked on Welcome says what sits in the middle: nothing (`me`, not now), joining a portal (`org`), or starting
  * one on this computer or a server first (`portal`). `done` ends each.
  * The recovery key is not a step any more: it is a non-blocking pill on `done` (and in Settings, Privacy and data).
  */
@@ -22,16 +22,19 @@ export const FLOWS: Record<Start, Step[]> = {
 /** Quick start (personal only): Welcome, then straight to `done` with the full starter pack. */
 export const EXPRESS: Step[] = ["welcome"];
 
-/** The steps of a run. Express only applies to the personal path. */
-export const flowOf = (start: Start, express = false): Step[] => (express && start === "me" ? EXPRESS : FLOWS[start]);
+/** The steps of a run. Express only applies to the personal path. `without` leaves out a step that would ask nothing here. */
+export const flowOf = (start: Start, express = false, without?: Step): Step[] => {
+  const flow = express && start === "me" ? EXPRESS : FLOWS[start];
+  return without ? flow.filter((s) => s !== without) : flow;
+};
 
-export const stepInfo = (start: Start, step: Step, express = false) => {
-  const f = flowOf(start, express);
+export const stepInfo = (start: Start, step: Step, express = false, without?: Step) => {
+  const f = flowOf(start, express, without);
   return { index: step === "done" ? f.length : f.indexOf(step) + 1, total: f.length };
 };
-export const nextStep = (start: Start, step: Step, express = false): Step => { const f = flowOf(start, express); return f[f.indexOf(step) + 1] ?? "done"; };
-export const prevStep = (start: Start, step: Step, express = false): Step | undefined => {
-  const f = flowOf(start, express);
+export const nextStep = (start: Start, step: Step, express = false, without?: Step): Step => { const f = flowOf(start, express, without); return f[f.indexOf(step) + 1] ?? "done"; };
+export const prevStep = (start: Start, step: Step, express = false, without?: Step): Step | undefined => {
+  const f = flowOf(start, express, without);
   return step === "done" ? f[f.length - 1] : f[f.indexOf(step) - 1];
 };
 
@@ -60,7 +63,7 @@ export interface Progress { start: Start; step: Step; apps?: string[]; express?:
 export const PROGRESS_KEY = "mini.onboarding.progress";
 const STARTS: Start[] = ["me", "org", "portal"];
 /** Steps of older builds that are gone now: resume at the first step after Welcome instead of starting over. */
-const RETIRED = ["recovery"];
+const RETIRED = ["recovery", "team"];
 
 /** Parse stored progress; anything unknown or stale falls back to the start (`welcome`, or `undefined` when unusable). */
 export function parseProgress(raw: unknown): Progress | undefined {
@@ -155,6 +158,8 @@ const APP_LINES: Record<string, string> = {
   habits: "Tick what you do regularly", chores: "When you last did a job, and what is due", spending: "Where the month's money goes", flashcards: "Learn words, names and facts",
   bills: "What is due, and what it costs a year", cookbook: "Dishes, the week and one shopping list", keepintouch: "Birthdays, and who to say hello to", belongings: "Warranties, serial numbers, who has it",
   trips: "Plan, bookings and packing in one place", sharedcosts: "Who paid, and who owes whom",
+  workouts: "Sets, runs and how it is going", invoices: "Write an invoice, and see who has paid", watchread: "Films, series and books for later",
+  qrcodes: "QR codes for links, Wi-Fi and more", countdowns: "Days until, and days since", vehicles: "Fuel, service and papers that run out", texttools: "Tidy, sort, count and compare text",
 };
 /** An app's one line on the apps step. One Mini has no words for (an organisation's own) gives the first sentence of its description. */
 export function appLine(e: Pick<CatalogEntry, "packageId" | "name" | "description">): string {
@@ -232,7 +237,7 @@ export const autoConnectName = (d: ProviderDiscovery, a: AutoConnect) => d.runti
 /** Is the provider a discovered item would create already connected? */
 export const isConnected = (kind: string, providers: Pick<ModelProvider, "kind">[]) => providers.some((p) => p.kind === kind);
 /** Apps that work right away without a model (the reassuring copy on Skip). */
-export const NO_MODEL_APPS = ["Browser", "Notes", "Files", "Editor", "Terminal", "Recipes", "Vault", "Team Board"];
+export const NO_MODEL_APPS = ["Browser", "Notes", "Files", "Editor", "Terminal", "Recipes", "Vault", "Board"];
 
 // ---------------------------------------------------------------- 1-click team portal
 export const DEFAULT_LISTEN = "127.0.0.1:7420";
@@ -327,8 +332,8 @@ export function groupSummary(g: AgentGroup): string {
 /** The model step's line when tools are installed but none can be used yet, so it never says "nothing found" above their rows. */
 export function notReadySummary(agents: Pick<DetectedAgent, "id" | "name" | "state">[]): string {
   const signIn = [...new Set(agents.filter((a) => a.state === "needsSignIn").map((a) => a.name))];
-  return signIn.length && signIn.length < 3 ? `Sign in to ${agentSummary(signIn.map((name) => ({ name })))}, add a key below, or skip for now.`
-    : "None of these is ready yet. Add a key below, or skip for now.";
+  return signIn.length && signIn.length < 3 ? `Sign in to ${agentSummary(signIn.map((name) => ({ name })))}, add a key below, or do it later.`
+    : "None of these is ready yet. Add a key below, or do it later.";
 }
 
 export function foundSummary(names: string[]): string {

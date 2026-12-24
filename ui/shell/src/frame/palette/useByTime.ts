@@ -17,6 +17,8 @@ const NONE: readonly string[] = [];
 export interface ByTimeNow {
   items: PaletteItem[]; failed: readonly string[];
   place: (groups: PaletteGroup[], keep?: number) => PaletteGroup[];
+  /** The words to mark in the preview of a row it found: what was looked for, not the "today" and "did" around it. Null for any other row. */
+  marks: (it: PaletteItem) => string | null;
   /** Return on a row of its own; false for any other row. */
   run: (it: PaletteItem) => boolean;
 }
@@ -24,6 +26,8 @@ export interface ByTimeOptions {
   on: boolean; q: string; actions: readonly ActionInfo[]; workspace: string; context?: Context;
   /** Which opening of the launcher this is: a floating one shown again asks again. */
   opening: number;
+  /** Somebody else may see the screen: what is private is counted, not named (othersLook.ts). */
+  hide: boolean;
   /** Rows are about to come in, so the selected one can be followed. */
   before: () => void;
   make: (hits: readonly CrossHit[]) => PaletteItem[];
@@ -33,7 +37,7 @@ export interface ByTimeOptions {
   type: (words: string) => void;
 }
 
-export function useByTime({ on, q, actions, workspace, context, opening, before, make, sessions, type }: ByTimeOptions): ByTimeNow {
+export function useByTime({ on, q, actions, workspace, context, opening, hide, before, make, sessions, type }: ByTimeOptions): ByTimeNow {
   const r = useMemo(() => readingAt(Date.now(), !!sessions), [q, on, opening, !!sessions]);
   const read = useMemo((): ByTime | null => (on ? readByTime(q, r) : null), [on, q, r]);
   const key = read && (byTimeSources(read, actions).size || (sessions && byTimeRows(read))) ? JSON.stringify([workspace, opening, read]) : "";
@@ -53,10 +57,11 @@ export function useByTime({ on, q, actions, workspace, context, opening, before,
     return () => { live = false; clearTimeout(t); };
   }, [key, actions, !!sessions, sessions?.read]);
   const answer = key && got?.key === key ? got.answer : null;
-  const items = useMemo(() => (key && read ? byTimeItems(read, answer, r, all === key, make) : []), [key, answer, all]);
+  const items = useMemo(() => (key && read ? byTimeItems(read, answer, r, all === key, make, hide) : []), [key, answer, all, hide]);
   const failed = answer?.failed ?? NONE;
   return useMemo(() => ({
     items, failed,
+    marks: (it) => (read && items.some((i) => i.id === it.id) ? read.words : null),
     place: (groups, keep) => placeByTime(groups, key ? read : null, items, r.now, keep),
     run: (it) => {
       const d = byTimeOf(it);

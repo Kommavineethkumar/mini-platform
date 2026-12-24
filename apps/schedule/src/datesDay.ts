@@ -1,6 +1,6 @@
 // The dates of the apps the person picked (appDates.ts), for the launcher's answer about a day or a week ("friday", "next week").
 // Only for the person: another app or an assistant is refused, as the apps refuse them (`mayReadDates`). Nothing is kept.
-import { DATES_LIMITS, findDatesProviders, mayReadDates, parseDatesInput, parseDatesList, type DateItem } from "@mini/sdk/dates";
+import { DATES_LIMITS, findDatesProviders, mayReadDates, parseDatesInput, parseDatesList, type DateItem, type DatesInput } from "@mini/sdk/dates";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { PICKED_KEY, parsePicked } from "./appDates";
 import { labsOf } from "./labs";
@@ -18,7 +18,11 @@ export interface DatesDay {
 export const mayAskDates = (actor: { kind?: string } | undefined, task: unknown): boolean => actor?.kind === "user" && mayReadDates(actor, task);
 
 export async function datesDay(input: unknown, ctx: Pick<WorkerCtx, "cap" | "invoke" | "settings">): Promise<DatesDay> {
-  const range = parseDatesInput(input);
+  return pickedDates(parseDatesInput(input), ctx);
+}
+
+/** What the picked apps have on these days, soonest first; nothing while the switch is off. Also for the morning note (datesMorning.ts). */
+export async function pickedDates(range: DatesInput, ctx: Pick<WorkerCtx, "cap" | "invoke" | "settings">): Promise<DatesDay> {
   if (!labsOf(ctx.settings).appDates) return { dates: [] };
   const picked = parsePicked((await ctx.cap<{ value?: unknown } | null>("storage.kv", "get", { key: PICKED_KEY }))?.value);
   if (!picked.length) return { dates: [] };

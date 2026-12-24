@@ -28,6 +28,8 @@ vi.mock("../core/suggest", async (orig) => {
   return { ...real, suggest: (q: string, inp: Parameters<typeof real.suggest>[1]) => { suggestCalls.push(q); return real.suggest(q, inp); } };
 });
 const { Omnibox } = await import("./Omnibox");
+const { pageLinksIndex } = await import("../pageLinks");
+const { buildPageLinks } = await import("../core/pageLinks");
 
 let root: HTMLDivElement;
 const input = () => {
@@ -1120,13 +1122,40 @@ describe("Omnibox Shift+Enter and Copy link", () => {
     expect(s.onGo).not.toHaveBeenCalled();
   });
 
-  it("still asks Mini on Command+Shift+Enter", async () => {
-    const s = spies();
-    await mount(s);
+  it("asks Mini on Command+Enter, and gives it a job in the background on Command+Shift+Enter", async () => {
+    const s = spies(), onJob = vi.fn();
+    await mount(s, undefined, { onJob });
     await type("what is this");
     await press({ key: "Enter", shiftKey: true, metaKey: true });
-    expect(s.onAsk).toHaveBeenCalledExactlyOnceWith("what is this");
+    expect(onJob).toHaveBeenCalledExactlyOnceWith("what is this");
+    expect(s.onAsk).not.toHaveBeenCalled();
+    await act(async () => { input().focus(); });
+    await type("what is that");
+    await press({ key: "Enter", metaKey: true });
+    expect(s.onAsk).toHaveBeenCalledExactlyOnceWith("what is that");
     expect(s.onGo).not.toHaveBeenCalled();
+  });
+
+  it("offers a job as a row under the search, and starts it from there", async () => {
+    const s = spies(), onJob = vi.fn();
+    await mount(s, undefined, { onJob });
+    await type("find the ferry times for Sunday");
+    expect(shownRows().at(-1)).toBe("Let Mini do it: find the ferry times for Sunday");
+    for (let i = 1; i < shownRows().length; i++) await press({ key: "ArrowDown" });
+    await press({ key: "Enter" });
+    expect(onJob).toHaveBeenCalledExactlyOnceWith("find the ferry times for Sunday");
+    expect(s.onGo).not.toHaveBeenCalled();
+  });
+
+  it("starts none where it may not, and keeps the words in the field", async () => {
+    const s = spies();
+    await mount(s);
+    await type("find the ferry times for Sunday");
+    expect(shownRows().join()).not.toContain("Let Mini do it");
+    await press({ key: "Enter", shiftKey: true, metaKey: true });
+    expect(s.onAsk).not.toHaveBeenCalled();
+    expect(s.onGo).not.toHaveBeenCalled();
+    expect(input().value).toBe("find the ferry times for Sunday");
   });
 
   it("does nothing on Shift+Enter in an empty field", async () => {
@@ -1198,5 +1227,21 @@ describe("The team's pages", () => {
       await act(async () => { ([...root.querySelectorAll('[role="option"]')].at(-1) as HTMLElement).click(); });
       expect(go.mock.calls[0]?.[0]).toBe("https://tides.example/tables");
     } finally { teamPages.value = []; }
+  });
+});
+
+describe("Omnibox: a page found by what links to it", () => {
+  afterEach(() => { pageLinksIndex.value = null; });
+  it("says under the page where it is linked, also for one the Browser never opened, and opens it on a press", async () => {
+    pageLinksIndex.value = buildPageLinks([{ appId: "dev.mini.notes", appName: "Notes", items: [{ id: "n1", title: "Harbor walk", kind: "Note", open: { view: "main" }, pages: ["https://pier.invalid/times"] }] }]);
+    const go = vi.fn();
+    await show("https://example.com/path", go);
+    await act(async () => { input().focus(); });
+    await type("harbor");
+    const row = [...root.querySelectorAll<HTMLElement>('[role="option"]')].at(-1);
+    expect(shownRows()).toEqual(["harbor", "pier.invalid/times"]);
+    expect(row?.textContent).toContain("Linked in Harbor walk · Note");
+    await act(async () => { row?.click(); });
+    expect(go).toHaveBeenCalledExactlyOnceWith("https://pier.invalid/times");
   });
 });

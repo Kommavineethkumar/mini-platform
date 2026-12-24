@@ -8,7 +8,7 @@
 
 use crate::state::HostState;
 use mini_contract::{now_ms, Actor, ErrorCode, Event, MiniError, MiniResult};
-use mini_store::{HistoryQuery, Store};
+use mini_store::{HistoryQuery, Store, UnplacedVisit};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex, Weak};
 
@@ -77,6 +77,13 @@ const BROWSER_HISTORY_KEY: &str = "browser.history";
 /// What the Browser keeps for agents, one key per web site: this prefix and then the site's origin. It must match
 /// `KV.agentStoragePrefix` in apps/browser/src/core/types.ts.
 const BROWSER_AGENT_STORAGE_PREFIX: &str = "browser.agentStorage.";
+/// The words of pages a person read (Labs, Find pages by what they said). It must match `WORDS_PREFIX` in
+/// apps/browser/src/core/pageWordsStore.ts, which says what the rows are: `p.` and `w.` hold one page each.
+const BROWSER_PAGE_WORDS_PREFIX: &str = "browser.pageWords.";
+
+/// What the person typed on pages (Labs, Keep what you type), one key per text box. It must match `KV.typedPrefix` in
+/// apps/browser/src/core/types.ts. It goes with the history of the pages it was typed on.
+const BROWSER_TYPED_PREFIX: &str = "browser.typed.";
 
 fn org_number(area: &serde_json::Map<String, Value>, class: &str, which: &str) -> Option<i64> {
     let flat = format!("retention.{class}.{which}");
@@ -245,6 +252,11 @@ pub fn sweep(state: &HostState, now: i64) -> MiniResult<Value> {
             let cutoff = now - h_days * DAY_MS;
             n += state.store.history_delete_before(cutoff)?;
             n += rewrite_browser_history(state, |e| e["visitedAt"].as_i64().is_some_and(|at| at < cutoff))?;
+            // The words of a page go when it was last read that long ago. The Browser tidies its list when it next looks.
+            for kind in ["p.", "w."] {
+                let prefix = format!("{BROWSER_PAGE_WORDS_PREFIX}{kind}");
+                skip_moving(crate::apps::migrate::app_write(state, BROWSER_APP, || state.store.kv_delete_older(BROWSER_APP, &prefix, cutoff)))?;
+            }
             forget_run_names(state);
         }
         report["history"] = json!(n);
@@ -353,6 +365,42 @@ pub fn delete_history_profile(state: &HostState, profile: &str) -> MiniResult<us
     })
 }
 
+/// Delete one workspace's browsing history (Labs: History by workspace): the visits that say they were made there, the Browser's own
+/// list of that workspace, and the host's rows for exactly the visits in that list. `left` is how many visits in the range do not say
+/// their workspace and are still kept: nobody can tell whose they are, so the page says so instead of guessing.
+pub fn clear_history_workspace(state: &HostState, workspace: &str, since: Option<i64>) -> MiniResult<Value> {
+    off_worker(|| {
+        // Before anything goes: a Browser that is being updated answers "try again", and its list would otherwise stay.
+        ensure_browser_data_writable(state)?;
+        let ns = format!("app:{BROWSER_APP}:{workspace}");
+        let in_range = |e: &Value| since.is_none_or(|s| e["visitedAt"].as_i64().unwrap_or(0) >= s);
+        let own = state.store.kv_get(&ns, BROWSER_HISTORY_KEY)?;
+        let own: Vec<UnplacedVisit> = own
+            .as_ref()
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|e| in_range(e))
+            .filter_map(|e| {
+                Some(UnplacedVisit {
+                    url: e["url"].as_str()?.into(),
+                    visited_at: e["visitedAt"].as_i64()?,
+                    kind: if e["by"] == "agent" { "agent" } else { "person" },
+                    profile: e["profile"].as_str().map(String::from),
+                })
+            })
+            .collect();
+        let mut host = state.store.history_delete_unplaced(&own)?;
+        host += state.store.history_delete_workspace(workspace, since)?;
+        let app = rewrite_browser_list(state, &ns, in_range, || state.store.kv_get(&ns, BROWSER_HISTORY_KEY))?;
+        let left = state.store.history_count_unplaced(since)?;
+        forget_run_names(state);
+        let _ = state.store.checkpoint();
+        state.log(&Actor::User, None, "history.cleared", None, "Browsing history cleared", "ok", json!({ "host": host, "app": app, "agentOnly": false, "since": since }), None, None);
+        Ok(json!({ "cleared": host + app, "host": host, "browserApp": app, "left": left }))
+    })
+}
+
 /// Answers with the plain "the Browser is updating, try again" error while the Browser's data is being moved to a new version,
 /// and with nothing otherwise. A delete that must not be skipped asks this first, so it can refuse before anything is deleted.
 pub fn ensure_browser_data_writable(state: &HostState) -> MiniResult<()> {
@@ -419,6 +467,22 @@ fn clear_history_now(state: &HostState, since: Option<i64>, agent_only: bool, ru
         let in_run = run.is_some_and(|r| e["actor"]["run"] == r);
         if run.is_some() { in_run } else if agent_only { agent } else { since.is_none_or(|s| at >= s) }
     })?;
+    // An agent's visits hold nothing the person typed. A text typed in since `since` was last written in that time.
+    if !agent_only && run.is_none() {
+        let n = skip_moving(crate::apps::migrate::app_write(state, BROWSER_APP, || state.store.kv_delete_since(BROWSER_APP, BROWSER_TYPED_PREFIX, since.unwrap_or(i64::MIN))))?;
+        if n > 0 {
+            // The prefix, not each key: an open Browser reads what is left.
+            state.emit(Event::new("storage.changed", json!({ "prefix": BROWSER_TYPED_PREFIX })).for_app(BROWSER_APP));
+        }
+    }
+    // With all of the history goes what pages said, in every workspace. For a part of it, or in a workspace whose Browser is not
+    // open, the Browser compares its pages with the visits that are left (apps/browser/src/pageWords.ts `tieToHistory`).
+    if run.is_none() && !agent_only && since.is_none() {
+        let words = skip_moving(crate::apps::migrate::app_write(state, BROWSER_APP, || state.store.kv_delete_older(BROWSER_APP, BROWSER_PAGE_WORDS_PREFIX, i64::MAX)))?;
+        if words > 0 {
+            state.emit(Event::new("storage.changed", json!({ "prefix": BROWSER_PAGE_WORDS_PREFIX })).for_app(BROWSER_APP));
+        }
+    }
     forget_run_names(state);
     let _ = state.store.checkpoint();
     state.log(&Actor::User, None, "history.cleared", None, "Browsing history cleared", "ok", json!({ "host": host, "app": app, "agentOnly": agent_only, "since": since }), None, None);
@@ -720,6 +784,54 @@ mod tests {
         assert!(storage_changed(&mut rx).is_empty(), "nothing deleted, nothing said");
     }
 
+    /// What the person typed on pages goes with their history, all of it or from the time chosen, and never with an agent's visits.
+    #[test]
+    fn clearing_history_takes_what_was_typed_with_it() {
+        let (_dir, state) = host();
+        let ns = "app:dev.mini.browser:local:ws_1";
+        let left = || state.store.kv_list(ns, "browser.typed").unwrap();
+        for k in ["browser.typed.a", "browser.typed.b", "browser.typedOff"] {
+            state.store.kv_set(ns, k, &json!({ "text": "x" })).unwrap();
+        }
+        super::clear_history(&state, None, true, None).unwrap();
+        super::clear_history(&state, None, false, Some("run_1")).unwrap();
+        super::clear_history(&state, Some(super::now_ms() + 60_000), false, None).unwrap();
+        assert_eq!(left().len(), 3, "an agent's visits, a run and a later time take nothing");
+        let mut rx = state.events.subscribe();
+        super::clear_history(&state, Some(super::now_ms() - 60_000), false, None).unwrap();
+        assert_eq!(left(), vec!["browser.typedOff".to_string()], "the sites it is turned off for stay");
+        let seen = storage_changed(&mut rx);
+        assert_eq!(seen.iter().filter(|p| p.get("prefix") == Some(&json!(super::BROWSER_TYPED_PREFIX))).count(), 1);
+        state.store.kv_set(ns, "browser.typed.c", &json!({ "text": "x" })).unwrap();
+        super::clear_history(&state, None, false, None).unwrap();
+        assert_eq!(left().len(), 1);
+    }
+
+    /// The person's own export says where a page was visited; what an agent takes out does not, though it lists the page.
+    #[test]
+    fn an_export_for_an_agent_leaves_out_where_a_page_was_visited() {
+        let (_dir, state) = host();
+        let visit: mini_store::HistoryEntry = serde_json::from_value(json!({ "id": "v1", "url": "https://a.example/", "title": "A", "visitedAt": 1, "actor": { "kind": "person" }, "workspace": "ws_sentinel" })).unwrap();
+        state.store.history_insert(&visit).unwrap();
+        assert_eq!(crate::dataapi::build_export(&state, true).unwrap()["history"][0]["workspace"], "ws_sentinel");
+        let agents = crate::dataapi::build_export(&state, false).unwrap();
+        assert_eq!(agents["history"][0]["url"], "https://a.example/");
+        assert!(!agents["history"].to_string().contains("ws_sentinel"));
+    }
+
+    /// A Browser that is being updated: nothing goes, so the person can simply try again.
+    #[test]
+    fn clearing_one_workspace_waits_for_an_updating_browser() {
+        let (_dir, state) = host();
+        state.store.history_insert(&serde_json::from_value(json!({ "id": "v1", "url": "https://a.example/", "title": "A", "visitedAt": 1, "actor": { "kind": "person" }, "workspace": "ws_a" })).unwrap()).unwrap();
+        {
+            let _hold = crate::apps::migrate::Hold::new(&state, "dev.mini.browser");
+            assert!(super::clear_history_workspace(&state, "ws_a", None).is_err());
+            assert_eq!(state.store.history_count().unwrap(), 1);
+        }
+        assert_eq!(super::clear_history_workspace(&state, "ws_a", None).unwrap()["host"], 1);
+    }
+
     /// Clearing history rewrites the Browser's own list through compare-and-swap, keeps what does not match, counts what went,
     /// and tells the Browser in that workspace so it reads the list again rather than writing back its cached copy.
     #[test]
@@ -742,6 +854,44 @@ mod tests {
         assert_eq!(seen.len(), 1, "only the workspace whose list changed: {seen:?}");
         assert_eq!(seen[0]["workspace"], "local:ws_1");
         assert_eq!(seen[0]["key"], super::BROWSER_HISTORY_KEY);
+    }
+
+    /// What pages said (Labs, Find pages by what they said) goes with all of the history, in every workspace, and with its time
+    /// limit. A clear of the last hour, or of the agent's visits, leaves it to the Browser, which knows which pages those were.
+    #[test]
+    fn the_words_of_pages_go_with_the_history() {
+        let (_dir, state) = host();
+        let (one, two) = ("app:dev.mini.browser:local:ws_1", "app:dev.mini.browser:local:ws_2");
+        let fill = || {
+            for ns in [one, two] {
+                for key in ["i.a", "p.a0", "w.a0"] {
+                    state.store.kv_set(ns, &format!("{}{key}", super::BROWSER_PAGE_WORDS_PREFIX), &json!({ "text": "x" })).unwrap();
+                }
+            }
+            state.store.kv_set(one, "browser.pageWordsKeeping", &json!(true)).unwrap();
+            state.store.kv_set("app:dev.mini.notes:local:ws_1", "browser.pageWords.p.a0", &json!(1)).unwrap();
+        };
+        let left = |ns: &str| state.store.kv_list(ns, super::BROWSER_PAGE_WORDS_PREFIX).unwrap().len();
+        fill();
+        super::clear_history(&state, None, true, None).unwrap();
+        super::clear_history(&state, None, false, Some("run_1")).unwrap();
+        super::clear_history(&state, Some(1), false, None).unwrap();
+        assert_eq!((left(one), left(two)), (3, 3));
+        let mut rx = state.events.subscribe();
+        super::clear_history(&state, None, false, None).unwrap();
+        assert_eq!((left(one), left(two)), (0, 0));
+        let seen = storage_changed(&mut rx);
+        assert!(seen.iter().any(|e| e.get("prefix") == Some(&json!(super::BROWSER_PAGE_WORDS_PREFIX))), "{seen:?}");
+        assert!(state.store.kv_get(one, "browser.pageWordsKeeping").unwrap().is_some(), "only the pages");
+        assert_eq!(left("app:dev.mini.notes:local:ws_1"), 1, "another app's rows stay");
+
+        fill();
+        state.store.setting_set("retention.history.days", &json!(30)).unwrap();
+        let now = mini_contract::now_ms();
+        super::sweep(&state, now + 29 * super::DAY_MS).unwrap();
+        assert_eq!(left(one), 3, "not yet");
+        super::sweep(&state, now + 31 * super::DAY_MS).unwrap();
+        assert_eq!((left(one), left(two)), (1, 1), "the list stays, for the Browser to tidy");
     }
 
     /// The swap is made against the list that was read: a list changed since (a visit the Browser saved meanwhile) is not
@@ -783,6 +933,7 @@ mod tests {
             title: id.into(),
             visited_at: 10,
             actor: mini_store::HistoryActor { kind: "agent".into(), run: Some(run.into()), app: None, profile: profile.map(String::from) },
+            workspace: None,
         };
         state.store.history_insert(&visit("v1", "run_p", Some("project-k"))).unwrap();
         state.store.history_insert(&visit("v2", "run_other", None)).unwrap();

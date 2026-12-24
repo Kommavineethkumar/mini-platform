@@ -321,14 +321,14 @@ describe("cards the person answers", () => {
     expect(at()).toBe(box());
   });
 
-  it("Escape in Deny & steer goes back to its button", async () => {
+  it("Escape in No, do this instead goes back to its button", async () => {
     const step = { ...waiting, action: "fixture.read.v1" };
     const c = { state: { conv: { id: "x" }, runs: { run: { status: "waiting", steps: [step] } } }, session: { snapshot: { running: true, runId: "run" }, stop: vi.fn(), idle: async () => {} }, send: vi.fn(), addPermissionRule: vi.fn() };
     await act(() => render(<RequestCard c={c as never} step={step} runId="run" />, root));
-    await press(button("Deny & steer…"));
+    await press(button("No, do this instead…"));
     expect(at().tagName).toBe("INPUT");
     await key("Escape");
-    expect(at()).toBe(button("Deny & steer…"));
+    expect(at()).toBe(button("No, do this instead…"));
   });
 });
 

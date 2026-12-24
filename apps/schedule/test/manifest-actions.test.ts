@@ -14,6 +14,13 @@ const find = (id: string): Action => {
   return a;
 };
 
+// A bad merge once put the second view inside the first one's slots: the file still parsed, and Mini refused to install Schedule.
+it("has two views, each with slots that are plain names", () => {
+  const { views } = manifest as unknown as { views: { id: string; slots: unknown[]; default: unknown }[] };
+  expect(views.map((v) => v.id)).toEqual(["main", "meeting"]);
+  for (const v of views) { expect(v.slots.every((s) => typeof s === "string")).toBe(true); expect(v.slots).toContain(v.default); }
+});
+
 describe("the manifest's actions for Chat", () => {
   it("the manifest declares both actions with the right side effect and handler, and every description is under 1024 characters", () => {
     const list = find("schedule.events.list.v1");
@@ -23,8 +30,8 @@ describe("the manifest's actions for Chat", () => {
     const create = find("schedule.event.create.v1");
     expect(CREATE_ACTION).toBe("schedule.event.create.v1");
     expect(create).toMatchObject({ handler: "ui", sideEffect: "local" });
-    expect(Object.keys(create.input.properties)).toEqual(["title", "date", "time", "minutes", "notes", "link", "about"]);
-    expect(create.input.required).toEqual(["title", "date", "time"]);
+    expect(Object.keys(create.input.properties)).toEqual(["title", "date", "time", "until", "minutes", "notes", "link", "from", "about"]);
+    expect(create.input.required).toEqual(["title", "date"]);
     expect(create.output.required).toEqual(["created"]);
     // Nobody can be invited and nothing can be repeated through it.
     expect(Object.keys(create.input.properties)).not.toContain("attendees");
@@ -37,9 +44,16 @@ describe("the manifest's actions for Chat", () => {
   it("the actions for planning a task say what they do: two reads, and one undo that names a single event", () => {
     expect(find("schedule.time.open.v1")).toMatchObject({ handler: "worker", sideEffect: "none", input: { required: ["minutes"] } });
     expect(find("schedule.about.list.v1")).toMatchObject({ handler: "worker", sideEffect: "none", input: { required: ["app", "tasks"] } });
+    expect(find("schedule.from.list.v1")).toMatchObject({ handler: "worker", sideEffect: "none", input: { properties: {} }, output: { required: ["events"] } });
     expect(find("schedule.origin.events.v1")).toMatchObject({ handler: "worker", sideEffect: "none", input: { required: ["app", "params"] }, output: { required: ["events"] } });
     expect(find("schedule.about.today.v1")).toMatchObject({ handler: "worker", sideEffect: "none", input: { properties: {} }, output: { required: ["tasks"] } });
+    expect(find("schedule.task.events.v1")).toMatchObject({ handler: "worker", sideEffect: "none", input: { required: ["ids"] }, output: { required: ["events", "asOf"] } });
     expect(find("schedule.event.undo.v1")).toMatchObject({ handler: "ui", sideEffect: "local", input: { required: ["id", "version"] } });
+    // Moving an event changes one thing; taking it off is asked about, also where an assistant may change things without asking.
+    expect(find("schedule.event.change.v1")).toMatchObject({ handler: "ui", sideEffect: "local", input: { required: ["id"] }, output: { required: ["changed"] } });
+    expect(find("schedule.event.remove.v1")).toMatchObject({ handler: "ui", sideEffect: "destructive", input: { required: ["id"] }, output: { required: ["removed"] } });
+    expect(find("schedule.about.free.v1")).toMatchObject({ handler: "ui", sideEffect: "local", input: { required: ["tasks", "events"] }, output: { required: ["freed"] } });
+    expect(find("schedule.about.restore.v1")).toMatchObject({ handler: "ui", sideEffect: "local", input: { required: ["key"] }, output: { required: ["restored"] } });
   });
 
   it("chatReadsPrivate defaults to false", () => {

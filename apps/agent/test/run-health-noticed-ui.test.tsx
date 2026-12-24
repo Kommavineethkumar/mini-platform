@@ -42,7 +42,7 @@ it("says one quiet line and keeps the rest behind Details", async () => {
   expect(marker()?.textContent).toContain("Noticed: a tool failed 3 times in this run.");
   expect(details()?.getAttribute("aria-expanded")).toBe("false");
   expect(root.textContent).not.toContain("What happened");
-  expect(root.textContent).not.toContain("It ran on its fallback model.");
+  expect(root.textContent).not.toContain("It ran on its backup model.");
 });
 
 it("names its Details button for what it opens", async () => {
@@ -58,7 +58,7 @@ it("opens Details to What happened and Also, and closes them again", async () =>
   await show(run(), fake());
   await click(details());
   expect(details()?.getAttribute("aria-expanded")).toBe("true");
-  for (const s of ["What happened", "A tool failed 3 times in this run.", `${TOOL}: 3 steps failed`, "Also", "It ran on its fallback model."]) expect(root.textContent).toContain(s);
+  for (const s of ["What happened", "A tool failed 3 times in this run.", `${TOOL}: 3 steps failed`, "Also", "It ran on its backup model."]) expect(root.textContent).toContain(s);
   await click(details());
   expect(root.textContent).not.toContain("What happened");
   await show(run(), fake({ state: "notice", notice: notice({ also: [] }) }));

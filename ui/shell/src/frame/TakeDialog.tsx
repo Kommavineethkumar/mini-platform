@@ -1,4 +1,5 @@
-// "Take to another project": where something of an app's own goes (state/takeStore.ts, CONTRACT § 5 `places.take`). One list, run from
+// "Take to another project": where something of an app's own goes (state/takeStore.ts, CONTRACT § 5 `places.take`), and where "Another
+// project…" in the "Send to…" window sends (frame/sendElsewhere.ts). Whoever asks brings the words. One list, run from
 // the keyboard by whichever holds it: the field that finds a place when there are many, else the list itself. A press on a row is the
 // whole choice: the place opens, and the app asks there before it adds anything. The mark slides under the pointer and the arrow
 // keys, after vibrant.design's "Playful Language Switcher Menu" (ozkan).
@@ -7,19 +8,18 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Icon, useScrollEdges } from "@mini/kit";
 import type { Place } from "../state/elsewhere";
 import { takeCard, type TakeCard } from "../state/takeStore";
-import { findPlaces, nowhereWords, placeAudience, placeKey, placeName, placeWhere, staysWords, takeWords } from "../state/takeTo";
+import { findPlaces, placeAudience, placeKey, placeName, placeWhere } from "../state/takeTo";
 import { WorkspaceMosaic } from "./sidebar/WorkspaceMosaic";
 import "./intents.css";
 import "./takeDialog.css";
 
 /** With more places than this there is a field to find one. */
 const FIND_ROWS = 7;
-const TITLE = "Take to another project";
 
 const PlaceIcon = ({ p }: { p: Place }) => <span class="tk-icon" aria-hidden="true">{p.kind === "project" ? <Icon name="flag" size={15} /> : <WorkspaceMosaic seed={p.context.workspace} />}</span>;
 
 function Card({ card }: { card: TakeCard }) {
-  const { ask: { carries, what }, places, stays, choose } = card;
+  const { words: { title, goes, lines, stays, nowhere, leave = "Cancel" }, places, choose } = card;
   const [sel, setSel] = useState(0);
   const [q, setQ] = useState("");
   const [mark, setMark] = useState<{ y: number; h: number } | null>(null);
@@ -49,10 +49,10 @@ function Card({ card }: { card: TakeCard }) {
   };
   const active = { "aria-activedescendant": cur ? `tk-${at}` : undefined, onKeyDown: onKey };
   return (
-    <Dialog title={TITLE} sub={takeWords(carries, what)} width={460} onClose={() => choose(null)} canEscape={() => !find.current?.value} first={finds ? ".tk-find input" : places.length ? ".tk-list" : ".ic-foot .btn"}>
+    <Dialog title={title} sub={goes} width={460} onClose={() => choose(null)} canEscape={() => !find.current?.value} first={finds ? ".tk-find input" : places.length ? ".tk-list" : ".ic-foot .btn"}>
       <div class="ic">
-        {carries === "words" && !!what.lines?.length && (
-          <div class="ic-sent"><div class="ic-sent-lines">{what.lines.map((l, i) => <div key={i} class="ic-line-text">{l}</div>)}</div></div>
+        {!!lines?.length && (
+          <div class="ic-sent"><div class="ic-sent-lines">{lines.map((l, i) => <div key={i} class="ic-line-text">{l}</div>)}</div></div>
         )}
         {finds && (
           <div class="ic-find tk-find">
@@ -75,11 +75,11 @@ function Card({ card }: { card: TakeCard }) {
           </div>
         )}
         {finds && <div class="ic-none" role="status">{shown.length ? "" : `No project or workspace matches “${q.trim()}”.`}</div>}
-        {!places.length && stays && <p class="tk-none">{nowhereWords(stays)}</p>}
-        {stays && <p class="tk-stays">{staysWords(stays)}</p>}
+        {!places.length && nowhere && <p class="tk-none">{nowhere}</p>}
+        {stays && <p class="tk-stays">{stays}</p>}
         <div class="ic-foot">
           <span class="ic-count">{places.length ? "You see it there before anything is added." : ""}</span>
-          <Button size="sm" onClick={() => choose(null)}>{places.length ? "Cancel" : "Close"}</Button>
+          <Button size="sm" onClick={() => choose(null)}>{places.length ? leave : "Close"}</Button>
         </div>
       </div>
     </Dialog>

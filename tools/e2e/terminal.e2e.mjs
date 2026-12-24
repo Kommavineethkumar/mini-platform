@@ -36,8 +36,9 @@ try {
   await check("default settings (Renderer = auto): auto-starts a first session; prompt and command output read from the terminal buffer, the painted screen not blank", async () => {
     const v = await t.open("dev.mini.terminal", { w: 1000, h: 560 });
     try {
-      await v.frame.waitForSelector(".srow");
-      assert.equal(await v.frame.locator(".srow").count(), 1);
+      // One session stands in its tab alone; the Sessions list comes with the second.
+      await v.frame.waitForSelector('.tab-strip [role="tab"]');
+      assert.equal(await v.frame.locator('.tab-strip [role="tab"]').count(), 1);
       const pane = v.frame.locator(".pane-term:not(.hidden)");
       await waitBuffer(PROMPT);
       const kind = await pane.getAttribute("data-renderer");
@@ -62,8 +63,8 @@ try {
 
   const { page, frame } = await t.open("dev.mini.terminal", { w: 1000, h: 560, settings: DOM_RENDERER });
   await check("the DOM renderer shows the first session (reattached) and a prompt", async () => {
-    await frame.waitForSelector(".srow");
-    assert.equal(await frame.locator(".srow").count(), 1);
+    await frame.waitForSelector('.tab-strip [role="tab"]');
+    assert.equal(await frame.locator('.tab-strip [role="tab"]').count(), 1);
     await waitText(frame, PROMPT);
   });
 
@@ -82,7 +83,7 @@ try {
   });
 
   await check("a second session, switching, and background sessions keep running", async () => {
-    await frame.click('aside[aria-label="Sessions"] button[aria-label="New terminal session"]');
+    await frame.click('button[aria-label^="New tab ("]');
     await frame.waitForFunction(() => document.querySelectorAll(".srow").length === 2);
     await frame.click(".pane-term:not(.hidden) .xterm");
     await page.keyboard.type("echo second-session\n");
@@ -123,14 +124,14 @@ try {
     await again.frame.click(".srow >> nth=0");
     await waitText(again.frame, /hello-42/);
     await snap(again.page, "terminal-dark-reattached");
-    // select a line, right-click: copy / explain it (an ask.agent intent; the shell picks the handler)
+    // select a line, right-click: copy / ask about it (an ask.agent intent; the shell picks the handler)
     const row = again.frame.locator(".pane-term:not(.hidden) .xterm-rows > div", { hasText: "hello-42" }).first();
     const box = await row.boundingBox();
     await again.page.mouse.click(box.x + 20, box.y + box.height / 2, { clickCount: 3 });
     await again.page.mouse.click(box.x + 20, box.y + box.height / 2, { button: "right" });
     await again.frame.waitForSelector('[role="menu"]');
     await snap(again.page, "terminal-menu-dark");
-    await again.frame.locator('[role="menuitem"]', { hasText: "Explain this error" }).dispatchEvent("click");
+    await again.frame.locator('[role="menuitem"]', { hasText: "Ask the agent" }).dispatchEvent("click");
     await again.page.waitForFunction(() => window.__shell.messages.some((m) => m.type === "intent.send"));
     const it = await again.page.evaluate(() => window.__shell.messages.find((m) => m.type === "intent.send"));
     assert.equal(it.intent, "ask.agent");

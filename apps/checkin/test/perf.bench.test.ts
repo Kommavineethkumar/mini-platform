@@ -66,6 +66,7 @@ describe("checkin worker perf baseline & regression guard", () => {
     const elapsedMs = performance.now() - t0;
     console.log(JSON.stringify({ bench: "checkin.widget_150signoffs_20checks", elapsedMs: +elapsedMs.toFixed(2), stats }));
     expect(out.items?.length).toBeGreaterThan(0);
-    expect(stats.totalKvRpcs).toBeLessThanOrEqual(6);
+    // 5 room prefix lists (signoffs + waitsHere's 4 rooms) + 2 gets (checks index + looked) + 2 getMany batches = 9 RPCs (vs ~195+ unbatched)
+    expect(stats.totalKvRpcs).toBeLessThanOrEqual(10);
   });
 });

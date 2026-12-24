@@ -50,7 +50,14 @@
 /* As tall as the list of places that takes its room when there are projects too. */
 .voice .deb-field > p { display: flex; align-items: center; min-height: var(--field-h); font-size: var(--fs-body); }
 .voice .deb-draft .deb-where { margin-top: calc(-1 * var(--sp-25)); }
-.voice .task-who > input.inp { flex: 0 1 180px; width: auto; min-width: 0; }
+/* Who it is for (WhoFor.tsx): the box, what is said of the name, and the people it fits. */
+.voice .who-for { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.voice .task-who > .who-for { flex: 1 1 100%; }
+.voice .who-name { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; }
+.voice .who-name > .inp { flex: 0 1 240px; width: auto; min-width: 0; }
+.voice .who-said { margin: 0; overflow-wrap: anywhere; }
+.voice .who-said:empty { display: none; }
+.voice :is(.who-pick .btn, .who-tell) { max-width: 100%; min-width: 0; }
 
 /* Handoffs the team shared (Handoffs.tsx): what is still open and the list under the card, and one opened. */
 .voice .ho-team { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
@@ -84,6 +91,10 @@
 .voice .ho-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
 .voice .ho-form { display: flex; flex-direction: column; gap: var(--sp-2); }
 .voice .ho-note { color: var(--ink); }
+/* Which tasks go to the Board (ToBoard.tsx). */
+.voice .ho-board { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.voice .ho-board ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-25); }
+.voice .ho-board li > .who-for { margin-top: var(--sp-15); }
 .voice .ho-words { padding: var(--sp-1) var(--sp-2); line-height: var(--lh-loose); }
 .voice .ho-foot { margin-inline-start: calc(-1 * var(--sp-2)); }
 @media (forced-colors: active) { .voice .ho-new::before { forced-color-adjust: none; background: Highlight; } }
@@ -92,6 +103,7 @@
 .voice .say-list .mini-lr-actions { opacity: 1; }
 .voice .say-box, .voice .say-form { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
 .voice .say-box > .btns { align-items: center; }
+.voice .say-problem { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); min-width: 0; }
 .voice .say-interim { overflow-wrap: anywhere; }
 .voice .say-words { flex: none; margin: 0; font-size: var(--fs-lg); }
 
@@ -111,3 +123,7 @@
 /* It is only marked here, not something to press. The room is for what stands over the page while it is read. */
 .voice .ho-read { scroll-margin-block: calc(4 * var(--sp-6)) calc(8 * var(--sp-6)); }
 @media (forced-colors: active) { .voice .ho-list li[data-reading] { outline: 1px solid Highlight; outline-offset: -1px; } }
+/* A line's menu stands level with its tick; the day a task is due stands under its words. */
+.voice .line-row > .icon-btn { flex: none; margin-top: var(--sp-05); }
+.voice .line-body > .line-due { padding-inline-start: var(--sp-25); }
+.voice .deb-keep { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); min-width: 0; }

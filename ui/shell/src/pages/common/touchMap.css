@@ -62,8 +62,8 @@ button.cmap-tile[aria-disabled="true"] { cursor: default; }
 .cmap-undo { font-size: var(--fs-meta); color: var(--muted); padding: 0 var(--sp-05); overflow-wrap: anywhere; }
 .cmap-undo-btn { border: 0; padding: 0; background: none; font: inherit; font-weight: var(--fw-semibold); color: var(--accent-text); cursor: default; text-decoration: underline; text-underline-offset: var(--sp-05); }
 /* The brief map (before installing): the button that lights the parts the app can't reach too. */
-.cmap-more { margin-inline-start: var(--sp-1); border: 0; padding: 0; background: none; font: inherit; font-weight: var(--fw-semibold); color: var(--accent-text); cursor: default; text-decoration: underline; text-underline-offset: 2px; }
-.cmap-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+.cmap-more, .cmap-says-more { margin-inline-start: var(--sp-1); border: 0; padding: 0; background: none; font: inherit; font-weight: var(--fw-semibold); color: var(--accent-text); cursor: default; text-decoration: underline; text-underline-offset: 2px; }
+.cmap-more:focus-visible, .cmap-says-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
 .cmap-undo-btn[aria-disabled="true"] { cursor: default; color: var(--muted); }
 .cmap-undo-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
 /* Under a finger a tile that can be pressed, and Undo, are as tall as any button. */
@@ -82,19 +82,24 @@ button.cmap-tile[aria-disabled="true"] { cursor: default; }
 /* The map and "In plain words": stacked by default, side by side from 680px (screen 14's 1.55 : 1). */
 .cmap-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); align-items: start; }
 .cmap-mapcol { min-width: 0; }
-.cmap-says { min-width: 0; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); }
+.cmap-says { min-width: 0; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); }
 .cmap-says-h { font-weight: var(--fw-semibold); font-size: var(--fs-body); margin-bottom: var(--sp-1); }
 .cmap-says ul { list-style: none; margin: 0; padding: 0; }
 .cmap-says li {
   display: flex; gap: var(--sp-2); align-items: flex-start;
-  padding: var(--sp-15) var(--sp-1); border-top: 1px solid var(--hair); border-radius: var(--r-sm);
+  padding: var(--sp-15) var(--sp-1); border-top: 1px solid var(--hair-0);
   font-size: var(--fs-sm); line-height: var(--lh);
   transition: background-color var(--dur-base) var(--ease);
 }
 .cmap-says li:first-child { border-top: 0; }
-.cmap-says li[data-current] { background: var(--sel); }
+.cmap-says li[data-current] { background: var(--sel); border-radius: var(--r-sm); }
 .cmap-says-text { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; overflow-wrap: anywhere; }
 .cmap-says-why, .cmap-says-notes { font-size: var(--fs-meta); color: var(--muted); }
+/* A long reason, two lines until "More" (an installed app's page). */
+.cmap-says-reason { display: block; }
+.cmap-says-reason[data-folded] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.cmap-says .cmap-says-more { margin-inline-start: 0; }
+:root[data-pointer="coarse"] .cmap-says-more { min-height: var(--hit-sm); padding-inline-end: var(--sp-2); }
 .cmap-dot { width: 8px; height: 8px; flex: none; margin-top: var(--sp-15); border-radius: var(--r-round); background: var(--sys-accent); }
 .cmap-dot[data-amber] { background: var(--warn-ink); border-radius: var(--r-2xs); transform: rotate(45deg); }
 .cmap-dot[data-new] { outline: 2px solid color-mix(in srgb, var(--sys-accent) 35%, transparent); outline-offset: 1px; }
@@ -124,6 +129,7 @@ button.cmap-tile[aria-disabled="true"] { cursor: default; }
 .cmap[data-form="compact"] .cmap-legend { gap: var(--sp-2); }
 
 @media (forced-colors: active) {
+  .cmap-says, .cmap-use { border: 1px solid CanvasText; }
   .cmap-says li[data-current] { outline: 1px solid Highlight; }
   .cmap-tile { border: 1px solid CanvasText; }
   .cmap-tile[data-state="lit"] { border: 2px solid Highlight; }
@@ -145,7 +151,7 @@ button.cmap-tile[aria-disabled="true"] { cursor: default; }
 .cmap-tile[data-state="lit"][data-use="quiet"]:not(:focus-visible) { box-shadow: none; outline: 1px dashed var(--cmap-lit-line); outline-offset: -1px; }
 .cmap-tile[data-state="lit"][data-amber][data-use="quiet"]:not(:focus-visible) { outline-color: var(--cmap-amber-line); }
 .cmap-key[data-k="quiet"] { background: none; outline: 1px dashed var(--cmap-lit-line); outline-offset: -1px; }
-.cmap-use { padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-sm); line-height: var(--lh); }
+.cmap-use { padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); font-size: var(--fs-sm); line-height: var(--lh); }
 .cmap-use p { margin: 0 0 var(--sp-1); overflow-wrap: anywhere; }
 .cmap-use p:last-child { margin-bottom: 0; color: var(--muted); font-size: var(--fs-meta); }
 @media (forced-colors: active) { .cmap-tile[data-state="lit"][data-use="quiet"] { border-style: dashed; } }

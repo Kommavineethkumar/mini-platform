@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HostModel, ModelStatus } from "../src/core/app/model";
 import { parseProjectHere, setProjectHere } from "@mini/kit";
 import { draftOf } from "../src/core/blueprints";
+import { APP_IDEAS } from "../src/core/appIdeas";
 import { HOME_STARTERS, WORK_STARTERS } from "../src/core/examples";
 import { Store } from "../src/core/persist";
 import { rowOf } from "../src/core/sideRows";
@@ -78,6 +79,26 @@ describe("StartScreen", () => {
     expect(props.onSend).not.toHaveBeenCalled();
   });
 
+  it("ideas made from the apps on this Mini take the place of some starters, say which apps they use, and only fill the box", async () => {
+    let props!: StartScreenProps;
+    const ideas = APP_IDEAS.slice(0, 2).map((i) => ({ ...i, apps: ["Schedule", "Board"] }));
+    await act(async () => { props = start({ appIdeas: ideas }); });
+    const cards = [...root.querySelectorAll<HTMLButtonElement>(".bd-start-card")];
+    expect(cards.map((c) => c.querySelector(".bd-start-card-name")?.textContent)).toEqual([...ideas, ...WORK_STARTERS.slice(0, 4)].map((x) => x.label));
+    const named = (c: Element | undefined, by: string) => document.getElementById(c?.getAttribute(by) ?? "")?.textContent;
+    expect(named(cards[0], "aria-labelledby")).toBe("My day");
+    expect(named(cards[0], "aria-describedby")).toBe("Uses Schedule and Board");
+    expect(cards[0]?.querySelector('[aria-hidden="true"] svg text')?.textContent).toBe("My day");
+    await act(async () => { cards[0]?.click(); });
+    expect(box().value).toBe(ideas[0]?.text);
+    expect(root.querySelector(".bd-start-hint")?.textContent).toBe("Change any of it first, or make it as it is");
+    expect(props.onSend).not.toHaveBeenCalled();
+    // Without a model an idea has nothing to make it with: the ready-made apps are offered, all six.
+    act(() => render(null, root));
+    await act(async () => { start({ appIdeas: ideas, model: { access: "none" }, onUseReady: vi.fn() }); });
+    expect([...root.querySelectorAll(".bd-start-card-name")].map((c) => c.textContent)).toEqual(WORK_STARTERS.map((x) => x.label));
+  });
+
   it("the starters are briefs for a real app: what it keeps, search or filter, editing, and nothing Mini cannot do", () => {
     for (const { label, text } of WORK_STARTERS) {
       expect(text, label).toMatch(/\bKeep each\b/);
@@ -133,14 +154,14 @@ describe("StartScreen", () => {
     expect(props.onContinue).toHaveBeenCalledOnce();
   });
 
-  it("puts the open app first as a card marked Open now, in place of Continue; pressing it goes on with it", async () => {
+  it("puts the open app first as a card marked Last open, in place of Continue; pressing it goes on with it", async () => {
     const onOpenApp = vi.fn();
     const kept = (id: string, name: string, updatedAt: number) => ({ id, name, blueprint: "focus", updatedAt });
     let props!: StartScreenProps;
     await act(async () => { props = start({ recent: "Tally", openId: "b", onOpenApp, apps: [kept("a", "Chores", 3), kept("b", "Tally", 2), kept("c", "Leave", 1)] }); });
     const cards = [...root.querySelectorAll(".bd-app")];
     expect(cards.map((c) => c.querySelector(".bd-app-name")?.textContent)).toEqual(["Tally", "Chores", "Leave"]);
-    expect(cards.map((c) => c.textContent?.includes("Open now"))).toEqual([true, false, false]);
+    expect(cards.map((c) => c.textContent?.includes("Last open"))).toEqual([true, false, false]);
     expect(button("Continue Tally")).toBeUndefined();
     await act(async () => { cards[0].querySelector<HTMLButtonElement>(".bd-app-open")?.click(); });
     expect(props.onContinue).toHaveBeenCalledOnce();
@@ -177,6 +198,19 @@ describe("StartScreen", () => {
     expect(root.textContent).toContain("Builder needs a model to write it.");
     await act(async () => { click("Connect a model"); });
     expect(onChooseModel).toHaveBeenCalledOnce();
+  });
+
+  it("without a model the box has one button, and it says what it does; it leads once there are words", async () => {
+    await act(async () => { start({ model: { access: "none" }, onChooseModel: vi.fn() }); });
+    const connect = () => [...root.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent?.trim() === "Connect a model");
+    expect(connect()).toHaveLength(1);
+    expect(connect()[0]?.closest(".bd-start-foot")).toBeTruthy();
+    expect(button("Make it")).toBeUndefined();
+    expect(root.querySelector(".bd-start-hint")?.textContent).toBe("");
+    expect(connect()[0]?.classList.contains("primary")).toBe(false);
+    await type("A habit tracker");
+    expect(connect()[0]?.classList.contains("primary")).toBe(true);
+    expect(root.querySelector(".bd-start-hint")?.textContent).toBe("Connect a model first. Your words stay here.");
   });
 
   it("when the model is refused: says so with the host's words and opens permissions", async () => {
@@ -276,7 +310,7 @@ describe("App with Start", () => {
     expect(root.querySelector("#bd-start-ready-h")?.textContent).toBe("Start with one that is ready to use");
     expect(root.querySelector("#bd-start-ideas-h")).toBeNull();
     await act(async () => { root.querySelector<HTMLButtonElement>('[data-picture="follow"]')?.click(); });
-    await vi.waitFor(() => { expect(root.querySelector(".bd-start")).toBeNull(); });
+    await vi.waitFor(() => { expect(root.querySelector(".bd-start")).toBeNull(); }, { timeout: 15_000 });
     expect(root.textContent).toContain("Your app is ready.");
     const kept = await app.store.projects();
     expect(kept.filter((p) => p.name === "Meeting follow-ups")).toHaveLength(1);

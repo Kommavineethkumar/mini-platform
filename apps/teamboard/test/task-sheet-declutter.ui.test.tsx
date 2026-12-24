@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// The task sheet at rest: one primary in the footer, the less used actions in a More menu, empty optional fields folded
-// behind "More details", an empty blocker list behind "Add a blocker" and reactions that only show once used.
+// The task sheet at rest: one primary in the footer, the less used actions in a More menu, empty optional fields and an empty
+// blocker list behind "More details", and what stands first in the order the eye and the Tab key take.
 import { act } from "preact/test-utils";
 import type { Kv } from "@mini/sdk";
 import { render } from "preact";
@@ -71,14 +71,14 @@ it("keeps a quiet task calm: empty optional fields and blockers folded, the foot
   expect(more.open).toBe(false);
   expect(more.querySelector("#ts-labels")).not.toBeNull();
   expect(more.querySelector("#ts-risk")).not.toBeNull();
-  expect(root.querySelector(".kv")?.textContent).toContain("Created by");
+  expect(root.querySelector('[aria-label="About this task"]')?.textContent).toContain("Created by Priya");
   const blockers = must(details("Add a blocker"), "Add a blocker fold");
   expect(blockers.open).toBe(false);
   expect(blockers.querySelector<HTMLInputElement>('[aria-label="Find a task that blocks this one"]')?.disabled).toBe(true);
   expect(blockers.textContent).toContain("Nothing is holding this task up.");
   expect(root.querySelector('[aria-label="Blocked by"] .cap')).toBeNull();
   expect(button("Insert decision template")).toBeUndefined();
-  expect(button("Mark as decision")).toBeDefined();
+  expect(more.contains(blockers)).toBe(true);
   expect(root.querySelector('button[aria-label="More task actions"]')).not.toBeNull();
   expect(root.querySelectorAll(".mini-sheet .btn.primary, .btn.primary").length).toBeLessThanOrEqual(1);
 });
@@ -116,9 +116,46 @@ it("keeps the same blocker search and draft while its native disclosure opens an
   expect(field.value).toBe("draft blocker search");
 });
 
-it("opens More details by itself when a hidden field holds a value", async () => {
-  await show({ ...task, labels: ["Docs"] });
-  expect(must(details("More details")).open).toBe(true);
+it("keeps a field that says something in sight, and only that one", async () => {
+  await show({ ...task, labels: ["Docs"], blockedBy: [{ id: "x", title: "Sign the contract", done: false }] });
+  const more = must(details("More details"));
+  expect([more.open, more.querySelector("#ts-labels"), more.querySelector("#ts-risk") !== null]).toEqual([false, null, true]);
+  expect(more.contains(root.querySelector('[aria-label="Blocked by"]'))).toBe(false);
+  expect(root.querySelector<HTMLInputElement>("#ts-labels")?.value).toBe("Docs");
+});
+
+it("opens More details by itself once something in it is filled in, and leaves the field where it was", async () => {
+  await show(task);
+  const more = must(details("More details")), labels = must(root.querySelector<HTMLInputElement>("#ts-labels"));
+  await act(async () => { labels.value = "Docs"; labels.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect([more.open, more.contains(root.querySelector("#ts-labels")), root.querySelector("#ts-labels") === labels]).toEqual([true, true, true]);
+});
+
+it("reads from the fields a person changes most to the notes, the rest, what Mini knows and the comments", async () => {
+  await show({ ...task, risk: "low" });
+  const stops = ["#ts-col", '[aria-label="Assignee: Unassigned"]', '[aria-label="Due"]', '[aria-label="Due today"]', "#ts-notes", "#ts-risk", ".kv-more > summary", '[aria-label="About this task"]', ".comments"].map((s) => must(root.querySelector(s), s));
+  for (const [i, el] of stops.entries()) if (i) expect(must(stops[i - 1]).compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING, `stop ${i}`).toBeTruthy();
+});
+
+it("says No date while there is none, keeps the same date box behind it, and shows what is typed", async () => {
+  await show(task);
+  const due = must(root.querySelector<HTMLInputElement>('[aria-label="Due"]')), says = () => root.querySelector(".date-none-words")?.textContent;
+  expect([says(), due.type]).toEqual(["No date", "date"]);
+  await act(async () => { due.focus(); due.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true })); });
+  expect(says()).toBe("No date");
+  await act(async () => { due.dispatchEvent(new KeyboardEvent("keydown", { key: "1", bubbles: true })); });
+  expect(says()).toBeUndefined();
+  await act(async () => { due.blur(); });
+  expect(says()).toBe("No date");
+  await act(async () => must(root.querySelector<HTMLButtonElement>('[aria-label="Due today"]')).click());
+  expect([says(), due.value, root.querySelector('[aria-label="Due"]') === due, document.activeElement === due]).toEqual([undefined, "2026-12-03", true, true]);
+  await act(async () => must(button("Clear")).click());
+  expect([says(), due.value, document.activeElement === due]).toEqual(["No date", "", true]);
+});
+
+it("does not ask about changes when the notes only end in an empty line", async () => {
+  await show({ ...task, notes: "Old checks\n" });
+  expect([button("Close") !== undefined, button("Cancel"), must(button("Save")).disabled]).toEqual([true, undefined, true]);
 });
 
 it("moves the proposal actions into the footer More menu and still runs them", async () => {
@@ -136,9 +173,13 @@ it("moves the proposal actions into the footer More menu and still runs them", a
 
 it("shows Insert decision template only once the task is marked as a decision", async () => {
   await show(task);
-  await act(async () => must(button("Mark as decision")).click());
-  expect(button("Unmark decision")).toBeDefined();
-  expect(button("Insert decision template")).toBeDefined();
+  const menu = async () => { await act(async () => must(root.querySelector<HTMLButtonElement>('button[aria-label="More task actions"]')).click()); };
+  await menu(); await act(async () => must(menuRow("Mark as decision")).click());
+  expect(root.querySelector(".sheet-sub")?.textContent).toContain("Decision");
+  await act(async () => must(button("Insert decision template")).click());
+  const notes = must(root.querySelector<HTMLTextAreaElement>("#ts-notes"));
+  expect([notes.value.startsWith("Old checks\n\n## Context"), document.activeElement === notes, button("Insert decision template")]).toEqual([true, true, undefined]);
+  await menu(); expect(menuRow("Unmark decision")).toBeDefined();
 });
 
 it("wraps a long title in full, and keeps it one line of text", async () => {

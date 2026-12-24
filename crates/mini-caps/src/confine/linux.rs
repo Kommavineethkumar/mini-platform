@@ -51,7 +51,7 @@ struct PortRule {
     port: u64,
 }
 
-const SYSTEM: &[&str] = &["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/opt", "/nix/store", "/sys/devices/system/cpu"];
+pub(super) const SYSTEM: &[&str] = &["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/opt", "/nix/store", "/sys/devices/system/cpu"];
 /// Of `/etc`, what programs need to start, name things and check certificates. Not the rest: when Mini runs as root, `/etc` holds
 /// secrets that root's own programs can read.
 const ETC: &[&str] = &[
@@ -64,9 +64,22 @@ const CHANCE: &[&str] = &["/dev/random", "/dev/urandom"];
 const COMPUTER: &[&str] = &["/proc/cpuinfo", "/proc/filesystems", "/proc/loadavg", "/proc/meminfo", "/proc/stat", "/proc/sys", "/proc/uptime", "/proc/version"];
 
 /// The kernel's Landlock version. 6 (Linux 6.12) is the first that keeps a program from ending the person's other programs.
-fn version() -> i64 {
+pub(super) fn version() -> i64 {
     // SAFETY: a query with no attributes (flag 1) reads and writes no memory of ours.
     unsafe { libc::syscall(CREATE_RULESET, std::ptr::null::<u8>(), 0usize, 1u32) as i64 }
+}
+
+/// How many threads this person's programs have now. `None` for root, whom the kernel does not count.
+pub(super) fn threads_of_this_person() -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    // SAFETY: reads this process's own user.
+    let me = unsafe { libc::getuid() };
+    if me == 0 {
+        return None;
+    }
+    let mine = std::fs::read_dir("/proc").ok()?.flatten().filter(|e| e.file_name().as_bytes().first().is_some_and(u8::is_ascii_digit) && e.metadata().is_ok_and(|m| m.uid() == me));
+    // Every task folder has two links more than it has threads.
+    Some(mine.filter_map(|e| std::fs::metadata(e.path().join("task")).ok()).map(|m| m.nlink().saturating_sub(2)).sum())
 }
 
 fn os(what: &str) -> MiniError {

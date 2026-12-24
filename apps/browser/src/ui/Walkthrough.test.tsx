@@ -107,6 +107,9 @@ const hangUp = vi.fn(() => { team.called.value = null; });
 const forgetCall = vi.fn(() => { team.called.value = null; });
 const inviteTeammate = vi.fn(async () => {});
 vi.mock("../walkthroughCall", () => ({ calledRoom: team.called, callTeam, hangUp, forgetCall, inviteTeammate, canCall: () => team.can, walksNow: team.open, watchCalls: () => () => {} }));
+// What is kept of it for the team (teamGroups.test.ts) stands in too.
+const kept = signal<{ title: string; pages: number } | null>(null), askKeepWalk = vi.fn(), showedPage = vi.fn(), walkOver = vi.fn();
+vi.mock("../walkthroughShown", () => ({ KEEP_WALK: "Keep for the team…", walkToKeep: kept, askKeepWalk, showedPage, walkOver }));
 const { WalkthroughBar, WalkthroughDialog, walkthroughOn, join } = await import("./Walkthrough");
 
 function fakePresenter(): typeof presenter {
@@ -735,9 +738,9 @@ describe("presenter", () => {
       await act(async () => { press("Check saved presentation"); });
       await vi.waitFor(() => expect(button("Manage invited guests")).toBeDefined());
       await act(async () => { press("Manage invited guests"); });
-      expect(button("Review removing Sam (u-two)")).toBeDefined();
-      await act(async () => { press("Review removing Sam (u-one)"); });
-      expect(root.textContent).toContain("Remove Sam (u-one) from this walkthrough?");
+      expect(button("Review removing Sam (2)")).toBeDefined();
+      await act(async () => { press("Review removing Sam (1)"); });
+      expect(root.textContent).toContain("Remove Sam (1) from this walkthrough?");
     };
     await choose(3);
     checkWalkthrough.mockResolvedValueOnce(doc(4));
@@ -747,7 +750,7 @@ describe("presenter", () => {
     await choose(4);
     checkWalkthrough.mockResolvedValueOnce(doc(4)).mockRejectedValueOnce(new Error("Fixture lost removal reply")).mockResolvedValueOnce(doc(5, [two]));
     await act(async () => { press("Confirm remove guest"); });
-    await vi.waitFor(() => expect(root.textContent).toContain("Sam (u-one) is no longer listed as an invited guest."));
+    await vi.waitFor(() => expect(root.textContent).toContain("Sam (1) is no longer listed as an invited guest."));
     expect(checkWalkthrough.mock.calls.filter(([method]) => method !== "GET")).toEqual([[
       "POST", "/api/v1/collab/project/project-a/walkthrough-abc/walkthrough-remove-guest?account=acct-a&org=org-a",
       { expectedEpoch: 42, expectedHead: 4, started: 12, guestId: "u-one" },
@@ -789,23 +792,23 @@ describe("presenter", () => {
     checkWalkthrough.mockResolvedValueOnce({ candidates: [one, two], moreMatches: false });
     await act(async () => { edit("Sam"); press("Find teammate"); });
     await vi.waitFor(() => expect(checkWalkthrough.mock.calls.at(-1)?.[2]).toMatchObject({ query: "Sam" }));
-    await vi.waitFor(() => expect(button("Review inviting Sam (u-two)")).toBeDefined());
-    expect(button("Review inviting Sam (u-one)")).toBeDefined();
-    const retiredResult = need(button("Review inviting Sam (u-two)"), "previous reviewed result");
+    await vi.waitFor(() => expect(button("Review inviting Sam (2)")).toBeDefined());
+    expect(button("Review inviting Sam (1)")).toBeDefined();
+    const retiredResult = need(button("Review inviting Sam (2)"), "previous reviewed result");
     await act(() => { edit("Jordan"); retiredResult.click(); });
     expect(button("Confirm invite guest")).toBeUndefined();
-    expect(button("Review inviting Sam (u-one)")).toBeUndefined();
+    expect(button("Review inviting Sam (1)")).toBeUndefined();
     expect(field.value).toBe("Jordan");
 
     await type("Find project teammate", "Sam");
     checkWalkthrough.mockResolvedValueOnce({ candidates: [one, two], moreMatches: false });
     await act(async () => { press("Find teammate"); });
-    await vi.waitFor(() => expect(button("Review inviting Sam (u-two)")).toBeDefined());
-    await act(async () => { press("Review inviting Sam (u-two)"); });
-    expect(root.textContent).toContain("Invite Sam (u-two) to this walkthrough?");
+    await vi.waitFor(() => expect(button("Review inviting Sam (2)")).toBeDefined());
+    await act(async () => { press("Review inviting Sam (2)"); });
+    expect(root.textContent).toContain("Invite Sam (2) to this walkthrough?");
     checkWalkthrough.mockResolvedValueOnce(snapshot()).mockRejectedValueOnce(new Error("Fixture lost the invite reply")).mockResolvedValueOnce(snapshot(2, [two]));
     await act(async () => { press("Confirm invite guest"); });
-    await vi.waitFor(() => expect(root.textContent).toContain("Sam (u-two) is listed as an invited guest."));
+    await vi.waitFor(() => expect(root.textContent).toContain("Sam (2) is listed as an invited guest."));
     expect(checkWalkthrough.mock.calls.filter(([method]) => method !== "GET")).toEqual([
       ["POST", "/api/v1/collab/project/project-a/walkthrough-abc/walkthrough-invite-candidates?account=acct-a&org=org-a",
         { expectedEpoch: 42, expectedHead: 1, started: 12, query: "Sam" }],
@@ -1147,6 +1150,31 @@ describe("presenter", () => {
     await flush();
     expect(evalIn).not.toHaveBeenCalled();
     expect(need(root.querySelector('[data-layout="bleed"] [aria-live="polite"]'), "root.querySelector('[role='status']')").textContent).toContain("Private tabs are never shared");
+  });
+
+  it("hands over each page that went out, and says the walkthrough is over only once it is", async () => {
+    await start();
+    room.get.mockReturnValue({ value: { seq: 3, url: "https://old.example/", title: "Old", at: 1 } });
+    await act(async () => { press("Share this page"); }); await flush();
+    expect(showedPage).not.toHaveBeenCalled();
+    vi.mocked(presenter.share).mockImplementationOnce(async () => { room.get.mockReturnValue({ value: { seq: 4, url: "https://new.example/", title: "New", at: 2 } }); return null; });
+    await act(async () => { press("Share this page"); }); await flush();
+    expect(showedPage).toHaveBeenCalledExactlyOnceWith({ room: "walkthrough-abc", title: expect.any(String), scopeKey: "fixture-project" }, expect.objectContaining({ seq: 4 }));
+    vi.mocked(presenter.end).mockRejectedValueOnce(new Error("Fixture connection failed"));
+    await act(async () => { press("End"); }); await flush();
+    expect(walkOver).not.toHaveBeenCalled();
+    await act(async () => { press("End"); }); await flush();
+    expect(walkOver).toHaveBeenCalledExactlyOnceWith("walkthrough-abc");
+    room.get.mockReset();
+  });
+
+  it("offers the pages of the last walkthrough in the dialog", async () => {
+    kept.value = { title: "Harbour tour", pages: 2 };
+    await open();
+    expect(root.textContent).toContain("Harbour tour is over. You showed 2 pages.");
+    await act(async () => { press("Keep for the team…"); });
+    expect(askKeepWalk).toHaveBeenCalledOnce();
+    kept.value = null;
   });
 
   it("keeps the presenter bar open when End fails so End can be attempted again", async () => {

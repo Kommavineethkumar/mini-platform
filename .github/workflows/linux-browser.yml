@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/linux-browser.yml'
       - 'tools/performance/browser-*.mjs'
+      - 'apps/browser/src/core/backgroundLimits.ts'
 permissions:
   contents: read
 jobs:
@@ -51,7 +52,7 @@ jobs:
       - name: Stream and recover two Browser views
         if: ${{ !cancelled() }}
         run: |
-          export PACKAGES="$PWD/packages" MINI_E2E_BINARY="$PWD/target/release/mini"
+          export PACKAGES="$PWD/packages/.local" MINI_E2E_BINARY="$PWD/target/release/mini"
           mkdir -p results
           status=0
           OUT="$PWD/results/churn.json" node tools/performance/browser-churn.mjs || status=1
@@ -59,6 +60,13 @@ jobs:
             OUT="$PWD/results/$probe.json" node "tools/performance/browser-frame-$probe.mjs" || status=1
           done
           exit "$status"
+      - name: What background pages and watches cost
+        if: ${{ !cancelled() }}
+        run: |
+          export PACKAGES="$PWD/packages/.local" MINI_E2E_BINARY="$PWD/target/release/mini"
+          mkdir -p results
+          OUT="$PWD/results/background.json" node tools/performance/browser-background.mjs
+          OUT="$PWD/results/watches.json" node tools/performance/browser-watches.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

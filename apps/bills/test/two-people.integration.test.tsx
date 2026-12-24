@@ -126,8 +126,12 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it a
     await ben.says("2 would use it");
     await asha.press("Figma, ");
     await asha.press("We pay for it now");
-    await asha.fill("Renews next", day(30));
+    // It is tried for free first, so whoever looks after it is asked about it before the first payment.
+    await asha.fill("Renews next", day(6));
+    [...document.querySelectorAll<HTMLElement>("label")].find((l) => words(l).includes("free trial"))?.click();
     await asha.anywhere("Add it");
+    for (const p of [asha, ben, vic]) await p.says("Keep or cancel Figma");
+    await vic.says("Free until");
     for (const p of [ben, vic]) await p.says("Asha looks after it · 2 use it");
     await until("the notice for Ben", () => ben.told().length > 0);
     expect([asha.told(), ben.told(), vic.told()]).toEqual([["Ben asks the team to pay for Figma"], ["The team pays for Figma now, which you asked for"], []]);
@@ -149,10 +153,33 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it a
     for (const p of [asha, vic]) await p.says("3 seats, 1 uses it");
     await until("answered", () => !words(ben.root).includes("Do you use this?"));
 
+    // Ben can not look after it any more: Asha sees that and takes it over, and he is told. Vic is offered nothing.
+    await ben.press("Miro, ");
+    await ben.press("More for Miro");
+    await ben.anywhere("Find someone to look after it");
+    await asha.says("Needs someone to look after it");
+    await vic.says("needs someone to look after it");
+    expect(vic.find("I'll look after Miro")).toBeUndefined();
+    ben.front(false);
+    await asha.press("I'll look after Miro");
+    await until("the notice for Ben", () => ben.told().includes("Asha looks after Miro now"));
+    await ben.says("Asha looks after it");
+    // Taking it over is one write, and clearing away what Ben said is the next.
+    await until("what Ben said is gone", () => !room.entries().some((e) => e.id.startsWith("o:")));
+
     // It is done: over for everyone, and no longer in what the team pays.
     await asha.press("Hosting is cancelled");
     for (const p of [ben, vic]) await p.says("Cancelled (1)");
     expect(room.get(key)?.value).toMatchObject({ kind: "sub", over: expect.any(String) });
+
+    // What the team may pay in a year: Asha sets it, everyone sees what is left, and Ben is offered no change to it.
+    const more = (p: typeof asha) => p.root.querySelector<HTMLElement>('header [aria-label="More"]')?.click();
+    more(asha);
+    await asha.anywhere("Limit for a year");
+    await asha.fill("Amount (€)", "1");
+    await asha.anywhere("Set the limit");
+    for (const p of [asha, ben, vic]) await p.says("over the €1 for a year");
+    expect(room.get("l:year")?.value).toMatchObject({ kind: "limit", amount: 100, currency: "EUR", by: { id: id("Asha") } });
     other.close(); room.close();
     for (const p of [asha, ben, vic]) p.close();
   } finally { vi.unstubAllGlobals(); vi.doUnmock("@mini/sdk"); await t.end(); }

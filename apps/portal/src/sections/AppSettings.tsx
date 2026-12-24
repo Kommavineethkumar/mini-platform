@@ -28,7 +28,7 @@ export function AppSettings() {
         {(apps) => {
           const current = apps.find((a) => a.appId === appId) ?? apps[0]!;
           return (
-            <div style={{ display: "grid", gridTemplateColumns: "230px minmax(0,1fr)", gap: 26, alignItems: "start" }}>
+            <div class="adm-list-detail">
               <nav aria-label="Apps with settings" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
                 {apps.map((a) => <AppRow key={a.appId} app={a} selected={a.appId === current.appId} onPick={() => setAppId(a.appId)} />)}
               </nav>
@@ -44,8 +44,7 @@ export function AppSettings() {
 function AppRow({ app, selected, onPick }: { app: AppWithSettings; selected: boolean; onPick: () => void }) {
   const n = app.configured.org + app.configured.workspaces + app.configured.projects;
   return (
-    <button type="button" onClick={onPick} aria-current={selected ? "true" : undefined}
-      style={{ display: "flex", flexDirection: "column", gap: 3, textAlign: "left", border: 0, borderRadius: "var(--r-lg)", padding: "9px var(--sp-3)", background: selected ? "var(--raised)" : "transparent", color: "var(--ink)", boxShadow: selected ? "0 0 0 1px var(--hair2)" : "none", cursor: "pointer" }}>
+    <button type="button" class="adm-pick" onClick={onPick} aria-current={selected ? "true" : undefined}>
       <span style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{app.name}</span>
       <span class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{app.schema.length} {app.schema.length === 1 ? "setting" : "settings"}{n > 0 ? ` · ${n} ${n === 1 ? "level" : "levels"} customised` : " · defaults only"}</span>
     </button>
@@ -262,7 +261,7 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved, edits: draftEdits,
           const setHere = isSetHere(cfg, def.key);
           const edited = Object.hasOwn(edits, def.key);
           return (
-            <div key={def.key} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1.25fr)", gap: 18, padding: "var(--sp-35) 0", borderTop: i === 0 ? "1px solid var(--hair)" : undefined, borderBottom: "1px solid var(--hair)", alignItems: "start" }}>
+            <div key={def.key} class="adm-setting" style={{ borderTop: i ? "1px solid var(--hair)" : undefined }}>
               <div style={{ minWidth: 0 }}>
                 <label id={`as-${def.key}-l`} for={`as-${def.key}`} style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{def.title}</label>
                 {def.description && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{def.description}</div>}
@@ -286,7 +285,7 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved, edits: draftEdits,
               {more.length > 0 && (
                 <Fold id={`app-settings-more-${cfg.appId}-${level}`} title="More settings" sub={`${more.length} more`}
                   autoOpen={more.some(d => Object.hasOwn(edits, d.key) || problems[d.key])}>
-                  {more.map((def, i) => renderRow(def, i + ROWS_VISIBLE))}
+                  {more.map(renderRow)}
                 </Fold>
               )}
             </>
@@ -295,7 +294,7 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved, edits: draftEdits,
       </div>
 
       {writable && (
-        <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", position: "sticky", bottom: 0, padding: "var(--sp-25) 0", background: "var(--ground)" }}>
+        <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap", position: "sticky", bottom: 0, padding: "var(--sp-25) 0", background: "var(--ground)" }}>
           <Button kind="primary" disabled={!dirty || busy} onClick={() => void save()}>{busy ? "Saving…" : `Save for ${scopeName ?? "this place"}`}</Button>
           <Button disabled={!dirty || busy} onClick={() => { setEdits({}); setProblems({}); }}>Discard changes</Button>
           {dirty && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{Object.keys(pending).length} {Object.keys(pending).length === 1 ? "change" : "changes"} not saved</span>}
@@ -427,7 +426,7 @@ function TemplatesCard({ cfg, writable, scopeName, targetId, openByDefault, onAp
           {writable && level !== "project" && <Checkbox checked={resetBelow} onChange={setResetBelow} label="Also replace setups that individual boards changed" sub="Otherwise boards with their own setup keep it." />}
           <Async res={res} rows={2}>
             {(list) => (
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: "var(--sp-25)" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 220px), 1fr))", gap: "var(--sp-25)" }}>
                 {list.map((t) => (
                   <div key={t.id} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", padding: "var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--wash)", boxShadow: current === t.id ? "inset 0 0 0 2px var(--ink)" : "inset 0 0 0 1px var(--hair)", minWidth: 0 }}>
                     <div style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><b style={{ fontSize: "var(--fs-body)" }}>{t.name}</b>{!t.builtin && <Pill kind="agent">Yours</Pill>}{current === t.id && <Pill kind="ok">In use</Pill>}</div>

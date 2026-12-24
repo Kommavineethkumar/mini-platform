@@ -151,6 +151,41 @@ describe("a personal workspace", () => {
     expect(m.create).toHaveBeenCalledTimes(1);
     expect(m.create.mock.calls[0]?.[0]).toMatchObject({ title: "Book the room" });
   });
+  // The button under the pointer is another one by the second press of a double press: Stop while it adds, then Close, or Try again.
+  const footer = () => [...(sheet()?.querySelectorAll<HTMLElement>(".df button") ?? [])].at(-1);
+  const pressAgain = (detail: number) => act(async () => { footer()?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail })); });
+  it("a double press on Add adds them all: the second lands on Stop, with the mouse or with Enter", async () => {
+    for (const detail of [2, 0]) {
+      m.tasks = []; m.kv.clear(); m.create.mockClear();
+      const lets: (() => void)[] = [];
+      m.create.mockImplementation((input: { title: string }) => new Promise((done) => { lets.push(() => { m.tasks.push({ id: `tsk_${m.tasks.length + 1}`, title: input.title, columnId: "todo", column: "To do" }); done({ status: "ok", output: { task: { id: `tsk_${m.tasks.length}` } }, invocation: "i" }); }); }));
+      await start(); await open(); await press(button("Add 2 tasks"));
+      expect(footer()?.textContent).toBe("Stop");
+      await pressAgain(detail); await tick();
+      lets.shift()?.(); await tick(); lets.shift()?.(); await tick();
+      expect(sheet()?.querySelector(".nb-said")?.textContent).toBe("2 tasks added to Board.");
+      expect(m.tasks.map((t) => t.title)).toEqual(["Maya: send the guest list", "Book the room"]);
+      render(null, host);
+    }
+  });
+  it("Stop pressed a moment later stops the rest", async () => {
+    let done = (_: unknown) => {};
+    m.create.mockImplementation(() => new Promise((ok) => { done = ok; }));
+    await start(); await open(); await press(button("Add 2 tasks"));
+    await act(async () => { await new Promise((r) => setTimeout(r, 550)); });
+    await pressAgain(1); done({ status: "ok", output: { task: { id: "tsk_1" } }, invocation: "i" }); await tick();
+    expect(m.create).toHaveBeenCalledTimes(1);
+    expect(sheet()?.querySelector(".nb-said")?.textContent).toBe("Stopped. 1 task added to Board.");
+  });
+  it("a double click that is over before its second click neither closes the sheet nor tries again", async () => {
+    m.create.mockResolvedValueOnce({ status: "denied", error: { code: "denied_by_rule", message: "A rule blocks it." }, invocation: "i" });
+    await start(); await open(); await press(button("Add 2 tasks")); await pressAgain(2); await tick();
+    expect(m.create).toHaveBeenCalledTimes(2);
+    await pressAgain(1); await tick(); await pressAgain(2); await tick();
+    expect(sheet()?.querySelector(".nb-said")?.textContent).toBe("1 task added to Board.");
+    await press(button("Close") ?? null);
+    expect(sheet()).toBeNull();
+  });
   it("says why a line was not added and tries only that one again", async () => {
     m.create.mockResolvedValueOnce({ status: "denied", error: { code: "denied_by_rule", message: "A rule blocks it." }, invocation: "i" });
     await start(); await open(); await press(button("Add 2 tasks"));

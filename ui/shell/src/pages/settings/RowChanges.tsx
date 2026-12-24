@@ -54,7 +54,7 @@ export function RowChanges({ section, toast, children }: { section: string; toas
     if (row) controlOf(row)?.focus({ preventScroll: true });
   });
   const key = list.map((c) => `${c.id}=${c.value}`).join("\n");
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for the list, so the rows are drawn again only when it differs
+  // `key` stands for the list, so the rows are drawn again only when it differs
   const rows = useMemo(() => new Map<string, RowChange>(list.map((c) => [c.row, { dflt: c.dflt, busy: busy !== undefined, back: () => void put(c, "back") }])), [key, busy, facts]);
   return <ChangedRows.Provider value={rows}>{children(turn)}</ChangedRows.Provider>;
 }

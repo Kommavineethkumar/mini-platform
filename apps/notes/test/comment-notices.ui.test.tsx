@@ -12,7 +12,7 @@ vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
   mini: {
     context: { workspace: "ws_1", account: "acc_1", org: "org_1" }, get collab() { return stage.collab; }, get messages() { return stage.messages; }, get shared() { return stage.shared; }, get settings() { return stage.settings; },
-    request: async () => ({}), kv: { get: async () => undefined, list: async () => [], set: async () => {}, delete: async () => {} },
+    request: async () => ({}), kv: { get: async (k: string) => stage.kv?.get(k), list: async (p = "") => [...(stage.kv?.keys() ?? [])].filter((k) => k.startsWith(p)), set: async (k: string, v: unknown) => { stage.kv?.set(k, v); }, delete: async (k: string) => { stage.kv?.delete(k); } },
     view: { params: {}, slot: "pane" }, on: () => () => {}, handle: () => () => {}, sidebar: { on: () => () => {} },
     cap: async () => ({ actions: stage.board ? [{ id: "teamboard.project.people.v1" }] : [] }), invoke: async () => ({ status: "ok", output: { people: stage.board ?? [] } }),
     ui: { setTitle: vi.fn(), toast: stage.toast, toastError: stage.toastError, openView: vi.fn() },
@@ -28,7 +28,7 @@ import { noteScope, sharedNotes } from "./shared-portal";
 const PLAN = "Launch plan\n\nWe leave on Friday at nine.\n\n- bread and cheese\n- the red balloon";
 let team: Team;
 beforeEach(() => {
-  stage.settings = { labsNoteComments: true }; stage.board = [{ id: "usr_asha", name: "Asha" }, { id: "usr_priya", name: "Priya" }, { id: "usr_ben", name: "Ben" }];
+  stage.kv = new Map(); stage.settings = { labsNoteComments: true }; stage.board = [{ id: "usr_asha", name: "Asha" }, { id: "usr_priya", name: "Priya" }, { id: "usr_ben", name: "Ben" }];
   team = new Team(stage, { [COMMENTS_ROOM]: problemWith }, { n_a: PLAN, n_b: "Other note" });
 });
 afterEach(() => { team.end(); vi.clearAllMocks(); });
@@ -143,6 +143,65 @@ describe("a teammate named in a comment on the text", () => {
     await comment(one, "the red balloon", "", "Priya", " is it paid for?");
     await tick();
     expect(team.inbox.messages).toHaveLength(1);
+  });
+});
+
+describe("words changed since", () => {
+  it("tells who is named now and was not before, and nobody again", async () => {
+    const asha = new Person(team, "Asha"), priya = new Person(team, "Priya"), ben = new Person(team, "Ben");
+    await asha.open();
+    await comment(asha, "the red balloon", "", "Priya", " is it paid for?");
+    const change = async (before: string, name?: string, after = "") => { await asha.press("Edit"); await asha.write("Your words", before, name, after); await asha.press("Save"); };
+    await change("@Priya is it paid for yet?");
+    expect(team.inbox.messages).toHaveLength(1);
+    await change("@Priya and ", "Ben", " is it paid for yet?");
+    expect(priya.told).toHaveLength(1);
+    expect(ben.told).toEqual(["comments on the note “Launch plan”"]);
+    expect(team.inbox.bodies()[1]).toContain("@{user:usr_ben} is it paid for yet?");
+    expect(team.inbox.bodies()[1]).not.toContain("usr_priya");
+    await change("@Priya and @Ben is it paid for now?");
+    expect(team.inbox.messages).toHaveLength(2);
+  });
+});
+
+describe("Notes closed before the message left", () => {
+  /** What is on this device when Notes is closed while the comment is saved and its notice is not out. */
+  const closed = async () => {
+    const asha = new Person(team, "Asha");
+    await asha.open();
+    let kept: Map<string, unknown> | null = null;
+    const set = stage.kv?.set.bind(stage.kv);
+    if (stage.kv && set) stage.kv.set = (k, v) => { set(k, v); if (k.startsWith("notice-due:")) kept = new Map([...(kept ?? []), [k, v]]); return stage.kv as Map<string, unknown>; };
+    await comment(asha, "the red balloon", "", "Priya", " is it paid for?");
+    expect([...(stage.kv?.keys() ?? [])].filter((k) => k.startsWith("notice-due:"))).toEqual([]);
+    const left = kept as Map<string, unknown> | null;
+    if (left?.size !== 1) throw new Error("nothing was kept");
+    expect(JSON.stringify([...left])).not.toContain("paid");
+    // As if none of it had left.
+    team.inbox.messages.length = 0; team.inbox.inbox.length = 0;
+    await asha.do(() => { render(null, asha.host); });
+    stage.kv = new Map(left);
+    return left;
+  };
+  it("they are told when it is next opened, once", async () => {
+    await closed();
+    const again = new Person(team, "Asha"), priya = new Person(team, "Priya");
+    await again.open(); await tick(60);
+    expect(priya.told).toEqual(["comments on the note “Launch plan”"]);
+    expect(stage.kv?.size).toBe(0);
+    await new Person(team, "Asha").open();
+    expect(team.inbox.messages).toHaveLength(1);
+  });
+  it("not when the comment is gone, or it is more than a day ago", async () => {
+    const left = await closed(), shared = team.beside(COMMENTS_ROOM), was = new Map(shared.entries);
+    shared.entries.clear();
+    await new Person(team, "Asha").open(); await tick(60);
+    expect(stage.kv?.size).toBe(0);
+    shared.entries = was;
+    stage.kv = new Map([...left].map(([k, v]) => [k, { ...(v as object), at: Date.now() - 25 * 3_600_000 }]));
+    await new Person(team, "Asha").open(); await tick(60);
+    expect(stage.kv?.size).toBe(0);
+    expect(team.inbox.messages).toEqual([]);
   });
 });
 

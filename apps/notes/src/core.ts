@@ -81,13 +81,14 @@ export const LISTED = 200;
 export const LISTED_MOST = 2000;
 
 export type NotesActions = {
-  "notes.create.v1": { input: { text: string; pinned?: boolean; kind?: NoteKind; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string; kinPage?: string; forkOf?: string; kinSource?: NoteSource }; output: { id: string; note: NoteView; undo?: UndoHint } };
+  "notes.create.v1": { input: { text: string; pinned?: boolean; kind?: NoteKind; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string; kinPage?: string; back?: { view: string; params: Record<string, unknown> }; forkOf?: string; kinSource?: NoteSource }; output: { id: string; note: NoteView; undo?: UndoHint } };
   "notes.list.v1": { input: { pinned?: boolean; kind?: NoteKind; limit?: number; total?: boolean } | undefined; output: { notes: NoteView[]; total?: number } };
   "notes.search.v1": { input: { query: string; kind?: NoteKind; limit?: number }; output: { notes: SearchHit[] } };
   "notes.get.v1": { input: { id: string; expectedWorkspace?: string }; output: { note: NoteView } };
   "notes.todos.dated.v1": { input: { from: string; to: string; today?: string }; output: { todos: DatedTodo[]; more: boolean } };
   "notes.meeting.find.v1": { input: import("./meeting/model").MeetingFindInput; output: import("./meeting/model").MeetingFindOutput };
   "notes.meeting.start.v1": { input: import("./meeting/model").MeetingStartInput; output: import("./meeting/model").MeetingStartOutput };
+  "notes.meeting.team.v1": { input: import("./meeting/model").TeamMeetingInput; output: import("./meeting/model").TeamMeetingOutput };
   "notes.meeting.add.v1": { input: import("./meeting/bring").MeetingAddInput; output: import("./meeting/bring").MeetingAddOutput };
   "notes.meeting.undo.v1": { input: import("./meeting/bring").MeetingUndoInput; output: import("./meeting/bring").MeetingUndoOutput };
   "notes.board.source.v1": { input: import("./board/origin").OriginInput; output: import("./board/origin").OriginOutput };
@@ -96,22 +97,33 @@ export type NotesActions = {
   "notes.todos.open.v1": { input: import("./todos/list").OpenTodosInput | undefined; output: import("./todos/list").OpenTodosAnswer };
   "notes.copy.v1": { input: import("./copyNote").CopyInput; output: { id: string; note: NoteView; undo?: UndoHint } };
   "notes.unchanged.v1": { input: import("./unchanged").UnchangedInput | undefined; output: import("./unchanged").UnchangedAnswer };
+  "notes.beside.find.v1": { input: { key?: string } | undefined; output: import("./beside/serve").BesideFindOutput };
+  "notes.beside.add.v1": { input: { reading: Record<string, unknown>; text: string }; output: import("./beside/serve").BesideAddOutput };
+  "notes.beside.undo.v1": { input: { id: string }; output: { removed: boolean } };
   "notes.append.v1": { input: import("./append").AppendInput; output: { id: string; created: boolean; note: NoteView; undo?: UndoHint } };
+  "notes.append.undo.v1": { input: import("./appendUndo").AppendUndoInput; output: { note: NoteView; removed: boolean; undo?: UndoHint } };
   "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; kind?: NoteKind; agentAccess?: AgentAccess; expectedWorkspace?: string; expectedUpdatedAt?: number; /** Notes' own: keep the text before this change however recently one was kept. */ keepVersion?: boolean }; output: { note: NoteView; undo?: UndoHint } };
-  "notes.delete.v1": { input: { id: string; permanent?: boolean; expectedWorkspace?: string; expectedTrashedAt?: number; expectedUpdatedAt?: number }; output: { deleted: boolean; undo?: UndoHint } };
+  "notes.delete.v1": { input: { id: string; permanent?: boolean; expectedWorkspace?: string; expectedTrashedAt?: number; expectedUpdatedAt?: number; expectedMark?: string }; output: { deleted: boolean; undo?: UndoHint } };
   "notes.restore.v1": { input: { id: string; expectedWorkspace?: string; expectedTrashedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
   "notes.trash.list.v1": { input: { kind?: NoteKind; limit?: number } | undefined; output: { notes: NoteView[] } };
   "notes.widget.pinned.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.widget.recent.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.widget.todos.v1": { input: { limit?: number; note?: string } | undefined; output: import("./todos/widget").TodosWidget };
-  "notes.widget.todoNotes.v1": { input: { note?: string } | undefined; output: { choices: { value: string; label: string; hint: string }[] } };
+  "notes.widget.todoNotes.v1": { input: { note?: string; find?: string } | undefined; output: { choices: { value: string; label: string; hint: string }[]; more?: true; none?: string } };
+  /** "One note" (onenote/widget.ts), what there is to choose from, and the line its box adds. */
+  "notes.widget.one.v1": { input: { note?: string } | undefined; output: import("@mini/types").WidgetData };
+  "notes.widget.notes.v1": { input: { note?: string; find?: string } | undefined; output: { choices: import("@mini/types").WidgetChoice[]; more?: true; none?: string } };
+  "notes.line.add.v1": { input: { id: string; text: string; expectedWorkspace?: string }; output: NotesActions["notes.append.v1"]["output"] };
   "notes.todo.reword.v1": { input: import("./todos/move").TodoWords & { expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
   "notes.todo.set.v1": { input: import("./todos/widget").TodoTick & { expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
-  "notes.todo.add.v1": { input: { text: string; id?: string; expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
+  "notes.todo.remove.v1": { input: import("./todos/widget").TodoRemove & { expectedWorkspace?: string }; output: { removed: boolean } };
+  "notes.todo.add.v1": { input: { text: string; id?: string; /** `YYYY-MM-DD`: when it is due, written into its words. */ day?: string; expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
   "notes.launcher.search.v1": { input: { query?: string } | undefined; output: LauncherAnswer };
   "notes.revisions.list.v1": { input: { id: string }; output: { revisions: RevisionView[] } };
   "notes.revisions.restore.v1": { input: { id: string; revisionId: string; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
   "notes.about.v1": { input: import("./about/match").AboutInput | undefined; output: import("./about/match").AboutAnswer };
+  "notes.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: import("@mini/sdk/linked").LinkedItem[] } };
+  "notes.page.links.v1": { input: Record<string, never> | undefined; output: import("@mini/sdk/page-links").PageLinks };
   "notes.export.v1": { input: { id: string; format?: import("./portable").ExportFormat }; output: import("./portable").ExportedFile };
   "notes.backup.v1": { input: import("./backup").BackupInput | undefined; output: import("./backup").BackupAnswer };
   "notes.export.all.v1": { input: import("./backup").BackupInput | undefined; output: import("./backup").BackupAnswer };
@@ -160,7 +172,7 @@ export interface PinnedWidget {
   kind: "list" | "empty"; title: string; updatedAt: number;
   items?: { id: string; title: string; subtitle?: string; time: number; icon: string; open: { app: string; view: string; params: { noteId: string } } }[];
   footer?: { text: string; open: { app: string; view: string } };
-  empty?: { text: string };
+  empty?: { text: string; icon?: string };
   /** How many there are in all, with the word for them as the subtitle. */
   value?: number; subtitle?: string;
   glance?: { text: string; icon: string };
@@ -175,7 +187,7 @@ export const APP_ID = "dev.mini.notes";
  */
 export function pinnedWidget(notes: Note[], limit = 5, now = Date.now(), total?: number): PinnedWidget {
   const pinned = notes.filter((n) => n.pinned).sort((a, b) => b.updatedAt - a.updatedAt);
-  if (!pinned.length) return { kind: "empty", title: "Pinned notes", updatedAt: now, empty: { text: "No pinned notes yet. Pin a note to keep it here." } };
+  if (!pinned.length) return { kind: "empty", title: "Pinned notes", updatedAt: now, empty: { text: "No pinned notes yet. Pin a note to keep it here.", icon: "pin" } };
   const items = pinned.slice(0, limit).map((n) => {
     const sub = previewOf(n.text, 80);
     return { id: n.id, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), time: n.updatedAt, icon: "pin", open: { app: APP_ID, view: "main", params: { noteId: n.id } } };
@@ -191,7 +203,7 @@ export function pinnedWidget(notes: Note[], limit = 5, now = Date.now(), total?:
 export function recentWidget(notes: Note[], limit = 5, now = Date.now(), total?: number): PinnedWidget {
   const recent = [...notes].sort((a, b) => b.updatedAt - a.updatedAt);
   const add = { id: "notes.create.v1", label: "Write a note", field: "text", placeholder: "Write a note", done: "Note saved" };
-  if (!recent.length) return { kind: "empty", title: "Recent notes", updatedAt: now, add, empty: { text: "No notes yet. Write one and it shows up here." } };
+  if (!recent.length) return { kind: "empty", title: "Recent notes", updatedAt: now, add, empty: { text: "No notes yet. Write one and it shows up here.", icon: "note" } };
   const items = recent.slice(0, limit).map((n) => {
     const sub = previewOf(n.text, 80);
     return { id: n.id, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), time: n.updatedAt, icon: n.pinned ? "pin" : "note", open: { app: APP_ID, view: "main", params: { noteId: n.id } } };
@@ -342,6 +354,7 @@ export function plainLine(line: string): string {
   s = s.replace(/^(?:>[ \t]*)+/, "").replace(/^#{1,6}[ \t]+/, "").replace(/^[-*+][ \t]+/, "").replace(/^(\d+[.)][ \t]+)?\[[ xX]\](?:[ \t]+|$)/, "$1");
   if (s.startsWith("|")) s = s.split("|").map((c) => c.trim()).filter(Boolean).join(", ");
   return s
+    .replace(/\[\^[A-Za-z0-9_-]{1,60}\](?!:)/g, "")
     .replace(/!?\[([^\]\n]*)\]\([^()\s]*(?:[ \t]+"[^"]*")?\)/g, "$1")
     .replace(/(\*\*|__|~~)(?=\S)(.*?\S)\1/g, "$2")
     .replace(/(^|[^\p{L}\p{N}_*])([*_])(?=[^\s*_])([^*_]*[^\s*_])\2(?![\p{L}\p{N}_*])/gu, "$1$3")
@@ -363,6 +376,11 @@ const HEADING_LINE = /^\s*#{1,6}[ \t]+\S/;
  * Lines that only hold pictures say nothing here, unless there is nothing else to say: then how many there are.
  */
 export function previewOf(text: string, max = 110): string {
+  return flatten(text, max);
+}
+
+/** `previewOf`, stopping after the first line at which `enough` is content with the plain text so far. */
+function flatten(text: string, max: number, enough?: (soFar: string) => boolean): string {
   const first = text.search(/\S/);
   // Pictures above the title: the text after it starts under the title's own line.
   const start = text[first] === "!" ? Math.max(first, titleSpan(text)?.start ?? 0) : first;
@@ -379,7 +397,7 @@ export function previewOf(text: string, max = 110): string {
       heading = HEADING_LINE.test(raw);
     }
     item = isItem;
-    if (max > 0 && preview.length > max) break;
+    if ((max > 0 && preview.length > max) || (line && enough?.(preview))) break;
     at = stop + 1;
   }
   if (!preview) return picturesSay(text, max);
@@ -525,7 +543,7 @@ export function snippetFor(text: string, ws: string[], radius = 48): string {
     const base = p || plainLine(text.slice(0, title ? title.end : text.length));
     return base.slice(0, wholeAt(base, limit));
   }
-  // Multi-word/punctuation queries can span line joins; fall back to full flatten.
+  // Multi-word/punctuation queries can span line joins; fall back to early-stopping flatten.
   let multiWord = false;
   for (let i = 0; i < ws.length; i++) {
     const w = ws[i] ?? "";
@@ -659,11 +677,27 @@ export function snippetFor(text: string, ws: string[], radius = 48): string {
     }
   }
 
-  const under = previewOf(title ? `T\n${text.slice(bodyStart)}` : text, text.length + limit);
+  const body = title ? `T\n${text.slice(title.end)}` : text;
+  const max = text.length + limit;
+  // A long note is made plain only as far as the excerpt reaches: past a found word by the excerpt's length and the
+  // longest word, so that no other word can start before the found one.
+  const beyond = limit + ws.reduce((most, w) => Math.max(most, w.length), 0) + 2;
+  let looked = 0;
+  let found = -1;
+  const under = flatten(body, max, (soFar) => {
+    if (found < 0) {
+      const from = Math.max(0, looked - beyond);
+      const low = soFar.slice(from).toLowerCase();
+      for (const w of ws) { const i = low.indexOf(w); if (i >= 0 && (found < 0 || from + i < found)) found = from + i; }
+      looked = soFar.length;
+    }
+    return found >= 0 && soFar.length >= found + beyond && soFar.length < max - 1;
+  });
   const plain = (t: string) => t.split("\n").map(plainLine).filter(Boolean).join(" ");
   // The words may be a picture's label, which the line under the title leaves out: then all of the note is looked through.
   const has = (t: string) => { const low = t.toLowerCase(); return ws.some((w) => low.includes(w)); };
-  const flat = under && (has(under) || !has(plain(text.slice(bodyStart)))) ? under : plain(text);
+  // With no picture and nothing cut, the line under the title already holds every word the note does.
+  const flat = under && (has(under) || (under.length < max - 1 && !text.includes("![")) || !has(plain(text.slice(bodyStart)))) ? under : plain(text);
   const low = flat.toLowerCase();
   let at = -1;
   for (const w of ws) { const i = low.indexOf(w); if (i >= 0 && (at < 0 || i < at)) at = i; }
@@ -686,26 +720,45 @@ function loweredNote(note: Note): { lower: string; titleLower: string } {
   return entry;
 }
 
+/** How often `term` is in `body`, counted up to five: more says nothing more about a note. */
+function countOf(body: string, term: string): number {
+  let count = 0;
+  for (let from = 0; count < 5; count++) {
+    const at = body.indexOf(term, from);
+    if (at < 0) break;
+    from = at + term.length;
+  }
+  return count;
+}
+
+/** How much of a note a common word is looked for in before the whole of it is lower-cased. */
+const COMMON_WITHIN = 4000;
+
 function scoreNote(note: Note, terms: readonly string[]): number | undefined {
-  const { lower: body, titleLower: title } = loweredNote(note);
+  const cached = noteSearchCache.get(note);
+  let body: string | undefined = cached && cached.text === note.text ? cached.lower : undefined;
+  let title: string | undefined = cached && cached.text === note.text ? cached.titleLower : undefined;
+  let start: string | undefined;
   let score = note.pinned ? 2 : 0;
   for (let i = 0; i < terms.length; i++) {
     const term = terms[i]!;
-    let from = 0;
-    let count = 0;
-    while (count < 5) {
-      const at = body.indexOf(term, from);
-      if (at < 0) break;
-      from = at + term.length;
-      count++;
+    // Five as the note is written are five in lower case too, and a long note is slow to lower-case.
+    if (body === undefined && start === undefined) start = note.text.slice(0, COMMON_WITHIN);
+    let count = countOf(body ?? start ?? "", term);
+    if (count < 5 && body === undefined) {
+      const lowered = loweredNote(note);
+      body = lowered.lower;
+      title = lowered.titleLower;
+      count = countOf(body, term);
     }
     if (count === 0) return undefined;
     score += count;
   }
+  const titleLower = title ?? titleOf(note.text).toLowerCase();
   for (let i = 0; i < terms.length; i++) {
     const term = terms[i]!;
-    if (title.includes(term)) score += 10;
-    if (title.startsWith(term)) score += 3;
+    if (titleLower.includes(term)) score += 10;
+    if (titleLower.startsWith(term)) score += 3;
   }
   return score;
 }
@@ -776,23 +829,23 @@ export function newId(now = Date.now(), rnd = Math.random): string {
 
 /** Validation helpers: throw plain Errors with messages a person (or an agent) can act on. */
 export function requireText(v: unknown): string {
-  if (typeof v !== "string") throw new Error('"text" must be a string');
-  if (v.length > MAX_TEXT) throw new Error(`"text" is too long (max ${MAX_TEXT} characters)`);
+  if (typeof v !== "string") throw Object.assign(new Error('"text" must be a string'), { code: "invalid_input" });
+  if (v.length > MAX_TEXT) throw Object.assign(new Error(`"text" is too long (max ${MAX_TEXT} characters)`), { code: "invalid_input" });
   return v;
 }
 export function requireId(v: unknown): string {
-  if (typeof v !== "string" || !/^n_[a-z0-9]+$/.test(v)) throw new Error('"id" must be a note id like "n_abc123"');
+  if (typeof v !== "string" || !/^n_[a-z0-9]+$/.test(v)) throw Object.assign(new Error('"id" must be a note id like "n_abc123"'), { code: "invalid_input" });
   return v;
 }
 /** A `kind` an action was given: undefined when left out, else one of `NOTE_KINDS`. */
 export function optionalKind(v: unknown): NoteKind | undefined {
   if (v === undefined || v === null) return undefined;
-  if (!isKind(v)) throw new Error(`"kind" must be one of: ${NOTE_KINDS.join(", ")}`);
+  if (!isKind(v)) throw Object.assign(new Error(`"kind" must be one of: ${NOTE_KINDS.join(", ")}`), { code: "invalid_input" });
   return v;
 }
 export function clampLimit(v: unknown, def: number, max: number): number {
   if (v === undefined || v === null) return def;
-  if (typeof v !== "number" || !Number.isFinite(v) || v < 1) throw new Error('"limit" must be a positive number');
+  if (typeof v !== "number" || !Number.isFinite(v) || v < 1) throw Object.assign(new Error('"limit" must be a positive number'), { code: "invalid_input" });
   return Math.min(max, Math.floor(v));
 }
 
@@ -989,7 +1042,7 @@ export function placeActions(place: PlaceState, more: readonly MorePlaceRow[] = 
 
 /** An earlier version of a note's text. `at` is when that text was written; `savedAt` when it was set aside. */
 export interface Revision { id: string; text: string; at: number; savedAt: number }
-export interface RevisionView extends Revision { title: string; words: number }
+export interface RevisionView extends Revision { title: string; words: number; /** Whose version of a shared note it is: "Priya", "Before Priya changed it". */ who?: string }
 
 /** Revisions live beside the notes under their own prefix, so `note:` listings never see them. */
 export const REV_PREFIX = "rev:";
@@ -1044,18 +1097,18 @@ export const HELD_FROM_AGENT = "held, from the Agent";
  * Revisions oldest first, ending with the note as it is now: the items of a RewindScrubber. Structural: no kit import here.
  * A version whose text is in `held` (Baton: an Agent's write with an edit still waiting) says so in its summary.
  */
-export function revisionTimeline(revs: Revision[], current: { text: string; updatedAt: number }, held?: ReadonlySet<string>): { id: string; label: string; ts: number; summary?: string }[] {
+export function revisionTimeline(revs: (Revision & { who?: string })[], current: { text: string; updatedAt: number; who?: string }, held?: ReadonlySet<string>): { id: string; label: string; ts: number; summary?: string }[] {
   const items = [...revs].sort((a, b) => a.at - b.at || a.savedAt - b.savedAt).map((r) => {
-    const summary = revisionSummary(r.text, current.text);
+    const summary = `${r.who ? `${r.who} · ` : ""}${revisionSummary(r.text, current.text)}`;
     return { id: r.id, label: titleOf(r.text), ts: r.at, summary: held?.has(r.text) ? `${summary} · ${HELD_FROM_AGENT}` : summary };
   });
   const last = items[items.length - 1]?.ts ?? 0;
-  items.push({ id: CURRENT_REVISION, label: "Current version", ts: Math.max(current.updatedAt, last + 1), summary: `${wordCount(current.text)} words · what you see now` });
+  items.push({ id: CURRENT_REVISION, label: "Current version", ts: Math.max(current.updatedAt, last + 1), summary: `${current.who ? `${current.who} · ` : ""}${wordCount(current.text)} words · what you see now` });
   return items;
 }
 
 export function requireRevisionId(v: unknown): string {
-  if (typeof v !== "string" || !/^r_[a-z0-9]+$/.test(v)) throw new Error('"revisionId" must be a revision id like "r_abc123" from notes.revisions.list.v1');
+  if (typeof v !== "string" || !/^r_[a-z0-9]+$/.test(v)) throw Object.assign(new Error('"revisionId" must be a revision id like "r_abc123" from notes.revisions.list.v1'), { code: "invalid_input" });
   return v;
 }
 

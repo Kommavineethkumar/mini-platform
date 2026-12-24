@@ -15,7 +15,20 @@ export class FakeHost {
   toasts: { text: string; action?: string; error?: boolean }[] = [];
   opened: unknown[] = [];
   sent: { intent: string; data: Record<string, unknown> }[] = [];
+  /** The actions other apps offer, what was asked of them, and what they answer. */
+  offered: string[] = [];
+  asked: { action: string; input: unknown }[] = [];
+  answer: (action: string, input: unknown) => unknown = () => null;
+  active = new Set<(on: boolean) => void>();
+  /** Whether handing over breaks. */
+  sendBreaks = false;
   title = "";
+  /** The team's rooms (teamRoom.ts). Undefined: a Mini without them. */
+  collab: unknown;
+  /** What Mini shows teammates as open here, what was said to be done to it, and who opens an item by its key. */
+  onShow: { key: string; title: string } | null = null;
+  did: { words: string; key?: string; title?: string }[] = [];
+  openers = new Set<(key: string) => unknown>();
   settings: Record<string, unknown> = {};
   /** The person's model: none, or what it says to a letter. */
   model: ((letter: { system: string; user: string }, signal?: AbortSignal) => Promise<string>) | undefined;
@@ -97,6 +110,12 @@ export class FakeHost {
       get context() { return { workspace: host.workspace }; },
       get view() { return { params: host.params, instance: "v1", slot: "full-page" }; },
       get settings() { return host.settings; },
+      get collab() { return host.collab; },
+      shared: {
+        show: (item: { key: string; title: string } | null) => { host.onShow = item; },
+        onOpen: (fn: (key: string) => unknown) => { host.openers.add(fn); return () => { host.openers.delete(fn); }; },
+        did: (words: string, item?: { key: string; title: string }) => { const at = item ?? host.onShow; if (at) host.did.push({ words, key: at.key, title: at.title }); },
+      },
       model: {
         catalog: async () => ({ models: host.model ? [{ id: "m", provider: "p" }] : [] }),
         async *complete(req: { system: string; messages: { content: string }[] }, o: { signal?: AbortSignal } = {}) {
@@ -106,7 +125,9 @@ export class FakeHost {
           yield { type: "done" };
         },
       },
-      cap: (_id: string, op: string, a: Args) => host.fs(op, a),
+      cap: (id: string, op: string, a: Args) => (id === "actions.invoke" ? Promise.resolve({ actions: host.offered.map((x) => ({ id: x })) }) : host.fs(op, a)),
+      call: async (action: string, input: unknown) => { host.asked.push({ action, input }); return host.answer(action, input); },
+      onActive: (cb: (on: boolean) => void) => { host.active.add(cb); cb(true); return () => { host.active.delete(cb); }; },
       fs: { watch: async (path: string, tell: () => void) => { const w = { path: path.replace("${workspace}/", ""), tell }; host.watches.add(w); return () => { host.watches.delete(w); }; } },
       kv: {
         get: async (k: string, ws?: string) => { guard(ws); return structuredClone(host.kv.get(key(k))); },
@@ -121,7 +142,7 @@ export class FakeHost {
         setTitle: (t: string) => { host.title = t; }, openView: (v: unknown) => { host.opened.push(v); },
         toast: (text: string, action?: string) => { host.toasts.push({ text, ...(action ? { action } : {}) }); }, toastError: (text: string) => { host.toasts.push({ text, error: true }); },
       },
-      intents: { send: async (r: { intent: string; data: Record<string, unknown> }) => { host.sent.push(r); return { ok: true, status: "ok", handler: "dev.mini.notes/notes.create.v1" }; } },
+      intents: { send: async (r: { intent: string; data: Record<string, unknown> }) => { if (host.sendBreaks) throw new Error("bridge gone"); host.sent.push(r); return { ok: true, status: "ok", handler: "dev.mini.notes/notes.create.v1" }; } },
       sidebar: {
         list: async () => structuredClone([...host.rows.values()]),
         upsert: async (rows: SidebarEntry[]) => { for (const r of rows) { const { ownerInstance = host.rows.get(r.id)?.ownerInstance, ...rest } = r; host.rows.set(r.id, { ...rest, ...(ownerInstance ? { ownerInstance } : {}) }); } return rows.length; },
@@ -141,6 +162,6 @@ export class FakeHost {
   async touched(path: string): Promise<void> { for (const w of this.watches) if (w.path === path) w.tell(); }
   reset(): void {
     for (const m of [this.files, this.kv, this.rows, this.listeners, this.handlers, this.sidebar]) m.clear();
-    this.apply.clear(); this.watches.clear(); this.calls = []; this.letters = []; this.model = undefined; this.settings = {}; this.toasts = []; this.opened = []; this.sent = []; this.params = {}; this.workspace = "ws-a"; this.fault = this.after = undefined;
+    this.active.clear(); this.offered = []; this.asked = []; this.answer = () => null; this.apply.clear(); this.watches.clear(); this.calls = []; this.letters = []; this.model = undefined; this.settings = {}; this.toasts = []; this.opened = []; this.sent = []; this.sendBreaks = false; this.params = {}; this.workspace = "ws-a"; this.collab = undefined; this.onShow = null; this.did = []; this.openers.clear(); this.fault = this.after = undefined;
   }
 }

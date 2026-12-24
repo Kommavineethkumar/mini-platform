@@ -9,7 +9,9 @@ import { newSnippet, type SnippetKind } from "../src/core/notebook";
 import { openTeamBook, PAGES_ROOM, type TeamBook } from "../src/teamBook";
 import { runKey } from "../src/core/pageRuns";
 import { PINS_ROOM } from "../src/teamPins";
-import { VIEWS_ROOM } from "../src/teamViews";
+import { TOGETHER_TEMPLATES } from "../src/core/samples";
+import { openTeamValue, valueRoom } from "../src/teamValue";
+import { openTeamViews, VIEWS_ROOM } from "../src/teamViews";
 import { team, until } from "../../../tools/e2e/two-people";
 
 const APP = "dev.mini.moldable";
@@ -302,6 +304,43 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("shared notebook pages with a real
     await book.removePage(id); await book.close();
   }, 120_000);
 
+  it("Asha asks for a budget, Ben answers, each one's run uses it, a changed answer is told, and one given while away arrives", async () => {
+    const minis = [await t.of("Asha").mini(APP), await t.of("Ben").mini(APP), await t.of("Vic").mini(APP)] as const;
+    const asha = await openTeamBook(minis[0].collab), id = await asha.share({ title: "Costs", snippets: [script("budget * 2")] });
+    const pages = [await openPage(minis[0], "Notebook", "Costs"), await openPage(minis[1], "Notebook", "Costs"), await openPage(minis[2], "Notebook", "Costs")] as const;
+    const [a, b, v] = pages;
+    for (const p of pages) { await p.row("Costs"); await p.says("Shared by Asha."); }
+    const type = (el: HTMLInputElement, value: string) => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); };
+    const field = (p: typeof a) => until("the answer's field", () => p.root.querySelector<HTMLInputElement>(".sf-ask input"), 30_000);
+    const answer = async (p: typeof a, value: string) => { type(await field(p), value); await p.press("Save the answer"); };
+    const value = (p: typeof a, want: string) => until(`the value ${want}`, () => p.root.querySelector(".mo-peek code")?.textContent === want, 30_000).catch((e) => { throw new Error(`${e.message}\n${p.root.textContent}`); });
+
+    await a.press("Add snippet"); await a.item("Question for the team…");
+    type(await until("the question", () => document.querySelector<HTMLInputElement>('[role="dialog"] input')), "Budget");
+    await a.inDialog("Add the question");
+    await b.says("Scripts read the answer as budget.", 30_000); await v.says("No answer yet", 30_000);
+    expect(v.root.querySelector(".sf-ask input")).toBeNull();
+
+    await answer(b, "1,200");
+    await a.says("Last changed by Ben", 30_000); await v.says("1,200", 30_000);
+    for (const p of pages) { await p.press("Run page"); await value(p, "2400"); }
+    await answer(a, "1500");
+    for (const p of [b, v]) { await p.says("was 1,200 when this ran, and it is 1,500 now.", 30_000); await value(p, "2400"); }
+    await v.press("Run page"); await value(v, "3000");
+
+    // Away, Ben's answer waits and says so. Back again, it is there for everyone.
+    await until("everyone to have hers", async () => (await field(b)).value === "1500", 30_000);
+    await stopPortal();
+    await answer(b, "1700");
+    await b.says("waiting for a connection", 60_000);
+    await startPortal();
+    await until("one answer for all", async () => (await field(a)).value === (await field(b)).value && !b.root.textContent?.includes("waiting for a connection") && v.root.textContent?.includes("1,700"), 90_000);
+
+    await asha.removePage(id);
+    await asha.close();
+    for (const p of pages) p.close();
+  }, 300_000);
+
   it("Asha changes a page while Ben and Vic are elsewhere: each is told on coming back, Ben puts her old words back, and Vic only reads", async () => {
     const minis = [await t.of("Asha").mini(APP), await t.of("Ben").mini(APP), await t.of("Vic").mini(APP)] as const;
     const book = await openTeamBook(minis[0].collab), raw = await minis[1].collab.room(PAGES_ROOM, { presenceMs: 0 });
@@ -311,13 +350,13 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("shared notebook pages with a real
     const openBudget = async (mini: Mini) => { const page = await openPage(mini, "Notebook", "Budget"); await page.row("Budget"); await until("the snippets", () => page.snippets().length > 1); return page; };
     const line = (page: Awaited<ReturnType<typeof openBudget>>) => page.root.querySelector(".sf-news-line p")?.textContent;
     const lines = (page: Awaited<ReturnType<typeof openBudget>>) => [...page.root.querySelectorAll(".sf-diff p")].map((p) => p.textContent);
-    const kept = async (mini: Mini) => (await mini.kv.list("seen:")).length;
+    const kept = async (mini: Mini) => mini.kv.list("seen:");
 
-    // Both read it with Asha there, and leave. What they saw is on their own device.
+    // Both read it with Asha there, and leave. What they saw is on their own device, and what an earlier test left there goes.
     for (const mini of [minis[1], minis[2]]) {
       const page = await openBudget(mini);
       book.at(id, first); book.at(id);
-      await until("the page as it was seen, and Asha's name", async () => (await kept(mini)) === 1 && (await mini.kv.list("seen-names:")).length === 1);
+      await until("the page as it was seen, and Asha's name", async () => { const keys = await kept(mini); return keys.length === 1 && keys[0]?.endsWith(`:${id}`) && (await mini.kv.list("seen-names:")).length === 1; });
       expect(line(page)).toBeUndefined();
       page.close();
     }
@@ -354,7 +393,7 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("shared notebook pages with a real
 
     // No longer shared, it leaves their devices too.
     await book.removePage(id);
-    for (const mini of [minis[1], minis[2]]) await until("nothing kept", async () => (await kept(mini)) === 0);
+    for (const mini of [minis[1], minis[2]]) await until("nothing kept", async () => (await kept(mini)).length === 0);
     raw.close();
     for (const p of [ben, vic]) p.close();
     await book.close();
@@ -419,4 +458,67 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("shared notebook pages with a real
     raw.close();
     for (const p of [asha, ben, vic]) p.close();
   }, 120_000);
+
+  it("Asha and Ben use one view together, Vic looks on, what waited offline arrives, and she clears it", async () => {
+    const minis = [await t.of("Asha").mini(APP), await t.of("Ben").mini(APP), await t.of("Vic").mini(APP)] as const;
+    const source = TOGETHER_TEMPLATES.find((x) => x.id === "bring")?.source ?? "";
+    // Asha shares it from another of her windows; sharing from the page itself is in the test before.
+    const views = await openTeamViews(minis[0].collab);
+    const key = await views.share("abcdef12", { title: "Picnic", about: "", source, together: true });
+    const raw = await minis[2].collab.room<{ value: unknown }>(valueRoom(key), { presenceMs: 0 });
+    const pages = { asha: await openPage(minis[0], "Tools", "Picnic"), ben: await openPage(minis[1], "Tools", "Picnic"), vic: await openPage(minis[2], "Tools", "Picnic") };
+    const rows = (page: typeof pages.asha) => [...page.root.querySelectorAll<HTMLElement>(".sf-pick")].map((p) => [".sf-pick-label", ".sf-pick-detail"].map((c) => p.querySelector(c)?.textContent).join(": "));
+    const shows = (who: keyof typeof pages, ...want: string[]) => until(`${who}: ${want}`, () => same(rows(pages[who]).sort(), [...want].sort()), 60_000).catch((e) => { throw new Error(`${e.message}\n${pages[who].root.textContent}`); });
+    const pick = async (who: keyof typeof pages, label: string) => { (await until(label, () => [...pages[who].root.querySelectorAll<HTMLButtonElement>("button.sf-pick")].find((b) => b.querySelector(".sf-pick-label")?.textContent === label))).click(); };
+    const add = async (who: keyof typeof pages, what: string) => {
+      const f = await until("the field", () => pages[who].root.querySelector<HTMLInputElement>(".sf-pick-ask input"));
+      f.value = what; f.dispatchEvent(new Event("input", { bubbles: true }));
+      await until("a button to press", () => pages[who].find("Add"));
+      f.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await until("the field to be empty", () => !f.value);
+    };
+    for (const page of Object.values(pages)) {
+      page.link(key);
+      await page.says("Add a copy and turn it on to use it with them.");
+      expect(page.find("Open together")).toBeUndefined();
+      await page.press("Add a copy");
+      (await until("the switch", () => page.root.querySelector<HTMLButtonElement>('[role="switch"][aria-label^="Picnic"]'))).click();
+      await page.press("Open together");
+      await page.says("Nothing here yet.");
+      expect(page.named()).toEqual({ key, title: "Picnic" });
+    }
+    expect(raw.entries()).toEqual([]);
+
+    // Both add at once and both stay; each sees who took what, and Vic can press nothing.
+    await Promise.all([add("asha", "Cake"), add("ben", "Plates")]);
+    for (const who of ["asha", "ben", "vic"] as const) await shows(who, "Cake: Nobody yet", "Plates: Nobody yet");
+    await pick("ben", "Cake");
+    await shows("asha", "Cake: Ben brings it", "Plates: Nobody yet"); await shows("vic", "Cake: Ben brings it", "Plates: Nobody yet"); await shows("ben", "Cake: You bring it", "Plates: Nobody yet");
+    expect(pages.vic.root.querySelectorAll("button.sf-pick, .sf-pick-ask")).toHaveLength(0);
+    expect(pages.vic.root.textContent).toContain("You can see this, but not change it.");
+    const look = await openTeamValue(minis[2].collab, key);
+    await expect(look.change(new Map([["k/forged", 1]]))).rejects.toThrow("Your access is view only");
+    look.close();
+
+    // Without the Portal it waits, and says so; back again, it is there for everyone.
+    await stopPortal();
+    await pick("ben", "Plates");
+    await pages.ben.says("You are offline. Your changes wait for a connection.", 60_000);
+    await startPortal();
+    for (const who of ["asha", "vic"] as const) await shows(who, "Cake: Ben brings it", "Plates: Ben brings it");
+    await until("nothing to wait", () => !pages.ben.root.textContent?.includes("offline"), 60_000);
+
+    // Only she may clear it. The view stays, and stopping leaves nothing behind either.
+    expect(pages.ben.find("Clear what the team put in…")).toBeUndefined();
+    await until("Asha to be back", () => !pages.asha.root.textContent?.includes("offline"), 60_000);
+    await pages.asha.press("Clear what the team put in…"); await pages.asha.inDialog("Clear for everyone");
+    await until("an empty room", () => raw.entries().length === 0, 30_000);
+    await pages.ben.says("Nothing here yet.", 30_000);
+    await add("ben", "Forks"); await shows("asha", "Forks: Nobody yet");
+    await pages.asha.press("Stop sharing…"); await pages.asha.inDialog("Stop sharing");
+    await pages.ben.says("That view is no longer shared", 30_000);
+    await until("an empty room again", () => raw.entries().length === 0, 30_000);
+    raw.close(); views.close();
+    for (const p of Object.values(pages)) p.close();
+  }, 300_000);
 });

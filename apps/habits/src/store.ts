@@ -53,10 +53,18 @@ export async function changeHabit(ctx: WorkerCtx, id: string, next: (h: Habit) =
   });
 }
 
-export async function changeMark(ctx: WorkerCtx, h: Habit, day: number, next: (was: Mark) => Mark): Promise<void> {
-  await change(ctx, ticksKey(h.id, yearOf(day)), (stored) => {
-    const page = readPage(stored), was = markIn(page, day), now = next(was);
-    return { store: now.n === was.n && now.skip === was.skip ? stored : withMark(page, day, now), answer: undefined };
+/** A year that is about to be written. One that cannot be read is left as it is: writing it would lose every tick in it. */
+export function pageToChange(stored: unknown): YearPage {
+  const days = (stored as { days?: unknown } | undefined)?.days;
+  if (stored !== undefined && stored !== null && (typeof days !== "object" || days === null || Array.isArray(days))) throw conflict("The ticks of this year could not be read. Nothing was changed, and what was kept is still there. An update of Habits, or a backup, may bring them back.");
+  return readPage(stored);
+}
+
+/** Answers with what was marked before and what is marked now. */
+export async function changeMark(ctx: WorkerCtx, h: Habit, day: number, next: (was: Mark) => Mark): Promise<{ was: Mark; now: Mark }> {
+  return change(ctx, ticksKey(h.id, yearOf(day)), (stored) => {
+    const page = pageToChange(stored), was = markIn(page, day), now = next(was);
+    return { store: now.n === was.n && now.skip === was.skip ? stored : withMark(page, day, now), answer: { was, now } };
   });
 }
 

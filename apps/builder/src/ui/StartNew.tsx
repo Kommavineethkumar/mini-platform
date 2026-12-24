@@ -1,9 +1,9 @@
 // BLD-01: start something new. "What are you making?" (App, Add-on, Theme, Widget), then "Name your …" with Create. App and
 // Widget are made here from the starter blueprints, as a project of their own; the one open now is kept. An add-on and a theme are
 // not made in Builder, and the start says where they are made. A theme is made here: described, previewed, applied to Mini.
-import { useEffect, useState } from "preact/hooks";
-import { Banner, Field, Icon, Sheet } from "@mini/kit";
-import { BOARD_KIT, KINDS, LIVE_CARD, addonCommand, checkName, draftForKind, kindInfo, starterFor, type MakeKind } from "../core/kinds";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Banner, Field, Icon, Select, Sheet } from "@mini/kit";
+import { BOARD_KIT, KINDS, LIVE_CARD, addonCommand, checkName, draftForKind, kindInfo, starterFor, startersFor, type MakeKind } from "../core/kinds";
 import { blueprint } from "../core/blueprints";
 import { uniqueId } from "../core/visual";
 import type { Draft } from "../core/types";
@@ -33,12 +33,18 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, b
 }) {
   const [kind, setKind] = useState<MakeKind | null>(null);
   const [name, setName] = useState("");
+  /** The template picked here; until then the one that fits the project open now. */
+  const [template, setTemplate] = useState<string | null>(null);
+  const from = kind === "app" || kind === "widget" ? starterFor(kind, template ?? draft.blueprint) : draft.blueprint;
   const [error, setError] = useState<string | undefined>();
   const [failed, setFailed] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const info = kind ? kindInfo(kind) : null;
   const made = info?.made === "builder";
   const [inUse, setInUse] = useState(false);
+  // The sheet hands the keyboard over only as it opens; the Name field comes a step later, so it takes the keyboard itself.
+  const form = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (kind) form.current?.querySelector("input")?.focus(); }, [kind]);
   useEffect(() => {
     if (!boardKits?.off || !boardKits.shelf) return;
     let live = true;
@@ -59,7 +65,7 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, b
     if (checked.error) { setError(checked.error); return; }
     setBusy(true); setFailed(undefined);
     try {
-      const next = draftForKind(kind as "app" | "widget", checked.name, draft, uniqueId());
+      const next = draftForKind(kind as "app" | "widget", checked.name, { ...draft, blueprint: from }, uniqueId());
       if (await onCreate(next, draft)) onClose();
       else setFailed("The project changed while this was open. Close it and start again.");
     } catch (e) { setFailed((e as Error).message || "Could not create it."); }
@@ -99,8 +105,8 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, b
         kitMod ? <kitMod.KitMaker model={model} shelf={boardKits?.shelf} {...(boardKits?.team && !boardKits.off ? { team: boardKits.team } : {})} theme={themeNow} onTheme={onTheme} />
           : failed ? <Banner class="note" tone="warn" role="alert">{failed}</Banner> : <p class="muted small" role="status">Opening the kit maker…</p>
       ) : (
-        <div class="stack">
-          <Field label="Name" value={name} placeholder={kind === "widget" ? "Focus today" : "Focus timer"} autoFocus error={error}
+        <div class="stack" ref={form}>
+          <Field label="Name" value={name} placeholder={kind === "widget" ? "Focus today" : "Focus timer"} error={error}
             onInput={(v) => { setName(v); setError(undefined); }} onEnter={() => void create()} />
           {kind === "addon" ? (
             <div class="stack" data-testid="start-addon">
@@ -109,9 +115,10 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, b
               <div class="row-gap"><CopyButton text={() => addonCommand(name)} label="Copy the command" word="Copy command" /></div>
             </div>
           ) : (
-            <p class="muted small">
-              {kind === "widget" ? "A widget on its own, from" : "Starts from"} the {blueprint(starterFor(kind, draft.blueprint)).title} starter. It opens as a new project; what is open now is kept.
-            </p>
+            <>
+              <Select label="Template" value={from} options={startersFor(kind as "app" | "widget").map((b) => ({ value: b.id, label: b.title }))} onChange={setTemplate} />
+              <p class="muted small">{blueprint(from).tagline}. You can change everything later, and what is open now is kept.</p>
+            </>
           )}
           {failed && <Banner class="note" tone="warn" role="alert">{failed}</Banner>}
         </div>

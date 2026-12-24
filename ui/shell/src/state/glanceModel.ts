@@ -218,7 +218,7 @@ export type GlanceAct =
   /** Open a widget's row in place, or fold it again. One is open at a time. */
   | { kind: "unfold"; appId: string; widget: string; on: boolean }
   /** A line typed in the unfolded widget's own box, for its `add` action (named by id) and nothing else. */
-  | { kind: "widgetAdd"; appId: string; widget: string; id: string; text: string }
+  | { kind: "widgetAdd"; appId: string; widget: string; id: string; text: string; /** `YYYY-MM-DD`: the day read out of the words, for a box that takes one. */ day?: string }
   | { kind: "open"; target: GlanceTarget }
   /** Words typed in the menu bar's box: ask the Agent (with what the person copied, if they added it), start an app draft, or save a note. */
   | { kind: "ask"; to: GlanceAskTo; text: string; /** Chat only: the bot it is for. */ bot?: string; /** Chat only. */ files?: GlanceFile[] }
@@ -487,7 +487,7 @@ export function glanceAllows(model: GlanceModel, act: GlanceAct): boolean {
       return model.widgets.some((w) => w.appId === act.appId && w.widget === act.widget && isIt(w.button)) || !!under?.actions.some(isIt);
     }
     case "unfold": return !act.on || !!model.unfolds?.includes(widgetKey(act));
-    case "widgetAdd": return openUnder(model, act)?.add?.id === act.id;
+    case "widgetAdd": { const add = openUnder(model, act)?.add; return add?.id === act.id && (act.day === undefined || add.day === true); }
     // One question at a time: a new one waits for the answer on screen (or its Stop).
     case "ask": return !!model.ask?.includes(act.to) && (act.to === "agent" || act.bot === undefined) && knowsBot(model, act.bot) && !(act.to === "agent" ? model.chat?.busy : model.made?.busy);
     case "steer": return model.chat?.busy === true;
@@ -535,7 +535,8 @@ export function parseGlanceAct(raw: unknown): GlanceAct | null {
     case "unfold": return id(raw.appId) && id(raw.widget) && typeof raw.on === "boolean" ? { kind: "unfold", appId: raw.appId, widget: raw.widget, on: raw.on } : null;
     case "widgetAdd": {
       const text = parseAddText(raw.text);
-      return text && id(raw.appId) && id(raw.widget) && id(raw.id) ? { kind: "widgetAdd", appId: raw.appId, widget: raw.widget, id: raw.id, text } : null;
+      return text && id(raw.appId) && id(raw.widget) && id(raw.id) && (raw.day === undefined || (typeof raw.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.day)))
+        ? { kind: "widgetAdd", appId: raw.appId, widget: raw.widget, id: raw.id, text, ...(raw.day === undefined ? {} : { day: raw.day }) } : null;
     }
     case "open": {
       const t = raw.target;

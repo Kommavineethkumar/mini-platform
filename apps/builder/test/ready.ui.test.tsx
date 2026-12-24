@@ -86,15 +86,17 @@ describe("a starter on Start", () => {
     expect(box().value).toBe(HOME_STARTERS.find((s) => s.label === "Recipe box")?.text);
   });
 
-  it("without a model a press makes the app at once, the ones that have no card too", async () => {
+  it("without a model a press makes the app at once, and all the others are one press away", async () => {
     let props!: StartScreenProps;
     await act(async () => { props = start({ model: { access: "none" }, onChooseModel: vi.fn() }); });
     expect(root.textContent).toContain("Start with one that is ready to use");
     expect(button("Connect a model")).toBeTruthy();
+    expect(root.querySelector(".bd-start-chips")).toBeNull();
+    expect(button("See all ready-made apps")).toBeTruthy();
     await press(card(0));
-    await click("Equipment log");
+    await press(card(4));
     expect(root.querySelector(".bd-ready")).toBeNull();
-    expect(vi.mocked(props.onUseReady as (id: string) => Promise<void>).mock.calls).toEqual([["tracker"], ["equipment"]]);
+    expect(vi.mocked(props.onUseReady as (id: string) => Promise<void>).mock.calls).toEqual([["tracker"], ["customers"]]);
   });
 });
 
@@ -122,7 +124,7 @@ describe("Use this app", () => {
     expect(draft.app?.turns[0]).toMatchObject({ ask: readyAsk("Project tracker"), status: "done" });
     expect(draft.app?.turns[0].plan).toContain("APP: Project tracker");
     // Nothing on the screen is held back; one line says what asking needs.
-    expect(root.textContent).toContain("Connect a model to change this app in words.");
+    expect(root.textContent).toContain("Changing this app in words needs a model.");
     expect(button("Publish")?.disabled).toBeFalsy();
   });
 

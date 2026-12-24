@@ -6,8 +6,8 @@ export const NAME_MAX = 60;
 export const UNIT_MAX = 20;
 export const AMOUNT_MAX = 999;
 export const HABITS_MAX = 100;
-/** The plain starters of an empty Habits. */
-export const STARTERS = ["Read", "Walk", "Drink water", "Go to bed on time"] as const;
+/** The plain starters of an empty Habits, each of them every day. */
+export const STARTERS = ["Read", "Walk", "Drink water", "Tidy for ten minutes", "Go to bed on time"] as const;
 
 /** Every day, on chosen weekdays, or a number of times in a week on any days. */
 export type Every = "day" | "days" | "week";

@@ -6,7 +6,7 @@ import type { Label } from "@mini/boardkit";
 import {
   SIDES, attached, isBox, isPlaceholderBox, type BoxShape, type Connector, type Doc, type End, type ParentId, type Rect, type Route, type ShapeId, type Side, type Tree,
 } from "./model";
-import { TEXT_SIZE } from "./textLayout";
+import { LINE, textPx } from "./textLayout";
 import { IDENTITY, apply, applyLinear, invert, type Mat, type Pt } from "./transform";
 
 /** A resolved end: the canvas point, the side it leaves by (null for a free point) and that side's outward direction along an axis. */
@@ -160,6 +160,27 @@ export function labelSpot(points: Pt[], p: Pt): number | undefined {
   return Math.round((Math.min(whole - LABEL_END, Math.max(LABEL_END, at)) / whole) * 1000) / 1000;
 }
 
+/**
+ * Where a label at `t` stands after an arrow key moved it by `d`: that far along its line, the way the arrow points there, or
+ * on a stretch that runs across the arrow, the way it points from one end of the line to the other. It keeps clear of the ends,
+ * and the middle itself is undefined, as `labelSpot` has it. Null when the arrow has nowhere to take it.
+ */
+export function labelNudged(points: Pt[], t: number | undefined, d: Pt): number | undefined | null {
+  const segs = segments(points).map(([a, b]) => ({ a, b, l: Math.hypot(b.x - a.x, b.y - a.y) })), whole = segs.reduce((n, s) => n + s.l, 0), first = points[0], last = points[points.length - 1];
+  if (whole <= 2 * LABEL_END || !first || !last) return null;
+  const was = whole * (t ?? 0.5);
+  let gone = 0, seg = segs[segs.length - 1];
+  for (const s of segs) { if (was <= gone + s.l) { seg = s; break; } gone += s.l; }
+  const by = seg?.l ? (d.x * (seg.b.x - seg.a.x) + d.y * (seg.b.y - seg.a.y)) / seg.l : 0;
+  const way = Math.sign(Math.round(by * 1000)) || Math.sign(d.x * (last.x - first.x) + d.y * (last.y - first.y));
+  const step = Math.hypot(d.x, d.y), at = Math.min(whole - LABEL_END, Math.max(LABEL_END, was + way * step));
+  if (!way || Math.abs(at - was) < 0.01) return null;
+  return Math.abs(at - whole / 2) < step / 2 ? undefined : Math.round((at / whole) * 1e5) / 1e5;
+}
+
+/** The label an arrow key moves: that of a line held at both ends, which the arrows could not move anyway, and not of a cable, which places its own. */
+export const nudgesLabel = (c: Connector): boolean => !!c.text?.trim() && attached(c.from) && attached(c.to) && c.cable === undefined;
+
 let aimed: { id: ShapeId; at: number } | null = null;
 /** The label about to be typed on line `id` goes there (`labelSpot`), until its typing ends. */
 export const aimLabel = (id: ShapeId, at: number | undefined): void => { aimed = at === undefined ? null : { id, at }; };
@@ -196,9 +217,10 @@ export function connectorPath(c: Connector, boxAt: BoxAt, space: Mat = IDENTITY)
   if (points.length < 2 || points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return null;
   const xs = points.map((p) => p.x), ys = points.map((p) => p.y), x0 = Math.min(...xs), y0 = Math.min(...ys);
   // Index the full label. Its visible tail can be on screen even when every segment of the connector is offscreen.
-  const mid = pointAlong(points, c.labelAt), label = c.text ? c.text.length * (TEXT_SIZE / 2) : 0, pad = ARROW;
+  const mid = pointAlong(points, c.labelAt), px = textPx(c), label = c.text ? c.text.length * (px / 2) : 0, pad = ARROW, tall = c.text ? (px * LINE) / 2 : 0;
   const lx0 = Math.min(x0, mid.x - label), lx1 = Math.max(Math.max(...xs), mid.x + label);
-  return { points, ...ends, mid, bounds: { x: lx0 - pad, y: y0 - pad, w: lx1 - lx0 + pad * 2, h: Math.max(...ys) - y0 + pad * 2 } };
+  const top = Math.min(y0 - pad, mid.y - tall), bottom = Math.max(Math.max(...ys) + pad, mid.y + tall);
+  return { points, ...ends, mid, bounds: { x: lx0 - pad, y: top, w: lx1 - lx0 + pad * 2, h: bottom - top } };
 }
 
 /**

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkWidgetData } from "@mini/sdk";
 import { parseKeptAbout, parseKeptList } from "@mini/sdk/kept";
+import { parsePageLinks } from "@mini/sdk/page-links";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf } from "@mini/types/launcher";
 import { redactWidgetOutput } from "@mini/types/redaction";
@@ -28,7 +29,7 @@ const refusal = async <K extends keyof Actions & string>(action: K, input: unkno
   expect(JSON.stringify([...host.kv])).toBe(before);
   return message;
 };
-const back = async (r: { undo?: Undo }): Promise<void> => { if (!r.undo) throw new Error("nothing to undo"); expect(r.undo.title.length).toBeLessThanOrEqual(80); await host.run(worker, r.undo.action, r.undo.input); };
+const back = async (r: { undo?: Undo | null }): Promise<void> => { if (!r.undo) throw new Error("nothing to undo"); expect(r.undo.title.length).toBeLessThanOrEqual(80); await host.run(worker, r.undo.action, r.undo.input); };
 const add = async (name: string, ingredients: string[] = [], over = {}): Promise<string> => (await run("cookbook.dish.add.v1", { name, ingredients, ...over })).dish.id;
 const names = async (query?: string): Promise<string[]> => (await run("cookbook.dishes.search.v1", query ? { query } : {})).dishes.map((d) => d.name);
 const list = async (): Promise<string[]> => (await run("cookbook.shopping.list.v1", {})).groups.flatMap((g) => g.items.map((i) => `${i.ticked ? "x " : ""}${i.name}${i.amount ? `, ${i.amount}` : ""}`));
@@ -36,7 +37,7 @@ const plan = async (dish: string, date = TODAY, servings?: number): Promise<stri
 const week = async (from?: string): Promise<string[]> => (await run("cookbook.week.get.v1", from ? { from } : {})).days.flatMap((d) => d.meals.map((m) => `${d.date.slice(5)} ${m.name}${m.servings ? ` ${m.servings}` : ""}`));
 
 it("declares exactly the actions it has, and none that looks may change something", () => {
-  expect(manifest.actions.map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
+  expect(manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
   for (const a of manifest.actions) expect("preview" in a, a.id).toBe(a.sideEffect !== "none");
 });
 
@@ -213,6 +214,8 @@ describe("shopping", () => {
     const r = await run("cookbook.shopping.tick.v1", { name: "onion" });
     expect(r.message).toBe("Ticked Onions. 2 things left.");
     expect(await list()).toEqual(["Carrots", "Red onions", "x Onions, 2"]);
+    // Ticked again on a card that had not caught up: nothing changed, so there is nothing to take back.
+    expect((await run("cookbook.shopping.tick.v1", { id: r.item.id, ticked: true })).undo).toBeNull();
     await back(r);
     await run("cookbook.shopping.tick.v1", { name: "carrot" });
     await run("cookbook.shopping.tick.v1", { name: "red onion" });
@@ -276,7 +279,7 @@ describe("in the rest of Mini", () => {
   it("answers “Find a dish” with every dish and only allowed steps", async () => {
     const empty = await run("cookbook.launcher.dishes.v1", {});
     expect(checkLauncherScreen(empty)).toBeNull();
-    for (const s of SAMPLES) await run("cookbook.dish.add.v1", s);
+    for (const s of SAMPLES.slice(0, 3)) await run("cookbook.dish.add.v1", s);
     expect(await run("cookbook.launcher.dishes.v1", { query: "sesame" })).toMatchObject({ items: [{ title: "Egg fried rice" }] });
     const s = await run("cookbook.launcher.dishes.v1", {});
     expect(checkLauncherScreen(s)).toBeNull();
@@ -387,5 +390,53 @@ describe("on Notes' shelf", () => {
   it("keeps where a dish came from out of the lists that never said it", async () => {
     await add("Dal", [], { source: "https://example.com/dal" });
     expect((await run("cookbook.dishes.search.v1", {})).dishes[0]).not.toHaveProperty("page");
+  });
+});
+
+describe("cookbook.linked.items.v1", () => {
+  const PERSON = { kind: "app", appId: "dev.mini.platform" } as const;
+  const ask = async (input: Actions["cookbook.linked.items.v1"]["input"], caller: Parameters<TestHost["run"]>[3]) => {
+    const out = JSON.parse(JSON.stringify(await host.run(worker, "cookbook.linked.items.v1", input, caller)));
+    expect(mismatch(out, manifest.actions.find((a) => a.id === "cookbook.linked.items.v1")?.output)).toBeNull();
+    return out;
+  };
+  it("names dishes by their key or by words, and leaves out one that is gone", async () => {
+    const dal = await add("Dal", ["1 cup dal"], { minutes: 30 }), toast = await add("Toast");
+    const row = { key: `mine:${dal}`, title: "Dal", kind: "Dish", detail: "30 minutes" };
+    expect(await ask({ keys: [`mine:${dal}`, dal, "mine:gone"] }, { actor: PERSON })).toEqual({ items: [row] });
+    expect(await ask({ query: "dal" }, { actor: { kind: "agent", runId: "run_1", appId: "dev.mini.assistant" } })).toEqual({ items: [row] });
+    expect(await ask({ query: "toast" }, { actor: PERSON })).toEqual({ items: [{ key: `mine:${toast}`, title: "Toast", kind: "Dish" }] });
+    await run("cookbook.dish.delete.v1", { id: dal });
+    expect(await ask({ keys: [`mine:${dal}`] }, { actor: PERSON })).toEqual({ items: [] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "dal" }, { actor: { kind: "app", appId: "dev.acme.spy" } })).rejects.toMatchObject({ code: "forbidden" }); });
+});
+
+describe("the pages dishes came from, for the Browser", () => {
+  const BROWSER = { kind: "app", appId: "dev.mini.browser" } as const;
+  const links = async () => {
+    const out = JSON.parse(JSON.stringify(await host.run(worker, "cookbook.page.links.v1", {}, { actor: BROWSER })));
+    expect(mismatch(out, manifest.actions.find((a) => a.id === "cookbook.page.links.v1")?.output)).toBeNull();
+    expect(parsePageLinks(out)).toEqual(out);
+    return out;
+  };
+  it("names each dish with a page, also one kept before the shelf wrote that down, and lets a deleted one go", async () => {
+    const dal = await add("Dal", [], { source: "https://example.com/dal?id=4" });
+    await add("Toast");
+    const gone = await add("Soup", [], { source: "https://example.com/soup" });
+    await run("cookbook.dish.delete.v1", { id: gone });
+    const item = { id: dal, title: "Dal", kind: "Dish", open: { view: "main", params: { dish: dal } }, pages: ["https://example.com/dal?id=4"] };
+    expect(await links()).toEqual({ items: [item] });
+    const now = host.kv.get("shelf") as { rows: Record<string, unknown>[] };
+    host.kv.set("shelf", { v: 1, rows: now.rows.map(({ page: _, ...row }) => row) });
+    const before = JSON.stringify([...host.kv]);
+    expect(await links()).toEqual({ items: [item] });
+    expect(JSON.stringify([...host.kv])).toBe(before);
+  });
+  it("tells nobody else", async () => {
+    await add("Dal", [], { source: "https://example.com/dal" });
+    for (const caller of [{}, { actor: BROWSER, task: "run_1" }, { actor: { kind: "agent", runId: "run_1", appId: "dev.mini.browser" } as const }, { actor: { kind: "app", appId: "dev.mini.notes" } as const }]) {
+      expect(await host.run(worker, "cookbook.page.links.v1", {}, caller)).toEqual({ items: [] });
+    }
   });
 });

@@ -6,7 +6,7 @@ describe("files.folder.create.v1", () => {
   const make = (f: ReturnType<typeof fakeCtx>, path: string) => worker["files.folder.create.v1"]({ path }, f.ctx);
   it("makes one empty folder where it was asked for", async () => {
     const f = fakeCtx({ "docs/a.md": "a" });
-    await expect(make(f, "docs/Plans")).resolves.toEqual({ path: "docs/Plans" });
+    await expect(make(f, "docs/Plans")).resolves.toMatchObject({ path: "docs/Plans", undo: { action: "files.trash.v1", input: { path: "docs/Plans" }, title: "Move “Plans” to Trash" } });
     expect([...f.dirs]).toEqual(["docs/Plans"]);
     expect(f.calls.find((c) => c.op === "mkdir")?.args).toMatchObject({ recursive: false });
   });
@@ -21,6 +21,17 @@ describe("files.folder.create.v1", () => {
     await expect(make(f, ".ssh")).rejects.toThrow("blocked");
     await expect(make(f, ".mini-trash/x")).rejects.toThrow("Trash is managed by Files.");
     expect(f.dirs.size).toBe(0);
+  });
+  it("numbers a taken name when it is asked to, and its undo takes the folder away only while it is empty", async () => {
+    const f = fakeCtx({ "Copies/a.md": "a" });
+    const made = await worker["files.folder.create.v1"]({ path: "Copies", ifTaken: "number" }, f.ctx);
+    expect(made.path).toBe("Copies 2");
+    await expect(worker["files.folder.create.v1"]({ path: "Copies", ifTaken: "skip" as never }, f.ctx)).rejects.toMatchObject({ code: "invalid_input" });
+    f.files.set("Copies 2/b.md", { content: "b", kind: "file", mtime: 1 });
+    const undo = () => worker["files.trash.v1"](made.undo?.input as { path: string }, f.ctx);
+    await expect(undo()).rejects.toMatchObject({ code: "conflict" });
+    f.files.delete("Copies 2/b.md");
+    await expect(undo()).resolves.toMatchObject({ item: { name: "Copies 2" } });
   });
   it("does not claim a folder that someone else made at the same moment", async () => {
     const f = fakeCtx();

@@ -25,8 +25,8 @@ body:not(.compact-view) { background: var(--ground); }
 .page-h p { margin-top: 3px; max-width: 58ch; font-size: var(--fs-sm); text-wrap: pretty; }
 html[data-in-shell="true"] .page-h { align-items: center; }
 html[data-in-shell="true"] .page-h p { margin-top: 0; }
-/* In a narrow pane the header's controls get their own line: how Mini is doing at one end, the buttons at the other. */
-@media (max-width: 639px) { .page-h > .row-gap { width: 100%; } .page-h > .row-gap > .sm-status { margin-inline-end: auto; } }
+/* In a narrow pane the views get a line of their own; More alone stays beside the answer. */
+@media (max-width: 639px) { .page-h > .row-gap[data-two] { width: 100%; } .page-h:not(:has(> .row-gap[data-two])) { flex-wrap: nowrap; align-items: flex-start; } }
 /* A number stays with its unit and its words; the line breaks between such parts. */
 .sm .whole { white-space: nowrap; }
 .row-gap { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
@@ -109,13 +109,13 @@ html[data-in-shell="true"] .page-h p { margin-top: 0; }
 :root[data-motion="reduced"] .bar-fill { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bar-fill { transition: none; } }
 
-.confirm { border-radius: var(--r-md); background: var(--danger-wash); box-shadow: inset 0 0 0 1px var(--hair); padding: var(--sp-3) var(--sp-35); display: flex; flex-direction: column; gap: var(--sp-2); }
+.confirm { border-radius: var(--r-md); background: var(--danger-wash); padding: var(--sp-3) var(--sp-35); display: flex; flex-direction: column; gap: var(--sp-2); }
 .confirm .muted { font-size: var(--fs-sm); text-wrap: pretty; }
 
 /* tables */
-.tbl-wrap { overflow-x: auto; border-radius: var(--c-card-r, var(--r-md)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); }
+.tbl-wrap { overflow-x: auto; border-radius: var(--c-card-r, var(--r-md)); box-shadow: var(--c-card-sh, none); }
 .sm .tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-.sm .tbl th, .sm .tbl td { height: 32px; padding: 0 var(--sp-25); text-align: left; border-bottom: 1px solid var(--hair); white-space: nowrap; border-radius: 0; }
+.sm .tbl th, .sm .tbl td { height: 32px; padding: 0 var(--sp-25); text-align: left; border-bottom: 1px solid var(--hair-0); white-space: nowrap; border-radius: 0; }
 .sm .tbl tbody th { text-transform: none; letter-spacing: 0; font-size: var(--fs-sm); }
 .sm .tbl thead th { font-family: var(--font); color: var(--muted); font-weight: var(--fw-semibold); font-size: var(--fs-meta); letter-spacing: .01em; text-transform: none; height: 30px; background: var(--raised); position: sticky; top: 0; }
 .sm .tbl td.num, .sm .tbl td.r { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; }
@@ -145,6 +145,9 @@ body.compact-view { background: var(--side); }
 
 @media (forced-colors: active) {
   .sm .card, .sm .sm-disc, .sm .tile, .sm .tip, .sm.compact, .sm .tbl-wrap { border: 1px solid CanvasText; box-shadow: none; }
+  .sm .sm-disc > .card { border: 0; }
+  .sm .sm-disc > .card + .card { border-top: 1px solid CanvasText; }
+  .bar-about, .confirm { border: 1px solid CanvasText; }
   /* The bars are fills, which these themes take away; the bar is the reading, so it keeps a system colour. */
   .bar-track { border: 1px solid CanvasText; }
   .bar-fill { forced-color-adjust: none; background: Highlight; }
@@ -206,4 +209,13 @@ body.compact-view { background: var(--side); }
 .sm .card-h:has(> .sm-filter) { flex-wrap: wrap; }
 .sm .card-h:has(> .sm-filter) > :first-child { flex: 1 1 200px; min-width: 0; }
 .sm .sm-filter .inp { border-radius: var(--r-pill); }
-.sm .sm-status { display: inline-flex; align-items: center; }
+.sm .sm-answer { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--sp-15); margin: 0 0 var(--sp-05); max-width: none; font-size: var(--fs-lg); color: var(--ink); }
+.sm .sm-answer > span:last-child { font-size: var(--fs-sm); color: var(--ink2); }
+.sm .sm-dot { align-self: center; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.sm :is(.sm-answer, .c-answer)[data-busy] .sm-dot { background: var(--warn); }
+/* The same answer, in the small status. */
+.sm .c-answer { display: flex; align-items: baseline; gap: var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+
+/* More contrast: a group that stands on its fill alone gets a drawn edge, since the fill is too close to the ground to show one. */
+@media (prefers-contrast: more) { :root :is(.bar-about, .confirm) { box-shadow: inset 0 0 0 var(--bw) var(--hair2); } }
+:root[data-contrast="more"] :is(.bar-about, .confirm) { box-shadow: inset 0 0 0 var(--bw) var(--hair2); }

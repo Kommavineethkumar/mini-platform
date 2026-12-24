@@ -1,13 +1,15 @@
 // "Find a time" in the event dialog (Labs, findTime.ts): who is busy at the chosen time, and the next times that suit everyone
 // on the event. A press only fills in the form: nothing is saved until Save, and nobody is told.
 import { useId, useMemo, useState } from "preact/hooks";
-import { Button, Icon } from "@mini/kit";
+import { Button, Disclosure, Icon } from "@mini/kit";
+import type { KeptTime } from "./kept";
+import { awayWithin, type Away } from "./away";
 import type { SharedBusy } from "./busy";
 import { clashSaid, clashesAt, fitsWorkDay, goesBy, LOOK_DAYS, peopleOn, slotLabel, timesThatSuit, unknownHere, type Clash } from "./findTime";
 import { LEFT_OUT } from "./otherPlaces";
 import { samePerson } from "./freeTime";
 import { workDay } from "./lengths";
-import { addDays, clock, expandEvents, startOfDay, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
+import { addDays, clock, dayKey, expandEvents, startOfDay, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
 import type { WorkHours } from "./workHours";
 
 /** Clashes said one by one before the rest are counted. */
@@ -29,9 +31,15 @@ export interface FindTimeProps {
   sharedMissing: boolean;
   /** This person's times in other workspaces (Labs, otherPlaces.ts): left out of what is offered, and not said why. */
   also?: readonly Span[] | undefined;
+  /** Who said that they are away. */
+  away: readonly Away[];
+  /** What the team keeps free of meetings: left out of what is offered. */
+  kept: readonly KeptTime[];
   offline: boolean;
   now: number;
   hour12: boolean;
+  /** The event has its time already: the other times are one press away, and only what is in the way now is said. */
+  folded?: boolean;
   /** The person's own working hours (workHours.ts), and the same in words. */
   hours?: WorkHours | undefined;
   hoursWords?: string | undefined;
@@ -55,7 +63,7 @@ export function BusyThen({ value, shared, me, now }: { value: ScheduleEvent; sha
   return <div class="suit suit-then"><Clashes clashes={end <= now ? [] : clashesAt([], others, me, { start, end }, shared)} me={me} /></div>;
 }
 
-export function FindTime({ value, except, series, stored, me, onlyMe, shared, sharedMissing, also, offline, now, hour12, hours, hoursWords, onPick }: FindTimeProps) {
+export function FindTime({ value, except, series, stored, me, onlyMe, shared, sharedMissing, also, away, kept, offline, now, hour12, hours, hoursWords, folded = false, onPick }: FindTimeProps) {
   const heading = useId();
   const { start, end } = value;
   // Where the search starts: the day the person chose. It stays there after a press, so the list does not move under the pointer.
@@ -66,7 +74,7 @@ export function FindTime({ value, except, series, stored, me, onlyMe, shared, sh
   const ahead = useMemo(() => expandEvents(others, { start: from, end: addDays(from, LOOK_DAYS) }), [others, from]);
   const people = peopleOn(value);
   const fits = fitsWorkDay(end - start, from, hours);
-  const slots = series || !fits ? [] : timesThatSuit({ occurrences: ahead, shared, ...(also ? { also } : {}), people, me, length: end - start, fromDay: from, now, hours });
+  const slots = series || !fits ? [] : timesThatSuit({ occurrences: ahead, shared, ...(also ? { also } : {}), away, kept, people, me, length: end - start, fromDay: from, now, hours });
   const clashes = series || end <= now ? [] : clashesAt(expandEvents(others, { start, end }), people, me, { start, end }, shared);
   const common = workDay(from);
   const [opens, closes] = [clock(common.from, hour12), clock(common.to, hour12)];
@@ -74,10 +82,8 @@ export function FindTime({ value, except, series, stored, me, onlyMe, shared, sh
 
   const until = Math.max(end, ...slots.map((s) => s.end));
 
-  return (
-    <section class="suit" aria-labelledby={heading}>
-      <Clashes clashes={clashes} me={me} />
-      <h3 class="lbl" id={heading}>Times that suit everyone</h3>
+  const times = (
+    <>
       {series ? <p class="suit-by">This event already repeats, and its date is its first day. Moving it would move every time, so no other day is offered here.</p>
         : !fits && hours ? <p class="suit-by">This event is longer than any stretch of your working hours, so no times are offered.</p>
         : !fits ? <p class="suit-by">This event is longer than a working day ({opens} to {closes}), so no times are offered.</p>
@@ -95,7 +101,13 @@ export function FindTime({ value, except, series, stored, me, onlyMe, shared, sh
               );
             })}
           </ul>}
-      <p class="suit-by">{hoursWords && !series ? `In your working hours: ${hoursWords}. ` : ""}{goesBy({ onlyMe, offline, unknown: unknownHere(others, people, me, shared), busy: { shared, people, me, now, until, missing: sharedMissing } })}{also?.length ? ` ${LEFT_OUT}` : ""}{repeats && !series ? " Only the first time of a repeating event is checked." : ""}</p>
+      <p class="suit-by">{hoursWords && !series ? `In your working hours: ${hoursWords}. ` : ""}{goesBy({ onlyMe, offline, unknown: unknownHere(others, people, me, shared), busy: { shared, people, me, now, until, missing: sharedMissing }, away: people.some((p) => awayWithin(away, p, { from: dayKey(from), to: dayKey(addDays(from, LOOK_DAYS - 1)) })), kept: kept.length > 0 })}{also?.length ? ` ${LEFT_OUT}` : ""}{repeats && !series ? " Only the first time of a repeating event is checked." : ""}</p>
+    </>
+  );
+  return (
+    <section class="suit" aria-label={folded ? "Times that suit everyone" : undefined} aria-labelledby={folded ? undefined : heading}>
+      <Clashes clashes={clashes} me={me} />
+      {folded ? <Disclosure id={heading} title="Times that suit everyone">{times}</Disclosure> : <><h3 class="lbl" id={heading}>Times that suit everyone</h3>{times}</>}
     </section>
   );
 }

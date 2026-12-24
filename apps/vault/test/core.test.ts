@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { webcrypto } from "node:crypto";
 import { checkManifest } from "@mini/sdk/vite";
 import manifest from "../manifest.json";
-import { alphabets, entropy, filterItems, noMatchTitle, generatePassword, generatePassphrase, groups, kindLabel, passphraseEntropy, passphraseWorth, siteLabel, siteUrl, strength, visibleFilters, type Item } from "../src/core";
+import { loginName, alphabets, entropy, filterItems, noMatchTitle, generatePassword, generatePassphrase, groups, kindLabel, passphraseEntropy, passphraseWorth, siteLabel, siteUrl, strength, visibleFilters, type Item } from "../src/core";
 import { WORDS } from "../src/wordlist";
 
 Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
@@ -128,4 +128,11 @@ describe("siteLabel", () => {
     expect(siteLabel("github.com")).toBe("github.com");
     expect(siteLabel("")).toBe("");
   });
+});
+
+it("names a login after its site, and adds whose it is when that name is taken", () => {
+  const have = [{ id: "a", name: "example.com", kind: "login", hasTotp: false }];
+  expect(loginName("https://www.example.com/sign-in", "ava", [])).toBe("example.com");
+  expect(loginName("https://example.com", "ava", have)).toBe("example.com (ava)");
+  expect(loginName("https://example.com", "", have)).toBe("example.com");
 });

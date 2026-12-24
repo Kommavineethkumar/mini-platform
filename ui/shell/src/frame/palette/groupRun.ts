@@ -8,6 +8,7 @@ import { api, explain } from "../../api/client";
 import { checkHit, hitTarget, type CrossHit } from "../../state/crossSearch";
 import { columns } from "../../state/layout";
 import { protection, showsLock } from "../../state/lock";
+import { takesBack } from "../../state/launcherUndo";
 import { noteOpened } from "../../state/openedLately";
 import { noteRecdoAction } from "../../state/recdoStore";
 import { recordAction } from "../../state/usage";
@@ -21,7 +22,7 @@ import { sidebarCommand } from "../sidebar/commands";
 import { isRisky } from "./barRows";
 import { FILE_OPEN, NOTE_CREATE, PAGE_OPEN, TASK_CREATE, askText, counted, eachOf, groupVerbs, noteText, planOpen, saidOf, taskInputs, wasOf, wentWords, type EachVerb, type GroupContext, type Went } from "./groupActions";
 import { named } from "./hitActions";
-import { elsewhere, readFor, tabRow } from "./hitRun";
+import { changedSince, elsewhere, readFor, tabRow } from "./hitRun";
 import { PICKS_MAX } from "./pickState";
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -30,11 +31,11 @@ const why = (e: unknown): string => (e instanceof Error && !("code" in e) ? e.me
 const installed = (id: string) => appById.peek().get(id)?.enabled === true;
 
 /** Why nothing may be done to it now: another workspace came to the front, or Mini was locked, while the ones before it ran. */
-const stopped = (h: CrossHit): string | null => (showsLock(protection.peek()) ? LOCKED : elsewhere(h));
+export const stopped = (h: CrossHit): string | null => (showsLock(protection.peek()) ? LOCKED : elsewhere(h));
 
-type Ran = { is: "ok"; output: unknown } | { is: "waiting"; request: string } | { is: "out"; why: string };
+export type Ran = { is: "ok"; output: unknown } | { is: "waiting"; request: string } | { is: "out"; why: string };
 /** One action as the person, without a notice of its own. `asked`: they said yes to the whole group in the question. */
-async function run(a: ActionInfo, input: Record<string, unknown>, asked: boolean): Promise<Ran> {
+export async function run(a: ActionInfo, input: Record<string, unknown>, asked: boolean): Promise<Ran> {
   try {
     const r = await api.invoke({ action: a.id, input });
     recordAction(a.appId, a.id);
@@ -46,7 +47,7 @@ async function run(a: ActionInfo, input: Record<string, unknown>, asked: boolean
 
 interface Tally { ok: CrossHit[]; waiting: string[]; out: { hit: CrossHit; why: string }[] }
 /** Do `one` to each, in order. */
-async function forEach<T extends { hit: CrossHit }>(list: readonly T[], one: (x: T) => Promise<Ran>): Promise<Tally> {
+export async function forEach<T extends { hit: CrossHit }>(list: readonly T[], one: (x: T) => Promise<Ran>): Promise<Tally> {
   const t: Tally = { ok: [], waiting: [], out: [] };
   for (const x of list) {
     const no = stopped(x.hit);
@@ -59,20 +60,21 @@ async function forEach<T extends { hit: CrossHit }>(list: readonly T[], one: (x:
 }
 
 /** The one notice. `act`: Undo, or the way to what was made. */
-function tell(t: Pick<Tally, "waiting" | "out">, w: Pick<Went, "said" | "already">, act?: { label: string; undo?: true; run: () => void }): void {
+export function tell(t: Pick<Tally, "waiting" | "out">, w: Pick<Went, "said" | "already">, act?: { label: string; undo?: true; run: () => unknown }): void {
   if (t.waiting.length) void refreshRequests().catch(() => {});
   const request = t.waiting[0], review = request ? { label: "Review", run: () => { reviewRequestId.value = request; } } : null;
-  const first = act ?? review;
+  const first = act?.undo ? { ...act, run: takesBack(w.said ?? "", act.run) } : act ?? review;
   toast(wentWords({ ...w, waiting: t.waiting.length, out: t.out }), {
     icon: t.out.length ? "warn" : t.waiting.length ? "shield" : "check", private: true, ttl: 10_000,
-    ...(first ? { action: first.label, onAction: first.run } : {}), ...(act?.undo ? { undo: true } : {}), ...(act && review ? { second: review } : {}),
+    ...(first ? { action: first.label, onAction: () => void first.run() } : {}), ...(act?.undo ? { undo: true } : {}), ...(act && review ? { second: review } : {}),
   });
 }
 
 /** Take back what was done, the last first. */
-async function takeBack(list: readonly { hit: CrossHit; back: () => Promise<Ran> }[]): Promise<void> {
+export async function takeBack(list: readonly { hit: CrossHit; back: () => Promise<Ran> }[]): Promise<boolean> {
   const t = await forEach([...list].reverse(), (x) => x.back());
   tell(t, { said: t.ok.length ? `Put ${counted(t.ok)} back.` : null });
+  return t.ok.length + t.waiting.length > 0;
 }
 
 async function each(v: EachVerb, hits: readonly CrossHit[], c: GroupContext, actions: readonly ActionInfo[], asked: boolean): Promise<void> {
@@ -84,11 +86,14 @@ async function each(v: EachVerb, hits: readonly CrossHit[], c: GroupContext, act
     if (!a) return { is: "out", why: "No app provides that action." };
     const r = await run(a, does.input, asked), back = does.back;
     // The same place and the same kind of change they just agreed to, so their press of Undo is the whole question.
-    if (r.is === "ok" && back) backs.push({ hit, back: () => run(a, back.input, asked) });
+    if (r.is === "ok" && back) backs.push({ hit, back: async () => {
+      try { if (await changedSince(back, actions)) return { is: "out", why: "It was changed since, so it stays as it is." }; } catch (e) { return { is: "out", why: why(e) }; }
+      return run(a, back.input, asked);
+    } });
     return r;
   });
   const undo = backs.length > 0 && backs.length === t.ok.length;
-  tell(t, { said: t.ok.length ? saidOf(v, counted(t.ok)) : null, already: { n: e.already, was: wasOf(v) } }, undo ? { label: "Undo", undo: true, run: () => void takeBack(backs) } : undefined);
+  tell(t, { said: t.ok.length ? saidOf(v, counted(t.ok)) : null, already: { n: e.already, was: wasOf(v) } }, undo ? { label: "Undo", undo: true, run: () => takeBack(backs) } : undefined);
 }
 
 /** Close them as the × of their rows does: the Browser keeps each, and Undo brings them all back. */
@@ -103,7 +108,7 @@ async function closeAll(hits: readonly CrossHit[]): Promise<void> {
     return { is: "ok", output: answer };
   });
   const undo = backs.length > 0 && backs.length === t.ok.length;
-  tell(t, { said: t.ok.length ? `Closed ${counted(t.ok)}.` : null }, undo ? { label: "Undo", undo: true, run: () => void takeBack(backs) } : undefined);
+  tell(t, { said: t.ok.length ? `Closed ${counted(t.ok)}.` : null }, undo ? { label: "Undo", undo: true, run: () => takeBack(backs) } : undefined);
 }
 
 /** Those that may be handed to another app. Its app says which chats are private only when one is read, so each chat is read first. */
@@ -222,6 +227,7 @@ export async function runGroup(hits: readonly CrossHit[], id: string, o: { actio
       case "note": if (a?.id === NOTE_CREATE) await intoNote(hits, text, a, o.actions, o.asked); return;
       case "tasks": if (a?.id === TASK_CREATE) await intoTasks(hits, a, o.actions, o.asked); return;
       case "ask": await toAgent(hits, text, o.actions); return;
+      case "send": { const m = await import("./groupSend"); await m.sendGroup(hits, o.actions); return; }
       case "copy": return; // The launcher copies by itself, on the press.
     }
   } catch (e) { failToast(e); }

@@ -78,6 +78,9 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("fill a deck together in a team workspac
     await ben.says("260 cards left to begin: that takes 33 a day."); await vic.says("261 cards left to begin: that takes 33 a day.");
     await ben.press("Learn 33 a day"); await ben.says("260 cards left to begin, 33 a day."); expect((await act("Ben", "flashcards.deck.get.v1", { deck: "Spanish" })).deck.ready).toBeGreaterThanOrEqual(32);
     expect((await act("Asha", "flashcards.deck.get.v1", { deck: "Spanish" })).deck.team).not.toHaveProperty("by");
+    // Two say one right after the other that they know it: both are named, and Vic, who may only look, has nothing to say it with.
+    for (const p of [asha, ben]) { await p.press("More for this day"); await p.menu("I know it"); }
+    await until("both named on Vic's page", () => /(Asha and Ben|Ben and Asha) know it\./.test(vic.root.textContent ?? "")); await asha.says("You and Ben know it."); expect(vic.button("More for this day")).toBeUndefined();
 
     // Asha leaves a way to remember it: Ben and Vic have it with the answer, and Vic can only read it.
     await asha.press("More for w0, too"); await asha.menu("A way to remember it");
@@ -154,7 +157,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("answer the same cards in a live round, 
     // A time for it, set by one and called off by another.
     await asha.press("More"); await asha.menu("Answer cards together"); await asha.press("Set a time for a live round"); await asha.confirm("Set the time");
     for (const p of all) await p.says("Live round tomorrow at 10:00");
-    await cy.says("Set by Asha."); await cy.press("More for the live round of Spanish"); await cy.menu("Call it off");
+    await asha.says("set by Asha."); await cy.press("More for the live round of Spanish"); await cy.menu("Call it off");
     await until("no time on Asha's page", () => !asha.root.textContent?.includes("Live round tomorrow"));
     await asha.press("More"); await asha.menu("Answer cards together"); await asha.press("Start a live round"); await asha.says("Only you are here so far.");
     for (const p of [ben, cy]) { await p.says("Live round. Started by Asha."); await p.press("Join the live round of Spanish"); await p.says("Asha starts the round."); }
@@ -174,7 +177,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("answer the same cards in a live round, 
       if (n % 2) asha.phone.press(n < words.length ? "Next card" : "Finish"); else await asha.press("Next card");
     }
     await ben.says("You had 5 of 5"); await cy.says("You had 0 of 5"); await cy.says("uno back");
-    expect(all.map((p) => p.phone.pad())).toEqual([null, null, null]);
+    await until("nothing on anybody's phone", () => all.every((p) => p.phone.pad() === null));
     for (const p of all) await p.press("Done");
     const list = await ben.mini.collab.room("decks", { presenceMs: 0 }), deck = await until("the deck in the list", () => list.entries().find((e) => e.id.startsWith("d:"))?.id.slice(2));
     const room = await ben.mini.collab.room(`round-${deck}`, { presenceMs: 0 });

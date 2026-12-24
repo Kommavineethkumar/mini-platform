@@ -11,11 +11,16 @@ import { useLook } from "./look";
 import { runFoldsWork } from "../core/chat-mode";
 import type { FanoutChild, Mode, Run, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
+import { ReceiptCard } from "./ReceiptCard";
+import { reviewOf } from "../core/receipt";
 import { SurfaceCard } from "./SurfaceCard";
+import { TogetherCard } from "./TogetherCard";
 import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
-import { dur, kTokens, openRun, openView } from "./common";
+import { dur, kTokens, openModelSettings, openRun, openView } from "./common";
 import { withoutBlock } from "../core/compare";
 import { plainFailure } from "../core/failureWords";
+import { runFailure } from "./runFailure";
+import { OtherModel, WaitWords } from "./run/ModelDown";
 import { stepTitleWords } from "../core/virtual-names";
 import { mcpFailureWords } from "../core/mcpStepWords";
 import type { Controller } from "./controller";
@@ -27,12 +32,16 @@ import { isResearchReport } from "./researchCite";
 import { crewOn } from "../core/crew";
 import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview, isAttachmentRejection } from "../core/resilience";
 import { Sources } from "./AnswerSources";
+import { PutBack } from "./PutBack";
+import { ComingUpCard } from "./ComingUpCard";
+import { MeetingOffers } from "./MeetingOffer";
 import { RecipeOffers } from "./RecipeOffer";
+import { TestRuns } from "./TestRuns";
 import { CrewCard, leadRunOf } from "./CrewCard";
 import { AgentFace } from "./agents/AgentFace";
 import { AGENT_STATE_WORD, agentName, agentStateWord, failReason, fanoutChildId, fanoutLine, plainLine, roleName, withoutEngineIds } from "./agents/family";
 import { AgentTime, AgentViewContext, familyRootId } from "./agents/view";
-import { answeredLine, childAskLine, childRequests, heldStep, isApprovedLine, shownRunStatus, stepHeldOnPerson, withoutHeldStep, type ChildRequest } from "./childRequests";
+import { answeredLine, childAskLine, childRequests, heldStep, isApprovedLine, NO_ANSWER, ranOut, shownRunStatus, stepHeldOnPerson, withoutHeldStep, type ChildRequest } from "./childRequests";
 import { DiffView } from "./DiffView";
 import { FailedPlaces, commandFailed } from "./FailedPlaces";
 import { openFileAt } from "./openPlace";
@@ -48,18 +57,20 @@ import { ReplayRunContext, ReplayStepActions, useReplayStep } from "./ReplayStep
 import { REVEAL_STEP, SUB_SHOWN, showStep, type StepAt } from "./stepJump";
 import { StepCallLine } from "./copyCall";
 import { imageFromOutput } from "./images";
+import { MadeRow, OpenMade } from "./MadeRow";
 import { Markdown } from "./markdown";
 import { AgentSaid, Noticed } from "./Noticed";
+import { AppsUsed, useAppsUsed } from "./AppsUsed";
 import { PlanCard, type PlanActions } from "./PlanCard";
 import { ReviewCard, type ReviewFixOutcome } from "./PlanReviewCards";
-import { exploreCounts, familySummary, groupSegments, groupSteps, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
+import { exploreCounts, familySummary, groupSegments, groupSteps, isScript, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
 import { LiveDur, RunClock, isLiveRun } from "./run/RunClock";
 import { useFlowedText } from "./flow";
 import { retryWords, runSummaryLine, stepCount } from "./run/summary";
 import { ledgerParams, markWords, useTrustMarks, type TrustMark } from "./trustMark";
 import { appIconSrc, batchGlyph, StepLead, stepAppId, stepGlyph } from "./stepIcons";
 
-export { TodoList, TodoStrip, attIcon, dur, kTokens, openInEditor, openModelSettings, openRequests, openRun, openView, toast, todoProgress, useCtl } from "./common";
+export { PRIVATE_CHIP, TodoList, TodoStrip, attIcon, chipIcon, chipLock, dur, kTokens, openInEditor, openModelSettings, openRequests, openRun, openView, toast, todoProgress, useCtl } from "./common";
 export { chatMarkdown, runMarkdown } from "./export";
 export { exploreCounts, familySummary, groupSegments, groupSteps, isExplore, stepFamily, truncationLabel, type StepFamily, type StepGroup, type TimelineItem } from "./run/model";
 export { LiveDur, RunClock, useNow } from "./run/RunClock";
@@ -320,8 +331,8 @@ function McpView({ step, masked }: { step: Step; masked?: boolean }) {
 
 // Round two hundred and twenty-four: a step's diff in the thread once it ran is shown as the request card shows it, with a
 // card or routing number masked (`maskNumbers`); Open in Editor still opens the real path.
-function EditView({ step, c, masked }: { step: Step; c?: Controller; masked?: boolean }) {
-  const open = c ? (path: string, line?: number) => { openFileAt(c, path, line); } : undefined;
+function EditView({ step, run, c, masked }: { step: Step; run?: Run; c?: Controller; masked?: boolean }) {
+  const open = c ? (path: string, line?: number) => { openFileAt(c, path, line, undefined, undefined, run); } : undefined;
   if (step.diff) return <DiffView diff={step.diff} onOpenInEditor={open} maskNumbers />;
   const i = rec(step.input);
   const content = firstStr(i, "content", "text", "body", "markdown");
@@ -461,7 +472,7 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
   // What it reported, once it is done, as one muted line under its head (the row above it reads as the task only).
   const said = state === "done" ? subReport(step, masked) : "";
   return (
-    <div class="sub-card" role="group" data-state={visibleState} data-going={going ? "" : undefined} aria-label={`${step.virtual === "handoff" ? "Handed to" : "Sub-task"}: ${step.subBotTitle ?? name}`}>
+    <div class="sub-card" role="group" data-state={visibleState} data-going={going ? "" : undefined} aria-label={`${step.virtual === "handoff" ? "Handed to" : "Helper"}: ${step.subBotTitle ?? name}`}>
       <div class="sub-head">
         {c?.state
           ? <AgentFace s={c.state} role={step.subRole} botId={step.subBotId} id={step.id} kind={step.virtual === "handoff" ? "hand-off" : "sub-task"} state={visibleState} bare={unconfirmed} size="xs" />
@@ -480,7 +491,7 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
           {unconfirmed && unavailable && canRead && <LinkButton tone="muted" onClick={() => retryStarter.current?.()}>Retry status</LinkButton>}
           {subRunId && c && (
             <span class="sub-more">
-              {going && <LinkButton tone="muted" label={`Cancel sub-agent: ${who}`} onClick={() => void c.requestStop(subRunId)}>Cancel sub-agent</LinkButton>}
+              {going && <LinkButton tone="muted" label={`Stop ${who}`} onClick={() => void c.requestStop(subRunId)}>Stop</LinkButton>}
               <LinkButton tone="muted" label={`See steps of ${name}`} onClick={() => openRun(c, subRunId)}>See steps</LinkButton>
             </span>
           )}
@@ -491,7 +502,7 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
       {state === "lost" && <div class="muted sub-lost">{SUB_LOST}</div>}
       {earlier > 0 && <div class="muted sub-earlier">{earlier} earlier step{earlier === 1 ? "" : "s"}</div>}
       {shown.length > 0 && (
-        <div class="sub-steps" role="group" aria-label={`Steps of the sub-task: ${name}`}>
+        <div class="sub-steps" role="group" aria-label={`Steps of the helper: ${name}`}>
           <QuietLiveSteps.Provider value={true}>{shown.map((x) => <StepRow key={x.id} step={x} compact c={c} runId={sub?.id} />)}</QuietLiveSteps.Provider>
         </div>
       )}
@@ -550,15 +561,15 @@ function FanoutChildCard({ child: given, stepId, c, rootId }: { child: FanoutChi
   const cardBelow = useContext(CardBelow);
   const quietWait = state === "waiting" && !queued && cardBelow.has(stepId);
   return (
-    <li class={`fan-child ${child.status}`} data-status={child.status} aria-label={`${who}: ${child.task}`}>
+    <li class={`fan-child ${child.status}`} data-status={child.status} aria-label={`${child.title ?? who}: ${child.task}`}>
       <div class="fan-head">
         {c?.state
           ? <AgentFace s={c.state} role={child.role} id={pieceId} state={state} queued={queued} size="xs" />
           : <Icon name="agent" size={12} color="var(--agent)" />}
-        <span class="fan-name">{who}</span>
+        <span class="fan-name" title={child.title ? child.task : undefined}>{child.title ?? who}</span>
         <span class={quietWait ? "fan-status visually-hidden" : "fan-status"} data-state={state} data-queued={queued ? "" : undefined}>{agentStateWord({ state, queued })}</span>
       </div>
-      <div class="fan-task" title={child.task}>{child.task}</div>
+      {!child.title && <div class="fan-task" title={child.task}>{child.task}</div>}
       <div class="fan-meta muted num">
         <AgentTime class="run-clock" node={{ state, queued, startedAt: child.startedAt, endedAt: child.endedAt }} />
         {/* Counted as a single sub-agent's card counts: "2 steps", none at zero. */}
@@ -567,17 +578,17 @@ function FanoutChildCard({ child: given, stepId, c, rootId }: { child: FanoutChi
       </div>
       {child.status === "error"
         // The state word beside the name says it failed: the reason line says why, without a "Failed:" of its own.
-        ? <div class="fan-report error">{failReason(childLine(child.summary ?? subError)) || "The sub-agent failed."}</div>
+        ? <div class="fan-report error">{failReason(childLine(child.summary ?? subError)) || "The helper failed."}</div>
         : report ? <div class="fan-report">{report}</div>
-        : live && child.lastAction ? <div class="fan-report muted">{child.lastAction}</div> : null}
+        : live && child.lastAction ? <div class="fan-report muted">{withoutEngineIds(child.lastAction)}</div> : null}
       {/* The model and the links are the card's last row in every card, so the header is one line and the task starts at one height across a row of cards. */}
       {(child.model || acts) && (
         <div class="fan-foot">
           <span class="fan-model muted num" title={child.model}>{child.model}</span>
           {acts && (
             <span class="fan-acts">
-              {child.subRunId && c && <LinkButton tone="muted" class="fan-trace" label={`See steps of sub-agent ${child.id}`} onClick={() => openRun(c, child.subRunId)}>See steps</LinkButton>}
-              {view && rootId && <LinkButton tone="muted" label={`View ${who} in the agents list`} onClick={() => view(rootId, pieceId)}>View</LinkButton>}
+              {child.subRunId && c && <LinkButton tone="muted" class="fan-trace" label={`See steps of ${child.title ?? `helper ${child.id}`}`} onClick={() => openRun(c, child.subRunId)}>See steps</LinkButton>}
+              {view && rootId && <LinkButton tone="muted" label={`View ${child.title ?? who} in the agents list`} onClick={() => view(rootId, pieceId)}>View</LinkButton>}
             </span>
           )}
         </div>
@@ -609,10 +620,10 @@ function FanoutCard({ step, runId, c }: { step: Step; runId?: string; c?: Contro
   const view = useContext(AgentViewContext);
   const rootId = view && c ? familyRootId(c.state.runs, leadRunOf(c, step)?.id) : undefined;
   return (
-    <div class="fan-card" role="group" aria-label={line ? `Parallel sub-agents: ${line}` : "Parallel sub-agents"}>
+    <div class="fan-card" role="group" aria-label={line ? `Helpers: ${line}` : "Helpers"}>
       <div class="fan-top">
         <Icon name="users" size={14} color="var(--agent)" />
-        <b>{kids.length === 1 ? "1 sub-agent in parallel" : `${kids.length} sub-agents in parallel`}</b>
+        <b>{kids.length === 1 ? "1 helper" : `${kids.length} helpers`}</b>
         {line && <span class="muted num">{line}</span>}
       </div>
       <ul class="fan-grid">{kids.map((k) => <FanoutChildCard key={k.id} child={k} stepId={step.id} c={c} rootId={rootId} />)}</ul>
@@ -730,7 +741,7 @@ export function subTaskOnly(step: Pick<Step, "title" | "input" | "subRunId" | "v
   return at > 0 ? title.slice(at) : title;
 }
 
-const VIRTUAL_LABEL: Record<NonNullable<Step["virtual"]>, string> = { delegate: "sub-task", ask: "question", plan: "plan", review: "review", handoff: "hand-off", surface: "surface" };
+const VIRTUAL_LABEL: Record<NonNullable<Step["virtual"]>, string> = { delegate: "helper", ask: "question", plan: "plan", review: "review", handoff: "hand-off", surface: "surface", together: "together" };
 
 /**
  * One step, the same wherever it is shown (the thread, the run view, a sub-agent's card): edits with their diff,
@@ -761,7 +772,7 @@ export function TrustMarkRow({ mark, c }: { mark: TrustMark; c: Controller }) {
  */
 export const namedMasked = (step: Step): Step => ({ ...step, title: stepTitleMasked(step), input: valueMasked(step.input) });
 
-export function StepRow({ step, compact, c, trace, mark, runId, startOpen }: { step: Step; compact?: boolean; c?: Controller; trace?: boolean; mark?: TrustMark; runId?: string; /** Drawn with its input and output already showing. */ startOpen?: boolean }) {
+export function StepRow({ step, compact, c, trace, mark, runId, run, startOpen }: { step: Step; compact?: boolean; c?: Controller; trace?: boolean; mark?: TrustMark; runId?: string; /** The run the step is of, where the view has it at hand. */ run?: Run; /** Drawn with its input and output already showing. */ startOpen?: boolean }) {
   const [open, setOpen] = useState(!!startOpen);
   // Read once, as the row is first drawn: a step that began this moment fades in; one read back, or let go on after a wait, does not.
   const [began] = useState(() => step.status === "running" && justSent(step.startedAt));
@@ -829,7 +840,7 @@ export function StepRow({ step, compact, c, trace, mark, runId, startOpen }: { s
         {/* Held on the person, it says so. The row keeps no clock of its own: the run's foot and a sub-agent's head hold the time. */}
         {held && !cardBelow && <span class="step-held">{AGENT_STATE_WORD.waiting}</span>}
         {/* Failure and denial are said in a word, not only in colour. */}
-        {!compact && (step.status === "error" || step.status === "denied") && <span class="step-state">{step.status === "error" ? "Failed" : "Denied"}</span>}
+        {!compact && (step.status === "error" || step.status === "denied") && <span class="step-state">{step.status === "error" ? "Failed" : ranOut(step) ? NO_ANSWER : "Not allowed"}</span>}
         {/* A tool's id is not a label: the title says what it did, and the opened step holds the id to copy. */}
         {(compact || fanout || step.virtual) && <span class="a">{compact ? shortAction(step.action).split(".").pop() : fanout ? "parallel" : step.virtual ? VIRTUAL_LABEL[step.virtual] : ""}</span>}
         {hasDetail && <span class="step-chev" aria-hidden="true"><Icon name={open ? "down" : "right"} size={12} /></span>}
@@ -850,8 +861,9 @@ export function StepRow({ step, compact, c, trace, mark, runId, startOpen }: { s
           {/* The words the app gave, when the line above says them another way: for a report or a search. */}
           {!toolWords && step.error && errorWords !== step.error.trim() && <div class="step-id">{masked ? shownMasked(step.error) : step.error}</div>}
           {openTools}
-          {family === "edit" ? <EditView step={step} c={c} masked={masked} /> : family === "command" ? <TerminalView step={step} masked={masked} /> : family === "read" || family === "page" ? <ReadView step={step} masked={masked} /> : family === "mcp" ? <McpView step={step} masked={masked} /> : <GenericView step={step} masked={masked} />}
+          {family === "edit" ? <EditView step={step} run={run ?? (stepRun ? c?.state?.runs?.[stepRun] : undefined)} c={c} masked={masked} /> : family === "command" ? <TerminalView step={step} masked={masked} /> : family === "read" || family === "page" ? <ReadView step={step} masked={masked} /> : family === "mcp" ? <McpView step={step} masked={masked} /> : <GenericView step={step} masked={masked} />}
           <OutputNote step={step} shown={shownChars(step, family)} c={c} masked={masked} />
+          {c && <OpenMade step={step} run={run ?? (stepRun ? c.state?.runs?.[stepRun] : undefined)} c={c} />}
           {/* Copy as call (labs): the `mini call` line of the action this step called, placeholders only */}
           <StepCallLine step={step} actions={c?.state.actions} />
           {/* The action's id, which the row never shows. */}
@@ -885,13 +897,66 @@ export function ExploreBatch({ steps, c, compact, marks }: { steps: Step[]; c?: 
   );
 }
 
+/** The rows of a script's list on show before "Show all". */
+const LIST_ROWS = 8;
+
+/**
+ * What one script did (`run_script`): one line that counts as it goes, and under it the whole list of changes, named before any was
+ * made. A change that was made is its own step, with what it wrote and its way back; one still to come is its line alone.
+ */
+export function ScriptSteps({ step, steps, c, compact, marks }: { step: Step; steps: Step[]; c?: Controller; compact?: boolean; marks?: ReadonlyMap<string, TrustMark> }) {
+  const [chosen, setChosen] = useState<boolean | undefined>(undefined);
+  const [all, setAll] = useState(false);
+  const bodyId = useId();
+  const masked = useContext(NumbersMasked);
+  const quiet = useContext(QuietLiveSteps);
+  const live = step.status === "running";
+  const reads = steps.filter((s) => s.risk === "read"), made = steps.filter((s) => s.risk !== "read");
+  const listed = step.listed ?? [];
+  // Open by itself where one change on it waits for the person. The question about the list as a whole has its first lines itself.
+  const open = chosen ?? (live && steps.some((s) => s.status === "waiting"));
+  const shown = (t: string) => (masked ? shownMasked(t) : t);
+  const failed = steps.filter((s) => s.status === "error" || s.status === "denied").length;
+  // The first rows, or while it works the ones around the change it is at.
+  const from = all || made.length < LIST_ROWS ? 0 : Math.min(Math.max(0, made.length - LIST_ROWS + 1), Math.max(0, listed.length - LIST_ROWS));
+  const start = live ? from : 0;
+  const rows = all ? listed : listed.slice(start, start + LIST_ROWS);
+  const error = step.status === "error" ? rec(step.output).error : undefined;
+  return (
+    <div class={`explore script${live ? " live" : ""}`} role="group" aria-label={shown(step.title)} data-step-id={step.id}>
+      <button type="button" class="explore-head" aria-expanded={open} aria-controls={open ? bodyId : undefined} onClick={() => setChosen(!open)}>
+        <StepLead glyph={stepGlyph(step)} status={step.status} quiet={quiet} small={compact} />
+        <span class="t">{shown(step.title)}{step.summary && <span class="muted num"> · {step.summary}</span>}{failed > 0 && <span class="steps-failed"> · {failed} not done</span>}</span>
+        <Icon name={open ? "down" : "right"} size={12} />
+      </button>
+      {open && (
+        <div class="explore-body" id={bodyId}>
+          <QuietLiveSteps.Provider value={live}>
+            {typeof error === "string" && !listed.length && <div class="step-err">{shown(error)}</div>}
+            {reads.length > 1 ? <ExploreBatch steps={reads} c={c} compact={compact} marks={marks} /> : reads.map((s) => <StepRow key={s.id} step={s} compact={compact} c={c} mark={marks?.get(s.id)} />)}
+            {rows.map((line, i) => {
+              const at = all ? i : start + i, s = made[at];
+              return s
+                ? <StepRow key={s.id} step={{ ...s, title: line }} compact={compact} c={c} mark={marks?.get(s.id)} />
+                : <div key={at} class="script-next" title={shown(line)}>{shown(line)}</div>;
+            })}
+            {!all && listed.length > LIST_ROWS && <button type="button" class="script-all" onClick={() => setAll(true)}>Show all {listed.length}</button>}
+          </QuietLiveSteps.Provider>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Steps in order, reads batched; everything else is a row of its own. `marks` are the steps that ran under a Trust line. */
-export function StepList({ steps, groups, c, compact, trace, marks }: { steps: Step[]; groups?: StepGroup[]; c?: Controller; compact?: boolean; trace?: boolean; marks?: ReadonlyMap<string, TrustMark> }) {
+export function StepList({ steps, groups, run, c, compact, trace, marks }: { steps: Step[]; groups?: StepGroup[]; run?: Run; c?: Controller; compact?: boolean; trace?: boolean; marks?: ReadonlyMap<string, TrustMark> }) {
   return (
     <>
-      {(groups ?? groupSteps(steps)).map((g) => g.kind === "explore"
+      {(groups ?? groupSteps(steps)).map((g) => g.kind === "script"
+        ? <ScriptSteps key={g.step.id} step={g.step} steps={g.steps} c={c} compact={compact} marks={marks} />
+        : g.kind === "explore"
         ? <ExploreBatch key={`x:${g.steps[0]!.id}`} steps={g.steps} c={c} compact={compact} marks={marks} />
-        : <StepRow key={g.step.id} step={g.step} compact={compact} c={c} trace={trace} mark={marks?.get(g.step.id)} />)}
+        : <StepRow key={g.step.id} step={g.step} run={run} compact={compact} c={c} trace={trace} mark={marks?.get(g.step.id)} />)}
     </>
   );
 }
@@ -904,9 +969,9 @@ const isFanout = (st: Pick<Step, "virtualKind" | "children">): boolean => st.vir
  */
 export const HeadCounts = createContext(false);
 
-/** A fan-out's title without its count: "Parallel sub-agents · 4 tasks" reads "Parallel sub-agents". */
+/** A fan-out's title without its count: "Side by side · 4 helpers" reads "Side by side". */
 export function fanRowTitle(title: string): string {
-  return title.replace(/\s*·\s*\d+ tasks?$/, "") || title;
+  return title.replace(/\s*·\s*\d+ (?:helper|task)s?$/, "") || title;
 }
 
 /**
@@ -930,6 +995,9 @@ export function fanHeadTally(kids: readonly Pick<FanoutChild, "status">[]): stri
  * steps", and when that is all there is, just "steps" ("2 steps").
  */
 export function headFamilies(steps: readonly Step[]): string {
+  // A step that was not allowed did nothing: it is counted as that, never as an edit or a command.
+  const refused = steps.filter((s) => s.status === "denied" && !s.virtual).length;
+  if (refused) return [refused < steps.length ? headFamilies(steps.filter((s) => s.status !== "denied" || s.virtual)) : "", `${refused} not done`].filter(Boolean).join(" · ");
   const parts = familySummary(steps).split(", ").filter(Boolean);
   if (parts.length === 1 && /^\d+ other$/.test(parts[0] ?? "")) return `${steps.length} step${steps.length === 1 ? "" : "s"}`;
   const reads = exploreCounts(steps.filter((x) => stepFamily(x) === "read"));
@@ -986,7 +1054,9 @@ export function StepsBlock({ steps, groups, run, c, compact, root }: { steps: St
   const failed = fan ? 0 : steps.filter((s) => s.status === "error").length;
   // Folded while the run works, the head is the live line: the step at work, with the one spinner in the chevron's place.
   // Not in a run that stopped part-way: a step it left at work spun on under "Interrupted".
-  const running = live && !open && !ended ? [...steps].reverse().find((s) => s.status === "running") : undefined;
+  const at = live && !open && !ended ? [...steps].reverse().find((s) => s.status === "running") : undefined;
+  // A script's line stands for the change it is at.
+  const running = at?.batch ? steps.find((s) => s.id === at.batch) ?? at : at;
   // Round two hundred and thirty-six: the thread's steps show a card or routing number masked, as the Inspector and the run
   // inspector do (`NumbersMasked`): the head's live line, every row's title, line and error, its input, output and diff,
   // and the full output viewer it opens. The steps, what they send and what is stored are unchanged.
@@ -1006,14 +1076,14 @@ export function StepsBlock({ steps, groups, run, c, compact, root }: { steps: St
               <span class="steps-label">{families || `${steps.length} step${steps.length === 1 ? "" : "s"}`}</span>
               {failed > 0 && <>{" "}<span class="steps-failed">· {failed} failed</span></>}
               {tally && <>{" "}<span class="steps-tally">· {tally}</span></>}
-              {running && <>{" "}<span class="steps-now">· {running === fan ? fanRowTitle(namedMasked(running).title) : subTaskTitle(namedMasked(running))}</span></>}
+              {running && <>{" "}<span class="steps-now">· {running === fan ? fanRowTitle(namedMasked(running).title) : subTaskTitle(namedMasked(running))}{isScript(running) && running.summary ? ` · ${running.summary}` : ""}</span></>}
             </span>
           </button>
           {live && <LinkButton tone="muted" class="steps-trace" label="See steps of this run" onClick={() => openRun(c, run.id)}>See steps</LinkButton>}
         </div>
       )}
       {open
-        ? <div ref={list} class="steps-list" id={listId}><ReplayRunContext.Provider value={run.id}><HeadCounts.Provider value={!compact && !!fan}><StepList steps={steps} groups={groups} c={c} compact={compact} marks={marks} /></HeadCounts.Provider></ReplayRunContext.Provider></div>
+        ? <div ref={list} class="steps-list" id={listId}><ReplayRunContext.Provider value={run.id}><HeadCounts.Provider value={!compact && !!fan}><StepList steps={steps} groups={groups} run={run} c={c} compact={compact} marks={marks} /></HeadCounts.Provider></ReplayRunContext.Provider></div>
         // Closed, a picture the agent made still shows: it is the result, not a detail.
         : steps.filter((s) => s.status === "ok" && isImage(s.output)).map((s) => <div key={s.id} class="step-detail"><ResultView value={s.output} /></div>)}
     </div>
@@ -1022,7 +1092,7 @@ export function StepsBlock({ steps, groups, run, c, compact, root }: { steps: St
 }
 
 /** What Mini says in the thread: the person's steering messages and notices (a page tried to instruct the agent). */
-export function ThreadNote({ kind, text, live, onChecks }: { kind: "steer" | "guard" | "info"; text: string; /** The run is going: a warning is then news, not history. */ live?: boolean; /** Opens Automatic checks, for the notice that a project's commands wait there. */ onChecks?: () => void }) {
+export function ThreadNote({ kind, text, live, rules, onChecks }: { kind: "steer" | "guard" | "info"; text: string; /** The run is going: a warning is then news, not history. */ live?: boolean; /** It is about one of the person's rules. */ rules?: boolean; /** Opens Your rules, for a notice about one and for a project's commands that wait there. */ onChecks?: () => void }) {
   if (kind === "steer") {
     return (
       <div class="steer-note" role="note">
@@ -1034,7 +1104,7 @@ export function ThreadNote({ kind, text, live, onChecks }: { kind: "steer" | "gu
   }
   return (
     <Banner tone={kind === "guard" ? "warn" : "info"} role={kind === "guard" && live ? "alert" : "note"} icon={kind === "guard" ? "shield" : "info"}
-      action={onChecks && text === PROJECT_WAITS ? <Button size="sm" onClick={onChecks}>Look at them</Button> : undefined}>{text}</Banner>
+      action={onChecks && (rules || text === PROJECT_WAITS) ? <Button size="sm" onClick={onChecks}>{rules ? "Your rules" : "Look at them"}</Button> : undefined}>{text}</Banner>
   );
 }
 
@@ -1100,7 +1170,7 @@ function RunFooter({ run, c, menu }: { run: Run; c: Controller; menu?: Component
   const t = run.tokens;
   const tries = run.attempts?.length ?? 0;
   const price = costNote(run.cost, run.costBudgetUsd);
-  const summary = [runSummaryLine(run, (c.state as Controller["state"] | undefined)?.runs, dur), price].filter(Boolean).join(" · ");
+  const summary = [runSummaryLine(run, (c.state as Controller["state"] | undefined)?.runs, dur, useAppsUsed(c, run).apps.some((u) => u.changed.size > 0)), price].filter(Boolean).join(" · ");
   const steps = stepCount(run);
   const meta = [
     steps ? `${steps} step${steps === 1 ? "" : "s"}` : "",
@@ -1117,6 +1187,7 @@ function RunFooter({ run, c, menu }: { run: Run; c: Controller; menu?: Component
       {run.dryRun && <Pill kind="warn">Dry run</Pill>}
       {run.escalatedAt && <span class="run-escalated" title={run.escalationReason ? `Escalated to the primary model: ${run.escalationReason}` : "Escalated to the primary model"}>Escalated</span>}
       {tries > 1 && <span class="run-tries">{tries} attempts</span>}
+      <AppsUsed c={c} run={run} />
       <LinkButton tone="muted" class="run-trace" onClick={() => openRun(c, run.id)}>See steps</LinkButton>
       {menu}
     </div>
@@ -1221,8 +1292,10 @@ export function LiveRunBody({ runId, c, ...rest }: { runId: string; c: Controlle
 
 /** Why a run failed, as the kit's `ErrorNote` draws it but silent: `RunAnnouncer` says it once when it happens, and an old failure
  *  must not raise an alert each time its chat is opened. */
-const RunError = ({ text }: { text: string }) => (
-  <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)" /* style-ok: as the kit's ErrorNote */, borderRadius: "var(--r-lg)", background: "var(--danger-wash)", color: "var(--danger-ink)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}><Icon name="warn" size={14} style={{ marginTop: "var(--icon-top-14)" }} />{text}</div>
+const RunError = ({ text, exact }: { text: string; /** The service's own message, one press away, when `text` says it in other words. */ exact?: string }) => (
+  <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)" /* style-ok: as the kit's ErrorNote */, borderRadius: "var(--r-lg)", background: "var(--danger-wash)", color: "var(--danger-ink)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}><Icon name="warn" size={14} style={{ marginTop: "var(--icon-top-14)" }} />
+    {exact ? <div class="run-error-words">{text}<details class="run-error-exact"><summary>What the service said</summary><div>{exact}</div></details></div> : text}
+  </div>
 );
 
 /** The reply a run is writing right now: its text flows in frame by frame (`useFlowedText`) with the caret at the end. */
@@ -1285,6 +1358,7 @@ function HeldStepsBlock({ steps, groups, run, c, compact, asking, below, now }: 
     ? groups.flatMap((g): StepGroup[] => {
       if (g.kind === "step") return kept.has(g.step.id) ? [g] : [];
       const rest = g.steps.filter((x) => kept.has(x.id));
+      if (g.kind === "script") return [{ ...g, steps: rest }];
       return rest.length > 1 ? [{ kind: "explore", steps: rest }] : rest.map((x) => ({ kind: "step", step: x }));
     })
     : groups;
@@ -1306,7 +1380,7 @@ function AnsweredLines({ lines }: { lines: readonly string[] }) {
   const line = (t: string, i: number, own = false) => <div key={i} {...(own ? { ref: hold } : {})} class={own ? "ask-answered" : "ask-answered ask-fold-line"} title={t}>{t}</div>;
   if (lines.length === 1) return line(lines[0] ?? "", 0, true);
   // "Approved" only when every line is one; a refusal or an answer in the row makes it requests answered.
-  const head = lines.every(isApprovedLine) ? `Approved ${lines.length} actions` : `${lines.length} requests answered`;
+  const head = lines.every(isApprovedLine) ? `Approved ${lines.length} actions` : lines.some((l) => l.startsWith(NO_ANSWER)) ? `${lines.length} requests, not all answered` : `${lines.length} requests answered`;
   return (
     <details ref={hold} class="ag-fold ask-fold">
       <summary class="ask-answered ask-fold-head">{head}</summary>
@@ -1351,7 +1425,10 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
   const retryNeedsReview = !live && attachmentRetryNeedsReview(run);
   const offerPlain = !retryNeedsReview && run.status === "error" && acts.latest && isAttachmentRejection(run.error) && carriedAttachments(run, c);
   // A run that stopped at its spending or token limit has its work in the chat: carrying on costs less than asking all of it again.
-  const canContinue = run.reason === "max_steps" || run.reason === "stopped" || run.reason === "cost_budget" || run.reason === "budget";
+  const canContinue = run.reason === "max_steps" || run.reason === "stopped" || run.reason === "cost_budget" || run.reason === "budget" || run.reason === "output_limit";
+  const failure = run.status === "error" ? runFailure(run) : undefined;
+  // What it did before its model failed is in the chat: going on costs less than asking all of it again, and does nothing twice.
+  const goesOn = run.status === "error" && acts.latest && !!run.attempts?.at(-1)?.trouble && run.steps.some((s) => s.kind === "tool" && s.status === "ok");
   // A step at work has the one spinner on screen; the foot then keeps only the run's clock.
   const stepLive = run.steps.some((s) => s.kind === "tool" && s.status === "running");
   // A request or question card is on screen (the run's own, or a sub-agent's): the card is the run's status, so the foot
@@ -1361,7 +1438,7 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
     <>
       {groups.map((g, i) =>
         g.kind === "note" ? (
-          <ThreadNote key={i} kind={g.note} text={g.text} live={live} onChecks={c.hooks ? () => c.hooks.open() : undefined} />
+          <ThreadNote key={i} kind={g.note} text={g.text} live={live} rules={g.rules} onChecks={c.hooks ? () => c.hooks.open() : undefined} />
         ) : g.kind === "thinking" ? (
           <Reasoning key={i} text={g.text} ms={g.ms} live={live && run.status === "running" && i === groups.length - 1} />
         ) : g.kind === "text" ? (
@@ -1372,20 +1449,25 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
         ) : (
           <>
             <HeldStepsBlock key={i} steps={g.steps} groups={g.groups} run={run} c={c} compact={compact} asking={!!waiting && g.steps.includes(waiting)} below={heldIn(g.steps)} now={now} />
-            {g.steps.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : null))}
+            {g.steps.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : st.together ? <TogetherCard key={st.id} step={st} run={run} c={c} /> : null))}
+            {g.steps.map((st) => { const receipt = reviewOf(st); return receipt ? <ReceiptCard key={st.id} review={receipt} c={c} /> : null; })}
             {waiting && g.steps.includes(waiting) && <OwnAskCard key={waiting.id} step={waiting} run={run} c={c} by={by} />}
             {heldIn(g.steps).map((r) => <ChildAskCard key={`${r.run.id}:${r.step.id}`} req={r} c={c} />)}
             <AnsweredLines lines={g.steps.flatMap((st) => answeredLine(st) ?? [])} />
           </>
         ),
       )}
+      <ComingUpCard run={run} c={c} />
       <RecipeOffers run={run} c={c} />
+      <MeetingOffers run={run} c={c} />
+      <TestRuns run={run} c={c} />
       {!compact && run.plan && <RunPlan run={run} c={c} live={live} actions={planActions} />}
       {!compact && run.review && <ReviewCard review={run.review} busy={live} onApplyFix={onApplyFix && ((prompt) => onApplyFix(run, prompt))} />}
       {heldElse.map((r) => <ChildAskCard key={`${r.run.id}:${r.step.id}`} req={r} c={c} />)}
       {status === "running" && !lastIsText && (
-        <div class="run-working">{by ? by.face : stepLive ? null : <Spinner color="var(--muted)" />} {by ? `${by.line}…` : retryWords(run) ?? (groups.length ? "Working…" : "Thinking…")}{!compact && <RunClock run={run} />}</div>
+        <div class="run-working">{by ? by.face : stepLive ? null : <Spinner color="var(--muted)" />} {run.modelWait ? <WaitWords wait={run.modelWait} c={c} /> : by ? `${by.line}…` : retryWords(run) ?? (groups.length ? "Working…" : "Thinking…")}{!compact && <RunClock run={run} />}</div>
       )}
+      {live && !compact && <OtherModel run={run} c={c} />}
       {!compact && status === "waiting" && !cardShown && <div class="run-waiting muted" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)" }}><Icon name="clock" size={12} />Waiting for you<RunClock run={run} /></div>}
       {!compact && reply && next?.(run, reply)}
       {/* The reply's own controls stay with the reply: how the run ended, and what to do about it, comes after them. */}
@@ -1404,18 +1486,25 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
       )}
       {run.status === "error" && (
         <div class="run-failed">
-          <RunError text={`${by ? `${by.name}'s run` : "The run"} failed: ${run.error ?? "unknown error"}`} />
+          <RunError text={failure ? `${by ? `${by.name} could not answer. ` : ""}${failure.text}` : `${by ? `${by.name}'s run` : "The run"} failed: ${run.error ?? "unknown error"}`} exact={failure && run.error} />
+          {failure?.help === "settings" && acts.latest && <Button size="sm" kind="primary" icon="gear" onClick={() => openModelSettings(c)}>Open AI settings</Button>}
           {offerPlain && <Button size="sm" kind="primary" icon="refresh" onClick={retryPlain}>Retry without attachments</Button>}
           {acts.can && (retryNeedsReview ? <>
             <p class="muted" role="status">{ATTACHMENT_RETRY_REVIEW}</p>
             <Button size="sm" kind="ghost" onClick={() => openRun(c, run.id)}>Review saved run</Button>
-          </> : <Button size="sm" kind={offerPlain ? "ghost" : undefined} icon="refresh" onClick={retry}>Retry</Button>)}
+          </> : <>
+            {goesOn && <Button size="sm" kind="primary" icon="play" onClick={() => void c.continueRun(run.id)}>Continue</Button>}
+            <Button size="sm" kind={offerPlain || goesOn ? "ghost" : undefined} icon="refresh" onClick={retry}>Retry</Button>
+          </>)}
+          {acts.latest && <OtherModel run={run} c={c} />}
         </div>
       )}
       {run.status === "stopped" && <StoppedCard run={run} c={c} acts={acts} canContinue={canContinue} retry={retry} />}
       {live && run.paused && <HaltedCard run={run} masked view="latest" {...pausedControls(run, c)} />}
       {/* The sources sit directly under the reply, above the footer; a research report carries its own, below. */}
       {!compact && !isResearchReport(run, reply) && !tableNamesSources(run) && <Sources key={run.id} sources={run.sources} steps={run.steps} c={c} />}
+      {!compact && !live && <MadeRow run={run} c={c} />}
+      {!compact && !live && <PutBack run={run} c={c} />}
       {!compact && !live && <Noticed run={run} c={c} />}
       {!compact && !live && <AgentSaid run={run} c={c} />}
       {!compact && !live && <RunFooter run={run} c={c} menu={menu?.(run, reply)} />}

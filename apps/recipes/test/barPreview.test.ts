@@ -46,8 +46,8 @@ describe("running a recipe", () => {
     expect(steps.map((s) => s.fate)).toEqual(["runs", "notAllowed", "mode", "asks", "missing", "after"]);
     expect(steps[2]?.why).toBe("skipped: external steps need Full mode");
     expect(steps[3]?.why).toContain("the bar can't say yes to it");
-    expect(steps[4]?.why).toContain("no installed app provides it");
-    expect(steps[1]?.name).toBe("delete");
+    expect(steps[4]?.why).toBe("Terminal is turned off or not installed, so the run would stop here");
+    expect(steps[1]?.name).toBe("Delete (Files)");
   });
 
   it("can't tell a step's fate before the installed apps are listed, and says so rather than guessing", () => {

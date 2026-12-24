@@ -64,7 +64,7 @@ export function workDaysOf(answer: unknown): WorkDays {
   }
   return days;
 }
-const works = (work: WorkDays, d: Date): boolean => work.get(dayOf(d.getTime()))?.works ?? (d.getDay() > 0 && d.getDay() < 6);
+export const works = (work: WorkDays, d: Date): boolean => work.get(dayOf(d.getTime()))?.works ?? (d.getDay() > 0 && d.getDay() < 6);
 /** Midnight of each day of this week, by the calendar, so a clock change does not move one. */
 const weekDays = (now: number): Date[] => { const m = new Date(weekStart(now)); return Array.from({ length: 7 }, (_, i) => new Date(m.getFullYear(), m.getMonth(), m.getDate() + i)); };
 

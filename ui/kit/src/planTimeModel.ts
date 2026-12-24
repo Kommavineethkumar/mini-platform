@@ -58,7 +58,8 @@ function instant(x: unknown): number | null {
   const at = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
   return at.getMonth() === Number(m[2]) - 1 && at.getDate() === Number(m[3]) ? at.getTime() : null;
 }
-function slotOf(x: unknown): Slot | null {
+/** The time in one row of an answer of Schedule's, or null when it is not one. */
+export function slotOf(x: unknown): Slot | null {
   const { start: from, end: to } = rec(x);
   const start = instant(from), end = instant(to);
   return start !== null && end !== null && end > start ? { day: dayString(new Date(start)), stamp: from as string, start, end } : null;
@@ -84,14 +85,14 @@ export function readPlanned(out: unknown, taskId: string, now: number): PlannedS
 
 // ------------------------------------------------------------------ what is asked
 
-/** What the time is for: the app's own id for it (one line, no spaces, at most 200 characters) and its words. */
-export interface PlanFor { id: string; title: string }
+/** What the time is for: the app's own id for it (one line, no spaces, at most 200 characters) and its words. `project`: the id of the project a task is in, "" for the workspace's own board; left out where there are no projects. */
+export interface PlanFor { id: string; title: string; project?: string }
 
 /** An event's title holds 120 characters and a task's holds more. Never ends on half of a character. */
 const TITLE_MAX = 120;
 export const eventTitle = (title: string): string => title.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX).replace(/[\ud800-\udbff]$/, "") || "Planned task";
 
-const aboutOf = (app: string, t: PlanFor) => ({ app, task: t.id, title: eventTitle(t.title) });
+const aboutOf = (app: string, t: PlanFor) => ({ app, task: t.id, title: eventTitle(t.title), ...(t.project === undefined ? {} : { project: t.project }) });
 
 /** What Schedule is given: the title, the time and which thing of `app` it is for, and nothing else. */
 export const planInput = (app: string, t: PlanFor, s: Slot) =>
@@ -106,11 +107,11 @@ export const planForm = (app: string, t: PlanFor, length: Length, first: Slot | 
 // ------------------------------------------------------------------ words
 
 /** "2:00 – 3:00 PM". */
-export function clockWords(s: Slot): string {
+export function clockWords(s: Pick<Slot, "start" | "end">): string {
   const f = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: localeHour12() });
   return f.formatRange(s.start, s.end).replace(/[\u2009\u202f\u00a0]/g, " ").replace(/\s*[–-]\s*/, " – ");
 }
-function localeHour12(): boolean {
+export function localeHour12(): boolean {
   try { return new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 ?? true; } catch { return true; }
 }
 

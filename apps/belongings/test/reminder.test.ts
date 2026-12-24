@@ -32,13 +32,14 @@ describe("what the morning reminder says", () => {
     expect(say([backOn("2026-12-23"), backOn("2026-12-25")])).toBeNull();
   });
   it("the team's things, for the workspace and its projects together, on the one day it is worth saying", () => {
-    const team = (back: number, mine: number, wanted: number, broken = 0, look = 0) => ({ back, mine, wanted, broken, look }), says = (...teams: ReturnType<typeof team>[]) => reminder([], NEVER, TODAY, teams)?.text ?? null;
+    const team = (back: number, mine: number, wanted: number, broken = 0, look = 0, care = 0) => ({ back, mine, wanted, broken, look, care }), says = (...teams: ReturnType<typeof team>[]) => reminder([], NEVER, TODAY, teams)?.text ?? null;
     expect(says(team(1, 0, 0))).toBe("Something you borrowed is due back today");
     expect(says(team(1, 0, 0), team(1, 0, 0))).toBe("2 things you borrowed are due back today");
     expect(says(team(0, 1, 0))).toBe("Something you booked is yours from today");
     expect(says(team(0, 1, 2))).toBe("Something you booked is yours from today and 2 things you have are booked by someone else from tomorrow");
     expect([says(team(0, 0, 0, 1)), says(team(0, 0, 0, 2))]).toEqual(["Something you look after for the team does not work", "2 things you look after for the team do not work"]);
     expect([says(team(0, 0, 0, 0, 1)), says(team(0, 0, 0, 0, 3))]).toEqual(["Your team asks where something is", "Your team asks where 3 things are"]);
+    expect([says(team(0, 0, 0, 0, 0, 1)), says(team(0, 0, 0, 0, 0, 2))]).toEqual(["Something you look after for the team needs regular care today", "2 things you look after for the team need regular care today"]);
     expect(says(team(0, 0, 0))).toBeNull();
   });
   it("all of it in one sentence, with no name of a thing or a person, and nothing of what is gone", () => {

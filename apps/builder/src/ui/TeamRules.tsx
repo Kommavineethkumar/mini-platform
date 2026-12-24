@@ -4,6 +4,7 @@ import { ago, Banner, Button, Checkbox, Chip, ChipGroup, Dialog, Field, IconButt
 import { useEffect, useRef, useState } from "preact/hooks";
 import { hasNote, MAX_NOTE_CHARS } from "../core/appnotes";
 import { MAX_RULES, RULE_STARTERS, rulesLine, type TeamRule, type TeamRules as Rules } from "../core/teamRules";
+import { TeamGone } from "./TeamGone";
 import "./TeamApps.css";
 
 export interface TeamRulesProps { team: string; rules: Rules; canWrite: boolean }
@@ -32,7 +33,7 @@ export interface TeamRulesDialogProps extends TeamRulesProps {
 export function TeamRulesDialog({ team, rules, canWrite, app, onClose }: TeamRulesDialogProps) {
   const all = rules.rules(), full = all.length >= MAX_RULES;
   const [text, setText] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState<string>(), [gone, setGone] = useState<string>();
-  const add = useRef<HTMLDivElement>(null), back = useRef<HTMLDivElement>(null);
+  const add = useRef<HTMLDivElement>(null);
   const run = async (work: () => Promise<void>): Promise<boolean> => {
     if (busy) return false;
     setBusy(true); setError(undefined);
@@ -42,8 +43,8 @@ export function TeamRulesDialog({ team, rules, canWrite, app, onClose }: TeamRul
   const send = () => { if (text.trim()) void run(() => rules.addRule(text)).then((went) => { if (went) { setText(""); setGone(undefined); toField(); } }); };
   const remove = (r: TeamRule) => void run(() => rules.dropRule(r.id)).then((went) => { if (went) setGone(r.text); });
   const undo = () => { const t = gone; if (t) void run(() => rules.addRule(t)).then((went) => { if (went) { setGone(undefined); toField(); } }); };
-  // The button that was pressed is gone with its line: the keyboard goes to the way back.
-  useEffect(() => { if (gone) back.current?.querySelector("button")?.focus(); }, [gone]);
+  // Not on the first rule's Remove, where the window would otherwise put the keyboard.
+  useEffect(toField, []);
   const ideas = canWrite && all.length < 3 ? RULE_STARTERS.filter((s) => !hasNote(all.map((r) => r.text), s)) : [];
   return (
     <Dialog title={`Rules for ${team}'s apps`} width={460} onClose={onClose}
@@ -60,7 +61,7 @@ export function TeamRulesDialog({ team, rules, canWrite, app, onClose }: TeamRul
           ))}
         </ul>
       ) : <p class="muted small">There are no rules yet.</p>}
-      {gone && <div class="bd-rules-gone small" role="status" ref={back}><span>Removed “{gone}”.</span><Button size="sm" kind="ghost" onClick={undo}>Put it back</Button></div>}
+      {gone && <TeamGone key={gone} text={gone} busy={busy} onBack={undo} />}
       {canWrite && (full ? <p class="muted small">{MAX_RULES} rules is the most a team keeps. Remove one to add another.</p> : (
         <div class="bd-rules-add" ref={add}>
           <Field ariaLabel="A new rule" value={text} onInput={(v) => setText(v.slice(0, MAX_NOTE_CHARS))} onEnter={send} placeholder="For example: say technician, not user" width="100%" />

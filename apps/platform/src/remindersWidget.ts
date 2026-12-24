@@ -2,7 +2,7 @@
 // person's own, so every row is private; a glance says only how many there are.
 import { daysSaid } from "@mini/types/reminderDays";
 
-export interface Row { id: string; text: string; when: string; nextAt: number | null; every?: string; daily?: string; days?: number[] }
+export interface Row { id: string; text: string; when: string; nextAt: number | null; every?: string; daily?: string; days?: number[]; repeats?: "month" | "year" }
 export const MAX_ROWS = 6;
 export const TIMERS = [5, 15, 25] as const;
 const OPEN = { app: "core", view: "reminders" } as const;
@@ -11,7 +11,7 @@ const clip = (s: string, n: number) => { const c = [...s.replace(/\s+/g, " ").tr
 const nameOf = (text: string) => clip(text.replace(/ timer is up$/, " timer"), 80) || "Reminder";
 
 /** The host says "Daily at 09:00"; the time stands beside the row already. */
-const repeatsOf = (r: Row) => (r.daily ? `Every ${daysSaid(r.days)}` : /^daily\b/i.test(r.when) ? "Every day" : clip(r.when, 60));
+const repeatsOf = (r: Row) => (r.repeats ? `Every ${r.repeats}` : r.daily ? `Every ${daysSaid(r.days)}` : /^daily\b/i.test(r.when) ? "Every day" : clip(r.when, 60));
 
 const actions = TIMERS.map((n, i) => ({ id: "platform.reminder.set.v1", label: `${n} min`, ...(i ? {} : { icon: "clock" }), input: { text: `${n}-minute timer is up`, inMinutes: n }, done: `${n}-minute timer started` }));
 

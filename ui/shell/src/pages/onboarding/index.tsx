@@ -16,6 +16,7 @@ import { goalMissing, type AccountNode, type CatalogEntry, type StartGoal } from
 import { api, type DataProtectionStatus, type DetectedState, type DetectedView, type EnvProvider, type InstallReview, type ProviderDiscovery } from "../../api/client";
 import { apps as appsSignal, clearSetupDraft, contexts as contextsSignal, patchSetupDraft, refreshApps, refreshContexts, switchContext } from "../../state";
 import { loadContext, onboarded, relaySessionId } from "../../state/store";
+import { openBringIn } from "../../frame/bringIn/store";
 import { labFifteen, labMoving } from "../../state/labSignals";
 import { applyFifteen, clearPending, planContext, readPending, savePending } from "../../state/fifteenStore";
 import { keptChoices, planFifteen, type ChoiceId, type FifteenAnswers } from "../../state/fifteen";
@@ -135,9 +136,13 @@ export function OnboardingPage(props: PageProps) {
   const [cheer, setCheer] = useState(false);
   useEffect(() => { writeProgress({ v: 1, start, step, apps: picked, ...(express ? { express: true } : {}), name, ...(start !== "me" && connectedAccount ? { connectedAccount, joinedDestination } : {}) }); }, [start, step, picked, express, name, connectedAccount, joinedDestination]);
   const go = (s: Step, d: 1 | -1) => { dir.current = d; setStep(s); };
-  const next = () => go(nextStep(start, step, express), 1);
-  const back = () => { const p = prevStep(start, step, express); if (p) go(p, -1); };
-  const info = stepInfo(start, step, express);
+  // With one way to browse there is nothing to pick, so that step is left out; Settings, Browser engine still says why.
+  const engines = useLoad(() => api.engines(), []).data;
+  const oneWay = !!engines && onboardingCards(engines, platformOf(typeof navigator !== "undefined" ? navigator.userAgent : "")).filter((c) => !c.disabled).length <= 1;
+  const without: Step | undefined = oneWay && step !== "engine" ? "engine" : undefined;
+  const next = () => go(nextStep(start, step, express, without), 1);
+  const back = () => { const p = prevStep(start, step, express, without); if (p) go(p, -1); };
+  const info = stepInfo(start, step, express, without);
   const ctx: Ctx = { start, next, back, toast: props.toast, navigate: props.navigate, info };
   const stepRef = useRef<HTMLFieldSetElement>(null);
 
@@ -173,7 +178,7 @@ export function OnboardingPage(props: PageProps) {
   const begin = (s: Start = start) => {
     clearPending(); setExpress(false);
     if (s !== start) { setConnectedAccount(undefined); setJoinedDestination(undefined); setStart(s); }
-    go(nextStep(s, "welcome", false), 1);
+    go(nextStep(s, "welcome", false, without), 1);
   };
   /** Fifteen seconds: That's it keeps the sentence for the last step, which installs the starter pack and then applies it. */
   const keepFifteen = (answers: FifteenAnswers, undone: ChoiceId[], startedAt: number) => {
@@ -240,12 +245,11 @@ export function OnboardingPage(props: PageProps) {
       {labBackdrop.value && <OnboardingBackdrop />}
       <div class={`onb-wrap onb-stage${labBackdrop.value ? " has-backdrop" : ""}`} data-step={step} data-onb-page>
         {labBackdrop.value && step !== "welcome" && <div class="onb-progress" aria-hidden="true"><i style={{ transform: `scaleX(${step === "done" ? 1 : Math.min(1, Math.max(0.04, (info.index - 1) / Math.max(1, info.total - 1)))})` }} /></div>}
-        <div class={`card onb-card${wide && stepsOf(start, step, express) ? " has-rail" : ""}`}>
-          <OnboardingStepper start={start} step={step} express={express} wide={wide} />
+        <div class={`card onb-card${wide && stepsOf(start, step, express, without) ? " has-rail" : ""}`}>
+          <OnboardingStepper start={start} step={step} express={express} wide={wide} without={without} />
           <fieldset key={step} ref={stepRef} tabIndex={-1} class={`onb-step ${dir.current > 0 ? "fwd" : "back"}`} aria-label={label}>
             {step === "welcome" && <Welcome {...ctx} next={() => begin()} onPath={begin} onQuick={quickStart} onLook={setLooking} catalog={cat.data} installed={installedIds} onFifteen={keepFifteen} />}
             {step === "workspace" && <Workspace {...ctx} name={name} onName={setName} />}
-            {step === "team" && <Team {...ctx} value={start} onChange={(value) => { if (value !== start) { setConnectedAccount(undefined); setJoinedDestination(undefined); } setStart(value); }} />}
             {step === "engine" && <BrowserEngine {...ctx} />}
             {step === "apps" && <Apps {...ctx} picked={picked} onPick={setPicked} />}
             {step === "model" && <ModelStep {...ctx} />}
@@ -267,14 +271,14 @@ export interface Ctx { start: Start; next: () => void; back: () => void; toast: 
 
 /** Names of the steps, by path: the same step reads differently when you are joining a portal or setting one up. */
 const STEP_NAMES: Record<Start, Partial<Record<Step, string>>> = {
-  me: { workspace: "Workspace", team: "Team", engine: "Browser", apps: "Apps", model: "Model" },
-  org: { workspace: "Workspace", team: "Team", account: "Join portal", managed: "Your organisation", engine: "Browser", apps: "Apps", model: "Model" },
-  portal: { workspace: "Workspace", team: "Team", portal: "Set up portal", account: "Your account", managed: "Your organisation", engine: "Browser", apps: "Apps", model: "Model" },
+  me: { workspace: "Workspace", engine: "Browser", apps: "Apps", model: "Model" },
+  org: { workspace: "Workspace", account: "Join portal", managed: "Your organisation", engine: "Browser", apps: "Apps", model: "Model" },
+  portal: { workspace: "Workspace", portal: "Set up portal", account: "Your account", managed: "Your organisation", engine: "Browser", apps: "Apps", model: "Model" },
 };
 
 /** The named steps of the chosen path, after Welcome (none for Quick start). Progress is still `mini.onboarding.progress`. */
-function stepsOf(start: Start, step: Step, express: boolean): Step[] | undefined {
-  const flow = flowOf(start, express).slice(1);
+function stepsOf(start: Start, step: Step, express: boolean, without?: Step): Step[] | undefined {
+  const flow = flowOf(start, express, without).slice(1);
   return step === "welcome" || !flow.length ? undefined : flow;
 }
 
@@ -294,8 +298,8 @@ function useWide(): boolean {
   return wide;
 }
 
-function OnboardingStepper({ start, step, express, wide }: { start: Start; step: Step; express: boolean; wide: boolean }) {
-  const flow = stepsOf(start, step, express);
+function OnboardingStepper({ start, step, express, wide, without }: { start: Start; step: Step; express: boolean; wide: boolean; without?: Step }) {
+  const flow = stepsOf(start, step, express, without);
   if (!flow) return <div class="onb-dots" aria-hidden="true" />;
   const at = step === "done" ? flow.length : flow.indexOf(step);
   return (
@@ -404,47 +408,6 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onLook?: (s: Start) => v
 
 /** Where each step shows up in the locked sidebar. */
 const SidebarNote = ({ children }: { children: any }) => <div class="onb-note onb-watch"><Icon name="sidebar" size={13} />{children}</div>;
-
-// ------------------------------------------------------------------ team: stay personal, join a portal, or start one
-const MODES: { v: Start; icon: string; title: string; sub: string }[] = [
-  { v: "me", icon: "user", title: "Just me for now", sub: "Keep to your personal workspace. You can join a team later in Settings › Accounts." },
-  { v: "org", icon: "org", title: "Join my organisation", sub: "Use an invite, a link or your work email." },
-  { v: "portal", icon: "server", title: "Set up a team portal", sub: "Start one on this computer in one click, or on your own server." },
-];
-
-function Team(c: Ctx & { value: Start; onChange: (s: Start) => void }) {
-  const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  /** Arrow keys move the choice, like any radio group. */
-  const onKey = (e: KeyboardEvent, i: number) => {
-    const d = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
-    if (!d) return;
-    e.preventDefault();
-    const n = (i + d + MODES.length) % MODES.length;
-    c.onChange(MODES[n]!.v);
-    refs.current[n]?.focus();
-  };
-  return (
-    <Frame title="Working with a team?" sub="A team lives in a portal. Join one, start one, or skip this. Your personal workspace stays." left={stepText(c)}
-      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" onClick={c.next}>Continue<Icon name="right" size={13} /></Button></>}>
-      <div class="onb-modes" role="radiogroup" aria-label="Working with a team">
-        {MODES.map((m, i) => {
-          const on = c.value === m.v;
-          return (
-            <div class={`onb-mode-card${on ? " on" : ""}`} data-mode={m.v}>
-              <button type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} class="onb-mode-hit onb-press" ref={(el) => { refs.current[i] = el; }}
-                onClick={() => c.onChange(m.v)} onKeyDown={(e) => onKey(e as unknown as KeyboardEvent, i)}>
-                <span class="onb-tile" aria-hidden="true"><Icon name={m.icon} size={16} /></span>
-                <span class="onb-mode-tx"><b>{m.title}</b><span class="muted onb-desc">{m.sub}</span></span>
-                <span class="onb-pick" aria-hidden="true"><Icon name="check" size={12} stroke={2} /></span>
-              </button>
-            </div>
-          );
-        })}
-      </div>
-      <SidebarNote>A team you join appears in the workspace menu at the top of the sidebar, next to your personal workspace.</SidebarNote>
-    </Frame>
-  );
-}
 
 // ------------------------------------------------------------------ workspace name (previewed in the sidebar as it is typed)
 function Workspace(c: Ctx & { name: string; onName: (v: string) => void }) {
@@ -794,10 +757,10 @@ export function ModelStep(c: Ctx) {
   const status = (found.loading && !d) || (det.loading && !det.data) ? "Looking for models on this computer…"
     : pendingAgents(det.data).length ? `Checking ${agentSummary(pendingAgents(det.data))}…`
     : pendingEnvKeys(det.data).length && !count ? "Checking the API keys in your environment…"
-    : checkIncomplete ? (count ? "Some checks couldn’t finish. Showing what Mini found so far." : "Mini couldn’t finish checking for models. Add one below, or skip for now.")
+    : checkIncomplete ? (count ? "Some checks couldn’t finish. Showing what Mini found so far." : "Mini couldn’t finish checking for models. Add one below, or do it later.")
     : count ? foundSummary(foundNames)
     : agents.length ? notReadySummary(agents)
-    : "Nothing found on this computer. Add a key below, or skip for now.";
+    : "Nothing found on this computer. Add a key below, or do it later.";
   // Setting a model up by hand and the agent's room wait under More options. The fold opens itself (it never closes itself)
   // when the search settled with nothing usable, a form is open, or the saved mode is not the default.
   const [more, setMore] = useState(false);
@@ -813,8 +776,8 @@ export function ModelStep(c: Ctx) {
     </div>
   );
   return (
-    <Frame title="Give the agent a model" sub="Use one Mini found, add a key, or skip. The agent waits until it has one." left={stepText(c)}
-      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="ghost" onClick={c.next} disabled={act.busy}>Skip for now</Button><Button kind="primary" onClick={() => void finish()} disabled={act.busy}>{act.busy && !open && !linking ? "Saving…" : "Continue"}</Button></>}>
+    <Frame title="Connect a model" sub="A model is what the agent thinks with. Use one Mini found, add a key, or do it later." left={stepText(c)}
+      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="ghost" onClick={c.next} disabled={act.busy}>Do it later</Button><Button kind="primary" onClick={() => void finish()} disabled={act.busy}>{act.busy && !open && !linking ? "Saving…" : "Continue"}</Button></>}>
       <section ref={foundBox} class="onb-found" aria-labelledby="onb-found-h">
         <div class="onb-found-head">
           <span id="onb-found-h" class="onb-eyebrow">Found on this computer</span>
@@ -852,7 +815,7 @@ export function ModelStep(c: Ctx) {
           </div>
           <div class="onb-mode">
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>How much room it gets</div>
+              <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>What it may do on its own</div>
               <div class="muted onb-desc" style={{ fontSize: "var(--fs-sm)", marginTop: 1 }}>{modeInfo?.sub}</div>
             </div>
             <Segmented<AgentMode> label="Agent mode" value={mode} onChange={setMode} items={AGENT_MODES.map((m) => ({ value: m.value, label: m.value === "ask" ? "Ask first" : m.title }))} />
@@ -1498,6 +1461,7 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
       {/* With no app there is nothing for "Start using Mini" to open, so the one place to get an app is a click away. */}
       {!busy && apps.length === 0 && <Button size="sm" icon="grid" onClick={() => { finish(); c.navigate("library"); }}>Open Library</Button>}
       {(!busy || goals.length > 0) && !relaySessionId.value && <Button size="sm" icon="link" onClick={() => { finish(); c.navigate("relay"); }}>Set up remote access</Button>}
+      {!busy && apps.length > 0 && <Button size="sm" icon="upload" onClick={() => { finish(); openBringIn(); }}>Bring things from other apps</Button>}
       {!busy && labMoving.value && apps.some((a) => a.id === "dev.mini.browser") && <Button size="sm" icon="box" onClick={() => { finish(); c.navigate("moving"); }}>Move in from another browser</Button>}
     </div>
   );

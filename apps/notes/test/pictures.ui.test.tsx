@@ -243,6 +243,8 @@ describe("the Save to Notes sheet", () => {
     mocks.settings = on ? { labsPictures: true } : {}; mocks.params = params; disk.set("Pictures/Price list.png", Buffer.from(PNG).toString("base64"));
     mocks.call.mockResolvedValue({ id: "n_9", note: { title: "Market prices" } });
     await act(async () => { render(<CaptureView />, host); }); await wait();
+    // The sheet comes once it knows whether this was saved before, and only then reads its picture: one draw more.
+    await wait();
   };
   for (const on of [true, false]) it(`${on ? "on: shows it" : "off: names it"}, and saves it above the text either way`, async () => {
     await open(on);

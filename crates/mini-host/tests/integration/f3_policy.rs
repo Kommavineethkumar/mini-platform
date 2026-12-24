@@ -174,7 +174,10 @@ impl T {
     }
     async fn events(&self) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
         let url = format!("ws://{}/api/v1/events?token={}", self.host.addr, self.shell);
-        tokio_tungstenite::connect_async(url).await.unwrap().0
+        let mut ws = tokio_tungstenite::connect_async(url).await.unwrap().0;
+        // The host says hello once it has subscribed this stream: what happens after it is not missed.
+        assert!(ws.next().await.unwrap().unwrap().to_string().contains("hello"));
+        ws
     }
     async fn rows(&self, action: &str) -> Vec<Value> {
         let (_, r) = self.sh("GET", "/api/v1/activity?limit=200", None).await;
@@ -280,6 +283,39 @@ async fn an_apps_own_reads_do_not_fill_the_activity_log() {
     // A write by the other app is always recorded.
     t.go("POST", "/api/v1/actions/invoke", &other, Some(json!({"action": "notes.restore.v1", "input": {"id": "n1"}}))).await;
     assert_eq!(t.rows("notes.restore.v1").await.len(), 2);
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn listing_what_a_widget_can_show_is_not_something_the_person_did() {
+    let t = T::start().await;
+    let mut lists = app("dev.test.lists", "Lists", json!([
+        {"id": "lists.widget.v1", "title": "Lists widget", "sideEffect": "none", "handler": "worker"},
+        {"id": "lists.widget.choices.v1", "title": "Lists a widget can show", "sideEffect": "none", "handler": "worker"},
+        {"id": "lists.all.v1", "title": "All lists", "sideEffect": "none", "handler": "worker"}
+    ]), json!([]));
+    lists["widgets"] = json!([{"id": "one", "title": "One list", "action": "lists.widget.v1", "options": [
+        {"id": "list", "label": "List", "kind": "choice", "choices": [{"value": "", "label": "Every list"}], "from": "lists.widget.choices.v1"}
+    ]}]);
+    t.install(lists, &[]).await;
+    // The sheet asks when it opens and after each change; none of it is a press.
+    for _ in 0..3 {
+        let (st, r) = t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "lists.widget.choices.v1", "input": {}}))).await;
+        assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "{r}");
+    }
+    assert!(t.rows("lists.widget.choices.v1").await.is_empty(), "choosing what a widget shows must not fill the log");
+    // The same action used for anything else is: with more than the widget's settings, or from the command line.
+    t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "lists.widget.choices.v1", "input": {"list": "a"}}))).await;
+    assert!(t.rows("lists.widget.choices.v1").await.is_empty());
+    t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "lists.widget.choices.v1", "input": {"export": "all"}}))).await;
+    assert_eq!(t.rows("lists.widget.choices.v1").await.len(), 1, "an app must not hide an action by calling it a list of choices");
+    let cli = t.host.cli_token.clone();
+    let (st, r) = t.go("POST", "/api/v1/actions/invoke", &cli, Some(json!({"action": "lists.widget.choices.v1", "input": {}}))).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "{r}");
+    assert_eq!(t.rows("lists.widget.choices.v1").await.len(), 2, "what a script on the command line reads is recorded");
+    // The app's other reads by the person are recorded as before.
+    t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "lists.all.v1", "input": {}}))).await;
+    assert_eq!(t.rows("lists.all.v1").await.len(), 1);
     t.host.stop().await.unwrap();
 }
 
@@ -840,23 +876,24 @@ async fn an_app_reads_do_not_disturb_and_nothing_else() {
     let t = T::start().await;
     let bot = t.install(app("dev.test.bot", "Bot", json!([]), json!([{"id": "notify", "reason": "Alerts"}])), &[]).await;
 
+    // `outside` is null here: a host with no desktop shows no notices outside Mini's window.
     let (st, r) = t.cap(&bot, "notify", "dnd", json!({})).await;
-    assert_eq!((st, &r), (200, &json!({"on": false, "until": null})), "{r}");
+    assert_eq!((st, &r), (200, &json!({"on": false, "until": null, "outside": null})), "{r}");
 
     let until = mini_contract::now_ms() + 3_600_000;
     t.sh("PUT", "/api/v1/settings", Some(json!({"dnd.until": until}))).await;
     let (_, r) = t.cap(&bot, "notify", "dnd", json!({})).await;
-    assert_eq!(r, json!({"on": true, "until": until}));
+    assert_eq!(r, json!({"on": true, "until": until, "outside": null}));
 
     // Switched on with no end: on, and no end to report even though an older end is still saved.
     t.sh("PUT", "/api/v1/settings", Some(json!({"dnd.enabled": true}))).await;
     let (_, r) = t.cap(&bot, "notify", "dnd", json!({})).await;
-    assert_eq!(r, json!({"on": true, "until": null}));
+    assert_eq!(r, json!({"on": true, "until": null, "outside": null}));
 
     // An end that has passed is off.
     t.sh("PUT", "/api/v1/settings", Some(json!({"dnd.enabled": false, "dnd.until": 1_000}))).await;
     let (_, r) = t.cap(&bot, "notify", "dnd", json!({})).await;
-    assert_eq!(r, json!({"on": false, "until": null}));
+    assert_eq!(r, json!({"on": false, "until": null, "outside": null}));
 }
 
 // ---------------------------------------------------------------- models.allowedClaudeAccounts

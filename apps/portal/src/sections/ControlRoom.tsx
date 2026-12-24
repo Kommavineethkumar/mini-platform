@@ -1,8 +1,9 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Pill, Table, TextArea, ago } from "@mini/kit";
+import { Button, Pill, TextArea, ago } from "@mini/kit";
 import { toPortalError } from "../host";
 import * as api from "../portal";
+import { FitTable } from "../fitTable";
 import { Async, EmptyState, Note, Page, PageHead, confirmDialog, run, useResource } from "../kitx";
 import { useSession } from "../session";
 import { bare } from "../util";
@@ -54,10 +55,10 @@ export function ControlRoom() {
         {(rows) => (
           <div style={{ display: "flex", gap: "var(--sp-4)", alignItems: "flex-start", flexWrap: "wrap" }}>
             <div style={{ flex: "1 1 360px", minWidth: 0 }}>
-              <Table label="Shared runs" rows={rows} columns={[
+              <FitTable at={480} label="Shared runs" rows={rows} columns={[
                 { key: "t", title: "Work order", render: (o) => <button type="button" class="portal-linkbtn" aria-current={o.id === sel ? "true" : undefined} onClick={() => select(o.id)}><b style={{ fontWeight: "var(--fw-semibold)" }}>{o.title ?? "Work order you cannot read"}</b></button> },
-                { key: "team", title: "Team", width: 140, render: (o) => <span class="muted">{o.team?.name ?? "Another team"}</span> },
-                { key: "st", title: "State", width: 150, render: (o) => <span style={{ display: "inline-flex", flexWrap: "wrap", gap: "var(--sp-1)" }}>
+                { key: "team", title: "Team", width: 140, narrow: "bare", render: (o) => <span class="muted">{o.team?.name ?? "Another team"}</span> },
+                { key: "st", title: "State", width: 150, narrow: "bare", render: (o) => <span style={{ display: "inline-flex", flexWrap: "wrap", gap: "var(--sp-1)" }}>
                   {blocked.has(o.id) && <Pill kind="danger" dot>Blocked</Pill>}
                   {o.paused ? <Pill kind="warn" dot>New work paused</Pill> : <Pill kind="ok" dot>Handing out work</Pill>}
                 </span> },
@@ -105,14 +106,14 @@ function Order({ order, reload, onOpenRun, isSelected, escalation }: {
   const pause = async () => {
     const { signal } = lifetime;
     if (needsAccessCheck || signal.aborted || !isSelected()) return;
-    const confirmed = await confirmDialog({ signal, title: "Pause new work?", body: "No new work in this work order is handed to a bot until it is resumed. Work already claimed, running or finished is not stopped or undone.", confirmLabel: "Pause dispatch" });
+    const confirmed = await confirmDialog({ signal, title: "Pause new work?", body: "No new work in this work order is handed to a bot until it is resumed. Work already claimed, running or finished is not stopped or undone.", confirmLabel: "Pause new work" });
     if (!confirmed || signal.aborted || !isSelected()) return;
     await run({ done: "New work paused", signal }, () => intervene(() => api.pauseDispatch(order.id, { revision: order.revision, reason })), reload);
   };
   const resume = async () => {
     if (needsAccessCheck || !reviewed) return;
     setReviewed(false);
-    await run({ done: "Dispatch resumed under current permissions" },
+    await run({ done: "Work is handed out again" },
       () => intervene(() => api.resumeDispatch(order.id, { revision: order.revision, reviewed })), reload);
   };
   return (
@@ -123,36 +124,36 @@ function Order({ order, reload, onOpenRun, isSelected, escalation }: {
         {Object.entries(counts).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k.replace("_", " ")}`).join(" · ") || "No runs"}
         {order.hiddenRuns > 0 ? ` · ${order.hiddenRuns} more run${order.hiddenRuns === 1 ? "" : "s"} in teams you cannot read` : ""}
       </p>
-      <Table label="Runs in this work order" rows={order.runs} columns={[
+      <FitTable label="Runs in this work order" rows={order.runs} columns={[
         { key: "t", title: "Run", render: (r) => <span><b style={{ fontWeight: "var(--fw-semibold)" }}>{r.title}</b><br /><span class="muted">{r.team?.name ?? ""}{r.assignee ? ` · ${r.assignee}` : ""}</span></span> },
         { key: "step", title: "Current step", render: (r) => <span>{r.step}{r.pendingDecision ? <><br /><Pill kind="warn" dot>{r.pendingDecision.text}</Pill></> : null}</span> },
-        { key: "needs", title: "Needs", width: 120, render: (r) => <span class={runNeeds(r) ? undefined : "muted"}>{runNeeds(r) || "—"}</span> },
+        { key: "needs", title: "Needs", width: 120, blank: (r) => !runNeeds(r), render: (r) => <span class={runNeeds(r) ? undefined : "muted"}>{runNeeds(r) || "—"}</span> },
         { key: "o", title: "Outcome", width: 150, render: (r) => <span><Pill kind={settled(r.outcome) ? "ok" : r.outcome === "unknown" ? "warn" : undefined}>{OUTCOME[r.outcome]}</Pill><br /><span class="muted">{r.note}</span></span> },
         { key: "p", title: "Last confirmed", width: 110, render: (r) => <span class="muted">{ago(r.lastProgressAt)}</span> },
-        { key: "open", title: <span class="sr-only">Open</span>, width: 100, align: "right", render: (r) => runWorkspace(r)
+        { key: "open", narrow: "keep", title: <span class="sr-only">Open</span>, width: 100, align: "right", render: (r) => runWorkspace(r)
           ? <Button size="sm" label={`Open run ${r.title}`} onClick={() => onOpenRun(r)}>Open run</Button> : null },
       ]} />
       {escalation}
       {!order.canIntervene ? (
-        <p class="muted" role="note">{order.cannotInterveneBecause ?? "You cannot intervene in this work order."}</p>
+        <p class="muted" role="note">{order.cannotInterveneBecause ?? "You can read this work order, but not pause it."}</p>
       ) : needsAccessCheck ? (
         <div style={{ marginTop: "var(--sp-3)" }}>
-          <p role="status">Portal must confirm your current permissions before you can intervene.</p>
-          <Button size="sm" onClick={() => void reload()}>Recheck intervention permissions</Button>
+          <p role="status">What you may do here may have changed. Check it before you pause or resume work.</p>
+          <Button size="sm" onClick={() => void reload()}>Check what you may do</Button>
         </div>
       ) : order.paused ? (
         <div style={{ marginTop: "var(--sp-3)" }}>
           <p>Paused{order.control.pausedBy ? ` by ${order.control.pausedBy.name}` : ""}{order.control.pausedAt ? ` ${ago(order.control.pausedAt)}` : ""}{order.control.reason ? `: ${order.control.reason}` : ""}. Pausing did not undo anything already completed; runs marked unknown may still finish.</p>
           <label style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
             <input type="checkbox" checked={reviewed} onChange={(e) => setReviewed((e.target as HTMLInputElement).checked)} />
-            I reviewed what is still in flight. Resuming dispatches again under current permissions.
+            I looked at what is still running. Bots can take new work again.
           </label>
-          <Button kind="primary" disabled={!reviewed} onClick={resume} title="Resume dispatch">Resume work</Button>
+          <Button kind="primary" disabled={!reviewed} onClick={resume}>Resume work</Button>
         </div>
       ) : (
         <div style={{ marginTop: "var(--sp-3)" }}>
           <TextArea label="Reason (shown to other supervisors)" value={reason} rows={2} onInput={setReason} />
-          <Button kind="danger" onClick={pause} title="Pause new dispatch">Pause new work</Button>
+          <Button kind="danger" onClick={pause}>Pause new work</Button>
         </div>
       )}
     </section>

@@ -4,7 +4,7 @@
 .chg-said { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-sm); }
 .chg-said:empty { display: none; }
 .chg-list { margin: 0; padding: 0; list-style: none; }
-.chg-row { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-25) 0; border-top: 1px solid var(--hair); }
+.chg-row { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-25) 0; border-top: 1px solid var(--hair-0); }
 .chg-row:first-child { border-top: 0; }
 .chg-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); overflow-wrap: anywhere; }
 .chg-t { font-size: var(--fs-body); font-weight: var(--fw-medium); }
@@ -13,4 +13,4 @@
 .chg-at::before { content: ""; position: absolute; inset: calc(-1 * var(--sp-1)) 0; }
 .chg-at:hover { color: var(--ink); }
 .chg-none { margin: var(--sp-2) 0; font-size: var(--fs-body); }
-.chg-not { margin: 0; padding-top: var(--sp-2); border-top: 1px solid var(--hair); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
+.chg-not { margin: 0; padding-top: var(--sp-2); border-top: 1px solid var(--hair-0); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }

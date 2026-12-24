@@ -1,5 +1,7 @@
 // Shared data model. Pure types, used by the UI and the worker.
+import type { SnoozeRepeat } from "@mini/types/snoozeRepeat";
 import type { GivenPlace, MorePlace, Spot } from "./place";
+import type { SnoozeBack, SnoozeChange } from "./snoozeChange";
 
 export interface Tab {
   id: string;
@@ -50,6 +52,22 @@ export interface Tab {
   /** Hidden from every list until this time (ms); the tab then comes back. */
   snoozedUntil?: number | null;
   /**
+   * The tab comes back again and again: a time on the wall and the days it holds for (@mini/types/snoozeRepeat). It stays on the
+   * tab while the tab is open, and closing the open tab puts it away until its next time (tabActions.ts `closeTabOutcome`).
+   */
+  snoozeRepeat?: SnoozeRepeat | null;
+  /**
+   * The calendar day (`2026-12-28`) of a repeating tab's return, set only while it is snoozed until one of the rule's own times.
+   * `snoozedUntil` was worked out in the time zone of that moment; the day keeps "9:00 on Monday" true after a trip (core/snooze.ts).
+   */
+  snoozeDay?: string;
+  /** While snoozed: the tab waits for its page to change, and `snoozedUntil` is the latest it stays away (core/snoozeChange.ts). */
+  snoozeChange?: SnoozeChange;
+  /** Why a tab that waited for a change is back, and what changed. Gone once the person has put the line away or snoozes the tab again. */
+  snoozeBack?: SnoozeBack;
+  /** Where the person was on the page when it was snoozed, to be there again when it is back (snoozeSpot.ts). */
+  snoozeSpot?: Spot;
+  /**
    * Agent tabs: the run that drives the tab now, so its visits carry the run's name in History. `foundBy` (Kin): the chat
    * whose run that is, when the Agent may name it (core/kinFound.ts); the tab publishes it as a `found` link.
    */
@@ -84,18 +102,31 @@ export interface Tab {
  */
 export interface Group { id: string; name: string; color: string; collapsed: boolean; autoNamed?: true; team?: string[] }
 
+/** A page of a set. `id` is the id of its tab, which it has again each time the set opens. */
+export interface SetPage { id: string; url: string; title: string; profile?: string }
+
+/**
+ * A set of pages that opens by itself (core/pageSets.ts), as one tab group whose id it shares. `when` is the rule for the time and
+ * `day` the calendar day it holds for next, kept instead of a moment so that it moves with the clock on the wall. `ready`: the day its
+ * tabs were made for already, snoozed until the time. `opened`: when it last opened, and how many times in a row before that nobody
+ * looked at it.
+ */
+export interface PageSet { id: string; name: string; color: string; pages: SetPage[]; when: SnoozeRepeat; day: string; ready?: string; opened?: { at: number; unread: number } }
+
 export interface TabsState {
   tabs: Tab[];
   groups: Group[];
   activeId: string | null;
   rev: number;
+  /** Pages that open by themselves at a time the person chose (core/pageSets.ts). Never a private tab's. */
+  sets?: PageSet[];
 }
 
 /**
  * One visit. `run` / `runName` say which agent run opened it (agent visits only; `runName` is the task's name when the
  * Agent sent one). `id` is the host history entry's id, set on entries that came from the host's history API (data-protection.md DP12).
  */
-export interface HistoryEntry { url: string; title: string; visitedAt: number; by: "you" | "agent"; run?: string; runName?: string; id?: string; /** `project-<key>` (core/identity.ts); absent = personal. */ profile?: string }
+export interface HistoryEntry { url: string; title: string; visitedAt: number; by: "you" | "agent"; run?: string; runName?: string; id?: string; /** `project-<key>` (core/identity.ts); absent = personal. */ profile?: string; /** The workspace of a visit from the host, when it says one (Labs: History by workspace). Never in the Browser's own list, which is one workspace's. */ workspace?: string }
 
 export interface BookmarkFolder { id: string; name: string }
 export interface Bookmark {
@@ -160,6 +191,12 @@ export interface Settings {
   labsExtHole: boolean;
   /** Labs, Point it out to the Agent (core/designPick.ts): pick a part of a page, write what should change, and hand it to the Agent as a draft. Off by default. */
   labsDesignPick: boolean;
+  /** Labs, Open the code for this part (partcode/): on a page served from this computer, press a part and the Editor opens the lines that draw it. Off by default. */
+  labsPartCode: boolean;
+  /** Labs, Change the words on your page (pagewords/): on a page served from this computer, press words, type others, and the file that has them changes. Off by default. */
+  labsEditWords: boolean;
+  /** Labs, Change how it looks (pagelook/): on a page served from this computer, press a part and change its colors, sizes and corners; its style sheet changes. Off by default. */
+  labsPageLook: boolean;
   /** Labs, Practice copy (core/practice.ts): build an action for a site on a copy of the page's fields and buttons, and save it as a recipe. Off by default. */
   labsPractice: boolean;
   /** Labs, Mark up a page (markup/): picture a page, number what to look at, cover what is private, and hand it on. Off by default. */
@@ -188,6 +225,20 @@ export interface Settings {
   labsDarkPages: boolean;
   /** Labs, Fill in your details (detailsGate.ts, details.ts): a form's name, address, phone and email fields filled in one press. Off by default. */
   labsDetails: boolean;
+  /** Labs, What links to this page (pageLinks.ts, core/pageLinks.ts): the bar counts the person's own things in other apps that link to the page in front. Off by default; off = no app is asked. */
+  labsPageLinks: boolean;
+  /** Labs, Keep what you type (typedGate.ts, typed.ts): longer texts typed on pages are kept on this device for a while and offered back. Off by default. */
+  labsTyped: boolean;
+  /** Labs, Find pages by what they said (pageWordsLab.ts, pageWords.ts): the words of pages read are kept on this device, for History's search. Off by default. */
+  labsPageWords: boolean;
+  /** Labs, Hide parts of a site (hidePartsLab.ts, hideParts.ts): parts of a page the person pointed at stay hidden on that site. Off by default. */
+  labsHideParts: boolean;
+  /** Labs, Notes on a video (videoNotesGate.ts, videoNotes.ts): notes beside a long video, each with its time as the way back. Off by default. */
+  labsVideoNotes: boolean;
+  /** Labs, A link goes to the page you already have open (sameTab.ts, core/sameTab.ts): a link from another app shows the tab already on that page. Off by default. */
+  labsSameTab: boolean;
+  /** Labs, History by workspace (historyWhere.ts): History opens on the pages of this workspace, with every workspace one choice away. Off by default. */
+  labsWorkspaceHistory: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -209,19 +260,22 @@ export const DEFAULT_SETTINGS: Settings = {
   labsHands: false,
   labsLookAgain: false,
   labsAskWhere: false,
-  labsGathered: false,
+  labsGathered: true,
   labsZoom: false,
-  labsDownloads: false,
+  labsDownloads: true,
   labsTypeset: false,
   labsXray: false,
   labsRewrite: false,
 
   labsExtHole: false,
   labsDesignPick: false,
+  labsPartCode: false,
+  labsEditWords: false,
+  labsPageLook: false,
   labsPractice: false,
-  labsMarkup: false,
+  labsMarkup: true,
   labsGuide: false,
-  labsCollect: false,
+  labsCollect: true,
   labsFrameRefused: false,
   labsPageChecks: false,
   labsPageCalls: false,
@@ -232,6 +286,13 @@ export const DEFAULT_SETTINGS: Settings = {
   labsNotices: false,
   labsDarkPages: false,
   labsDetails: false,
+  labsPageLinks: false,
+  labsTyped: false,
+  labsPageWords: false,
+  labsHideParts: false,
+  labsVideoNotes: false,
+  labsSameTab: false,
+  labsWorkspaceHistory: false,
 };
 
 export const KV = {
@@ -246,6 +307,10 @@ export const KV = {
   readLater: "browser.readLater",
   /** Read later: whether saving a page closes its tab, and the order of the page. */
   readLaterPrefs: "browser.readLaterPrefs",
+  /** Collections (core/collections.ts): one row for each collection, one for each card's small picture, and the one used last. Never from private or agents' tabs, and no agent action reads them. */
+  collection: "browser.collections/c/",
+  collectionPicture: "browser.collections/p/",
+  collectionPrefs: "browser.collectionsPrefs",
   /** Site searches (core/siteSearch.ts): the sites the address field can search, and the hosts taken off the list. Never from private tabs. */
   siteSearches: "browser.siteSearches",
   settings: "browser.settings",
@@ -312,12 +377,29 @@ export const KV = {
   plainSites: "browser.plainSites",
   /** Labs, Live cards for websites (siteCards.ts): the person's cards (sites, names and places on a page, never what was read) and the ready-made ones turned off. */
   siteCards: "browser.siteCards",
+  /** Labs, Live pieces (pieces/pieces.ts): the parts of pages in the sidebar or on a site's page (addresses and places, never what a page says). */
+  pieces: "browser.pieces",
   /** Labs, Live cards for websites (cardOffer.ts): when Mini last suggested a card, how that went, and marks of the pages it was turned down for. No address. */
   cardOffers: "browser.cardOffers",
+  /** Offers to watch a page (core/watchOffer.ts): when Mini last asked, how many in a row nobody took, whether it is off, and marks of pages not to ask about. No address. */
+  watchOffers: "browser.watchOffers",
   /** Labs, Compare pages (comparePages.ts): the comparisons the person made, with the pages' addresses and the values read last. Never from private or agent tabs. */
   comparePages: "browser.comparePages",
   /** Labs, Fill in your details (details.ts): the person's own name, address, phone and email, by set. Read only while they look at them; no agent action, widget or message reads it. */
   details: "browser.details",
+  /** Jobs from the address field (jobs.ts): what the person asked Mini to do on the web, the answers and the pages they came from. Never from private tabs; no agent action reads it. */
+  jobs: "browser.jobs",
+  /** Labs, Keep what you type (typed.ts): not one key but a prefix, one key for each box the person typed in, 14 days at most (manifest `retention`). Never from private or agent tabs; no agent action, widget or message reads it. */
+  typedPrefix: "browser.typed.",
+  /** The same: sites nothing typed is kept from (host name → true). */
+  typedSites: "browser.typedOff",
+  /** Labs, Hide parts of a site (hideParts.ts): the parts the person hid, by site: what the site calls each and its first words. Never from private or agent tabs. */
+  hiddenParts: "browser.hiddenParts",
+  /** Labs, Notes on a video (videoNotes.ts): the pages with notes, the speed of each site, and whether the video waits. Nothing of a private tab. */
+  videoNotes: "browser.videoNotes",
+  /** The same: one key for each page's notes (by a hash of its address), and one for each picture (by the note's id). No agent action, widget or message reads them. */
+  videoNotesPage: "browser.videoNotes.page.",
+  videoNotesPicture: "browser.videoNotes.picture.",
   /** Pages agents can only read (site and path, no query). Never from private tabs (agentReadPages.ts). */
   agentReadPages: "browser.agentReadPages",
   /**
@@ -329,6 +411,8 @@ export const KV = {
   projectTrailPrefix: "browser.projectTrail.",
   /** Labs, Projects: whether the person's lists last showed only the project they were in. */
   projectOnly: "browser.projectOnly",
+  /** Labs, History by workspace: whether History last showed every workspace, for this one. */
+  historyEverywhere: "browser.historyEverywhere",
 } as const;
 
 export const HISTORY_CAP = 5000;

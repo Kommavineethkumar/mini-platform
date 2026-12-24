@@ -19,6 +19,8 @@ export function qs(o: Record<string, string | number | undefined | null>): strin
   return p.length ? `?${p.join("&")}` : "";
 }
 
+/** A task somebody deleted from the board, still kept (docs/PORTAL_API.md § Deleted tasks). */
+export interface GoneTask { id: string; title: string; comments: number; deletedAt: number; deletedBy: { id: string; name: string }; column: string | null; /** The caller may delete it for good. */ canForget: boolean }
 export interface TaskDeletionReview { taskId: string; title: string; commentCount: number; reviewedDeletion: string }
 
 export const APP_ID = "dev.mini.teamboard";
@@ -431,8 +433,15 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
       const receipt = await c.request<{ ok?: boolean }>("POST", `/tasks/${enc(id)}/deletion-review`, { reviewedDeletion });
       if (receipt?.ok !== true) throw new Error("Portal did not confirm the deletion.");
     },
+    /** What was deleted from this board in the last 30 days, newest first; only where the board says `can.restore`. */
+    goneTasks: () => c.request<{ tasks: GoneTask[] }>("GET", `${base()}/board/deleted`).then((r) => r.tasks),
+    /** Puts a deleted task back where it was, with its comments. */
+    bringBackTask: (id: string) => c.request<{ task: Task }>("POST", `/tasks/${enc(id)}/restore`, {}).then((r) => r.task),
+    forgetTask: (id: string) => c.request("DELETE", `/tasks/${enc(id)}/deleted`),
     task: (id: string) => c.request<TaskReview & { comments: Comment[] }>("GET", `/tasks/${enc(id)}`),
     comments: (id: string) => c.request<{ comments: Comment[] }>("GET", `/tasks/${enc(id)}/comments`).then((r) => r.comments),
+    /** Clears this person's inbox rows about the comments up to that one; a question or a hand-over stays there until it is answered. */
+    readComments: (id: string, upTo: string) => c.request("POST", `/tasks/${enc(id)}/comments/read`, { upTo }),
     addComment: (id: string, body: string, via?: string, parentId?: string) => c.request<{ comment: Comment }>("POST", `/tasks/${enc(id)}/comments`, { body, via, ...(parentId ? {parentId} : {}) }).then((r) => r.comment),
     /** A decision task's record: the version that applies now, every version, and the work reviewed under it (docs/PORTAL_API.md § Decision records). */
     decision: (taskId: string) => c.request<DecisionRecord>("GET", `/tasks/${enc(taskId)}/decision`),
@@ -471,9 +480,9 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
   };
 }
 type SharedBoardApi = ReturnType<typeof boardApi>;
-type PortalOnly = "readPublishedAgentSuccessor" | "assignedSuccessorDecision" | "assignedAgentPlanSignoff" | "assignedRevisedPlanDecision" | "readPublishedAgentRevision" | "assignedAgentPlanChange" | "readAssignedAgentReviewPlan" | "reviewCoverage" | "readTaskReview" | "readCompletionReceipt" | "proposals" | "previewDeletion" | "deleteReviewedTask";
+type PortalOnly = "readPublishedAgentSuccessor" | "assignedSuccessorDecision" | "assignedAgentPlanSignoff" | "assignedRevisedPlanDecision" | "readPublishedAgentRevision" | "assignedAgentPlanChange" | "readAssignedAgentReviewPlan" | "reviewCoverage" | "readTaskReview" | "readCompletionReceipt" | "proposals" | "previewDeletion" | "deleteReviewedTask" | "goneTasks" | "bringBackTask" | "forgetTask";
 export type BoardApi = Omit<SharedBoardApi, PortalOnly> & Partial<Pick<SharedBoardApi, PortalOnly>> & {
-  /** The personal board only: puts a task back as `deleteTask` answered it (`was`). A portal cannot. */
+  /** The personal board only: puts a task back as `deleteTask` answered it (`was`). A Portal keeps a deleted task itself: `bringBackTask`. */
   restoreTask?: (deleted: DeletedTask) => Promise<Task>;
   /** The personal board only: adds a whole plan in one change, in the place of the samples nobody touched (projectPlan.ts). */
   setUpProject?: (plan: ProjectPlan) => Promise<ProjectMade>;

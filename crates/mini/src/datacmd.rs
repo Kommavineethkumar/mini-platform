@@ -9,7 +9,8 @@ use super::{error_text, Client, USAGE};
 use anyhow::{anyhow, bail, Context as _, Result};
 use base64::Engine;
 use lexopt::prelude::*;
-use serde_json::json;
+use mini_contract::now_ms;
+use serde_json::{json, Value};
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
@@ -124,27 +125,72 @@ fn prompt(label: &str) -> Result<String> {
     r
 }
 
-fn write_private(path: &Path, bytes: &[u8], force: bool) -> Result<()> {
-    let mut o = std::fs::OpenOptions::new();
-    o.write(true);
-    if force {
-        o.create(true).truncate(true);
-    } else {
-        o.create_new(true);
+/// Save `bytes` at `path`, for its owner alone when it is new. A file that is there is replaced with `force`, and keeps
+/// what it has when that fails: an earlier backup must outlive a disk that fills up under the next one.
+pub fn write_private(path: &Path, bytes: &[u8], force: bool) -> Result<()> {
+    let cannot = || format!("cannot write {}", path.display());
+    match std::fs::metadata(path) {
+        Ok(there) if force && there.is_file() => return mini_caps::fs::save(path, bytes).with_context(cannot),
+        // Not a file, like /dev/stdout: there is nothing to keep.
+        Ok(_) if force => return std::fs::write(path, bytes).with_context(cannot),
+        _ => {}
     }
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         o.mode(0o600);
     }
-    let mut f = o.open(path).with_context(|| if force { format!("cannot write {}", path.display()) } else { format!("cannot create {} (it exists? use --force to replace it)", path.display()) })?;
-    f.write_all(bytes).with_context(|| format!("cannot write {}", path.display()))?;
-    Ok(())
+    let mut f = o.open(path).with_context(|| if force { cannot() } else { format!("cannot create {} (it exists? use --force to replace it)", path.display()) })?;
+    f.write_all(bytes).and_then(|()| f.sync_all()).inspect_err(|_| drop(std::fs::remove_file(path))).with_context(cannot)
 }
 
 /// `mini backup --out FILE.minibackup [--no-vault] [secret flags] [--force] [--profile DIR]`
+/// `mini backup --status`: how the automatic backups are doing. They are set up in the Mini window only.
+fn automatic(profile: Option<PathBuf>) -> Result<()> {
+    let (status, r) = Client::from_profile(profile)?.send("GET", "/api/v1/data/backup/auto", None)?;
+    if status != 200 {
+        bail!("{}", error_text(&r));
+    }
+    println!("{}", automatic_text(&r, now_ms()));
+    Ok(())
+}
+
+fn automatic_text(r: &Value, now: i64) -> String {
+    if r["locked"] == true {
+        return "Mini is locked. Unlock it to see its automatic backups.".into();
+    }
+    if r["on"] != true {
+        return "Automatic backups are off. Turn them on in Settings, Privacy and data.".into();
+    }
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    let mut lines = vec![format!("Automatic backups are on, every {}, in {}.", text(&r["every"]), text(&r["folder"]))];
+    lines.push(match r["last"]["at"].as_i64() {
+        Some(at) => format!("Last: {}, {}.", text(&r["last"]["name"]), ago(now - at)),
+        None => "None has been made yet.".into(),
+    });
+    if r["last"]["vault"] == "locked" {
+        lines.push("The vault was locked, so it is not in it.".into());
+    }
+    if let Some(message) = r["problem"]["message"].as_str() {
+        lines.push(message.into());
+    }
+    lines.join("\n")
+}
+
+fn ago(ms: i64) -> String {
+    let plural = |n: i64, one: &str| format!("{n} {one}{} ago", if n == 1 { "" } else { "s" });
+    match ms / 60_000 {
+        m if m < 1 => "just now".into(),
+        m if m < 60 => plural(m, "minute"),
+        m if m < 48 * 60 => plural(m / 60, "hour"),
+        m => plural(m / (24 * 60), "day"),
+    }
+}
+
 pub fn backup(mut p: lexopt::Parser) -> Result<()> {
-    let (mut out, mut profile, mut force, mut vault) = (None::<PathBuf>, None, false, true);
+    let (mut out, mut profile, mut force, mut vault, mut status) = (None::<PathBuf>, None, false, true, false);
     let mut sf = SecretFlags::default();
     while let Some(arg) = p.next()? {
         match arg {
@@ -156,8 +202,12 @@ pub fn backup(mut p: lexopt::Parser) -> Result<()> {
             Long("out") | Short('o') => out = Some(p.value()?.into()),
             Long("force") => force = true,
             Long("no-vault") => vault = false,
+            Long("status") => status = true,
             other => return Err(other.unexpected().into()),
         }
+    }
+    if status {
+        return automatic(profile);
     }
     let out = out.ok_or_else(|| anyhow!("missing --out FILE\n\n{USAGE}"))?;
     if out.exists() && !force {
@@ -385,6 +435,16 @@ mod tests {
     }
 
     #[test]
+    fn the_state_of_automatic_backups_is_said_in_words() {
+        let day = 24 * 60 * 60 * 1000;
+        assert!(automatic_text(&json!({ "locked": true }), 0).contains("locked"));
+        assert!(automatic_text(&json!({ "on": false }), 0).contains("off"));
+        let t = automatic_text(&json!({ "on": true, "every": "day", "folder": "/b", "last": { "at": day, "name": "x.minibackup", "vault": "locked" }, "problem": { "message": "The folder b is not there." } }), 4 * day);
+        assert!(t.contains("every day, in /b") && t.contains("x.minibackup, 3 days ago") && t.contains("vault was locked") && t.contains("not there"), "{t}");
+        assert_eq!((ago(5), ago(60_000), ago(3 * 3_600_000)), ("just now".into(), "1 minute ago".into(), "3 hours ago".into()));
+    }
+
+    #[test]
     fn a_plain_restore_sends_no_choices_and_each_flag_sends_its_own() {
         assert!(RestoreFlags::default().body().is_empty(), "the host's defaults are the safe ones");
         let f = RestoreFlags { newer: true, without_undo: true, apps: vec!["dev.mini.notes".into()], ..Default::default() };
@@ -433,9 +493,11 @@ mod tests {
         assert_eq!(std::fs::read(&f).unwrap(), b"one");
         write_private(&f, b"two", true).unwrap();
         assert_eq!(std::fs::read(&f).unwrap(), b"two");
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 1);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
+            write_private(Path::new("/dev/null"), b"nowhere", true).unwrap();
             assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
         }
     }

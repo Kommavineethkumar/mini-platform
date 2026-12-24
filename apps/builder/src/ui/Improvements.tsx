@@ -3,13 +3,13 @@ import type { Improvement, ImprovementId } from "../core/improve";
 
 /**
  * Interface improvements, drawn the way the readiness checks beside it are: one row per finding with its reason, the blocks it is
- * about, and the repair as one button. `page` is false for a draft whose page is code, which these rules do not read.
+ * about, and the repair as one button. A draft whose page is code, which these rules do not read, has no card.
  */
-export function ImprovementsCard({ found, page, onFix }: { found: Improvement[]; page: boolean; onFix: (id: ImprovementId) => void }) {
+export function ImprovementsCard({ found, onFix }: { found: Improvement[]; onFix: (id: ImprovementId) => void }) {
   return (
-    <section class="rd-ready" aria-label="Interface improvements">
+    <section class="rd-ready" aria-label="How the page reads">
       <div class="pb-h">
-        <h3 class="cap-t">Interface improvements</h3>
+        <h3 class="cap-t">How the page reads</h3>
         <span class={`rd-score ${found.length ? "mid" : "good"}`} role="status" aria-live="polite">{found.length ? `${found.length} to look at` : "Nothing to improve"}</span>
       </div>
       <ul class="rd-list">
@@ -17,8 +17,8 @@ export function ImprovementsCard({ found, page, onFix }: { found: Improvement[];
           <li class="rd pass" data-improve="none">
             <span class="rd-i"><Icon name="check" size={12} /><span class="sr">Passed: </span></span>
             <span class="txt">
-              <b>{page ? "The page reads well" : "No page blocks to check"}</b>
-              <span class="muted">{page ? "None of the checks found anything to change." : "These checks read a page made of blocks in Visual. This draft's page is its blueprint's code."}</span>
+              <b>The page reads well</b>
+              <span class="muted">None of the checks found anything to change.</span>
             </span>
           </li>
         )}

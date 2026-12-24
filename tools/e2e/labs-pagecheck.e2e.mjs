@@ -10,7 +10,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, setup } from "./lib.mjs";
+import { browserMenuRow, check, done, setup } from "./lib.mjs";
 
 process.env.MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM ??= chromePath();
 const argOf = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
@@ -105,9 +105,9 @@ try {
   const press = async (path, pick) => { const p = await at(path, pick); await page.mouse.move(p.x, p.y); await page.mouse.click(p.x, p.y); await page.waitForTimeout(450); };
   const more = async (name) => {
     await page.getByRole("button", { name: "More", exact: true }).first().click(); await page.waitForTimeout(400);
-    const item = page.getByRole("menuitem", { name });
-    if (!(await item.count())) { await page.getByRole("menuitem", { name: "More…", exact: true }).click(); await page.waitForTimeout(400); }
-    await item.first().click({ timeout: 5000 });
+    const item = await browserMenuRow(page, name);
+    assert.ok(item, `the menu has no ${name}`);
+    await item.click({ timeout: 5000 });
   };
   /** Each part builds on the one before, so the first that fails ends the run. */
   const step = async (name, fn) => { let ok = false; await check(name, async () => { try { await fn(); ok = true; } catch (e) { await shot("failed-here"); throw e; } }); if (!ok) throw new Error("the parts after it were not run"); };
@@ -117,7 +117,7 @@ try {
   await step("off, nothing of it is there, and the actions say so", async () => {
     await go(`${base}/join`);
     await page.getByRole("button", { name: "More", exact: true }).first().click(); await page.waitForTimeout(400);
-    assert.equal(await frame.getByRole("menuitem", { name: /page check/i }).count() + await page.getByRole("menuitem", { name: /page check/i }).count(), 0);
+    assert.equal(await browserMenuRow(page, /page check/i), undefined);
     await page.keyboard.press("Escape");
     assert.match(JSON.stringify(await act("browser.checks.list.v1", {})), /Turn on Page checks in Labs first/);
   });

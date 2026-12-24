@@ -84,6 +84,7 @@
 .pv-table :is(th, td) { padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); text-align: start; vertical-align: top; overflow-wrap: normal; }
 .pv-table :is(th, td):first-child { padding-inline-start: 0; }
 .pv-table th { font-weight: var(--fw-semibold); border-bottom-color: var(--hair3); white-space: nowrap; }
+.pv-table tbody > tr:last-child > td { border-bottom: 0; }
 .pv-inline { display: inline-block; max-width: 100%; height: auto; border-radius: var(--r-sm); vertical-align: middle; }
 .pv-nopic { color: var(--muted); font-size: var(--fs-sm); }
 

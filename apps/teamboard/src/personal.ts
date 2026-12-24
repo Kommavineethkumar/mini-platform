@@ -95,8 +95,11 @@ export function seedState(workspace: string, now = Date.now()): PersonalState {
   return { v: 1, seq: tasks.length, createdAt: now, tasks: tasks.map((t) => ({ ...t, writtenBy: [OWNER_WRITER] })), comments: [] };
 }
 
-let starterTitles: Set<string> | null = null;
-const isStarterTitle = (title: string): boolean => (starterTitles ??= new Set(seedState("").tasks.map((s) => s.title))).has(title);
+let starters: Set<string> | undefined;
+const isStarterTitle = (title: string): boolean => {
+  starters ??= new Set(seedState("").tasks.map((s) => s.title));
+  return starters.has(title);
+};
 
 /** One of the board's own starting points that nobody has touched yet: it says what the board is for and is nothing to do. */
 export const isUntouchedStarter = (t: Task): boolean => !t.assignee && t.updatedAt === t.createdAt && isStarterTitle(t.title);
@@ -107,12 +110,8 @@ export const isUntouchedStarter = (t: Task): boolean => !t.assignee && t.updated
  */
 export function upgradeAssignee(t: Task): Task {
   const old = t.assignee as unknown;
-  if (old === null || old === undefined || typeof old === "string") {
-    const nextAssignee = (old as Task["assignee"]) ?? null;
-    const nextLabel = t.assigneeLabel ?? null;
-    if (t.assignee === nextAssignee && t.assigneeLabel === nextLabel) return t;
-    return { ...t, assignee: nextAssignee, assigneeLabel: nextLabel };
-  }
+  if ((old === null || typeof old === "string") && t.assigneeLabel !== undefined) return t; // nearly all of them, and copying a long board takes time
+  if (old === null || old === undefined || typeof old === "string") return { ...t, assignee: (old as Task["assignee"]) ?? null, assigneeLabel: t.assigneeLabel ?? null };
   const o = old as { kind?: unknown; id?: unknown; name?: unknown };
   const name = typeof o.name === "string" && o.name ? o.name : null;
   if (o.kind === "user" && typeof o.id === "string" && userAddress(o.id)) return { ...t, assignee: userAddress(o.id), assigneeLabel: name };
@@ -235,15 +234,20 @@ const FIRST_COLUMN = PERSONAL_COLUMNS[0]!.id;
  * A task with the blockers the portal would send. A board that never had a blocker returns plain tasks, as before; once one
  * was added every task says what it waits on (possibly nothing), so the view's merge never keeps a blocker that was removed.
  */
-function withBlockers(s: PersonalState, t: Task): Task {
-  if (!s.deps) return t;
-  const mine = s.deps.filter((d) => d.taskId === t.id);
-  if (!mine.length) return { ...t, blockedBy: [], blocked: false };
-  const blockedBy: BlockedBy[] = mine.flatMap((d) => {
-    const b = s.tasks.find((x) => x.id === d.dependsOn);
-    return b ? [{ id: b.id, title: b.title, done: b.column === LAST_COLUMN }] : [];
-  });
-  return { ...t, blockedBy, blocked: blockedBy.some((b) => !b.done) };
+const withBlockers = (s: PersonalState, t: Task): Task => blockersIn(s)(t);
+/** The same for many tasks of one board: its waits and tasks are gone through once, not once for each task. */
+function blockersIn(s: PersonalState): (t: Task) => Task {
+  if (!s.deps) return (t) => t;
+  const waits = new Map<string, string[]>();
+  for (const d of s.deps) { const on = waits.get(d.taskId); if (on) on.push(d.dependsOn); else waits.set(d.taskId, [d.dependsOn]); }
+  const byId = waits.size ? new Map(s.tasks.map((t) => [t.id, t] as const)) : new Map<string, Task>();
+  return (t) => {
+    const blockedBy = (waits.get(t.id) ?? []).flatMap((id): BlockedBy[] => {
+      const b = byId.get(id);
+      return b ? [{ id: b.id, title: b.title, done: b.column === LAST_COLUMN }] : [];
+    });
+    return { ...t, blockedBy, blocked: blockedBy.some((b) => !b.done) };
+  };
 }
 
 /** O(T + D) bulk blocker hydration for board/orgTasks reads (avoids O(T * D + D * T) linear scans). */
@@ -438,7 +442,7 @@ function unlessChanged(cur: Task, p: TaskPatch): void {
   const { base } = p;
   if (!base) return;
   for (const field of ["title", "notes", "column", "due", "assignee"] as const) {
-    if (p[field] === undefined || !(field in base) || base[field] === cur[field]) continue;
+    if (p[field] === undefined || !(field in base) || base[field] === cur[field] || p[field] === cur[field]) continue;
     throw Object.assign(new Error("This task was changed since you read it. Nothing was saved."), { code: "conflict", detail: { reason: "field_conflict", field, current: cur[field] } });
   }
 }
@@ -748,6 +752,8 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
     recordDecisionReview: async (): Promise<unknown> => { throw notDecisions(); },
     taskDecisions: async (): Promise<WorkDecision[]> => [],
     comments: async (id: string) => { const s = await queue.then(read); find(s, id); return s.comments.filter((c) => c.taskId === id); },
+    /** Nothing about one's own board is in an inbox. */
+    readComments: async () => ({}),
     addComment: (id: string, body: string, via?: string) => change((s, now) => {
       const t = find(s, id);
       const text = typeof body === "string" ? body.trim() : "";

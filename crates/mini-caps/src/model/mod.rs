@@ -31,7 +31,13 @@
 //! * Retries (PAR8): a request that gets 408, 429, 5xx (529 `overloaded` included), a dropped connection or an
 //!   `overloaded` / rate-limit error before any output is tried again after 2, 6 and 15 s, or the provider's
 //!   `Retry-After` when longer (not beyond 60 s). The wait ends at once when the caller goes away.
-//! * `models` lists `contextWindow` per model: the provider's `contextWindows` / `contextWindow`, else a table of
+//!   `maxWaitMs` keeps every such wait to at most that long: a caller with another model to turn to hears sooner.
+//! * `tellWaits: true`: each wait is told as it starts, `{type: "waiting", reason, waitMs, attempt}` (`reason`: `rate_limit`,
+//!   `busy` or `unreachable`), so a person can be told what is happening. A failure after that comes as an `error` chunk, with
+//!   the `detail` the call would have been refused with.
+//! * A refusal's `detail` has `provider`, `status`, `attempts`, the service's own `code` when it gave one, `retryAfterMs`, and
+//!   `outOfCredit: true` for an account with nothing left to spend. One that was never reached has `unreachable: true`.
+//! * `models` marks a model on this computer or its own network `local: true`. It lists `contextWindow` per model: the provider's `contextWindows` / `contextWindow`, else a table of
 //!   well-known families ([`context`]). An Ollama model the provider list gives no window for reports the window the
 //!   server has loaded it with ([`loaded`]), once it has been loaded.
 pub mod context;
@@ -188,6 +194,17 @@ impl Provider {
                 "provider `{}` has no API key; add one in Settings → Models",
                 self.id
             ))),
+        }
+    }
+
+    /// Does this provider answer on this computer or its own network, so that what is sent to it goes to no company? By its
+    /// address, not its kind: an Ollama server can be anywhere.
+    pub fn runs_here(&self) -> bool {
+        match (self.kind, &self.base_url) {
+            (Kind::LocalAgent, _) => false, // the program is here, the model it asks is not
+            (_, Some(u)) => is_local_url(u),
+            (Kind::Ollama, None) => true,
+            _ => false,
         }
     }
 
@@ -577,8 +594,8 @@ fn about_optional_fields(msg: &str) -> bool {
 enum StreamEnd {
     /// The reply was delivered (or the consumer left).
     Done,
-    /// The provider said it is busy before it streamed anything: try again.
-    Busy(String),
+    /// The provider said it is busy before it streamed anything: try again. Its message, and `overloaded` or `rate_limit`.
+    Busy(String, String),
 }
 
 /// Read the response body into `tx` until it ends. A busy-error chunk before the first output asks for a retry.
@@ -599,7 +616,7 @@ fn stream_body(resp: &mut ureq::http::Response<ureq::Body>, kind: Kind, tx: &mps
     let mut send_all = |chunks: Vec<Value>| -> Option<StreamEnd> {
         if !emitted {
             if let Some(c) = chunks.first().filter(|c| retry::retriable_error_chunk(c)) {
-                return Some(StreamEnd::Busy(c["message"].as_str().unwrap_or("the provider is busy").to_string()));
+                return Some(StreamEnd::Busy(c["message"].as_str().unwrap_or("the provider is busy").to_string(), c["code"].as_str().unwrap_or("overloaded").to_string()));
             }
         }
         if !chunks.is_empty() {
@@ -686,7 +703,7 @@ fn stream_body(resp: &mut ureq::http::Response<ureq::Body>, kind: Kind, tx: &mps
 /// `ready` reports whether the response started successfully; it stays unanswered while we wait to retry,
 /// and the wait ends as soon as its receiver (the caller) is gone. A read from a silent provider ends when the
 /// caller drops the [`Hangup`] made with `agent`.
-fn pump(agent: ureq::Agent, mut plan: Plan, policy: retry::RetryPolicy, tx: mpsc::Sender<Value>, ready: tokio::sync::oneshot::Sender<MiniResult<()>>) {
+fn pump(agent: ureq::Agent, mut plan: Plan, policy: retry::RetryPolicy, tell: bool, tx: mpsc::Sender<Value>, ready: tokio::sync::oneshot::Sender<MiniResult<()>>) {
     let mut ready = Some(ready);
     let gone = |ready: &Option<tokio::sync::oneshot::Sender<MiniResult<()>>>| match ready {
         Some(r) => r.is_closed(),
@@ -697,7 +714,11 @@ fn pump(agent: ureq::Agent, mut plan: Plan, policy: retry::RetryPolicy, tx: mpsc
             let _ = r.send(Err(e));
         }
         None => {
-            let _ = tx.blocking_send(json!({ "type": "error", "message": e.message }));
+            let mut c = json!({ "type": "error", "message": e.message });
+            if let Some(d) = e.detail {
+                c["detail"] = d;
+            }
+            let _ = tx.blocking_send(c);
         }
     };
     let mut fallbacks: Option<std::collections::VecDeque<Value>> = None;
@@ -715,19 +736,23 @@ fn pump(agent: ureq::Agent, mut plan: Plan, policy: retry::RetryPolicy, tx: mpsc
             Err(e) => return fail(&mut ready, MiniError::invalid(format!("bad request: {e}"))),
         };
         // Wait out a busy provider; false when the caller left or the retries are used up.
-        let mut wait = |hint: Option<Duration>, ready: &Option<tokio::sync::oneshot::Sender<MiniResult<()>>>| -> bool {
-            match policy.wait(tries, hint) {
-                Some(d) if retry::sleep_unless(d, || gone(ready)) => {
-                    tries += 1;
-                    true
+        let mut wait = |hint: Option<Duration>, why: &str, ready: &mut Option<tokio::sync::oneshot::Sender<MiniResult<()>>>| -> bool {
+            let Some(d) = policy.wait(tries, hint) else { return false };
+            if tell {
+                // Something can only be said on a stream that has begun. What goes wrong from here on comes as an error chunk.
+                if let Some(r) = ready.take() {
+                    let _ = r.send(Ok(()));
                 }
-                _ => false,
+                let _ = tx.blocking_send(json!({ "type": "waiting", "reason": why, "waitMs": d.as_millis() as u64, "attempt": tries + 2 }));
             }
+            let waited = retry::sleep_unless(d, || gone(ready));
+            tries += usize::from(waited);
+            waited
         };
         let mut resp = match agent.run(req) {
             Ok(r) => r,
             Err(e) => {
-                if retry::retriable_transport(&e) && wait(None, &ready) {
+                if retry::retriable_transport(&e) && wait(None, "unreachable", &mut ready) {
                     continue;
                 }
                 let code = if matches!(e, ureq::Error::Timeout(_)) {
@@ -737,13 +762,15 @@ fn pump(agent: ureq::Agent, mut plan: Plan, policy: retry::RetryPolicy, tx: mpsc
                 };
                 return fail(
                     &mut ready,
-                    MiniError::new(code, format!("could not reach the {} provider `{}`: {e}", plan.kind.as_str(), plan.provider_id)),
+                    MiniError::new(code, format!("could not reach the {} provider `{}`: {e}", plan.kind.as_str(), plan.provider_id))
+                        // A request that timed out may have been answered, and paid for, all the same.
+                        .with_detail(json!({ "provider": plan.provider_id, "attempts": tries + 1, "unreachable": !matches!(e, ureq::Error::Timeout(ureq::Timeout::RecvResponse | ureq::Timeout::RecvBody | ureq::Timeout::PerRead | ureq::Timeout::Global)) })),
                 );
             }
         };
         let status = resp.status().as_u16();
         if status >= 400 {
-            let hint = retry::retry_after(resp.headers());
+            let (hint, again) = (retry::retry_after(resp.headers()), retry::worth_another_try(status, resp.headers()));
             let body = resp
                 .body_mut()
                 .with_config()
@@ -771,12 +798,20 @@ fn pump(agent: ureq::Agent, mut plan: Plan, policy: retry::RetryPolicy, tx: mpsc
                     continue;
                 }
             }
-            if retry::retriable_status(status) && wait(hint, &ready) {
+            let hint = hint.or_else(|| retry::retry_after_in(&body));
+            let spent = hint.is_none() && (status == 402 || retry::out_of_credit(&body));
+            if again && !spent && wait(hint, if status == 429 { "rate_limit" } else { "busy" }, &mut ready) {
                 continue;
             }
             let mut detail = json!({ "provider": plan.provider_id, "status": status, "attempts": tries + 1 });
             if let Some(h) = hint {
                 detail["retryAfterMs"] = json!(h.as_millis() as u64);
+            }
+            if let Some(code) = retry::refusal_code(&body) {
+                detail["code"] = json!(code);
+            }
+            if spent {
+                detail["outOfCredit"] = json!(true);
             }
             return fail(&mut ready, MiniError::new(ErrorCode::UpstreamError, msg).with_detail(detail));
         }
@@ -785,11 +820,11 @@ fn pump(agent: ureq::Agent, mut plan: Plan, policy: retry::RetryPolicy, tx: mpsc
         }
         match stream_body(&mut resp, plan.kind, &tx) {
             StreamEnd::Done => return,
-            StreamEnd::Busy(msg) => {
-                if wait(None, &ready) {
+            StreamEnd::Busy(msg, code) => {
+                if wait(None, if code == "rate_limit" { "rate_limit" } else { "busy" }, &mut ready) {
                     continue;
                 }
-                let _ = tx.blocking_send(json!({ "type": "error", "message": msg }));
+                let _ = tx.blocking_send(json!({ "type": "error", "message": msg, "code": code, "detail": { "provider": plan.provider_id, "attempts": tries + 1, "code": code } }));
                 return;
             }
         }
@@ -875,7 +910,28 @@ pub(crate) fn local_agent_turn(request: &Request) -> MiniResult<LocalTurn> {
         ),
         conversation: request.prompt_cache_key.clone(),
         messages,
+        project: None,
     })
+}
+
+/// The app that may give a local agent a project folder: the person picks the folder for a chat there.
+const AGENT_APP: &str = "dev.mini.agent";
+
+/// The project folder a request names for a local agent (`project: { folder, edit }`), found in the workspace. Any app may use
+/// a model, so only the Agent app may name one: a folder means files changed on this computer.
+fn local_project(asked: &Value, app: Option<&str>, env: &dyn HostEnv, context: &Context) -> MiniResult<Option<LocalProject>> {
+    if asked.is_null() {
+        return Ok(None);
+    }
+    if app != Some(AGENT_APP) {
+        return Err(MiniError::forbidden("Only the Agent app can give a coding agent a project folder."));
+    }
+    let name = asked["folder"].as_str().ok_or_else(|| MiniError::invalid("`project.folder` must be the name of a folder"))?;
+    let workspace = env.workspace_folder(context).ok_or_else(|| MiniError::invalid("this workspace has no folder"))?;
+    Ok(Some(LocalProject {
+        folder: crate::roots::project_folder(&workspace, name)?,
+        edit: asked["edit"].as_bool() == Some(true),
+    }))
 }
 
 impl Capability for ModelCap {
@@ -949,6 +1005,9 @@ impl Capability for ModelCap {
                                     if p.kind == Kind::LocalAgent {
                                         row["name"] = json!(format!("{m} · {name}"));
                                     }
+                                }
+                                if p.runs_here() {
+                                    row["local"] = json!(true);
                                 }
                                 if p.gateway {
                                     row["gateway"] = json!(true); // the organization's gateway, not a key of the person's
@@ -1036,7 +1095,9 @@ impl Capability for ModelCap {
                         if !provider.models.contains(&model) {
                             return Err(MiniError::invalid("Refresh this account's catalog and select one of its models."));
                         }
-                        let turn = local_agent_turn(&req)?;
+                        let mut turn = local_agent_turn(&req)?;
+                        let (asked, app, env, context) = (call.args["project"].clone(), call.app_id.clone(), call.env.clone(), call.context.clone());
+                        turn.project = blocking(move || local_project(&asked, app.as_deref(), env.as_ref(), &context)).await?;
                         let result = call
                             .env
                             .local_model_complete(
@@ -1053,6 +1114,9 @@ impl Capability for ModelCap {
                         let CapOutput::Stream(stream) = result else { return Ok(result) };
                         return json(collect(stream.collect().await)?);
                     }
+                    if !call.args["project"].is_null() {
+                        return Err(MiniError::invalid("Only a coding agent works in a project folder. Choose one for this chat."));
+                    }
                     let plan = plan_for(provider, &model, req, call.env.as_ref(), !text_only)?;
 
                     // Held here while the answer starts, then by the stream: a mid-flight drop cancels the socket,
@@ -1060,8 +1124,10 @@ impl Capability for ModelCap {
                     let (agent, hangup) = Hangup::for_call(&plan.url);
                     let (tx, rx) = mpsc::channel::<Value>(64);
                     let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
-                    let policy = if text_only { retry::RetryPolicy::none() } else { retry.clone() };
-                    tokio::task::spawn_blocking(move || pump(agent, plan, policy, tx, ready_tx));
+                    let policy = if text_only { retry::RetryPolicy::none() } else { retry.clone().at_most(call.args["maxWaitMs"].as_u64().map(Duration::from_millis)) };
+                    // Only a caller that reads the answer as it comes can be told of a wait.
+                    let tell = streaming && call.args["tellWaits"].as_bool() == Some(true);
+                    tokio::task::spawn_blocking(move || pump(agent, plan, policy, tell, tx, ready_tx));
                     match ready_rx.await {
                         Ok(Ok(())) => {}
                         Ok(Err(e)) => {
@@ -1210,6 +1276,30 @@ mod local_agent_tests {
     fn a_local_turn_without_a_cache_key_names_no_conversation() {
         let turn = turn(json!({ "messages": [{ "role": "user", "content": "Hello" }] })).unwrap();
         assert_eq!(turn.conversation, None);
+    }
+
+    #[test]
+    fn only_the_agent_app_gives_a_local_agent_a_project_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("stock")).unwrap();
+        let env = crate::testutil::FakeEnv::temp();
+        *env.workspace.lock().unwrap() = Some(dir.path().to_path_buf());
+        let context = crate::testutil::ctx("local:test");
+        let ask = |project: Value, app: Option<&str>| local_project(&project, app, env.as_ref(), &context);
+        let agent = Some("dev.mini.agent");
+        let found = ask(json!({"folder":"stock"}), agent).unwrap().unwrap();
+        assert!(found.folder.ends_with("stock") && !found.edit, "changing files without asking has to be asked for: {found:?}");
+        assert!(ask(json!({"folder":"stock","edit":true}), agent).unwrap().unwrap().edit);
+        assert!(!ask(json!({"folder":"stock","edit":"yes"}), agent).unwrap().unwrap().edit);
+        assert_eq!(ask(Value::Null, Some("dev.other.app")).unwrap(), None, "a turn without a folder is as before");
+        for app in [None, Some("dev.other.app"), Some("dev.mini.builder")] {
+            assert_eq!(ask(json!({"folder":"stock"}), app).unwrap_err().code, ErrorCode::Forbidden, "{app:?}");
+        }
+        for project in [json!({}), json!("stock"), json!({"folder":"../stock"}), json!({"folder":7})] {
+            assert_eq!(ask(project.clone(), agent).unwrap_err().code, ErrorCode::InvalidInput, "{project}");
+        }
+        *env.workspace.lock().unwrap() = None;
+        assert!(ask(json!({"folder":"stock"}), agent).is_err(), "a workspace without a folder has no projects");
     }
 
     #[test]

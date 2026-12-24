@@ -8,6 +8,7 @@
  */
 import { contextItems, deniedItems, readBotSkills, selectMemory, NO_MEMORY, type ContextItem, type ContextPreview, type ContextProblem, type ContextReview, type ContextScope, type MemorySelection, type RunSources } from "./context-review";
 import { chatScope } from "./session";
+import { loadRules } from "./person-rules";
 import { loadProjectInstructions } from "./project-context";
 import { walledInstructions } from "./customs-instructions";
 import { withGuide } from "./team/guide";
@@ -60,7 +61,7 @@ export async function previewContext(p: AgentPlatform, input: PreviewInput): Pro
     try { memory = await selectMemory(engine, ctx, input.text, cfg, false); } catch { /* memory never stops a run, nor its preview */ }
   }
   // Read in the chat's own workspace and project, as the run reads them.
-  const { skills, unverified } = await readBotSkills(p, opts.roleSpec?.skills ?? (conv.bot ? conv.botSkills : undefined), undefined, chatScope(conv, opts));
+  const { skills, unverified, waiting } = await readBotSkills(p, opts.roleSpec?.skills ?? (conv.bot ? conv.botSkills : undefined), undefined, chatScope(conv, opts));
   const projectScoped = !!(conv.projectId || opts.context?.project || opts.context?.workspace);
   let actions: ActionInfo[] = [];
   if (projectScoped) { try { actions = await p.listTools(); } catch { actions = []; } }
@@ -83,7 +84,8 @@ export async function previewContext(p: AgentPlatform, input: PreviewInput): Pro
     memoryProfile: memory.profileItems,
     memoryPages: memory.profilePages,
     skills,
-    unverifiedSkills: unverified,
+    unverifiedSkills: [...unverified, ...waiting],
+    rules: (await loadRules(p).catch(() => [])).filter((r) => r.on),
   };
   return {
     scope,

@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, IconButton, MenuItem, MenuSep, Popover, Section, Select, Sheet, TextArea, Tile, Who } from "@mini/kit";
+import { Button, Dialog, IconButton, LinkButton, MenuItem, MenuSep, Popover, Section, Select, Sheet, TextArea, Tile, Who } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, MoreMenu, Page, SaysFound, SearchBox, confirmDialog, run, useResource, PageHead } from "../kitx";
 import { can, WS_ROLES } from "../perms";
@@ -73,6 +73,8 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
   const workspaceName = ws ? displayNames.get(ws.id) ?? ws.name : "";
   const missingLinkedWorkspace = keepLinkedSelection && !list.loading && !list.error && list.data !== undefined && !ws;
   const linkedWorkspaceNotice = <p class="muted" role="status">This workspace isn’t in your current list.</p>;
+  /** What a row says when nobody wrote what the workspace is for: how much is in it. */
+  const holds = (id: string) => { const n = s.org.workspaces.find((w) => bare(w.id) === bare(id))?.projects?.length ?? 0; return n ? plural(n, "project") : ""; };
   const myRole = (id: string) => s.org.workspaces.find((w) => bare(w.id) === bare(id))?.role;
   const sessionRole = ws && myRole(ws.id);
   // A linked member view can have a newer membership directory than the session tree.
@@ -137,7 +139,7 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
                     <Tile icon="layers" size={28} />
                     <span style={{ flex: 1, minWidth: 0 }}><span class="ell" title={`Short name used in links: ${w.slug}`} style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{displayNames.get(w.id) ?? w.name}</span>{project
                       ? <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>Project: {project}</span>
-                      : w.description ? <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{w.description}</span> : null}</span>
+                      : w.description || holds(w.id) ? <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{w.description || holds(w.id)}</span> : null}</span>
                   </button>
                 </li>
               ))}
@@ -169,10 +171,13 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
                   )}
                 </div>
 
-                {(ws.description || ws.leadUserId) && (
-                  <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", marginTop: -10 }}>
-                    {ws.description && <p class="portal-prose" style={{ margin: 0 }}>{ws.description}</p>}
+                {(ws.description || ws.leadUserId || staffs || (manage && sessionRole)) && (
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "var(--sp-2)", marginTop: -10 }}>
+                    {ws.description ? <p class="portal-prose" style={{ margin: 0 }}>{ws.description}</p>
+                      : staffs && <p class="muted" style={{ margin: 0 }}>Nobody has said what this workspace is for. <LinkButton size="inline" onClick={() => setDlg({ kind: "team", ws })}>Say what it is for</LinkButton></p>}
                     {ws.leadUserId && <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Lead</span><Who name={s.nameOf(ws.leadUserId)} size={20} /></div>}
+                    {/* The people who are in it have a home for its apps, projects and tasks. This page is who and what for. */}
+                    {manage && sessionRole && <LinkButton onClick={() => s.go("projects", { openWorkspace: bare(ws.id), at: String(Date.now()) })}>See its apps, projects and tasks</LinkButton>}
                   </div>
                 )}
 
@@ -329,11 +334,11 @@ function ProjectsList({ ws, workspaceName, manage, editable, onOpen, onRename, o
   const visible = res.data?.length === 0 && (res.loading || res.error)
     ? { ...res, data: undefined, loadedAt: undefined } : res;
   return (
-    <Async res={visible} rows={2} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No projects in this workspace yet.</div>}>
+    <Async res={visible} rows={2} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No projects in this workspace yet. A project has its own board, people and files.</div>}>
       {(items) => (
         <Rows keys={items.map((p) => p.id)} class="portal-list" role="list" aria-label={`Projects in ${workspaceName}`}>
-          {items.map((p) => (
-            <li key={p.id} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "9px 0", borderTop: "1px solid var(--hair)", flexWrap: "wrap" }}>
+          {items.map((p, i) => (
+            <li key={p.id} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "9px 0", borderTop: i ? "1px solid var(--hair)" : undefined, flexWrap: "wrap" }}>
               <Tile icon="folder" size={26} />
               <div style={{ flex: "1 1 120px", minWidth: 0 }}>
                 <div class="ell" title={`Short name used in links: ${p.slug}`} style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>

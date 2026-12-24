@@ -36,6 +36,8 @@ export function readiness(tasks: Task[], signoffs: Signoff[], doneColumn = "done
 export function explain(e: unknown): string {
   const x = e as { message?: string; code?: string; detail?: { reason?: string; code?: string; paths?: string[] } } | null;
   if (x?.code === "secret_detected" || x?.detail?.reason === "secret_detected" || x?.detail?.code === "secret_detected") return `The portal found what looks like a secret${x.detail?.paths?.length ? ` in ${x.detail.paths.slice(0, 3).join(", ")}` : ""}. Remove it and try again.`;
+  // Without the Board the host names the action it looked for, which says nothing to a person.
+  if (/^No installed app provides teamboard\./.test(x?.message ?? "")) return "The Board app isn't in Mini here, so its tasks can't be counted. You can add it from the Library.";
   return x?.message ?? String(e);
 }
 export const healthLabel = (h: Health) => h === "on_track" ? "On track" : h === "at_risk" ? "At risk" : "Off track";

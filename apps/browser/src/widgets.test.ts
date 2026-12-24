@@ -4,7 +4,8 @@ import { redactWidgetOutput } from "@mini/types/redaction";
 import { checkManifest } from "@mini/sdk/vite";
 import manifest from "../manifest.json";
 import worker from "./worker";
-import { recentPagesWidget, tabsWidget } from "./widgets";
+import type { PageUpdate } from "./core/pageUpdates";
+import { UPDATES_SEEN_ACTION, recentPagesWidget, tabsWidget, updatesWidget } from "./widgets";
 import { KV, type BookmarksState, type HistoryEntry, type Tab, type TabsState } from "./core/types";
 
 const NOW = 1_800_000_000_000;
@@ -101,6 +102,49 @@ describe("recentPagesWidget", () => {
   });
 });
 
+describe("updatesWidget", () => {
+  const up = (id: string, over: Partial<PageUpdate> = {}): PageUpdate => ({ id, url: `https://${id}.example.com/path?token=abc`, title: `Page ${id}`, at: NOW - 1000, ...over });
+  it("says nothing outside its own card while nothing is new, and how to begin when nothing is watched", () => {
+    for (const x of [undefined, null, []]) {
+      const d = asRec(updatesWidget(x, 4, NOW));
+      valid(d);
+      expect(d).toMatchObject({ kind: "empty", empty: { text: "Nothing new on the 4 pages you watch." } });
+      expect(d.glance).toBeUndefined();
+    }
+    expect(asRec(updatesWidget([], 1, NOW)).empty.text).toBe("Nothing new on the page you watch.");
+    expect(asRec(updatesWidget([], 0, NOW))).toMatchObject({ empty: { text: "Watch a page in the Browser, and what changes shows up here." }, footer: { open: { view: "main" } } });
+  });
+  it("lists what is new, newest first, each opening the page at its change by the update's id and never its address", () => {
+    const d = asRec(updatesWidget([up("a", { at: 5 }), up("b", { at: 9, what: "Price is now $89" })], 6, NOW));
+    valid(d);
+    expect(d).toMatchObject({ kind: "list", value: 2, subtitle: "updates", glance: { text: "2 updates" } });
+    expect(d.items.map((i: any) => [i.title, i.subtitle, i.time, i.open.params])).toEqual([["Page b", "Price is now $89", 9, { update: "b" }], ["Page a", "Changed", 5, { update: "a" }]]);
+    expect(JSON.stringify(d)).not.toContain("token=abc");
+  });
+  it("marks one or all as seen, as they were when the card was drawn, with Undo", () => {
+    const d = asRec(updatesWidget([up("a", { at: 5 }), up("b", { at: 9 })], 2, NOW));
+    expect(d.items[1].more).toEqual([{ id: UPDATES_SEEN_ACTION, label: "Mark as seen", icon: "eye", input: { ids: ["a"], upTo: 5 }, done: "Marked as seen", undo: { id: UPDATES_SEEN_ACTION, input: { ids: ["a"], upTo: 5, seen: false } } }]);
+    expect(d.actions).toMatchObject([{ label: "Mark all as seen", input: { ids: ["b", "a"], upTo: 9 } }]);
+    // With one row its own menu is enough: the same thing is not offered twice.
+    expect(asRec(updatesWidget([up("a")], 1, NOW)).actions).toBeUndefined();
+  });
+  it("keeps only the count on a locked, presented or shared screen", () => {
+    const d = updatesWidget([up("a", { title: "Clinic results", what: "Your result is ready" }), up("b")], 2, NOW);
+    for (const c of [{ locked: true }, { presenting: true }, { surface: "team" }] as const) {
+      const r = redactWidgetOutput(d, "private", c as any);
+      expect(r.level).not.toBe("full");
+      expect(JSON.stringify(r)).not.toMatch(/Clinic|result|example|Page b/);
+      expect(JSON.stringify(r)).not.toContain(UPDATES_SEEN_ACTION);
+    }
+  });
+  it("bounds what it sends", () => {
+    const d = asRec(updatesWidget([...Array.from({ length: 40 }, (_, i) => up(`w${i}`, { at: i + 1, title: "t".repeat(5000), what: "x".repeat(5000) }))], 40, NOW));
+    valid(d);
+    expect([d.value, d.items.length]).toEqual([40, 12]);
+    expect(JSON.stringify(d).length).toBeLessThan(50 * 1024);
+  });
+});
+
 function ctx(initial: Record<string, unknown> = {}) {
   const kv = new Map<string, unknown>(Object.entries(initial));
   const calls: string[] = [];
@@ -134,7 +178,7 @@ describe("the manifest's widgets", () => {
   const m = manifest as any;
   it("pass the install checks", () => expect(checkManifest(m)).toEqual([]));
   it("have none actions, valid previews under 8 KB, needs inside the app's capabilities, privacy and a refresh of 30 s or more", () => {
-    expect(m.widgets.map((w: any) => w.id)).toEqual(["tabs", "recent"]);
+    expect(m.widgets.map((w: any) => w.id)).toEqual(["tabs", "recent", "team", "updates"]);
     const caps = new Set(m.capabilities.map((c: any) => c.id));
     for (const w of m.widgets) {
       const a = m.actions.find((x: any) => x.id === w.action);
@@ -146,7 +190,8 @@ describe("the manifest's widgets", () => {
       expect(w.privacy).toBe("private");
       expect(w.refreshSec).toBeGreaterThanOrEqual(30);
       expect(w.sizes).toContain(w.defaultSize);
-      expect(w.placements).toEqual(["sidebar", "dashboard"]);
+      // Page updates have rows of their own in the sidebar (core/sidebar.ts), so a card there would say them twice.
+      expect(w.placements).toEqual(w.id === "updates" ? ["dashboard"] : ["sidebar", "dashboard"]);
     }
   });
   it("preview items open a view the app has", () => {

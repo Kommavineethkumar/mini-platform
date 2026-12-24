@@ -3,7 +3,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { asha, ben, button, click, lab, me, press, root, row, setLabs, setUp, tearDown } from "./labsHarness";
+import { asha, ben, button, click, lab, me, openFolds, press, root, row, setLabs, setUp, tearDown } from "./labsHarness";
 
 vi.mock("@mini/sdk", async (load) => (await import("./labsHarness")).sdkMock(await load<object>()));
 vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(await load<object>()));
@@ -22,6 +22,7 @@ const openEvent = async (title: string, nth = 0) => {
   const cards = [...root.querySelectorAll<HTMLElement>("button[data-event]")].filter((b) => b.textContent?.includes(title));
   await click(cards[nth], title);
   await settle(5);
+  await openFolds();
 };
 const box = () => document.querySelector<HTMLElement>(".bring");
 const rows = () => [...document.querySelectorAll(".bring-list .bring-row")].map((r) => r.textContent);

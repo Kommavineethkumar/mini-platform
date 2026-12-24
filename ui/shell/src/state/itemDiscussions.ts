@@ -7,14 +7,15 @@
 // the new name of an item it has (state/titleFollow.ts).
 import { computed, effect, signal, untracked } from "@preact/signals";
 import type { CollabScope, Context, Message, MiniEvent } from "@mini/types";
+import { LINES_MAX, NONE_OFF, offAfter, type Off } from "@mini/types/discussionTidy";
 import { discussionEntryId, discussionTitle, parseDiscussionTitle } from "@mini/types/itemDiscussion";
 import { SHARED_PARAM, type SharedInfo } from "@mini/types/sharedItem";
-import { api } from "../api/client";
+import { HostError, api } from "../api/client";
 import { scopeFor } from "./collabScope";
 import { resolveContext } from "./contextSwitch";
-import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom } from "./coreRooms";
+import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom, type CoreAnswer, type CoreOp } from "./coreRooms";
 import {
-  DECISIONS_MAX, applyChange, decisionsFull, entryValue, infoFor, keepInfos, markSeq, marksKey, missedOps, parseEntry, parseMarks, patchIndex, afterRead, startedOver, unreadIn,
+  DECISIONS_MAX, applyChange, decisionsFull, entryValue, infoFor, keepInfos, markSeq, marksKey, missedOps, parseEntry, parseMarks, patchIndex, afterRead, startedOver, seqIn, unreadIn,
   type DiscussedItem, type DiscussionChange, type DiscussionEntry, type Marks,
 } from "./itemDiscussionsLogic";
 import type { InboxItem, NoteWords } from "./inboxLogic";
@@ -34,13 +35,13 @@ export const orgPath = (scope: CollabScope, path: string): string => `orgs/${enc
 // ---------------------------------------------------------------- the sheet
 
 export type DiscussionSheet =
-  /** One item's discussion. `hand`: with "Hand to a teammate" open. `back`: it was opened from the list. `mention`: this person is put into the comment being written. */
-  | { mode: "item"; item: DiscussedItem; hand?: boolean; back?: boolean; mention?: { id: string; name: string } }
+  /** One item's discussion. `hand`: with "Hand to a teammate" open. `back`: it was opened from the list. `mention`: this person is put into the comment being written. `look`: with "Ask for a look" open. */
+  | { mode: "item"; item: DiscussedItem; hand?: boolean; look?: boolean; back?: boolean; mention?: { id: string; name: string } }
   | { mode: "list"; scope: CollabScope };
 export const discussionSheet = signal<DiscussionSheet | null>(null);
 export const closeDiscussions = (): void => { discussionSheet.value = null; };
 
-export function openDiscussion(v: Pick<SharedView, "appId" | "key" | "title" | "scope"> & { viewId?: string }, o: { hand?: boolean; back?: boolean; mention?: { id: string; name: string } } = {}): void {
+export function openDiscussion(v: Pick<SharedView, "appId" | "key" | "title" | "scope"> & { viewId?: string }, o: { hand?: boolean; look?: boolean; back?: boolean; mention?: { id: string; name: string } } = {}): void {
   discussionSheet.value = { mode: "item", item: { appId: v.appId, ...(v.viewId ? { viewId: v.viewId } : {}), key: v.key, title: v.title, scope: v.scope }, ...o };
 }
 
@@ -72,7 +73,7 @@ export function markRead(scope: CollabScope, conversation: string, seq: number):
   if (next !== now) try { ls?.setItem(MARKS_KEY, JSON.stringify(next)); } catch { /* kept for this session */ }
 }
 export const readSeq = (scope: CollabScope, conversation: string): number =>
-  (scope.account && scope.self && marks.value[marksKey(scope.account, scope.self.id)]?.[conversation]) || 0;
+  (scope.account && scope.self ? seqIn(marks.value[marksKey(scope.account, scope.self.id)], conversation) : 0);
 
 // ---------------------------------------------------------------- the index
 
@@ -82,13 +83,17 @@ export interface DiscussionIndex {
   head: number;
   status: "loading" | "ready" | "failed";
   entries: ReadonlyMap<string, DiscussionEntry>;
+  /** The settled items whose line left to keep the index short. */
+  off: Off;
 }
 const indexes = signal<ReadonlyMap<string, DiscussionIndex>>(new Map());
 export const indexOf = (scope: Pick<CollabScope, "key">): DiscussionIndex | undefined => indexes.value.get(scope.key);
 export const entryOf = (i: Pick<DiscussedItem, "scope" | "appId" | "key">): DiscussionEntry | undefined => indexOf(i.scope)?.entries.get(discussionEntryId(i.appId, i.key));
+/** The item has a discussion whose line left the index: the seq of the newest message the line knew. */
+export const offIndex = (i: Pick<DiscussedItem, "scope" | "appId" | "key">): number | undefined => indexOf(i.scope)?.off.items.get(discussionEntryId(i.appId, i.key));
 
 function putIndex(scope: CollabScope, change: Partial<DiscussionIndex>): void {
-  const cur = indexes.peek().get(scope.key) ?? { scope, head: 0, status: "loading" as const, entries: new Map() };
+  const cur = indexes.peek().get(scope.key) ?? { scope, head: 0, status: "loading" as const, entries: new Map(), off: NONE_OFF };
   indexes.value = new Map(indexes.peek()).set(scope.key, { ...cur, scope, ...change });
 }
 
@@ -107,7 +112,7 @@ export function loadIndex(scope: CollabScope): Promise<void> {
       const cur = indexes.peek().get(scope.key);
       again = lost();
       if (again || !doc || !cur) return;
-      putIndex(scope, { status: "ready", ...afterRead(cur, since, doc, parseEntry) });
+      putIndex(scope, { status: "ready", ...afterRead(cur, since, doc, parseEntry), off: offAfter(cur.off, since, doc) });
       if (first && doc.entries.length) void learnMarks(scope);
       if (first) { const known = indexes.peek().get(scope.key)?.entries; if (known) tidyYours(scope, (id) => known.has(id)); }
     } catch (e) {
@@ -115,7 +120,7 @@ export function loadIndex(scope: CollabScope): Promise<void> {
       if (again) return;
       // Offline: what is known stays, and the next resync reads again. No longer this person's to see, or a Portal without the room: nothing.
       const cur = indexes.peek().get(scope.key), closed = roomClosed(e);
-      if (cur && (first || closed)) putIndex(scope, { status: "failed", ...(closed ? { head: 0, entries: new Map() } : {}) });
+      if (cur && (first || closed)) putIndex(scope, { status: "failed", ...(closed ? { head: 0, entries: new Map(), off: NONE_OFF } : {}) });
     } finally { reads.delete(scope.key); if (again) await loadIndex(scope); }
   })();
   reads.set(scope.key, read);
@@ -157,28 +162,45 @@ export async function retitleDiscussion(v: Pick<SharedView, "scope" | "appId" | 
 }
 
 const TRIES = 4;
+/** The oldest settled lines leave the index (discussionsTidy.ts), if there are any. Whether some did. */
+const tidy = (scope: CollabScope, full: boolean): Promise<boolean> => import("./discussionsTidy").then((m) => m.tidyIndex(scope, session, full)).catch(() => false);
+/** Write one line. A room that is full first gives up what is settled, once. */
+async function writeLine(scope: CollabScope, op: CoreOp): Promise<CoreAnswer | null> {
+  const full = (e: unknown) => e instanceof HostError && e.status === 413;
+  try { return await writeCoreRoom(scope, "items", session, [op]); } catch (e) { if (!full(e) || !(await tidy(scope, true))) throw full(e) ? cannotList(scope) : e; }
+  try { return await writeCoreRoom(scope, "items", session, [op]); } catch (e) { throw full(e) ? cannotList(scope) : e; }
+}
+const cannotList = (s: CollabScope): Error => new Error(`This ${s.kind} cannot list more discussions. Finish and resolve some older ones first.`);
+
 /**
  * Put a change on the item's entry. Someone else's change that came first is kept: this one is put on top of theirs and tried
- * again. Throws when the Portal cannot be reached or does not take it.
+ * again. Throws when the Portal cannot be reached or does not take it. `no` says why a change does not hold on top of theirs.
  */
-export async function changeEntry(item: DiscussedItem, conversation: string, change: DiscussionChange): Promise<void> {
+export async function changeEntry(item: DiscussedItem, conversation: string, change: DiscussionChange, no?: (now: DiscussionEntry | null) => string | null): Promise<void> {
   const base = { app: item.appId, ...(item.viewId ? { view: item.viewId } : {}), key: item.key, title: item.title, conversation };
   let current: DiscussionEntry | null = untracked(() => entryOf(item)) ?? null;
   let ifSeq = current?.seq ?? 0;
   for (let i = 0; i < TRIES; i++) {
-    if (change.kind === "decide" && decisionsFull(current, change.decision.id)) throw new Error(`This item has ${DECISIONS_MAX} decisions already. Take one off first.`);
+    const why = no?.(current);
+    if (why) throw new Error(why);
+    if (change.kind === "decide" && decisionsFull(current, change.decision.id, change.instead)) throw new Error(`This item has ${DECISIONS_MAX} decisions already. Replace one, or take one off first.`);
     const next = applyChange(current, base, change), value = entryValue(next);
     // Nobody's Mini reads an entry without a name, so writing one would hide the discussion.
     if (!next.title) throw new Error("Mini does not know this item's name yet. Open the item, then try again.");
     if (current && JSON.stringify(value) === JSON.stringify(entryValue(current))) return;
-    const r = await writeCoreRoom(item.scope, "items", session, [{ op: "set", id: next.id, value, ifSeq }]);
+    const r = await writeLine(item.scope, { op: "set", id: next.id, value, ifSeq });
     const done = r?.applied[0];
-    if (done) { putWritten(item.scope, next, done.seq); return; }
+    if (done) {
+      putWritten(item.scope, next, done.seq);
+      if (!ifSeq && (untracked(() => indexOf(item.scope))?.entries.size ?? 0) > LINES_MAX) void tidy(item.scope, false);
+      return;
+    }
     const now = r?.rejected[0]?.current as { value?: unknown; seq?: unknown; tomb?: unknown } | undefined;
     if (r?.rejected[0]?.code !== "conflict") break;
-    // A deleted entry counts as none; one this Mini cannot read is written over, still only as the one that was seen.
+    // A line that left the index meanwhile is put back as it was known; one this Mini cannot read is written over, still only as
+    // the one that was seen.
     const seq = typeof now?.seq === "number" ? now.seq : 0, gone = !now || now.tomb === true;
-    current = gone ? null : parseEntry({ id: next.id, value: now.value, seq });
+    current = gone ? current : parseEntry({ id: next.id, value: now.value, seq });
     ifSeq = gone ? 0 : seq;
   }
   throw new Error("Someone else was changing this at the same time. Try again.");
@@ -204,7 +226,7 @@ const infos = computed<ReadonlyMap<string, SharedInfo>>(() => {
     // The app has its own place to talk about this item. Nothing on offer here: no button, count, menu row or hand-over.
     if (v.discussion === false) continue;
     const e = entryOf(v);
-    out.set(sharedRef(v.scope.key, v.appId, v.key), infoFor(e, v.scope.capabilities.canWrite, e ? readSeq(v.scope, e.conversation) : 0, v.scope.self?.id));
+    out.set(sharedRef(v.scope.key, v.appId, v.key), infoFor(e, v.scope.capabilities.canWrite || offIndex(v) !== undefined, e ? readSeq(v.scope, e.conversation) : 0, v.scope.self?.id));
   }
   return out;
 });
@@ -328,7 +350,7 @@ function onEvent(ev: MiniEvent): void {
     const doc = parseCoreDoc(ev.data);
     // A large change comes without its content, and one we have no start for cannot be put in its place: read them.
     if (!ops || i.status !== "ready" || missedOps(i.head, doc, ops.length)) { void readAgain(i.scope); continue; }
-    putIndex(i.scope, { head: Math.max(i.head, doc.head), entries: patchIndex(i.entries, doc) });
+    putIndex(i.scope, { head: Math.max(i.head, doc.head), entries: patchIndex(i.entries, doc), off: offAfter(i.off, 0, doc) });
   }
 }
 

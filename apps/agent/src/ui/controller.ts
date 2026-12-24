@@ -14,7 +14,7 @@ import { scheduleTriggerOf } from "../core/bot-schedules";
 import { scheduledRuns, type ScheduledRun } from "../core/schedule-queue";
 import { expandSlashTemplate } from "../core/skills";
 import { loadFileCommands } from "../core/file-commands";
-import { netSnapshotDiffs } from "../core/snapshots";
+import { netSnapshotDiffs, snapshotName, snapshotRefs } from "../core/snapshots";
 import { refreshBg } from "../core/bg-tasks";
 import { activeHandoffScope } from "./handoffScope";
 import { answerParam } from "../core/usedIn";
@@ -32,17 +32,22 @@ const taskGraphs = () => import("../core/task-graph");
 // UI-side state for the Agent app: conversations, runs, the session (with its follow-up queue), composer options.
 // The state's types live in uiState.ts; the bot actions (Bot Studio, responsibilities, Save as recipe) in
 // controllerBots.ts; images, rewinding a turn and bot schedules have pure helpers of their own.
-import { indexedSearchKeys, isMiniError, type BesideView, type InitInfo, type Mini, type SourceRef } from "@mini/sdk";
+import { indexedSearchKeys, isMiniError, parseSource, type BesideView, type InitInfo, type Mini, type SourceRef } from "@mini/sdk";
 import { besideChipId, besideRows, noteChip } from "./besideChips";
+import { attachBesideItem } from "./besideItems";
 import { findNotes, noteChipId } from "./noteMentions";
 import { clearSelection, readSelection, writeSelection } from "./restore";
 import { editKept, estimateTokens, keptLines, shouldCompact } from "../core/compact";
 import { RunSlots, remoteSteers, type RemoteCommand } from "../core/control";
 import { createGoal } from "../core/goal";
+import { lacksAccount, spelledAs, workspaceIn } from "../core/workspaceId";
+import { worksElsewhere } from "../core/worksIn";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, MAX_BRANCHES, branchForRegenerate, branchFromItem, forkConversation, switchBranch } from "../core/branch";
 import { type BranchCompare, type CompareChoice, compareChoices, loadBranchCompare } from "./run/compare";
-import { noteFileChange, noteMine, rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
+import { RECEIPT_APPS, type ReceiptReview } from "../core/receipt";
+import { receiptState, saveReceipt, undoReceipt } from "../core/receipt-save";
+import { NOTE_LINES, noteFileChange, noteMine, rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
 import { tellTakeBack, toldSteps, type TellTakeBack } from "../core/replay-tell";
 import type { NightCrewHost } from "./nightCrewDesk";
 import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Queued, type SessionState } from "../core/session";
@@ -55,8 +60,10 @@ import { bookmarkPicksFrom, fileMatchesFrom, historyPicksFrom, linkChipText, pag
 import { answerIcons, iconSourceOf } from "./answerIcons";
 import { keptMemoryParam, notesMemoryView } from "../core/kept";
 import { claimCrossing } from "../core/customs-arrival";
+import { PROJECT_GONE, chatFor, projectGone, wholeWorkspace } from "../core/askElsewhere";
 import { CABLE_SOURCE, cableText } from "../core/cable";
 import { SEAM_SOURCE_DRAFT } from "../core/seam-box";
+import { fileText } from "../core/fileText";
 import { splitFiles } from "../core/files";
 import type { ChatForget } from "../core/memory/engine";
 import { lazyMemoryEngine, type LazyMemoryEngine } from "../core/memory/lazy";
@@ -72,7 +79,7 @@ import { copyText, setStainClipSource } from "./copy";
 import type { ImportSummary, MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
 import { importWords } from "../core/memory/importText";
 import { pickEasyModel } from "../core/easy-steps";
-import { easyOptions, readSettings, type FollowUpChoice } from "../core/settings";
+import { backupOptions, easyOptions, readSettings, type FollowUpChoice } from "../core/settings";
 import { liveBoardOptions, requestBoard } from "../core/liveboard";
 import type { LiveBoardOptions } from "../core/liveboard/types";
 import { boardForgetter } from "../core/liveboard/forget";
@@ -83,6 +90,8 @@ import { asSkills, parseSlash, skillAttachment, skillContext, usable as usableSk
 import { fillSkillInputs, skillInputs } from "../core/skillSteps";
 import { matchesRunSkillRead } from "../core/skillUse";
 import { DRAFT_MAX_TOKENS, MAX_PROMPTS, checkDraft, checkSteps, draftRequest, parseDraft, readSentence, saveRefusal, sentenceRequest, skillName, templateDraft, type SkillDraft } from "../core/skillDraft";
+import { notInUse } from "../core/skillChoices";
+import { canTeach, chatRequest, chatTemplate, cleanDraft, finishedRuns, leftOutLine, lessonOf, withoutPrivate } from "../core/skillFromChat";
 import { setHintState, toolActions, type HintState, type HintStore, type SkillOffer } from "../core/skillHints";
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, titleFrom, updateKv } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
@@ -96,7 +105,7 @@ import { stableStringify } from "../core/stall";
 import { CHAT_PRESETS, type ChatMode } from "../core/chat-mode";
 import { restOf } from "../core/plan-check";
 import { editedSteps, planFirstFor } from "../core/plan-first";
-import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PlanArtifact, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunOwnerView, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
+import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PlanArtifact, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunOwnerView, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type RunOptions, type SkillInfo, type WorktreeInfo } from "../core/types";
 import { SIDE_CONTEXT_MAX, type SideAnswer, askAside, sideTranscript } from "../core/side-chat";
 import { type AsideWall, asideHeldLine, asideWall } from "../core/customs-aside";
 import { asActions, asModels, asProviderGroups, modelFor, modelKey, parseModelKey, windowFor } from "../platform/common";
@@ -106,8 +115,10 @@ import type { ControllerMail } from "./controllerMail";
 import type { ControllerWork } from "./controllerWork";
 import { HealthActions, type NoticeRead } from "./controllerHealth";
 import { SkillAddActions } from "./controllerSkillAdd";
+import { SkillKeepActions } from "./controllerSkillKeep";
 import { SetupActions } from "./controllerSetups";
 import { HookActions } from "./controllerHooks";
+import { RuleActions } from "./controllerRules";
 import type { ModelCheckActions } from "./controllerModelCheck";
 import type { DiagnoseActions } from "./controllerDiagnose";
 import type { TeamBotActions } from "./controllerTeamBots";
@@ -129,8 +140,9 @@ import { EFFORT_INFO, EFFORT_KEY, EFFORT_LEVELS, effortFor, isEffort, thinkingFo
 import type { BotActions, RecoverBotOptions } from "./controllerBots";
 import { scheduleSuggestion } from "./bot";
 import type { PlaybookActions, SharedPlaybookSelection } from "./controllerPlaybooks";
+import { readGathered } from "./askSetReads";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
-import { OFFICE_ATTACH, officeLabel, officeReadError, readOfficeFile } from "./officeText";
+import { OFFICE_ATTACH, isPdfFile, pdfFile, officeLabel, officeReadError, readOfficeFile } from "./officeText";
 import { botOwned, settledToast } from "./attention";
 import { sendReviewToEditor, toastOpenRun } from "./common";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, foreignRunProgressed, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
@@ -140,6 +152,7 @@ import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
 import type { Address, GitDiff, GitMerged, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
 import { actionMessage, type SurfaceActed, type SurfaceShown } from "../core/surface";
+import { keptChange, noteGroupUndone, putGroupBack, type TogetherChange } from "../core/together";
 import { createSurfaceWaits } from "./surfaceModel";
 import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
 import { ghostRewind, ghostShownText, type GhostSent } from "../core/replay-ghost";
@@ -162,6 +175,7 @@ import { checkRewindApps, forgetRewind, parseReplayLaunch, previewReplay, replay
 import type { ChangeScope } from "./changes";
 import { evaluatePermissionRules } from "../core/permissions";
 import { FolderWatch, libraryTarget, refusedAccess, type FolderWord } from "./accessTaken";
+import { projectFoldersFrom } from "../core/project-folder";
 import { DIRTY_MAIN_REFUSAL, movedAwayNote, threadMovedAwayNote, UNSAVED_MOVE_NOTE, validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
 import { SETUP_OUTPUT_CHARS, WORKTREE_CONFIG_PATH, parseWorktreeConfig, readSeeded, setupCommand, setupHash, setupTrusted, withSetupTrusted, worktreeSeedOn, type WorktreeSeedChoice, type WorktreeSeedPlan } from "../core/worktree-config";
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
@@ -180,6 +194,7 @@ import { watchStainShellForgot } from "./stainShellForgot";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
 import { foreignLiveRun, foreignRunWords, usageLast7Days, type ForeignRun, type AgentFocus, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
 import { askPair, askProjectNames, projectNamesOn } from "./projectNames";
+import { placesOf } from "./places";
 import { teamChatsFor } from "./team/look";
 import { chatKinFrom } from "./sidebar";
 
@@ -262,7 +277,7 @@ export type GoalModelReview = {
   chatId: string; goalId: string; revision?: string; scope: string; navigation: number;
   from: string; to: string; fromLabel: string; toLabel: string; limits: string;
 };
-type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview; /** Live board (labs): board choices for this message's run; absent, the composer's are used. */ board?: BoardChoice; /** What the person typed into the skill's card (`SkillAsk`): its `{{inputs}}`. */ skillValues?: Record<string, string>; /** The setup a new chat was on when this was sent. */ setup?: Setup };
+type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview; /** Live board (labs): board choices for this message's run; absent, the composer's are used. */ board?: BoardChoice; /** What the person typed into the skill's card (`SkillAsk`): its `{{inputs}}`. */ skillValues?: Record<string, string>; /** The setup a new chat was on when this was sent. */ setup?: Setup; /** The project folder a new chat was given (core/project-folder.ts). */ projectFolder?: string; /** The person sends a message of their own again (`RunOptions.asked`); `fromDraft` says it for the message box. */ asked?: boolean };
 const sameSettings = (c: Conversation, edits: BotSettings) => (Object.keys(edits) as (keyof BotSettings)[]).every((k) => JSON.stringify(c[k] ?? null) === JSON.stringify(edits[k] ?? null));
 
 /** The name of the app's own host event (`app.event`) by which a pane tells the others a run started, ended or was steered. */
@@ -409,6 +424,20 @@ export class Controller {
   readonly store: AgentStore;
   /** Labs (generative UI): the surfaces a run in this view waits on; their cards settle them (ui/SurfaceCard.tsx). */
   readonly surfaceWaits = createSurfaceWaits(() => this.set({}));
+  /** The person's presses on a receipt's card (ui/ReceiptCard.tsx): their own changes, sent as Undo's are. No run and no model. */
+  readonly receipts = {
+    state: (r: ReceiptReview) => receiptState(this.byPress(), r),
+    save: async (r: ReceiptReview, rows: Parameters<typeof saveReceipt>[2], again: boolean) => {
+      const done = await saveReceipt(this.byPress(), r, rows, { now: Date.now, again });
+      if (rows.length > done.failed.length) await this.tellNext(`The person saved these from the receipt card: ${done.saved.map((s) => `“${s.title}” in ${RECEIPT_APPS[s.app].name}`).join(", ")}.`);
+      return done;
+    },
+    undo: async (r: ReceiptReview) => {
+      const done = await undoReceipt(this.byPress(), r, { now: Date.now });
+      await this.tellNext("The person took back what they had saved from the receipt card.");
+      return done;
+    },
+  };
   /** Stain (labs, round one hundred and one): how this view tells Mini's window that a value was forgotten (tests replace it). */
   stainShellPost: ShellPost = postToShell;
   readonly memory: LazyMemoryEngine;
@@ -533,10 +562,14 @@ export class Controller {
   private readonly skillEdit: SkillEditActions;
   /** Adding a skill from a file (`controllerSkillAdd.ts`). */
   private readonly skillAdd: SkillAddActions;
+  /** Read, allow, turn off and remove, from the Skills sheet (controllerSkillKeep.ts). */
+  readonly skillKeep: SkillKeepActions;
   /** Setups (core/setups.ts): the saved choices for one kind of work, picked from the Mode menu's sheet or ⌘K. */
   readonly setups: SetupActions;
   /** Automatic checks (core/ready-hooks.ts): the ready-made hooks, what they did, and a project's own commands. */
   readonly hooks: HookActions;
+  /** The rules the person wrote in their own words (core/person-rules.ts). */
+  readonly rules: RuleActions;
   private disposed = false;
   private memoryRead?: symbol;
   private switching = false;
@@ -824,6 +857,7 @@ export class Controller {
       setting: () => this.mini.settings?.hooks, saveSetting: (hooks) => this.mini.updateSettings({ hooks }),
       scope: () => ({ workspace: this.state.conv?.projectWorkspace ?? this.mini.context?.workspace, project: this.state.conv?.projectId ?? this.mini.context?.project }),
     });
+    this.rules = new RuleActions({ stores: { store: platform.store, ...(platform.personStore ? { personStore: platform.personStore } : {}) }, set: (patch) => this.set(patch), isDisposed: () => this.disposed, newId: () => partId("pr"), now: () => Date.now() });
     const skillHost = {
       platform,
       getState: () => this.state, set: (patch: Partial<UiState>) => this.set(patch),
@@ -832,6 +866,7 @@ export class Controller {
       loadSkills: () => this.loadSkills(),
     };
     this.skillEdit = new SkillEditActions(skillHost);
+    this.skillKeep = new SkillKeepActions(skillHost);
     this.skillAdd = new SkillAddActions({ ...skillHost, openSkills: () => this.openSkills(), inOrg: () => !!this.mini.context?.org });
   }
 
@@ -866,7 +901,7 @@ export class Controller {
     const mode = conv?.bot && conv.botMode ? stricterMode(chatMode, conv.botMode) : chatMode;
     // The chat's rules, pins and plan come from the open copy; a run in another chat reads its own from storage.
     const full = this.state.conv && (!conversationId || this.state.conv.id === conversationId) ? this.state.conv : undefined;
-    const fallback = (full?.bot && full.botFallbackModel) || this.state.fallbackModel;
+    const backup = backupOptions(full?.bot ? full.botFallbackModel : undefined, this.state.fallbackModel);
     const plan = full?.activePlan?.status === "approved" || full?.activePlan?.status === "executing" ? full.activePlan : undefined;
     const base = {
       mode,
@@ -901,6 +936,7 @@ export class Controller {
       suggestSkills: cfg.suggestSkills,
       autoCompact: cfg.autoCompact,
       tzOffsetMinutes: -new Date().getTimezoneOffset(),
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       // Customs (labs): the shell names the window's Room only while the lab is on; with it off this adds nothing.
       context: { workspace: this.mini.context?.workspace, project: this.mini.context?.project, workspaceName: this.state.workspaceName, org: this.mini.context?.org, ...this.customsRoom(), ...this.customsCrossed(conversationId) },
       origin: "ui" as const,
@@ -910,7 +946,7 @@ export class Controller {
       ...(conv?.bot ? {} : { keepPermission: chatMode === cfg.mode ? null : chatMode }),
       // Always sent, "act" included: an explicit mode overrides a stored `conv.interactionMode` (e.g. "plan" after approving a plan).
       interactionMode: picked.interactionMode,
-      ...(fallback ? { fallbackModel: fallback } : {}),
+      ...backup,
       // The setup picked for a new chat; its first run keeps it on the chat, and every later run reads it there.
       ...(!conversationId && !this.state.conv && this.state.setup ? { setup: this.state.setup } : {}),
       ...(full?.permissionRules?.length ? { permissionRules: full.permissionRules } : {}),
@@ -1289,6 +1325,7 @@ export class Controller {
       if (found.some(Boolean)) convs = await this.store.listConversations().catch(() => convs);
     }
     this.set({ convs: convs ?? [], ready: true, chatListRead: convs ? undefined : { phase: "unavailable" } });
+    void this.completeMoved(convs);
     this.health.start();
     // Start templates, schedules & bots' mail concurrently so they never block initial conversation display. Mail starts
     // here, as soon as the chats are listed; its watcher is fetched now, apart from the view's own code.
@@ -1454,7 +1491,7 @@ export class Controller {
   private composerSkillContext(conv?: Conversation): RunContext {
     const view = this.mini.context;
     return conv?.projectId
-      ? { workspace: conv.projectWorkspace ?? view?.workspace, project: conv.projectId }
+      ? { workspace: spelledAs(conv.projectWorkspace, view?.workspace) ?? view?.workspace, project: conv.projectId }
       : { workspace: view?.workspace, project: view?.project };
   }
 
@@ -1468,6 +1505,7 @@ export class Controller {
     const skills = await this.platform.listSkills?.(context).catch(() => []);
     if (!this.disposed && seq === this.skillListSeq && this.sameSkillContext(context, this.composerSkillContext(this.state.conv))) {
       this.set({ skills: skills ?? [] });
+      if (skills && await this.skillKeep.takeFolder(skills) && !this.disposed) await this.loadSkills();
     }
   }
 
@@ -1642,6 +1680,41 @@ export class Controller {
   async draftSkillFromSentence(text: string): Promise<boolean> {
     const read = readSentence(text);
     if (!read.ok) { this.set({ error: read.message }); return false; }
+    const { sentence } = read;
+    return this.openSkillCard(sentence, async (abort, using, taken) => ({ draft: await this.askForDraft(sentenceRequest(sentence, taken), abort, using, taken, () => templateDraft([sentence], sentence, taken)) }));
+  }
+
+  /** Whether "Save as a skill" has something to save here: a finished answer in a chat of the person's own. */
+  canSaveChatSkill(): boolean {
+    return !!this.platform.saveSkill && !this.mini.context?.org && canTeach(this.state.conv, this.state.runs);
+  }
+
+  /**
+   * "Save as a skill": what the person asked in this chat, up to `upTo` when an answer is named, becomes a draft to read
+   * (core/skillFromChat.ts says what may go into it, and what is taken out). Same card and same single capped call as a sentence.
+   */
+  async saveChatAsSkill(upTo?: string): Promise<boolean> {
+    const conv = this.state.conv;
+    if (!conv || !canTeach(conv, this.state.runs)) { this.set({ error: "There is nothing to save yet. Finish a task in this chat first." }); return false; }
+    // An earlier answer may not have been read into this window yet.
+    const known = { ...this.state.runs };
+    await Promise.all(conv.items.map(async (i) => { if (i.kind === "run" && !known[i.runId]) { const r = await this.store.getRun(i.runId).catch(() => undefined); if (r) known[i.runId] = r; } }));
+    if (this.state.conv?.id !== conv.id) return false;
+    const runs = finishedRuns(conv, known, upTo);
+    const lesson = lessonOf(runs);
+    if (!lesson.prompts.length) { this.set({ error: `This chat has no words of yours that can go into a skill. ${leftOutLine(lesson.leftOut)}`.trim() }); return false; }
+    return this.openSkillCard(conv.title, async (abort, using, taken) => {
+      const made = await this.askForDraft(chatRequest(lesson, taken), abort, using, taken, () => chatTemplate(lesson, taken));
+      const clean = cleanDraft(made, lesson, runs) ?? { draft: chatTemplate(lesson, taken), leftOut: lesson.leftOut };
+      return { ...clean, fromChat: true };
+    });
+  }
+
+  /**
+   * The card of a skill being written, opened at "drafting" in the open chat. Resolves `true` once it is open; `make` goes on
+   * and what it answers is shown for review, unless the card was closed meanwhile.
+   */
+  private async openSkillCard(title: string, make: (abort: AbortController, using: { provider?: string; info?: ModelInfo; context: RunContext }, taken: string[]) => Promise<Pick<SkillOfferUi, "draft" | "leftOut" | "fromChat">>): Promise<boolean> {
     const convId = this.state.conv?.id;
     if (!convId) { this.set({ error: "Open a chat first, then try again." }); return false; }
     const busy = () => {
@@ -1666,22 +1739,21 @@ export class Controller {
     const key = o.model ? modelKey({ provider: o.provider, id: o.model }) : undefined;
     const info = key ? this.state.models.find((m) => modelKey(m) === key) : undefined;
     const context = this.composerSkillContext(this.state.conv);
-    const { sentence } = read;
-    this.set({ skillOffer: { convId, hintId: "", title: sentence, count: 0, runIds: [], phase: "drafting" } });
-    void this.finishSentenceDraft(seq, sentence, abort, { provider: o.provider, info, context }, replaced?.hintId);
+    this.set({ skillOffer: { convId, hintId: "", title, count: 0, runIds: [], phase: "drafting" } });
+    void this.finishSkillDraft(seq, context, (taken) => make(abort, { provider: o.provider, info, context }, taken), replaced?.hintId);
     return true;
   }
 
-  /** The rest of `draftSkillFromSentence`, after it has answered: make the draft and show it, unless the card was closed meanwhile. */
-  private async finishSentenceDraft(seq: number, sentence: string, abort: AbortController, using: { provider?: string; info?: ModelInfo; context: RunContext }, replacedHint?: string): Promise<void> {
+  /** The rest of `openSkillCard`, after it has answered: make the draft and show it, unless the card was closed meanwhile. */
+  private async finishSkillDraft(seq: number, context: RunContext, make: (taken: string[]) => Promise<Pick<SkillOfferUi, "draft" | "leftOut" | "fromChat">>, replacedHint?: string): Promise<void> {
     if (replacedHint) await this.markHint(replacedHint, "dismissed");
-    const taken = ((await this.currentSkillsFor(using.context)) ?? this.state.skills).map((s) => s.name);
-    const draft = await this.askForDraft(sentenceRequest(sentence, taken), abort, using, taken, () => templateDraft([sentence], sentence, taken));
+    const taken = ((await this.currentSkillsFor(context)) ?? this.state.skills).map((s) => s.name);
+    const made = await make(taken);
     if (seq !== this.skillOfferSeq || this.disposed) return;
     const offer = this.state.skillOffer;
     if (!offer) return;
     this.skillOfferAbort = undefined;
-    this.set({ skillOffer: { ...offer, phase: "preview", draft } });
+    this.set({ skillOffer: { ...offer, phase: "preview", ...made } });
   }
 
   /**
@@ -1692,10 +1764,11 @@ export class Controller {
    */
   private async draftSkill(offer: SkillOfferUi, abort: AbortController, using: { provider?: string; info?: ModelInfo; context: RunContext }): Promise<SkillDraft> {
     const runs = (await Promise.all(offer.runIds.map((id) => this.store.getRun(id).catch(() => undefined)))).filter((r): r is Run => !!r);
-    const prompts = runs.map((r) => r.prompt).filter((p) => p.trim()).slice(0, MAX_PROMPTS);
-    if (!prompts.length) prompts.push(offer.title);
+    // The same care as "Save as a skill": no private details, and no words a page wrote (core/skillFromChat.ts).
+    const prompts = lessonOf(runs).prompts.slice(0, MAX_PROMPTS);
+    if (!prompts.length) prompts.push(withoutPrivate(offer.title));
     const taken = ((await this.currentSkillsFor(using.context)) ?? this.state.skills).map((s) => s.name);
-    const template = () => templateDraft(prompts, offer.title, taken);
+    const template = () => templateDraft(prompts, withoutPrivate(offer.title), taken);
     return this.askForDraft(draftRequest(prompts, runs[0] ? toolActions(runs[0].steps) : [], taken), abort, using, taken, template);
   }
 
@@ -1839,6 +1912,27 @@ export class Controller {
     }
   }
 
+  /** The workspace's folders this chat can be given to build in, by name. Throws when the folder cannot be read. */
+  async projectFolders(): Promise<string[]> {
+    return projectFoldersFrom(await this.mini.cap("host.fs", "list", { path: "." }));
+  }
+
+  /** Give the open chat (or the new one) a project folder for a coding agent, or none. */
+  async setProjectFolder(name: string | undefined): Promise<void> {
+    const conv = this.state.conv;
+    if (conv?.bot) return;
+    if (this.state.session.running) { this.set({ info: "Wait for the run to finish, or stop it, before changing the project folder." }); return; }
+    if (!conv) { this.set({ projectFolder: name }); return; }
+    try {
+      await this.editConv((c) => {
+        if (name) c.projectFolder = name;
+        else delete c.projectFolder;
+      });
+    } catch (e) {
+      this.set({ error: `Could not change the project folder: ${errMessage(e)}` });
+    }
+  }
+
   /** Reads in flight. One drop can start two (pictures and Office files), so each one keeps its own say. */
   private readonly attachmentReads = new Set<object>();
   /** What the reads that ran together have said so far; the composer shows all of it, not just the last. */
@@ -1943,6 +2037,15 @@ export class Controller {
     }
   }
 
+  /** Reads what a chip stands for and puts it in that chip's place (askSetReads.ts). One taken off meanwhile stays off; one that cannot be used goes, with the words `read` throws. */
+  async replaceRead(chip: ContextAttachment, read: () => Promise<ContextAttachment>): Promise<void> {
+    const reading = this.startAttachmentRead(chip.kind === "file" ? "file" : "doc");
+    let next: ContextAttachment[] = [], error: string | undefined;
+    try { next = [await read()]; } catch (e) { error = errMessage(e); }
+    if (reading.current()) this.set({ attachments: this.state.attachments.flatMap((a) => (a === chip ? next : [a])) });
+    reading.finish(error);
+  }
+
   /**
    * Reads one context source into the message. `tab` is an open tab picked from the "@" list: that tab's page is read by its
    * id, as a page like "This page" (so it is wrapped as untrusted and cut the same), and the Browser's own approval for a
@@ -1998,17 +2101,22 @@ export class Controller {
         return;
       }
       const out = res.output as Record<string, unknown> | string;
-      const text = typeof out === "string" ? out : String(out?.text ?? out?.content ?? out?.output ?? JSON.stringify(out, null, 1));
+      const file = src.kind === "file" ? fileText(out, ATTACH_MAX_CHARS, path) : undefined;
+      const text = file?.text ?? (typeof out === "string" ? out : String(out?.text ?? out?.content ?? out?.output ?? JSON.stringify(out, null, 1)));
       const label = src.kind === "page" && typeof out === "object" && (out?.title || out?.url)
         ? String(out.title ?? out.url).slice(0, 40)
         : src.kind === "file" && path
           ? fileNameOf(path) || path
           : src.label;
       const a: ContextAttachment = { kind: src.kind, label, text: text.slice(0, ATTACH_MAX_CHARS) };
-      const from = src.kind === "page" ? await this.listedPageFrom(res.output) : undefined;
+      // A file opens again in the Editor, by the name the app that read it gave.
+      const from = src.kind === "page" ? await this.listedPageFrom(res.output)
+        : src.kind === "file" && path ? parseSource({ kind: "file", path: typeof out === "object" && typeof out?.path === "string" ? out.path : path }) ?? undefined : undefined;
       if (!read.current()) return;
       if (from) a.from = from;
-      if (text.length > ATTACH_MAX_CHARS) this.cutAttachments.set(a, text.length);
+      const whole = file?.cutFrom ?? text.length;
+      if (whole > ATTACH_MAX_CHARS) this.cutAttachments.set(a, whole);
+      if (file?.none) this.set({ info: `${label} has no text to read here, so only its name goes along.` });
       this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === a.kind && x.label === a.label)), a] });
     } catch (e) {
       if (tab) failure = { id: tab.id, title: tab.title, status: "failed", ...thrownCode(e) };
@@ -2049,19 +2157,20 @@ export class Controller {
     }
   }
 
-  /** What sits beside this view (a Browser page, a Notes note), as the shell tells it. An older shell, or none, gives nothing. */
+  /** What sits beside this view (a page, a note, a task, a file…), as the shell tells it. An older shell, or none, gives nothing. */
   async besideViews(): Promise<BesideView[]> {
     try { return (await this.mini.ui.besideViews?.()) ?? []; } catch { return []; }
   }
 
   /**
    * One view from beside this chat as a chip. A note is read by its id (`notes.get.v1`) and holds its text and when it last
-   * changed; a page is read by its tab like the "@" pick reads it. Picking the same view again replaces its chip; a message that
+   * changed; a page is read by its tab like the "@" pick reads it; any other thing as its own pick is (besideItems.ts). Picking the same view again replaces its chip; a message that
    * is full says so and keeps its chips. A view that cannot be read is told in plain words and leaves the message as it was.
    */
   async attachBeside(v: BesideView): Promise<void> {
     const id = besideChipId(v);
     if (v.kind === "note") return this.attachBesideNote(v, id);
+    if (v.kind === "item") return attachBesideItem(this, v);
     const pages = this.state.attachments.filter((a) => a.kind === "page");
     if (pages.length >= MAX_ATTACHMENTS && !pages.some((a) => a.refId === id)) {
       this.set({ error: `A message can carry up to ${MAX_ATTACHMENTS} pages.` });
@@ -2122,8 +2231,7 @@ export class Controller {
 
   /** Every view beside this chat that is not already a chip, each read as `attachBeside` reads one. */
   async attachAllBeside(): Promise<void> {
-    const have = new Set(this.state.attachments.map((a) => a.refId));
-    const rows = besideRows(await this.besideViews(), []).filter((r) => !have.has(r.id));
+    const rows = besideRows(await this.besideViews(), this.state.attachments).filter((r) => !r.added);
     await Promise.all(rows.map((r) => this.attachBeside(r.view)));
   }
 
@@ -2312,7 +2420,7 @@ export class Controller {
   }
 
   /**
-   * Word, Excel and PowerPoint files the person dropped or picked: the words are read here, in the window, and each file
+   * PDF, Word, Excel and PowerPoint files the person dropped or picked: the words are read here, in the window, and each file
    * is added as a chip of untrusted text. What cannot be read (empty, too big, protected, damaged, too many) is said in
    * the composer by file name; the rest are still attached.
    */
@@ -2333,7 +2441,7 @@ export class Controller {
           break;
         }
         try {
-          const doc = await readOfficeFile(f, ATTACH_MAX_CHARS);
+          const doc = isPdfFile(f) ? { label: officeLabel(f.name), cutFrom: undefined, ...(await (await import("./pdfWords")).readPdfWords(f, ATTACH_MAX_CHARS)) } : await readOfficeFile(f, ATTACH_MAX_CHARS);
           if (!read.current()) break;
           if (full(doc.label)) {
             errors.push(OFFICE_ATTACH.tooMany);
@@ -2344,7 +2452,7 @@ export class Controller {
           this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === "file" && x.label === doc.label)), a] });
           added++;
         } catch (e) {
-          errors.push(`${officeLabel(f.name)}: ${officeReadError(e)}`);
+          errors.push(`${officeLabel(f.name)}: ${isPdfFile(f) ? errMessage(e) : officeReadError(e)}`);
         }
       }
     } finally {
@@ -2364,7 +2472,8 @@ export class Controller {
     if (!hasLaunch(l)) return;
     // Customs (labs), round fifty-nine: a chat that came across the wall says where from, over its message box.
     if (l.crossing) this.set({ customsArrival: { ...(l.crossing.from ? { from: l.crossing.from } : {}), chars: l.crossing.chars, fresh: l.crossing.fresh } });
-    const attachments = mergeAttachments(this.state.attachments, l.attachments);
+    // Sources asked about together are their own set: another set still waiting on the message gives way to it.
+    const attachments = mergeAttachments(l.askedIn ? this.state.attachments.filter((a) => !a.askedIn) : this.state.attachments, l.attachments);
     // RC4: a hand-off can make the run stricter (a read-only recipe), never looser than the person's own mode.
     if (l.mode) this.set({ mode: stricterMode(this.state.mode, l.mode) });
     // Stain (labs): another view's words are not the person's own, except what they typed in the palette or said aloud.
@@ -2374,9 +2483,11 @@ export class Controller {
       void this.send(l.prefill, { literal: true });
       return;
     }
-    // Asked to be sent, and there is no model yet: the box holds it, and it goes once there is one.
-    const send = l.send && this.state.modelsLoaded && !this.state.models.length && !this.state.modelsError;
+    // Asked to be sent, and there is no model yet, or none that is known of yet: the box holds it, and it goes once there is one.
+    const send = l.send && !this.state.models.length && !this.state.modelsError;
     this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1, ...(send ? { send } : {}) } } : {}) });
+    if (l.askedIn) void readGathered(this);
+    if (l.pdfs) void this.attachDocumentFiles(l.pdfs.map(pdfFile));
   }
 
   /** The chat a hand-off names (`Launch.chat`), when it is on this device and still in use; else undefined, and it starts a new one. */
@@ -2424,8 +2535,29 @@ export class Controller {
    * question is not put back in the message box. Any other hand-off is returned as it is.
    */
   async claimArrival(l: Launch): Promise<Launch> {
-    if (!l.crossing) return l;
-    return (await claimCrossing(this.platform.store, l.crossing.id)) ? l : parseLaunch({});
+    const id = (l.crossing ?? l.elsewhere)?.id;
+    if (!id) return l;
+    return (await claimCrossing(this.platform.store, id)) ? l : parseLaunch({});
+  }
+
+  /**
+   * "Ask in another project…" (ui/AskElsewhere.tsx): the words that came here wait in a saved chat of their own, in the project the
+   * window is in, as "Use this project" makes one. So what waits in the new chat's box here stays as it is.
+   */
+  async takeElsewhere(l: Launch): Promise<void> {
+    if (!l.elsewhere) return;
+    const chat = chatFor(partId("conv"), Date.now(), this.mini.context, await placesOf(this));
+    try {
+      await this.store.saveConversation(chat);
+      // Its draft first: should the person have gone on to another chat by now, the words are in this one all the same.
+      await this.store.setDraft(chat.id, l.prefill);
+      if (!(await this.open(chat.id, undefined, { fresh: true })) || this.state.conv?.id !== chat.id) return;
+    } catch {
+      // Nothing could be saved: they wait after what is in the new chat's box.
+      this.enterNewChat(false);
+    }
+    this.applyLaunch(l);
+    if (projectGone(l.elsewhere, this.mini.context)) this.set({ info: PROJECT_GONE });
   }
 
   /**
@@ -2461,12 +2593,13 @@ export class Controller {
   }
 
   /** Open the Skills sheet: the skills to try, and the page being viewed when the Browser can name it (no page is read here). */
-  async openSkills() {
+  async openSkills(read?: string) {
     this.set({ skillsSheet: { open: true, loading: true, usePage: true } });
     if (!(this.state.skills ?? []).length) await this.loadSkills().catch(() => undefined);
     const [tabs, canEdit] = await Promise.all([this.openTabs().catch(() => []), this.platform.canSaveSkills?.().catch(() => false) ?? false]);
     if (this.disposed || !this.state.skillsSheet.open) return;
     this.set({ skillsSheet: { ...this.state.skillsSheet, loading: false, page: currentPage(tabs), canEdit: canEdit === true } });
+    if (read) await this.skillKeep.open(read);
   }
 
   /** The Skills sheet's Edit: open the skill's description and steps (see `SkillEditActions`). */
@@ -2486,6 +2619,7 @@ export class Controller {
 
   closeSkills() {
     this.skillAdd.closed();
+    this.skillKeep.close();
     this.set({ skillsSheet: { open: false, loading: false, usePage: true } });
   }
 
@@ -2631,6 +2765,8 @@ export class Controller {
         } else if (parseReplayRunLaunch(args.params)) {
           // Replay (labs): the Trust ledger's "See it in Replay" names a run, not a chat; the Agent finds its chat.
           void this.openReplayRun(args.params);
+        } else if (launch.elsewhere) {
+          void this.claimArrival(launch).then((l) => this.takeElsewhere(l));
         } else if (launch.source === "customs" || launch.source === "project") {
           // Customs (labs): a question the person took to this Room starts a new chat here, so the chat on screen (perhaps
           // the other Room's, in a view this window kept) goes with it in no form; it waits as a draft and is never sent.
@@ -2647,6 +2783,10 @@ export class Controller {
           };
           if (launch.crossing) void this.claimArrival(launch).then(take);
           else take(launch);
+        } else if (launch.askedIn) {
+          // Sources gathered in a note or on a board get a chat of their own: what was said in another is not among them.
+          if (this.openId()) { this.enterNewChat(false); void this.loadTemplates(); void this.restoreReview(undefined); }
+          this.applyLaunch(launch);
         } else if (launch.chat) void this.launchInChat(launch);
         else this.applyLaunch(launch);
       }
@@ -3293,7 +3433,7 @@ export class Controller {
       platform: this.platform,
       set: (patch) => this.set(patch),
       runOptions: (id) => this.runOptions(id),
-      sendReviewed: async (text, attachments, contextReview) => (await this.send(text, { literal: true, attachments, contextReview })) === true,
+      sendReviewed: async (text, attachments, contextReview) => (await this.send(text, { literal: true, attachments, contextReview, asked: true })) === true,
     };
   }
 
@@ -3395,7 +3535,7 @@ export class Controller {
     // unused new chat, it starts with none as ever.
     const skillContextChanged = !this.sameSkillContext(this.composerSkillContext(this.state.conv), this.composerSkillContext());
     this.set({
-      conv: undefined, attachments, failedSend: undefined, session: idleSession(), botStatus: undefined, routines: undefined, ensemble: false, customsArrival: undefined,
+      conv: undefined, attachments, failedSend: undefined, session: idleSession(), botStatus: undefined, routines: undefined, ensemble: false, customsArrival: undefined, projectFolder: undefined,
       // A new chat starts in the person's defaults, not in the mode of the chat they came from; a new chat asked for again keeps its pick.
       ...(fromChat ? { mode: this.permissionOf(undefined), interactionMode: readSettings(this.mini.settings).interactionMode } : {}),
       ...(fromChat || started ? { newChatPlan: undefined } : {}),
@@ -3662,14 +3802,34 @@ export class Controller {
     await this.patchConv(id, choice ? { project: choice.name.slice(0, 40), projectId: choice.project, projectWorkspace: choice.workspace } : { project: "", projectId: undefined, projectWorkspace: undefined });
   }
 
+  /** Chats looked at once by `completeMoved`. */
+  private movedSeen = new Set<string>();
+  /**
+   * Chats put in a team's project while Mini kept its workspace without the account: the host did not know that place, so they
+   * worked in the one that was open. Each gets the whole id once the list of places says which it is, and is left alone otherwise.
+   */
+  private async completeMoved(convs: readonly ConversationSummary[] | undefined) {
+    const old = (convs ?? []).filter((x) => x.projectId && lacksAccount(x.projectWorkspace) && !this.movedSeen.has(x.id));
+    if (!old.length) return;
+    for (const x of old) this.movedSeen.add(x.id);
+    const places = await placesOf(this);
+    for (const x of old) {
+      const projectWorkspace = wholeWorkspace(places, x), now = this.state.convs.find((y) => y.id === x.id);
+      // Moved again, or gone, meanwhile: that stands.
+      if (this.disposed || !projectWorkspace || now?.projectId !== x.projectId || now?.projectWorkspace !== x.projectWorkspace) continue;
+      await this.patchConv(x.id, { projectWorkspace }).catch((e: unknown) => console.warn("[agent] a moved chat's workspace could not be completed", e));
+    }
+  }
+
   /** The workspaces and projects the picker offers, from the host. Left null when this host cannot list them (the picker then shows nothing to pick). */
   async loadContexts() {
     try {
-      const r = (await this.mini.cap("storage.person", "contexts", {})) as { workspaces?: { id: string; name: string; org?: string; projects?: { id: string; name: string }[] }[] } | undefined;
+      const r = (await this.mini.cap("storage.person", "contexts", {})) as { workspaces?: { id: string; name: string; account?: string; org?: string; projects?: { id: string; name: string }[] }[] } | undefined;
       const list: ProjectChoice[] = (r?.workspaces ?? [])
         .filter((w) => Array.isArray(w.projects) && w.projects.length > 0)
-        .map((w) => ({ workspace: w.id, workspaceName: w.name, org: w.org, projects: w.projects! }));
-      const here = (r?.workspaces ?? []).find((w) => w.id === this.mini.context?.workspace);
+        // With its account, as the host must be given it back (core/workspaceId.ts).
+        .map((w) => ({ workspace: workspaceIn(w.id, w.account), workspaceName: w.name, org: w.org, projects: w.projects! }));
+      const here = (r?.workspaces ?? []).find((w) => workspaceIn(w.id, w.account) === this.mini.context?.workspace);
       this.set({ contexts: list, contextCounts: { workspaces: r?.workspaces?.length ?? 0, projects: here?.projects?.length ?? 0 } });
     } catch {
       this.set({ contexts: null, contextCounts: undefined });
@@ -4316,6 +4476,7 @@ export class Controller {
     }
     const sendMode = this.state.interactionMode;
     if (!this.openId() && this.state.setup && !opts.setup) opts = { ...opts, setup: this.state.setup };
+    if (!this.openId() && this.state.projectFolder && !opts.projectFolder) opts = { ...opts, projectFolder: this.state.projectFolder };
     const sendPermission = this.state.mode;
     if (this.state.failedSend) { this.set({ error: "Resolve the unsent message before sending another." }); return; }
     // The open chat's run belongs to another view (the side panel, another window, Remote): this view has no session to
@@ -4419,6 +4580,11 @@ export class Controller {
       if (slash.kind === "command") {
         await this.compact(slash.arg);
         return true;
+      }
+      if (slash.kind === "held") {
+        this.set({ error: notInUse(slash.skill) });
+        if (slash.skill.state !== "off") void this.openSkills(slash.skill.id);
+        return;
       }
       if (slash.kind === "unknown") {
         this.set({ error: `There is no skill or command called /${slash.name}.` });
@@ -4525,7 +4691,7 @@ export class Controller {
     // are the bot's work under its own role and limits, and are never counted.
     this.sentPermission.set(sess, sendPermission);
     if (!convId) this.sentPlanFirst.set(sess, this.state.newChatPlan);
-    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(opts.setup ? { setup: opts.setup } : {}), ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) }, admit);
+    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(opts.setup ? { setup: opts.setup } : {}), ...(opts.projectFolder ? { projectFolder: opts.projectFolder } : {}), ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...((opts.asked || (opts.fromDraft && (!opts.literal || recovery))) && !conv?.bot ? { asked: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) }, admit);
     // The composer's board choice was for this message; the next one starts from the setting again.
     if (board && !opts.board && choice) this.set({ boardChoice: undefined });
     // Where this went: a new chat's session may have been given its chat while a skill was read (`bind` moved its draft,
@@ -4704,7 +4870,23 @@ export class Controller {
     if (this.state.conv?.id !== run.conversationId) await this.open(run.conversationId);
     const why = this.turnBlocked(run.conversationId);
     if (why) { this.set({ error: why }); return false; }
-    return (await this.send("Continue from where you left off.", { literal: true, attachments: [] })) === true;
+    return (await this.send("Continue from where you left off.", { literal: true, attachments: [], ...(run.asked ? { asked: true } : {}) })) === true;
+  }
+
+  /** The run is this view's own, so it hears at once that it should go on with another model. */
+  canGoOnWith(runId: string): boolean { return !!this.sessionByRun(runId)?.running; }
+  /**
+   * The person moves a chat to another model because its own does not answer. The chat stays on it (the model menu shows it),
+   * so the next message does not meet the same trouble. A run at work goes on from where it is; one that failed goes on from
+   * what it had done, or is asked again when that was nothing.
+   */
+  async goOnWith(runId: string, model: string): Promise<boolean> {
+    const run = this.state.runs[runId] ?? (await this.loadRun(runId));
+    if (!run || !this.state.models.some((m) => modelKey(m) === model)) { this.set({ error: "That model is not set up any more. Choose another one." }); return false; }
+    this.setModel(model);
+    const own = this.sessionByRun(runId), to = parseModelKey(model);
+    if (own?.running) { own.useModel({ provider: to.provider, model: to.model! }); return true; }
+    return run.steps.some((s) => s.kind === "tool" && s.status === "ok") ? this.continueRun(runId) : this.retryRun(runId);
   }
 
   /**
@@ -4735,7 +4917,7 @@ export class Controller {
     // An earlier turn is asked again at the end, with what it carried.
     const back = conv && user?.kind === "user" ? rewindTo(conv, user.id, this.state.runs) : undefined;
     const carried = back?.ok ? back.rewind : { attachments: [], literal: false };
-    return (await this.send(run.prompt, { literal: carried.literal, attachments: carried.attachments })) === true;
+    return (await this.send(run.prompt, { literal: carried.literal, attachments: carried.attachments, ...(run.asked ? { asked: true } : {}) })) === true;
   }
 
   /**
@@ -4825,6 +5007,10 @@ export class Controller {
       this.set({ error: "Commands like /compact can't be sent as an edit. Send them from the composer." });
       return false;
     }
+    if (slash?.kind === "held" && !template) {
+      this.set({ error: notInUse(slash.skill) });
+      return false;
+    }
     if (slash?.kind === "unknown" && !template) {
       this.set({ error: `There is no skill or command called /${slash.name}.` });
       return false;
@@ -4833,7 +5019,10 @@ export class Controller {
     const left = () => this.disposed || nav !== this.navSeq || this.state.conv?.id !== conv.id;
     const reviewed = editTranscript(conv);
     const target = this.session;
-    const options = this.runOptions(conv.id);
+    const options: RunOptions = this.runOptions(conv.id);
+    // New words are the person's own; the same ones again are what the first time was (`RunOptions.asked`).
+    const next = conv.items[conv.items.findIndex((i) => i.id === itemId) + 1];
+    if (same ? next?.kind === "run" && this.state.runs[next.runId]?.asked : !template) options.asked = true;
     const turnText = (template?.text ?? text).trim();
     if (!turnText) {
       this.set({ error: "This prompt template did not produce a message." });
@@ -7981,27 +8170,26 @@ export class Controller {
    * Put the files and notes a run changed back to how its checkpoint has them, from the full copies kept out of band.
    * A file changed since the run is left alone unless its current state matches the review; `dryRun` only plans and checks;
    * `paths` or `targets` narrow it to selected files. `restored` counts everything put back (rewritten or removed).
+   * `chat`: another chat than the open one (changesLink.ts).
    */
-  async restoreCheckpointFiles(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "paths" | "reviewed" | "targets"> = {}): Promise<RestoreFilesResult> {
-    if (opts.dryRun) return this.putFilesBack(checkpointId, opts);
-    return this.oneUndo(() => this.putFilesBack(checkpointId, opts), (error) => ({ checkpointId, plan: [], steps: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [error] }));
+  async restoreCheckpointFiles(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "paths" | "reviewed" | "targets"> = {}, chat = this.state.conv): Promise<RestoreFilesResult> {
+    if (opts.dryRun) return this.putFilesBack(checkpointId, opts, chat);
+    return this.oneUndo(() => this.putFilesBack(checkpointId, opts, chat), (error) => ({ checkpointId, plan: [], steps: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [error] }), chat?.id);
   }
 
   /** Chats an Undo, Redo or Go back is writing files for right now. */
   private readonly undoing = new Set<string>();
 
   /** Undo, Redo and Go back run one at a time in a chat: two at once could put the same file back and forth. */
-  private async oneUndo<T>(run: () => Promise<T>, busy: (error: string) => T): Promise<T> {
-    const id = this.state.conv?.id;
+  private async oneUndo<T>(run: () => Promise<T>, busy: (error: string) => T, id = this.state.conv?.id): Promise<T> {
     if (!id) return run();
     if (this.undoing.has(id)) return busy("Wait for the last undo to finish first.");
     this.undoing.add(id);
     try { return await run(); } finally { this.undoing.delete(id); }
   }
 
-  private async putFilesBack(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "paths" | "reviewed" | "targets"> = {}): Promise<RestoreFilesResult> {
+  private async putFilesBack(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "paths" | "reviewed" | "targets">, conv: Conversation | undefined): Promise<RestoreFilesResult> {
     const none = (error: string): RestoreFilesResult => ({ checkpointId, plan: [], steps: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [error] });
-    const conv = this.state.conv;
     if (!conv?.checkpoints?.some((c) => c.id === checkpointId)) return none("That checkpoint is no longer kept.");
     if (!opts.dryRun && this.state.sessions[conv.id]?.running) return none("Wait for the run to finish first.");
     try {
@@ -8030,21 +8218,22 @@ export class Controller {
 
   /**
    * Redo: write the files Undo put back again as the run left them (or as the person had them, for one they chose to
-   * replace), each only while it is still as Undo left it. One changed since is left alone and named.
+   * replace), each only while it is still as Undo left it. One changed since is left alone and named. `only`: just that
+   * file, of a chat that need not be the open one (changesLink.ts).
    */
-  redoCheckpointFiles(checkpointId: string): Promise<ReapplyResult> {
-    return this.oneUndo(() => this.writeFilesAgain(checkpointId), (error) => ({ changed: [], skipped: [], errors: [error] }));
+  redoCheckpointFiles(checkpointId: string, only?: { chat: Conversation; file: string }): Promise<ReapplyResult> {
+    const conv = only?.chat ?? this.state.conv;
+    return this.oneUndo(() => this.writeFilesAgain(checkpointId, conv, only?.file), (error) => ({ changed: [], skipped: [], errors: [error] }), conv?.id);
   }
 
-  private async writeFilesAgain(checkpointId: string): Promise<ReapplyResult> {
+  private async writeFilesAgain(checkpointId: string, conv: Conversation | undefined, only?: string): Promise<ReapplyResult> {
     const none = (error: string): ReapplyResult => ({ changed: [], skipped: [], errors: [error] });
-    const conv = this.state.conv;
     const cp = conv?.checkpoints?.find((c) => c.id === checkpointId);
     if (!conv || !cp?.undone) return none("There is nothing to redo.");
     if (this.state.sessions[conv.id]?.running) return none("Wait for the run to finish first.");
     let r: ReapplyResult;
     try {
-      r = await reapplyScopeFiles(this.byPress(), conv, cp.files, cp.undone.files, checkpointId, cp.undone.mine);
+      r = await reapplyScopeFiles(this.byPress(), conv, cp.files, only === undefined ? cp.undone.files : cp.undone.files.filter((f) => f === only), checkpointId, cp.undone.mine);
     } catch (e) {
       return none(errMessage(e));
     }
@@ -8066,6 +8255,11 @@ export class Controller {
 
   // ---------------------------------------------------------------- Replay (labs): rewind to a message, and undo it
 
+  /** Told to the agent with the person's next message in the open chat (`conv.fileNotes`). A chat at work, or gone, is not told: the agent can look. */
+  private async tellNext(line: string): Promise<void> {
+    await this.editConv((conv) => { conv.fileNotes = [...(conv.fileNotes ?? []), line].slice(-NOTE_LINES); }).catch(() => undefined);
+  }
+
   /** The platform for one press of Undo, Redo or Go back (core/going-back.ts `byThePerson`), saying once when a rule makes Mini ask. */
   private byPress(): UndoPlatform {
     let said = false;
@@ -8074,6 +8268,45 @@ export class Controller {
       said = true;
       try { this.mini.ui.toast?.("One of your rules asks first. Answer in Requests and this goes on."); } catch { /* outside the shell */ }
     });
+  }
+
+  /** Undo a group of changes the agent made together (core/together.ts), newest first; what changed since, and what can't go back, stays and is said. */
+  undoTogether(runId: string, stepId: string): Promise<string | undefined> {
+    return this.oneUndo(async () => {
+      const run = this.state.runs[runId] ?? await this.store.getRun(runId);
+      const conv = this.state.conv;
+      const from = run?.steps.find((x) => x.id === stepId)?.together;
+      if (!run || !conv || !from) return "This is no longer kept.";
+      if (this.state.sessions[conv.id]?.running) return "Wait for the agent to finish first.";
+      const next = structuredClone(run);
+      const together = next.steps.find((x) => x.id === stepId)!.together!;
+      const files = (conv.checkpoints ?? []).flatMap((x) => x.files);
+      // One that was under way when Mini closed may or may not be there.
+      for (const x of together.changes) if (x.state === "making") x.state = "unknown";
+      const back: TogetherChange[] = [];
+      await putGroupBack({
+        p: this.byPress(), together, task: `together:${stepId}`,
+        ctx: conv.projectId ? { workspace: conv.projectWorkspace, project: conv.projectId } : undefined,
+        load: (i) => keptChange(this.store.kv, together.changes[i]!, next.steps, files),
+        onBack: (i) => {
+          const change = together.changes[i]!;
+          back.push(change);
+          const step = next.steps.find((x) => x.id === change.stepId);
+          if (step) step.takenBack = true;
+        },
+      });
+      this.set({ runs: { ...this.state.runs, [runId]: next } });
+      await this.store.saveRun(next);
+      if (back.length) await this.editConv((c) => {
+        noteGroupUndone(c, together, back);
+        const refs = new Set(back.flatMap((x) => x.copies ?? []));
+        for (const cp of c.checkpoints ?? []) {
+          const gone = cp.files.filter((f) => snapshotRefs(f).some((r) => refs.has(r))).map(snapshotName);
+          if (gone.length) cp.undone = { ...cp.undone, at: Date.now(), files: [...new Set([...(cp.undone?.files ?? []), ...gone])] };
+        }
+      }, conv.id);
+      return undefined;
+    }, (error) => error).catch(errMessage);
   }
 
   private replayHost(): ReplayHost {
@@ -8509,8 +8742,9 @@ export class Controller {
     if (this.state.conv?.id !== conv.id) return { ok: false, error: "Open this chat first." };
     const params = noteLookOf(scope);
     if (!params) return { ok: false, error: "Notes can't draw this way back over the note." };
+    const context = worksElsewhere(conv, this.mini.context);
     try {
-      this.mini.ui.openView({ app: NOTES_APP_ID, view: "main", slot: "pane", params } as never);
+      this.mini.ui.openView({ app: NOTES_APP_ID, view: "main", slot: "pane", params, ...(context ? { context } : {}) } as never);
     } catch {
       return { ok: false, error: "Notes could not be opened here." };
     }
@@ -10920,6 +11154,7 @@ export class Controller {
     const convs = await this.store.listConversations().catch(() => undefined);
     if (this.disposed || this.selWorkspace !== workspace || this.mini.context?.workspace !== hostWorkspace) return undefined;
     if (convs) this.set({ convs, chatListRead: undefined });
+    void this.completeMoved(convs);
     void this.loadBotStarted(); // what the bots handed to each other follows the list (nothing is read with no bot)
     this.schedulePoll();
     return convs;

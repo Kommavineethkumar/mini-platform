@@ -18,7 +18,8 @@
 .palette .lp-row:is(:hover, :focus-within) { background: none; }
 .lp-crumb { display: inline-flex; align-items: center; gap: var(--sp-15); flex: none; max-width: 45%; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); background: var(--pill); font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .lp-crumb > :last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lp-arg { display: inline-flex; flex: 1 1 0; min-width: 0; }
+/* Wide enough to read what goes in it; the ones that do not fit beside the name go on the next line of the head. */
+.lp-arg { display: inline-flex; flex: 1 1 130px; min-width: 0; }
 .lp-arg :is(input, select) { width: 100%; min-width: 0; height: 30px; padding: 0 var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--field, transparent); color: var(--ink); font: inherit; font-size: max(var(--field-fs), var(--fs-body)); }
 .lp-arg :is(input, select):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 .lp-arg[data-bad] :is(input, select) { border-color: var(--danger-ink); }
@@ -81,7 +82,9 @@
 
 /* The Actions menu sits over the list, at the foot's end, where its button is. */
 .lp-actions-away { position: absolute; inset: 0; z-index: 1; /* style-ok: over the list inside the launcher only */ }
-.lp-actions { position: absolute; z-index: 2; /* style-ok: over the list inside the launcher only */ inset-inline-end: var(--sp-2); bottom: var(--sp-2); width: min(320px, calc(100% - 2 * var(--sp-2))); max-height: calc(100% - 2 * var(--sp-2)); display: flex; flex-direction: column; border: 1px solid var(--hair); border-radius: var(--c-pop-r, var(--r-lg)); background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow)); overflow: hidden; animation: mini-fade-c var(--dur-fast) var(--ease); }
+.lp-actions { position: absolute; z-index: 2; /* style-ok: over the list inside the launcher only */ inset-inline-end: var(--sp-2); bottom: var(--sp-2); width: min(320px, calc(100% - 2 * var(--sp-2))); max-height: calc(100% - 2 * var(--sp-2)); display: flex; flex-direction: column; border-radius: var(--c-pop-r, var(--r-lg)); background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow)); overflow: hidden; animation: mini-fade-c var(--dur-fast) var(--ease); }
+/* Its edge is the shadow's ring, which More contrast strengthens by itself; forced colours draw no shadow, so there it gets a line. */
+@media (forced-colors: active) { .lp-actions { border: 1px solid CanvasText; } }
 .lp-actions.top { bottom: auto; top: var(--sp-2); }
 .lp-actions-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); }
 .lp-actions-head input { flex: 1; min-width: 0; border: 0; background: transparent; outline: none; color: var(--ink); font: inherit; font-size: max(var(--field-fs), var(--fs-body)); }
@@ -99,3 +102,4 @@
 /* An alias on its row. */
 .lp-alias { flex: none; padding: 0 var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-sm); color: var(--muted); font-size: var(--fs-meta); }
 @media (max-width: 760px) { .lp-crumb { max-width: 60%; } }
+@media (forced-colors: active) { .lp-act[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }

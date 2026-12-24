@@ -1,6 +1,6 @@
 // Taking each file to its app, by the way in that app already has:
-//  - Reader, Schedule and Vault are handed the file itself (`file.bring`, CONTRACT § 5) and show their own next step: Reader
-//    opens it, Schedule and Vault say what they found and ask before anything is saved.
+//  - Most apps are handed the files themselves (`file.bring`, CONTRACT § 5) and show their own next step: Reader opens one, the
+//    others open their import with it, say what they found and ask before anything is saved.
 //  - Notes and the Browser's bookmarks have an import action, run as the person.
 //  - Files and the Editor open what is in the workspace folder, so a copy is written there first, never over a file.
 // A password list goes to Vault's frame and nowhere else.
@@ -8,7 +8,9 @@ import { api, HostError } from "../../api/client";
 import { slimFile, MAX_FILE, MAX_READ, IMPORT_ACTION, UNDO_ACTION, previewNote } from "../../state/movingStore";
 import { activeContext, appById, focusView, layout, openView } from "../../state/store";
 import { sameContext } from "../../state/contextSwitch";
+import { meantFirst } from "../../state/viewsUsed";
 import { callFrame, frameById } from "../bridge";
+import { type BroughtFile, parseBrought } from "@mini/sdk/broughtFile";
 import { APP, freeName, plainName, type AppKey } from "./places";
 import { textOf } from "./recognise";
 import { toBase64 } from "../../pages/settings/packageRead";
@@ -23,8 +25,12 @@ export const BRING = "file.bring";
 const TAKE_MS = 12_000;
 let hands = 0;
 
-/** Open the app and hand it the file. The same `id` goes with every try, so an app that heard twice takes it once. */
-export async function handToApp(key: AppKey, file: File, ms = TAKE_MS): Promise<Outcome> {
+/** Open the app and hand it the file, or all of a folder. The same `id` goes with every try, so an app that heard twice takes it once. */
+export async function handToApp(key: AppKey, brought: File | readonly BroughtFile[], ms = TAKE_MS): Promise<Outcome> {
+  const files = brought instanceof File ? [{ file: brought, path: brought.name }] : parseBrought({ files: brought }), [first] = files ?? [];
+  if (!files || !first) return no("That is more than can be handed over at once. Bring fewer files.");
+  // One file by itself goes as it always did; a list says where each one was.
+  const what = files.length === 1 && first.path === first.file.name ? { file: first.file } : { file: first.file, files };
   const app = APP[key], id = `${Date.now().toString(36)}-${++hands}`;
   const at = showApp(app.id);
   if (!at) return no(`${app.name} could not be opened.`);
@@ -33,17 +39,17 @@ export async function handToApp(key: AppKey, file: File, ms = TAKE_MS): Promise<
     // it is ready a moment before its screen can take anything, so it is asked again until it answers.
     const ctx = frameById(at);
     if (ctx?.appId !== app.id || !ctx.ready) continue;
-    const out = (await callFrame(ctx, BRING, { id, file }, 3000)).output as { taken?: boolean; why?: string; later?: boolean } | null | undefined;
+    const out = (await callFrame(ctx, BRING, { id, ...what }, 3000)).output as { taken?: boolean; why?: string; later?: boolean } | null | undefined;
     if (out?.taken) return { ok: true, note: `Handed to ${app.name}.` };
     if (out?.taken === false && !out.later) return no(out.why || `${app.name} can't take it here right now.`);
   }
-  return no(`${app.name} did not take the file. Update ${app.name} from the Library, or use its own import.`);
+  return no(`${app.name} did not take ${files.length === 1 ? "the file" : "the files"}. Update ${app.name} from the Library, or use its own import.`);
 }
 
 /** The app's view, in front: the one that is open, as its icon in the sidebar would bring it, else a new one. */
 function showApp(appId: string): string | null {
   const main = appById.peek().get(appId)?.manifest.views[0]?.id;
-  const open = layout.peek().items.find((i) => i.appId === appId && i.viewId === main && i.slot !== "sidebar-panel");
+  const open = meantFirst(layout.peek().items.filter((i) => i.appId === appId && i.viewId === main && i.slot !== "sidebar-panel"))[0];
   if (open) { focusView(open.id); return open.id; }
   return openView({ appId, viewId: main });
 }

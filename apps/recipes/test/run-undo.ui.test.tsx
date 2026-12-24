@@ -113,6 +113,22 @@ it("asks first, naming it, when an undo deletes something; Cancel does nothing",
   expect(did().querySelectorAll(".rdid-undo")).toHaveLength(0);
 });
 
+it("answers its question with a no on Escape, and leaves the sheet for the next one", async () => {
+  const onClose = vi.fn();
+  vi.spyOn(api, "run").mockResolvedValue(run() as RunOutput);
+  await act(() => render(<Detail recipe={recipe} actions={ACTIONS} installed={new Set()} onClose={onClose} onEdit={() => {}} onRoutine={() => {}} />, root));
+  await press(buttons("Run")[0]);
+  await press(buttons("Undo this run")[0]);
+  const pressEscape = () => act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); await wait(); });
+  await pressEscape();
+  expect(did().querySelector("fieldset")).toBeNull();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(buttons("Undo this run")[0]);
+  await pressEscape();
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(undoRun).not.toHaveBeenCalled();
+});
+
 it("says why when nothing could be done, and lets the person try again", async () => {
   await afterRun(safe());
   undoRun.mockRejectedValue(Object.assign(new Error("This run is being undone already."), { code: "conflict" }));

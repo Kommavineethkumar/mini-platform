@@ -1,5 +1,6 @@
 import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import { isNotesActor, type KeptList, type KeptListInput } from "@mini/sdk/kept";
+import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { currencyOf, guessCurrency, isCurrency } from "./currencies";
@@ -35,7 +36,7 @@ export type Actions = {
   "belongings.add.v1": { input: ThingFields; output: Changed };
   "belongings.update.v1": { input: ThingFields & { id: string }; output: Changed };
   "belongings.lend.v1": { input: Which & LendFields & { change?: boolean }; output: Changed };
-  "belongings.returned.v1": { input: Which & { on?: string; mistake?: boolean }; output: Changed };
+  "belongings.returned.v1": { input: Which & { on?: string; mistake?: boolean; /** For a widget's button: the loan its row showed. */ loan?: { to: string; since: string } }; output: Changed };
   "belongings.gone.v1": { input: Which & { gone?: boolean }; output: Changed };
   "belongings.delete.v1": { input: Which; output: { name: string; undo: Undo } };
   "belongings.insurance.v1": { input: Record<string, never>; output: InsuranceList & { currency: string } };
@@ -53,6 +54,7 @@ export type Actions = {
   "belongings.currency.set.v1": { input: { currency: string }; output: { currency: string; undo: Undo } };
   "belongings.kept.list.v1": { input: KeptListInput; output: KeptList };
   "belongings.dates.list.v1": { input: DatesInput; output: DatesList };
+  "belongings.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "belongings.remind.v1": { input: Record<string, never>; output: { sent: boolean; text?: string } };
   "belongings.shared.v1": { input: { query?: string }; output: SharedList };
   "belongings.widget.coming.v1": { input: Record<string, never>; output: WidgetData };
@@ -221,7 +223,11 @@ export default defineWorker<Actions>({
 
   async "belongings.returned.v1"(input, ctx) {
     const day = today();
-    const { before, after } = await change(ctx, await idOf(ctx, input), (t) => giveBack(t, input.on, input.mistake === true, day));
+    const { before, after } = await change(ctx, await idOf(ctx, input), (t) => {
+      const shown = input.loan;
+      if (shown && t.loan && (t.loan.to !== shown.to || t.loan.since !== shown.since)) throw problem(`${quoted(t.name)} was lent out again since, so it stays lent.`, "conflict");
+      return giveBack(t, input.on, input.mistake === true, day);
+    });
     return { thing: rowOf(after, day), undo: { action: "belongings.lend.v1", input: { id: after.id, ...before.loan }, title: `${quoted(after.name)} is still lent to ${before.loan?.to}` } };
   },
 
@@ -362,6 +368,12 @@ export default defineWorker<Actions>({
     if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
     const range = parseDatesInput(input), day = today();
     return { icon: "box", dates: datesInRange(thingDates((await readAll(ctx)).map((t) => rowOf(t, day)), day), range) };
+  },
+
+  // By name and place, never a price or a serial number: the list it is shown in may be on a shared screen.
+  async "belongings.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    return linkedItems(input, (await readAll(ctx)).sort(compareNames).map((t) => ({ key: mineKey(t.id), title: t.name, kind: "Belonging", ...(t.place ? { detail: t.place } : {}) })));
   },
 
   async "belongings.remind.v1"(_input, ctx) {

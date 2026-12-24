@@ -13,16 +13,19 @@ use std::sync::Arc;
 
 pub struct HostEnvImpl {
     state: S,
+    /// The only servers `net.fetch` may reach for this call, redirects included (`ask_every.rs`). `None`: what the grant allows.
+    only_to: Option<Arc<Vec<String>>>,
     /// The person-wide store this execution may read for a run of the Agent (personscope.rs `lend`); nearly always none.
     lend: Option<crate::personscope::Lend>,
 }
 
 pub fn host_env(state: &S) -> Arc<dyn HostEnv> {
-    host_env_lending(state, None)
+    host_env_with(state, None, None)
 }
 
-pub(crate) fn host_env_lending(state: &S, lend: Option<crate::personscope::Lend>) -> Arc<dyn HostEnv> {
-    Arc::new(HostEnvImpl { state: state.clone(), lend })
+/// The host's side for one run: what it is lent, and the servers the person allowed it.
+pub(crate) fn host_env_with(state: &S, lend: Option<crate::personscope::Lend>, only_to: Option<Arc<Vec<String>>>) -> Arc<dyn HostEnv> {
+    Arc::new(HostEnvImpl { state: state.clone(), only_to, lend })
 }
 
 impl HostEnvImpl {
@@ -274,8 +277,14 @@ impl HostEnv for HostEnvImpl {
         Box::pin(async move { dispatch::invoke(&state, actor, request).await })
     }
 
-    fn cap(&self, actor: Actor, app_id: String, context: Context, capability: String, op: String, args: Value) -> BoxFuture<'static, MiniResult<CapOutput>> {
+    fn cap(&self, actor: Actor, app_id: String, context: Context, capability: String, op: String, mut args: Value) -> BoxFuture<'static, MiniResult<CapOutput>> {
         let state = self.state.clone();
+        if let (Some(servers), "net.fetch") = (&self.only_to, capability.as_str()) {
+            if !args.is_object() {
+                args = serde_json::json!({});
+            }
+            args["onlyTo"] = serde_json::json!(servers.as_slice());
+        }
         if self.lend.as_ref().is_some_and(|l| l.covers(&actor, &app_id, &capability, &op)) {
             return Box::pin(async move { caps::call_lent(&state, actor, app_id, context, &capability, &op, args).await });
         }
@@ -379,11 +388,12 @@ pub struct HostGateway {
 }
 
 impl ActionGateway for HostGateway {
-    fn list_actions(&self, _actor: Actor) -> BoxFuture<'static, MiniResult<Vec<ActionInfo>>> {
+    fn list_actions(&self, actor: Actor) -> BoxFuture<'static, MiniResult<Vec<ActionInfo>>> {
         let state = self.state.clone();
         Box::pin(async move {
             let ctx = state.current_context()?;
-            list_actions(&state, &ctx)
+            let actions = list_actions(&state, &ctx)?;
+            if actor.is_agentic() { crate::app_limits::offered(&state, actions) } else { Ok(actions) }
         })
     }
 

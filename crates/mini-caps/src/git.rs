@@ -805,7 +805,12 @@ fn exclude_lines(repo: &Repo, comment: &str, lines: &[String]) {
     let common = PathBuf::from(out.stdout.trim());
     let common = if common.is_absolute() { common } else { repo.top.join(common) };
     let file = common.join("info").join("exclude");
-    let cur = std::fs::read_to_string(&file).unwrap_or_default();
+    let cur = match std::fs::read_to_string(&file) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        // Lines Mini cannot read are still the person's: never written over.
+        Err(_) => return,
+    };
     let new: Vec<&String> = lines.iter().filter(|line| !cur.lines().any(|l| l.trim() == line.as_str())).collect();
     if new.is_empty() { return; }
     let _ = std::fs::create_dir_all(common.join("info"));
@@ -815,7 +820,7 @@ fn exclude_lines(repo: &Repo, comment: &str, lines: &[String]) {
         text.push_str(line);
         text.push('\n');
     }
-    let _ = std::fs::write(&file, text);
+    let _ = crate::fs::save(&file, text.as_bytes());
 }
 
 /// Keep `.mini/worktrees/` out of the main checkout's status without touching tracked files.

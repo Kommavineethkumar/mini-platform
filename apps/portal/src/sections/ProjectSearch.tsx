@@ -1,9 +1,10 @@
 // "Search this project" (Prompt 24): a tab in the project sheet. Searches only this project's shared task titles,
 // published notes and research packets (PORTAL_API § Search this project). Every result says where it came from and
 // whether it is historical; opening one or sending picked ones to the Agent rechecks them first, so nothing revoked,
-// hidden or moved since the search is shown or handed over.
+// hidden or moved since the search is shown or handed over. Above them, as one types, stands what the team is working from
+// (TeamItems.tsx): opened in its own app like everywhere else, and never picked for the Agent, whose recheck knows portal records only.
 import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Field, KV, Pill, Who, ago } from "@mini/kit";
+import { Button, Dialog, Field, KV, Pill, Section, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini, toPortalError } from "../host";
 import { EmptyState, Note, toast } from "../kitx";
@@ -13,13 +14,30 @@ import {
   MAX_AGENT_SOURCES, SOURCE_LABEL, agentHandoff, cleanQuery, currentOf, prunePicks, recheck, togglePick,
   type Checked, type Dropped, type ProjectSearch as SearchData, type SearchResult,
 } from "../projectsearch";
-import { fmtTime } from "../util";
+import { useSession } from "../session";
+import { TEAM_LIMIT, findRows, itemText, placesOf } from "../teamItems";
+import { bare, fmtTime } from "../util";
 import { SnapshotBody } from "./Shared";
+import { ItemRows, NotChecked, rowOf, useTeamItems } from "./TeamItems";
 
 const ICON = { task: "check", note: "doc", packet: "book" } as const;
 
 export function ProjectSearch(props: { projectId: string; projectName: string }) {
-  return <SearchView key={props.projectId} {...props} />;
+  const s = useSession();
+  return <SearchView key={JSON.stringify([s.account, s.me.user.id, s.org.id, props.projectId])} {...props} />;
+}
+
+const GONE = "You no longer have access to this project.";
+
+/** What the team is working from here whose title or note holds the words typed. The project's Home has mostly read it already, and that serves however old it is; else it is read once something is typed. */
+function useWorkingFrom(projectId: string, q: string) {
+  const s = useSession(), id = bare(projectId), typed = q.trim() !== "";
+  const at = placesOf(s.org.workspaces).filter((p) => p.place.kind === "project" && p.place.id === id);
+  const asked = useRef(false);
+  if (typed) asked.current = true;
+  const { reads, failed, loading, again } = useTeamItems(at, at.length > 0 && asked.current, Infinity);
+  const rows = typed ? (reads ?? []).flatMap(({ read }) => findRows(read.items, q, itemText).map((i) => rowOf(i, read))) : [];
+  return { rows, failed: typed && failed, loading, again };
 }
 
 function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>[0]) {
@@ -27,6 +45,9 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
   const [q, setQ] = useState("");
   const [data, setData] = useState<SearchData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Said by the Portal, and true until it answers a search again: nothing of the project is shown meanwhile.
+  const [gone, setGone] = useState(false);
+  const working = useWorkingFrom(projectId, q);
   const [picked, setPicked] = useState<string[]>([]);
   const currentPicks = useRef<string[]>([]);
   const choosePicks = (next: string[]) => { currentPicks.current = next; setPicked(next); };
@@ -97,7 +118,7 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
       const r = await api.projectSearch(projectId, cleanQuery(text), owner.signal);
       if (!ownsSearch()) return;
       resultRevision.current = revision;
-      setData(r);
+      setData(r); setGone(false);
       choosePicks(prunePicks(currentPicks.current, r.results));
     } catch (e: any) {
       if (!ownsSearch()) return;
@@ -107,7 +128,8 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
       setData(null);
       // An interrupted refresh hides old results. Keep only the picks for this query until a fresh result can prune them.
       if (!retryable) choosePicks([]);
-      setError(failure.code === "not_found" ? "You no longer have access to this project." :
+      setGone(failure.code === "not_found");
+      setError(failure.code === "not_found" ? GONE :
         retryable && currentPicks.current.length ? `${failure.message} Search again to recover picks that are still available.` : failure.message);
     } finally {
       if (searchOwner.current === owner) {
@@ -126,7 +148,7 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
       if (!current(revision) || !stillHere()) return null;
       if (!r.fresh) {
         setData(null); choosePicks([]); setOpen(null); setDropped([]);
-        setError("You no longer have access to this project.");
+        setGone(true); setError(GONE);
         return null;
       }
       const omitted = new Set(r.dropped.map(({ result }) => result.id));
@@ -208,8 +230,14 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
         </div>
         <Button kind="primary" disabled={busy || searchingRevision !== undefined} onClick={() => void search()}>Search</Button>
       </div>
-      <Note icon="lock">Only what is shared in this project: task titles, published notes and research packets. Private notes, workspace-only snapshots and other projects never show here.</Note>
+      <Note icon="lock">Only what is shared in this project: task titles, published notes, research packets and what the team is working from. Private notes, workspace-only snapshots and other projects never show here.</Note>
 
+      {!gone && (working.rows.length > 0 || working.failed) && (
+        <Section title="What we are working from" sub={working.rows.length > TEAM_LIMIT ? `${TEAM_LIMIT} of ${working.rows.length}` : undefined}>
+          {working.rows.length > 0 && <ItemRows rows={working.rows.slice(0, TEAM_LIMIT)} label={`What people in ${projectName} are working from that matches`} />}
+          {working.failed && <NotChecked words={working.rows.length ? "Some of this could not be checked." : "This could not be checked."} checking={working.loading} onRetry={() => void working.again()} />}
+        </Section>
+      )}
       {dropped.length > 0 && (
         <div role="status" class="hint" style={{ color: "var(--warn-ink, var(--muted))", fontSize: "var(--pt-fs-sm)" }}>
           {dropped.length === 1 ? "1 result was left out" : `${dropped.length} results were left out`}: {[...new Set(dropped.map(d => d.reason))].join(" ")}
@@ -220,7 +248,7 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
         : !data ? null
         : results.length === 0 && dropped.length ? <EmptyState icon="search" title="No results could be verified" />
         : results.length === 0 && searchingRevision !== undefined ? null
-        : results.length === 0 ? <EmptyState icon="search" title="Nothing found" sub={data.query ? `No shared task, note or packet in ${data.project.name || projectName} matches "${data.query}".` : "No shared task titles, published notes or research packets were returned for this project."} />
+        : results.length === 0 ? <EmptyState icon="search" title={working.rows.length ? "Nothing else found" : "Nothing found"} sub={data.query ? `No shared task, note or packet in ${data.project.name || projectName} matches "${data.query}".` : "No shared task titles, published notes or research packets were returned for this project."} />
         : (
           <>
             <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>

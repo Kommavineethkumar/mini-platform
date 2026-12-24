@@ -11,8 +11,8 @@
 //   --exit-scale          the scale it shrinks to (default 1)
 // Reduced motion keeps the fade and drops travel and scale; motion off leaves no copy. Only out-of-flow elements
 // (fixed or absolute) leave one: a copy of an in-flow element would push its neighbours about.
-import type { RefObject } from "preact";
-import { useLayoutEffect } from "preact/hooks";
+import type { RefCallback, RefObject } from "preact";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { copyLeaves } from "./flight";
 import { motionLevel } from "./motion";
 
@@ -36,7 +36,7 @@ function toMs(raw: string, fallback: number): number {
 function neuter(ghost: HTMLElement): void {
   const all = [ghost, ...ghost.querySelectorAll<HTMLElement>("*")];
   for (const n of all) {
-    for (const a of ["id", "name", "for", "autofocus", "data-testid", "aria-live", "aria-labelledby", "aria-describedby", "aria-controls", "aria-activedescendant"]) n.removeAttribute(a);
+    for (const a of ["id", "name", "for", "autofocus", "data-testid", "aria-live", "aria-labelledby", "aria-describedby", "aria-modal", "aria-controls", "aria-activedescendant"]) n.removeAttribute(a);
     const tag = n.tagName;
     if (tag === "IFRAME" || tag === "EMBED" || tag === "OBJECT" || tag === "VIDEO" || tag === "AUDIO") { n.removeAttribute("src"); n.removeAttribute("srcdoc"); n.removeAttribute("data"); n.removeAttribute("autoplay"); }
   }
@@ -48,6 +48,14 @@ function scrolls(el: HTMLElement): [number, number, number][] {
   const all = [el, ...el.querySelectorAll<HTMLElement>("*")];
   all.forEach((n, i) => { if (n.scrollTop || n.scrollLeft) out.push([i, n.scrollLeft, n.scrollTop]); });
   return out;
+}
+
+/** A copy of `el` as it looks now. The browser copies what was typed and ticked, but a select in the copy goes back to its first choice. Internal to the kit. */
+export function sameLook(el: HTMLElement): HTMLElement {
+  const copy = el.cloneNode(true) as HTMLElement;
+  const picked = el.querySelectorAll("select");
+  if (picked.length) copy.querySelectorAll("select").forEach((s, i) => { s.selectedIndex = picked[i]?.selectedIndex ?? -1; });
+  return copy;
 }
 
 /**
@@ -65,7 +73,9 @@ export function leaveGhost(el: HTMLElement): HTMLElement | null {
   if (cs.getPropertyValue("--exit").trim() !== "on") return null;
   if (cs.display === "none" || cs.visibility === "hidden" || (cs.position !== "fixed" && cs.position !== "absolute")) return null;
   // A menu sits in its own portal host, which goes with it: the copy goes beside the host instead (same stacking context).
-  const at = el.parentElement?.classList.contains("mini-portal") ? el.parentElement : el;
+  // Any other plain box that goes with what it holds says so with `data-exit-host`.
+  const host = el.parentElement;
+  const at = host && (host.classList.contains("mini-portal") || host.hasAttribute("data-exit-host")) ? host : el;
   const parent = at.parentElement;
   if (!parent) return null;
 
@@ -81,7 +91,7 @@ export function leaveGhost(el: HTMLElement): HTMLElement | null {
   const travel = moves ? ` translate(${prop("--exit-x", "0px")}, ${prop("--exit-y", "0px")}) scale(${prop("--exit-scale", "1")})` : "";
   const at0 = scrolls(el);
 
-  const ghost = el.cloneNode(true) as HTMLElement;
+  const ghost = sameLook(el);
   neuter(ghost);
   ghost.setAttribute("data-exit", "");
   ghost.setAttribute("aria-hidden", "true");
@@ -131,7 +141,7 @@ export interface RowPlace { x: number; y: number; w: number; h: number; cells?: 
 function rowAlone(row: HTMLElement, body: HTMLElement | null, at: RowPlace): HTMLElement {
   const table = (body?.closest("table")?.cloneNode(false) ?? document.createElement("table")) as HTMLElement;
   const group = table.appendChild((body && body.tagName !== "TABLE" ? body.cloneNode(false) : document.createElement("tbody")) as HTMLElement);
-  const copy = group.appendChild(row.cloneNode(true) as HTMLElement);
+  const copy = group.appendChild(sameLook(row));
   copy.style.height = `${at.h}px`;
   // The row's own fill, line and cells stay; what frames the whole table does not belong around one row.
   Object.assign(table.style, { tableLayout: "fixed", borderSpacing: "0", minWidth: "0", maxWidth: "none", border: "0", padding: "0", background: "none", boxShadow: "none" });
@@ -155,7 +165,7 @@ export function leaveRow(row: HTMLElement, parent: HTMLElement | null, at: RowPl
   const near = parent?.isConnected ? parent : root;
   const host = cell ? near?.closest("table")?.parentElement ?? near : near;
   if (!host) return null;
-  const copy = cell ? rowAlone(row, parent, at) : row.cloneNode(true) as HTMLElement;
+  const copy = cell ? rowAlone(row, parent, at) : sameLook(row);
   neuter(copy);
   for (const n of [copy, ...copy.querySelectorAll("[data-flip-key]")]) n.removeAttribute("data-flip-key");
   copy.setAttribute("data-exit", "");
@@ -211,4 +221,19 @@ export function useExit(ref: RefObject<HTMLElement | null>): void {
     const first = ref.current;
     return () => { const el = ref.current ?? first; if (el) leaveGhost(el); };
   }, []);
+}
+
+/**
+ * The same for a surface its component only sometimes draws (`{open && <div ref={leaving} … />}`): the element this ref is on leaves
+ * its copy when it goes, whether the component stays or goes with it. One per element. `ref` is filled too, for a component that
+ * also needs the element.
+ */
+export function useLeaving<T extends HTMLElement>(ref?: { current: T | null }): RefCallback<T> {
+  const cb = useRef<RefCallback<T> | null>(null);
+  cb.current ??= (el) => {
+    if (ref) ref.current = el;
+    if (!el) return;
+    return () => { leaveGhost(el); if (ref) ref.current = null; };
+  };
+  return cb.current;
 }

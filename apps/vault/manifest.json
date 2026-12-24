@@ -7,7 +7,7 @@
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Manage vault items, generate live 2FA codes, and browse saved metadata.",
+  "description": "Keep logins, API keys and private notes locked on this computer, make strong passwords, and get your 2FA codes.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": {
@@ -30,7 +30,7 @@
   "capabilities": [
     {
       "id": "vault",
-      "reason": "Manage vault items, generate live 2FA codes, and browse saved metadata."
+      "reason": "See, add, change and delete the items in your vault, and get your 2FA codes."
     },
     {
       "id": "storage.kv",

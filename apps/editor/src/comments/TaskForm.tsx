@@ -1,5 +1,6 @@
 // Comments on a line (Labs, `labsComments`): the small form that makes a task on the Board from a comment (task.ts). It says what the
 // Board will show before anything is sent.
+import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, ErrorNote, Field, LinkButton, Select } from "@mini/kit";
 import type { Desk } from "./desk";
@@ -20,7 +21,8 @@ export function TaskForm({ desk, team, thread, id, canWrite, onClose }: { desk: 
     making.current = true; setBusy(true); setError(null);
     const out = await desk.makeTask(id, title, who, lines);
     making.current = false;
-    if (!live.current) return;
+    // Closed on the way: that there is no task still has to be said.
+    if (!live.current) { if (out.is === "refused") mini.ui.toastError(out.why); return; }
     setBusy(false);
     if (out.is === "made") onClose();
     else if (out.is === "refused") setError(out.why);
@@ -33,7 +35,7 @@ export function TaskForm({ desk, team, thread, id, canWrite, onClose }: { desk: 
         <Field label="Title" value={title} disabled={busy} autoFocus required onInput={(v) => setTitle(v.slice(0, TITLE_MAX))} onEnter={() => void make()} />
         <div>
           <Select label="For" value={who} disabled={busy || !Array.isArray(people)} options={people === "asking" ? [{ value: "", label: "Finding the people here…" }] : whoOptions(list, me)} onChange={setWho} />
-          {people === "failed" && <p class="ed-cm-formnote" role="status">The people here could not be read. You can still make the task for no one yet. <LinkButton size="inline" onClick={ask}>Try again</LinkButton></p>}
+          {people === "failed" && <p class="ed-cm-formnote" role="status">The list of people comes from the Board, which can't be read right now. You can still make the task for no one yet. <LinkButton size="inline" onClick={ask}>Try again</LinkButton></p>}
         </div>
         <Checkbox checked={lines} disabled={busy} onChange={setLines} label="Include the lines" sub={thread && lines ? <span class="ed-cm-formlines">{drawn(thread.anchor.quote)}{thread.anchor.cut ? "…" : ""}</span> : undefined} />
         {thread && lines && thread.anchor.quote.split("\n").some(mayHoldSecret) && <p class="ed-cm-formwarn" role="alert">One of these lines looks like it holds a password or a key. Everyone on the Board would see it.</p>}

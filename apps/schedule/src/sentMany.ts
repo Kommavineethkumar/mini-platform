@@ -3,7 +3,7 @@
 // reader as a typed event (typeEvent.ts), so English words for days, and it takes a line for no more than it says: a time under a
 // line that is only a day belongs to that day, and a line without a time is a whole day, or one event over the days it names ("Jan 5 to 9").
 import { dateInput, minuteOfInput, timeInput, type Draft } from "./form";
-import { LIMITS, MINUTE, atMinute, dayFromKey, daysBetween, startOfDay, type Person, type ScheduleEvent, type Stored, type WeekStart } from "./model";
+import { LIMITS, MINUTE, atMinute, dayFromKey, daysBetween, startOfDay, type Person, type Repeat, type ScheduleEvent, type Stored, type WeekStart } from "./model";
 import { cutTo } from "./origin";
 import { CLOCK_WORDS, DAY_WORDS, bare, plainDates, spokenTimes, type Sent } from "./sentIn";
 import { readStretch } from "./stretch";
@@ -32,16 +32,22 @@ export interface ManyRow {
   include: boolean;
   /** An event of this name is there at this time already. */
   there: boolean;
+  /** From a web page (fromPage.ts). What the page says beside the date, in place of the line; what the person should look at first; and what the event keeps in its notes. */
+  said?: string; check?: string; notes?: string;
+  /** Its hours are as the page writes them, with no time zone named. */
+  floating?: true;
+  /** How it comes back, when the page says so. */
+  repeat?: Repeat; every?: number; until?: string; count?: number;
 }
 export interface Many { rows: ManyRow[]; /** Lines whose day is over. */ past: number; /** Lines past the first {@link MANY_MAX}. */ rest: number; /** Most of the text is such lines: a list, and not a text that mentions days. */ list: boolean }
 
 /** "6pm: Light", "10:00: Check in": the colon is no part of the time. */
 const AFTER_TIME = /(\d\s*[ap]\.?m\.?|\d[:.]\d\d)\s*:(?=\s)/gi;
 /** What is left of a line once its day and time are out: a name, without the dashes, bars and brackets that held them apart. */
-const nameOf = (t: Typed): string => cutTo(t.title.replace(/^[\s,;:|.()–—-]+/, "").replace(/[\s,;:|(–—-]+$/, "").replace(/\(\s*\)/g, "").replace(/\s+/g, " ").trim(), LIMITS.title);
+export const nameOf = (t: Typed): string => cutTo(t.title.replace(/^[\s,;:|.()–—-]+/, "").replace(/[\s,;:|(–—-]+$/, "").replace(/\(\s*\)/g, "").replace(/\s+/g, " ").trim(), LIMITS.title);
 const names = (s: string): boolean => /\p{L}{2}/u.test(s);
 /** "Day 3", "Week 2", "Date": words that count the days and name nothing. */
-const COUNTS = /^(?:day|week|session|lesson|round|matchday|date|when)\s*\d*$/i;
+export const COUNTS = /^(?:day|week|session|lesson|round|matchday|date|when)\s*\d*$/i;
 
 /** The events the words of `s` name, line by line, soonest as they are written. */
 export function findMany(s: Pick<Sent, "text" | "title" | "reads">, o: { now: number; weekStart: WeekStart; stored: readonly Stored[] }): Many {
@@ -110,7 +116,9 @@ export function rowEvent(r: ManyRow, o: { host: Person; from: Draft["from"] }): 
   return {
     title, kind: "meeting", ...(r.start ? { start, end: start + long * MINUTE } : wholeSpan(day, (r.last ? dayFromKey(r.last) : null) ?? day)), host: o.host, attendees: [],
     // A line longer than a name may be is kept whole.
-    ...(r.line.length > LIMITS.title ? { notes: r.line } : {}), ...(o.from ? { from: o.from } : {}),
+    ...(r.notes ? { notes: r.notes } : r.line.length > LIMITS.title ? { notes: r.line } : {}), ...(o.from ? { from: o.from } : {}),
+    // A repeating event is on one day at a time.
+    ...(r.repeat && r.repeat !== "none" && !r.last ? { repeat: r.repeat, ...(r.every && r.every > 1 ? { every: r.every } : {}), ...(r.until ? { until: r.until } : {}), ...(r.count ? { count: r.count } : {}) } : {}),
   };
 }
 

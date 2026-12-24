@@ -100,7 +100,7 @@ describe("typing, with the preview, the problems, the save and undo", () => {
     expect(need(root, "root").querySelector(".ed-issues")).toBeNull();
     await type(css, ".x {\n  color: #ff0000;\n}\n" + css.value);
     expect(need(root, "root").querySelector(".ed-issues")?.textContent).toContain("src/styles.css line 2 writes the colour #ff0000");
-    await click("Readiness");
+    await click("Check before sharing");
     expect(need(root, "root").textContent).toContain("Line 2: color uses #ff0000");
   });
 });

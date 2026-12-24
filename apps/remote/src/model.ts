@@ -1,7 +1,8 @@
 // Pure logic shared by the Remote UI and its worker: which app the Touch Bar follows, how an app's actions are laid
 // out, the forms generated from action schemas, pins, and the status line / widget the worker returns.
 // No SDK imports here: the worker bundle must stay dependency-free.
-import { daysSaid, readDays } from "@mini/types/reminderDays";
+import { readAbout, type ReminderAbout } from "@mini/types/reminderAbout";
+import { readDays, readRepeats, repeatSaid, type Repeats } from "@mini/types/reminderDays";
 import {
   REMOTE_APP_ID,
   type RemoteActionSchema,
@@ -18,7 +19,10 @@ import { takeToPhone } from "./tophone";
 import { takeTodayDigest } from "./today";
 import { takePadDigest } from "./phonepad";
 import { takeStatusDigest } from "./mystatus";
+import { takeCheckinDigest } from "./checkinpad";
 import { takeMatesDigest } from "./mates";
+import { takeChangesDigest } from "./changes";
+import { takeShelfDigest } from "./teamshelf";
 import { takeTeamDigest } from "./teamcard";
 
 export const AGENT_APP_ID = "dev.mini.agent";
@@ -63,6 +67,16 @@ export function fmtCountdown(ms: number): string {
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`;
 }
 
+/** What an entry's clock says now, as on the computer: what is left, how long it has run, or where a paused one stands. Null when it has none. */
+export function activityClock(a: Pick<RemoteLiveActivity, "kind" | "startedAt" | "endsAt" | "compact">, now: number): string | null {
+  if (a.endsAt) return fmtCountdown(a.endsAt - now);
+  if (a.compact?.text) return a.kind === "timer" ? a.compact.text : null;
+  return countsUp(a) ? fmtCountdown(Math.floor(Math.max(0, now - a.startedAt!) / 1000) * 1000) : null;
+}
+const countsUp = (a: Pick<RemoteLiveActivity, "kind" | "startedAt">): boolean => !!a.startedAt && ["timer", "recording", "call"].includes(a.kind);
+/** Whether that clock moves by itself. */
+export const clockMoves = (a: Pick<RemoteLiveActivity, "kind" | "startedAt" | "endsAt" | "compact">): boolean => !!a.endsAt || (countsUp(a) && !a.compact?.text);
+
 export const REMINDER_SET = "platform.reminder.set.v1";
 /** The lengths a phone offers for a timer, in minutes. */
 export const TIMER_MINUTES = [5, 10, 15, 25, 45, 60] as const;
@@ -75,19 +89,25 @@ export function timerInput(minutes: number, name: string, now = Date.now()): { t
 
 export const REMINDER_LIST = "platform.reminder.list.v1", REMINDER_REMOVE = "platform.reminder.remove.v1";
 /** A reminder kept on the computer. `repeat`: the computer's words for how it repeats, null for one that comes once. */
-export interface PhoneReminder { id: string; text: string; repeat: string | null; at: number | null; every?: string; daily?: string; days?: number[] }
+export interface PhoneReminder { id: string; text: string; repeat: string | null; at: number | null; every?: string; daily?: string; days?: number[]; repeats?: Repeats; day?: number; timeZone?: string; about?: ReminderAbout }
 /** The answer of `platform.reminder.list.v1`, soonest first. */
 export function readReminders(out: unknown): PhoneReminder[] {
   const list = isObj(out) && Array.isArray(out.reminders) ? out.reminders : [];
   return list.flatMap((r: unknown) => (isObj(r) && typeof r.id === "string" && r.id && typeof r.text === "string"
     ? [{ id: r.id, text: r.text, repeat: r.when === "Once" ? null : typeof r.when === "string" && r.when ? r.when : "Repeats", at: typeof r.nextAt === "number" ? r.nextAt : null,
-      ...(typeof r.every === "string" ? { every: r.every } : {}), ...(typeof r.daily === "string" ? { daily: r.daily, ...(readDays(r.days) ? { days: readDays(r.days) } : {}) } : {}) }] : []))
+      ...(typeof r.every === "string" ? { every: r.every } : {}), ...(typeof r.daily === "string" ? { daily: r.daily, ...(readDays(r.days) ? { days: readDays(r.days) } : {}) } : {}),
+      ...(readRepeats(r.repeats) ? { repeats: readRepeats(r.repeats), ...(typeof r.day === "number" ? { day: r.day } : {}), ...(typeof r.timeZone === "string" ? { timeZone: r.timeZone } : {}) } : {}), ...(readAbout(r.about) ? { about: readAbout(r.about) } : {}) }] : []))
     .sort((a, b) => (a.at ?? Number.POSITIVE_INFINITY) - (b.at ?? Number.POSITIVE_INFINITY));
 }
 /** What sets a reminder again as it was, or null when it cannot be. A daily one keeps the zone it was set in, wherever the phone is. */
 export function putBackInput(r: PhoneReminder): Record<string, unknown> | null {
+  const input = whenInput(r);
+  return input && r.about ? { ...input, about: r.about } : input;
+}
+function whenInput(r: PhoneReminder): Record<string, unknown> | null {
   if (!r.repeat) return r.at === null ? null : { id: r.id, text: r.text, at: new Date(r.at).toISOString() };
   if (r.every) return { id: r.id, text: r.text, every: r.every };
+  if (r.repeats) return r.at === null ? null : { id: r.id, text: r.text, at: new Date(r.at).toISOString(), repeats: r.repeats, ...(r.day ? { day: r.day } : {}), ...(r.timeZone ? { timeZone: r.timeZone } : {}) };
   const t = /^(\d\d):(\d\d)$/.exec(r.daily ?? "");
   if (!t || r.at === null) return null;
   const next = new Date(r.at), off = Number(t[1]) * 60 + Number(t[2]) - (next.getUTCHours() * 60 + next.getUTCMinutes());
@@ -103,7 +123,17 @@ export function momentLabel(at: number, now = Date.now()): string {
 /** When a reminder shows, as the Reminders page on the computer says it. */
 export function reminderWhen(r: PhoneReminder, now = Date.now()): string {
   if (!r.repeat) return r.at === null ? "" : momentLabel(r.at, now);
-  return r.at === null ? r.repeat : r.daily ? `Every ${daysSaid(r.days)} at ${clockOf(r.at)}` : `${r.repeat}, next ${clockOf(r.at)}`;
+  return r.at === null ? r.repeat : repeatSaid(r, r.at, clockOf) ?? `${r.repeat}, next ${clockOf(r.at)}`;
+}
+export type HowOften = "once" | "day" | "week" | "month" | "year";
+export const HOW_OFTEN: readonly (readonly [HowOften, string])[] = [["once", "Once"], ["day", "Every day"], ["week", "Every week"], ["month", "Every month"], ["year", "Every year"]];
+/** What sets a reminder for a moment picked on the phone, and what the phone says about it. The time stays the phone's own. */
+export function reminderInput(text: string, at: number, often: HowOften): { input: Record<string, unknown>; said: string } {
+  const d = new Date(at), p = (n: number) => String(n).padStart(2, "0"), iso = d.toISOString();
+  if (often === "once") return { input: { text, at: iso }, said: momentLabel(at).replace(/^To/, "to") };
+  if (often === "month" || often === "year") return { input: { text, at: iso, repeats: often, timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone }, said: (repeatSaid({ repeats: often }, at, clockOf) ?? "").replace(/^E/, "e") };
+  const daily = `${p(d.getHours())}:${p(d.getMinutes())}`, days = often === "week" ? [d.getDay()] : undefined;
+  return { input: { text, daily, ...(days ? { days } : {}), tzOffsetMinutes: -d.getTimezoneOffset() }, said: (repeatSaid({ daily, days }, at, clockOf) ?? "").replace(/^E/, "e") };
 }
 /** The moments offered at one press: this evening while it is still ahead, and tomorrow morning. */
 export function moments(now = Date.now()): { label: string; at: number }[] {
@@ -112,6 +142,14 @@ export function moments(now = Date.now()): { label: string; at: number }[] {
 }
 /** A date field's own words for a moment, in the phone's zone. */
 export const fieldTime = (t: number): string => { const d = new Date(t), p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+
+/** A timer or reminder whose time came while the phone was open, by the name it had while it ran. */
+export interface WentOffOne { key: string; title: string; at: number }
+/** What sets it again. Null for another app's timer, and for one the computer gave no name because someone else may be looking there. */
+export function againInput(w: WentOffOne, minutes: number, now = Date.now()): { text: string; at: string } | null {
+  if (!w.key.startsWith("core.timer/") || w.title === "Timer") return null;
+  return timerInput(minutes, /^\d+-(?:minute|hour) timer$/.test(w.title) ? "" : w.title, now);
+}
 
 /** What the phone's first screen lists as running: everything live on the computer, less the Agent's runs when each has its own card. */
 export function runningNow(s: RemoteSnapshot, runCards: boolean): RemoteLiveActivity[] {
@@ -159,9 +197,12 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
   const team = takeTeamDigest(pad.rest);
   const mystatus = takeStatusDigest(team.rest);
   const mates = takeMatesDigest(mystatus.rest);
-  const held = takeToPhone(mates.rest);
+  const checkin = takeCheckinDigest(mates.rest);
+  const changes = takeChangesDigest(checkin.rest);
+  const shelf = takeShelfDigest(changes.rest);
+  const held = takeToPhone(shelf.rest);
   const day = takeTodayDigest(held.rest);
-  const status = { rest: day.rest, today: day.digest, tophone: held.digest, digest: hand.digest, sayland: said.digest, runcard: cards.digest, phonepad: pad.digest, team: team.digest, mystatus: mystatus.digest, mates: mates.digest };
+  const status = { rest: day.rest, today: day.digest, tophone: held.digest, digest: hand.digest, sayland: said.digest, runcard: cards.digest, phonepad: pad.digest, team: team.digest, mystatus: mystatus.digest, mates: mates.digest, checkin: checkin.digest, changes: changes.digest, shelf: shelf.digest };
   const relayRaw = isObj(s.relayShell) ? s.relayShell : null;
   const relayShell = relayRaw && typeof relayRaw.relaySession === "string" && relayRaw.relaySession
     ? {
@@ -200,7 +241,7 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
     tophone: status.tophone,
     today: status.today,
     phonepad: status.phonepad,
-    team: status.team, mystatus: status.mystatus, mates: status.mates,
+    team: status.team, mystatus: status.mystatus, mates: status.mates, checkin: status.checkin, changes: status.changes, shelf: status.shelf,
   };
 }
 
@@ -316,6 +357,27 @@ export function isFeedAction(app: RemoteAppDescriptor, a: RemoteActionSchema): b
 export const isReader = (a: Pick<RemoteActionSchema, "sideEffect" | "handler" | "title">) =>
   a.sideEffect === "none" && (a.handler === "worker" || /^(list|read) /i.test(a.title));
 
+/** Titles that begin something: "Add a bill", "Start a new note", "Open a new tab". */
+const STARTS = /^(add|ask|create|draw|draft|find|join|log|make|new|open|plan|post|record|save|say|search|set|start|take|write)\b/i;
+/** A required input a person has no way to know or type: an item's id, a list, a whole document. */
+const cannotType = (schema: unknown) => {
+  const props = isObj(schema) && isObj(schema.properties) ? schema.properties : {};
+  return requiredKeys(schema).some((k) => /^(id|key|item|doc)s?$|(Id|Ids|Key|Hash|Version)$/.test(k) || ["array", "object"].includes(String((props[k] as { type?: unknown } | undefined)?.type)));
+};
+const NOT_EVERYDAY = 4;
+/**
+ * How soon a person would want an action on the bar, 0 first. The host's list is written for agents, in the app's own order, so
+ * "Read one event" and "Delete a chore" stand among the few things somebody opens an app for.
+ */
+export function everydayRank(a: Pick<RemoteActionSchema, "title" | "input" | "sideEffect" | "handler" | "previewed">): number {
+  if (a.sideEffect === "destructive" || cannotType(a.input)) return NOT_EVERYDAY;
+  // What only reads is of use on a screen (an app's own "Open search"), not as an answer nobody sees.
+  if (a.sideEffect === "none" && (a.handler !== "ui" || isReader(a))) return NOT_EVERYDAY;
+  // One the app's worker runs with nothing to say is mostly made for a schedule ("Send the morning reminder"): it only fills room.
+  if (a.handler !== "ui" && runsAtOnce(a)) return 3;
+  return STARTS.test(a.title) ? 0 : runsAtOnce(a) ? 1 : 2;
+}
+
 export interface TopbarEntry { topbar: RemoteTopbarAction; action?: RemoteActionSchema }
 
 export interface ActionLayout {
@@ -329,7 +391,9 @@ export interface ActionLayout {
   readers: RemoteActionSchema[];
   /** Actions that need input: a form first. */
   inputs: RemoteActionSchema[];
-  /** Every pressable action (pinned, quick and input ones), for the deck's full list. */
+  /** Of the quick and input ones, what a person would press first, best first: it needs no id, deletes nothing, and changes something. */
+  everyday: RemoteActionSchema[];
+  /** Every pressable action (pinned, quick and input ones), for the deck's full list: what a person would start with first. */
   all: RemoteActionSchema[];
 }
 
@@ -365,7 +429,7 @@ export function togglePin(pins: Pins, appId: string, actionId: string, pinned?: 
 }
 
 export function categorizeActions(app: RemoteAppDescriptor | null, pins: Pins = {}): ActionLayout {
-  if (!app) return { topbar: [], pinned: [], quick: [], readers: [], inputs: [], all: [] };
+  if (!app) return { topbar: [], pinned: [], quick: [], readers: [], inputs: [], everyday: [], all: [] };
   const byId = new Map(app.actions.map((a) => [a.id, a]));
   const topbar = [...app.topbarActions.filter((t) => !t.hidden), ...app.topbarActions.filter((t) => t.hidden)].map((t) => ({ topbar: t, action: byId.get(t.action) }));
   const pinIds = pins[app.id] ?? [];
@@ -378,7 +442,10 @@ export function categorizeActions(app: RemoteAppDescriptor | null, pins: Pins = 
   const quick = oneTap.filter((a) => !isReader(a));
   const readers = oneTap.filter(isReader);
   const inputs = rest.filter((a) => !runsAtOnce(a));
-  return { topbar, pinned, quick, readers, inputs, all: [...pinned, ...rest] };
+  const ranked = rest.filter((a) => everydayRank(a) < NOT_EVERYDAY);
+  const everyday = ranked.filter((a) => quick.includes(a) || inputs.includes(a)).sort((a, b) => everydayRank(a) - everydayRank(b));
+  const later = rest.filter((a) => !everyday.includes(a));
+  return { topbar, pinned, quick, readers, inputs, everyday, all: [...pinned, ...everyday, ...later.filter((a) => a.sideEffect !== "none"), ...later.filter((a) => a.sideEffect === "none")] };
 }
 
 /** Should pressing it ask first? Destructive and external actions always do, and a top-bar action that says so. */

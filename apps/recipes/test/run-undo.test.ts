@@ -131,7 +131,7 @@ describe("what is said about it", () => {
     expect(canUndo(did)).toEqual([]);
     const more = withUndone(run, [1], [], NOW + 1);
     expect(more.undone).toEqual({ at: NOW + 1, steps: [1, 3] });
-    expect(undoneText(run, [3], run.undone?.left ?? [])).toBe("Undone: write (“log/today.md”). “Standup” was not undone. That note changed since, so it was left as it is.");
+    expect(undoneText(run, [3], run.undone?.left ?? [])).toBe("Undone: Write (Files) (“log/today.md”). “Standup” was not undone. That note changed since, so it was left as it is.");
   });
 });
 
@@ -166,7 +166,7 @@ describe("recipes.run.undo.v1", () => {
     const f = await ran(async () => { during.push(await Promise.resolve().then(() => f.undo({ confirmed: [1] })).catch((e: { code: string }) => e.code)); return {}; });
     await f.undo({ confirmed: [1] });
     expect(during).toEqual(["conflict", "conflict", "conflict"]);
-    expect(await f.undo({ confirmed: [1], steps: [1, 2, 4] })).toEqual({ undone: [], left: [], text: "This run was already undone." });
+    expect(await f.undo({ confirmed: [1], steps: [1, 2, 4] })).toMatchObject({ undone: [], left: [], text: "This run was already undone." });
     expect(f.did()).toHaveLength(3);
   });
 

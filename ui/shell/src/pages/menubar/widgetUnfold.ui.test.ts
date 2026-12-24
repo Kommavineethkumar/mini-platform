@@ -90,6 +90,15 @@ it("lets go of the second click of a double click once the rows have moved, and 
   expect(under()?.querySelector("[role=alert]")?.textContent).toBe("Team board is read only.");
 });
 
+it("shows a day in the words and sends it beside the line", async () => {
+  await show(model({ unfolded: { ...UNDER, add: { ...must(UNDER.add), day: true } } }));
+  const box = must(root.querySelector<HTMLInputElement>(".mb-unf input"));
+  await act(() => { box.value = "Pay rent tomorrow"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(root.querySelector(".wv-day")?.textContent).toMatch(/^Tomorrow, /);
+  await act(async () => { must(box.form).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r)); });
+  expect(send).toHaveBeenLastCalledWith({ kind: "widgetAdd", ...W, id: "t.add.v1", text: "Pay rent", day: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) }, presenter.GLANCE_ADD_TIMEOUT_MS);
+});
+
 it("takes one line for the widget's box and keeps the words when they did not arrive", async () => {
   await show(model({ unfolded: UNDER }));
   const box = must(root.querySelector<HTMLInputElement>(".mb-unf input"));

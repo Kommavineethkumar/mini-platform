@@ -11,6 +11,7 @@
 // - A bookmark added or removed: the other one, only when it changed the list.
 // - A move to Trash: put it back from Trash (a name taken since then keeps both).
 // - A move to another folder: move it back, only when it kept its name there.
+// - A move that gave a new name as well: back where it was, under the old one. A folder it made stays, empty.
 // - A tidy: every file it moved goes back where its old name is still free, from the list Files kept (tidyActions.ts).
 // - A new file (created, or written where there was none): to Trash, only while it still holds what was written. Folders
 //   the write made on the way stay, empty.
@@ -92,6 +93,12 @@ export function undoMove(from: string, to: string): FilesUndo | undefined {
   return { action: "files.move.v1", input: { path: to, to: parentPath(from) }, title: `Move ${quoted(to, 28)} back to ${quoted(parentPath(from), 28)}` };
 }
 
+/** Put a file that was moved and named in one go back where it was, under its old name. */
+export function undoNamedMove(from: string, to: string): FilesUndo | undefined {
+  if (!from || !to || from === to) return undefined;
+  return { action: "files.move.v1", input: { path: to, to: parentPath(from), name: from.split("/").at(-1) ?? from }, title: `Put ${quoted(from, 28)} back in ${quoted(parentPath(from), 28)}` };
+}
+
 /** Put back what one tidy moved. The list of moves stays in Files' own storage; the hint carries only its id. */
 export function undoTidy(id: string, path: string, moved: number): FilesUndo {
   return { action: "files.tidy.undo.v1", input: { id }, title: `Put ${moved === 1 ? "1 file" : `${moved} files`} back in ${quoted(path, 28)}` };
@@ -104,6 +111,11 @@ export function undoNewFile(path: string, written: string): FilesUndo {
 
 /** A copy, to Trash while it is as the copy left it. */
 export function undoCopy(path: string, state: string): FilesUndo {
+  return { action: "files.trash.v1", input: { path, expectedState: state }, title: `Move ${quoted(path)} to Trash` };
+}
+
+/** A new folder, to Trash while there is nothing in it. */
+export function undoFolder(path: string, state: string): FilesUndo {
   return { action: "files.trash.v1", input: { path, expectedState: state }, title: `Move ${quoted(path)} to Trash` };
 }
 

@@ -9,7 +9,7 @@ import { searchTerms, type Definition, type Term } from "./terms";
 import type { LabsApi } from "./useReaderLabs";
 
 export function TermsPanel({ api, s, narrow }: { api: LabsApi; s: DocState; narrow: boolean }) {
-  const { terms } = api;
+  const { terms, learn } = api;
   const [query, setQuery] = useState("");
   const [at, setAt] = useState<{ term: Term; d: Definition } | null>(null);
   const [folded, setFolded] = useState(false);
@@ -39,20 +39,22 @@ export function TermsPanel({ api, s, narrow }: { api: LabsApi; s: DocState; narr
     <PanelShell title={title} region="terms" onClose={api.close} folded={small} onUnfold={() => setFolded(false)}
       status={small && at ? <><b>{at.term.term}</b> <span class="labs-page">p. {at.d.label}</span><br />{at.d.text}</>
         : query.trim() ? (found.length ? `${found.length} of ${all.length} terms` : `No terms match “${query.trim()}”.`) : `${all.length} ${all.length === 1 ? "term" : "terms"}`}
-      top={all.length > 5 ? <Field ariaLabel="Search terms" placeholder="Search terms" icon="search" value={query} onInput={setQuery} /> : undefined}>
-      <ol class="labs-list" aria-label="Terms" onKeyDown={onRowKey}>
+      top={all.length > 5 ? <Field ariaLabel="Search terms" placeholder="Search terms" icon="search" value={query} onInput={setQuery} /> : undefined} foot={small ? undefined : learn?.foot}>
+      {learn?.picking?.(found) ?? <ol class="labs-list" aria-label="Terms" onKeyDown={onRowKey}>
         {found.map((t) => (
           <li key={t.key}>
             {t.definitions.map((d, i) => (
               <button type="button" key={i} class="labs-row" data-row="" aria-current={at?.d === d ? "true" : undefined} onClick={() => go(t, d)}>
                 <span class="labs-meta"><span class="term-row-name">{t.term}</span>{t.definitions.length > 1 && <span class="labs-sub">{i + 1} of {t.definitions.length}</span>}<span class="labs-page">p. {d.label}</span></span>
+                {i === 0 && learn?.row(t)}
                 {d.long && <span>{d.long}</span>}
                 <span class="fact-sentence term-row-text"><Defined text={d.text} term={t.term} /></span>
               </button>
             ))}
           </li>
         ))}
-      </ol>
+      </ol>}
+      {learn?.tally}
     </PanelShell>
   );
 }

@@ -82,14 +82,14 @@ export function answerRows(text: string, selection: BarSelection | null, again: 
   const asked: Asked = { question, ...(selection && aboutSelection(question) ? { selection } : {}) };
   return [{
     id: ANSWER_ROW_ID, kind: "agent", icon: "chat",
-    title: again(asked) ? "Back to the answer" : asked.selection ? "Answer here, with the selected text" : "Answer here",
+    title: again(asked) ? "Back to the answer" : asked.selection ? (asked.selection.copied ? "Answer here, with what you copied" : "Answer here, with the selected text") : "Answer here",
     sub: again(asked) ? "Your question was answered here" : "A quick reply in this window", data: asked,
   }];
 }
 
 /** The sentence beside the row: what is sent, and what is not. */
 export function answerSays(a: Asked): string {
-  return `Sends ${a.selection ? "your question and the selected text" : "your question"} to your AI model and shows the reply here. It cannot use your apps or see anything else, and nothing is saved here.`;
+  return `Sends ${a.selection ? (a.selection.copied ? "your question and what you copied" : "your question and the selected text") : "your question"} to your AI model and shows the reply here. It cannot use your apps or see anything else, and nothing is saved here.`;
 }
 
 // ---------------------------------------------------------------- the exchange

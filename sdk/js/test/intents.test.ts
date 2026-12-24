@@ -167,6 +167,9 @@ describe("mini.widgets", () => {
     expect(checkWidgetData({ kind: "metric", value: 1, actions: [go, go, go, go] })).toMatch(/at most 3/);
     expect(checkWidgetData({ kind: "metric", value: 1, actions: [{ ...go, undo: {} }] })).toMatch(/actions\[0\]/);
     expect(checkWidgetData({ kind: "metric", value: 1, add: { id: "a.b.v1", label: "Add" } })).toMatch(/field/);
+    const box = (day: unknown) => checkWidgetData({ kind: "metric", value: 1, add: { id: "a.b.v1", label: "Add", field: "text", day } });
+    expect([box("due"), box(null)]).toEqual([null, null]);
+    for (const bad of ["", "text", 7, true]) expect(box(bad), String(bad)).toBe("add.day must name another field than add.field");
     expect(checkWidgetData({ kind: "chart", series: [{ name: "s", points: [["Mon", 1]] }] })).toBeNull();
     expect(checkWidgetData({ kind: "chart", series: [{ name: "s", points: [[1]] }] })).toMatch(/points/);
     expect(checkWidgetData({ kind: "table", columns: ["a"], rows: [[1, "x"]] })).toBeNull();

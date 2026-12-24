@@ -14,6 +14,7 @@ import { type ActionInfo, type RoutineRow, api, explain, handOff } from "./api";
 import { focusFell } from "./focus";
 import { RunResult } from "./parts";
 import { Found } from "./Practice";
+import { ReadableValue } from "./Readable";
 
 /** More choices than this and there is a field to find one by typing. */
 const FEW = 8;
@@ -39,7 +40,7 @@ function SoFar({ run, from }: { run: RunRecord; from?: number }) {
             <li key={i} class="pr-step" data-fate={d.fate}>
               <div class="pr-head"><Icon name={d.icon} size={12} /><span class="pr-name"><span class="rc-sub">{i + 1}.</span> <span title={s.action}>{stepName(s)}</span></span><span class="pr-fate">{s.quiet ? "Not needed" : isQuestion(s) && s.status === "ok" ? "Answered" : d.word}</span></div>
               {(s.error || s.note) && <div class="rc-sub rv-text">{maskSecrets([s.error, s.note].filter(Boolean).join(". "))}</div>}
-              {says(s) && <details class="rc-more" open={i === latest}><summary>What it found</summary><div class="pr-body"><Found output={kept.value} bare />{kept.cut && <div class="rc-sub">Only the start is shown.</div>}</div></details>}
+              {says(s) && <details class="rc-more" open={i === latest && !run.waiting?.goAhead}><summary>What it found</summary><div class="pr-body"><Found output={kept.value} plain />{kept.cut && <div class="rc-sub">Only the start is shown.</div>}</div></details>}
             </li>
           );
         })}
@@ -130,6 +131,7 @@ export function RunQuestion({ run, caption, onRun, onTyped }: {
       <div ref={box} class="rq-ask">
       <fieldset class="rq-set" disabled={busy !== null} aria-describedby={error ? `${id}-e` : undefined}>
         <legend class="rq-q">{asked.question}</legend>
+        {asked.goAhead && Object.keys(asked.given ?? {}).length > 0 && <div class="pr-body rq-given"><ReadableValue value={asked.given} /></div>}
         {asked.kind === "words" && (long
           // biome-ignore lint/a11y/noStaticElementInteractions: hears the field in it, which is what is pressed
           ? <div data-first onKeyDown={(e) => enter(e, true)}><TextArea ariaLabel="Your answer" value={text} rows={Math.min(10, Math.max(3, text.split("\n").length + 1))} onInput={(v) => { setText(v); setError(null); }} /></div>

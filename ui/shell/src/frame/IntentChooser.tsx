@@ -14,7 +14,7 @@
 // shows what it made (`result`). The sender only learns the chosen handler's id, never `open`. An app that needs a step
 // first (Remote with no phone paired) stands last and says so; one that cannot work here at all is not offered (`offered`).
 import { livePhones, type PairedPhones } from "../../../../apps/remote/src/phones";
-import type { IntentHandler } from "@mini/types";
+import type { Context, IntentHandler } from "@mini/types";
 import type { SeamPlace } from "@mini/types/seam";
 import { api, explain, hostUrl, shellToken } from "../api/client";
 import { askingApp } from "../state/askWords";
@@ -22,7 +22,7 @@ import { expectGlowOpen } from "../state/glowOpen";
 import { activeWorkspaceId, appById, openView, readSetting, relaySessionId, failToast, toast } from "../state/store";
 import { DEFAULTS_KEY, asksForSite, choiceDoing, choiceNoun, defaultKey, fileFacts, fitting, mayAnswer, needsFacts, noAppWords, noteHanded, onlyView, opensDirectly, pinnedView, pressedAction, ranked, rememberedChoice, offered, type Fact, type Offered, withDefault } from "../state/intents";
 import { lastHandler, noteHandler, usedHandlers } from "../state/intentLast";
-import { labsKnown } from "../state/labSignals";
+import { labMakeApp, labsKnown } from "../state/labSignals";
 import { labOn } from "../state/labs";
 import { personalWorkspace } from "../state/miseStore";
 import { recordIntentSeam } from "../state/seamsSession";
@@ -30,7 +30,8 @@ import { recordWent, wireWentTo } from "../state/wentTo";
 import { handedWords, inTurn, type Handed } from "../state/sendSeveral";
 import { handleCentrally, post, type FrameCtx } from "./bridge";
 import { focusAppView } from "./focusReturn";
-import { type Choice, intentAsk, queueFull, showAsk } from "./intentAsk";
+import { wayElsewhere } from "./sendElsewhere";
+import { type Choice, type Several, intentAsk, queueFull, showAsk } from "./intentAsk";
 import { IntentDialog } from "./IntentDialog";
 import { undoOf } from "./palette/barUndo";
 import { onLinkOpen, onLinksOf } from "./wentToOpen";
@@ -75,7 +76,7 @@ async function ready(handlers: IntentHandler[]): Promise<Offered[]> {
     : api.settings("dev.mini.files").then((s) => (labOn(s.labsShelf) ? "yes" : "no"), () => "no");
   // Nothing heard in time: offered as it is. The app itself says where it stands.
   const [phonePaired, teamFiles] = await Promise.all([inTime(phones), inTime(files)]);
-  return offered(handlers, { phonePaired, teamFiles });
+  return offered(handlers, { phonePaired, teamFiles, makeApp: labMakeApp.peek() ? "yes" : "no" });
 }
 
 const UNDO_MS = 10_000;
@@ -95,10 +96,10 @@ async function undoSent(h: IntentHandler, output: unknown): Promise<(() => void)
 }
 
 /** What the host answers the shell alone: `open` is what opens the thing the action made (CONTRACT § 3.8, `result`). */
-type Delivered = Result & { open?: { appId: string; view: string; params: Record<string, unknown> } };
+type Delivered = Result & { /** Its request, while it waits for the person's approval. */ request?: string; open?: { appId: string; view: string; params: Record<string, unknown> } };
 
 /** Hand it to `h` through the host. Says nothing and never throws: `deliver` and `toSeveral` tell the person. */
-async function hand(from: string, intent: string, data: Record<string, unknown>, h: IntentHandler, fromItem?: string, place?: SeamPlace): Promise<Delivered> {
+export async function hand(from: string, intent: string, data: Record<string, unknown>, h: IntentHandler, fromItem?: string, place?: SeamPlace): Promise<Delivered> {
   try {
     const r = await hostFetch<Delivered>("POST", "/api/v1/intents/deliver", { from, intent, data, handler: h.id });
     // Living seams (labs): the crossing's ends and kinds only, never `data`, and where in the sending app it was made (ids
@@ -167,9 +168,9 @@ async function toSeveral(picked: IntentHandler[], give: (h: IntentHandler) => Pr
  * that app the send was made (`mini.seam.place`, ids only), kept on the seam's log only with the lab on. `replyTo` limits it to one
  * app, which must have handed `appId` something in this window (`mayAnswer`). `everyTime`: ask whatever was remembered, and remember
  * nothing. `arrive`: a view this opens comes beside the app, not in its place. `pressed`: the person just pressed something in the sending app (`pressedIn`), so the one app that takes it may do it at
- * once (`pressedAction`). Never throws.
+ * once (`pressedAction`). `here`: the place of the pane that sent it, for "Another project…" (./sendElsewhere.ts). Never throws.
  */
-export async function sendIntent(appId: string, intent: string, data: Record<string, unknown>, choose = false, only?: string, fromItem?: string, place?: SeamPlace, replyTo?: string, everyTime = false, pressed = false, arrive?: "glow"): Promise<Result> {
+export async function sendIntent(appId: string, intent: string, data: Record<string, unknown>, choose = false, only?: string, fromItem?: string, place?: SeamPlace, replyTo?: string, everyTime = false, pressed = false, arrive?: "glow", here?: Context): Promise<Result> {
   if (replyTo !== undefined && !mayAnswer(appId, replyTo)) return fail("not_found", "No installed app handles this.", "none");
   const name = askingApp(appId), started = document.activeElement;
   let handlers: IntentHandler[];
@@ -196,17 +197,25 @@ export async function sendIntent(appId: string, intent: string, data: Record<str
     if (remembered) return deliver(appId, intent, data, remembered, true, fromItem, place, started, arrive);
   }
   if (queueFull()) return fail("conflict", "Too many requests are waiting for a choice.");
-  const picked = await askWhich(name, intent, data, handlers, choose, everyTime), one = picked[0];
+  const away = choose && !only && replyTo === undefined ? wayElsewhere(appId, intent, data, here, ready) : undefined;
+  const picked = await askWhich(name, intent, data, handlers, choose, everyTime, away?.start), one = picked[0];
   if (!one) return fail("not_found", "Nothing was chosen.", "cancelled");
+  if (away?.chosen()) return away.open(one, started) ? { ok: true, handler: one.id, status: "opened" } : fail("not_found", "Nothing was chosen.", "cancelled");
   const note = (h: IntentHandler, r: Result) => { if (r.ok || r.status === "pending") noteHandler(defaultKey(intent, data), h.id); return r; };
   if (picked.length > 1) return toSeveral(picked, async (h) => note(h, await hand(appId, intent, data, h, fromItem, place)), started);
   return note(one, await deliver(appId, intent, data, one, false, fromItem, place, started, arrive));
 }
 
+/** The apps that take `intent` here and can now, for "Send to…" on several things (palette/groupSend.ts). `from`: the one app they are from, left out. */
+export async function handlersFor(intent: string, from?: string): Promise<IntentHandler[]> {
+  const q = new URLSearchParams({ intent, ...(from ? { from } : {}), context: "current" });
+  return ready((await hostFetch<{ handlers: IntentHandler[] }>("GET", `/api/v1/intents?${q}`)).handlers ?? []);
+}
+
 /** Ask the person which app, and keep "Always use this" when they turned it on. Several when they picked several, none when they chose none. */
-async function askWhich(from: string, intent: string, data: Record<string, unknown>, handlers: IntentHandler[], choose: boolean, everyTime = false): Promise<IntentHandler[]> {
+export async function askWhich(from: string, intent: string, data: Record<string, unknown>, handlers: IntentHandler[], choose: boolean, everyTime = false, elsewhere?: () => void, several?: Several): Promise<IntentHandler[]> {
   const key = defaultKey(intent, data), last = (everyTime ? rememberedChoice(await readDefaults(), intent, data, handlers)?.id : undefined) ?? lastHandler(key);
-  const choice = await new Promise<Choice | null>((done) => showAsk({ intent, data, from, ...ranked(handlers, last, usedHandlers(key)), last, choose, doing: choiceDoing(intent, data), everyTime, done }));
+  const choice = await new Promise<Choice | null>((done) => showAsk({ intent, data, from, ...ranked(handlers, last, usedHandlers(key)), last, choose, doing: choiceDoing(intent, data), everyTime, ...(elsewhere ? { elsewhere } : {}), ...(several ? { several } : {}), done }));
   const picked = choice?.handlers ?? [];
   if (choice?.always && picked[0]) await saveDefault(key, picked[0].id);
   return picked;
@@ -245,7 +254,7 @@ export async function sendOwn(from: string, intent: string, data: Record<string,
 
 /** Handle `intent.send` from a frame. */
 export async function onIntentSend(ctx: FrameCtx, msg: { id: string; intent: string; data: Record<string, unknown>; choose: boolean; replyTo?: string; place?: SeamPlace; arrive?: "glow" }) {
-  reply(ctx, msg.id, await sendIntent(ctx.appId, msg.intent, msg.data, msg.choose, undefined, ctx.itemId, msg.place, msg.replyTo, asksForSite(appById.value.get(ctx.appId), msg.intent, msg.data), pressedIn(ctx.itemId), msg.arrive));
+  reply(ctx, msg.id, await sendIntent(ctx.appId, msg.intent, msg.data, msg.choose, undefined, ctx.itemId, msg.place, msg.replyTo, asksForSite(appById.value.get(ctx.appId), msg.intent, msg.data), pressedIn(ctx.itemId), msg.arrive, ctx.context));
 }
 
 /**
@@ -272,5 +281,5 @@ export function installIntents() {
 export function IntentChooser() {
   const a = intentAsk.value;
   // Requests with the same app and action still need separate choices and keyboard focus.
-  return a && <IntentDialog key={a.sequence} ask={a} />;
+  return a && !a.aside && <IntentDialog key={`${a.sequence}${a.there ? " there" : ""}`} ask={a} />;
 }

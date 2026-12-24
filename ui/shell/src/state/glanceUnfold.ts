@@ -32,7 +32,7 @@ export interface GlanceUnfolded {
   /** How many there are beyond `rows`, and how many of all have a private name. */
   more?: number; hidden?: number;
   actions: GlanceUnfoldButton[];
-  add?: { id: string; label: string; placeholder?: string };
+  add?: { id: string; label: string; placeholder?: string; /** It has a field for a day. */ day?: true };
 }
 
 const isId = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= ID_MAX;
@@ -113,7 +113,7 @@ export function unfoldOf(o: UnfoldInput): GlanceUnfolded {
     appId: o.appId, widget: o.widget, appName: line(o.appName, 40), rows,
     ...(timeline ? { timeline: true as const } : {}), ...(more > 0 ? { more } : {}), ...(hidden ? { hidden } : {}),
     actions: buttonsOf(d.actions, o.allowed).slice(0, UNFOLD_ACTIONS_MAX).map((b) => b.shown),
-    ...(add && d.add ? { add: { id: d.add.id, label: add, ...(hint ? { placeholder: hint } : {}) } } : {}),
+    ...(add && d.add ? { add: { id: d.add.id, label: add, ...(hint ? { placeholder: hint } : {}), ...(isId(d.add.day) ? { day: true as const } : {}) } } : {}),
   };
 }
 

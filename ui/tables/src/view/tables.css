@@ -41,6 +41,11 @@
 .tb-scroll:not(:focus) .tb-head .tb-cell.on::before { display: none; }
 .tb-scroll:focus .tb-cell.on::before, .tb-scroll:focus-within .tb-row .tb-cell.on::before { border: var(--bw-strong) solid var(--focus-ring); }
 
+/* The cell somebody else is on: a thin line in their colour, and their name at the end the text does not begin at. */
+.tb-row .tb-cell.peer { box-shadow: inset 0 0 0 var(--bw-strong) var(--peer, var(--muted)); }
+.tb-peer { position: absolute; top: 0; right: 0; max-width: 60%; box-sizing: border-box; padding: 0 var(--sp-1); overflow: hidden; text-overflow: ellipsis; border-end-start-radius: var(--r-xs); background: var(--peer, var(--muted)); color: var(--on-peer); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1.4; pointer-events: none; }
+.tb-cell.n .tb-peer { right: auto; left: 0; border-end-start-radius: 0; border-end-end-radius: var(--r-xs); }
+
 /* A cell worked out by a formula: a small folded corner, the way a page is marked. */
 .tb-cell.fx::after { content: ""; position: absolute; top: 0; left: 0; border-top: 6px solid var(--hair3); border-right: 6px solid transparent; }
 .tb-cell.n.fx::after { left: auto; right: 0; border-right: 0; border-left: 6px solid transparent; }
@@ -91,7 +96,8 @@
 .tb-add button:hover { color: var(--ink); background: var(--hover); }
 .tb-add button:focus-visible { outline-offset: -2px; color: var(--ink); }
 .tb-plus { width: var(--tb-gut); box-sizing: border-box; padding-right: var(--sp-2); margin-right: var(--tb-pad); display: flex; justify-content: flex-end; }
-.tb-none { position: sticky; left: 0; margin: 0; padding: var(--sp-5) var(--sp-4); color: var(--muted); }
+/* It starts where the first column's words do, under "Add a row", not under the row numbers. */
+.tb-none { position: sticky; left: 0; margin: 0; padding: var(--sp-5) var(--sp-4) var(--sp-5) calc(var(--tb-gut, 0px) + var(--tb-pad)); color: var(--muted); }
 .tb-row.found::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: color-mix(in srgb, var(--accent) 18%, transparent); opacity: 0; animation: tb-found var(--dur-loop) var(--ease); }
 @keyframes tb-found { from { opacity: 1 } to { opacity: 0 } }
 
@@ -101,7 +107,8 @@
 .tb-foot-dim { color: var(--muted); }
 .tb-foot-name { flex: none; max-width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tb-foot-tx { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; -webkit-user-select: text; }
-.tb-foot-fx { flex: 0 1 auto; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What it says comes before how it came about. */
+.tb-foot-fx { flex: 0 999 auto; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tb-foot-sum { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tb-foot-more { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; }
 .tb-foot-fx + .tb-foot-more { margin-left: 0; }
@@ -120,6 +127,8 @@
   .tb-cell.on::before { border-color: Highlight; }
   .tb-row .tb-cell.sel { outline: 1px dashed Highlight; outline-offset: -1px; }
   .tb-lit, .tb-grip:hover::after { background: Highlight; }
+  .tb-row .tb-cell.peer { outline: var(--bw-strong) dotted CanvasText; outline-offset: -2px; }
+  .tb-peer { background: Canvas; color: CanvasText; border: var(--bw) solid CanvasText; }
   .tb-head { border-bottom: var(--bw) solid CanvasText; }
 }
 
@@ -241,9 +250,12 @@
 /* Two periods side by side */
 .tb-figure.still { padding-inline: var(--sp-2); }
 .tb-beside { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); margin-top: var(--sp-3); }
-.tb-side { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); padding: var(--sp-25) var(--sp-3); border: var(--bw) solid var(--hair2); border-radius: var(--r-lg); background: transparent; color: inherit; font: inherit; text-align: start; }
+.tb-side { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); padding: var(--sp-25) var(--sp-3); border: var(--bw) solid var(--hair); border-radius: var(--r-lg); background: transparent; color: inherit; font: inherit; text-align: start; }
 .tb-side:hover:not(:disabled) { background: var(--hover); }
 .tb-side[aria-pressed="true"] { background: var(--sel); border-color: transparent; }
+/* More contrast: the period that is open has the stronger edge of the two, not none. */
+@media (prefers-contrast: more) { .tb-side[aria-pressed="true"] { border-color: var(--hair3); } }
+:root[data-contrast="more"] .tb-side[aria-pressed="true"] { border-color: var(--hair3); }
 .tb-side-l { max-width: 100%; color: var(--ink2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .tb-side-v { max-width: 100%; font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .tb-side-track { align-self: stretch; overflow: hidden; height: 8px; margin: var(--sp-1) 0; }
@@ -350,7 +362,50 @@
   :root:not([data-motion="reduced"], [data-motion="off"]) .tb-line-chart { animation: mini-fade var(--dur-slow) var(--ease); }
 }
 @media (forced-colors: active) {
-  .tb-word, .tb-start, .tb-pill { border: var(--bw) solid ButtonText; }
+  .tb-word, .tb-start, .tb-pill, .tb-tip { border: var(--bw) solid ButtonText; }
+  .tb-pill[aria-pressed="true"] { background: Highlight; color: HighlightText; forced-color-adjust: none; }
   .tb-fill, .tb-dot { background: Highlight; opacity: 1; forced-color-adjust: none; }
-  .tb-bar[aria-pressed="true"], .tb-slot[aria-pressed="true"], .tb-figure[aria-pressed="true"] { outline: var(--bw-strong) solid Highlight; outline-offset: -2px; }
+  .tb-bar[aria-pressed="true"], .tb-slot[aria-pressed="true"], .tb-figure[aria-pressed="true"], .tb-side[aria-pressed="true"] { outline: var(--bw-strong) solid Highlight; outline-offset: -2px; }
 }
+
+/* ---------------------------------------------------------------- what "Tidy up" found */
+.tb-tidy { display: flex; flex-direction: column; margin: 0 calc(-1 * var(--sp-2)); }
+.tb-tidy .mini-disc-head { min-height: 46px; } /* style-ok: two lines of text and room for a finger */
+.tb-tidy .mini-disc-title { font-weight: var(--fw-medium); }
+.tb-tidy-one + .tb-tidy-one { border-top: 1px solid var(--hair-0); }
+.tb-tidy .mini-disc-body:not([hidden]) { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-05) var(--sp-2) var(--sp-4) calc(var(--sp-2) + 12px + var(--sp-2)); } /* style-ok: 12px is the chevron, so what opens stands under the words */
+.tb-tidy-why, .tb-tidy-left { margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); }
+.tb-tidy-to { max-width: 260px; }
+.tb-tidy-parts, .tb-tidy-rows { list-style: none; display: flex; flex-direction: column; margin: 0; padding: 0; }
+.tb-tidy-parts { gap: var(--sp-2); }
+.tb-tidy-parts li { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-2); min-width: 0; }
+.tb-tidy-parts .mini-check { min-width: 0; }
+.tb-tidy-rows { gap: var(--sp-05); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); background: var(--wash); font-size: var(--fs-sm); }
+.tb-tidy-rows li { display: flex; align-items: baseline; gap: var(--sp-25); min-width: 0; min-height: var(--hit-sm); line-height: var(--hit-sm); }
+.tb-tidy-ft { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; font-variant-numeric: tabular-nums; }
+.tb-tidy-gap { border-radius: var(--r-2xs); background: color-mix(in srgb, var(--warn) 30%, transparent); }
+.tb-tidy-arrow { margin: 0 var(--sp-15); color: var(--muted); }
+.tb-tidy-none { color: var(--muted); }
+.tb-tidy-row { flex: none; min-height: var(--hit-sm); padding: 0 var(--sp-1); margin: 0 calc(-1 * var(--sp-1)); border: 0; border-radius: var(--r-sm); background: none; color: var(--accent-text, var(--accent)); font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.tb-tidy-row:hover { background: var(--hover); }
+.tb-tidy-do { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+/* ---------------------------------------------------------------- working a column out */
+.tb-work { container-type: inline-size; display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.tb-work .tb-ask-line { min-width: 0; }
+/* The name is a word of the sentence that is typed in: the same text, unseen, makes it as wide as what it says. */
+.tb-work-name { display: inline-grid; max-width: 100%; vertical-align: baseline; font-weight: var(--fw-semibold); }
+.tb-work-name::after { content: attr(data-says); grid-area: 1 / 1; visibility: hidden; height: 0; overflow: hidden; padding: 0 calc(var(--sp-15) + 1px); white-space: pre; }
+.tb-work-name > .tb-word { grid-area: 1 / 1; width: 0; min-width: 100%; box-sizing: border-box; height: 1.6em; cursor: text; text-overflow: ellipsis; font-weight: inherit; }
+.tb-work-name > .tb-word:focus { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; background: var(--field); }
+.tb-work-other { align-items: flex-start; padding-top: 0; }
+.tb-work-foot { padding: 0; }
+.tb-peek { min-width: 0; }
+.tb-peek table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-body); font-variant-numeric: tabular-nums; }
+.tb-peek :is(th, td) { padding: var(--sp-1) var(--sp-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; border-bottom: var(--bw) solid var(--hair-0); }
+.tb-peek th { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); border-bottom-color: var(--hair2); }
+.tb-peek .n { text-align: end; }
+/* The new column stands out from those it comes from. */
+.tb-peek :is(th, td):last-child { background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--ink); }
+.tb-peek td:last-child { font-weight: var(--fw-semibold); }
+.tb-peek .tb-hush { padding: var(--sp-2) 0 0; }
+@media (forced-colors: active) { .tb-work-name > .tb-word { border: var(--bw) solid ButtonText; } }

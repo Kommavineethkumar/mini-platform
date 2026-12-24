@@ -72,6 +72,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a chat is shared, read, updated and tak
         area.dispatchEvent(new Event("input", { bubbles: true }));
         await press("Suggest");
         await until("his suggestion", () => all(".tc-tip").some((e) => e.textContent?.includes("Is Wednesday cheaper?")));
+        // He takes on what is left, and the shared room holds who, never what.
+        await until("a part to take", () => all("button").some((b) => b.textContent === "I'll do this" && !(b as HTMLButtonElement).disabled));
+        await press("I'll do this");
+        await until("his part", () => all(".tc-part").some((e) => e.textContent?.includes("You are on this")));
       }
       // Going on with it is a chat of their own: a chip there, and nothing sent.
       await press("Continue in my own chat");

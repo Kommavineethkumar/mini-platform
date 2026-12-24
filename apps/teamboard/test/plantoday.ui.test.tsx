@@ -255,6 +255,13 @@ describe("on a personal board", () => {
     expect([plan()?.querySelector(".pt-foot .pt-said")?.textContent, !!named("Put it in my schedule")]).toEqual(["2 tasks taken off your schedule.", true]);
   });
 
+  it("counts a task that has two times today once, not its second time as taken", async () => {
+    schedule([{ id: "one", task: "now", start: `${DAY}T15:00`, end: `${DAY}T16:00` }, { id: "two", task: "now", start: `${DAY}T16:00`, end: `${DAY}T17:00` }]);
+    h.kv.set(KEY, { v: 1, days: { [DAY]: { picks: [{ id: "now", minutes: 120 }, { id: "week", minutes: 60 }] } } });
+    await mount(); await open();
+    expect(sentence()).toBe("2 tasks, 3 hr. You have 3 hr 30 min free before 6 PM.");
+  });
+
   it("says why when Schedule asks for approval or does not answer, and offers nothing to an older one", async () => {
     schedule([]);
     h.kv.set(KEY, { v: 1, days: { [DAY]: { picks: [{ id: "now", minutes: 30 }, { id: "week", minutes: 60 }] } } });

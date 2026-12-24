@@ -853,12 +853,12 @@ describe("4 · Images in the composer and in the thread", () => {
     expect(c.state.attaching).toBeUndefined();
   });
 
-  it("dropping a .pdf or .txt shows the refusal, starts no read and attaches nothing", async () => {
+  it("dropping a .txt or .mp3 shows the refusal, starts no read and attaches nothing", async () => {
     const { c } = await setup();
     await show(c);
     const box = need(root.querySelector<HTMLElement>(".composer"), ".composer");
     const started = [vi.spyOn(c, "attachImageFiles"), vi.spyOn(c, "attachDocumentFiles")];
-    await act(async () => { drag(box, "drop", [new File(["%PDF-1.4"], "report.pdf", { type: "application/pdf" }), new File(["hi"], "notes.txt", { type: "text/plain" })]); });
+    await act(async () => { drag(box, "drop", [new File(["x"], "song.mp3", { type: "audio/mpeg" }), new File(["hi"], "notes.txt", { type: "text/plain" })]); });
     expect(root.querySelector(".composer-inner")?.textContent).toContain(OFFICE_ATTACH.refused);
     expect(started[0]).not.toHaveBeenCalled();
     expect(started[1]).not.toHaveBeenCalled();
@@ -1419,7 +1419,7 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     const failed = run("r1", { conversationId: "conv_1", status: "error", error: "Model unavailable", prompt: "Summarize my week", title: "Summarize my week", segments: [] });
     await seed(c, chat([user("m1", "Summarize my week"), runItem("i1", "r1")], [{ role: "user", content: "Summarize my week" }], { lastRunId: "r1", lastStatus: "error" }), [failed]);
     await show(c);
-    expect(root.textContent).toContain("The run failed: Model unavailable");
+    expect(root.textContent).toContain("The AI service is busy right now. Your message is fine.");
     await act(async () => { btn("Retry")!.click(); });
     await idle(c);
     const saved = data.get("conv:conv_1") as Conversation;
@@ -1638,13 +1638,14 @@ describe("6 · Continue, Retry and Edit & resend", () => {
 
   it.each(["changed", "switch", "accepted"])("prepares a slash skill before changing an Edit & resend transcript (%s)", async scenario => {
     const skill = { id: "team:acme:project:p_alpha:report", name: "report", description: "", source: "team:acme", version: 1,
-      scope: "project", scopeId: "p_alpha" };
+      hash: "h1", scope: "project", scopeId: "p_alpha" };
     const { c, mini, data } = await setup({ skills: [skill] });
     const original = chat([user("m1", "Original"), runItem("i1", "r1")],
       [{ role: "user", content: "Original" }, assistant("Reply of r1.")],
       { lastRunId: "r1", lastStatus: "done", projectId: "p_alpha", projectWorkspace: "acct/ws_alpha" });
     const other = chat([user("other-message", "Second chat")],
       [{ role: "user", content: "Second chat" }], { id: "conv_other", title: "Other" });
+    await mini.kv.set("skill-choices", { v: 1, off: [], read: { [skill.id]: "h1" } });
     await seed(c, other);
     await seed(c, original, [run("r1", { prompt: "Original" })]);
     await c.loadSkills();
@@ -2329,7 +2330,7 @@ describe("the hero card of a new chat", () => {
     const glyph = async (label: string) => (await moreRow(label))?.querySelector("svg")?.innerHTML;
     const tasks = await glyph("Tasks");
     expect(tasks).toBeTruthy();
-    expect(tasks).not.toBe(await glyph("Open run inspector"));
+    expect(tasks).not.toBe(await glyph("See steps"));
     await closeMore();
   });
 
@@ -2543,9 +2544,10 @@ describe("new chats, hand-offs and chips stay with the chat they belong to", () 
 
   it.each(["changed", "missing", "unchanged"] as const)("keeps a slash skill pinned to the composer’s project and version: %s", async scenario => {
     const skill = { id: "team:acme:project:p_alpha:report", name: "report", description: "", source: "team:acme", version: 1,
-      scope: "project", scopeId: "p_alpha" };
+      hash: "h1", scope: "project", scopeId: "p_alpha" };
     const { c, mini, skillCalls } = await setup({ skills: [skill] });
     await seed(c, chat([user("m1", "Earlier")], [], { projectId: "p_alpha", projectWorkspace: "acct/ws_alpha" }));
+    await mini.kv.set("skill-choices", { v: 1, off: [], read: { [skill.id]: "h1" } });
     await c.loadSkills();
     const cap = mini.cap;
     const reads: unknown[] = [];
@@ -2587,9 +2589,10 @@ describe("new chats, hand-offs and chips stay with the chat they belong to", () 
 
   it("keeps a team slash draft unsent if its chat moves projects during the skill read", async () => {
     const skill = { id: "team:acme:project:p_alpha:report", name: "report", description: "", source: "team:acme", version: 1,
-      scope: "project", scopeId: "p_alpha" };
+      hash: "h1", scope: "project", scopeId: "p_alpha" };
     const { c, mini } = await setup({ skills: [skill] });
     await seed(c, chat([user("m1", "Earlier")], [], { projectId: "p_alpha", projectWorkspace: "acct/ws" }));
+    await mini.kv.set("skill-choices", { v: 1, off: [], read: { [skill.id]: "h1" } });
     await c.loadSkills();
     const cap = mini.cap;
     let started!: () => void;
@@ -2634,7 +2637,7 @@ describe("new chats, hand-offs and chips stay with the chat they belong to", () 
     await act(async () => { await c.open("conv_1"); });
     const pending = c.loadSkills();
     await act(async () => { await c.open("conv_beta"); });
-    expect(c.state.skills.map(s => s.scopeId)).toEqual(["p_beta"]);
+    await vi.waitFor(() => expect(c.state.skills.map(s => s.scopeId)).toEqual(["p_beta"]));
     await act(async () => { release(); await pending; });
     expect(c.state.skills.map(s => s.scopeId)).toEqual(["p_beta"]);
   });

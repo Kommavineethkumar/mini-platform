@@ -1,5 +1,5 @@
 // Highlights, under Saved: every passage the person marked, by article. Pressing one opens its article there.
-import { Button, IconButton, MenuItem } from "@mini/kit";
+import { Button, MenuItem } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { openAddress } from "../api";
 import { wordsOf, type Highlight, type MarkedArticle } from "../core/highlights";
@@ -17,7 +17,7 @@ export const howMany = (marked: readonly MarkedArticle[]): string => `${plural(m
 export function HighlightsLink({ marked, onOpen }: { marked: readonly MarkedArticle[]; onOpen: () => void }) {
   if (!marked.length) return null;
   return (
-    <div class="to-marks">
+    <div class="to-marks" data-to="marks">
       <Button kind="ghost" icon="edit" onClick={onOpen}>Highlights</Button>
       <span>{`${marked.reduce((n, a) => n + a.items.length, 0)} in ${plural(marked.length, "article")}`}</span>
     </div>
@@ -32,14 +32,14 @@ export function HighlightsPage({ store, state, current, onOpen, onBack }: { stor
   const note = noting && state.marked.find((a) => a.id === noting.article)?.items.find((h) => h.id === noting.id);
   return (
     <div class="marks mini-settle-sm">
-      <div class="site-bar"><IconButton icon="left" label="Back to saved" onClick={onBack} /></div>
+      <div class="site-bar"><Button kind="ghost" size="sm" icon="left" onClick={onBack}>Back to saved</Button></div>
       <div class="marks-head">
         <h2 class="site-title" tabIndex={-1}>Highlights</h2>
         {all > 0 && <p class="row-facts">{howMany(state.marked)}</p>}
       </div>
       {!all && <div class="end blank"><p class="end-title">No highlights yet</p><p class="end-sub">Choose words in an article and press Highlight. They are kept here, also when the article is gone.</p></div>}
       {all > LONG && <Filter value={query} onChange={setQuery} label="Search highlights" />}
-      <Rows>
+      <Rows keys={found.flatMap((a) => a.items.map((h) => `mark:${h.id}`))}>
         {found.map((a) => (
           <section key={a.id} class="group" aria-labelledby={`marks-${a.id}`}>
             <div class="marks-of">
@@ -53,7 +53,7 @@ export function HighlightsPage({ store, state, current, onOpen, onBack }: { stor
             {/* biome-ignore lint/a11y/noRedundantRoles: a list without bullets loses its role in Safari */}
             <ul role="list">
               {a.items.map((h) => (
-                <li key={h.id} class="row mark-row" data-color={h.color}>
+                <li key={h.id} data-flip-key={`mark:${h.id}`} class="row mark-row" data-color={h.color}>
                   <div class="row-main">
                     <button type="button" class="row-hit" data-row={`mark:${h.id}`} onClick={() => onOpen(a, h)}><span class="mark-text" dir="auto">{h.text}</span></button>
                     {h.note && <p class="mark-said" dir="auto">{h.note}</p>}

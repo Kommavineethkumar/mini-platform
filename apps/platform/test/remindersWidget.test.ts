@@ -16,6 +16,9 @@ describe("the Reminders widget", () => {
     expect(first).toMatchObject({ title: "Drink water", subtitle: "every 2 hours", open: { app: "core", view: "reminders" }, private: true });
     expect(first).not.toHaveProperty("action");
     expect(remindersWidget([{ ...WATER, when: "Daily at 09:00" }], NOW)).toMatchObject({ items: [{ subtitle: "Every day" }] });
+    const monthly = remindersWidget([{ id: "rent", text: "Pay rent", when: "Every month", nextAt: NOW + 60_000, repeats: "month" }], NOW), [rent] = "items" in monthly ? monthly.items : [];
+    expect(rent).toMatchObject({ title: "Pay rent", subtitle: "Every month", icon: "sync" });
+    expect(rent).not.toHaveProperty("action");
     expect(second).toMatchObject({ title: "5-minute timer", action: { id: "platform.reminder.remove.v1", icon: "check", undo: { id: "platform.reminder.set.v1", input: { id: "tea", text: "5-minute timer is up", at: "2026-12-24T10:05:00.000Z" } } } });
   });
 

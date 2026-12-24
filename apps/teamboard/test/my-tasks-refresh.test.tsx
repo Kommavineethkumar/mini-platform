@@ -82,7 +82,7 @@ it("can recover when a background refresh fails before the first task list loads
 });
 
 it.each([false,true])("labels previously loaded tasks as last confirmed on an unsuccessful refresh (incomplete list: %s)", async incomplete => {
-  const message = incomplete ? "Team Board received an incomplete assigned-task list." : "Could not refresh assigned tasks";
+  const message = incomplete ? "Board received an incomplete assigned-task list." : "Could not refresh assigned tasks";
   fixture.read.mockResolvedValueOnce(tasks("Last confirmed task"));
   if (incomplete) fixture.read.mockResolvedValueOnce(undefined);
   else fixture.read.mockRejectedValueOnce(new Error(message));

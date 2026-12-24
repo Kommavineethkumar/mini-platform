@@ -1,6 +1,7 @@
 // Where everything is kept: this device's own storage for the app. Every write goes through here, and nothing that holds a
 // secret gets past `scrub*`. Used by the view and by the worker, each with its own way of calling the host.
 import { EMPTY_BOOK, type Book, trim } from "./history";
+import { type Pretend, coverGiven, readPretend } from "./pretend";
 import { scrubCollection, scrubSet } from "./secrets";
 import type { RowsResult } from "./rows";
 import { type Table, scrubTable } from "./table";
@@ -8,7 +9,7 @@ import type { Collection, Values } from "./types";
 import type { Watch } from "./watch";
 
 export type Cap = <T>(capability: string, op: string, args?: unknown) => Promise<T>;
-export const KEYS = { index: "index", set: "set:", book: "runs:", values: "values", place: "place", table: "table:", watch: "watch:" } as const;
+export const KEYS = { index: "index", set: "set:", book: "runs:", values: "values", place: "place", table: "table:", watch: "watch:", pretend: "pretend:" } as const;
 export interface Index { v: 1; order: string[] }
 export const NO_VALUES: Values = { sets: [], active: "" };
 
@@ -24,7 +25,7 @@ export async function loadCollections(cap: Cap): Promise<Collection[]> {
 }
 export const saveCollection = (cap: Cap, c: Collection): Promise<unknown> => put(cap, KEYS.set + c.id, scrubCollection(c));
 export const saveOrder = (cap: Cap, order: string[]): Promise<unknown> => put(cap, KEYS.index, { v: 1, order } satisfies Index);
-export async function dropCollection(cap: Cap, id: string): Promise<void> { await drop(cap, KEYS.set + id); await drop(cap, KEYS.book + id); await drop(cap, KEYS.table + id); await drop(cap, KEYS.watch + id); }
+export async function dropCollection(cap: Cap, id: string): Promise<void> { await drop(cap, KEYS.set + id); await drop(cap, KEYS.book + id); await drop(cap, KEYS.table + id); await drop(cap, KEYS.watch + id); await drop(cap, KEYS.pretend + id); }
 
 export async function loadValues(cap: Cap): Promise<Values> { const v = await get<Values>(cap, KEYS.values); return v && Array.isArray(v.sets) ? v : NO_VALUES; }
 export const saveValues = (cap: Cap, v: Values): Promise<unknown> => put(cap, KEYS.values, { ...v, sets: v.sets.map(scrubSet) });
@@ -55,6 +56,14 @@ export async function loadTables(cap: Cap, ids: string[]): Promise<Record<string
 }
 export const saveTable = (cap: Cap, id: string, t: Tabled): Promise<unknown> => put(cap, KEYS.table + id, { ...t, table: scrubTable(t.table) });
 export const dropTable = (cap: Cap, id: string): Promise<unknown> => drop(cap, KEYS.table + id);
+
+/** The answers a collection gives in the place of its server. What looks like a password or a key is replaced on the way in, always. */
+export async function loadPretends(cap: Cap, ids: string[]): Promise<Record<string, Pretend>> {
+  if (!ids.length) return {};
+  const r = await cap<{ values?: Record<string, unknown> }>("storage.kv", "getMany", { keys: ids.map((id) => KEYS.pretend + id) });
+  return Object.fromEntries(ids.flatMap((id) => { const p = readPretend(r?.values?.[KEYS.pretend + id]); return p ? [[id, p]] : []; }));
+}
+export const savePretend = (cap: Cap, id: string, p: Pretend): Promise<unknown> => put(cap, KEYS.pretend + id, { ...p, answers: p.answers.map((g) => coverGiven(g).given) });
 
 const watchIn = (w: Watch | null | undefined): w is Watch => !!w && typeof w.every === "number" && Array.isArray(w.quiet) && !!w.last;
 export async function loadWatches(cap: Cap, ids: string[]): Promise<Record<string, Watch>> {

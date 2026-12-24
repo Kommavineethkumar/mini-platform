@@ -1,11 +1,13 @@
 // A note's Markdown as vnodes: nothing is ever set as HTML, and a link is only a link when its URL passes `safeUrl`.
 // Task lines carry their line number, so ticking a box in the preview changes exactly that line of the note.
 import { Component, isValidElement, type ComponentChildren, type VNode } from "preact";
-import { Checkbox } from "@mini/kit";
+import { Checkbox, Icon } from "@mini/kit";
 import { TASK_LINE, safeUrl } from "./core";
 import { INLINE_RE, trimBareLinkTail } from "./inline";
+import { appOfLink, footnotesOf, type Footnote, type Footnotes } from "./facts/footnotes";
 import { FoldMark, foldId } from "./parts/FoldMark";
 import type { FoldView } from "./parts/folds";
+import { linkedFile } from "./files/model";
 import type { NotePicture } from "./pictures/model";
 import { citesOf } from "./sources/parse";
 import { QuoteOpen, SourceLine, sourceMarks, type OpenSource, type SourceMarks } from "./sources/QuoteSource";
@@ -42,10 +44,16 @@ export interface MarkdownProps {
   pictures?: PictureDraw;
   /** A quote's source was pressed (sources/): open the page or PDF again. Without it a source line is drawn as any other text. */
   onSource?: OpenSource;
+  /** The name of an app was pressed where a footnote says which one a fact is from. Without it, its name alone is drawn. */
+  onApp?: (app: string) => void;
+  /** A link to a file of this workspace was pressed (files/, Labs). Without it such a link is its words alone, as it always was. */
+  onFile?: (path: string) => void;
   /** Folding the parts of a note (Labs): what is under a folded heading is left out. Keep it the same object between renders. */
   folds?: FoldView;
   /** Draws a table of the note in place of `plain`, the way it is drawn without this (tablecard/). Tables inside a quote stay plain. */
   table?: (t: MarkdownTable) => ComponentChildren;
+  /** Draws the words of a to-do that name a teammate (who/). Keep it the same object between renders. */
+  names?: (words: string) => ComponentChildren;
   /** The text is a whole note: its first line is the note's title and is drawn as one, also when written without a "#". */
   note?: boolean;
   /**
@@ -77,7 +85,7 @@ export interface PictureDraw {
 
 type Line = { text: string; n: number };
 /** `inLink`: the text sits inside a link, whose press opens the link (a mark there is not pressed on its own). */
-type Ctx = Omit<MarkdownProps, "text"> & { inLink?: boolean; sources?: SourceMarks };
+type Ctx = Omit<MarkdownProps, "text"> & { inLink?: boolean; sources?: SourceMarks; foot?: Footnotes | null };
 
 const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
@@ -133,15 +141,22 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
       if (!c.onWikiLink) { out.push(<span>{(m[4] ?? title).trim()}</span>); continue; }
       const missing = c.hasNote ? !c.hasNote(title) : false;
       out.push(
-        <button type="button" class={`md-wiki${missing ? " missing" : ""}`} title={missing ? `Create “${title}”` : `Open “${title}”`} onClick={() => c.onWikiLink?.(title)}>
+        <button type="button" class={`md-wiki${missing ? " missing" : ""}`} data-to={title} title={missing ? `Create “${title}”` : `Open “${title}”`} onClick={() => c.onWikiLink?.(title)}>
           {(m[4] ?? title).trim()}
         </button>,
       );
     } else if (m[5] !== undefined) {
       const picture = c.pictures && m[0].startsWith("!") ? c.pictures.inline(m[5], m[6] ?? "") : null;
       if (picture) { out.push(picture); continue; }
+      const app = appOfLink(m[6]);
+      if (app && m[5]) {
+        out.push(c.onApp ? <button type="button" class="md-wiki" title={`Open ${m[5]}`} onClick={() => c.onApp?.(app)}>{m[5]}</button> : <span>{m[5]}</span>);
+        continue;
+      }
       const url = safeUrl(m[6]);
-      const label = inline(m[5] || m[6]!, { ...c, onWikiLink: undefined, inLink: !!url });
+      const file = !url && c.onFile && !c.inLink && !m[0].startsWith("!") ? linkedFile(m[6]) : null;
+      const label = inline(m[5] || m[6]!, { ...c, onWikiLink: undefined, inLink: !!url || !!file });
+      if (file) { out.push(<button type="button" class="md-wiki md-file" title={`Open ${file} in Files`} onClick={(e) => { e.preventDefault(); c.onFile?.(file); }}><Icon name="file" size={12} />{label}</button>); continue; }
       // A link whose address is not http(s) or mailto is shown as its text, never as something to press.
       out.push(url ? <a href={url} target="_blank" rel="noopener noreferrer" onClick={follow(url, c)}>{label}</a> : <span>{label}</span>);
     } else if (m[7] !== undefined) out.push(<strong>{inline(m[7], c)}</strong>);
@@ -161,10 +176,17 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
       if (tag.length < m[12].length) out.push(m[12].slice(tag.length));
     } else if (m[13] !== undefined) out.push(<strong>{inline(m[13], c)}</strong>);
     else if (m[14] !== undefined) out.push(<em>{inline(m[14], c)}</em>);
+    else if (m[15] !== undefined) {
+      const note = c.foot?.of.get(m[15]);
+      out.push(note ? <FootMark note={note} still={c.inLink === true} /> : m[0]);
+    }
   }
   if (at < text.length) out.push(marked(text.slice(at), c));
   return out;
 }
+
+/** The words of one line, a to-do's say, with their links and marks, and none of what the start of a line can mean. */
+export const MarkdownLine = ({ text, ...c }: MarkdownProps) => <>{inline(text, c)}</>;
 
 /** A ticked task's words, for the line through them: it ends with the words and never runs on over the space beside a tag's pill. */
 function doneWords(kids: ComponentChildren[]): ComponentChildren[] {
@@ -193,6 +215,36 @@ const alignOf = (rule: string): "left" | "center" | "right" | undefined => {
 };
 const isTableStart = (lines: Line[], i: number) => lines[i]!.text.includes("|") && lines[i + 1] !== undefined && lines[i + 1]!.text.includes("-") && TABLE_RULE.test(lines[i + 1]!.text) && cells(lines[i + 1]!.text).length === cells(lines[i]!.text).length;
 const startsBlock = (lines: Line[], i: number) => { const t = lines[i]!.text; return FENCE.test(t) || HEADING.test(t) || RULE.test(t) || QUOTE.test(t) || ITEM.test(t) || isTableStart(lines, i); };
+
+/** A press goes to the words at the end and back again; resting on it shows them. `still`: inside a link, whose press is the link's. */
+function FootMark({ note, still }: { note: Footnote; still: boolean }) {
+  const words = withoutMarks(note.text);
+  if (still) return <sup class="md-foot-mark" title={words}>{note.no}</sup>;
+  return (
+    <sup class="md-foot-mark">
+      <button type="button" title={words} aria-label={`Where this comes from: ${words}`} data-foot={note.name} onClick={(e) => { e.preventDefault(); goFoot(e.currentTarget, `[data-foot-line="${note.name}"]`); }}>{note.no}</button>
+    </sup>
+  );
+}
+const withoutMarks = (text: string) => text.replace(/!?\[([^\]\n]*)\]\([^)\s]*\)/g, "$1");
+/** The other end of a footnote in the same preview gets the keyboard, and with it comes into sight. */
+function goFoot(from: HTMLElement, to: string) { from.closest(".md")?.querySelector<HTMLElement>(to)?.focus(); }
+
+/** What the footnotes say, at the end of the note and in the order the text comes to them. */
+function FootNotes({ foot, c }: { foot: Footnotes; c: Ctx }) {
+  return (
+    <section class="md-foot" aria-label="Where this comes from">
+      <ol>
+        {foot.list.map((f) => (
+          <li key={f.name} data-block-line={f.line} data-foot-line={f.name} tabIndex={-1}>
+            <span class="md-marker" aria-hidden="true">{f.no}</span>
+            <span>{inline(f.text, { ...c, foot: null })} <button type="button" class="md-wiki" title="Back to the text" aria-label={`Back to ${f.no} in the text`} onClick={(e) => goFoot(e.currentTarget, `[data-foot="${f.name}"]`)}>Back</button></span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
 
 function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
   const out: ComponentChildren[] = [], tables = new Map<string, number>();
@@ -294,9 +346,10 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
         if (task) {
           const done = task[2] !== " ";
           const body = task[3]!.slice(1).trim();
+          const kids = c.names ? inline(body, c).map((k) => (typeof k === "string" ? c.names?.(k) : k)) : inline(body, c);
           items.push(
             <li class={`md-task${done ? " done" : ""}`} style={style} data-line={line.n} data-block-line={line.n}>
-              <Checkbox checked={done} disabled={c.readOnly || !c.onToggleTask} onChange={(v) => c.onToggleTask?.(line.n, v)} label={<span class="md-task-text">{body ? (done ? doneWords(inline(body, c)) : inline(body, c)) : <span class="md-faint">Empty task</span>}</span>} />
+              <Checkbox checked={done} disabled={c.readOnly || !c.onToggleTask} onChange={(v) => c.onToggleTask?.(line.n, v)} label={<span class="md-task-text">{body ? (done ? doneWords(kids) : kids) : <span class="md-faint">Empty task</span>}</span>} />
               {body && c.lineEnd?.(line.n)}
             </li>,
           );
@@ -349,17 +402,23 @@ export class Markdown extends Component<MarkdownProps> {
       next.lineEnd !== p.lineEnd ||
       next.onLink !== p.onLink ||
       next.onSource !== p.onSource ||
+      next.onApp !== p.onApp ||
+      next.onFile !== p.onFile ||
       next.stain !== p.stain ||
       next.table !== p.table ||
       next.pictures !== p.pictures ||
       next.folds !== p.folds ||
+      next.names !== p.names ||
       next.note !== p.note ||
       next.block !== p.block
     );
   }
   render({ text, ...c }: MarkdownProps) {
     const lines = text.split("\n").map((t, n) => ({ text: t.endsWith("\r") ? t.slice(0, -1) : t, n }));
-    const out = blocks(lines, c.onSource ? { ...c, sources: sourceMarks(citesOf(text)) } : c);
+    const foot = text.includes("[^") ? footnotesOf(lines.map((l) => l.text)) : null;
+    const ctx: Ctx = { ...c, ...(c.onSource ? { sources: sourceMarks(citesOf(text)) } : {}), foot };
+    const out = blocks(foot ? lines.filter((l) => !foot.lines.has(l.n)) : lines, ctx);
+    if (foot) out.push(<FootNotes foot={foot} c={ctx} />);
     return <div class="md">{out.length ? out : <p class="md-faint">Nothing to preview yet.</p>}</div>;
   }
 }

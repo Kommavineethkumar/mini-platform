@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { dayName, dayTitle } from "./days";
 import { useChanged } from "./motion";
 import { costs, type Desk, type EntryOut, type GroupFull, minorOf, paidAs, personCalled } from "./shared";
-import { countWord, paymentWords, questionWords } from "./words";
+import { foundWords, paymentWords, questionWords } from "./words";
 
 /** Entries drawn at first; a button draws the rest. */
 const FIRST = 120;
@@ -42,7 +42,10 @@ export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onS
   const wanted = plain(query).split(/\s+/).filter(Boolean);
   const found = wanted.length ? rows.filter((r) => wanted.every((w) => r.words.includes(w))) : rows;
   const shown = all ? found : found.slice(0, FIRST);
-  const days = [...new Set(shown.map((r) => r.e.date))];
+  const comesTo = wanted.length ? foundWords(found.map(({ e }) => ({ kind: e.kind, value: minorOf(e.value, g.currency), mine: minorOf(e.shares?.find((s) => s.person === mine)?.part ?? 0, g.currency) })), g.currency, say, !!mine) : "";
+  // In one pass: with years of costs shown, going through them all once for each day took a tenth of a second at every key.
+  const days = new Map<string, typeof shown>();
+  for (const r of shown) { const of = days.get(r.e.date); if (of) of.push(r); else days.set(r.e.date, [r]); }
 
   // When the entry the keyboard was on is gone, the one that took its place is next.
   const place = useRef(0), here = shown.findIndex((r) => r.e.id === at);
@@ -50,7 +53,7 @@ export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onS
   const stop = shown[Math.min(place.current, shown.length - 1)]?.e.id;
 
   // An entry that is added, moved to another day or taken away, with its day when it is the only one. The rest of a long list, asked for, is simply there.
-  useListMotion(box, days.flatMap((d) => [d, ...shown.filter((r) => r.e.date === d).map((r) => r.e.id)]), { still: useChanged(all) });
+  useListMotion(box, [...days].flatMap(([d, of]) => [d, ...of.map((r) => r.e.id)]), { still: useChanged(all) });
 
   useEffect(() => { if (newest) box.current?.querySelector(`[data-entry="${CSS.escape(newest)}"]`)?.scrollIntoView?.({ block: "nearest" }); }, [newest, g]);
 
@@ -69,14 +72,15 @@ export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onS
     // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the buttons inside; nothing here is pressed
     <div ref={box} class="days" onKeyDown={onKeyDown}>
       {(rows.length >= SEARCH_FROM || query) && <Field ariaLabel="Search costs" type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} />}
-      <p class="sr-only" role="status">{wanted.length && found.length ? `${countWord(found.length, "entry", "entries")} found` : ""}</p>
+      {/* Always there, so that a screen reader hears it change. */}
+      <p class={comesTo ? "found muted" : "sr-only"} role="status">{comesTo}</p>
       {!found.length && <EmptyPanel size="compact" icon="search" announce title={`Nothing found for “${query.trim()}”`} action={{ label: "Show all", onClick: () => setQuery("") }} />}
-      {days.map((d) => (
+      {[...days].map(([d, of]) => (
         <section key={d}>
           <h3 class="day" data-flip-key={d}>{dayTitle(d, today)}</h3>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
           <ul class="card-list" role="list">
-            {shown.filter((r) => r.e.date === d).map(({ e, title, about, amount, asks }) => (
+            {of.map(({ e, title, about, amount, asks }) => (
               <li key={e.id} data-entry={e.id} data-flip-key={e.id} data-new={e.id === newest || undefined}>
                 <ListRow wrap aria-label={[title, amount, about, e.note, asks].filter(Boolean).join(", ")} tabIndex={e.id === stop ? 0 : -1} aria-keyshortcuts={fixed ? undefined : "Delete"} onFocus={() => setAt(e.id)} onClick={() => onOpen(e)}
                   lead={<Icon name={e.kind === "payment" ? "check" : "note"} size={14} />} title={title} sub={<>{e.note ? `${about}. ${e.note}` : about}{asks && <>{about && ". "}<span class="asks" data-open={e.question?.kept ? undefined : ""}>{asks}</span></>}</>}

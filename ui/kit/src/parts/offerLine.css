@@ -1,3 +1,5 @@
 /* OfferLine (parts/offerLine.tsx): a Banner that only offers, so it keeps the ground it stands on and its glyph is no signal. */
 .mini-banner.mini-offer { background: transparent; }
 .mini-banner.mini-offer .mini-banner-glyph { color: var(--muted); }
+/* Two short buttons stay side by side in a narrow pane, under the words. */
+.mini-banner.mini-offer .mini-banner-actions { max-width: none; }

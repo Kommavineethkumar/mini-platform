@@ -43,7 +43,7 @@ interface WatchHost {
   [way: string]: unknown;
 }
 
-type WatchPlug = (host: unknown, local: unknown, fail: (err: unknown) => void) => Record<string, unknown>;
+type WatchPlug = (host: unknown, local: unknown, fail: (err: unknown) => void, mini: () => Record<string, unknown>) => Record<string, unknown>;
 
 /** Adds `mini.watch(action, input, fn)` through the runtime's `__mb.plug`. It never throws: what is wrong comes to `fn` in words. */
 function bootWatch(win: Window & { __mb?: unknown }, cfg: typeof WATCH_LIMITS) {
@@ -69,7 +69,7 @@ function bootWatch(win: Window & { __mb?: unknown }, cfg: typeof WATCH_LIMITS) {
     due: number;
   }
 
-  mb.plug((given, _local, fail) => {
+  mb.plug((given, _local, fail, mini) => {
     const host = given as WatchHost | null;
     if (!host) return {};
     const live = typeof host.dump !== "function";
@@ -94,8 +94,10 @@ function bootWatch(win: Window & { __mb?: unknown }, cfg: typeof WATCH_LIMITS) {
       w.readAt = Date.now();
       let text: string | undefined, problem = "";
       try {
-        const res = (await host.cap("actions.invoke", "invoke", { action: w.action, input: w.input })) as { output?: unknown } | null;
-        text = JSON.stringify((res && typeof res === "object" ? res.output : null) ?? null);
+        // Through `mini.use`, so that what the person chose this app reads (sources.ts) holds here as well.
+        const { use } = mini() as { use?: (action: string, input: unknown) => Promise<unknown> };
+        if (!use) throw new Error("This app may not use that.");
+        text = JSON.stringify((await use(w.action, w.input)) ?? null);
       } catch (e) {
         problem = (e instanceof Error && e.message) || "This could not be read. Try again later.";
       }

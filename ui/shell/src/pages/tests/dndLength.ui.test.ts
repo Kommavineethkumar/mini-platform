@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api } from "../../api/client";
-import { TopbarAlerts } from "../settings/TopbarAlerts";
+import { DoNotDisturb } from "../settings/DoNotDisturb";
 import { applyProactiveSettings, dnd, dndEnds } from "../../state/proactive";
 import { dndEndText } from "../../state/proactiveModel";
 
@@ -28,7 +28,7 @@ beforeEach(async () => {
   vi.spyOn(api, "proactive").mockResolvedValue({ dnd: false, policy: { allowed: true }, apps: [] } as never);
   vi.spyOn(api, "saveCoreSettings").mockImplementation(async (s: Record<string, unknown>) => { saved.push(s); return {} as never; });
   applyProactiveSettings({});
-  await act(() => { render(h(TopbarAlerts, { toast: vi.fn() }), root); });
+  await act(() => { render(h(DoNotDisturb, {}), root); });
   await settle();
 });
 afterEach(() => {

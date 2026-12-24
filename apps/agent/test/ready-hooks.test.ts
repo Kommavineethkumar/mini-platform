@@ -193,7 +193,7 @@ describe("a project's own commands", () => {
     const first = await turn();
     expect(ran).toEqual([]);
     expect(status(first, "notes.create.v1")).toBe("denied");
-    expect(first.run.segments.filter((s) => s.type === "notice").map((s) => (s as { text: string }).text)).toEqual([expect.stringMatching(/wait for your yes/), expect.stringMatching(/^Did not happen in this run/)]);
+    expect(first.run.segments.filter((s) => s.type === "notice").map((s) => (s as { text: string }).text)).toEqual([expect.stringMatching(/wait for your yes/), expect.stringMatching(/^This was not done/)]);
     expect(readProjectHooks(await p.store.get(HOOK_PROJECTS_KEY))).toMatchObject([{ key: projectKey({ workspace: "w", project: "x" }), commands: [{ event: "PreToolUse", line: "sh -c 'echo one'" }] }]);
     await answer(p, "allow");
     const second = await turn();

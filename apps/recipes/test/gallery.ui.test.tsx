@@ -176,18 +176,23 @@ describe("the recipes, by chore", () => {
 
   it("is one Tab stop: the arrow keys go through all groups, and Enter opens", async () => {
     await open();
-    const cards = [...root.querySelectorAll<HTMLElement>(".rc-card")];
+    const cards = [...root.querySelectorAll<HTMLElement>(".rc-card")], first = root.querySelector<HTMLElement>(".sw-open");
     expect([...root.querySelectorAll<HTMLElement>(".rc-gal [data-grid-focus]")].filter((c) => c.tabIndex === 0)).toHaveLength(1);
     // Every section starts a line of its own, two cards wide.
     let y = 0;
+    if (first) vi.spyOn(first, "getBoundingClientRect").mockReturnValue({ left: 0, top: -70, width: 280, height: 60, right: 280, bottom: -10, x: 0, y: -70, toJSON() {} } as DOMRect);
     for (const s of root.querySelectorAll("section")) {
       const own = [...s.querySelectorAll<HTMLElement>(".rc-card")];
       own.forEach((c, i) => { const left = (i % 2) * 300, top = y + Math.floor(i / 2) * 70; vi.spyOn(c, "getBoundingClientRect").mockReturnValue({ left, top, width: 280, height: 60, right: left + 280, bottom: top + 60, x: left, y: top, toJSON() {} } as DOMRect); });
-      y += Math.ceil(own.length / 2) * 70 + 40;
+      const foot = y + Math.ceil(own.length / 2) * 70;
+      for (const b of s.querySelectorAll<HTMLElement>(".rc-foldb")) vi.spyOn(b, "getBoundingClientRect").mockReturnValue({ left: 0, top: foot, width: 80, height: 28, right: 80, bottom: foot + 28, x: 0, y: foot, toJSON() {} } as DOMRect);
+      y = foot + 40;
     }
-    expect(cards.filter((c) => c.tabIndex === 0)).toEqual([cards[0]]);
+    expect(first?.tabIndex).toBe(0); // "Set up my week" stands before them
     const key = (k: string) => act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
-    cards[0]?.focus();
+    first?.focus();
+    await key("ArrowDown");
+    expect(document.activeElement).toBe(cards[0]);
     await key("ArrowDown"); // the third one to start with
     await key("ArrowDown"); // the first of the next group
     expect(document.activeElement).toBe(cards[3]);

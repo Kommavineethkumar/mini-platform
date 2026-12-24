@@ -180,8 +180,9 @@ describe("board", () => {
     const first = host.querySelector("[data-task]") as HTMLElement;
     const firstId = first.dataset.task!, firstTitle = first.querySelector(".t-title")?.textContent;
     await click(first);
-    await vi.waitFor(() => expect(btn("Mark as decision")).toBeDefined());
-    await click(btn("Mark as decision"));
+    await vi.waitFor(() => expect(host.querySelector('[aria-label="More task actions"]')).not.toBeNull());
+    await click(host.querySelector('[aria-label="More task actions"]') as HTMLElement);
+    await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent === "Mark as decision"));
     await click(btn("Insert decision template"));
     await click(btn("Save"));
     // The save goes through the portal and back before the card redraws, which a loaded machine can stretch past a fixed flush.

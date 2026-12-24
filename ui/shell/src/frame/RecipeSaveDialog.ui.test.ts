@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Flow ACC-14: "Save this workspace as a recipe" asks for a name first. The field starts with the suggested name, selected;
+// Flow ACC-14: "Save this workspace as a template" asks for a name first. The field starts with the suggested name, selected;
 // Enter saves under what is typed, Escape and Cancel save nothing, an empty or taken name is refused in words, and with
 // nothing open the command says so instead of opening the dialog.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -59,13 +59,13 @@ afterEach(() => {
   vi.unstubAllGlobals(); vi.clearAllMocks();
 });
 
-describe("Save this workspace as a recipe asks for a name (ACC-14)", () => {
+describe("Save this workspace as a template asks for a name (ACC-14)", () => {
   it("opens with the suggested name, selected, and saves nothing until Save", async () => {
     const suggested = suggestRecipeName();
     expect(suggested).toBe("Editor");
     await act(async () => { runCommand("saveRecipe"); });
     await flush();
-    expect(dialog()?.textContent).toContain("Save this workspace as a recipe");
+    expect(dialog()?.textContent).toContain("Save this workspace as a template");
     const f = must(nameField(), "the name field");
     expect(f.value).toBe(suggested);
     expect(document.activeElement).toBe(f);
@@ -73,14 +73,14 @@ describe("Save this workspace as a recipe asks for a name (ACC-14)", () => {
     expect(savedLayouts.value).toEqual([]);
   });
 
-  it("Enter saves under the typed name as a recipe and says so", async () => {
+  it("Enter saves under the typed name as a template and says so", async () => {
     await act(async () => { runCommand("saveRecipe"); });
     await flush();
     await typeName("  PR   review ");
     await key("Enter");
     expect(recipeSaveOpen.value).toBe(false);
     expect(savedLayouts.value.map((s) => [s.name, s.kind])).toEqual([["PR review", "recipe"]]);
-    expect(toasts.value.at(-1)?.text).toBe("Saved recipe “PR review”. Launch it from the palette.");
+    expect(toasts.value.at(-1)?.text).toBe("Saved “PR review” as a template. Start from it in the command bar.");
   });
 
   it("Escape and Cancel close it with nothing saved", async () => {
@@ -101,7 +101,7 @@ describe("Save this workspace as a recipe asks for a name (ACC-14)", () => {
     await flush();
     await typeName("   ");
     await key("Enter");
-    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe("A recipe needs a name. Type one, or press Escape to cancel.");
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe("A template needs a name. Type one, or press Escape to cancel.");
     await typeName("morning");
     await act(async () => { must(button("Save"), "Save").click(); });
     expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe("Another saved layout is already called “Morning”. Pick a different name.");
@@ -115,7 +115,7 @@ describe("Save this workspace as a recipe asks for a name (ACC-14)", () => {
     layout.value = { mode: 1, items: [] };
     expect(runCommand("saveRecipe")).toBe(true);
     expect(recipeSaveOpen.value).toBe(false);
-    expect(toasts.value.at(-1)?.text).toBe("Open an app in this workspace first, then save it as a recipe.");
+    expect(toasts.value.at(-1)?.text).toBe("Open an app in this workspace first, then save it as a template.");
   });
 
   it("checks names apart from the dialog too", () => {

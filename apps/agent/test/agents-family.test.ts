@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Run, Step } from "../src/core/types";
 import {
-  AGENT_STATE_WORD, agentElapsedLabel, agentGoing, agentsTabLabel, agentsTabWaiting, agentName, agentStateWord, botOfRole, elapsedWords, familyCounts, familyLine, familyUnloaded, fanoutChildId, fanoutLine, flatFamily, plainLine, roleName, rolePill, runFamily, sortFamily, tookWords, withoutEngineIds,
+  AGENT_STATE_WORD, agentDoes, agentElapsedLabel, agentGoing, agentsTabLabel, agentsTabWaiting, agentName, agentStateWord, botOfRole, elapsedWords, familyCounts, familyLine, familyUnloaded, fanoutChildId, fanoutLine, flatFamily, plainLine, roleName, rolePill, runFamily, sortFamily, tookWords, withoutEngineIds,
   type AgentNode, type FamilyView,
 } from "../src/ui/agents/family";
 import { FACE_STATE, faceState } from "../src/ui/agents/AgentFace";
@@ -18,7 +18,7 @@ const run = (id: string, o: Partial<Run> = {}): Run => ({
 const live = (id: string, o: Partial<Run> = {}): Run => run(id, { status: "running", endedAt: undefined, resume: { heartbeatAt: NOW } as Run["resume"], ...o });
 const tool = (id: string, o: Partial<Step> = {}): Step => ({ id, kind: "tool", title: `Step ${id}`, status: "ok", startedAt: 2000, endedAt: 3000, ...o } as Step);
 const view = (runs: Run[], convs: FamilyView["convs"] = []): FamilyView => ({ sessions: {}, runs: Object.fromEntries(runs.map((r) => [r.id, r])), convs });
-const node = (o: Partial<AgentNode>): AgentNode => ({ id: "n", kind: "sub-task", name: "Sub-agent", task: "t", state: "done", startedAt: 0, depth: 1, children: [], ...o });
+const node = (o: Partial<AgentNode>): AgentNode => ({ id: "n", kind: "sub-task", name: "Helper", task: "t", state: "done", startedAt: 0, depth: 1, children: [], ...o });
 
 describe("runFamily", () => {
   it("is empty without a run, and for a run that started no one", () => {
@@ -45,6 +45,15 @@ describe("runFamily", () => {
     expect(runFamily(view([bare, sub]), bare, NOW)[0]?.task).toBe(sub.title);
   });
 
+  it("tells helpers apart by what each does, where the agent said it; a bot keeps its own name", () => {
+    const root = live("r", { steps: [
+      tool("a", { virtual: "delegate", subRunId: "s1", input: { task: "Open the price list and compare it", title: "Check the prices" } } as Partial<Step>),
+      tool("f", { children: [{ id: "k", subRunId: "s2", task: "Read every note", title: "Read the notes", status: "done", startedAt: 1 }, { id: "l", subRunId: "s3", task: "Look", status: "done", startedAt: 1 }] } as Partial<Step>),
+      tool("h", { virtual: "handoff", subRunId: "s4", subBotId: "conv_9", subBotTitle: "Scout" } as Partial<Step>),
+    ] });
+    expect(runFamily(view([root]), root, NOW).map(agentDoes)).toEqual(["Check the prices", "Read the notes", "Helper", "Scout"]);
+  });
+
   it("names a delegate to a bot by the bot, never by its raw role", () => {
     const root = run("r", { steps: [tool("st", { virtual: "delegate", subRunId: "sub", subRole: "bot:conv_9" } as Partial<Step>), tool("ho", { virtual: "handoff", subRunId: "sub2", subBotId: "conv_9", subBotTitle: " Scout " } as Partial<Step>)] });
     const [a, b] = runFamily(view([root], [{ id: "conv_9", title: "Scout", bot: true }]), root, NOW);
@@ -52,7 +61,7 @@ describe("runFamily", () => {
     expect(b).toMatchObject({ name: "Scout", botId: "conv_9", kind: "hand-off" });
     // A bot this view does not list is still not named by its id.
     const [c] = runFamily(view([root]), root, NOW);
-    expect(c?.name).toBe("Sub-agent");
+    expect(c?.name).toBe("Helper");
     expect(c?.botId).toBe("conv_9");
   });
 
@@ -66,9 +75,9 @@ describe("runFamily", () => {
     const kids = runFamily(view([root]), root, NOW);
     expect(kids.map((k) => [k.id, k.name, k.state, k.preview])).toEqual([
       ["f:k1", "Explore", "done", "A is fine."],
-      ["f:k2", "Sub-agent", "failed", "The model went away"],
-      ["f:k3", "Sub-agent", "running", "Reading c.ts"],
-      ["f:k4", "Sub-agent", "waiting", undefined],
+      ["f:k2", "Helper", "failed", "The model went away"],
+      ["f:k3", "Helper", "running", "Reading c.ts"],
+      ["f:k4", "Helper", "waiting", undefined],
     ]);
     expect(kids[0]).toMatchObject({ model: "fast", tokens: 1500, endedAt: 3500, runId: "s1" });
     expect(familyUnloaded(view([root]), kids)).toEqual(["s1", "s2", "s3", "s4"]);
@@ -218,7 +227,7 @@ describe("names", () => {
   it("agentName never shows a raw bot role", () => {
     const convs = [{ id: "conv_1", title: "Relay", bot: true }];
     expect(agentName(convs, "bot:conv_1")).toBe("Relay");
-    expect(agentName([], "bot:conv_1")).toBe("Sub-agent");
+    expect(agentName([], "bot:conv_1")).toBe("Helper");
     expect(agentName(convs, "reviewer")).toBe("Reviewer");
     expect(agentName(convs, undefined, "conv_x", "Scout")).toBe("Scout");
   });
@@ -305,7 +314,7 @@ describe("counts, order and time", () => {
 
   it("rolePill shows a role only where it differs from the name", () => {
     expect(rolePill("Planner", "Planner")).toBeUndefined();
-    expect(rolePill("Sub-agent", "Sub-agent")).toBeUndefined();
+    expect(rolePill("Helper", "Helper")).toBeUndefined();
     expect(rolePill("planner", " Planner ")).toBeUndefined();
     expect(rolePill("Relay", "Bot")).toBe("Bot");
     expect(rolePill("Relay", "Reviewer")).toBe("Reviewer");
