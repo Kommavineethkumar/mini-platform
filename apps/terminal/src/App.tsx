@@ -301,6 +301,8 @@ export function App() {
   const [reading, setReading] = useState(settingsRef.current.screenReader);
   const findRef = useRef<FindState>(FIND_CLOSED);
   findRef.current = find;
+  /** What was last looked for in each session, for when Find opens there again. In memory only. */
+  const lastFinds = useRef(new Map<string, Pick<FindState, "query" | "caseSensitive" | "regex">>());
   const findSeq = useRef(0);
   const screen = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -620,10 +622,13 @@ export function App() {
       pasteScope.current++;
       cancelPaste();
       findSeq.current++;
-      if (findRef.current.open || findRef.current.query) {
-        const prior = activeRef.current, hadFind = findRef.current.open;
-        findRef.current = FIND_CLOSED;
-        setFind(FIND_CLOSED);
+      const prior = activeRef.current, { open: hadFind, query, caseSensitive, regex } = findRef.current;
+      if (prior && query && live.current.has(prior)) lastFinds.current.set(prior, { query, caseSensitive, regex });
+      else if (prior) lastFinds.current.delete(prior);
+      const lastFind = focus ? lastFinds.current.get(focus) : undefined;
+      if (hadFind || query || lastFind) {
+        findRef.current = { ...FIND_CLOSED, ...lastFind };
+        setFind(findRef.current);
         if (prior && hadFind) live.current.get(prior)?.clearFind();
       }
     }
@@ -704,7 +709,7 @@ export function App() {
       setSessions((cur) => (cur && sameSessions(cur, ordered) ? cur : ordered));
       sessionsRef.current = atWork.current.name(ordered);
       const ids = ordered.map((s) => s.id);
-      for (const [id, s] of live.current) if (!ids.includes(id)) { s.dispose(); live.current.delete(id); historyFeed.forget(id); }
+      for (const [id, s] of live.current) if (!ids.includes(id)) { s.dispose(); live.current.delete(id); historyFeed.forget(id); lastFinds.current.delete(id); }
       let next: Tab[];
       if (!restored.current) {
         restored.current = true;
@@ -861,7 +866,7 @@ export function App() {
         try { await mini.pty.kill(id); } catch (e) { setError(explain(e)); return false; }
         closedIds.current.add(id);
       }
-      live.current.get(id)?.dispose(); live.current.delete(id); historyFeed.forget(id);
+      live.current.get(id)?.dispose(); live.current.delete(id); historyFeed.forget(id); lastFinds.current.delete(id);
       delete schemes.current[id];
       const tabsBefore = tabsRef.current;
       const at = tabsBefore.findIndex((t) => panes(t.layout).includes(id));
@@ -1016,7 +1021,8 @@ export function App() {
     setFind((f) => {
       const q = sel && !sel.includes("\n") && sel.length < 200 ? sel : f.query;
       const next = { ...f, open: true, query: q };
-      if (q && q !== f.query) {
+      // Closing Find cleared its marks and its count, so the search it kept is run again.
+      if (q && (q !== f.query || !f.open)) {
         const pane = activeRef.current, opening = findSeq.current;
         setTimeout(() => {
           if (pane === activeRef.current && opening === findSeq.current && findRef.current.open && findRef.current.query === q) runFind(next, 1, true);
