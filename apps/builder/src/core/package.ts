@@ -1,9 +1,11 @@
+import teamSource from "@mini/sdk/team-records.iife?raw";
 import preactSource from "../../node_modules/preact/dist/preact.min.umd.js?raw";
 import hooksSource from "../../node_modules/preact/hooks/dist/hooks.umd.js?raw";
 import { MAX_USES, actionIdOk, usedActions } from "./app/crossApp";
 import { appKitStyle } from "./app/kit";
 import { appBootSource } from "./app/runtime";
 import { sanitize } from "./app/sanitize";
+import { teamKeyFor } from "./app/team";
 import { effectiveUses } from "./app/uses";
 import { appIcon, appWorkerSource, surfacesOf } from "./app/surfaces";
 import { appCapabilities, scaffoldFiles, draftToManifest } from "./generate";
@@ -55,9 +57,11 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
   // The sites the runtime lets `mini.fetch` reach are the manifest's own `net.fetch` hosts, so the two cannot differ.
   const reach = { sites: asked.find((c) => c.id === "net.fetch")?.hosts ?? [], ask: caps.includes("model"), live: true };
   const use = usedActions(app.html).ids.filter(actionIdOk).slice(0, MAX_USES);
-  const uses = { kv: caps.includes("storage.kv"), notify: caps.includes("notify"), uses: effectiveUses(app.html, app.header.uses).map((use) => use.id), reach, ...(use.length ? { use } : {}) };
+  const surfaces = surfacesOf(app.html);
+  const team = teamKeyFor(draft, surfaces);
+  const uses = { kv: caps.includes("storage.kv"), notify: caps.includes("notify"), uses: effectiveUses(app.html, app.header.uses).map((use) => use.id), reach, ...(use.length ? { use } : {}), ...(surfaces.tables ? { watch: true } : {}), ...(team ? { team } : {}) };
   const worker = appWorkerSource(draft, app);
-  const boot = `${MB_BOOT}\n${appBootSource(surfacesOf(app.html))}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)});`;
+  const boot = `${MB_BOOT}\n${team ? `${teamSource}\n` : ""}${appBootSource(surfaces)}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)});`;
   const page = sanitize(app.html).html;
   return zipFiles({
     "manifest.json": JSON.stringify(draftToManifest(draft)),

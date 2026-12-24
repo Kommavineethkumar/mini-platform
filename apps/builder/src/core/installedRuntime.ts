@@ -1,4 +1,6 @@
 import type { PageBridge } from "@mini/sdk/team-records";
+import type { MiniTeamGlobal } from "@mini/sdk/team-records.global";
+import type { RecordStore } from "./app/records";
 import type { AppHost } from "./app/runtime";
 import type { VisualBlock } from "./visual";
 import type { visualRuntime } from "./visualRuntime";
@@ -13,6 +15,8 @@ export interface InstalledHost {
   call(action: string, input: unknown): Promise<unknown>;
   /** A capability (`/api/v1/cap/{capability}/{op}`): what an html app's storage shim uses (build plan §1.8, E12). */
   cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>;
+  /** Calls `fn` with the keys of this app's storage that changed, by whom ever; null when some may have been missed. */
+  watch(fn: (keys: string[] | null) => void): void;
   /** After the handshake (or its 5 s timeout): the origin of the Mini that sent it, or null outside Mini. */
   origin(): Promise<string | null>;
   /**
@@ -29,6 +33,7 @@ export interface InstalledHost {
  */
 export function installedHost(): InstalledHost {
   const send = fetch.bind(globalThis);
+  const Socket = globalThis.WebSocket;
   let init: { hostUrl: string; token: string; context: unknown; app: unknown; collab: unknown } | null = null;
   const heard: Record<string, ((m: Record<string, unknown>) => void)[]> = { context: [], "collab.scope": [], "collab.local": [], visibility: [], "host.event": [], "events.status": [] };
   let resolveReady: () => void = () => {};
@@ -203,6 +208,39 @@ export function installedHost(): InstalledHost {
       if (!ok) throw Error(message ?? `Mini refused ${capability} ${op}.`);
       return data;
     },
+    // Mini's event stream, narrowed to this app's own storage. The address holds the token, so it is built here and never
+    // handed out. A socket that closes (a new token, a restart, a sleeping computer) is opened again, slower each time.
+    watch: (fn) => {
+      let wait = 1000;
+      let missed = false;
+      const open = () => {
+        if (!init || typeof Socket !== "function") return;
+        const socket = new Socket(`${init.hostUrl.replace(/^http/, "ws")}/api/v1/events?token=${encodeURIComponent(init.token)}`);
+        socket.onopen = () => {
+          wait = 1000;
+          socket.send(JSON.stringify({ type: "events.sub", types: ["storage.changed"] }));
+          if (missed) fn(null);
+          missed = false;
+        };
+        socket.onmessage = (event) => {
+          if (typeof event.data !== "string") return;
+          let data: { type?: unknown; key?: unknown } | null = null;
+          try {
+            data = JSON.parse(event.data);
+          } catch {
+            return;
+          }
+          if (data?.type === "storage.changed" && typeof data.key === "string") fn([data.key]);
+          if (data?.type === "events.lagged") fn(null);
+        };
+        socket.onclose = () => {
+          missed = true;
+          setTimeout(open, wait);
+          wait = Math.min(wait * 2, 60_000);
+        };
+      };
+      void ready.then(open);
+    },
     origin: async () => {
       await ready;
       return init ? new URL(init.hostUrl).origin : null;
@@ -258,12 +296,14 @@ export function installedRuntime(
  * until the storage preload is done. The storage shim is bound here to the capability route, and every capability call
  * first waits for a meta CSP that narrows `connect-src` to the one Mini origin that sent the handshake (`'none'` outside
  * Mini): the host's header also allows its WebSocket and the other loopback name, and a meta CSP can only narrow it.
+ * `caps.team` is the key an app that keeps records shares them under (core/app/team.ts).
+ * `caps.watch` (an app that keeps records, records.ts) leaves that one Mini's WebSocket open too, for its event stream.
  * Without `storage.kv` in the manifest nothing goes to the host: what the app saves stays in the page. `caps.use` is the
  * list of other apps' actions the manifest names (`mini.use`); absent or empty, the app is not given `mini.use` at all.
  * `caps.uses` names the declared capabilities (core/app/uses.ts) beyond those: `mini.fs` and `mini.activity` exist only
  * for a use the manifest declares, and the host checks the declaration, the grant and the constraints on every call.
  */
-export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; reach?: { sites: string[]; ask: boolean; live: boolean }; use?: readonly string[]; uses?: readonly string[] }) {
+export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; watch?: boolean; team?: string; reach?: { sites: string[]; ask: boolean; live: boolean }; use?: readonly string[]; uses?: readonly string[] }) {
   const mb = (window as Window & { __mb?: { kv(host: AppHost, opts: { notify: boolean; reach?: unknown; use?: boolean; uses?: string[] }): unknown } }).__mb;
 
   if (!mb) return;
@@ -273,7 +313,8 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
     (fenced ??= host.origin().then((origin) => {
       const meta = document.createElement("meta");
       meta.setAttribute("http-equiv", "Content-Security-Policy");
-      meta.setAttribute("content", `connect-src ${origin ?? "'none'"}`);
+      // An app that keeps records also hears about changes to them, over the same Mini's event stream.
+      meta.setAttribute("content", `connect-src ${origin ? `${origin}${caps.watch ? ` ${origin.replace(/^http/, "ws")}` : ""}` : "'none'"}`);
       document.head.append(meta);
     }));
   mb.kv(
@@ -290,6 +331,18 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
         }
         return host.cap(capability, op, args);
       },
+      ...(caps.team
+        ? {
+            // Records a workspace shares: `__mbTeam` is Mini's own script, put in this page before the app's (package.ts).
+            share: async (own: RecordStore, tables: string[]) => {
+              const team = (window as Window & { __mbTeam?: MiniTeamGlobal }).__mbTeam;
+              await fence();
+              const bridge = team ? await host.bridge() : null;
+              return team && bridge ? team.open(bridge, { key: String(caps.team), tables, store: own }) : own;
+            },
+          }
+        : {}),
+      ...(caps.watch ? { watch: (fn: (keys: string[] | null) => void) => void fence().then(() => host.watch(fn)) } : {}),
     },
     // `mini.fetch` and `mini.ask` (app/reach.ts) go through the same fenced route; the host checks the manifest's sites again.
     { notify: caps.notify, reach: caps.reach, use: !!caps.use?.length, uses: caps.uses ? [...caps.uses] : [] },

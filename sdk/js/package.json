@@ -102,6 +102,10 @@
       "types": "./src/teamRecordsPage.ts",
       "default": "./src/teamRecordsPage.ts"
     },
+    "./team-records.global": {
+      "types": "./src/teamRecordsIife.ts",
+      "default": "./src/teamRecordsIife.ts"
+    },
     "./team-records.iife": "./dist/team-records.iife.js",
     "./runs": {
       "types": "./src/runs.ts",

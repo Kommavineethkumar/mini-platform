@@ -36,7 +36,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
         cancel,
       ],
     };
-    const tail = s.offline ? "You are offline. Changes are sent when you are back." : s.readOnly ? "You can look but not change them." : undefined;
+    const tail = s.opening ? "Opening the records…" : s.offline ? "You are offline. Changes are sent when you are back." : s.readOnly ? "You can look but not change them." : undefined;
     return { icon: "team", text: `Shared with ${s.workspace}`, ...(tail ? { more: tail } : {}), choices: [{ label: "Manage", go: "manage" }] };
   }
   if (s.shared && s.undecided) return {

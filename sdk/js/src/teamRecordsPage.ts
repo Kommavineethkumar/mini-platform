@@ -8,7 +8,7 @@ import { errorFrom } from "./http";
 import { MiniApiError } from "./errors";
 import { isRecord } from "./protocol";
 import { mountTeamBar } from "./teamBar";
-import { openTeamRecords, type RecordStore, type TeamRecords } from "./teamRecords";
+import { openTeamRecords, type RecordStore, type RecordValue, type TeamRecords } from "./teamRecords";
 
 /** What the page's boot gives. `raw` answers with the status and body as they came; it takes team room paths only. */
 export interface PageBridge {
@@ -66,9 +66,83 @@ export function pageHost(bridge: PageBridge): CollabHost {
   };
 }
 
-/** Opens the app's shared records and draws the line that says who can see them. */
-export async function openTeamPage(bridge: PageBridge, o: { key: string; tables: string[]; mine(table: string): RecordStore; doc?: Document }): Promise<TeamRecords> {
-  const team = await openTeamRecords(pageHost(bridge), o);
+/** A record as a built app keeps it (apps/builder/src/core/app/records.ts `AppRecord`), and the store its page works over. */
+export type PageRecord = Record<string, unknown> & { id: string; createdAt: number; updatedAt: number };
+export interface PageStore {
+  load(table: string): Promise<unknown[]>;
+  put(table: string, record: PageRecord): void;
+  drop(table: string, id: string): void;
+  flush(): Promise<void>;
+  watch(fn: (table?: string, id?: string, record?: unknown) => void): void;
+}
+
+const isRow = (r: unknown): r is PageRecord => isRecord(r) && typeof r.id === "string" && r.id !== "";
+/** The id names the row and the time belongs to the change, so neither is part of what two people edit. */
+const valueOf = ({ id: _id, updatedAt: _at, ...value }: PageRecord): RecordValue => value;
+
+/** The app's own store as the private side of the shared one. */
+function privateSide(own: PageStore, table: string): RecordStore {
+  let saving: Promise<void> | null = null;
+  // Many records at once are saved together, and each call settles when they are stored.
+  const saved = () => (saving ??= Promise.resolve().then(() => { saving = null; return own.flush(); }));
+  return {
+    async load() { return (await own.load(table)).filter(isRow).map((r) => ({ id: r.id, value: valueOf(r), at: r.updatedAt })); },
+    async set(id, value) { own.put(table, { createdAt: Date.now(), ...value, id, updatedAt: Date.now() }); await saved(); },
+    async remove(id) { own.drop(table, id); await saved(); },
+    // A change to the private records reaches the page from the app's own store, with the record it was (`watch` below).
+    subscribe: () => () => {},
+    readOnly: false,
+  };
+}
+
+/** One store for the page over both: the app's own while records are private, the team's while they are shared. */
+export function pageStore(own: PageStore, team: TeamRecords, tables: readonly string[]): PageStore {
+  /** What the page was last given of each shared record: what an edit started from. */
+  const given = new Map<string, Map<string, RecordValue>>(tables.map((t) => [t, new Map()]));
+  const seen = (t: string) => { let m = given.get(t); if (!m) given.set(t, (m = new Map())); return m; };
+  const shared = () => team.state().using === "team";
+  let tell: Parameters<PageStore["watch"]>[0] = () => {};
+  /** The page already shows the change: say why it did not hold, and have the page read what is there. */
+  const undo = (e: unknown) => { team.say(e instanceof Error ? e.message : String(e)); tell(); };
+  return {
+    async load(t) {
+      if (!shared()) return own.load(t);
+      const rows = await team.store(t).load();
+      given.set(t, new Map(rows.map((r) => [r.id, r.value])));
+      return rows.map((r) => ({ ...r.value, id: r.id, updatedAt: r.at ?? 0 }));
+    },
+    put(t, record) {
+      if (!shared()) { own.put(t, record); return; }
+      const value = valueOf(record), base = seen(t).get(record.id);
+      seen(t).set(record.id, value);
+      team.store(t).set(record.id, value, base).catch(undo);
+    },
+    drop(t, id) {
+      if (!shared()) { own.drop(t, id); return; }
+      seen(t).delete(id);
+      team.store(t).remove(id).catch(undo);
+    },
+    flush: () => own.flush(),
+    watch(fn) {
+      tell = fn;
+      own.watch((t, id, record) => { if (!shared()) fn(t, id, record); });
+      // One look for a burst of changes: every table is read again from memory, not from the Portal.
+      let due = false;
+      const look = () => { if (due) return; due = true; queueMicrotask(() => { due = false; fn(); }); };
+      for (const t of tables) team.store(t).subscribe(look);
+    },
+  };
+}
+
+/** How long an app whose records are shared waits for them before it starts without. */
+const OPEN_WAIT_MS = 2500;
+
+/** Opens the app's shared records, draws the line that says who can see them, and answers with the store its page works over. */
+export async function openTeamPage(bridge: PageBridge, o: { key: string; tables: string[]; store: PageStore; doc?: Document }): Promise<PageStore> {
+  const mine = new Map<string, RecordStore>();
+  const team = await openTeamRecords(pageHost(bridge), { key: o.key, tables: o.tables, mine: (t) => { let s = mine.get(t); if (!s) mine.set(t, (s = privateSide(o.store, t))); return s; } });
+  const store = pageStore(o.store, team, o.tables);
   mountTeamBar(team, o.doc ?? document);
-  return team;
+  await Promise.race([team.opened, new Promise((r) => setTimeout(r, OPEN_WAIT_MS))]);
+  return store;
 }
