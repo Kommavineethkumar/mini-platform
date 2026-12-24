@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { check, done, setup, snap } from "./lib.mjs";
 
-const t = await setup();
+let t = await setup();
 const APP = "dev.mini.files", ON = { labsKinds: true };
 /** Two seconds of one colour, VP8. */
 const VIDEO = "GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAALDEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHYTbuMU6uEElTDZ1OsggEfTbuMU6uEHFO7a1OsggKt7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsirXsYMPQkBNgI1MYXZmNjAuMTYuMTAwV0GNTGF2ZjYwLjE2LjEwMESJiECfQAAAAAAAFlSua8KuAQAAAAAAADnXgQFzxYj4bsaIFYqI/5yBACK1nIN1bmSIgQCGhVZfVlA4g4EBI+ODhB3NZQDgirCCAUC6gbSagQISVMNn/HNzoGPAgGfImkWjh0VOQ09ERVJEh41MYXZmNjAuMTYuMTAwc3PWY8CLY8WI+G7GiBWKiP9nyKFFo4dFTkNPREVSRIeUTGF2YzYwLjMxLjEwMiBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAyLjAwMDAwMDAwMAAfQ7Z1QQfngQCjQKCBAACAkA8AnQEqQAG0AABHCIWFiIWEiAICAnWqA/gCBoaE9waBZJ9r25snOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnOHsnLgD+/SFF/9QZ8gz5Bn6qX/z8zu3F/OYAo6GBAfQAMQMAARAQABgAGFgv9Bf6BgYACIAEM1+tck+VgACjnYED6ACxAgABEBAAGAAYWC/0AAiABDNfrXJPlYAAo52BBdwAsQIAARAQABgAGFgv9AAIgAQzX61yT5WAABxTu2uRu4+zgQC3iveBAfGCAaDwgQM=";
@@ -173,6 +173,12 @@ await check("Find a file looks inside them, says what it read, and opens one at 
   }
 });
 
+// A fresh host for the rest: one app may watch 16 folders at a time, and each page opened here watches one.
+const early = [...t.errors];
+await t.close();
+t = await setup();
+for (const [name, body] of Object.entries(FILES)) writeFileSync(join(t.host.workspace, name), body);
+
 await check("PowerPoint slides are cards with their notes", async () => {
   const { page, frame } = await view(ON, "Spring trip.pptx");
   await frame.getByRole("heading", { name: "Where we stay" }).waitFor();
@@ -238,4 +244,4 @@ await check("dark and narrow", async () => {
 
 for (const [name, body] of Object.entries(FILES)) assert.ok(readFileSync(join(t.host.workspace, name)).equals(body), `${name} was not touched`);
 await t.close();
-done(t.errors);
+done([...early, ...t.errors]);
