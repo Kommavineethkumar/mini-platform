@@ -40,7 +40,7 @@
 .mini-scrim, .mini-sheet-scrim { --exit: on; }
 /* A dialog shrinks back the way it grew; a menu only fades (it is small, and the eye is already on what was chosen). */
 .mini-dialog { --exit: on; --exit-scale: var(--motion-pop); }
-.mini-menu { --exit: on; }
+.mini-menu, .collab-pop { --exit: on; }
 /* A toast whose Undo was pressed, or that the app took back, fades where it stood (toasts.tsx). */
 .mini-toast { --exit: on; }
 /* A sheet leaves by the edge it came from: the right, or the bottom on a phone. */

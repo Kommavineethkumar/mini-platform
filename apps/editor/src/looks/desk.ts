@@ -29,7 +29,7 @@ export interface Snap {
 }
 /** Words that were typed about a change and not sent. `at`: the line they are for, or null for "What needs changing". `of` and `n`: the lines and the version they are about. */
 export interface Draft { key: string; at: { side: m.Side; line: number } | null; of: string; n: number; text: string }
-export interface Ask { path: string; parts: m.Part[]; left: number; words: string; to: Named[]; from: m.Base }
+export interface Ask { path: string; parts: m.Part[]; left: number; /** The words of the parts left out, kept here only. */ out?: readonly string[]; words: string; to: Named[]; from: m.Base }
 /** Null: it is shared. Otherwise what went wrong, in words. */
 export type Failed = string | null;
 
@@ -67,6 +67,8 @@ export class Looks {
   private readonly stopScope: () => void = () => {};
   /** What was typed and not sent, for this session: by place, change, lines and what it is. */
   private readonly drafts = new Map<string, Draft>();
+  /** What was left out of a version shared from here, for this session: by its change, with the version it belongs to. */
+  private readonly out = new Map<string, { of: string; texts: string[] }>();
   snap: Snap;
 
   constructor(private readonly host: { workspace(): string }) {
@@ -166,6 +168,8 @@ export class Looks {
   /** Whether a change to the file in front may be shared from here: not one that holds keys, nor one outside the workspace. */
   mayAsk(path: string | null): boolean { return !!path && !!this.room && this.readable() && !this.snap.onlyLooks && this.host.workspace() === this.scope?.workspaceId && mayHaveComments(path); }
   /** This person's open change of a file: asking about it again is its next version. */
+  /** The parts that were left out of this version, where it was shared from here. Nobody else is told which they are. */
+  leftOutOf(c: m.Change): string[] | null { const x = this.out.get(c.id); return x && x.of === c.of ? x.texts : null; }
   mineOf(path: string): m.Change | null { return this.list.find((c) => c.mine && !c.closed && pathKey(c.path) === pathKey(path)) ?? null; }
 
   /** A comment belongs to the lines it was written on, so it never turns up on the same number of the next version. An answer goes along. */
@@ -218,6 +222,7 @@ export class Looks {
       this.openId = id;
       return sent;
     }, was ? "shared a new version" : "asked teammates to look");
+    if (!failed) this.out.set(id, { of: m.hashOf(ask.parts), texts: [...(ask.out ?? [])] });
     if (!failed) { this.said = was ? `Version ${was.n + 1} is shared` : "Shared"; this.changed(); }
     return failed;
   }

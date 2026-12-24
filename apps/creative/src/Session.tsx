@@ -115,7 +115,7 @@ import { BREAKOUT_FAILED, BreakoutHere, useBreakout, type BreakoutWrite } from "
 import { BREAKOUT_ID, bringBack as bringTablesBack, withoutOtherTables } from "./breakout";
 import { DecideSpace, useDecideLab } from "./DecideSpace";
 import { decisionsText } from "./decide";
-import { anonCard, anonPlaceholder, NAMES_ID, NAMES_OFF_SAID, NAMES_ON_SAID, namesOffIn, SIGN, signPatch, TURN_OFF, TURN_ON } from "./namesOff";
+import { anonCard, anonPlaceholder, isAnonCard, NAMES_ID, NAMES_OFF_SAID, NAMES_ON_SAID, namesOffIn, SIGN, signPatch, TURN_OFF, TURN_ON } from "./namesOff";
 import { AddMask, CardWriter, NamesPill, useMineAnon, useNamesLab } from "./NamesMask";
 import { GameStage, useGamesLab } from "./GameStage";
 import { gameOf } from "./games";
@@ -3262,7 +3262,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     heldEdits.current.delete(c.id);
     return track(r.patch(c.id, change, c.card)).then(() => {
       if (change.text !== undefined && ctxRef.current.room === r && r.get(c.id)?.pending) heldEdits.current.set(c.id, change.text);
-      if (ctxRef.current.room === r) sessionDid(change.lane !== undefined ? "moved cards" : "edited cards");
+      // Not for a card with no name: who changes its words is most likely who wrote it.
+      if (ctxRef.current.room === r && !isAnonCard(c.card)) sessionDid(change.lane !== undefined ? "moved cards" : "edited cards");
       retried(c.id, failure); return true;
     }, (e: unknown) => { failed(failure, c.id, again)(e); return false; }).finally(() => {
       // An unchanged merge receipt clears pending without emitting a card change.
@@ -4013,8 +4014,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const off = namesOffIn(ctxRef.current.entries);
     const card: Card = off ? { ...anonCard(text, lane, at, keep ? { about } : undefined), ...(media ? { media } : {}), ...(source ? { source } : {}) } : { t: "card", text, lane, by: self, at, ...(keep ? { about } : {}), ...(media ? { media } : {}), ...(source ? { source } : {}) };
     if (off) rememberAnon(id);
+    // Nor does the team's What changed list hear of it: that line would have this person's name and the card's own minute.
     // The field empties and keeps the focus, so nothing else tells a screen reader that the card is on the board.
-    const done = track(r.update(id, card)).then(() => { if (ctxRef.current.room === r) sessionDid("added cards"); if (!quiet && addEpoch.current === epoch && ctxRef.current.room === r) setSaid(`Added ${oneLine(text, 40)}`); return true; }, (e: unknown) => {
+    const done = track(r.update(id, card)).then(() => { if (!off && ctxRef.current.room === r) sessionDid("added cards"); if (!quiet && addEpoch.current === epoch && ctxRef.current.room === r) setSaid(`Added ${oneLine(text, 40)}`); return true; }, (e: unknown) => {
       if (addEpoch.current !== epoch || ctxRef.current.room !== r || ctxRef.current.session !== session ||
         ctxRef.current.me.id !== self.id || r.readOnly || !r.capabilities.canRead ||
         (r.status !== "live" && r.status !== "offline") || mini.collab.scope().key !== scope) return false;
@@ -4710,7 +4712,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const lane = board.lanes.findIndex((l) => l.lane.id === made[0]?.card.lane);
     if (narrow && lane >= 0) showLane(lane);
     setBringTo(made[0]?.id ?? null);
-    track(r.batch(made.map((m) => ({ op: "set" as const, id: m.id, value: m.card as Item })))).then(() => { if (ctxRef.current.room === r) sessionDid("added cards"); }, (e: unknown) => {
+    track(r.batch(made.map((m) => ({ op: "set" as const, id: m.id, value: m.card as Item })))).then(() => { if (!off && ctxRef.current.room === r) sessionDid("added cards"); }, (e: unknown) => {
       if (offered()) dropUndo();
       if (ctxRef.current.room === r) { setBringTo(null); failed(BRING_FAILED)(e); }
     });
@@ -5503,7 +5505,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const menuRows = (): MenuRow[] => {
     const others = peers.some((p) => p.id !== me.id);
     return rowsOf([
-      bring.can && { key: "bring-in", rank: 1, row: <MenuItem icon="download" shortcut={KEYS.bring.toUpperCase()} onClick={menuDo(() => { setTimeout(bring.open, 0); })}>{BRING_LABEL}</MenuItem> },
+      bring.can && { key: "bring-in", rank: 1, row: <MenuItem icon="upload" shortcut={KEYS.bring.toUpperCase()} onClick={menuDo(() => { setTimeout(bring.open, 0); })}>{BRING_LABEL}</MenuItem> },
       copyable && { key: "copy", rank: 1, row: <MenuItem icon="copy" onClick={menuDo(() => { void copy(); })}>Copy summary</MenuItem> },
       canRun && rules.hidden && { key: "show-votes", rank: 1, row: <MenuItem icon="eye" onClick={menuDo(showVotes)}>{SHOW_VOTES}</MenuItem> },
       // What is running now, and its way out.

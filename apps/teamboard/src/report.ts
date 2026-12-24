@@ -13,6 +13,8 @@ export interface ReportTask { id: string; title: string; assignee?: string; /** 
 export interface BoardReport {
   done: ReportTask[]; overdue: ReportTask[]; soon: ReportTask[]; stuck: ReportTask[];
   counts: { done: number; overdue: number; soon: number; stuck: number; open: number };
+  /** How many tasks there is something to say about: 0 when nothing is done, late, due soon or stuck. */
+  count: number;
   text: string;
 }
 
@@ -80,5 +82,5 @@ export function boardReport(data: Pick<BoardData, "board" | "tasks"> | null, inp
     ...section("Not moving", stuck, (r) => `, no change in ${r.days} days`),
   ];
   const left = open.length ? `${tasks(open.length)} open in all.` : "No open tasks.";
-  return { done, overdue, soon, stuck, counts, text: parts.length ? [...parts, left].join("\n\n") : `Nothing finished ${period}, and nothing late, due soon or stuck. ${left}` };
+  return { done, overdue, soon, stuck, counts, count: done.length + overdue.length + soon.length + stuck.length, text: parts.length ? [...parts, left].join("\n\n") : `Nothing finished ${period}, and nothing late, due soon or stuck. ${left}` };
 }
