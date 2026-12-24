@@ -30,14 +30,14 @@ it("keeps a verified report and checks the newer saved action from another pane"
     if (path === `${base}/requests/later`) throw { status: 404, message: "No receipt yet" };
     throw new Error("Unexpected mock request");
   });
-  const check = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Check Portal for this verification");
+  const check = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Check whether it was sent");
   try {
     await act(() => render(h(VerificationCheckpoints, { account: "fixture", viewer: "viewer", order: "order", onClose: vi.fn() }), root));
     await vi.waitFor(() => expect(check()?.disabled).toBe(false));
     await act(async () => check()?.click());
     await vi.waitFor(() => expect(check()?.disabled).toBe(false));
     expect(root.textContent).toContain("Verification report saved; awaiting its own review.");
-    expect(root.textContent).toContain("Saved verification action for version 2.");
+    expect(root.textContent).toContain("your last answer for version 2 was sent.");
     expect(root.textContent).toContain("Team report by Viewer");
     await act(async () => check()?.click());
     expect(fx.request.mock.calls.map(([, method, path]) => [method, path])).toEqual(expect.arrayContaining([

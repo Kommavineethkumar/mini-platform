@@ -654,7 +654,7 @@ function DeliveryRevisionChooser({ account, orderId, revisions, chosen, choose }
         {revisions.map(r => <option key={r} value={r}>Version {r}</option>)}
       </select>
     </label>{" "}
-    <Button size="sm" disabled={!active || chosen === opened} onClick={() => open(chosen)}>Open exact report</Button>
+    <Button size="sm" disabled={!active || chosen === opened} onClick={() => open(chosen)}>Open this report</Button>
     {active && opened === chosen && opened !== undefined && <ExactDeliveryRevision
       key={JSON.stringify([account,orderId,opened])} account={account} orderId={orderId} number={opened} />}
   </section>;
@@ -739,7 +739,7 @@ function ExactDeliveryRevision({ account, orderId, number }: { account: string; 
         <li key={i}>{item.done ? "Checked" : "Not checked"}: {item.item}</li>)}</ul>}
       <p class="muted">Report digest: <code title={r.hash}>{r.hash.slice(0,16)}</code></p>
       {notice && <p role={blocked && !r.verdict ? "alert" : "status"}>{notice}</p>}
-      {blocked && !r.verdict && <Button size="sm" onClick={check}>Check this exact decision</Button>}
+      {blocked && !r.verdict && <Button size="sm" onClick={check}>Check whether the decision was saved</Button>}
       {data.canReview === true && r.number === data.currentRevision && !r.verdict && !r.checks.superseded && !blocked &&
         <ExactDeliveryDecision key={r.binding} account={account} opened={data} onBlocked={message => {
           setConfirmation("unconfirmed"); setNotice(message);
