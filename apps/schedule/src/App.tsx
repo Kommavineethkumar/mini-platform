@@ -2713,7 +2713,7 @@ export function App() {
         }} /></div>
         <Segmented label="View" items={river ? RIVER_VIEWS : VIEWS} value={view} onChange={chooseView} />
         <PresenceStack peers={rs.peers} />
-        <CollabStatusPill scope={scope} peers={rs.peers} status={rs.status} compact />
+        <CollabStatusPill scope={scope} peers={rs.peers} status={rs.status} compact onWho={() => mini.collab.who?.()} />
         {hasMore && <span class="more-wrap" ref={moreWrap}>
           <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreAt}
             title={unavailableShown.length ? `More: ${unavailableShown.map((s) => OVERLAY_LABEL[s]).join(" and ")} ${unavailableShown.length === 1 ? "is" : "are"} not available here` : undefined}
