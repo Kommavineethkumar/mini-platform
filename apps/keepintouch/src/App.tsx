@@ -6,13 +6,15 @@ import { byHello, fold, matches, wordsOf, type Gift, type Note, type PersonRow, 
 import { writeTable } from "./csv";
 import { dateText } from "./days";
 import { DeletedDialog } from "./DeletedDialog";
-import { GiftDialog, NoteDialog, TalkDialog } from "./FormDialog";
+import { GiftDialog, NoteDialog, PlanDialog, TalkDialog } from "./FormDialog";
 import { ImportDialog } from "./ImportDialog";
 import type { Contact } from "./incoming";
 import { comingKeys, ComingList, EveryoneList, HelloList, moveRows, type Held } from "./PeopleList";
 import { PersonForm, type FormValues } from "./PersonForm";
 import { PersonMenu, type MenuAsk, type MenuAt } from "./PersonMenu";
 import { PersonPage } from "./PersonPage";
+import { clock, RemindDialog, useReminder } from "./RemindDialog";
+import { addToSchedule, useSchedule } from "./schedule";
 import { explain, keep, saveFile, useInside, usePeople, useWide } from "./usePeople";
 import { writeVcards } from "./vcard";
 import type { Changed, PersonOut, Undo, Whole } from "./worker";
@@ -30,7 +32,7 @@ const FIRST = [{ circle: "Family", label: "Someone in your family" }, { circle: 
 
 const NONE: readonly string[] = [];
 
-type Open = { kind: "add"; circle?: string } | { kind: "edit"; person: PersonOut } | { kind: "another-day"; row: PersonRow } | { kind: "entry"; row: PersonRow; entry: { talk: Talk } | { note: Note } | { gift: Gift } } | { kind: "import" } | { kind: "deleted" };
+type Open = { kind: "add"; circle?: string } | { kind: "edit"; person: PersonOut } | { kind: "another-day"; row: PersonRow } | { kind: "entry"; row: PersonRow; entry: { talk: Talk } | { note: Note } | { gift: Gift } } | { kind: "plan"; row: PersonRow } | { kind: "import" } | { kind: "remind" } | { kind: "deleted" };
 
 const personOf = (params: unknown): string | null => {
   const id = (params as { person?: unknown } | null | undefined)?.person;
@@ -48,7 +50,8 @@ function BesideCard({ id, children }: { id: string; children: ComponentChildren 
 
 export function App() {
   const { home, version, error, reload } = usePeople();
-  const wide = useWide();
+  const wide = useWide(), plans = useSchedule();
+  const [reminder, setReminder] = useReminder();
   const [openId, setOpenId] = useState<string | null>(() => personOf(mini.view?.params));
   const [dialog, setDialog] = useState<Open | null>(null);
   const [menu, setMenu] = useState<MenuAt | null>(null);
@@ -124,6 +127,7 @@ export function App() {
   }
   function ask(what: MenuAsk, row: PersonRow) {
     if (what === "today") { talked(row); return; }
+    if (what === "plan") { setDialog({ kind: "plan", row }); return; }
     hold(row.id); // anything else done about them ends the wait in the old place
     if (what === "another-day") { setDialog({ kind: what, row }); return; }
     void attempt(async () => {
@@ -189,6 +193,8 @@ export function App() {
     : dialog.kind === "another-day" ? <TalkDialog name={dialog.row.name} today={today} onSave={(v) => change(`Talk noted: ${dialog.row.name}`, () => keep.call("keepintouch.talked.v1", { id: dialog.row.id, ...v }))} onClose={() => setDialog(null)} />
     : dialog.kind === "entry" ? entryDialog(dialog.row, dialog.entry)
     : dialog.kind === "import" ? <ImportDialog names={new Set(names.map(fold))} circles={circles.map((c) => c.name)} today={today} onAdd={addAll} onClose={() => setDialog(null)} />
+    : dialog.kind === "plan" ? <PlanDialog name={dialog.row.name} today={today} onClose={() => setDialog(null)} onSave={async (v) => { await addToSchedule({ title: `Talk to ${dialog.row.name}`, ...v }); setDialog(null); say(`Added to Schedule: ${dateText(v.date, today)}, ${clock(v.time)}`); }} />
+    : dialog.kind === "remind" ? <RemindDialog was={reminder} onClose={() => setDialog(null)} onSave={async (next) => { await setReminder(next); setDialog(null); say(next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off"); }} />
     : <DeletedDialog onRestore={async (id) => { await keep.call("keepintouch.person.restore.v1", { id }); await reload(); }} onClose={() => setDialog(null)} />
   );
   const pick = (run: () => void) => () => { setMore(null); run(); };
@@ -238,9 +244,10 @@ export function App() {
         </aside>
       )}
       {!wide && open && <Sheet title={open.name} width={420} scrim onClose={close}>{page}</Sheet>}
-      {menu && <PersonMenu at={menu} onAsk={ask} onClose={() => setMenu(null)} />}
+      {menu && <PersonMenu at={menu} plans={plans} onAsk={ask} onClose={() => setMenu(null)} />}
       {more && <Popover x={more.x} y={more.y} width={250} label="More" onClose={() => setMore(null)}>
         <MenuItem icon="upload" onClick={pick(() => setDialog({ kind: "import" }))}>Import contacts…</MenuItem>
+        <MenuItem icon="bell" check={reminder.on} onClick={pick(() => setDialog({ kind: "remind" }))}>Remind me in the morning</MenuItem>
         <MenuSep />
         <MenuItem icon="download" sub="For a phone or an address book" onClick={pick(() => void save("vcf"))}>Export as contacts (.vcf)</MenuItem>
         <MenuItem icon="download" sub="For a spreadsheet" onClick={pick(() => void save("csv"))}>Export as a table (.csv)</MenuItem>
