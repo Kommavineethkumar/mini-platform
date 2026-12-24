@@ -114,7 +114,8 @@ describe("words a person types", () => {
     if (!("html" in got)) throw new Error(got.problem);
     // One a model wrote, which the panel would not take.
     const odd = got.html.replace("| $&", () => "| $& | \\u003c/script> x");
-    const all = [...words, "</script> x"];
+    // The declaration takes the angle brackets out as it is read.
+    const all = [...words, "/script x"];
     const out = add(odd, { kind: "list", table: "projects", by: "mood", only: all }, "Moods");
     expect(read(out).screens.at(-1)?.shows.only).toEqual(all);
     script(out);

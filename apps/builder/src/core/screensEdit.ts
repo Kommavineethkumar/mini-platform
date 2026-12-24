@@ -44,8 +44,11 @@ const same = (s: string) => tidyName(s).toLowerCase();
 
 /** A name for a screen, from what it shows, that no other one has. */
 export function nameFor(s: Shows, tables: readonly ScreenTable[], others: readonly string[]): string {
-  const many = tables.find((t) => t.name === s.table)?.many ?? "";
-  const word = s.only?.length ? (typeof s.only[0] === "string" && s.only.length === 1 ? s.only[0] : capital(many)) : s.kind === "list" ? (s.days ? "Coming up" : `All ${many}`) : KINDS.find((k) => k.kind === s.kind)?.name ?? "";
+  const t = tables.find((x) => x.name === s.table), many = t?.many ?? "", said = s.only ?? [];
+  const label = t?.fields.find((f) => f.id === s.by)?.label ?? "";
+  const words = said.every((w) => typeof w === "string") ? said.join(" and ") : said.length > 1 ? "" : said[0] === true ? label : `${label}: no`;
+  // More words than fit on a tab say nothing on it.
+  const word = said.length ? (words && words.length <= MAX_SCREEN_NAME / 2 ? words : `Some ${many}`) : s.kind === "list" ? (s.days ? "Coming up" : `All ${many}`) : KINDS.find((k) => k.kind === s.kind)?.name ?? "";
   const free = (n: string) => !others.some((o) => same(o) === same(n));
   const names = [word, s.kind === "list" && !s.only ? `${capital(many)} coming up` : `${word}: ${many}`].map(tidyName);
   for (let n = 2; ; n++) { const got = names.find(free); if (got) return got; names.push(tidyName(`${cut(word).slice(0, MAX_SCREEN_NAME - 4)} ${n}`)); }

@@ -7,6 +7,7 @@ import { previewTabs } from "../core/preview";
 import { applyFix, validateDraft } from "../core/validate";
 import type { Fix, FileKey, Draft, SentTo } from "../core/types";
 import { FIELDS_SAY, readFields } from "../core/fieldsEdit";
+import { readScreens } from "../core/screensRead";
 import { keptAfter, liveLine, livePage, liveVersion, markedOut, putBack } from "../core/published";
 import { History, type ProjectInfo, type Store } from "../core/persist";
 import { VisualStudio } from "./VisualStudio";
@@ -2320,6 +2321,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [changeNote, setChangeNote] = useState<string | null>(null);
   useEffect(() => { if (running) setChangeNote(null); }, [running]);
   const kept = useMemo(() => (noCode && draft.app ? readFields(draft.app.html) : null), [noCode, draft.app?.html]);
+  const handScreens = useMemo(() => (noCode && draft.app ? readScreens(draft.app.html) : null), [noCode, draft.app?.html]);
+  const [screensOpen, setScreensOpen] = useState<{ key: number; name?: string; add?: boolean } | undefined>(undefined);
   const [fieldsOpen, setFieldsOpen] = useState<{ key: number; table?: string } | undefined>(undefined);
   const lookForChange = useRef(() => {});
   lookForChange.current = () => {
@@ -2513,6 +2516,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     // A page Mini did not compose is changed by the model, so without one there is nothing to offer for it.
     const fields = noCode && draft.app && kept && (kept.byHand || (host.model && modelStatus?.access !== "none")) ? kept : null;
     const openFields = (list: string) => { setMapOn(false); setSide("app"); setFieldsOpen((o) => ({ key: (o?.key ?? 0) + 1, table: fields?.tables.find((t) => t.many.toLowerCase() === list.toLowerCase())?.name })); };
+    // Screens of a page Mini composed are changed by hand; for any other page the sentence starts in the chat, as before.
+    const openScreens = (at: { name?: string; add?: boolean }) => { setMapOn(false); setSide("app"); setScreensOpen((o) => ({ key: (o?.key ?? 0) + 1, ...at })); };
+    const addScreen = () => { if (handScreens) openScreens({ add: true }); else askFor("Add a screen that shows "); };
+    const changeScreen = (name: string) => { if (handScreens) openScreens({ name }); else askFor(`On the ${name} screen, `); };
     const showScreen = (name: string) => { setMapOn(false); setOpenView((o) => ({ key: (o?.key ?? 0) + 1, name })); };
     const view = host.openView;
     const access = modelStatus?.access;
@@ -2581,7 +2588,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         )}
         <div ref={partRef} class="bd-work">
           {screensShown && (
-            <ScreenRail names={views.names} at={views.at} pictures={pictures0} onOpen={showScreen} onAdd={() => askFor("Add a screen that shows ")} />
+            <ScreenRail names={views.names} at={views.at} pictures={pictures0} onOpen={showScreen} onAdd={addScreen} byHand={Boolean(handScreens)} />
           )}
           <Thread key={chatKey} docked={docked} {...(madeFrom ? { origin: <OriginRow origin={madeFrom} {...(openOrigin(madeFrom) ? { onOpen: openOrigin(madeFrom) } : {})} /> } : {})} turns={draft.app?.turns ?? []} head={draft.app?.head ?? -1} running={running} problem={problem}
             {...(planAsk && !draft.app && planAsk.project === draft.projectId
@@ -2641,6 +2648,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                       html: draft.app.html, pages: () => Object.values((currentDraft.current ?? draft).app?.snapshots ?? {}), live: livePage(draft), open: fieldsOpen,
                       onKeep: keepFields, onAsk: (ask: string) => { setSide("chat"); fillBox(ask); }, busy: Boolean(running),
                     } } : {})}
+                    {...(handScreens ? { screens: {
+                      html: draft.app.html, open: screensOpen, onKeep: keepFields, busy: Boolean(running),
+                      ...(host.model && modelStatus?.access !== "none" ? { onAsk: (ask: string) => { setSide("chat"); fillBox(ask); } } : {}),
+                    } } : {})}
                     {...(whereLab ? { where: {
                       ...(tour ? { tour: { key: tour.key, before: tour.before } } : {}),
                       onToured: (key: number, t: Toured) => { if (tour && tour.key === key) setToured({ sha: tour.sha, t }); },
@@ -2654,7 +2665,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                     {...(noCode ? { views: { onViews: setViews, ...(openView ? { open: openView } : {}) } } : {})}
                     {...(noCode && views.names.length > 1 ? { map: { on: mapOn, onToggle: setMapOn, node: (
                       <ScreenMap screens={screensSeen(planned, views.names)} at={views.at} pictures={pictures0} links={links} keeps={keeps}
-                        onOpen={showScreen} onChange={(name) => askFor(`On the ${name} screen, `)} onAdd={() => askFor("Add a screen that shows ")} onKeep={(list) => { if (fields) openFields(list); else askFor(`In ${list}, also keep `); }} byHand={Boolean(fields)} />
+                        onOpen={showScreen} onChange={changeScreen} onAdd={addScreen} screensByHand={Boolean(handScreens)} onKeep={(list) => { if (fields) openFields(list); else askFor(`In ${list}, also keep `); }} byHand={Boolean(fields)} />
                     ) } } : {})}
                     {...(trailLab ? { pointAt: { words: running ? null : pointedPart } } : {})}
                     {...(sketchBeside ? { beside: sketchBeside } : {})}
@@ -2711,7 +2722,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         {keysOpen && <KeysDialog onClose={() => setKeysOpen(false)} />}
         {aboutOpen && draft.app && (
           <AppDetails {...(madeFrom ? { origin: <OriginRow origin={madeFrom} {...(openOrigin(madeFrom) ? { onOpen: openOrigin(madeFrom) } : {})} /> } : {})} name={activeTitle} face={faceOf(draft)} onName={() => { void naming.open(); }} version={`Version ${versionNow}`} description={draft.app.header.description || draft.description} app={draft.app} check={smokeOnce} {...(noCode ? { pictures: pictures0, names: views.names, onScreen: showScreen } : {})}
-            onAsk={(ask) => { setSide("chat"); fillBox(ask); }} {...(fields ? { onFields: openFields } : {})}
+            onAsk={(ask) => { setSide("chat"); fillBox(ask); }} {...(fields ? { onFields: openFields } : {})} {...(handScreens ? { onScreens: openScreens } : {})}
             // A copy to give away is a version like one that is shared: its own number, and kept, so a later one is an update to it.
             onDownload={() => {
               const d = currentDraft.current;
