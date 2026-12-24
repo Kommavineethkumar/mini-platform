@@ -2,7 +2,7 @@
 // in light and dark, wide and narrow, by mouse and by keyboard. A check asks a site on the public web, which a test must not lean on, so
 // only what a look at the page brings (`try`, `check`) is answered here; everything the person does goes through the host.
 import assert from "node:assert/strict";
-import { check, done, setup, snap } from "./lib.mjs";
+import { browserMenuRow, check, done, setup, snap } from "./lib.mjs";
 
 const t = await setup(), APP = "dev.mini.browser", SITE = "https://hall.example/tickets";
 const page = { title: "Tickets | City Concert Hall", lines: ["City Concert Hall", "Winter season 2027", "Friday 12 February, 19:30", "Sold out", "Saturday 13 February, 19:30", "Doors open an hour before."], extra: ["Home", "Contact"] };
@@ -27,8 +27,7 @@ const open = async (o = {}) => {
 const goTo = async (frame, text) => { const a = frame.getByLabel("Address and search"); await a.click(); await frame.waitForTimeout(150); await a.fill(text); await a.press("Enter"); await frame.waitForTimeout(500); };
 const openMenu = async (frame, name) => {
   await frame.getByRole("button", { name: "More", exact: true }).click();
-  await frame.getByRole("menuitem", { name: "More…" }).click();
-  await frame.getByRole("menuitem", { name }).click();
+  await (await browserMenuRow(frame, name)).click();
 };
 const rows = (frame) => frame.getByTestId("watched-pages").locator(".wp-row");
 /** Nothing in the page is wider than it is, and no words are cut off without a way to read them. */
@@ -65,7 +64,7 @@ try {
     assert.deepEqual(watches.map((w) => [w.url, w.ask, w.every, w.once]), [[SITE, "When “Sold out” is gone", 1440, true]]);
   });
   await check("the same menu row changes the watch now", async () => {
-    await openMenu(frame, "Change how this page is watched…");
+    await openMenu(frame, "Edit this watch…");
     await frame.getByRole("dialog", { name: "Edit watch" }).waitFor();
     assert.equal(await frame.getByRole("radio", { name: "Day", exact: true }).getAttribute("aria-checked"), "true");
     await win.keyboard.press("Escape");
@@ -194,6 +193,15 @@ try {
     await frame.getByRole("button", { name: "Undo" }).last().click();
     await history(frame).locator(".wh-step").nth(4).waitFor();
     await history(frame).getByRole("button", { name: "Watched pages" }).click();
+  });
+  await check("Page updates leads to each change of a page that changed more than once", async () => {
+    const about = { id: "w_seeded041", url: "https://site41.example/page", title: "Winter concerts, City Hall", ask: "" };
+    await kv("set", { key: "browser.watch.events", value: { v: 1, next: 3, events: [{ seq: 1, kind: "match", at: now - DAY, watch: about, quote: "Few tickets left" }, { seq: 2, kind: "match", at: now - DAY / 10, watch: about, quote: "Sold out" }] } });
+    await goTo(frame, "mini://updates");
+    await frame.getByRole("button", { name: "See each change of Winter concerts, City Hall" }).waitFor();
+    await snap(win, "watch-history-from-updates-light");
+    await frame.getByRole("button", { name: "See each change of Winter concerts, City Hall" }).click();
+    await history(frame).locator(".wh-step").nth(5).waitFor();
   });
   await win.close();
 

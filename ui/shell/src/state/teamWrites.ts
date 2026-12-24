@@ -12,8 +12,8 @@ import { bareId, type Me } from "@mini/briefs/answer";
 /** The least an action has to say about itself. A launcher command names one by its id alone. */
 type Named = { id: string };
 
-/** Board's tasks are the place's own (crates/mini-portal/src/perm.rs, `WriteTasks`). */
-const TASKS = /^teamboard\.task\.(create|update|comment)\.v/;
+/** Board's tasks are the place's own (crates/mini-portal/src/perm.rs, `WriteTasks`), and a request made with a form is one of them. */
+const TASKS = /^teamboard\.(task\.(create|update|comment)|request\.send|launcher\.forms)\.v/;
 /** A check-in is the project's; one posted outside a project is the person's own. */
 const CHECKIN = /^checkin\.post\.v/;
 /** The status a person tells their team is their workspace's, also while they look at a project (state/teamStatus.ts). */
