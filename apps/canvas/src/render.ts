@@ -859,7 +859,7 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, co
 }
 
 /** The mark on a folded mind map node: its height, its words' size and how far off the node it sits, in canvas units. */
-const FOLD = { h: 22, size: 13, gap: 6 } as const;
+const FOLD = { h: 22, size: 13, gap: 10 } as const;
 
 /** How many nodes a folded one hides, on the side its branch grew: without it a folded branch looks deleted. */
 function drawFolded(g: CanvasRenderingContext2D, layout: Layout, id: ShapeId, s: BoxShape, m: Mat, pal: Palette, patch: string, zoom: number, dpr: number) {
