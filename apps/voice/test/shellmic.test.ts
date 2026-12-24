@@ -3,16 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 /** A tiny stand-in for `window` and the shell on the other side of postMessage. */
 function fakeShell(opts: { answer?: boolean } = {}) {
   const listeners: ((e: { data: unknown; source: unknown }) => void)[] = [];
-  const sent: any[] = [];
+  const sent: unknown[] = [];
   const parent = {
-    postMessage(m: any) {
+    postMessage(m: unknown) {
       sent.push(m);
       if (opts.answer === false) return;
       queueMicrotask(() => shell(m));
     },
   };
   const toApp = (data: unknown) => listeners.forEach((l) => l({ data, source: parent }));
-  let shell: (m: any) => void = () => {};
+  let shell: (m: unknown) => void = () => {};
   (globalThis as any).window = {
     parent, origin: "null",
     addEventListener: (_t: string, l: any) => listeners.push(l),

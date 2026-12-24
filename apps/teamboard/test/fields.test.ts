@@ -181,7 +181,7 @@ describe("agent actions with fields", () => {
     await expect(create({ title: "T", fields: { Priority: "Huge", Customer: "x" } }, p.ctxFor())).rejects.toThrow(/not an option.*Low, High/);
     await expect(create({ title: "T", fields: { "Story points": 500, Customer: "x" } }, p.ctxFor())).rejects.toThrow(/between 0 and 100/);
     await expect(create({ title: "T" }, p.ctxFor())).rejects.toThrow(/Customer is required/);
-    await expect(create({ title: "T", fields: ["Priority"] as any }, p.ctxFor())).rejects.toThrow(/must be an object/);
+    await expect(create({ title: "T", fields: ["Priority"] as never }, p.ctxFor())).rejects.toThrow(/must be an object/);
     await expect(create({ title: "T", fields: { Owner: "Zed", Customer: "x" } }, p.ctxFor())).rejects.toThrow(/nobody called "Zed"/);
     expect(p.tasks).toHaveLength(0);
   });
