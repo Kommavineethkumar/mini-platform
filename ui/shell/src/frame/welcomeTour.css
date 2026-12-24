@@ -4,7 +4,7 @@
   z-index: 62; /* style-ok: like a first-run hint, above the palette (61) and panes, below menus (70) and toasts (80) */
   width: min(380px, calc(100vw - var(--sp-8))); display: flex; flex-direction: column; gap: var(--sp-15);
   padding: var(--sp-3) var(--sp-35); border-radius: var(--c-pop-r, var(--r-xl));
-  background: var(--c-pop-c, var(--raised)); color: var(--ink); box-shadow: var(--c-pop-sh, var(--pop-shadow)); font-size: var(--fs-body); line-height: 1.4;
+  background: var(--c-pop-c, var(--raised)); color: var(--ink); box-shadow: var(--c-pop-sh, var(--pop-shadow)); font-size: var(--fs-body); line-height: var(--lh);
   animation: welcome-tour-in var(--dur-enter) var(--ease); -webkit-app-region: no-drag;
 }
 .welcome-tour-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }

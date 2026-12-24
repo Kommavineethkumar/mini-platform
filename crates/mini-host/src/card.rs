@@ -483,11 +483,16 @@ fn risk_class_of(kind: ActionKind, action: &str) -> Option<String> {
     Some(c.into())
 }
 
-fn who_of(r: &ApprovalRequest, app: Option<&str>) -> CardWho {
+/// Who asks. `app` is the app the request is about, which another app may ask something of, so an app that asks goes by
+/// `asker`, its own name.
+fn who_of(r: &ApprovalRequest, app: Option<&str>, asker: Option<&str>) -> CardWho {
     let (kind, name) = match &r.actor {
         Actor::External { name, .. } => ("external", if name.is_empty() { "An external agent".into() } else { name.clone() }),
         Actor::Agent { .. } => (if r.via.as_deref() == Some("mcp") { "external" } else { "agent" }, "Agent".into()),
-        Actor::App { app_id } => ("app", app.map(String::from).unwrap_or_else(|| app_id.clone())),
+        Actor::App { app_id } => {
+            let own = app.filter(|_| r.app_id.as_ref() == Some(app_id));
+            ("app", asker.or(own).map_or_else(|| crate::app_words::name_from_id(app_id), String::from))
+        }
         Actor::User => ("app", "You".into()),
         Actor::System => ("app", app.unwrap_or("Mini").to_string()),
     };
@@ -527,6 +532,8 @@ pub struct CardInputs<'a> {
     /// The installed app and the action, for a request raised from an action call.
     pub app: Option<&'a InstalledApp>,
     pub def: Option<&'a ActionDef>,
+    /// Who asks, by name (`app_words::asker`). `None`: worked out from the request alone.
+    pub asker: Option<&'a str>,
     pub stain: Option<&'a Stain>,
     pub own: Option<&'a Own>,
     /// Agent IDs (Labs): who an MCP tool call signs in to its server as (`McpHub::agent_id_for`). Shown on the card as
@@ -809,7 +816,7 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
         }
         ActionKind::Connect => {
             // TRUST-SPEC.md 7: what the tool list exposes after approval is unchanged; each pane still asks.
-            what = known(&format!("Connect {} as a guest", who_of(r, None).name));
+            what = known(&format!("Connect {} as a guest", who_of(r, None, inp.asker).name));
             where_ = cell("Mini · lists apps only until you allow each pane", None, false, 60);
             kind_undo = undo(UndoState::Undoable, "Revoke any time", None);
         }
@@ -945,7 +952,7 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
         risk_class: risk_class_of(kind, &action),
         title,
         because,
-        who: who_of(r, app_name.as_deref()),
+        who: who_of(r, app_name.as_deref(), inp.asker),
         what,
         r#where: where_,
         cost,
@@ -1248,7 +1255,7 @@ mod tests {
         }
         let actor = Actor::Agent { app_id: "dev.test.agent".into(), run_id: "run_1".into() };
         let r = dispatch::new_request(RequestKind::Action, &actor, Some(&a.id), Some(&d.id), None, "x".into(), detail, dispatch::risk_for(d.side_effect), task);
-        build(&r, &CardInputs { app: Some(a), def: Some(d), stain, own: Some(own), agent_id: None }).unwrap()
+        build(&r, &CardInputs { app: Some(a), def: Some(d), asker: None, stain, own: Some(own), agent_id: None }).unwrap()
     }
 
     fn ids(c: &ApprovalCard) -> Vec<OfferId> {
@@ -1685,7 +1692,7 @@ mod tests {
         let detail = json!({ "input": input, "appName": a.manifest.name, "actionTitle": send.title, "where": site });
         let actor = agent();
         let r = dispatch::new_request(RequestKind::Action, &actor, Some(&a.id), Some(&send.id), None, "x".into(), detail, dispatch::risk_for(send.side_effect), Some("t1"));
-        let with = build(&r, &CardInputs { app: Some(&a), def: Some(&send), stain: None, own: Some(&Own::default()), agent_id: id.clone() }).unwrap();
+        let with = build(&r, &CardInputs { app: Some(&a), def: Some(&send), asker: None, stain: None, own: Some(&Own::default()), agent_id: id.clone() }).unwrap();
         assert_eq!(with.agent_id, id);
         assert_eq!((with.offers.clone(), with.flags.clone(), with.risk, with.blocked.clone()), (plain.offers.clone(), plain.flags.clone(), plain.risk, plain.blocked.clone()));
         let v = serde_json::to_value(&with).unwrap();

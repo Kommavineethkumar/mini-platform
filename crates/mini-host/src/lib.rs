@@ -22,6 +22,7 @@ pub mod app_update_install; // "Install and restart": the held download checked 
 pub mod app_update_stage; // a newer Mini fetched, checked against the release key and held ready
 pub mod app_update_swap; // the swap on disk: install kinds, safe unpacking, the kept old copy, roll back
 pub mod apps;
+mod app_words; // an app by name in the sentences a person reads, never by its id
 mod assets;
 pub mod bundled;
 pub use assets::{LICENSE_TEXT, NOTICE_TEXT, THIRD_PARTY_JSON}; // for `mini --licenses`

@@ -13,6 +13,7 @@ import { PAGE_NO_EXPIRY } from "../orgPages";
 import type { Skill, SkillScope, Snapshot, SnapshotMeta } from "../types";
 import { packetOf, type PacketView, type ReviewView } from "../collab";
 import type { Session } from "../session";
+import { KeptByTeams } from "./KeptByTeams";
 import { PacketHistory } from "./PacketHistory";
 import { PacketCorrections } from "./PacketCorrections";
 import { mini } from "../host";
@@ -22,8 +23,8 @@ import { SendTo, maySend } from "./SendTo";
 import { answered, Panel, Rows } from "../moves";
 import { SECRET_WORDS, heldBack, linkFor, linkedWords, mayLinkTask, readable, taskPlace, requestFor, usedWords, type Use } from "../useShared";
 
-type Tab = "snapshots" | "partners" | "skills";
-const isTab = (t: string | undefined): t is Tab => t === "snapshots" || t === "partners" || t === "skills";
+type Tab = "snapshots" | "kept" | "partners" | "skills";
+const isTab = (t: string | undefined): t is Tab => t === "snapshots" || t === "kept" || t === "partners" || t === "skills";
 
 export function Shared() {
   const s = useSession();
@@ -38,11 +39,13 @@ export function Shared() {
   }, [params]);
   return (
     <Page>
-      <PageHead title="Shared" sub="Pages, snapshots, partner reviews and team skills." />
+      <PageHead title="Shared" sub="Pages, snapshots, what teams keep, partner reviews and team skills." />
       {/* Library's page tabs sit above this section (nav.ts), so its own views are a Segmented control, one level down. */}
-      <div class="portal-subtabs"><Segmented<Tab> label="Shared views" value={tab} onChange={setTab} items={[{ value: "snapshots", label: "Shared snapshots" }, { value: "partners", label: "Partner review" }, { value: "skills", label: "Team skills" }]} /></div>
+      <div class="portal-subtabs"><Segmented<Tab> label="Shared views" value={tab} onChange={setTab} items={[{ value: "snapshots", label: "Shared snapshots" },
+        // Teams keep things in workspaces and projects: without one there is nothing to list.
+        ...(s.org.workspaces.length > 0 || tab === "kept" ? [{ value: "kept" as const, label: "Kept by teams" }] : []), { value: "partners", label: "Partner review" }, { value: "skills", label: "Team skills" }]} /></div>
       <Panel shows={tab}>
-      {tab === "snapshots" ? <Snapshots key={JSON.stringify([s.account, s.org.id])} takeLaunch={takeSnapshotLaunch} /> : tab === "partners" ? <Partners initial={s.nav.params.ref} /> : <Skills />}
+      {tab === "snapshots" ? <Snapshots key={JSON.stringify([s.account, s.org.id])} takeLaunch={takeSnapshotLaunch} /> : tab === "kept" ? <KeptByTeams /> : tab === "partners" ? <Partners initial={s.nav.params.ref} /> : <Skills />}
       </Panel>
     </Page>
   );
