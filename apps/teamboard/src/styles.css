@@ -116,6 +116,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .sheet-title:focus { outline: none; box-shadow: 0 0 0 2px var(--progress); background: transparent; }
 .sheet-sub { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .sheet-body { display: flex; flex-direction: column; gap: var(--sp-4); }
+/* Headings in an open task read like "Steps" and "Linked work": words as written, not capitals. */
+.sheet-body .cap { font-size: var(--fs-sm); letter-spacing: normal; text-transform: none; color: var(--ink); }
 /* The decision buttons, the Notes label and its box are spaced like every other field. */
 /* Labels already used on the board, one press each. */
 .lbl-pick { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
