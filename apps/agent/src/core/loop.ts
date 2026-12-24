@@ -1154,6 +1154,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // Configured hook commands run on the host, outside the sandbox’s simulated writes.
   if (!isSub && !dryRun && !ephemeral) {
     opts.hooks = await loadHooksForRun(p, { mode: guard.mode, rules: opts.permissionRules ?? conv.permissionRules, task: runId, scope: chatScope(conv, opts) ?? opts.context, signal }, opts.hooks);
+    if (opts.hooks?.notice) run.segments.push({ type: "notice", kind: "info", text: opts.hooks.notice });
   }
   // A skill with a stop holds the run from its start, or from when it is steered in (`applySteers`); a resumed run keeps the hold.
   const holdFor = (skill: string | undefined) => {
@@ -3516,7 +3517,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const invokeMode = stain && !hostStain ? stricterMode(callMode, "ask") : callMode;
     // The call's retry key goes with every invoke of it, so one the host already ran is not run again.
     const idempotencyKey = simulated ? undefined : invokeKeys.get(tu.id);
-    const extraWith = (key: string | undefined) => hostStain || key ? { ...(hostStain ? { stain: hostStain } : {}), ...(key ? { idempotencyKey: key } : {}) } : undefined;
+    const mustAsk = gated.call.mustAsk;
+    const extraWith = (key: string | undefined) => hostStain || key || mustAsk ? { ...(hostStain ? { stain: hostStain } : {}), ...(key ? { idempotencyKey: key } : {}), ...(mustAsk ? { mustAsk } : {}) } : undefined;
     let invokeExtra = extraWith(idempotencyKey);
     const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "running", risk, startedAt: now(), ...(simulated ? { simulated: true } : {}), ...(stain ? { stain } : {}) };
     run.steps.push(step);
@@ -4885,7 +4887,16 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         }
         const stopResult = isSub ? undefined : await eventHook("Stop", { run, conversationId: conv.id });
         const continueReason = stopHookRetries.accept(stopResult);
-        if (continueReason) { appendUser(conv.history, continueReason); continue; }
+        if (continueReason) {
+          appendUser(conv.history, continueReason);
+          run.segments.push({ type: "notice", kind: "info", text: "A check you turned on asked the agent to look at its work once more." });
+          textSeg = undefined;
+          thinkSeg = undefined;
+          await saveConv();
+          if (execution) await execution.boundary();
+          else await saveRun();
+          continue;
+        }
         // A helper asked for at the last moment, or one that waits its turn, still works before the run ends.
         await applyTune();
         if (waitingHelpers().length || childJobs.list().some((j) => j.state === "running" || !j.delivered)) {
