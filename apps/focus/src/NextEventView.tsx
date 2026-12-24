@@ -7,9 +7,12 @@ import { useMinute } from "./BlockPlanView";
 import { actionIds, personalPlace, samePlace, type TaskPlace } from "./focusTasks";
 import { here } from "./FocusTasksView";
 import { AHEAD_MS, askFor, clashOf, cutShort, cutWords, DAY_ACTION, eventsOf, EVENTS_ACTION, idleWords, inWords, nextOf, runningWords, untilMinutes, untilTime, type DayEvent } from "./nextEvent";
+import { keptOf, NONE_KEPT, type Span } from "./teamFree";
 
+/** The events, and the time the team keeps free of meetings. */
+export interface Day { events: DayEvent[]; kept: Span[] }
 /** What the hook answers until Schedule has been asked. */
-export const UNREAD: DayEvent[] = [];
+export const UNREAD: Day = { events: [], kept: NONE_KEPT };
 /** A time inside a sentence: "11:00 AM" stays on one line. */
 export const timeInLine = (ms: number): string => timeOfDay(ms).replace(/\s/g, "\u00a0");
 
@@ -26,15 +29,15 @@ async function askSchedule(at: number, current: () => boolean): Promise<unknown>
  * has been read: Schedule is asked when it changes, when Focus is shown again, and as the next event starts. Never on a timer
  * of its own. Without Schedule, or when it does not answer, there are no events and nothing is said about it.
  */
-export function useDayEvents(turn: string | undefined): DayEvent[] {
-  const [read, setRead] = useState<{ place: TaskPlace; events: DayEvent[] }>();
+export function useDayEvents(turn: string | undefined): Day {
+  const [read, setRead] = useState<{ place: TaskPlace; day: Day }>();
   const asked = useRef(0);
   const load = async () => {
     const mine = ++asked.current, place = here();
     if (!place) { setRead(undefined); return; }
     const current = () => asked.current === mine && samePlace(place, here());
     const answer = await askSchedule(Date.now(), current);
-    if (current()) setRead({ place, events: eventsOf(answer, !personalPlace(place)) });
+    if (current()) setRead({ place, day: { events: eventsOf(answer, !personalPlace(place)), kept: personalPlace(place) ? NONE_KEPT : keptOf(answer) } });
   };
   const on = turn !== undefined;
   useEffect(() => { if (on) void load(); }, [turn]);
@@ -44,19 +47,19 @@ export function useDayEvents(turn: string | undefined): DayEvent[] {
     const offContext = mini.on("context", () => { setRead((r) => (samePlace(r?.place, here()) ? r : undefined)); void load(); });
     return () => { asked.current++; offVisible(); offContext(); };
   }, [on]);
-  const events = read && samePlace(read.place, here()) ? read.events : UNREAD;
-  const next = nextOf(events, Date.now())?.start;
+  const day = read && samePlace(read.place, here()) ? read.day : UNREAD;
+  const next = nextOf(day.events, Date.now())?.start;
   useEffect(() => {
     if (next === undefined) return;
     // The line is about this event until it starts, then about what the schedule says then.
     const t = setTimeout(() => { if (mini.visible !== false) void load(); }, Math.max(0, next - Date.now()) + 50);
     return () => clearTimeout(t);
   }, [next]);
-  return events;
+  return day;
 }
 
 /** The event the person has between `start` and `end`, in the place in front. Asked once for each day `start` is moved to; undefined while that is not known. */
-export function useClash(start: number | undefined, end: number): DayEvent | undefined {
+export function useClash(start: number | undefined, end: number, but?: { title: string; start: number }): DayEvent | undefined {
   const [read, setRead] = useState<{ place: TaskPlace; day: string; answer: unknown }>();
   const day = start === undefined ? undefined : askFor(start).from;
   useEffect(() => {
@@ -68,7 +71,7 @@ export function useClash(start: number | undefined, end: number): DayEvent | und
     return () => { live = false; };
   }, [day]);
   if (start === undefined || !read || read.day !== day || !samePlace(read.place, here())) return undefined;
-  return clashOf(read.answer, !personalPlace(read.place), start, end);
+  return clashOf(read.answer, !personalPlace(read.place), start, end, but);
 }
 
 /** Before a block, and after one: `minutes` is the length Start would use. `soon` says when the event starts whatever that is. */

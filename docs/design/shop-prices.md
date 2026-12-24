@@ -1,0 +1,92 @@
+# Prices and stock on shop pages
+
+Mini reads what a thing costs and whether it can be bought from a shop's page, and asks when it is not sure. Three things use it: the price
+target and history in the Browser, the page watcher ("Tell me when", [page-watch.md](page-watch.md)), and Bills, which compares the public
+price page of a subscription with itself over time.
+
+The code is `apps/browser/src/shop/core/`. It is pure: no DOM, no storage, no network. The same reader serves an open tab and a page
+fetched in the background, because all it needs is the page's lines and the data the shop states for search engines.
+
+Mini never buys anything, puts nothing in a cart and presses nothing on the page.
+
+## Using it
+
+```ts
+import { readShop } from "…/browser/src/shop/core/read";
+import { plansOn } from "…/browser/src/shop/core/plans";
+
+const page = { url, title, lang, lines, data };   // the watcher's `Reading` has url, title, lines and data as they are needed here
+const r = readShop(page);
+r.price;      // { n: 1299, u: "INR", kind: "now", source: "both", quote } or null
+r.why;        // when null: "none" | "several" | "sizes" | "differs" | "currency"
+r.choices;    // when null: what it could be, each with the page's own line and a `pick`
+r.was; r.member; r.coupon;
+r.stock;      // { state: "in" | "low" | "out" | "preorder" | "store" | "ended" | "unknown", left?, quote? }
+r.sizes;      // [{ name: "M", n, u, stock, left? }]
+
+plansOn(page); // [{ plan: "Family", amount: 17900, currency: "INR", every: 1, unit: "month", intro?, tax?, each?, guessed? }]
+```
+
+Another app asks the Browser: `browser.prices.read.v1` with `{ url }` answers `{ title, prices }`, where `prices` is what `plansOn` says of that
+public page. It is read without the person's cookies, once, and nothing is kept. A page that can't be read is the error `unavailable` with a
+`detail.reason` from [page-watch.md](page-watch.md), `blocked` among them for a site the organisation does not allow, or one the page
+sends on to; `conflict` means that Mini is busy with other pages, so ask again later.
+
+| Input (`ShopPage`) | |
+| --- | --- |
+| `url` | The address after redirects. Settles whose "$", "Rs" or "kr" it is, and which variant ("?variant=2") is shown |
+| `lines` | The words people see, one line for each part of the page |
+| `data` | JSON-LD as written, or schema.org objects |
+| `lang`, `title`, `heading`, `meta`, `struck`, `sizes` | Optional. Each settles more; an open tab gives all of them (`shopScript`, `shopPage` in `shopScript.ts`), and a page fetched as text most of them (`Reading.shop`, from `watch/core/shopHtml.ts`) |
+
+Everything in it is a stranger's text. Draw names and quotes as text; nothing in them is ever followed.
+
+## Which number is the price
+
+1. **The shop's own data first.** One offer, or several at one price, is the price, when the page does not say otherwise.
+2. **Then what the page shows,** in the part that is about the thing: from its name to "Similar products" or the reviews. Every amount
+   gets a kind from the words around it (`money.ts`): the price, an old price, from, member, coupon, instalment, first months, per kilo,
+   saving, delivery, extra, cart total, used.
+3. **Both have to agree.** When the page shows the data's price only as the old one, the page is right. In any other disagreement Mini asks.
+
+`price` is what anybody pays today: never a price that needs a membership, a code or a card. "MRP" and "regular price" are the old price
+beside another, and the price when they stand alone. Of two amounts with "35% off" or "you save ₹700" beside them, the arithmetic says which
+is the old one, also when it has no sign, as on some Indian shops.
+
+**When it asks.** `price` is null and `why` says it in one word. The person points at theirs once. `pick` remembers that place by its words,
+not by its number: `readShop(page, pick)` finds it again after the price changed, and answers null, never another number, when it is gone.
+
+## Whether it can be bought
+
+A false "it is back" costs the most, so the page's words and its data have to agree on whether it can be bought; else the state is
+`unknown`, and nobody is told anything. What is said about one size counts for that size only. "Pickup unavailable" or "no cash on delivery"
+is not about the thing.
+
+## Plans
+
+`plansOn` lists every price with a period, in the page's order, with the nearest name above it. Left out on purpose: prices without a
+period, instalments, old prices, and a price "per month, billed yearly", which nobody pays each month. `intro` is a price for the first
+months or for new customers. `tax` is there when the page says it. `guessed` marks a bare "$" that nothing on the page names.
+
+## How often it is right
+
+| Pages | Price right | Asked instead | Wrong price |
+| --- | --- | --- | --- |
+| 63 sample pages (`test-support/shopPages.ts`), in Chromium 157 | 63 | as the sample says | 0 |
+| 14 real product pages of 13 shops, the first look | 10 | 4 | 0 |
+| 11 more, 9 of them from new shops, the first look | 8 | 2 | 1 |
+| All 25, after what they taught | 25 | 0 | 0 |
+
+"Right" includes asking where a person would have to be asked (several sellers, no price shown). The real pages were read on 24 December 2026 as
+text, shortened by hand to the part about the thing and without their schema.org data. They are shops in India, Europe, Australia and the United States. The one wrong price
+was "₹46975% Off", ₹469 and 75% with nothing between them; such an amount is now taken apart by the old price beside it, or not read at all.
+The last row says that nothing got lost, not how the next shop will do: on the first look about one page in four needed a question it could have done without.
+
+When a page is read wrong, add it to `shopPages.ts` first, with invented names.
+
+## Not done, and known
+
+- A page that draws its price later, or only for a chosen size, says nothing until then: `none` or `sizes`.
+- A table of plans with their names in the first row gives prices without names.
+- "$24" and a small "99" are joined; other ways to break up a number are not.
+- Whether a price holds tax is only told for plans.

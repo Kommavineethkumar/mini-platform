@@ -3,7 +3,7 @@
 // the person's press, or from a save while "Run again each time I save" is ticked for that very command. No view and no SDK.
 import type { ProjectCommand } from "../../../terminal/src/projectCommands";
 import {
-  endWords, exitWords, type Found, isGoing, lastLines, names, type Phase, readRemembered, readRun, remember, type Remembered, type Runnable, sameRun, type Told,
+  endWords, exitWords, type Found, isGoing, lastLines, names, type Phase, ranNothing, readRemembered, readRun, remember, type Remembered, type Runnable, runKey, sameRun, type Told,
 } from "./model";
 
 /** The text of an open file as it is on disk (a CodeMirror `Text`). */
@@ -68,6 +68,8 @@ const WAIT_SECONDS = 50;
 const RETRY_MS = [1_000, 3_000, 8_000, 20_000];
 const NO_SIGNAL = "Mini can't tell when it ends. Look at it in Terminal. To follow runs here, turn on Shell integration in Terminal's settings.";
 
+const NO_TEST = "No test ran. It may be switched off, or get its name only while the tests run. Terminal shows what the command said.";
+
 export type Desk = ReturnType<typeof makeDesk>;
 
 export function makeDesk(host: () => DeskHost) {
@@ -78,9 +80,9 @@ export function makeDesk(host: () => DeskHost) {
   let turn = 0, results = 0, closed = false;
   /** The press that counts, while files are being saved for it. */
   let press = 0;
-  /** The Terminal session each command had last. */
-  const sessions = new Map<string, string>();
-  const keyOf = (w: Runnable) => `${w.folder}\n${w.command}`;
+  /** The Terminal session each command had last, and the command it is named after. The single tests of a folder take turns in one. */
+  const sessions = new Map<string, { id: string; command: string }>();
+  const keyOf = (w: Runnable) => (w.kind === "test" ? `${w.folder}\n\ntest` : runKey(w));
   let timer: ReturnType<typeof setTimeout> | undefined, waiting = false;
   let list: Remembered[] | null = null, listOf = "", listLoad: Promise<void> | null = null;
 
@@ -141,6 +143,7 @@ export function makeDesk(host: () => DeskHost) {
       if (look.state === "closed") { sessions.delete(keyOf(what)); end("closed", { session: null, onSave: false, note: state.onSave ? "It no longer runs when you save." : "" }); return; }
       const stopped = state.phase === "stopping" || look.exitCode === 130 || look.exitCode === 143;
       const more = { exit: look.exitCode, cut: look.truncated, note: "" };
+      if (what.kind === "test" && look.exitCode !== null && !stopped && ranNothing(look.output, what.command)) { end("refused", { ...more, note: NO_TEST }); return; }
       if (look.exitCode === 0) { end("passed", { ...more, result: null, tail: [] }); return; }
       if (stopped) { end("stopped", more); return; } // what was left to fix still is
       if (look.exitCode === null) { end("untold", { ...more, note: "Something else ran in its Terminal tab, so Mini can't tell how it ended." }); return; }
@@ -176,9 +179,10 @@ export function makeDesk(host: () => DeskHost) {
     try {
       await loadList();
       if (!live()) return;
-      const sessionId = sessions.get(key) ?? list?.find((r) => sameRun(r, what))?.session;
-      const went = await h.call<Start>("terminal.task.run.v1", { command: what.command, cwd: `\${workspace}${what.folder ? `/${what.folder}` : ""}`, ...(sessionId ? { sessionId } : {}), ...(auto && sessionId ? { onlyThere: true } : {}) });
-      if (went.started) sessions.set(key, went.sessionId);
+      const kept = list?.find((r) => (what.kind === "test" ? r.kind === "test" && r.folder === what.folder && !!r.session : sameRun(r, what)));
+      const had = sessions.get(key) ?? (kept?.session ? { id: kept.session, command: kept.command } : undefined), sessionId = had?.id;
+      const went = await h.call<Start>("terminal.task.run.v1", { command: what.command, cwd: `\${workspace}${what.folder ? `/${what.folder}` : ""}`, ...(sessionId ? { sessionId } : {}), ...(had && had.command !== what.command ? { earlier: had.command } : {}), ...(auto && sessionId ? { onlyThere: true } : {}) });
+      if (went.started) sessions.set(key, { id: went.sessionId, command: what.command });
       if (!live()) return;
       if (!went.started) {
         if (went.why === "closed") { sessions.delete(key); end("closed", { session: null, onSave: false, note: "It no longer runs when you save." }); }

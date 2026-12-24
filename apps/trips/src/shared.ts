@@ -5,6 +5,7 @@ import { addBring, giveBring, tickBring, updateBring, type BringFields } from ".
 import { problem } from "./core";
 import { suggestDates } from "./dates";
 import { localDay } from "./days";
+import { handOver } from "./leaving";
 import { shownOf } from "./team";
 import type { Made, TeamTrips } from "./teamRooms";
 import worker, { type Actions, type TripList, type TripOut, type Undo } from "./worker";
@@ -30,13 +31,13 @@ export function did(id: string, words: string): void {
 }
 
 /** The actions that change what a team sees of a trip. The packing list is the person's own, so those run where they always do. */
-const CHANGES = /^trips\.(plan|booking)\.|^trips\.(update|remove|putback)\./;
+const CHANGES = /^trips\.(plan|booking|todo)\.|^trips\.(update|remove|putback)\./;
 const own = mini.typed<Actions>();
 /** Calls the worker. Only this view reaches the team's rooms, so a change to a shared trip runs the same action right here. */
 export const trips = {
   async call<K extends keyof Actions & string>(action: K, input: Actions[K]["input"], made?: Made): Promise<Actions[K]["output"]> {
     const run = worker[action] as (input: Actions[K]["input"], ctx: ReturnType<TeamTrips["ctx"]>) => Promise<Actions[K]["output"]>, { trip } = (input ?? {}) as { trip?: unknown };
-    return team && typeof trip === "string" && CHANGES.test(action) && await team.owns(trip) ? run(input, team.ctx(made)) : own.call(action, input);
+    return team && typeof trip === "string" && CHANGES.test(action) && await team.owns(trip) ? team.run((ctx) => run(input, ctx), made, input as object) : own.call(action, input);
   },
   /** For a form that shows `thing`: on a shared trip its change gives way when a teammate made one meanwhile. `row`: the entry of the trip's room. */
   reading: (row: string, thing: object): Made => ({ read: { id: row, was: shownOf(row, thing) } }),
@@ -44,18 +45,24 @@ export const trips = {
 const roomOf = async (trip: string): Promise<TeamTrips> => { if (!team || !(await team.owns(trip))) throw problem("This trip is not shared with you any more.", "conflict"); return team; };
 /** The things that one person brings for everyone on a shared trip. */
 export const bring = {
-  add: async (trip: string, typed: string) => addBring((await roomOf(trip)).ctx(), trip, typed),
-  update: async (trip: string, id: string, f: BringFields, made?: Made) => updateBring((await roomOf(trip)).ctx(made), trip, id, f),
+  add: async (trip: string, typed: string) => (await roomOf(trip)).run((ctx) => addBring(ctx, trip, typed)),
+  update: async (trip: string, id: string, f: BringFields, made?: Made) => (await roomOf(trip)).run((ctx) => updateBring(ctx, trip, id, f), made),
   tick: async (trip: string, id: string, packed: boolean) => tickBring((await roomOf(trip)).ctx(), trip, id, packed),
-  give: async (trip: string, id: string) => giveBring((await roomOf(trip)).ctx(), trip, id),
+  give: async (trip: string, id: string) => (await roomOf(trip)).run((ctx) => giveBring(ctx, trip, id)),
 };
+/** Leaves what the person does for a shared trip to the others. */
+export const leaveToOthers = async (trip: string, ids: readonly string[]) => (await roomOf(trip)).run((ctx) => handOver(ctx, trip, ids));
 /** Says whether the person wants to do an idea of a shared trip. */
 export const want = async (trip: string, item: string, yes: boolean): Promise<void> => (await roomOf(trip)).want(trip, item, yes);
+/** Says whether the person sits out something on the plan of a shared trip. */
+export const sitOut = async (trip: string, item: string, yes: boolean): Promise<void> => (await roomOf(trip)).sitOut(trip, item, yes);
+/** Says whether the person did their own part of what everyone on a shared trip does for themselves. */
+export const finish = async (trip: string, item: string, yes: boolean): Promise<void> => (await roomOf(trip)).finish(trip, item, yes);
 /** The dates that people suggest for a shared trip. */
 export const dates = {
   /** Whoever suggests dates can make them. Where that cannot be said just now, the suggestion still stands and they press it themselves. */
   suggest: async (trip: string, from: string, to: string) => {
-    const rooms = await roomOf(trip), r = await suggestDates(rooms.ctx(), trip, from, to);
+    const rooms = await roomOf(trip), r = await rooms.run((ctx) => suggestDates(ctx, trip, from, to));
     await rooms.can(trip, r.id, true, true).catch(() => {});
     return r;
   },

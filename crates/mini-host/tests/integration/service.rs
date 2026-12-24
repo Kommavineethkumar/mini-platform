@@ -23,7 +23,7 @@ struct T {
 async fn start() -> T {
     let dir = tempfile::tempdir().unwrap();
     let profile = dir.path().join("profile");
-    let host = HostBuilder::new(&profile).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+    let host = HostBuilder::new(&profile).memory_keystore().port(0).ui_dir(None).capability(std::sync::Arc::new(mini_caps::fs::FsCap)).build().unwrap().serve().await.unwrap();
     let shell = host.shell_token.clone();
     let pkgs = dir.path().join("pkgs");
     std::fs::create_dir_all(&pkgs).unwrap();
@@ -80,11 +80,15 @@ impl T {
         call("POST", format!("{}{p}", self.host.url()), Some(tok.to_string()), Some(body)).await
     }
     async fn install(&self, id: &str, commands: &[&str]) {
-        let pkg = pkg(&self.dir, id, commands);
+        self.install_with(id, commands, None, &["host.service"]).await;
+    }
+    /// `fs`: the app's `host.fs` roots, when it declares it; `grants`: what the person accepts.
+    async fn install_with(&self, id: &str, commands: &[&str], fs: Option<&[&str]>, grants: &[&str]) {
+        let pkg = pkg(&self.dir, id, commands, fs);
         let r = self.post("/api/v1/apps/install", &self.shell, json!({ "source": { "kind": "file", "path": pkg }, "scope": { "kind": "user" } })).await;
         assert_eq!(r.status, 200, "{}", r.body);
         if r.body["status"] == "review" {
-            let r = self.post("/api/v1/apps/install/confirm", &self.shell, json!({ "reviewId": r.body["review"]["id"], "grants": ["host.service"] })).await;
+            let r = self.post("/api/v1/apps/install/confirm", &self.shell, json!({ "reviewId": r.body["review"]["id"], "grants": grants })).await;
             assert_eq!(r.status, 200, "{}", r.body);
         }
     }
@@ -98,14 +102,17 @@ impl T {
     }
 }
 
-fn pkg(dir: &Path, id: &str, commands: &[&str]) -> PathBuf {
-    let manifest = json!({
+fn pkg(dir: &Path, id: &str, commands: &[&str], fs: Option<&[&str]>) -> PathBuf {
+    let mut manifest = json!({
         "schema": "mini.app/v1", "id": id, "name": format!("App {id}"), "version": "1.0.0",
         "publisher": {"id": "test", "name": "Test"}, "icon": "icon.svg",
         "entry": {"ui": "ui/index.html"},
         "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
         "capabilities": [{"id": "host.service", "commands": commands, "reason": "Run a helper"}]
     });
+    if let Some(roots) = fs {
+        manifest["capabilities"].as_array_mut().unwrap().push(json!({"id": "host.fs", "roots": roots, "mode": "rw", "reason": "Edit files"}));
+    }
     let out = dir.join(format!("{id}.minipkg"));
     let mut zip = zip::ZipWriter::new(std::fs::File::create(&out).unwrap());
     let opts = zip::write::SimpleFileOptions::default();
@@ -280,6 +287,183 @@ async fn stdio_service_bridges_framed_messages_over_one_socket() {
     t.host.stop().await.unwrap();
 }
 
+impl T {
+    /// Give the active workspace a folder and return it as the host names it.
+    async fn set_folder(&self, name: &str) -> String {
+        let dir = self.dir.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        let contexts = self.get("/api/v1/contexts", Some(&self.shell)).await.body;
+        let id = contexts["active"]["workspace"].as_str().unwrap().to_string();
+        let (url, tok, body) = (format!("{}/api/v1/local/workspaces/{id}", self.host.url()), self.shell.clone(), json!({ "folder": dir }));
+        let status = tokio::task::spawn_blocking(move || {
+            ureq::patch(&url).header("Authorization", format!("Bearer {tok}")).send_json(body).unwrap().status().as_u16()
+        }).await.unwrap();
+        assert_eq!(status, 200);
+        dir.canonicalize().unwrap().to_string_lossy().into_owned()
+    }
+    async fn running(&self, tok: &str, id: &str) -> bool {
+        self.svc(tok, "status", json!({ "id": id })).await.body["service"]["running"] == true
+    }
+    async fn until_stopped(&self, tok: &str, id: &str, within: Duration) {
+        let deadline = std::time::Instant::now() + within;
+        while self.running(tok, id).await {
+            assert!(std::time::Instant::now() < deadline, "{id} still runs");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+}
+
+/// `workspace: true` runs the helper in the caller's workspace folder, only for an app that both declares and holds
+/// `host.fs` for it. There is no way to name a folder.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_workspace_helper_works_in_the_callers_folder_and_needs_host_fs() {
+    let t = start().await;
+    let (no_fs, declined, home) = ("dev.test.nofs", "dev.test.declined", "dev.test.otherroot");
+    let both = ["host.service", "host.fs"];
+    t.install(no_fs, &["sh"]).await;
+    t.install_with(declined, &["sh"], Some(&["${workspace}"]), &["host.service"]).await;
+    t.install_with(home, &["sh"], Some(&["${workspace}/docs", "/tmp"]), &both).await;
+    t.install_with(A, &["sh"], Some(&["${workspace}"]), &both).await;
+    let tok = t.app_token(A).await;
+    let start_in = |id: &str| json!({ "id": id, "command": "sh", "args": ["-c", "pwd -P >&2; exec sleep 60"], "workspace": true });
+
+    // No folder yet: the answer `host.fs` gives.
+    let r = t.svc(&tok, "start", start_in("ls")).await;
+    let fs = t.post("/api/v1/cap/host.fs/list", &tok, json!({ "path": "." })).await;
+    assert_eq!((r.status, &r.body["error"]["code"]), (403, &json!("forbidden")), "{}", r.body);
+    assert_eq!(r.body["error"]["detail"]["reason"], "no_workspace_folder", "{}", r.body);
+    assert_eq!(r.body["error"], fs.body["error"]);
+
+    let one = t.set_folder("one").await;
+    for id in [no_fs, declined, home] {
+        let r = t.svc(&t.app_token(id).await, "start", start_in("ls")).await;
+        assert_eq!((r.status, &r.body["error"]["code"]), (403, &json!("forbidden")), "{id}: {}", r.body);
+        assert_eq!(r.body["error"]["detail"]["reason"], "workspace_not_granted", "{id}: {}", r.body);
+    }
+    // A folder is never the app's to name.
+    for named in [json!("/etc"), json!({ "folder": "/etc" }), json!(1)] {
+        let mut body = start_in("ls");
+        body["workspace"] = named;
+        let r = t.svc(&tok, "start", body).await;
+        assert_eq!(r.status, 400, "{}", r.body);
+    }
+
+    let r = t.svc(&tok, "start", start_in("ls")).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["service"]["workspace"], one, "{}", r.body);
+    let pid = r.body["service"]["pid"].clone();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let s = t.svc(&tok, "status", json!({ "id": "ls" })).await.body;
+        assert_eq!(s["service"]["workspace"], one, "{s}");
+        if s["service"]["logTail"].as_str().unwrap().trim() == one {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "wrong working folder: {s}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let r = t.svc(&tok, "start", start_in("ls")).await;
+    assert_eq!((&r.body["service"]["alreadyRunning"], &r.body["service"]["pid"]), (&json!(true), &pid), "{}", r.body);
+
+    // The same id for another folder, or for none, is not that helper.
+    t.svc(&tok, "start", json!({ "id": "plain", "command": "sh", "args": ["-c", "exec sleep 60"] })).await;
+    let r = t.svc(&tok, "status", json!({ "id": "plain" })).await;
+    assert!(r.body["service"]["workspace"].is_null(), "{}", r.body);
+    let two = t.set_folder("two").await;
+    let mut none = start_in("ls");
+    none.as_object_mut().unwrap().remove("workspace");
+    for body in [start_in("ls"), start_in("plain"), none] {
+        let r = t.svc(&tok, "start", body).await;
+        assert_eq!((r.status, &r.body["error"]["detail"]["reason"]), (409, &json!("other_workspace")), "{}", r.body);
+        assert!(!r.body.to_string().contains(&one), "{}", r.body);
+    }
+    t.svc(&tok, "stop", json!({ "id": "ls" })).await;
+    let r = t.svc(&tok, "start", start_in("ls")).await;
+    assert_eq!(r.body["service"]["workspace"], two, "{}", r.body);
+
+    // Taking `host.fs` back ends the helper it allowed, and no other.
+    let grants = t.get(&format!("/api/v1/grants?app={A}"), Some(&t.shell)).await.body;
+    let list = grants.as_array().or_else(|| grants["grants"].as_array()).unwrap();
+    let grant = list.iter().find(|g| g["appId"] == A && g["capability"] == "host.fs").unwrap_or_else(|| panic!("{grants}"));
+    let r = call("DELETE", format!("{}/api/v1/grants/{}", t.host.url(), grant["id"].as_str().unwrap()), Some(t.shell.clone()), None).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    t.until_stopped(&tok, "ls", Duration::from_secs(5)).await;
+    assert!(t.running(&tok, "plain").await);
+    t.host.stop().await.unwrap();
+}
+
+/// `unusedStopMs`: counted from the start and from each socket close, never while a socket is open.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_unused_stdio_helper_is_stopped() {
+    let t = start().await;
+    t.install(A, &["cat"]).await;
+    let tok = t.app_token(A).await;
+    for (transport, ms) in [("stdio", json!(4_999)), ("stdio", json!(600_001)), ("stdio", json!("5000")), ("stdio", json!(5000.5)), ("tcp", json!(5_000))] {
+        let r = t.svc(&tok, "start", json!({ "id": "x", "command": "cat", "transport": transport, "unusedStopMs": ms })).await;
+        assert_eq!((r.status, &r.body["error"]["code"]), (400, &json!("invalid_input")), "{}", r.body);
+    }
+    let events = format!("ws://{}/api/v1/events?token={tok}", t.host.addr);
+    let (mut events, _) = tokio_tungstenite::connect_async(events).await.unwrap();
+    let body = |id: &str| json!({ "id": id, "command": "cat", "transport": "stdio", "unusedStopMs": 5_000 });
+    let begun = std::time::Instant::now();
+    for id in ["never", "used"] {
+        assert_eq!(t.svc(&tok, "start", body(id)).await.status, 200);
+    }
+    let url = format!("ws://{}/api/v1/service/{A}/used?token={tok}", t.host.addr);
+    let (mut sock, _) = tokio_tungstenite::connect_async(url.as_str()).await.unwrap();
+    t.until_stopped(&tok, "never", Duration::from_secs(9)).await;
+    assert!(begun.elapsed() >= Duration::from_secs(5), "stopped after {:?}", begun.elapsed());
+    let r = t.svc(&tok, "status", json!({ "id": "never" })).await;
+    assert_eq!(r.body["service"]["exit"]["expected"], true, "{}", r.body);
+    let exited = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let text = events.next().await.unwrap().unwrap().into_text().unwrap().to_string();
+            if text.contains("service.exited") {
+                break text;
+            }
+        }
+    }).await.expect("service.exited");
+    assert!(exited.contains("\"never\"") && exited.contains("\"expected\":true"), "{exited}");
+
+    // The connected one is past its time too, and lives until 5 s after its socket closes.
+    tokio::time::sleep(Duration::from_millis(1_000)).await;
+    assert!(t.running(&tok, "used").await);
+    sock.send(tokio_tungstenite::tungstenite::Message::Text("[1]".into())).await.unwrap();
+    assert_eq!(next_text(&mut sock).await, "[1]");
+    let closed = std::time::Instant::now();
+    sock.close(None).await.unwrap();
+    drop(sock);
+    t.until_stopped(&tok, "used", Duration::from_secs(9)).await;
+    assert!(closed.elapsed() >= Duration::from_millis(4_900), "stopped after {:?}", closed.elapsed());
+    // Its id is free again.
+    let r = t.svc(&tok, "start", body("used")).await;
+    assert_eq!((r.status, r.body["service"]["running"].as_bool(), &r.body["service"]["alreadyRunning"]), (200, Some(true), &Value::Null), "{}", r.body);
+    t.host.stop().await.unwrap();
+}
+
+/// A socket the host closes because its token ended gives the pipes back like any other: the next token goes on with
+/// the same helper.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_revoked_stdio_socket_leaves_the_helper_to_the_next_token() {
+    use sha2::{Digest, Sha256};
+    use tokio_tungstenite::tungstenite::Message;
+    let t = start().await;
+    t.install(A, &["cat"]).await;
+    let (old, new) = (t.app_token(A).await, t.app_token(A).await);
+    let pid = t.svc(&old, "start", json!({ "id": "ls", "command": "cat", "transport": "stdio" })).await.body["service"]["pid"].clone();
+    let url = |token: &str| format!("ws://{}/api/v1/service/{A}/ls?token={token}", t.host.addr);
+    let (mut sock, _) = tokio_tungstenite::connect_async(url(&old)).await.unwrap();
+    sock.send(Message::Text("[1]".into())).await.unwrap();
+    assert_eq!(next_text(&mut sock).await, "[1]");
+    mini_store::Store::open(&t.profile.join("mini.db")).unwrap().token_delete(&hex::encode(Sha256::digest(old.as_bytes()))).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async { while matches!(sock.next().await, Some(Ok(m)) if !m.is_close()) {} }).await.expect("closed with its token");
+    let (mut sock, _) = tokio_tungstenite::connect_async(url(&new)).await.expect("the pipes are free");
+    sock.send(Message::Text("[2]".into())).await.unwrap();
+    assert_eq!(next_text(&mut sock).await, "[2]");
+    assert_eq!(t.svc(&new, "status", json!({ "id": "ls" })).await.body["service"]["pid"], pid);
+    t.host.stop().await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn start_proxy_stop_and_lifecycle() {
     let t = start().await;
@@ -451,7 +635,7 @@ async fn host_stop_kills_helpers_and_limits_apply() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn revoking_the_grant_stops_helpers_and_the_review_names_the_commands() {
     let t = start().await;
-    let p = pkg(&t.dir, A, &["python3"]);
+    let p = pkg(&t.dir, A, &["python3"], None);
     let r = t.post("/api/v1/apps/install", &t.shell, json!({ "source": { "kind": "file", "path": p }, "scope": { "kind": "user" } })).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let label = r.body["review"]["capabilities"][0]["label"].as_str().unwrap_or_default().to_string();
@@ -650,4 +834,85 @@ http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_foreve
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     panic!("the app's data is still there");
+}
+
+/// An app's own server gets a share of the computer: too much memory or too many programs end it, with the reason in what the app
+/// is told, and data at its limit can be read and deleted but not added to.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_apps_own_server_keeps_to_its_share_of_the_computer() {
+    const APP: &str = "dev.test.greedy";
+    // The path says what to take: /memory, /programs, /disk, or nothing.
+    const SERVER: &str = r#"
+import http.server, os, subprocess, sys
+kept = []
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/memory": kept.append(bytearray(os.urandom(1 << 20)) * 90); kept.append(subprocess.Popen([sys.executable, "-c", "import os,time;b=bytearray(os.urandom(1<<20))*90;time.sleep(60)"]))
+        if self.path == "/programs": kept.extend(subprocess.Popen(["sleep", "60"]) for _ in range(12))
+        self.send_response(200); self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"ok")
+    def do_POST(self):
+        with open("big", "wb") as f: f.write(b"x" * (5 << 20))
+        self.do_GET()
+    def do_DELETE(self):
+        os.remove("big"); self.do_GET()
+    def log_message(self, *a): pass
+http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+"#;
+    let t = start().await;
+    t.host.set_service_room(mini_host::service::Room { memory: 150 << 20, disk: 4 << 20, programs: 8, look: Duration::from_millis(200) });
+    let manifest = json!({
+        "schema": "mini.app/v1", "id": APP, "name": "Greedy", "version": "1.0.0", "publisher": {"id": "test", "name": "Test"}, "icon": "icon.svg",
+        "entry": {"ui": "ui/index.html"}, "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+        "capabilities": [{"id": "host.service", "commands": ["python3"], "confined": true, "reason": "Run its server"}]
+    });
+    let out = t.dir.join("greedy.minipkg");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&out).unwrap());
+    for (p, c) in [("manifest.json", manifest.to_string()), ("ui/index.html", "<!doctype html>".into()), ("icon.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>".into()), ("server/app.py", SERVER.to_string())] {
+        zip.start_file(p, zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(c.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap();
+    let r = t.post("/api/v1/apps/install", &t.shell, json!({ "source": { "kind": "file", "path": out }, "scope": { "kind": "user" } })).await;
+    let r = t.post("/api/v1/apps/install/confirm", &t.shell, json!({ "reviewId": r.body["review"]["id"], "grants": ["host.service"] })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let tok = t.app_token(APP).await;
+    let up = async || {
+        let r = t.svc(&tok, "start", json!({ "id": "s", "command": "python3", "args": ["${appDir}/server/app.py", "${port}"] })).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        format!("{}{}", t.host.url(), r.body["service"]["proxy"].as_str().unwrap())
+    };
+    let state = async || t.svc(&tok, "status", json!({ "id": "s" })).await.body["service"].clone();
+
+    for (take, why) in [("memory", "150 MB of memory"), ("programs", "8 programs")] {
+        let url = up().await;
+        assert_eq!(call("GET", format!("{url}/look"), Some(tok.clone()), None).await.status, 200);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(state().await["running"], true, "a modest one is left alone");
+        let _ = call("GET", format!("{url}/{take}"), Some(tok.clone()), None).await;
+        let mut now = Value::Null;
+        for _ in 0..100 {
+            now = state().await;
+            if now["running"] == false {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(now["exit"]["over"].as_str().is_some_and(|w| w.contains(why)), "{take}: {now}");
+        assert!(now["logTail"].as_str().unwrap().contains("Mini stopped this server"), "{now}");
+    }
+
+    // 4 MB is the limit of each file too, so the write stops there.
+    let url = up().await;
+    let _ = call("POST", format!("{url}/disk"), Some(tok.clone()), None).await;
+    let mut last = 0;
+    for _ in 0..100 {
+        last = call("POST", format!("{url}/disk"), Some(tok.clone()), None).await.status;
+        if last == 409 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(last, 409, "a full one takes nothing more");
+    assert_eq!(call("GET", format!("{url}/look"), Some(tok.clone()), None).await.status, 200, "but it can be read");
+    assert_eq!(call("DELETE", format!("{url}/big"), Some(tok.clone()), None).await.status, 200, "and cleared");
 }

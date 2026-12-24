@@ -67,6 +67,8 @@ import { memoryEnabled } from "./core/memory/switch";
 import { MemoryEngine, files as memoryFiles, forget, heardInChat, heardRunIds, sitesOf, recall, remember, isHallway, roomFields, roomOfContext, toolsRead, type Caller, type RoomTag, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
 import { matchesAllowedAction, OWN_TOOLS } from "./core/tools";
 import { RECALL_LIMIT, WhenError, parseWindow, recallRead, recallSearch, untrustedChats } from "./core/recall";
+import { chatPageLinks } from "./core/page-links";
+import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { localDay } from "./core/prompt";
 import { resolveRole, roleFromBot } from "./core/roles";
 import { easyOptions, MODES, readSettings } from "./core/settings";
@@ -104,7 +106,8 @@ import {
   type RunStatus,
   type Thinking,
 } from "./core/types";
-import { SKILL_NAME, asSkillBody, asSkills, skillContext, sourceLabel } from "./core/skills";
+import { loadChoices, withChoices } from "./core/skillChoices";
+import { SKILL_NAME, asSkills, skillContext, sourceLabel } from "./core/skills";
 import { chatsUsing } from "./core/usedIn";
 import { keptAbout, keptItem, keptList, readsMemory, type KeptAboutInput, type KeptDeps, type KeptItemInput, type KeptListInput } from "./core/kept";
 import { AgentStore, DEFAULT_SEARCH_LIMIT, K, childRunIds, MAX_SEARCH_LIMIT, searchWords, swapOrSet, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
@@ -573,7 +576,8 @@ function keptDeps(ctx: WorkerCtx): KeptDeps {
     person: personStore ? { get: (key) => personStore.get(key) } : undefined,
     memory: { personWide: cfg.personWide, ...(cfg.hold ? { hold: true } : {}) },
     context: { workspace: cx?.workspace, org: cx?.org, project: cx?.project },
-    skills: async () => asSkills(await ctx.cap("actions.invoke", "skills", skillContext({ workspace: cx?.workspace, project: cx?.project }))),
+    // Asked of the host directly: a list that cannot be read must say so here, not look like an empty one.
+    skills: async () => withChoices(asSkills(await ctx.cap("actions.invoke", "skills", skillContext({ workspace: cx?.workspace, project: cx?.project }))), await loadChoices(platform)),
   };
 }
 
@@ -2125,6 +2129,13 @@ export default {
     return memoryFiles(engine, input, c);
   },
 
+  /** `page.links` v1 (core/page-links.ts): the person's chats a web page is part of, for the Browser acting for the person and nobody else. */
+  async "agent.page.links.v1"(_input: Record<string, never>, ctx: WorkerCtx): Promise<PageLinks> {
+    if (!isPageLinksActor(ctx.actor, ctx.task)) return { items: [] };
+    const kv = createWorkerPlatform(ctx).store;
+    return chatPageLinks({ store: new AgentStore(kv), kv, context: ctx.context, candidateKeys: (words) => indexedSearchKeys(ctx, "conversations", words) });
+  },
+
   // ---- kept in Notes (`kept.items` v1): Memory and Skills as rows for Notes' shelf. Read-only; memory only for Notes' own
   // call with no run behind it (core/kept.ts says who and why); everyone else gets Skills alone.
   async "agent.kept.list.v1"(input: KeptListInput, ctx: WorkerCtx) {
@@ -2148,7 +2159,14 @@ export default {
   async "agent.skill.read.v1"(input: { name?: string }, ctx: WorkerCtx) {
     const name = typeof input?.name === "string" ? input.name.trim().replace(/^\//, "") : "";
     if (!name || (!SKILL_NAME.test(name) && !/^(profile|app|team):/.test(name))) throw invalid("name is required (a skill name from the list in the system prompt)");
-    const skill = asSkillBody(await ctx.cap("actions.invoke", "skill", { id: name }));
+    const platform = createWorkerPlatform(ctx);
+    const listed = await platform.listSkills?.() ?? [];
+    const found = listed.find((s) => s.id === name) ?? listed.find((s) => !s.shadowed && s.name === name);
+    const held = found ? undefined : listed.find((s) => s.name === name && s.state !== "on");
+    // Off, or someone else's words the person has not read: nobody gets them here, whoever asks and however they name it.
+    const not = held ?? (found?.state && found.state !== "on" ? found : undefined);
+    if (not) throw invalid(`${not.state === "off" ? `The person turned the skill ${not.name} off.` : `The person has not read the skill ${not.name} yet, so it may not be used.`} Go on without it. If they ask for it, tell them it is under Skills.`);
+    const skill = found ? await platform.readSkill?.(found.id) : undefined;
     if (!skill) throw notFound(`There is no skill called ${name}.`);
     // id, version and scope let the run record exactly which version it followed (`RunSkill`).
     return {
@@ -2802,8 +2820,8 @@ export default {
       title: conv.title,
       fileName: exportFileName(conv.title),
       markdown: chatMarkdown(conv, runs, { steps: input.steps !== false, date: true, ...(tz !== undefined ? { tzOffsetMinutes: tz } : {}) }),
-      messages: conv.items.filter((it) => it.kind === "user").length,
-      answers: conv.items.filter((it) => it.kind === "run").length,
+      messages: conv.items.filter((it) => it.kind === "user").length + (conv.brought?.turns.filter((t) => t.who === "you").length ?? 0),
+      answers: conv.items.filter((it) => it.kind === "run").length + (conv.brought?.turns.filter((t) => t.who === "them").length ?? 0),
     };
   },
 

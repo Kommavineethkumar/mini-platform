@@ -83,6 +83,8 @@ import { asSkills, parseSlash, skillAttachment, skillContext, usable as usableSk
 import { fillSkillInputs, skillInputs } from "../core/skillSteps";
 import { matchesRunSkillRead } from "../core/skillUse";
 import { DRAFT_MAX_TOKENS, MAX_PROMPTS, checkDraft, checkSteps, draftRequest, parseDraft, readSentence, saveRefusal, sentenceRequest, skillName, templateDraft, type SkillDraft } from "../core/skillDraft";
+import { notInUse } from "../core/skillChoices";
+import { canTeach, chatRequest, chatTemplate, cleanDraft, finishedRuns, leftOutLine, lessonOf, withoutPrivate } from "../core/skillFromChat";
 import { setHintState, toolActions, type HintState, type HintStore, type SkillOffer } from "../core/skillHints";
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, titleFrom, updateKv } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
@@ -106,6 +108,7 @@ import type { ControllerMail } from "./controllerMail";
 import type { ControllerWork } from "./controllerWork";
 import { HealthActions, type NoticeRead } from "./controllerHealth";
 import { SkillAddActions } from "./controllerSkillAdd";
+import { SkillKeepActions } from "./controllerSkillKeep";
 import { SetupActions } from "./controllerSetups";
 import { HookActions } from "./controllerHooks";
 import type { ModelCheckActions } from "./controllerModelCheck";
@@ -162,6 +165,7 @@ import { checkRewindApps, forgetRewind, parseReplayLaunch, previewReplay, replay
 import type { ChangeScope } from "./changes";
 import { evaluatePermissionRules } from "../core/permissions";
 import { FolderWatch, libraryTarget, refusedAccess, type FolderWord } from "./accessTaken";
+import { projectFoldersFrom } from "../core/project-folder";
 import { DIRTY_MAIN_REFUSAL, movedAwayNote, threadMovedAwayNote, UNSAVED_MOVE_NOTE, validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
 import { SETUP_OUTPUT_CHARS, WORKTREE_CONFIG_PATH, parseWorktreeConfig, readSeeded, setupCommand, setupHash, setupTrusted, withSetupTrusted, worktreeSeedOn, type WorktreeSeedChoice, type WorktreeSeedPlan } from "../core/worktree-config";
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
@@ -262,7 +266,7 @@ export type GoalModelReview = {
   chatId: string; goalId: string; revision?: string; scope: string; navigation: number;
   from: string; to: string; fromLabel: string; toLabel: string; limits: string;
 };
-type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview; /** Live board (labs): board choices for this message's run; absent, the composer's are used. */ board?: BoardChoice; /** What the person typed into the skill's card (`SkillAsk`): its `{{inputs}}`. */ skillValues?: Record<string, string>; /** The setup a new chat was on when this was sent. */ setup?: Setup };
+type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview; /** Live board (labs): board choices for this message's run; absent, the composer's are used. */ board?: BoardChoice; /** What the person typed into the skill's card (`SkillAsk`): its `{{inputs}}`. */ skillValues?: Record<string, string>; /** The setup a new chat was on when this was sent. */ setup?: Setup; /** The project folder a new chat was given (core/project-folder.ts). */ projectFolder?: string };
 const sameSettings = (c: Conversation, edits: BotSettings) => (Object.keys(edits) as (keyof BotSettings)[]).every((k) => JSON.stringify(c[k] ?? null) === JSON.stringify(edits[k] ?? null));
 
 /** The name of the app's own host event (`app.event`) by which a pane tells the others a run started, ended or was steered. */
@@ -533,6 +537,8 @@ export class Controller {
   private readonly skillEdit: SkillEditActions;
   /** Adding a skill from a file (`controllerSkillAdd.ts`). */
   private readonly skillAdd: SkillAddActions;
+  /** Read, allow, turn off and remove, from the Skills sheet (controllerSkillKeep.ts). */
+  readonly skillKeep: SkillKeepActions;
   /** Setups (core/setups.ts): the saved choices for one kind of work, picked from the Mode menu's sheet or ⌘K. */
   readonly setups: SetupActions;
   /** Automatic checks (core/ready-hooks.ts): the ready-made hooks, what they did, and a project's own commands. */
@@ -832,6 +838,7 @@ export class Controller {
       loadSkills: () => this.loadSkills(),
     };
     this.skillEdit = new SkillEditActions(skillHost);
+    this.skillKeep = new SkillKeepActions(skillHost);
     this.skillAdd = new SkillAddActions({ ...skillHost, openSkills: () => this.openSkills(), inOrg: () => !!this.mini.context?.org });
   }
 
@@ -1468,6 +1475,7 @@ export class Controller {
     const skills = await this.platform.listSkills?.(context).catch(() => []);
     if (!this.disposed && seq === this.skillListSeq && this.sameSkillContext(context, this.composerSkillContext(this.state.conv))) {
       this.set({ skills: skills ?? [] });
+      if (skills && await this.skillKeep.takeFolder(skills) && !this.disposed) await this.loadSkills();
     }
   }
 
@@ -1642,6 +1650,41 @@ export class Controller {
   async draftSkillFromSentence(text: string): Promise<boolean> {
     const read = readSentence(text);
     if (!read.ok) { this.set({ error: read.message }); return false; }
+    const { sentence } = read;
+    return this.openSkillCard(sentence, async (abort, using, taken) => ({ draft: await this.askForDraft(sentenceRequest(sentence, taken), abort, using, taken, () => templateDraft([sentence], sentence, taken)) }));
+  }
+
+  /** Whether "Save as a skill" has something to save here: a finished answer in a chat of the person's own. */
+  canSaveChatSkill(): boolean {
+    return !!this.platform.saveSkill && !this.mini.context?.org && canTeach(this.state.conv, this.state.runs);
+  }
+
+  /**
+   * "Save as a skill": what the person asked in this chat, up to `upTo` when an answer is named, becomes a draft to read
+   * (core/skillFromChat.ts says what may go into it, and what is taken out). Same card and same single capped call as a sentence.
+   */
+  async saveChatAsSkill(upTo?: string): Promise<boolean> {
+    const conv = this.state.conv;
+    if (!conv || !canTeach(conv, this.state.runs)) { this.set({ error: "There is nothing to save yet. Finish a task in this chat first." }); return false; }
+    // An earlier answer may not have been read into this window yet.
+    const known = { ...this.state.runs };
+    await Promise.all(conv.items.map(async (i) => { if (i.kind === "run" && !known[i.runId]) { const r = await this.store.getRun(i.runId).catch(() => undefined); if (r) known[i.runId] = r; } }));
+    if (this.state.conv?.id !== conv.id) return false;
+    const runs = finishedRuns(conv, known, upTo);
+    const lesson = lessonOf(runs);
+    if (!lesson.prompts.length) { this.set({ error: `This chat has no words of yours that can go into a skill. ${leftOutLine(lesson.leftOut)}`.trim() }); return false; }
+    return this.openSkillCard(conv.title, async (abort, using, taken) => {
+      const made = await this.askForDraft(chatRequest(lesson, taken), abort, using, taken, () => chatTemplate(lesson, taken));
+      const clean = cleanDraft(made, lesson, runs) ?? { draft: chatTemplate(lesson, taken), leftOut: lesson.leftOut };
+      return { ...clean, fromChat: true };
+    });
+  }
+
+  /**
+   * The card of a skill being written, opened at "drafting" in the open chat. Resolves `true` once it is open; `make` goes on
+   * and what it answers is shown for review, unless the card was closed meanwhile.
+   */
+  private async openSkillCard(title: string, make: (abort: AbortController, using: { provider?: string; info?: ModelInfo; context: RunContext }, taken: string[]) => Promise<Pick<SkillOfferUi, "draft" | "leftOut" | "fromChat">>): Promise<boolean> {
     const convId = this.state.conv?.id;
     if (!convId) { this.set({ error: "Open a chat first, then try again." }); return false; }
     const busy = () => {
@@ -1666,22 +1709,21 @@ export class Controller {
     const key = o.model ? modelKey({ provider: o.provider, id: o.model }) : undefined;
     const info = key ? this.state.models.find((m) => modelKey(m) === key) : undefined;
     const context = this.composerSkillContext(this.state.conv);
-    const { sentence } = read;
-    this.set({ skillOffer: { convId, hintId: "", title: sentence, count: 0, runIds: [], phase: "drafting" } });
-    void this.finishSentenceDraft(seq, sentence, abort, { provider: o.provider, info, context }, replaced?.hintId);
+    this.set({ skillOffer: { convId, hintId: "", title, count: 0, runIds: [], phase: "drafting" } });
+    void this.finishSkillDraft(seq, context, (taken) => make(abort, { provider: o.provider, info, context }, taken), replaced?.hintId);
     return true;
   }
 
-  /** The rest of `draftSkillFromSentence`, after it has answered: make the draft and show it, unless the card was closed meanwhile. */
-  private async finishSentenceDraft(seq: number, sentence: string, abort: AbortController, using: { provider?: string; info?: ModelInfo; context: RunContext }, replacedHint?: string): Promise<void> {
+  /** The rest of `openSkillCard`, after it has answered: make the draft and show it, unless the card was closed meanwhile. */
+  private async finishSkillDraft(seq: number, context: RunContext, make: (taken: string[]) => Promise<Pick<SkillOfferUi, "draft" | "leftOut" | "fromChat">>, replacedHint?: string): Promise<void> {
     if (replacedHint) await this.markHint(replacedHint, "dismissed");
-    const taken = ((await this.currentSkillsFor(using.context)) ?? this.state.skills).map((s) => s.name);
-    const draft = await this.askForDraft(sentenceRequest(sentence, taken), abort, using, taken, () => templateDraft([sentence], sentence, taken));
+    const taken = ((await this.currentSkillsFor(context)) ?? this.state.skills).map((s) => s.name);
+    const made = await make(taken);
     if (seq !== this.skillOfferSeq || this.disposed) return;
     const offer = this.state.skillOffer;
     if (!offer) return;
     this.skillOfferAbort = undefined;
-    this.set({ skillOffer: { ...offer, phase: "preview", draft } });
+    this.set({ skillOffer: { ...offer, phase: "preview", ...made } });
   }
 
   /**
@@ -1692,10 +1734,11 @@ export class Controller {
    */
   private async draftSkill(offer: SkillOfferUi, abort: AbortController, using: { provider?: string; info?: ModelInfo; context: RunContext }): Promise<SkillDraft> {
     const runs = (await Promise.all(offer.runIds.map((id) => this.store.getRun(id).catch(() => undefined)))).filter((r): r is Run => !!r);
-    const prompts = runs.map((r) => r.prompt).filter((p) => p.trim()).slice(0, MAX_PROMPTS);
-    if (!prompts.length) prompts.push(offer.title);
+    // The same care as "Save as a skill": no private details, and no words a page wrote (core/skillFromChat.ts).
+    const prompts = lessonOf(runs).prompts.slice(0, MAX_PROMPTS);
+    if (!prompts.length) prompts.push(withoutPrivate(offer.title));
     const taken = ((await this.currentSkillsFor(using.context)) ?? this.state.skills).map((s) => s.name);
-    const template = () => templateDraft(prompts, offer.title, taken);
+    const template = () => templateDraft(prompts, withoutPrivate(offer.title), taken);
     return this.askForDraft(draftRequest(prompts, runs[0] ? toolActions(runs[0].steps) : [], taken), abort, using, taken, template);
   }
 
@@ -1836,6 +1879,27 @@ export class Controller {
       return out && Array.isArray(out.results) ? fileMatchesFrom(out, query) : undefined;
     } catch {
       return undefined;
+    }
+  }
+
+  /** The workspace's folders this chat can be given to build in, by name. Throws when the folder cannot be read. */
+  async projectFolders(): Promise<string[]> {
+    return projectFoldersFrom(await this.mini.cap("host.fs", "list", { path: "." }));
+  }
+
+  /** Give the open chat (or the new one) a project folder for a coding agent, or none. */
+  async setProjectFolder(name: string | undefined): Promise<void> {
+    const conv = this.state.conv;
+    if (conv?.bot) return;
+    if (this.state.session.running) { this.set({ info: "Wait for the run to finish, or stop it, before changing the project folder." }); return; }
+    if (!conv) { this.set({ projectFolder: name }); return; }
+    try {
+      await this.editConv((c) => {
+        if (name) c.projectFolder = name;
+        else delete c.projectFolder;
+      });
+    } catch (e) {
+      this.set({ error: `Could not change the project folder: ${errMessage(e)}` });
     }
   }
 
@@ -2374,8 +2438,8 @@ export class Controller {
       void this.send(l.prefill, { literal: true });
       return;
     }
-    // Asked to be sent, and there is no model yet: the box holds it, and it goes once there is one.
-    const send = l.send && this.state.modelsLoaded && !this.state.models.length && !this.state.modelsError;
+    // Asked to be sent, and there is no model yet, or none that is known of yet: the box holds it, and it goes once there is one.
+    const send = l.send && !this.state.models.length && !this.state.modelsError;
     this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1, ...(send ? { send } : {}) } } : {}) });
   }
 
@@ -2461,12 +2525,13 @@ export class Controller {
   }
 
   /** Open the Skills sheet: the skills to try, and the page being viewed when the Browser can name it (no page is read here). */
-  async openSkills() {
+  async openSkills(read?: string) {
     this.set({ skillsSheet: { open: true, loading: true, usePage: true } });
     if (!(this.state.skills ?? []).length) await this.loadSkills().catch(() => undefined);
     const [tabs, canEdit] = await Promise.all([this.openTabs().catch(() => []), this.platform.canSaveSkills?.().catch(() => false) ?? false]);
     if (this.disposed || !this.state.skillsSheet.open) return;
     this.set({ skillsSheet: { ...this.state.skillsSheet, loading: false, page: currentPage(tabs), canEdit: canEdit === true } });
+    if (read) await this.skillKeep.open(read);
   }
 
   /** The Skills sheet's Edit: open the skill's description and steps (see `SkillEditActions`). */
@@ -2486,6 +2551,7 @@ export class Controller {
 
   closeSkills() {
     this.skillAdd.closed();
+    this.skillKeep.close();
     this.set({ skillsSheet: { open: false, loading: false, usePage: true } });
   }
 
@@ -3395,7 +3461,7 @@ export class Controller {
     // unused new chat, it starts with none as ever.
     const skillContextChanged = !this.sameSkillContext(this.composerSkillContext(this.state.conv), this.composerSkillContext());
     this.set({
-      conv: undefined, attachments, failedSend: undefined, session: idleSession(), botStatus: undefined, routines: undefined, ensemble: false, customsArrival: undefined,
+      conv: undefined, attachments, failedSend: undefined, session: idleSession(), botStatus: undefined, routines: undefined, ensemble: false, customsArrival: undefined, projectFolder: undefined,
       // A new chat starts in the person's defaults, not in the mode of the chat they came from; a new chat asked for again keeps its pick.
       ...(fromChat ? { mode: this.permissionOf(undefined), interactionMode: readSettings(this.mini.settings).interactionMode } : {}),
       ...(fromChat || started ? { newChatPlan: undefined } : {}),
@@ -4316,6 +4382,7 @@ export class Controller {
     }
     const sendMode = this.state.interactionMode;
     if (!this.openId() && this.state.setup && !opts.setup) opts = { ...opts, setup: this.state.setup };
+    if (!this.openId() && this.state.projectFolder && !opts.projectFolder) opts = { ...opts, projectFolder: this.state.projectFolder };
     const sendPermission = this.state.mode;
     if (this.state.failedSend) { this.set({ error: "Resolve the unsent message before sending another." }); return; }
     // The open chat's run belongs to another view (the side panel, another window, Remote): this view has no session to
@@ -4419,6 +4486,11 @@ export class Controller {
       if (slash.kind === "command") {
         await this.compact(slash.arg);
         return true;
+      }
+      if (slash.kind === "held") {
+        this.set({ error: notInUse(slash.skill) });
+        if (slash.skill.state !== "off") void this.openSkills(slash.skill.id);
+        return;
       }
       if (slash.kind === "unknown") {
         this.set({ error: `There is no skill or command called /${slash.name}.` });
@@ -4525,7 +4597,7 @@ export class Controller {
     // are the bot's work under its own role and limits, and are never counted.
     this.sentPermission.set(sess, sendPermission);
     if (!convId) this.sentPlanFirst.set(sess, this.state.newChatPlan);
-    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(opts.setup ? { setup: opts.setup } : {}), ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) }, admit);
+    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(opts.setup ? { setup: opts.setup } : {}), ...(opts.projectFolder ? { projectFolder: opts.projectFolder } : {}), ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) }, admit);
     // The composer's board choice was for this message; the next one starts from the setting again.
     if (board && !opts.board && choice) this.set({ boardChoice: undefined });
     // Where this went: a new chat's session may have been given its chat while a skill was read (`bind` moved its draft,
@@ -4823,6 +4895,10 @@ export class Controller {
     if (!literal && (slash?.kind === "command" || /^\/schedule(?:\s|$)/i.test(text) ||
         /^\/resume(?:\s|$)/i.test(text) || parseGoalCommand(text))) {
       this.set({ error: "Commands like /compact can't be sent as an edit. Send them from the composer." });
+      return false;
+    }
+    if (slash?.kind === "held" && !template) {
+      this.set({ error: notInUse(slash.skill) });
       return false;
     }
     if (slash?.kind === "unknown" && !template) {

@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { AGENT_APP_ID, REMINDER_LIST, REMINDER_REMOVE, REMINDER_SET, emptySnapshot, fieldTime, momentLabel, moments, putBackInput, readReminders, reminderWhen, runningNow, timerInput, timerLength } from "../src/model";
+import { AGENT_APP_ID, REMINDER_LIST, REMINDER_REMOVE, REMINDER_SET, emptySnapshot, fieldTime, momentLabel, moments, putBackInput, readReminders, reminderInput, reminderWhen, runningNow, timerInput, timerLength } from "../src/model";
 import type { RemoteLiveActivity } from "../src/protocol";
 import { RunningNow, SetTimer } from "../src/ui/RunningNow";
 import type { RemoteCtl } from "../src/ui/state";
@@ -34,6 +34,20 @@ describe("running now", () => {
     expect(send).toHaveBeenCalledWith({ op: "activity_action", key: "core.timer/tea", action: "more" }, expect.any(String));
     expect(root.querySelector('[aria-label="Dismiss Tea"]')).toBeNull();
     expect(root.querySelector('[aria-label="Dismiss Exporting"]')).not.toBeNull();
+  });
+
+  it("counts a stopwatch up, and stands still where a paused one is", async () => {
+    vi.useFakeTimers({ now: T0 });
+    const watch: RemoteLiveActivity = { key: "core.stopwatch/stopwatch", appId: "core.stopwatch", appName: "Stopwatch", id: "stopwatch", kind: "timer", title: "Stopwatch", startedAt: T0 - 64_600, actions: [{ id: "pause", label: "Pause" }] };
+    const root = show(<RunningNow ctl={ctlWith([watch]).ctl} runCards={false} />);
+    const clock = () => root.querySelector(".actv-cd")?.textContent;
+    expect(clock()).toBe("1:04");
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    expect(clock()).toBe("1:07");
+    const { startedAt: _, ...still } = watch;
+    act(() => { render(<RunningNow ctl={ctlWith([{ ...still, compact: { text: "1:08" } }]).ctl} runCards={false} />, root); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    expect(clock()).toBe("1:08");
   });
 
   it("says on the phone too that a timer is up, once, and not one that was cancelled", async () => {
@@ -118,6 +132,18 @@ describe("reminders from the phone", () => {
     const [r] = readReminders({ reminders: [{ id: "bins", text: "Bins", when: "Mon, Thu at 13:30", nextAt: T0 + 22 * 3_600_000, daily: "13:30", days: [1, 4] }] });
     expect(reminderWhen(r!)).toMatch(/^Every Monday and Thursday at /);
     expect(putBackInput(r!)).toMatchObject({ daily: "13:30", days: [1, 4], tzOffsetMinutes: 330 });
+  });
+
+  it("sets one that repeats, with the time as the phone has it", () => {
+    const at = new Date(2026, 2, 4, 9, 5).getTime();
+    expect(reminderInput("Rent", at, "month").input).toMatchObject({ text: "Rent", at: new Date(at).toISOString(), repeats: "month", timeZone: expect.any(String) });
+    expect(reminderInput("Rent", at, "month").said).toMatch(/^every month on the 4th at 9:05/);
+    expect(reminderInput("Bins", at, "week")).toMatchObject({ input: { daily: "09:05", days: [3] }, said: expect.stringMatching(/^every Wednesday at/) });
+    expect(reminderInput("Pills", at, "day").input).not.toHaveProperty("days");
+    expect(reminderInput("Call", at, "once").input).toEqual({ text: "Call", at: new Date(at).toISOString() });
+    const [r] = readReminders({ reminders: [{ id: "rent", text: "Rent", when: "Every month", nextAt: at, repeats: "month", day: 31, timeZone: "Asia/Kolkata" }] });
+    expect(reminderWhen(r!)).toMatch(/^Every month on the last day at/);
+    expect(putBackInput(r!)).toEqual({ id: "rent", text: "Rent", at: new Date(at).toISOString(), repeats: "month", day: 31, timeZone: "Asia/Kolkata" });
   });
 
   it("puts a daily one back in the zone it was set in", () => {

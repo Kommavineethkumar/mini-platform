@@ -31,6 +31,7 @@
 .msg-row[data-unread] .msg-row-title { font-weight: var(--fw-semibold); }
 .msg-row-time { flex: none; font-size: var(--fs-meta); color: var(--muted); }
 .msg-row-app { color: var(--muted); }
+.msg-row-draft { color: var(--ink); font-weight: var(--fw-medium); }
 .msg-row-line { font-size: var(--fs-sm); color: var(--muted); min-width: 0; }
 .msg-row[data-unread] .msg-row-line { color: var(--ink2); }
 /* Discussions of items, under the conversations people started. The line stays in sight at the foot of a long list, so what is unread there is never out of view. */
@@ -143,6 +144,7 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 .msg-input > .msg-people > li > .muted { overflow-wrap: anywhere; }
 
 .msg-field { display: flex; flex-direction: column; gap: var(--sp-1); position: relative; }
+.msg-everyone { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); }
 .msg-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-height: var(--field-h); height: auto; padding: 3px var(--sp-15); }
 .mini-dialog:has(.msg-field) .mini-seg { align-self: flex-start; } /* the kinds are a small choice, not a bar across the dialog */
 .msg-chips[data-error] { outline: var(--bw-strong) solid var(--danger); outline-offset: -1px; } /* the field has no border to colour: .inp draws its edge as a shadow */
@@ -282,3 +284,7 @@ button.msg-mark:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 .msg-item[data-mine] .msg-quote { margin-left: auto; }
 .msg-answering { display: flex; align-items: center; gap: var(--sp-15); padding-left: var(--sp-2); border-left: 2px solid var(--accent-fill); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
 .msg-answering > .ell { flex: 1; min-width: 0; }
+
+/* The shadow's own edge is not strengthened by More contrast: there the list of names (.msg-people) gets a border too. */
+:root[data-contrast="more"] .msg-people { border: 1px solid var(--hair2); }
+@media (prefers-contrast: more) { .msg-people { border: 1px solid var(--hair2); } }

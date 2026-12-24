@@ -73,7 +73,7 @@ const words = (o: HTMLElement) => ({ title: o.querySelector(".a")?.textContent ?
 const called = (title: string) => options().filter((o) => words(o).title === title);
 const only = (title: string) => { const rows = called(title); expect(rows.map((r) => r.textContent), title).toHaveLength(1); return must(rows[0]); };
 const pick = async (title: string) => { const o = only(title); act(() => { o.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); }); field().focus(); };
-const menu = () => [...root.querySelectorAll<HTMLElement>('.lp-actions [role="option"]')].map((o) => (o.textContent ?? "").replace(/↵.*$/, ""));
+const menu = () => [...root.querySelectorAll<HTMLElement>('.lp-actions [role="option"]')].map((o) => (o.textContent ?? "").replace(/Enter$/, ""));
 const choose = async (what: string) => { await key("k", { ctrlKey: true }); await type(what, document.activeElement as HTMLInputElement); await key("Enter"); await flush(20); };
 const opened = () => layout.value.items.map((i) => [i.appId, (i.params as Record<string, unknown> | undefined)?.[SHARED_PARAM]]);
 

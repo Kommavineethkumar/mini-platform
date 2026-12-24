@@ -61,27 +61,63 @@ const key = async (k: string, init: KeyboardEventInit = {}): Promise<void> => {
   await settle();
 };
 const text = (): string => document.body.textContent ?? "";
-const h1 = (): string | undefined => document.querySelector("h1")?.textContent ?? undefined;
+const h1 = (): string | undefined => document.querySelector('h1, [role="heading"][aria-level="1"]')?.textContent ?? undefined;
 const focused = (): string => nameOf(document.activeElement ?? document.body);
 const rows = (): string[] => [...document.querySelectorAll("[data-dish]")].map((e) => e.querySelector(".words")?.textContent ?? "");
 const items = (): string[] => [...document.querySelectorAll("[data-item]")].map((e) => `${e.hasAttribute("data-ticked") ? "x " : ""}${[...e.querySelectorAll(".item-text > *")].map((s) => s.textContent).join(", ")}`);
 
 describe("dishes", () => {
-  it("offers a first dish, a whole recipe, and three dishes to try that can be taken back", async () => {
+  it("plans a first week with its shopping list from the dishes that are ticked, and takes it all back", async () => {
     await open();
-    expect(h1()).toBe("No dishes yet");
+    expect(h1()).toBe("What is for dinner this week?");
     expect(has("Paste a whole recipe")).toBe(true);
-    await press("Add three simple dishes to try");
-    expect(rows()).toEqual(["Egg fried rice", "Paneer and peas", "Red lentil soup with lemon"]);
-    expect(h.title).toBe("3 dishes");
-    await press("Undo");
-    expect(h1()).toBe("No dishes yet");
+    expect([...document.querySelectorAll<HTMLInputElement>(".picks input")].map((i) => i.checked)).toEqual([true, true, true, true, true, false, false, false]);
+    await press(/^Paneer and peas/);
+    await press("Plan 4 dinners");
+    expect(document.querySelector("[role=tab][aria-selected=true]")?.textContent).toBe("This week");
+    expect([...document.querySelectorAll(".meal .words")].map((e) => e.textContent)).toEqual(["Red lentil soup with lemon", "Egg fried rice", "Tomato pasta with basil", "Black bean tacos"]);
+    expect(text()).toMatch(/Planned 4 dinners for 2\. \d+ things? to buy\./);
+    await press("Show list");
+    expect(items().length).toBeGreaterThan(15);
+    await press("Dishes");
+    expect(rows()).toHaveLength(4);
   });
+  it("leaves nothing of the first week behind after Undo", async () => {
+    await open();
+    await press("Plan 5 dinners");
+    await press("Undo");
+    await press("Dishes");
+    expect(h1()).toBe("What is for dinner this week?");
+    await press("Shopping");
+    expect(items()).toEqual([]);
+  });
+  it("shows the picks when Mini asks for the first step, also from the empty week, and leaves a cookbook alone", async () => {
+    await open();
+    await press("This week");
+    await press("Pick dishes");
+    expect(h1()).toBe("What is for dinner this week?");
+    await press("This week");
+    await emit("params", { startWith: "first" });
+    expect(focused()).toMatch(/^Red lentil soup/);
+    await press("Plan 5 dinners"); await press("Shopping");
+    await emit("params", { startWith: "first" });
+    expect(document.querySelector("[role=tab][aria-selected=true]")?.textContent).toBe("Shopping");
+  });
+  it("keeps tags, notes and the link under More details, open when one of them has a value", async () => {
+    await open(); await press("Add dish");
+    const more = () => find(/^More details/);
+    expect(more().getAttribute("aria-expanded")).toBe("false");
+    await press(/^More details/); await write("Tags", "quick"); await write("Name", "Dal"); await press("Add dish");
+    await press("More"); await press("Edit dish");
+    expect(more().getAttribute("aria-expanded")).toBe("true");
+    expect((find("Tags") as HTMLInputElement).value).toBe("quick");
+  });
+
   it("writes one down, says what is missing beside its field, and shows it", async () => {
     await open();
-    await press("Add a dish");
+    await press("Add dish");
     expect(focused()).toBe("Name");
-    await press("Save dish");
+    await press("Add dish");
     expect(text()).toContain("Give the dish a name.");
     expect(focused()).toBe("Name");
     await write("Name", "Palak paneer");
@@ -89,7 +125,7 @@ describe("dishes", () => {
     expect(text()).toContain("2 ingredients. 1 line could not be read and is kept as written.");
     await write("Steps, one on each line", "1. Fry.\n2. Eat.");
     await write("Tags", "quick, green");
-    await press("Save dish");
+    await press("Add dish");
     expect(h1()).toBe("Palak paneer");
     expect([...document.querySelectorAll(".ingredients li")].map((e) => e.textContent)).toEqual(["200 g paneer, cubed", "1 egg + 1 yolk"]);
     expect([...document.querySelectorAll(".steps li")].map((e) => e.textContent)).toEqual(["Fry.", "Eat."]);
@@ -114,14 +150,14 @@ describe("dishes", () => {
   });
   it("asks before it loses what was typed", async () => {
     await open();
-    await press("Add a dish");
+    await press("Add dish");
     await write("Name", "Dal");
     await key("Escape");
     expect(text()).toContain("Leave without saving?");
     await press("Keep editing");
     expect((find("Name") as HTMLInputElement).value).toBe("Dal");
     await key("Escape"); await press("Discard");
-    expect(h1()).toBe("No dishes yet");
+    expect(h1()).toBe("What is for dinner this week?");
   });
   it("changes the amounts for more people and leaves the saved dish alone", async () => {
     const id = await add("Dal", ["1 cup dal", "2 onions"]);
@@ -320,7 +356,7 @@ it("says when the cookbook cannot be read, and tries again", async () => {
   expect(text()).toContain("Your cookbook could not be read");
   h.refuse = null;
   await press("Try again");
-  expect(h1()).toBe("No dishes yet");
+  expect(h1()).toBe("What is for dinner this week?");
 });
 
 describe("handed over by another app", () => {
@@ -338,7 +374,7 @@ describe("handed over by another app", () => {
   it("can be left without a question when nothing was changed", async () => {
     await open(RECIPE);
     await press("Go back");
-    expect(h1()).toBe("No dishes yet");
+    expect(h1()).toBe("What is for dinner this week?");
   });
   it("says that a page came without its recipe, and reads the recipe once it is pasted", async () => {
     await open(PAGE);
@@ -351,7 +387,7 @@ describe("handed over by another app", () => {
     expect([value("Name"), value("Ingredients, one on each line"), value("Link")]).toEqual(["Dal", "1 cup dal\n2 tomatoes", "https://example.com/dal"]);
   });
   it("does not take the place of a dish that is being written before asking", async () => {
-    await open(); await press("Add a dish"); await write("Name", "Soup");
+    await open(); await press("Add dish"); await write("Name", "Soup");
     await emit("params", PAGE);
     expect(value("Name")).toBe("Soup"); expect(text()).toContain("Open the new dish?");
     await press("Keep writing");
@@ -363,10 +399,10 @@ describe("handed over by another app", () => {
   });
   it("opens as usual with something it cannot use, and once only when its pane is drawn again", async () => {
     await open({ intent: "share.url", data: { url: "javascript:x" } });
-    expect(h1()).toBe("No dishes yet");
+    expect(h1()).toBe("What is for dinner this week?");
     await act(async () => { render(null, root); }); h.handoff = { resume: true };
     await open(RECIPE);
-    expect(h1()).toBe("No dishes yet");
+    expect(h1()).toBe("What is for dinner this week?");
   });
 });
 

@@ -179,6 +179,9 @@ export interface SkillOfferUi {
   runIds: string[];
   phase: "offer" | "drafting" | "preview" | "saving" | "saved" | "meet" | "admitting";
   draft?: SkillDraft;
+  /** Written from this chat (`Controller.saveChatAsSkill`): its steps are open to read, and `leftOut` says what was kept out of them. */
+  fromChat?: boolean;
+  leftOut?: import("../core/skillFromChat").LeftOut[];
   error?: string;
   /** A bot that could do this on its own, or one of theirs that already does (core/bot-offer.ts). It exists only once admitted. */
   bot?: BotProposal | BotMatch;
@@ -405,6 +408,12 @@ export interface SkillsSheetState {
   edit?: SkillEditState;
   /** A starter skill's copy being put back: asked first, then `working`. */
   reset?: { name: string; phase: "confirm" | "working" };
+  /** One skill's words on screen, to read. `orders`: parts of them read like orders to an AI. */
+  read?: { id: string; name: string; skill?: import("../core/types").SkillBody; orders?: boolean; working?: boolean };
+  /** One of the person's own being removed: asked first, then `working`. */
+  remove?: { name: string; phase: "confirm" | "working" };
+  /** What Remove just took away, for Undo beside the notice. */
+  removed?: SkillDraft;
   /** A skill being added from a file: read, then shown for review (`controllerSkillAdd.ts`). */
   add?: SkillAddState;
   /** The skill a file just added, listed first so it can be tried at once. */
@@ -591,6 +600,8 @@ export interface UiState {
   /** The saved setups (core/setups.ts), the one the open chat has, and the sheet that lists them. */
   setups: Setup[];
   setup?: Setup;
+  /** The project folder picked for the new chat on screen; a chat that exists has its own (`Conversation.projectFolder`). */
+  projectFolder?: string;
   setupsSheet: { open: boolean; edit?: Setup; isNew?: boolean; saving?: boolean; error?: string; notice?: string };
   /** The Automatic checks sheet is open (ui/Hooks.tsx). It reads its own lists. */
   hooksOpen?: boolean;
@@ -704,6 +715,8 @@ export interface UiState {
   agentFocus?: AgentFocus;
   /** Ask the chat view to open the "New worktree thread" dialog (the palette and its shortcut set it). */
   worktreeDialog?: boolean;
+  /** The "Import or export chats" window is open. */
+  importChats?: boolean;
   /** Ask the chat view to open Compare branches for the open chat (the palette sets it). */
   branchCompare?: boolean;
   studioOpen: boolean;
@@ -721,7 +734,7 @@ export interface UiState {
   /** A kept answer the thread is to scroll to once its chat is on screen. */
   keptOpen?: { chat: string; item: string };
   /** What was just removed, with the way to put it back (UndoNote.tsx). */
-  undoNote?: { id: number; text: string; undo: () => Promise<void> };
+  undoNote?: { id: number; text: string; /** May answer with what to say after it. */ undo: () => Promise<string | void> };
   /** Failed bot runs kept for a retry, as last loaded (one bot's, or all). */
   deadLetters: DeadLetterEntry[];
   /** Why the last read of `deadLetters` failed, so a list that could not be read is not shown as an empty one. */

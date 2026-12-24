@@ -69,6 +69,37 @@ describe("with a name", () => {
   });
 });
 
+describe("a session in Creative", () => {
+  const CREATIVE = "dev.mini.creative";
+  const on = here({ app: (id) => (id === CREATIVE ? "Creative" : APPS[id] ?? null), others: [{ appId: CREATIVE, app: "Creative", label: "New session" }] });
+  const first = (typed: string) => { const r = rows(typed, on)[0]; return [r?.title, makeOf(r)]; };
+  it("is one row for new, which does what Creative's own plus does", () => {
+    expect(rows("new", on, [], true).filter((i) => i.sub === "In Creative").map((i) => [i.title, makeOf(i)])).toEqual([["New session", { make: "in-app", appId: CREATIVE }]]);
+    expect(first("new session")).toEqual(["New session", { make: "in-app", appId: CREATIVE }]);
+    expect(rows("new session", on).filter((i) => i.title === "New session")).toHaveLength(1);
+  });
+  it("takes a name, and a kind from its word", () => {
+    expect(first("new session Pricing ideas")).toEqual(["New session: Pricing ideas", { make: "session", name: "Pricing ideas" }]);
+    expect(first("new brainstorm Pricing ideas")).toEqual(["New brainstorm: Pricing ideas", { make: "session", name: "Pricing ideas", session: "brainstorm" }]);
+    expect(first("new workshop: Onboarding")).toEqual(["New brainstorm: Onboarding", { make: "session", name: "Onboarding", session: "brainstorm" }]);
+    expect(first("new review Checkout")).toEqual(["New review: Checkout", { make: "session", name: "Checkout", session: "review" }]);
+    expect(first("new retro Week 52")).toEqual(["New review: Retro Week 52", { make: "session", name: "Retro Week 52", session: "review" }]);
+    expect(first("new build session Sign-in")).toEqual(["New build session: Sign-in", { make: "session", name: "Sign-in", session: "build" }]);
+    expect(rows("new brainstorm Pricing ideas", on)).toHaveLength(1);
+    expect(rows("new brainstorm Pricing ideas", on)[0]?.sub).toBe("In Creative");
+  });
+  it("needs no name, and hands on no more of one than Creative takes", () => {
+    expect(first("new brainstorm")).toEqual(["New brainstorm", { make: "session", session: "brainstorm" }]);
+    expect(first("new retro")).toEqual(["New review: Retro", { make: "session", name: "Retro", session: "review" }]);
+    expect(makeOf(rows(`new session ${"x".repeat(500)}`, on)[0])?.name).toHaveLength(120);
+  });
+  it("leaves a meeting to Schedule, and is not offered without Creative", () => {
+    expect(rows("new meeting Standup", on).map((i) => i.title)).toEqual(["New event: Standup"]);
+    for (const t of ["new session Pricing", "new brainstorm Pricing", "new retro", "new workshop"]) expect(rows(t).filter((i) => makeOf(i)?.make === "session")).toEqual([]);
+    expect(titles("new")).not.toContain("New session");
+  });
+});
+
 describe("a workspace without a folder", () => {
   it("offers to choose one instead of a file that could not be made", () => {
     expect(rows("new file todo.md", here({ folder: false }))[0]).toMatchObject({ sub: "This workspace has no folder yet", data: { make: { make: "choose-folder" } } });
@@ -97,7 +128,7 @@ describe("its place in the list", () => {
     expect(out.flatMap((x) => x.items.map((i) => i.id))).toContain(twin.id);
   });
   it("stands before the rows that only say the typed words again, so Return makes it and does not ask about it", () => {
-    const ask: PaletteItem = { id: "agent:ask", kind: "agent", title: 'Ask the agent: "new file notes/ideas.md"' };
+    const ask: PaletteItem = { id: "agent:ask", kind: "agent", title: 'Ask the agent: “new file notes/ideas.md”' };
     const out = placeMake([g([ask])], makeItems("new file notes/ideas.md", here(), [], false), "new file notes/ideas.md");
     expect(out.flatMap((x) => x.items.map((i) => i.title))).toEqual(["New file: notes/ideas.md", ask.title]);
     expect(rows("new folder plans").map((i) => i.title)).toEqual(["New folder: plans"]);

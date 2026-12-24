@@ -1,10 +1,12 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { Select } from "@mini/kit";
 import type { Session, Tool } from "../core/session";
 import { errorText } from "../core/lang/errors";
 import type { ViewSpec } from "../core/views";
 import type { SurfaceProps } from "../services";
+import { TryOut } from "../core/together";
 import { MoldTalk } from "./MoldTalk";
+import { Together } from "./Together";
 import { ViewHost } from "./ViewHost";
 
 /**
@@ -15,6 +17,7 @@ export function ToolPreview({ tool, session, inspect, talk }: { tool: Tool; sess
   const [names, setNames] = useState<string[]>([]);
   const [name, setName] = useState("");
   const [shown, setShown] = useState<{ spec: ViewSpec } | { error: string }>();
+  const together = session.togetherOf(tool.id), trial = useMemo(() => new TryOut(), [together]);
   const def = () => session.views.list().find((d) => d.id === `tool:${tool.id}`);
 
   useEffect(() => {
@@ -36,6 +39,14 @@ export function ToolPreview({ tool, session, inspect, talk }: { tool: Tool; sess
   }, [tool, name]);
 
   if (!tool.enabled) return <p class="sf-muted">Turn the view on to preview it.</p>;
+  if (together) {
+    return (
+      <section class="sf-preview" aria-label="Preview">
+        <p class="sf-muted">Try it here. Only you see this, and it is not kept.</p>
+        <Together script={together} place={trial} where="try" title={tool.title} onInspect={inspect} />
+      </section>
+    );
+  }
   if (!names.length) return <p class="sf-muted">No variable in Play fits this view. Run a script that creates one, then come back.</p>;
   return (
     <section class="sf-preview" aria-label="Preview">

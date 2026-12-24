@@ -1,6 +1,6 @@
 // A project's shared home (Prompt 21): what the team is working on, what needs me and where the
 // evidence is. Every row is a view over existing records — the project's board tasks, what the team
-// keeps or discusses here (TeamItems.tsx), what people did lately (ProjectChanges.tsx) and the snapshots shared to it — and opens in the app that
+// keeps or discusses here (TeamItems.tsx), what is ahead (ComingUp.tsx), what people did lately (ProjectChanges.tsx) and the snapshots shared to it — and opens in the app that
 // owns it: tasks and reviews in Team Board on the card, evidence in Shared. Personal boards, chats and
 // files never reach this view: the tasks and the team's items are the project's own and the server
 // only lists snapshots the caller may see in this project.
@@ -23,12 +23,14 @@ import { Rows, List } from "../moves";
 import { mayDecideTask, mayWriteTasks } from "../answerHere";
 import { meOf, useKeptRows, type Slots } from "./answerParts";
 import { TaskApproval } from "./TaskApproval";
+import { ProjectComingUp } from "./ComingUp";
 import { ProjectChanges } from "./ProjectChanges";
 import { ProjectItems } from "./TeamItems";
 import { ProjectApps } from "./ProjectApps";
+import { ProjectTalk } from "./ProjectTalk";
 import { WriteUp } from "./WriteUp";
 
-export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; onTab: (tab: "updates" | "milestones") => void }) {
+export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; onTab: (tab: "overview" | "updates" | "milestones") => void }) {
   const s = useSession();
   const org = bare(s.org.id);
   const pid = row.projectId ? bare(row.projectId) : "";
@@ -65,14 +67,16 @@ export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tas
 
       <ProjectApps row={row} />
 
-      <Section title="Next up" sub={firstOf(home.nextTotal)} right={<>
-        {pid && !isClosed(row) && <WriteUp key={JSON.stringify([s.account, s.me.user.id, org, row.workspaceId, pid])} row={row} projectId={pid} tasks={tasks} today={today} />}
-        <Button size="sm" kind="ghost" onClick={() => openBoard(s, where)}>Open board</Button>
-      </>}>
+      <Section title="Next up" sub={firstOf(home.nextTotal)} right={pid && !isClosed(row) && <WriteUp key={JSON.stringify([s.account, s.me.user.id, org, row.workspaceId, pid])} row={row} projectId={pid} tasks={tasks} today={today} />}>
         {tasks === undefined ? <div class="muted">Task list unavailable.</div> : home.next.length === 0
           ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No open tasks outside review. Add the next piece of work on the project board.</div>
           : <NextTasks items={home.next} today={today} label={`Next tasks in ${row.name}`} onOpen={openTask} />}
       </Section>
+
+      {/* The target date and its "Add to Schedule" are in Overview. */}
+      <ProjectComingUp row={row} today={today} onTarget={() => onTab("overview")} />
+
+      <ProjectTalk row={row} />
 
       <ProjectItems row={row} />
 
@@ -88,7 +92,8 @@ export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tas
 
       {pid && <AcrossProjects key={JSON.stringify([s.account, s.portalOrigin ?? s.portalHost, s.me.user.id, org, row.workspaceId, pid])}
         account={s.account} org={org} project={pid} projectName={row.name} />}
-      {pid && <DocumentReviews projectId={pid} />}
+      {pid && <DocumentReviews projectId={pid} wanted={s.nav?.params.review}
+        team={{ account: s.account, org, workspace: bare(row.workspaceId), project: pid, me: { id: bare(s.me.user.id), name: s.me.user.name } }} />}
 
       <Section title="Pinned evidence" right={<Button size="sm" kind="ghost" onClick={() => s.go("shared", { tab: "snapshots" })}>All shared</Button>}>
         <Async res={{ ...shared, data: evidence.items }} rows={2}>
@@ -185,7 +190,7 @@ function NextRow({ n, today, onOpen }: { n: NextItem; today: string; onOpen: (t:
     t.blockedBy?.length ? `Waiting on ${plural(t.blockedBy.length, "task")}` : ""].filter(Boolean);
   return (
     <li class="portal-row">
-      <button type="button" class="portal-rowbtn" onClick={() => onOpen(t)} aria-label={[t.title, ...facts, n.blocked ? "Blocked" : "", t.due ? dueText(t.due, today) : "", "Open in Team Board"].filter(Boolean).join(". ")}>
+      <button type="button" class="portal-rowbtn" onClick={() => onOpen(t)} aria-label={[t.title, ...facts, n.blocked ? "Blocked" : "", t.due ? dueText(t.due, today) : "", "Open in Board"].filter(Boolean).join(". ")}>
         <span style={{ flex: 1, minWidth: 0 }}>
           <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)" }}>{t.title}</span>
           <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>
@@ -204,7 +209,7 @@ function ReviewRow({ r, onOpen, answer }: { r: ReviewItem; onOpen: (t: OrgTask) 
   const facts = [r.kind === "approval" ? "Agent run approval" : (t.columnName ?? "In review"), t.assigneeLabel || "Unassigned", t.updatedAt ? ago(t.updatedAt) : ""].filter(Boolean);
   return (
     <li class={`portal-row${answer ? " pt-answer-row" : ""}`}>
-      <button type="button" class="portal-rowbtn" onClick={() => onOpen(t)} aria-label={[t.title, ...facts, r.needsMe ? "Needs you" : "", "Open in Team Board to review"].filter(Boolean).join(". ")}>
+      <button type="button" class="portal-rowbtn" onClick={() => onOpen(t)} aria-label={[t.title, ...facts, r.needsMe ? "Needs you" : "", "Open in Board to review"].filter(Boolean).join(". ")}>
         <span style={{ flex: 1, minWidth: 0 }}>
           <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)" }}>{t.title}</span>
           <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>

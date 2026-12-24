@@ -1,6 +1,6 @@
 // What the team left, as sentences to hear: said as a person would, bounded, and nothing in it read letter by letter.
 import { describe, expect, it } from "vitest";
-import { handoffToHear, inOrder, isNews, LINE_SAID, messageToHear, PART_SAID, withHeard, type ToHear } from "../src/core/listenNew";
+import { handoffToHear, inOrder, isNews, messageToHear, withHeard, type ToHear } from "../src/core/listenNew";
 import { readHandoffs, type RoomEntry } from "../src/core/teamHandoff";
 import type { TeamMessage } from "../src/core/teamSay";
 
@@ -43,15 +43,16 @@ describe("a handoff, told", () => {
   it("leaves out what is answered and taken, and says so when nothing is left", () => {
     const value = { questions: [{ id: "q1", text: "Who?" }, { id: "q2", text: "When?" }], tasks: [{ id: "t1", text: "Write it", for: "Priya" }, { id: "t2", text: "Send it" }] };
     const answered = entry("a~kim~k1~q1~lee", { v: 1, by: "Lee", text: "Me" }, "lee", 2), taken = entry("c~kim~k1~t2", { v: 1, by: "Lee" }, "lee", 3);
-    const h = handoffToHear(handoff(value, answered, taken), "Sam");
+    const h = handoffToHear(handoff(value, answered, taken));
     expect([h.lead, ...says(h)]).toEqual(["Kim shared a handoff: ", "Friday notes.", "One question is still open.", "When?", "Nobody has taken this task yet.", "For Priya: Write it."]);
-    expect(h.parts).toEqual(["title", "", "question~q2", "", "task~t1"]); expect(h.cut).toBe(false);
-    expect(says(handoffToHear(handoff({ questions: [{ id: "q1", text: "Who?" }] }, answered), "Sam")).at(-1)).toBe("Everything in it is answered and done.");
+    expect(h.parts).toEqual(["title", "", "question~q2", "", "task~t1"]);
+    expect(says(handoffToHear(handoff({ questions: [{ id: "q1", text: "Who?" }] }, answered))).at(-1)).toBe("Everything in it is answered and done.");
   });
-  it("is bounded, says that there is more, and still reaches the questions", () => {
-    const h = handoffToHear(handoff({ summary: Array.from({ length: 60 }, () => "word ".repeat(200)), questions: [{ id: "q1", text: "Who owns it?" }] }), "Sam"), all = says(h);
-    expect(h.cut).toBe(true); expect(all.at(-1)).toBe("There is more in it on the screen."); expect(all).toContain("Who owns it?");
-    expect(all.join(" ").length).toBeLessThan(PART_SAID + LINE_SAID);
+  it("is told whole, however long it is, and is quick to prepare at its longest", () => {
+    const summary = Array.from({ length: 16 }, (_, i) => `Line ${i} ${"word ".repeat(380)}`.trim()), t = performance.now();
+    const all = says(handoffToHear(handoff({ summary, questions: [{ id: "q1", text: "Who owns it?" }] })));
+    expect(performance.now() - t).toBeLessThan(200);
+    expect(all.join(" ").match(/word/g)).toHaveLength(16 * 380); expect(all).toContain("Who owns it?"); expect(all.join(" ")).not.toContain("on the screen");
   });
 });
 

@@ -191,8 +191,8 @@ export function sendPage(p: { url: string; title: string; private?: boolean }): 
   if (row) void discussTeamPage(row, "handOver"); else teamAsk.value = { offer, send: true };
 }
 /** Add the page, then ask who it is for. */
-export async function addAndSend(offer: Offer, title: string, words: string): Promise<string | null> {
-  const sorry = await putTeamPage(`p:${uid("t")}`, offer, title, words);
+export async function addAndSend(offer: Offer, title: string, words: string, needed = ""): Promise<string | null> {
+  const sorry = await putTeamPage(`p:${uid("t")}`, offer, title, words, needed);
   if (sorry) return sorry;
   const row = findTeamPage(teamPages.peek(), offer.url);
   if (row) void discussTeamPage(row, "handOver");
@@ -211,29 +211,29 @@ export const TEAM_CLOSED = "The team reading list is not open. Try again in a mo
 /** Said by the shell: the dialog it was done in has closed, and a page the system draws would cover the Browser's own corner. */
 export const said = (at: Room, id: string, words: string) => { mini.ui.toast(at.get(id)?.pending ? `${words} The team sees it when you’re back online.` : words); };
 
-export async function addTeamPage(offer: Offer, title: string, words: string): Promise<string | null> {
-  const id = `p:${uid("t")}`, sorry = await putTeamPage(id, offer, title, words), at = teamHere();
+export async function addTeamPage(offer: Offer, title: string, words: string, needed = ""): Promise<string | null> {
+  const id = `p:${uid("t")}`, sorry = await putTeamPage(id, offer, title, words, needed), at = teamHere();
   if (!sorry && at) said(at.room, id, "Added to the team reading list.");
   return sorry;
 }
 /** The page as an entry of its own, and nothing said when it went. */
-export async function putTeamPage(id: string, offer: Offer, title: string, words: string): Promise<string | null> {
+export async function putTeamPage(id: string, offer: Offer, title: string, words: string, needed = ""): Promise<string | null> {
   const at = teamHere();
   if (!at?.self) return TEAM_CLOSED;
   if (at.room.entries().filter((e) => e.id.startsWith("p:")).length >= TEAM_PAGES_MAX) return FULL;
   const reason = cleanWhy(words);
   // Its title goes through the same cleaning as the page's own.
   const named = teamOffer({ url: offer.url, title });
-  const value: TeamPage = { v: 1, url: offer.url, title: typeof named === "object" ? named.title : "", ...(reason ? { why: reason } : {}), at: Date.now(), by: { id: at.self.id, name: at.self.name } };
+  const value: TeamPage = { v: 1, url: offer.url, title: typeof named === "object" ? named.title : "", ...(reason ? { why: reason } : {}), ...(needed ? { needed } : {}), at: Date.now(), by: { id: at.self.id, name: at.self.name } };
   try { await at.room.update(id, value); return null; } catch (e) { return teamWhy(e, "That page was not added."); }
 }
 
-export async function changeTeamPage(id: string, title: string, words: string): Promise<string | null> {
+export async function changeTeamPage(id: string, title: string, words: string, needed = ""): Promise<string | null> {
   const at = teamHere(), was = at?.room.get(id);
   if (!at) return TEAM_CLOSED;
   if (!was || !("url" in was.value) || was.by !== at.self?.id) return GONE;
-  const { why: _old, ...rest } = was.value as TeamPage, reason = cleanWhy(words), named = teamOffer({ url: rest.url, title });
-  try { await at.room.update(id, { ...rest, title: typeof named === "object" ? named.title : "", ...(reason ? { why: reason } : {}) }); said(at.room, id, "Saved."); return null; } catch (e) { return teamWhy(e, "That was not saved."); }
+  const { why: _old, needed: _day, ...rest } = was.value as TeamPage, reason = cleanWhy(words), named = teamOffer({ url: rest.url, title });
+  try { await at.room.update(id, { ...rest, title: typeof named === "object" ? named.title : "", ...(reason ? { why: reason } : {}), ...(needed ? { needed } : {}) }); said(at.room, id, "Saved."); return null; } catch (e) { return teamWhy(e, "That was not saved."); }
 }
 
 export async function removeTeamPage(id: string): Promise<string | null> {
@@ -250,8 +250,8 @@ export async function removeTeamPage(id: string): Promise<string | null> {
 export async function restoreTeamPage(row: TeamRow): Promise<string | null> {
   const at = teamHere();
   if (!at?.self) return TEAM_CLOSED;
-  const { id, v, url, title, at: added, by, why: reason } = row;
-  try { await at.room.update(id, { v, url, title, at: added, by, ...(reason ? { why: reason } : {}) }); return null; } catch (e) { return teamWhy(e, "That page is not back."); }
+  const { id, v, url, title, at: added, by, why: reason, needed } = row;
+  try { await at.room.update(id, { v, url, title, at: added, by, ...(reason ? { why: reason } : {}), ...(needed ? { needed } : {}) }); return null; } catch (e) { return teamWhy(e, "That page is not back."); }
 }
 
 export async function markTeamPage(id: string, read: boolean): Promise<string | null> {

@@ -6,10 +6,11 @@ import type { JSX } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { CmdEntry } from "./cmdLog";
 import { draftOfCommand, draftOfSnippet, draftOfText, plainName, shareKey, shareTitle, type Draft, type SnippetDraft } from "./commandShare";
-import { draftOfCommands, looksLikeBook, newStep, type BookDraft } from "./runbook";
+import { bookId, draftOfCommands, looksLikeBook, newStep, type BookDraft } from "./runbook";
 import { putAtPrompt } from "./commandLabs";
 import { copyToClipboard, type LiveSession } from "./live";
 import { newsAt, openShareRoom, type ShareRoom, type TeamShare, type TeamSnippet } from "./shareRoom";
+import type { NoteDraft } from "./RunThroughs";
 import { maskedText } from "./secretCover";
 import type { SuggestDraft } from "./suggest";
 
@@ -97,12 +98,14 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
   /** The runbook that is open in the list's place. */
   const [bookAt, setBookAt] = useState<string | null>(null);
   const [writingBook, setWritingBook] = useState<BookDraft | null>(null);
-  /** The commands a new runbook is picked from. */
-  const [picking, setPicking] = useState<{ entries: readonly CmdEntry[]; cover: ((text: string) => string) | undefined } | null>(null);
+  /** The commands that steps are picked from. */
+  const [picking, setPicking] = useState<{ entries: readonly CmdEntry[]; cover: ((text: string) => string) | undefined; /** The runbook they are added to, as it is written. */ into?: BookDraft | undefined } | null>(null);
   /** Runbooks being written, by workspace: moving to another one and back does not lose the words. They stay on this device. */
   const unsent = useRef(new Map<string, BookDraft>());
   /** Suggestions being written, by the command they are for. */
   const tips = useRef(new Map<string, SuggestDraft>());
+  /** Notes on steps being written, by runbook: one in each. */
+  const noting = useRef(new Map<string, NoteDraft>());
   /** The row the list goes back to. */
   const cameFrom = useRef<string | null>(null);
   /** One for each "Undo" that may still be on the screen (Mini shows four notices at most), the newest last. */
@@ -129,7 +132,16 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
       // The workspace can change while a room opens.
       if (!r || !live || r.scope !== key) { r?.close(); return null; }
       mine = r;
-      offs = [r.onChange(() => setTurn((n) => n + 1)), r.onRefused((why) => mini.ui.toastError(why))];
+      offs = [r.onChange(() => setTurn((n) => n + 1)), r.onRefused((why, back) => {
+        // What was written comes back to its field, unless something else is being written there.
+        for (const t of back.tips) if (!tips.current.has(t.share)) tips.current.set(t.share, { command: t.command, note: t.note });
+        const book = back.books[0], command = back.commands[0];
+        if (book && !unsent.current.has(key)) { unsent.current.set(key, book); if (!writing.current) inDialog(() => { if (live) setWritingBook(book); }); }
+        else if (command && !writing.current) inDialog(() => { if (live) setDraft({ ...command, command: command.command || (command.run ? "" : null), covered: 0 }); });
+        for (const n of back.notes) { const at = r.runbooks().find((b) => bookId(b.key) === n.book)?.key; if (at && !noting.current.has(at)) noting.current.set(at, { step: n.step, text: n.text }); }
+        setTurn((n) => n + 1);
+        mini.ui.toastError(why);
+      })];
       setRoom(r);
       return r;
     });
@@ -191,10 +203,16 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
     if (last && e) compose(draftOfCommand(e, last.output(e), Date.now()));
     else nothingRan("There is no command to share yet. Run one first");
   };
-  const bookOfCommands = () => {
+  const bookOfCommands = (into?: BookDraft) => {
     const s = d.session(), entries = [...s?.last?.log.entries ?? []];
-    if (entries.some((e) => e.command !== null)) inDialog(() => setPicking({ entries, cover: s?.covering ? maskedText : undefined }));
+    if (entries.some((e) => e.command !== null)) inDialog(() => { if (into) setWritingBook(into); setPicking({ entries, cover: s?.covering ? maskedText : undefined, into }); });
     else nothingRan("There are no commands to pick from yet. Run one first");
+  };
+  /** The ticked commands as steps, after those that were written already. */
+  const picked = (commands: string[], into: BookDraft | undefined) => {
+    const made = draftOfCommands(commands), next = into ? { ...into, steps: [...written(into), ...made.steps] } : made;
+    if (key && into && unsent.current.has(key)) unsent.current.set(key, next);
+    setPicking(null); setWritingBook(next);
   };
   const canShare = !!scope?.capabilities.canWrite && (room ? room.canWrite() : true);
   const V = views;
@@ -282,6 +300,12 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
     if (b) did("started it over", { key: k, title: b.title });
     return back;
   }, "Started over");
+  const note = async (k: string, step: string, text: string) => {
+    const old = room?.runbooks().find((b) => b.key === k)?.steps.find((s) => s.id === step)?.notes.some((n) => n.mine);
+    const waits = await (await reach()).note(k, step, text), b = old || waits ? undefined : arrived(k);
+    if (b) did("added a note to a step", { key: k, title: b.title });
+    mini.ui.toast(sent(waits, old ? `Changed for ${name}` : undefined));
+  };
   const state = failed ? "failed" : room?.status ?? "loading";
   const unseen = listed ? 0 : news.filter((t) => t > last).length;
   const put = async (command: string, before = () => setReading(null)) => {
@@ -296,7 +320,7 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
 
   return {
     canShare: !!key && canShare, open: open && !!key && !!V, hide: () => setOpen(false),
-    shareLast, shareEntry, shareText: (text) => compose(draftOfText(text)), bookOfCommands, put,
+    shareLast, shareEntry, shareText: (text) => compose(draftOfText(text)), bookOfCommands: () => bookOfCommands(), put,
     snippets: key ? {
       name, list: snippets, canShare, onStop: (s) => void takeBack(s), onRetry: failed ? retry : undefined,
       onShare: (s) => inDialog(() => setSnippet(draftOfSnippet(s))), onChange: ({ key: at, name: called, text }) => inDialog(() => setSnippet({ key: at, name: called, text, covered: 0 })),
@@ -310,16 +334,23 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
     panel: !open || !key || !V || !looked ? null : bookAt ? <V.RunbookPanel key={bookAt} book={book} state={state} canShare={canShare} over={d.over} focus={takeFocus.current} discuss={talk}
       onTick={(s, on) => void tick(bookAt, s.id, on)}
       onStartOver={() => void startOver(bookAt)}
+      notes={canShare ? {
+        team: name, offline: room?.status === "offline", kept: () => noting.current.get(bookAt),
+        onWrite: (d) => { if (d) noting.current.set(bookAt, d); else { noting.current.delete(bookAt); setTurn((n) => n + 1); } },
+        onShare: (step, text) => note(bookAt, step, text),
+        onTake: (step) => void undoable(() => room?.takeNote(bookAt, step), "Took back your note"),
+      } : undefined}
+      onForget={(run) => void undoable(() => room?.forget(bookAt, run), "Removed")}
       onPut={d.activeId ? (command) => void put(command, () => {}) : undefined}
       onChange={(b) => setWritingBook({ key: b.key, title: b.title, steps: b.steps.map(({ id, text, command }) => ({ id, text, command })) })}
       onStop={stop} onRetry={retry} onBack={() => openBook(null)} onClose={close} />
       : <V.SharedPanel key={key} shares={shares} books={books} from={cameFrom.current} state={state} canShare={canShare} lookedAt={lookedAt.current} over={d.over} focus={takeFocus.current}
-      onRead={(s) => setReading(s.key)} onOpenBook={(b) => openBook(b.key)} onNewBook={() => setWritingBook({ title: "", steps: [newStep()] })} onBookOfCommands={bookOfCommands} onShareLast={shareLast} onRetry={retry} onClose={close} />,
+      onRead={(s) => setReading(s.key)} onOpenBook={(b) => openBook(b.key)} onNewBook={() => setWritingBook(unsent.current.get(key) ?? { title: "", steps: [newStep()] })} onShareLast={shareLast} onRetry={retry} onClose={close} />,
     dialog: !key || !V ? null
       : draft ? <V.ShareDialog draft={draft} team={name} offline={room?.status === "offline"} makesWay={room?.makesWay ?? none} onShare={send} onClose={() => setDraft(null)} />
       : snippet ? <V.ShareSnippetDialog draft={snippet} team={name} offline={room?.status === "offline"} mine={snippets.filter((s) => s.mine)} onShare={sendSnippet} onClose={() => setSnippet(null)} />
-      : picking ? <V.RunbookPick entries={picking.entries} cover={picking.cover} onPick={(c) => { setPicking(null); setWritingBook(draftOfCommands(c)); }} onClose={() => setPicking(null)} />
-      : writingBook ? <V.RunbookDialog key={key} draft={writingBook} kept={unsent.current.get(key) === writingBook} team={name} offline={room?.status === "offline"} onWrite={(b) => unsent.current.set(key, b)} onShare={sendBook} onClose={doneWriting} />
+      : picking ? <V.RunbookPick entries={picking.entries} cover={picking.cover} steps={picking.into && written(picking.into).length} onPick={(c) => picked(c, picking.into)} onClose={() => setPicking(null)} />
+      : writingBook ? <V.RunbookDialog key={key} draft={writingBook} kept={unsent.current.get(key) === writingBook} team={name} offline={room?.status === "offline"} onWrite={(b) => unsent.current.set(key, b)} onCommands={bookOfCommands} onShare={sendBook} onClose={doneWriting} />
       : reading ? <V.ReadShare key={reading} share={read} state={state} discuss={talk}
           onRetry={retry} onStop={stop} onClose={() => setReading(null)}
           onCopy={(text, said) => { void copyToClipboard(text).then((ok) => (ok ? mini.ui.toast(said) : mini.ui.toastError("Could not copy"))); }}
@@ -335,3 +366,4 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
   };
 }
 const none = () => [];
+const written = (b: BookDraft) => b.steps.filter((s) => s.text.trim() || s.command.trim());

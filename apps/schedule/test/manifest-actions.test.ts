@@ -14,6 +14,13 @@ const find = (id: string): Action => {
   return a;
 };
 
+// A bad merge once put the second view inside the first one's slots: the file still parsed, and Mini refused to install Schedule.
+it("has two views, each with slots that are plain names", () => {
+  const { views } = manifest as unknown as { views: { id: string; slots: unknown[]; default: unknown }[] };
+  expect(views.map((v) => v.id)).toEqual(["main", "meeting"]);
+  for (const v of views) { expect(v.slots.every((s) => typeof s === "string")).toBe(true); expect(v.slots).toContain(v.default); }
+});
+
 describe("the manifest's actions for Chat", () => {
   it("the manifest declares both actions with the right side effect and handler, and every description is under 1024 characters", () => {
     const list = find("schedule.events.list.v1");
@@ -37,8 +44,10 @@ describe("the manifest's actions for Chat", () => {
   it("the actions for planning a task say what they do: two reads, and one undo that names a single event", () => {
     expect(find("schedule.time.open.v1")).toMatchObject({ handler: "worker", sideEffect: "none", input: { required: ["minutes"] } });
     expect(find("schedule.about.list.v1")).toMatchObject({ handler: "worker", sideEffect: "none", input: { required: ["app", "tasks"] } });
+    expect(find("schedule.from.list.v1")).toMatchObject({ handler: "worker", sideEffect: "none", input: { properties: {} }, output: { required: ["events"] } });
     expect(find("schedule.origin.events.v1")).toMatchObject({ handler: "worker", sideEffect: "none", input: { required: ["app", "params"] }, output: { required: ["events"] } });
     expect(find("schedule.about.today.v1")).toMatchObject({ handler: "worker", sideEffect: "none", input: { properties: {} }, output: { required: ["tasks"] } });
+    expect(find("schedule.task.events.v1")).toMatchObject({ handler: "worker", sideEffect: "none", input: { required: ["ids"] }, output: { required: ["events", "asOf"] } });
     expect(find("schedule.event.undo.v1")).toMatchObject({ handler: "ui", sideEffect: "local", input: { required: ["id", "version"] } });
   });
 

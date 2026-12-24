@@ -126,10 +126,9 @@ describe("what comes back from the room", () => {
 
   it("what is still open is mine first, then tasks to take, then questions, and leaves out what is somebody else's", () => {
     const tasks = [["t1", "Free"], ["t2", "Mine"], ["t3", "For me", "priya"], ["t4", "For Lee", "Lee"], ["t5", "Kim has it"], ["t6", "Done"]].map(([id, text, who]) => ({ id, text, ...(who ? { for: who } : {}) }));
-    const list = readHandoffs([e(H, "usr_sam", { ...ok, tasks }), e(takeKey(H, "t2"), "usr_me", { v: 1 }), e(takeKey(H, "t5"), "usr_kim", { v: 1 }), e(takeKey(H, "t6"), "usr_me", { v: 1, done: true })], "usr_me", 9);
-    const { points, others } = stillOpen(list, "Priya Rao");
+    const list = readHandoffs([e(H, "usr_sam", { ...ok, tasks }), e(takeKey(H, "t2"), "usr_me", { v: 1 }), e(takeKey(H, "t5"), "usr_kim", { v: 1 }), e(takeKey(H, "t6"), "usr_me", { v: 1, done: true })], "usr_me", 9, "Priya Rao");
+    const points = stillOpen(list);
     expect(points.map((p) => [p.why, p.text, p.point])).toEqual([["mine", "Mine", "task~t2"], ["forMe", "For me", "task~t3"], ["free", "Free", "task~t1"], ["question", "Who?", "question~q1"]]);
-    expect(others).toBe(2);
     expect([namesMe("PRIYA RAO", "Priya Rao"), namesMe("Pri", "Priya Rao"), namesMe("Rao", "Priya Rao"), namesMe("", "Priya Rao"), namesMe("Zoe\u0308", "Zo\u00EB")]).toEqual([true, false, false, false, true]);
   });
 

@@ -63,6 +63,8 @@ export interface CompleteRequest {
   thinking?: Thinking;
   /** Groups requests of one conversation for OpenAI prompt caching (host ignores it elsewhere). */
   promptCacheKey?: string;
+  /** The project folder a coding agent (Claude Code, Codex) works in for this chat, and whether it may change files there without asking. */
+  project?: { folder: string; edit?: boolean };
   stream: true;
 }
 
@@ -226,6 +228,8 @@ export interface FanoutChild {
   id: string;
   subRunId: string;
   task: string;
+  /** What it does, in a few words the agent gave it for the person. */
+  title?: string;
   role?: string;
   model?: string;
   mode?: Mode;
@@ -615,6 +619,8 @@ export interface Conversation {
   forkOf?: { conversationId: string; title: string; itemId?: string; at: number };
   /** A worktree thread: the chat's runs work in this git worktree. */
   worktree?: WorktreeInfo;
+  /** The project folder the person gave this chat, by name: a coding agent works there (core/project-folder.ts). Never on a bot's chat. */
+  projectFolder?: string;
   /** Branches of this chat. The active one's state is the chat's own `items` and `history`; the others are kept here. */
   branches?: BranchInfo[];
   activeBranchId?: string;
@@ -1320,18 +1326,23 @@ export interface AgentPlatform {
   listSkills?(context?: RunContext): Promise<SkillInfo[]>;
   /** The current Portal-backed catalog, never an offline fallback. */
   listSkillsForResume?(context: RunContext): Promise<SkillInfo[]>;
+  /** The text of a skill in use. Rejects (`skill_not_in_use`) for one that is off or that the person has not read. */
   readSkill?(id: string, context?: RunContext): Promise<SkillBody | undefined>;
+  /** Any skill's text, for the person to read. Never for a run. */
+  peekSkill?(id: string, context?: RunContext): Promise<SkillBody | undefined>;
   /** Whether the host would take a skill saved from here (the `skills.write` grant, a personal workspace). False on any error. */
   canSaveSkills?(): Promise<boolean>;
   /** Save a skill the person has read to the profile. Rejects with the host's refusal (see `saveRefusal` in skillDraft). */
-  saveSkill?(s: import("./skillDraft").SkillDraft): Promise<{ id: string; name: string }>;
+  saveSkill?(s: import("./skillDraft").SkillDraft): Promise<{ id: string; name: string; hash?: string }>;
   /**
    * Change the description and steps of a skill the person has saved; for a starter skill, save their own copy that wins its
    * name. `copied` says which. Rejects with the host's refusal (see `saveRefusal`).
    */
-  updateSkill?(s: import("./skillDraft").SkillDraft): Promise<{ id: string; name: string; copied: boolean }>;
+  updateSkill?(s: import("./skillDraft").SkillDraft): Promise<{ id: string; name: string; copied: boolean; hash?: string }>;
   /** Remove the person's copy of a starter skill so the original shows again. `reset` is false when there was no copy. */
   resetSkill?(name: string): Promise<{ name: string; reset: boolean }>;
+  /** Remove a skill the person saved. Answers with its words, so it can be put back. */
+  removeSkill?(name: string): Promise<import("./skillDraft").SkillDraft>;
   /** Ask the person whether a run that reached its token or cost budget may go on. Headless platforms omit it: the run stops. */
   askBudget?(q: BudgetQuestion, signal?: AbortSignal): Promise<"continue" | "stop">;
   /** Display labels for an exact match with the foreground scope. Never persisted on the run. */
@@ -1403,7 +1414,16 @@ export interface SkillInfo {
   /** A team skill's portal scope and that scope's portal id. */
   scope?: SkillScope;
   scopeId?: string;
+  /** The host's fingerprint of its name, description and text. */
+  hash?: string;
+  /** It came with Mini. */
+  bundled?: boolean;
+  /** What the person decided about it (core/skillChoices.ts). A skill that is not `on` is also `shadowed`: it answers to no name. */
+  state?: SkillState;
 }
+
+/** `new`: someone else's, not read yet. `changed`: its words are not the ones the person read. Neither is used until they say so. */
+export type SkillState = "on" | "off" | "new" | "changed";
 
 /** How a skill governed a run: offered in its prompt, read in full (by the model, a bot or a delegation), or invoked as `/name`. */
 export type SkillUseKind = "listed" | "read" | "invoked";
@@ -1483,6 +1503,8 @@ export interface RunOptions {
   interactionMode?: InteractionMode;
   /** The setup a new chat starts with (core/setups.ts). A chat that exists has its own (`Conversation.setup`). */
   setup?: import("./setups").Setup;
+  /** The project folder a new chat starts with. A chat that exists has its own (`Conversation.projectFolder`). */
+  projectFolder?: string;
   /** `mode` is what the person picked for this chat, so it stands as it is; absent, the chat's setup can make it stricter. */
   modePicked?: true;
   /** What the person set this chat's `permission` to, kept on the chat; null: their default again. Absent: left as it is. */
@@ -2244,11 +2266,17 @@ export type StartFreshResult = { ok: true; past: BotPastChatSummary; conversatio
 export interface InvokeExtra {
   stain?: TrustStain;
   idempotencyKey?: string;
+  /** The person is in this chat and can answer: for an action that asks before every run (`asks: "every-time"`, CONTRACT § 4.2). */
+  attended?: boolean;
   /** A hook or a rule wants the person's yes for this very call: the host asks even where they allowed the action for good. */
   mustAsk?: true;
+  /** Mini's own read of what this call is about to replace, not one the model asked for (core/shared-work.ts). Never sent to the host. */
+  beforeWrite?: true;
 }
 
 export interface RunOptions {
+  /** What keeps helpers that work at once out of each other's way; made for the run a person started, handed down to its helpers. */
+  sharedWork?: import("./shared-work").SharedWork;
   /** Labs (off by default, app setting `labsStain`): text read from web pages keeps its site, and a call that would send it says so. */
   labsStain?: boolean;
   /**
@@ -2338,3 +2366,6 @@ export interface Run {
   /** The finished table, every quote already looked for in its source on this device. */
   comparison?: import("./compare").Comparison;
 }
+
+/** What was said in a chat the person brought in from another assistant (core/brought.ts). It is never part of `items`. */
+export interface Conversation { brought?: import("./brought").BroughtChat }

@@ -14,6 +14,7 @@ import { focusHeldRequests, unionHeld } from "./focusDimSignals";
 import { GOALS_IN_SIGHT, goalsHere, type ApprovalRequest, type Context, type ContextsTree, type Layout, type MiniEvent, type Slot } from "@mini/types";
 import { bundledApps, loadBundledApps } from "./bundledApps";
 import { UNDO_WINDOW_MS, getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
+import { readAbout } from "@mini/types/reminderAbout";
 import { NOTICE_MS, REMINDERS_APP, REMINDER_SET, againInput, remindedOf } from "./reminderTimersModel";
 import { namesFromApps } from "./actionNames";
 import { noteWentOff } from "./reminderWent";
@@ -1739,7 +1740,7 @@ export function popOut(v: { appId: string; viewId: string; params?: unknown; new
 }
 
 /** A runtime window opens another workspace's view through the host (the main window handles `view.open`). */
-function forwardOpen(req: OpenRequest) {
+export function forwardOpen(req: OpenRequest) {
   const viewId = req.viewId ?? (req.appId === CORE ? "settings" : appById.value.get(req.appId)?.manifest.views.find(v => !isTeamFrameReader(req.appId, v.id))?.id);
   if (!viewId) return;
   api.openViewAs(shellToken(), { appId: req.appId, viewId, slot: req.slot, instance: req.instance, newInstance: req.newInstance, params: req.params, ...(req.context ? { context: req.context } : {}) }).catch((e) => failToast(e));
@@ -2311,8 +2312,9 @@ export function handleEvent(ev: MiniEvent) {
       const from = s(ev.appId);
       const reminded = remindedOf(from, text);
       if (reminded) {
-        const shown = toast(text, { icon: "bell", private: true, ttl: NOTICE_MS, source: { app: REMINDERS_APP }, action: "Again in 10 min", onAction: () => {
-          api.invoke({ action: REMINDER_SET, input: againInput(reminded, Date.now()) }).catch((e) => failToast(e));
+        const about = readAbout((view?.params as { about?: unknown } | undefined)?.about);
+        const shown = toast(text, { icon: "bell", ...(about ? { second: { label: "Open", run: () => { void import("./reminderOpen").then((m) => m.openAbout(about), failToast); } } } : {}), private: true, ttl: NOTICE_MS, source: { app: REMINDERS_APP }, action: "Again in 10 min", onAction: () => {
+          api.invoke({ action: REMINDER_SET, input: againInput(reminded, Date.now(), about) }).catch((e) => failToast(e));
         } });
         noteWentOff(reminded, shown, toasts);
         break;

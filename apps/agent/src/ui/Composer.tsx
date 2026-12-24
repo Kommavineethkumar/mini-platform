@@ -1,5 +1,6 @@
 import { shownRunStatus } from "./childRequests";
 import { TextCount } from "./TextCount";
+import { isCodingAgent } from "../core/project-folder";
 import { attachmentDisplayName } from "../core/launch";
 import { takeBack } from "../core/cable";
 import { swapOnce } from "../core/seam-box";
@@ -10,17 +11,21 @@ import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { expandSlashTemplate, isStarterSkill, skillByPlainName, slashSuggestions, starterSkillFits, usable, type SlashSuggestion } from "../core/skills";
+import { expandSlashTemplate, heldSkill, isStarterSkill, skillByPlainName, slashSuggestions, starterSkillFits, usable, type SlashSuggestion } from "../core/skills";
 import type { BotProposal } from "../core/bot-offer";
 import type { TeamBotOffer } from "../core/team-bot-offer";
 import { withSkill } from "../core/paletteSkills";
 import { SKILL_INPUT_CHARS } from "../core/skillSteps";
+import { leftOutLine } from "../core/skillFromChat";
+import { SAVE_AS_SKILL } from "./MessageMenu";
 import { bringable } from "../core/chatBring";
 import { dayLabel } from "../core/stream/days";
 import { pastMessages, recallStep, type Recalled } from "./pastMessages";
 import { BUILTIN_TEMPLATES, UI_SLASH_COMMANDS, mentionAt, savedWords, type AtMention, type MentionKind } from "../core/templates";
 import { CHAT_MODE_INFO, CHAT_MODES, chatModeOf, foldsWork, type ChatMode } from "../core/chat-mode";
 import { INTERACTION_MODES, type BudgetQuestion, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate, type RunOwnerView } from "../core/types";
+import { worthLooking } from "../core/team/asked";
+import { SHARED_REF } from "../core/team/next";
 import { slashPrompts, type TeamPrompt } from "../core/team/prompts";
 import { readSettings } from "../core/settings";
 import { modelKey } from "../platform/common";
@@ -44,7 +49,7 @@ import { PICKER_ACCEPT, dragHasFiles, imageFiles, imageSrc, shortName } from "./
 import { OFFICE_ACCEPT, OFFICE_ATTACH, droppedPdf, officeFiles } from "./officeText";
 import { takeSkillDrop } from "./skillDrop";
 import { lazyModule } from "./lazy";
-import { TeamDoor } from "./team/door";
+import { type Door, TeamDoor } from "./team/door";
 import { RunSummaryCard } from "./RunSummaryCard";
 import { ContextStrip, DictateButton, Listening, NowStrip, ToolChips, useDictation, useShades } from "./Shades";
 import { dictationOffered, recognitionCtor } from "./shadesModel";
@@ -69,6 +74,7 @@ const LazyFromYourWork = lazyModule(() => import("./yourwork/FromYourWork").then
 const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").then((m) => m.ContextReviewPanel));
 /** Reads the prompts a team shares. Fetched with the first "/" in a team workspace. */
 const LazyPromptList = lazyModule(() => import("./team/PromptList").then((m) => m.PromptList));
+const LazyAskedLine = lazyModule(() => import("./team/AskedLine").then((m) => m.AskedLine));
 
 // ---------------------------------------------------------------- menus
 
@@ -525,7 +531,7 @@ function SkillOfferBody({ c, o, focusComposer }: { c: Controller; o: SkillOfferU
           </div>
         </>}
         {(o.phase === "preview" || o.phase === "saving") && draft && <SkillPreview c={c} o={o} draft={draft} onCancel={leave} />}
-        {o.phase === "saved" && draft && <div class="q" role="status">{`/${draft.name} saved. Type / to use it.`}</div>}
+        {o.phase === "saved" && draft && <div class="q" role="status">{`/${draft.name} saved. The Agent uses it when a task fits, or type / to pick it.`}</div>}
       </div>
     </section>
   );
@@ -667,7 +673,7 @@ function SkillPreview({ c, o, draft, onCancel }: { c: Controller; o: SkillOfferU
   const composingNow = useRef(false);
   const [composing, setComposing] = useState(false);
   const compose = (active: boolean) => { composingNow.current = active; setComposing(active); };
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!o.fromChat);
   const stepsField = useRef<HTMLTextAreaElement>(null);
   const edited = useRef(false);
   const saving = o.phase === "saving";
@@ -697,6 +703,7 @@ function SkillPreview({ c, o, draft, onCancel }: { c: Controller; o: SkillOfferU
           else if (e.key === "Escape" && !saving) { e.preventDefault(); e.stopPropagation(); onCancel(); }
         }} />
       <div class="sub">{draft.description}</div>
+      {o.fromChat && <div class="sub">{`Written from what you asked in this chat. Read the steps before you save, and take out any names. ${leftOutLine(o.leftOut ?? [])}`.trim()}</div>}
       <button type="button" class="plan-risks-toggle" aria-expanded={open} aria-controls={stepsId} onClick={() => { edited.current = true; setOpen(!open); }} style={{ marginTop: "var(--sp-1)" }}>{open ? "Hide steps" : "Show steps"}</button>
       {/* Hidden, not removed, once opened: what the person typed stays through Hide steps and a refused save. */}
       {(open || edited.current) && (
@@ -759,13 +766,13 @@ const SLASH_ICON: Record<SlashSuggestion["kind"], string> = { saved: "pin", team
 const SUGGESTIONS_ID = "ag-suggestions";
 const suggestionId = (i: number) => `${SUGGESTIONS_ID}-${i}`;
 
-/** The `/` list's "Save last run as skill…" row: the run it saves and what pressing it does. */
-interface SaveLastRow { title: string; onSave: () => void }
+/** The `/` list's last row: this chat as a skill, or, where skills can't be saved, its last run as a recipe. */
+interface SaveLastRow { label: string; sub: string; onSave: () => void }
 
 /**
  * The `/` menu: commands, prompt templates and skills, each under its own heading, each skill with where it comes from.
- * With team skills about, All / Mine / Team chips over it (AGT-30); with a finished last run in this chat, a "Save last
- * run as skill…" row under it. `active` is the row Enter and Tab take; the save row is the one after the last item.
+ * With team skills about, All / Mine / Team chips over it (AGT-30); with a finished last run in this chat, a "Save as a
+ * skill…" row under it. `active` is the row Enter and Tab take; the save row is the one after the last item.
  */
 function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { items: SlashSuggestion[]; active: number; onPick: (name: string) => void; skills: readonly SkillInfo[]; filter?: SlashFilter; onFilter?: (f: SlashFilter) => void; save?: SaveLastRow }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -803,8 +810,8 @@ function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { 
       })}
       {save && (
         <button type="button" role="option" tabIndex={-1} id={suggestionId(items.length)} aria-selected={active === items.length} class="mrow ag-slash-save" onMouseDown={(e) => { e.preventDefault(); save.onSave(); }}>
-          <span class="l"><Icon name="wand" size={14} />Save last run as skill…</span>
-          <span class="s">Keeps “{save.title}” in Recipes, as Save as recipe in its run does</span>
+          <span class="l"><Icon name="wand" size={14} />{save.label}</span>
+          <span class="s">{save.sub}</span>
         </button>
       )}
       </div>
@@ -918,7 +925,50 @@ export function MentionMenu({ s, items, active, onPick, empty }: { s: UiState; i
   );
 }
 
-type AddView = "main" | "files" | "context" | "image";
+type AddView = "main" | "files" | "context" | "image" | "project";
+
+/** The project folder of the chat on screen, when a coding agent is chosen for it: only such an agent works in one. */
+function shownProject(s: UiState): string | undefined {
+  return codingAgentChosen(s) ? (s.conv ? s.conv.projectFolder : s.projectFolder) : undefined;
+}
+const codingAgentChosen = (s: UiState) => !s.conv?.bot && isCodingAgent(s.recoveredDraftModel?.chosen ?? s.recoveredDraftModel?.original ?? s.model);
+
+/** The most folders the list shows before "More folders…" (docs/dev/SIMPLE_FIRST.md, a menu's budget). */
+const FOLDERS_SHOWN = 7;
+
+/** The folders of the workspace, to give one to this chat's coding agent (docs/AGENT_HARNESSES.md, "In a project folder"). */
+function ProjectFolders({ c, current, onDone }: { c: Controller; current?: string; onDone: () => void }) {
+  const [found, setFound] = useState<string[] | "failed">();
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    let here = true;
+    c.projectFolders().then((names) => { if (here) setFound(names); }, () => { if (here) setFound("failed"); });
+    return () => { here = false; };
+  }, [c]);
+  const pick = (name: string | undefined) => { onDone(); if (name !== current) void c.setProjectFolder(name); };
+  const row = (name: string | undefined, label: string, sub?: string) => (
+    <button type="button" role="menuitemradio" aria-checked={name === current} class="mrow" key={label} onClick={() => pick(name)}>
+      <span class="l"><Icon name={name ? "folder" : "x"} size={13} />{label}<span style={{ flex: 1 }} />{name === current && <Icon name="check" size={13} />}</span>
+      {sub && <span class="s">{sub}</span>}
+    </button>
+  );
+  const line = (text: string) => <p class="muted" role="status" style={{ margin: "var(--sp-05) var(--sp-15) var(--sp-1)", fontSize: "var(--fs-sm)" }}>{text}</p>;
+  if (!found) return line("Reading your folders…");
+  const names = found === "failed" ? [] : found;
+  // The folder in use stays in sight, wherever it is in the list.
+  const shown = all ? names : names.filter((name, i) => i < FOLDERS_SHOWN || name === current);
+  return (
+    <>
+      {names.length > 0 && line("In the folder you choose, the agent can change files without asking each time. For anything else it asks you as before.")}
+      {found === "failed" && line("Mini could not read this workspace's folder. Check in Settings that the workspace has one.")}
+      {found !== "failed" && !names.length && line("There are no project folders here yet. Ask Mini's own agent to start a project, then choose it here.")}
+      {(current || names.length > 0) && row(undefined, "No project folder", "The agent only answers")}
+      {current && !names.includes(current) && row(current, current, "Not in this workspace now")}
+      {shown.map((name) => row(name, name))}
+      {shown.length < names.length && <button type="button" role="menuitem" class="mrow" onClick={() => setAll(true)}><span class="l"><Icon name="more" size={13} />More folders…</span></button>}
+    </>
+  );
+}
 
 /**
  * "+ Add", headed "Add to this message" (AGT-03): three rows, each opening what it holds, and "From your work" (yourwork/): the last
@@ -926,6 +976,7 @@ type AddView = "main" | "files" | "context" | "image";
  * - Attach files…: a file by its path, when an installed app can read files.
  * - Add context: what the installed apps can read now (this page, the terminal), and a mention or a "/" command.
  * - Add an image: from disk (or paste or drop one), or a Browser screenshot when Browser can take one.
+ * With a coding agent chosen (Claude Code, Codex) there is one more: the project folder it builds in.
  */
 function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, onCompare, hero }: { c: Controller; s: UiState; sources: AttachSource[]; onPickImages: () => void; onPickDocuments: () => void; onInsert?: (text: string) => void; /** Labs (Compare sources): set while the message holds sources that can be compared. */ onCompare?: () => void; hero?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -992,7 +1043,7 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
       </button>
       {open && (
         <Menu label="Add to this message" opener={opener} onClose={close} width={260} below={hero}>
-          <div class="menu-head">{view === "files" ? "Attach files" : view === "context" ? "Add context" : view === "image" ? "Add an image" : "Add to this message"}</div>
+          <div class="menu-head">{view === "project" ? "Project folder" : view === "files" ? "Attach files" : view === "context" ? "Add context" : view === "image" ? "Add an image" : "Add to this message"}</div>
           <div ref={body} style={{ display: "contents" }}>
             {view === "main" && (
               <>
@@ -1005,6 +1056,13 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
                 })}
                 {onCompare && row("grid", "Compare sources…", "A table of what each one says, with its own words", () => { close(); onCompare(); })}
                 {typeof c.attachRead === "function" && <LazyFromYourWork c={c} onDone={close} />}
+                {codingAgentChosen(s) && row("folder", "Project folder…", shownProject(s) ? `The agent builds in ${shownProject(s)}` : "Let this agent build an app in one of your folders", () => setView("project"))}
+              </>
+            )}
+            {view === "project" && (
+              <>
+                {back}
+                <ProjectFolders c={c} onDone={close} {...(shownProject(s) ? { current: shownProject(s)! } : {})} />
               </>
             )}
             {view === "files" && fileSrc && (
@@ -1048,8 +1106,10 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
 
 /** What is going with the next message: context chips and image thumbnails, each removable. */
 function AttachmentChips({ c, s }: { c: Controller; s: UiState }) {
+  const project = shownProject(s);
   return (
     <>
+      {project && <Chip key="project-folder" icon="folder" title={`The agent builds in the folder ${project} of your workspace. A message may work for up to 30 minutes.`} removeLabel={`Stop using the folder ${project}`} onRemove={() => void c.setProjectFolder(undefined)}>{shortName(project, 32)}</Chip>}
       {s.attachments.map((a, i) => {
         const src = imageSrc(a);
         const name = attachmentDisplayName(s.attachments, i, true);
@@ -1319,7 +1379,7 @@ export function unknownSlash(text: string, skills: SkillInfo[] = [], templates: 
   const m = SLASH_LINE.exec(t);
   if (!m || m[2] !== undefined || /\s/.test(t)) return undefined;
   const name = m[1]!.toLowerCase();
-  if (slashSuggestions(`/${name}`, skills, templates, 1).length) return undefined;
+  if (name === "skill" || slashSuggestions(`/${name}`, skills, templates, 1).length) return undefined; // `/skill` saves this chat as one
   return name;
 }
 
@@ -1330,6 +1390,13 @@ function useTeamSlash(text: string, s: UiState) {
   const [found, setFound] = useState(NO_TEAM);
   const list = useMemo(() => found.of !== key || !found.all.length ? [] : slashPrompts(found.all, [...UI_SLASH_COMMANDS, ...BUILTIN_TEMPLATES, ...(s.templates ?? []), ...(s.skills ?? [])].map((x) => x.name)), [found, key, s.templates, s.skills]);
   return { list, scope: door && text.startsWith("/") ? door.scope : undefined, onPrompts: useCallback(setFound, []) };
+}
+
+/** The team to look for a chat about the same thing, from a new chat's first words on. No room is opened before those. */
+function useAskedBefore(text: string, on: boolean): Door | undefined {
+  const door = useContext(TeamDoor), began = useRef(false);
+  if (door && on && !began.current && worthLooking(text)) began.current = true;
+  return on && began.current ? door : undefined;
 }
 
 /** `to` is the bot this composer writes to, by name: the box is labelled and, while nothing is running, hinted with it. */
@@ -1612,7 +1679,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       };
       if (name === "schedule") { void c.send(submitted).then(sent => { if (sent) done(); }); return; }
       // Write a skill from one sentence. The card opens at once; the text stays in the box when it could not be started.
-      if (name === "skill" && !taken) { void c.draftSkillFromSentence(arg).then((started) => { if (started) done(); }); return; }
+      // With no sentence, it is this chat that becomes the skill.
+      if (name === "skill" && !taken) { void (arg.trim() || !c.canSaveChatSkill?.() ? c.draftSkillFromSentence(arg) : c.saveChatAsSkill()).then((started) => { if (started) done(); }); return; }
       if (!taken && UI_COMMANDS.has(name)) {
         void uiCommand(name, arg, how).then((r) => { if (r !== false) done(typeof r === "string" ? r : ""); });
         return;
@@ -1644,7 +1712,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   // Sent with no model: the words wait in the box, and go by themselves once there is one (NoModel.tsx).
   const holdFor = noModels && !modelCheckFailed;
   const { held, hold, drop } = useHeldMessage({ edit: edits.current, ready: s.models.length > 0 && !draftLocked && !s.failedSend, send: () => submitNow() });
-  holdPrefill.current = holdFor ? hold : undefined;
+  holdPrefill.current = holdFor || (!s.modelsLoaded && !modelCheckFailed) ? hold : undefined;
   const submit = (flip = false) => {
     if (!holdFor) { submitNow(flip); return; }
     if (!text.trim() || !draftWritable()) return;
@@ -1783,8 +1851,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   };
   const sources = c.attachSources();
   const team = useTeamSlash(text, s);
+  const asked = useAskedBefore(text, !convId && !s.failedSend && !draftLocked);
   const slashAll = slashSuggestions(text, s.skills ?? [], s.templates ?? [], 40, team.list);
-  // AGT-30: All / Mine / Team over the list when team skills are about, and "Save last run as skill…" under it.
+  // AGT-30: All / Mine / Team over the list when team skills are about, and "Save as a skill…" under it.
   const teamChips = slashAll.length > 0 && hasTeamSkills(s.skills ?? []);
   const slash = teamChips ? slashSkillFilter(slashAll, s.skills ?? [], slashFilter) : slashAll;
   const query = /^\/([a-z0-9_-]*)$/i.exec(text)?.[1]?.toLowerCase();
@@ -1831,6 +1900,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const mentionNote = at && at.start === mentionOpen && !mentions.length && found.is !== "waiting" && !inWork.waiting && (at.kind === "note" || (wantPages && pagesFor === queryTerm && (at.kind === "history" || at.kind === "bot"))) ? (at.kind === "note" && found.is !== "in" ? "Notes could not be searched right now." : noMentionsNote(at)) : undefined;
   const menuLen = slashOpen ? slash.length + (lastRun ? 1 : 0) : mentions.length;
   const unknown = slashOpen ? undefined : unknownSlash(text, s.skills ?? [], s.templates ?? []);
+  const heldHere = unknown ? heldSkill(unknown, s.skills ?? []) : undefined;
   // A lone skill name is still an ordinary message; this only offers the `/name` form on a button.
   const plainSkill = !running && !foreign && !draftLocked && !noModels && !s.failedSend && !s.recoveredDraftModel ? skillByPlainName(text, s.skills ?? [], s.templates ?? []) : undefined;
   const active = Math.min(sel, Math.max(0, menuLen - 1));
@@ -1928,12 +1998,17 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     const saved = s.templates?.find((t) => t.saved && t.name === name);
     fill(saved ? savedWords(saved) : `/${name} `);
   };
-  /** "Save last run as skill…": the run view's Save as recipe, for this chat's last run. The "/" only opened the list. */
+  /** The row under the "/" list. The "/" only opened the list, so it goes. */
   const savingLast = useRef(false);
+  const chatSkill = slashOpen && !!lastRun && typeof c.canSaveChatSkill === "function" && c.canSaveChatSkill();
   const saveLast = async () => {
     if (!lastRun || savingLast.current) return;
     savingLast.current = true;
     fill("");
+    if (chatSkill) {
+      await c.saveChatAsSkill().finally(() => { savingLast.current = false; });
+      return;
+    }
     try {
       const result = await c.saveRecipe(lastRun);
       if (result.where === "unconfirmed") toastError(c, saveRunMessage(result));
@@ -2196,7 +2271,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             {/* Beside the agent's line, so a typed draft never adds a row to the tools or moves Send. */}
             {canReview && <Button size="sm" kind="ghost" class="composer-review chips-end" title={REVIEW_TITLE} disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}>Review context</Button>}
           </div>}
-          {(s.attachments.length > 0 || compact || (shades && (s.research || !!s.ensemble))) && (
+          {(s.attachments.length > 0 || !!shownProject(s) || compact || (shades && (s.research || !!s.ensemble))) && (
             <div class="chips">
               <AttachmentChips c={c} s={s} />
               <CompareChip c={c} s={s} disabled={noModels || !!s.failedSend} onOpen={openCompare} />
@@ -2208,9 +2283,15 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             </div>
           )}
           {team.scope && <LazyPromptList key={team.scope.key} c={c} scope={team.scope} onPrompts={team.onPrompts} />}
-          {slashOpen && <SlashMenu items={slash} active={active} onPick={pick} skills={s.skills ?? []} {...(teamChips ? { filter: slashFilter, onFilter: setSlashFilter } : {})} {...(lastRun ? { save: { title: lastRunTitle(lastRun), onSave: () => void saveLast() } } : {})} />}
+          {slashOpen && <SlashMenu items={slash} active={active} onPick={pick} skills={s.skills ?? []} {...(teamChips ? { filter: slashFilter, onFilter: setSlashFilter } : {})} {...(lastRun ? { save: { ...(chatSkill ? { label: SAVE_AS_SKILL, sub: "Keeps how you wanted this chat's task done, to use again" } : { label: "Save the last task as a recipe", sub: `Keeps “${lastRunTitle(lastRun)}” in Recipes` }), onSave: () => void saveLast() } } : {})} />}
           {(mentions.length > 0 || !!mentionNote) && <MentionMenu s={s} items={mentions} active={active} onPick={pickMention} empty={mentionNote} />}
-          {unknown && (
+          {unknown && heldHere && (
+            <div class="ag-skill-run" role="status">
+              <span>{heldHere.state === "off" ? <><b>/{heldHere.name}</b> is turned off.</> : <><b>/{heldHere.name}</b> is waiting for you to read it.</>}</span>
+              <Button size="sm" kind="ghost" onClick={() => void (heldHere.state === "off" ? c.openSkills() : c.openSkills(heldHere.id))}>{heldHere.state === "off" ? "Open Skills" : "Read it"}</Button>
+            </div>
+          )}
+          {unknown && !heldHere && (
             <div class="ag-slash-unknown" role="status">
               <Icon name="warn" size={12} color="var(--warn-ink)" />
               <span>There is no command, template or skill called <b>/{unknown}</b>. Type <kbd>/</kbd> to see the list.</span>
@@ -2323,6 +2404,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               }
             }}
           />
+          {/* Under the words, so it is the next stop after them. */}
+          {asked && <LazyAskedLine key={asked.scope.key} c={c} scope={asked.scope} text={text} held={s.attachments.flatMap((a) => a.kind === "chat" && a.refId?.startsWith(SHARED_REF) ? [a.refId.slice(SHARED_REF.length)] : [])} onSee={asked.see} />}
           <input ref={picker} type="file" accept={PICKER_ACCEPT} multiple hidden aria-hidden="true" tabIndex={-1} class="visually-hidden" data-image-picker
             onChange={(e) => { const el = e.currentTarget; takeImages(imageFiles({ files: el.files }), "Image"); el.value = ""; }} />
           <input ref={docPicker} type="file" accept={OFFICE_ACCEPT} multiple hidden aria-hidden="true" tabIndex={-1} class="visually-hidden" data-office-picker

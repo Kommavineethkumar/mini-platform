@@ -1,6 +1,7 @@
 // The sentences of the app: who gets back what, who paid, for whom. The person who keeps the group is "you" in a sentence.
 // `Say` writes an amount: plainly in the worker, as the person's own language does in the view. Pure.
 import { currencyOf } from "./currencies";
+import { dayInWords } from "./days";
 import { andWords, type Cost, effectsOf, type Entry, type Group, isPayment, type Person, type Share, type Sums } from "./group";
 import { type Item, sumOf } from "./items";
 
@@ -29,6 +30,27 @@ export function groupState(sums: Pick<Sums, "entries" | "payments">): string {
   if (sums.payments) return `${countWord(sums.payments, "payment")} to settle`;
   return sums.entries ? "Everyone is even" : "No costs yet";
 }
+
+/** "Settle up by 5 January", "Settle up today", once the day is over "Was to be settled by 5 January", or nothing. */
+export function settleWords(day: string | undefined, today: string, name = dayInWords): string {
+  const on = day && name(day, today);
+  if (!on) return "";
+  return on === "today" ? "Settle up today" : `${day < today ? "Was to be settled" : "Settle up"} by ${on}`;
+}
+
+/** "₹32,000 of the ₹50,000 budget spent, ₹18,000 left", "₹2,000 over the ₹50,000 budget". */
+export function budgetWords(spent: number, budget: number, code: string, say: Say): string {
+  const all = say(budget, code), left = budget - spent;
+  if (!spent) return `The budget is ${all}`;
+  return left > 0 ? `${say(spent, code)} of the ${all} budget spent, ${say(left, code)} left` : left ? `${say(-left, code)} over the ${all} budget` : `All of the ${all} budget is spent`;
+}
+
+/** An amount means nothing in another currency. */
+export const NO_BUDGET = "The budget was in the old currency, so it was taken away.";
+
+interface Left { left: number; text: string }
+/** Said once, with the change that took the group over its budget. */
+export const wentOver = (was: Left | undefined, now: Left | undefined): string => (now && now.left < 0 && !(was && was.left < 0) ? ` That is ${now.text}.` : "");
 
 /** "1 payment to confirm", or nothing. */
 export const confirmWords = (n: number | undefined): string => (n ? `${countWord(n, "payment")} to confirm` : "");

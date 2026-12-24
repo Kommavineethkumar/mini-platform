@@ -11,13 +11,21 @@ import { protection, showsLock } from "../../state/lock";
 import type { PaletteItem } from "../../state/rank";
 import { peekBlocks, peekCarried, PEEKS } from "./peekKinds";
 import { forgetPeeks, peekReading, PEEK_REST_MS } from "./peekRead";
-import { markParts, typedWords, type PeekBlock, type Span } from "./peekText";
+import { markParts, markWords, type PeekBlock, type Span } from "./peekText";
 import "./peek.css";
 
 /** The found thing a row stands for, when its kind has a preview. */
 function hitOf(item: PaletteItem): CrossHit | null {
   const h = item.data as CrossHit | undefined;
   return h && Object.hasOwn(PEEKS, item.kind) && h.kind === item.kind && typeof h.appId === "string" ? h : null;
+}
+
+/** The row's second line as the head over its preview says it: not at all where the preview says the same (a note's first words, a
+ *  task's column and day), and only the "when" of a row found by its time. A row whose app cannot be read keeps its line. */
+export function lineOverPeek(item: PaletteItem, actions: readonly ActionInfo[], timed: boolean): string | undefined {
+  const reads = (item.kind === "note" || item.kind === "task") && hitOf(item) ? PEEKS[item.kind]?.action : undefined;
+  if (!reads || !actions.some((a) => a.id === reads)) return item.sub;
+  return timed ? item.sub?.split(" · ")[0] : undefined;
 }
 
 /** What was read is forgotten when the launcher closes or is shown again, the workspace changes, and Mini locks. */
@@ -38,7 +46,7 @@ export function scrollPeek(e: KeyboardEvent): boolean {
 }
 
 /** Whether the detail side is drawn at all: a narrow window and the floating palette leave it out (styles.css, bar.css). */
-const drawn = (side: Element | null | undefined): side is HTMLElement => !!side && !side.closest("[hidden]") && getComputedStyle(side).display !== "none";
+export const drawn = (side: Element | null | undefined): side is HTMLElement => !!side && !side.closest("[hidden]") && getComputedStyle(side).display !== "none";
 
 export interface PeekProps { item: PaletteItem; query: string; actions: readonly ActionInfo[]; locked: boolean; context?: Context }
 
@@ -75,10 +83,10 @@ export function Peek({ item, query, actions, locked, context }: PeekProps) {
     return () => { live = false; clearTimeout(t); };
   }, [asks]);
 
-  const words = typedWords(query);
+  const words = hit?.phrase ? [hit.phrase] : markWords(query);
   // What the row carries itself is here at once.
   const own = !shut && onScreen && peekCarried(hit) ? hit : null;
-  const blocks = useMemo(() => (own ? peekBlocks(own, null, { query, actions }) : got && hit && asks ? peekBlocks(hit, got.out, { query, actions }) : []), [got, asks, own?.hay, hit?.line, hit?.title, query, actions]);
+  const blocks = useMemo(() => (own ? peekBlocks(own, null, { query, actions }) : got && hit && asks ? peekBlocks(hit, got.out, { query, actions }) : []), [got, asks, own?.hay, hit?.line, hit?.phrase, hit?.title, query, actions]);
 
   // Long enough to move: the first of the typed words is brought into sight, and the keys that move it are named.
   const [long, setLong] = useState(false);

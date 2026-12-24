@@ -34,6 +34,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- the trips */
 .tr-main { display: flex; flex-direction: column; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
 .tr-main > button { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: default; border-radius: var(--c-card-r, var(--r-xl)); transition: background-color var(--dur-fast) var(--ease); }
+/* Only the card's own corners are round: where a part meets the next one, its wash and its line go straight across. */
+.tr-main > button:not(:first-child) { border-top-left-radius: 0; border-top-right-radius: 0; }
+.tr-main > button:not(:last-child) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .tr-main > button:hover { background: var(--hover); }
 .tr-main > button:active { background: var(--press); }
 .tr-main > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -51,7 +54,15 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-sec { padding: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .01em; }
 .trips .tr-sec { padding-bottom: var(--sp-15); }
 .tr-starters { justify-content: center; }
-.tr-starters + p { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); }
+/* The first trip, typed as one line, with its packing list. */
+.tr-first { display: grid; gap: var(--sp-3); box-sizing: border-box; width: min(440px, 100%); margin-inline: auto; }
+.tr-first-row { display: flex; align-items: center; gap: var(--sp-2); }
+.tr-first-row > .inp { flex: 1; min-width: 0; }
+.trips .tr-first-says { color: var(--muted); font-size: var(--fs-sm); text-align: start; overflow-wrap: anywhere; }
+.tr-first-says b { color: var(--ink); font-weight: var(--fw-semibold); }
+.tr-first-says[data-wrong] { color: var(--danger-ink); }
+.tr-first-pack { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); text-align: start; }
+.tr-first-more { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); padding-top: var(--sp-4); font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- lists */
 .tr-card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
@@ -62,6 +73,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-card .mini-lr-title { font-weight: var(--fw-medium); }
 .tr-parts { display: flex; flex-direction: column; gap: var(--sp-4); }
 .tr-part-head { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); padding-inline-start: var(--sp-1); font-size: var(--fs-sm); }
+.tr-part-head + .tr-tip, .tr-column > .tr-tip { padding-inline-start: var(--sp-1); }
 .tr-part-head h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
 .tr-part-head h2, .tr-aside { white-space: nowrap; }
 .tr-aside { min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; }
@@ -70,14 +82,20 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .trips .tr-best { padding: var(--sp-2) var(--sp-1) 0; }
 .trips .tr-missing { padding: var(--sp-2) var(--sp-1) 0; }
 .tr-way-faces { padding-inline-end: var(--sp-1); }
+.tr-theirs { padding: var(--sp-1) var(--sp-3); overflow-wrap: anywhere; }
+.tr-theirs > li { padding: var(--sp-1) 0; }
+.tr-theirs > li > .muted { display: inline-block; min-width: 5ch; }
 .tr-tip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); color: var(--muted); }
 .tr-add { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0 0; padding: 0; border: 0; min-width: 0; }
 .tr-add > .tr-grow { flex-basis: 160px; }
+.tr-read { flex-basis: 100%; }
 
 /* Times stand under each other; what has none keeps the place free. */
 .tr-time { min-width: 2.9em; color: var(--ink2); font-size: var(--fs-body); text-align: start; }
 .tr-card :is(.mini-lr:not([data-actions]), .mini-lr-main) { align-items: baseline; padding-block: var(--sp-2); }
 .tr-lines { white-space: pre-line; }
+/* The words under it say why it is quieter. */
+.tr-card > li[data-out] :is(.mini-lr-title, .tr-time) { color: var(--muted); }
 .tr-kind { display: flex; align-items: center; justify-content: center; width: var(--icon-hit); color: var(--muted); }
 .tr-card .mini-lr-actions { opacity: 1; }
 
@@ -96,6 +114,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- costs */
 .tr-cost-sum { display: grid; gap: var(--sp-05); padding: var(--sp-5); overflow-wrap: anywhere; }
+.tr-budget { display: grid; gap: var(--sp-2); padding-top: var(--sp-2); }
+.tr-budget [data-over] { background: var(--warn); }
 .trips .tr-cost-mine { padding-top: var(--sp-2); font-weight: var(--fw-medium); }
 
 /* ---------------------------------------------------------------- packing */

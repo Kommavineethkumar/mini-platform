@@ -5,12 +5,17 @@
 // Pure: no DOM, nothing stored.
 import type { RecipeInput } from "./core";
 import { keyLabel } from "./readable";
+import { isMoment, thingsOf } from "./stepChoices";
+import { type FoundList, wholePath } from "./stepEach";
 import { DATES, type WordsFor, pathProblem, pathWords, pathsIn, valueWords } from "./stepWords";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** `other`: something a plain field can't hold (an object, a list of objects); it is changed in the step's text. */
-export type FieldKind = "text" | "long" | "number" | "yesno" | "choice" | "list" | "other";
+/**
+ * `moment`: a time as a number nobody would type, chosen in words ("A week ago"). `found`: a list a step before it finds, chosen
+ * by what is in it. `other`: something a plain field can't hold (an object, a list of objects); it is changed in the step's text.
+ */
+export type FieldKind = "text" | "long" | "number" | "yesno" | "choice" | "list" | "moment" | "found" | "other";
 export interface StepField {
   key: string;
   label: string;
@@ -29,17 +34,17 @@ export interface StepField {
 
 const LONG_KEYS = /^(?:.*(?:text|body|content|contents|markdown|html|message|prompt|instructions|description|notes|comment|code|script))$/i;
 /** Fields that Mini or the agent fills in by itself. They stay in the step's text and are not offered. */
-const OWN_KEYS: ReadonlySet<string> = new Set(["runId", "kinFrom", "kinPage"]);
+const OWN_KEYS: ReadonlySet<string> = new Set(["runId", "kinFrom", "kinPage", "expectedWorkspace", "expectedRevision", "trackRecent", "byteBudget"]);
 const LEAVE_OUT = /\bleave it out\b(?!,? and)|\bfilled in by mini\b/i;
 
 const plain = (s: string) => s.replace(/\s+/g, " ").trim();
-/** An action's id. A description written for an agent names them; they say nothing to a person. */
-const ACTION_ID = /\b[a-z][\w-]*(?:\.[\w-]+)+\.v\d+\b/;
+/** An action's id, or a template. A description written for an agent names them; they say nothing to a person. */
+const FOR_AGENTS = /\b[a-z][\w-]*(?:\.[\w-]+)+\.v\d+\b|\{\{/;
 /** The first sentences of a description that fit under a field. */
 function hintOf(description: unknown): string | undefined {
   if (typeof description !== "string") return undefined;
   const whole = plain(description);
-  const all = ACTION_ID.test(whole) ? (whole.match(/.*?(?:[.!?](?=\s|$)|$)\s*/g) ?? []).filter((s) => !ACTION_ID.test(s)).join("").trim() : whole;
+  const all = FOR_AGENTS.test(whole) ? (whole.match(/.*?(?:[.!?](?=\s|$)|$)\s*/g) ?? []).filter((s) => !FOR_AGENTS.test(s)).join("").trim() : whole;
   if (all.length <= 140) return all || undefined;
   let out = "";
   for (const s of all.match(/.*?[.!?](?=\s|$)\s*/g) ?? []) { if ((out + s).trim().length > 140) break; out += s; }
@@ -74,7 +79,9 @@ export function fieldsOf(schema: unknown): StepField[] | null {
         if (only === "integer") f.whole = true;
         if (typeof p.minimum === "number") f.min = p.minimum;
         if (typeof p.maximum === "number") f.max = p.maximum;
+        if (isMoment(p)) { f.kind = "moment"; if (f.hint) f.hint = f.hint.replace(/,? in milliseconds(?: since 1 January 1970)?|,? \(?(?:unix )?ms(?: time)?\)?/gi, ""); }
       } else if (only === "array" && isRecord(p.items) && p.items.type === "string" && !p.items.enum) f.kind = "list";
+      else if (required.has(key) && (only === "array" || (only === undefined && key === "items"))) { f.kind = "found"; delete f.hint; }
     }
     if (typeof p.default === "string" || typeof p.default === "number") f.usual = f.kind === "choice" ? choiceLabel(p.default) : String(p.default);
     else if (typeof p.default === "boolean") f.usual = p.default ? "Yes" : "No";
@@ -112,7 +119,8 @@ export function fits(f: StepField, v: unknown): boolean {
   if (v === undefined) return f.kind !== "other";
   switch (f.kind) {
     case "text": case "long": return typeof v === "string";
-    case "number": return typeof v === "number" || typeof v === "string";
+    case "found": return typeof v === "string" && wholePath(v) !== undefined;
+    case "number": case "moment": return typeof v === "number" || typeof v === "string";
     case "yesno": return typeof v === "boolean" || typeof v === "string";
     case "choice": return typeof v === "string" || typeof v === "number";
     case "list": return typeof v === "string" || (Array.isArray(v) && v.every((x) => typeof x === "string"));
@@ -145,9 +153,12 @@ export function fieldProblem(fields: readonly StepField[], input: Record<string,
     const v = input[f.key];
     const say = (text: string): FieldProblem => ({ key: f.key, text });
     if (v === undefined || v === null || LEFT_TO_FILL(v, f.key)) {
-      if (f.required || LEFT_TO_FILL(v, f.key)) return say(f.kind === "choice" || f.kind === "yesno" ? `choose something for “${f.label}”.` : `fill in “${f.label}”.`);
+      if (f.required || LEFT_TO_FILL(v, f.key)) return say(f.kind === "choice" || f.kind === "yesno" || f.kind === "moment" || f.kind === "found" ? `choose something for “${f.label}”.` : `fill in “${f.label}”.`);
       continue;
     }
+    if (typeof v === "string" && f.kind !== "choice" && f.kind !== "list" && wholePath(v) !== undefined) continue;
+    if (f.kind === "found") return say(`choose something for “${f.label}”.`);
+    if (f.kind === "moment" && typeof v !== "number") return say(`choose something for “${f.label}”.`);
     if (f.kind === "number") {
       if (typeof v !== "number") return say(`“${f.label}” must be a number.`);
       if (f.whole && !Number.isInteger(v)) return say(`“${f.label}” must be a whole number.`);
@@ -178,8 +189,9 @@ export function refProblems(fields: readonly StepField[] | null, input: Record<s
 /** Results that say the most in a text, best first. */
 const READS_WELL = ["text", "markdown", "summary", "title", "answer"];
 
-export interface Offer { path: string; label: string }
-export interface Offers { inputs: Offer[]; date: Offer; results: Offer[]; more: Offer[] }
+/** `list`: it is a list, which is written as text by a step of its own, put in before this one. */
+export interface Offer { path: string; label: string; list?: string }
+export interface Offers { /** One thing of the list the step goes through, and its details. */ item: Offer[]; inputs: Offer[]; date: Offer; results: Offer[]; more: Offer[] }
 
 /** Results that say how a call went, or are for an agent, and are no use in a text. */
 const NO_USE = new Set(["ok", "undo", "untrusted", "injection", "prompts", "dialogOpened", "settled", "trusted", "screen", "dryRun", "truncated", "remapped", "nextCursor"]);
@@ -191,7 +203,7 @@ const plainNames = (props: unknown): string[] => (isRecord(props) ? Object.entri
  * What "Insert" offers in a field: the recipe's inputs, today's date and one result for each earlier step, then the rest.
  * The result is the one with the field's own name when there is one (a tab for a tab), else what reads best, else all of it.
  */
-export function offersFor(key: string, at: number, w: WordsFor & { inputs: readonly RecipeInput[] }, outputs: readonly unknown[]): Offers {
+export function offersFor(key: string, at: number, w: WordsFor & { inputs: readonly RecipeInput[] }, outputs: readonly unknown[], lists: readonly FoundList[] = [], each: { fields: readonly string[] } | undefined = undefined): Offers {
   const offer = (path: string): Offer => ({ path, label: pathWords(path, w) });
   const results: Offer[] = [], more: Offer[] = DATES.slice(1).map(offer);
   for (let n = 0; n < at; n++) {
@@ -202,9 +214,12 @@ export function offersFor(key: string, at: number, w: WordsFor & { inputs: reado
     // What a thing picked from a list holds (question.ts): its ID where an ID goes, else its name, which is the answer.
     const picked = plainNames((props.picked as { properties?: unknown } | undefined)?.properties);
     const inner = picked.find((k) => k === key) ?? (/id$/i.test(key) ? picked.find((k) => k === "id") : undefined);
-    const main = inner ? `${base}.picked.${inner}` : ((k) => (k ? `${base}.${k}` : base))([key, ...READS_WELL].find((k) => names.includes(k)));
+    const found = [key, ...READS_WELL].find((k) => names.includes(k)), list = lists.find((l) => l.step === n);
+    const main = inner ? `${base}.picked.${inner}` : found ? `${base}.${found}` : base;
+    // Only a list: as it is, it would read as code, so it is offered as the text a step in between makes of it.
+    if (!inner && !found && list) { results.push({ path: base, list: list.value, label: `The ${thingsOf(list.key)} from step ${n + 1}, as a list` }); more.push(...names.map((k) => offer(`${base}.${k}`)), offer(base)); continue; }
     results.push(offer(main));
     more.push(...[...names.map((k) => `${base}.${k}`), ...picked.map((k) => `${base}.picked.${k}`), base].filter((p) => p !== main).map(offer));
   }
-  return { inputs: w.inputs.map((i) => offer(i.name)), date: offer(DATES[0]), results, more };
+  return { item: each ? ["item", ...each.fields.map((f) => `item.${f}`)].map(offer) : [], inputs: w.inputs.map((i) => offer(i.name)), date: offer(DATES[0]), results, more };
 }

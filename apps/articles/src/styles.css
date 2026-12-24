@@ -17,11 +17,11 @@ body { overflow: hidden; }
 
 /* ------------------------------------------------------------------ frame */
 .side { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-.articles[data-layout="beside"] .side { flex: none; width: clamp(340px, 36%, 440px); box-shadow: inset -1px 0 0 var(--hair-0); }
+.articles[data-layout="beside"] .side { flex: none; box-sizing: border-box; width: clamp(340px, 36%, 440px); border-right: 1px solid var(--hair-0); }
 /* Under the article on a narrow screen: kept as it was, scroll place and all, but not drawn (the ground may be glass). */
 .side[data-under] { visibility: hidden; }
 .pane, .front { display: flex; flex-direction: column; flex: 1; min-width: 0; position: relative; }
-.pane { --step: 1; }
+.pane { --step: 1; border-radius: 0; box-shadow: none; } /* the kit's .pane is a card; this one fills its side of the window */
 .articles[data-layout="over"] .pane { position: absolute; inset: 0; }
 .scroll { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding-bottom: var(--bottom-inset); outline-offset: -2px; }
 
@@ -205,6 +205,7 @@ body { overflow: hidden; }
 .wide table { border-collapse: collapse; min-width: 100%; font-family: var(--font); font-size: 78%; line-height: 1.45; font-variant-numeric: tabular-nums; }
 .wide th, .wide td { text-align: start; vertical-align: top; padding: .55em 1.2em .55em 0; box-shadow: inset 0 -1px 0 var(--hair-0); } /* style-ok: in em, so it follows the text size picked for reading */
 .wide th { font-weight: var(--fw-semibold); color: var(--ink); box-shadow: inset 0 -1px 0 var(--hair2); }
+.wide tr:last-child > td { box-shadow: none; }
 .art-body > .pic, .art-body > .pic + * { margin-top: 1.6em; } /* style-ok: in em, so it follows the text size picked for reading */
 .pic-frame { display: block; width: 100%; margin-inline: auto; border-radius: var(--r-md); overflow: hidden; background: var(--fill); }
 .pic[data-state="here"] .pic-frame { background: none; }
@@ -239,6 +240,7 @@ body { overflow: hidden; }
 .add-posts time { font-size: var(--fs-meta); line-height: 1.7; color: var(--muted); font-variant-numeric: tabular-nums; }
 .add-note, .add-hint { font-size: var(--fs-body); line-height: var(--lh); color: var(--muted); }
 .add-note svg { vertical-align: -2px; }
+.add-again { align-self: flex-start; }
 .add-page { padding-top: var(--sp-5); box-shadow: inset 0 1px 0 var(--hair-0); }
 .add-found > .add-page:first-child { padding-top: 0; box-shadow: none; }
 .keys { margin: 0; display: flex; flex-direction: column; gap: var(--sp-25); }
@@ -386,3 +388,16 @@ body { overflow: hidden; }
 .fewer-group h3 { font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: 0; color: var(--muted); }
 .fewer-group > div { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .fewer-pick { max-width: 100%; }
+
+/* ------------------------------------------------------------------ something to watch or to hear */
+.row-plays { color: var(--muted); }
+.row[data-dim] .row-plays { color: var(--faint); }
+.row-plays > svg { vertical-align: -1px; margin-inline-end: var(--sp-1); }
+.plays { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-5); font-family: var(--font); padding-bottom: var(--sp-8); }
+.plays > .pic { width: 100%; }
+/* The cover of a show is a square made to be small. */
+.plays[data-kind="hear"] > .pic { max-width: 240px; }
+.plays .pic-frame img { object-fit: cover; }
+.plays > p { font-size: var(--fs-body); line-height: 1.5; color: var(--muted); margin-top: calc(-1 * var(--sp-2)); }
+.notes :is(p, li) { white-space: pre-line; }
+.notes > .plays-none { color: var(--muted); }
