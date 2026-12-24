@@ -82,9 +82,13 @@ function itemRow(e: TeamEvent, listed: boolean, me: string | undefined, now: num
 
 const row = (id: string, title: string, icon: string, data: ByTeamRow, sub?: string): PaletteItem => ({ id: `${PREFIX}${id}`, kind: "view", title, ...(sub ? { sub } : {}), icon, data });
 /** The way on to the words inside the comments, which this window does not hold: the team's own search with the words filled in (picker/launch.ts). */
-function saidRow(b: ByTeam, search: PaletteItem | undefined): PaletteItem[] {
-  const words = inWhatWasSaid(b), launch = launchOf(search);
-  if (words === null || !launch) return [];
+function saidRow(b: ByTeam, search: PaletteItem | undefined, me: string | undefined): PaletteItem[] {
+  const words = inWhatWasSaid(b), l = launchOf(search);
+  if (words === null || l?.from !== "app") return [];
+  // One person or one app named: the search opens on them, and its own filter leads back to everything (apps/platform/src/teamScreen.ts).
+  const who = b.by.who === "people" ? b.by.ids : b.by.who === "me" && me ? [me] : [];
+  const one = who.length === 1 ? `by:${who[0]}` : b.app?.ids.length === 1 ? `app:${b.app.ids[0]}` : null;
+  const launch = one ? { ...l, command: { ...l.command, input: { ...l.command.input, filter: one } } } : l;
   return [{ id: `${PREFIX}said`, kind: "typed", title: words ? `Look for “${words}” in all the team said` : "Look through all the team said", sub: "Searches the words of comments and decisions on your team’s Portal", icon: "search", data: { text: words, launch } satisfies TypedData }];
 }
 /** The row of the command that searches what the team said, while its app is on. */
@@ -94,7 +98,7 @@ const TEAM_SEARCH = "platform.team.screen.v1";
 export type TeamRead = "looking" | "ready" | "failed";
 /** The rows for `b`. `read`: whether what the team did is here yet. `all`: past the first ones too. `search`: see `teamSearchRow`. */
 export function byTeamItems(b: ByTeam, index: TeamIndex, read: TeamRead, me: string | undefined, now: number, all: boolean, search?: PaletteItem): PaletteItem[] {
-  const found = findByTeam(b, index, me), inWords = saidRow(b, search);
+  const found = findByTeam(b, index, me), inWords = saidRow(b, search, me);
   if (!found.length) {
     if (b.quiet) return [];
     if (read === "looking") return [row("looking", "Looking…", "users", { byTeam: "looking" })];

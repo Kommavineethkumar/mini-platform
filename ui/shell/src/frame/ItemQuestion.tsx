@@ -3,12 +3,12 @@
 // the line at the top for one that waits for this person. Drawn by ItemDiscussion.tsx, in the same sheet.
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { Button, ErrorNote, Icon, Segmented, Select, useTooltip } from "@mini/kit";
+import { Button, ErrorNote, Icon, MenuItem, Popover, Segmented, Select, useTooltip } from "@mini/kit";
 import type { Person } from "@mini/sdk/conversations";
 import type { Message } from "@mini/types";
 import { announce } from "../state/announce";
-import { ANSWERS_MAX, ANSWER_MAX, QUESTION_MAX, answerWords, askedOf, closeChoices, closesWords, isLook, myPicks, namesOf, outcomeWords, pressed, questionLine, readyQuestion, resultWords, tallyOf, winnerOf, withMine, withoutPeople, type Question } from "../state/itemQuestionLogic";
-import { ask, askDraft, closeQuestion, endedFor, findAsked, nextEnd, keepAsk, loadPicks, making, pick, picks, lookOn, reopenQuestion, sawEnd, toLookFor, waitingFor, type AskDraft } from "../state/itemQuestions";
+import { ANSWERS_MAX, ANSWER_MAX, QUESTION_MAX, answerWords, askedOf, closeChoices, closesWords, endChoices, isLook, myPicks, namesOf, outcomeWords, pressed, questionLine, readyQuestion, resultWords, tallyOf, winnerOf, withMine, withoutPeople, type Question } from "../state/itemQuestionLogic";
+import { ask, askDraft, closeQuestion, endedFor, findAsked, nextEnd, keepAsk, loadPicks, making, moveEnd, pick, picks, lookOn, reopenQuestion, sawEnd, toLookFor, waitingFor, type AskDraft } from "../state/itemQuestions";
 import { draftOf, keepDraft, learnNames, nameFor, type Thread } from "../state/itemThread";
 import { toast } from "../state/store";
 import { placeOf, setDecided, type NameOf } from "./ItemOutcomes";
@@ -85,6 +85,13 @@ export function QuestionCard({ m, q, t, decided, nameOf, onWrite, children }: { 
     const undo = async () => { const no = await reopenQuestion(t, m, tally.until); if (no) toast(`Not opened again. ${no}`, { icon: "warn" }); else announce("The question is open again."); };
     toast("The question is closed.", { action: "Undo", undo: true, onAction: () => void undo() });
   };
+  const move = async (until: number | undefined) => {
+    setBusy(true); setFailed(null);
+    const why = await moveEnd(t, m, q, until);
+    setBusy(false);
+    if (why) setFailed(`${tally.open ? "Not changed" : "Not opened again"}. ${why}`);
+    else announce(`${tally.open ? "" : "The question is open again. "}${until ? closesWords(until, Date.now()) : "It closes when you close it."}`);
+  };
   // The button that was pressed is gone: the keyboard goes to what can be done now, or to the comment's menu, unless it went elsewhere meanwhile.
   const closing = useRef(false);
   useEffect(() => {
@@ -117,9 +124,31 @@ export function QuestionCard({ m, q, t, decided, nameOf, onWrite, children }: { 
       {known && tally.open && tally.until && <p class="idisc-quiet">{closesWords(tally.until, Date.now())}</p>}
       {known && !tally.open && <p class="idisc-quiet">{resultWords(q, tally)}</p>}
       {failed && <ErrorNote error={failed} />}
-      {can && mineToClose && <Button size="sm" kind="ghost" busy={busy} disabled={busy} onClick={() => void close()}>Close the question</Button>}
-      {known && mineToClose && !tally.open && !decided && winnerOf(tally) !== null && <Button size="sm" icon="check" onClick={() => { void setDecided(t, m, undefined, nameOf); sawEnd(t, m, q); }}>Mark as decided</Button>}
+      {known && mineToClose && <div class="idisc-qb">
+        {can && <Button size="sm" kind="ghost" busy={busy} disabled={busy} onClick={() => void close()}>Close the question</Button>}
+        {!tally.open && !decided && winnerOf(tally) !== null && <Button size="sm" icon="check" onClick={() => { void setDecided(t, m, undefined, nameOf); sawEnd(t, m, q); }}>Mark as decided</Button>}
+        {/* Another look is asked for from the line at the top, and what is decided is over. */}
+        {!isLook(m, q) && !decided && !tally.lost && <EndMenu key="end" m={m} disabled={busy} onPick={(until) => void move(until)}>{!tally.open ? "Open again…" : tally.until ? "Change the time…" : "Set a time…"}</EndMenu>}
+      </div>}
     </div>
+  );
+}
+
+/** When it closes, for whoever asked: set, changed, or open again until then. */
+function EndMenu({ m, disabled, onPick, children }: { m: Message; disabled: boolean; onPick: (until: number | undefined) => void; children: string }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const now = Date.now();
+  if (!endChoices(m, now).length) return null;
+  return (
+    <>
+      <Button size="sm" kind="ghost" disabled={disabled} haspopup="menu" expanded={!!at}
+        onClick={(e) => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: b.left, y: b.bottom + 4 }); }}>{children}</Button>
+      {at && (
+        <Popover x={at.x} y={at.y} width={220} onClose={() => setAt(null)} label="When the question closes">
+          {endChoices(m, now).map((c) => <MenuItem key={c.id} onClick={() => { setAt(null); onPick(c.until); }}>{c.label}</MenuItem>)}
+        </Popover>
+      )}
+    </>
   );
 }
 
