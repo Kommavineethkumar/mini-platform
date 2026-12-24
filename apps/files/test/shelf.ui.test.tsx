@@ -1757,6 +1757,15 @@ it("says so when the groups can't be opened, and tries again", async () => {
   expect(said()).toBeUndefined();
 });
 
+it("says why there is no group to choose while sharing, when the groups can't be opened", async () => {
+  await mount();
+  const real = amy.collab.room;
+  amy.collab.room = async (name, options) => { if (name === GROUPS_ROOM) throw err("collab_offline"); return await real(name, options); };
+  await openShare("Plan.md"); await settle();
+  expect(share()?.textContent).toContain("Groups can't be opened right now. The file is shared without one, and can be moved to one later.");
+  expect(share()?.textContent).not.toContain("Group (optional)");
+});
+
 // ------------------------------------------------------------------ who has opened it
 
 const wait = async (ms: number) => { await act(async () => { await new Promise((done) => setTimeout(done, ms)); }); };
