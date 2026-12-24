@@ -2,8 +2,8 @@
 // The sending, and what was typed, are state/inboxAnswer.ts.
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Icon } from "@mini/kit";
-import { answerAt, closeAnswer, giveBack, nod, openAnswer, pickAnswer, picksIn, readTarget, saysGood, sendAnswer, takeIt, typeAnswer } from "../state/inboxAnswer";
-import { NO_ANSWERS, answersFor, plainWords, type Answers } from "../state/inboxAnswerLogic";
+import { answerAt, askedIn, closeAnswer, giveBack, nod, openAnswer, pickAnswer, picksIn, readTarget, saysGood, sendAnswer, takeIt, teamOf, typeAnswer } from "../state/inboxAnswer";
+import { NO_ANSWERS, answersFor, type Answers } from "../state/inboxAnswerLogic";
 import type { InboxItem } from "../state/inboxLogic";
 import { isAppNotification } from "@mini/types";
 import { noteWords } from "../state/itemDiscussions";
@@ -36,9 +36,7 @@ export function InboxSaid({ it, said, fresh }: { it: InboxItem; said: string | u
   const words = open || !fresh ? said : askedIn(it) ?? said;
   return words && (fresh || open) ? <div class="inbox-said" data-whole={open ? "1" : undefined}>{words}</div> : null;
 }
-const askedIn = (it: InboxItem): string | undefined => { const p = picksIn(it); return p ? plainWords(p.q.text, p.scope.self?.id).replace(/^@you\b[,:]?\s*/, "") : undefined; };
 
-const teamOf = (label: { project?: string | null | undefined; workspace: string }): string => label.project ?? label.workspace;
 /** The rows that say who sees a pick: the first question of each team. Under every question the same words would only be noise. */
 export function saysWhoSees(rows: readonly { item: InboxItem; unread: boolean }[]): Set<string> {
   const said = new Map<string, string>();
