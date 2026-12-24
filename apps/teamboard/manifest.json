@@ -91,7 +91,7 @@
         "properties": {
           "board": {
             "type": "object",
-            "description": "{workspace, project, columns:[{id,name}]}"
+            "description": "{workspace, project, columns:[{id,name}], doneColumn?, readOnly?}; doneColumn only on a board with a review, readOnly when you may not change it"
           },
           "tasks": {
             "type": "array",

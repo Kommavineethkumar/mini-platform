@@ -110,8 +110,10 @@ effect(() => {
 /** Run `a` as the person. `undoId`: this run is the bar's undo of that change, which is then used up. `asked`: the person's
  *  second press in the bar's confirm step ran it (Recipes by doing keeps such a step as one that asks again). Answers how it
  *  ended (the host's status), or undefined when the call failed. `viaBar`: the person ran it from the bar (the palette), the only
- *  run that counts as use of labs.bar, and only once the host accepted it (the phone shell and others run actions too). */
-export async function runAction(a: ActionInfo, input: Record<string, unknown>, opts: { undoId?: string; asked?: boolean; viaBar?: boolean } = {}): Promise<string | undefined> {
+ *  run that counts as use of labs.bar, and only once the host accepted it (the phone shell and others run actions too).
+ *  `said`: what the toast says once it is done, in place of the action's own words; it may name the person's things. `back`: the
+ *  toast's Undo when the app's answer names none. */
+export async function runAction(a: ActionInfo, input: Record<string, unknown>, opts: { undoId?: string; asked?: boolean; viaBar?: boolean; said?: string | ((output: unknown) => string); back?: () => void } = {}): Promise<string | undefined> {
   const ws = activeWorkspaceId.peek(); // where it was asked: a slow action may answer after the person has changed workspace
   if (opts.undoId) {
     // Checked again on the press itself: the row or confirm step may have been up since before the 10 minutes ran out,
@@ -141,14 +143,16 @@ export async function runAction(a: ActionInfo, input: Record<string, unknown>, o
       noteBarRename(a, r.output, ws);
       // Stain (labs, round one hundred and ten): the same rename, kept so What Stain kept opens a renamed file where it is now.
       noteStainBarRename(a, r.output, ws);
-      const msg = r.output && typeof r.output === "object" && typeof (r.output as any).message === "string" ? (r.output as any).message : `${a.title} done.`;
+      const msg = opts.said !== undefined ? (typeof opts.said === "string" ? opts.said : opts.said(r.output)) : r.output && typeof r.output === "object" && typeof (r.output as any).message === "string" ? (r.output as any).message : `${a.title} done.`;
       // One undo (labs.bar): a change the app can take back keeps its undo for 10 minutes, in this window's memory only,
       // and the toast offers it. Only the person's press runs it.
       const before = barUndo.peek();
       if (labBar.peek()) recordBarUndo(a, r.output, ws);
       const kept = barUndo.peek();
-      if (kept && kept !== before) toast(msg, { icon: "check", action: "Undo", undo: true, onAction: () => void undoFromToast(kept) });
-      else toast(msg, { icon: "check" });
+      const back = kept && kept !== before ? () => void undoFromToast(kept) : opts.back;
+      const told = { icon: "check", ...(opts.said !== undefined ? { private: true } : {}) };
+      if (back) toast(msg, { ...told, action: "Undo", undo: true, onAction: back });
+      else toast(msg, told);
     } else if (r.status === "pending") {
       void refreshRequests().catch(() => {});
       toast(`${a.title} is waiting for approval.`, { icon: "shield", private: true, action: "Review", onAction: () => { reviewRequestId.value = r.request; } });

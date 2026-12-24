@@ -15,6 +15,22 @@ import { goneWords, moreNoun, moreSources, stillThere, type MoreKind } from "./c
 import { titleMatch } from "./rank";
 
 export type CrossKind = "tab" | "bookmark" | "history" | "chat" | "note" | "file" | "recent" | "task" | "recipe" | "bot" | MoreKind;
+/** What an app says of a thing beyond its words: what decides which actions fit it (frame/palette/hitActions.ts). Absent: not said. */
+export interface HitFacts {
+  /** A note is pinned. */
+  pinned?: boolean;
+  /** Its app keeps it out of other apps (a bookmark made in a private tab): it is never handed on. */
+  private?: true;
+  /** A board task: its column's id, its day, the board's columns in order, and what the board does not allow from outside its own card. */
+  column?: string;
+  due?: string | null;
+  columns?: readonly { id: string; name: string }[];
+  /** The column that takes a review to get into. */
+  reviewed?: string;
+  readOnly?: true;
+  /** A recipe runs from its row as it is: all steps, nothing to fill in, nothing that asks. */
+  runs?: true;
+}
 export interface CrossHit {
   id: string; kind: CrossKind; title: string; sub?: string; url?: string; appId: string; ref?: string;
   /** The workspace the search ran in. A hit is only ever opened in it. */
@@ -25,6 +41,7 @@ export interface CrossHit {
   line?: number;
   /** Text the app matched that is not on the row (a note's body, a task's notes), so a stale answer can still be filtered. */
   hay?: string;
+  facts?: HitFacts;
   /** A bot that cannot be run now (switched off, paused, or stopped after repeated failures). */
   blocked?: boolean;
   /** A bot: what its avatar is drawn from. `picture` only says it has one; the bytes come from `loadBotPictures`. */
@@ -68,7 +85,7 @@ export function hitsFromTabs(out: unknown, q: string, appId: string): CrossHit[]
 
 export function hitsFromBookmarks(out: unknown, q: string, appId: string): CrossHit[] {
   return arr((out as { bookmarks?: unknown })?.bookmarks).filter((b) => matches(q, b.title, b.url, b.folder)).slice(0, PER_KIND)
-    .map((b) => ({ id: `bookmark:${appId}:${str(b.id) || str(b.url)}`, kind: "bookmark" as const, title: str(b.title) || str(b.url), sub: [hostOf(str(b.url)), str(b.folder)].filter(Boolean).join(" · "), url: str(b.url), appId }));
+    .map((b) => ({ id: `bookmark:${appId}:${str(b.id) || str(b.url)}`, kind: "bookmark" as const, title: str(b.title) || str(b.url), sub: [hostOf(str(b.url)), str(b.folder)].filter(Boolean).join(" · "), url: str(b.url), appId, ...(b.private === true ? { facts: { private: true as const } } : {}) }));
 }
 
 export function hitsFromHistory(out: unknown, q: string, appId: string): CrossHit[] {
@@ -92,7 +109,7 @@ export function hitsFromNotes(out: unknown, q: string, appId: string): CrossHit[
   return best(arr((out as { notes?: unknown })?.notes).filter((n) => str(n.id)), q, (n) => str(n.title) || firstLine(str(n.text))).map((n) => {
     const title = clip(str(n.title) || firstLine(str(n.text)), 80) || "Untitled note";
     const snippet = clip(str(n.snippet) || str(n.text));
-    return { id: `note:${appId}:${str(n.id)}`, kind: "note" as const, title, sub: snippet && snippet !== title ? snippet : "Note", appId, ref: str(n.id), hay: clip(str(n.text), 4000) };
+    return { id: `note:${appId}:${str(n.id)}`, kind: "note" as const, title, sub: snippet && snippet !== title ? snippet : "Note", appId, ref: str(n.id), hay: clip(str(n.text), 4000), ...(typeof n.pinned === "boolean" ? { facts: { pinned: n.pinned } } : {}) };
   });
 }
 
@@ -119,18 +136,32 @@ export function hitsFromRecentFiles(out: unknown, q: string, appId: string): Cro
   });
 }
 
-/** `teamboard.tasks.list.v1` → `{ tasks: [{ id, title, column, assignee?, due? }] }`. */
+/** `teamboard.tasks.list.v1` → `{ board: { columns: [{ id, name }], doneColumn?, readOnly? }, tasks: [{ id, title, column, columnId, assignee?, due? }] }`. */
 export function hitsFromTasks(out: unknown, _q: string, appId: string): CrossHit[] {
+  const board = (out as { board?: { columns?: unknown; doneColumn?: unknown; readOnly?: unknown } | null } | null)?.board;
+  const columns = arr(board?.columns).filter((c) => str(c.id) && str(c.name)).map((c) => ({ id: str(c.id), name: str(c.name) }));
+  const factsOf = (t: Record<string, unknown>): HitFacts => ({
+    column: str(t.columnId), due: str(t.due) || null, columns,
+    ...(str(board?.doneColumn) ? { reviewed: str(board?.doneColumn) } : {}), ...(board?.readOnly === true ? { readOnly: true as const } : {}),
+  });
   return arr((out as { tasks?: unknown })?.tasks).filter((t) => str(t.id)).slice(0, PER_KIND).map((t) => ({
     id: `task:${appId}:${str(t.id)}`, kind: "task" as const, title: str(t.title) || "Untitled task",
     sub: [str(t.column), str(t.assignee), str(t.due) && `due ${str(t.due)}`].filter(Boolean).join(" · ") || "Board task", appId, ref: str(t.id), hay: clip(str(t.notes), 4000),
+    ...(columns.length && str(t.columnId) ? { facts: factsOf(t) } : {}),
   }));
 }
 
-/** `recipes.list.v1` → `{ recipes: [{ id, title, description, category }] }`. */
+/** Can a recipe run from its row? The rule Recipes' own launcher screen has (apps/recipes `runsAsIs`): one with a part for the agent, a box to fill or a step that asks first is opened instead. */
+const runsAsIs = (r: Record<string, unknown>): boolean => {
+  const steps = arr(r.steps);
+  return steps.length > 0 && !str(r.prompt).trim() && !steps.some((s) => s.ask) && arr(r.inputs).every((i) => !i.required || !!i.default);
+};
+
+/** `recipes.list.v1` → `{ recipes: [{ id, title, description, category, steps?, inputs?, prompt? }] }`. */
 export function hitsFromRecipes(out: unknown, q: string, appId: string): CrossHit[] {
   return arr((out as { recipes?: unknown })?.recipes).filter((r) => str(r.id) && matches(q, r.title, r.description, r.category)).slice(0, PER_KIND).map((r) => ({
     id: `recipe:${appId}:${str(r.id)}`, kind: "recipe" as const, title: str(r.title) || str(r.id), sub: clip(str(r.description)) || str(r.category) || "Recipe", appId, ref: str(r.id),
+    ...(runsAsIs(r) ? { facts: { runs: true as const } } : {}),
   }));
 }
 
