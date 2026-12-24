@@ -164,3 +164,14 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 .who-lists { display: flex; flex-direction: column; gap: var(--sp-1); line-height: var(--lh); }
 .who-lists dt { font-weight: var(--fw-semibold); }
 .who-lists dd { color: var(--ink2, var(--ink)); }
+/* Read it at a glance: a check-in as three short lists. */
+.glance { display: flex; flex-direction: column; gap: var(--sp-25); margin-top: var(--sp-2); }
+.glance-part h3 { display: flex; align-items: center; gap: var(--sp-1); margin: 0 0 var(--sp-05); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.glance-part[data-part="blockers"] h3 { color: var(--warn-ink); }
+.glance-count { font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
+.glance-part ul { margin: 0; padding-inline-start: var(--sp-4); font-size: var(--fs-body); line-height: var(--lh); color: var(--ink2, var(--ink)); white-space: pre-wrap; }
+.glance-part li::marker { color: var(--faint); }
+.glance-part li[data-level="1"] { margin-inline-start: var(--sp-4); }
+.glance-part li[data-level="2"] { margin-inline-start: calc(2 * var(--sp-4)); }
+.glance-part li[data-level="3"] { margin-inline-start: calc(3 * var(--sp-4)); }
+.glance-none { margin: var(--sp-2) 0 0; }
