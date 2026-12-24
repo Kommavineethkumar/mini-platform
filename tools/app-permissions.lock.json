@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.96.0",
+    "version": "1.97.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -457,7 +457,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.44.0",
+    "version": "1.45.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -679,7 +679,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.50.0",
+    "version": "1.51.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
