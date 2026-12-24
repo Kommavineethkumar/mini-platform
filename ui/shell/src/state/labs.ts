@@ -500,7 +500,8 @@ export type LabId =
   | "filestory"
   | "filestable"
   | "smallpdf"
-  | "coverpdf" | "acrossday";
+  | "coverpdf" | "acrossday"
+  | "pointSets";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -2725,6 +2726,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Add an event to a task on the Board. The task lists the meeting with when it is next, and says so when it comes after the due date; the event says which tasks it is on. An Only me event in a team stays off the Board.",
     where: "Schedule, an open event: \"Add to a task…\"",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsEventTasks" },
+  },
+  {
+    id: "pointSets",
+    name: "Points to start from",
+    sentence: "Start from… under what to talk about in an event offers a short agenda for that kind of meeting, and the sets of points you kept from other ones. What you pick goes into the box, for you to change before you add it. Your sets stay on this device.",
+    where: "Schedule, in an event, under what to talk about",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsPointSets" },
   },
   {
     id: "todos",
