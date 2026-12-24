@@ -18,38 +18,36 @@ let looking = false;
 export async function lookForLate(): Promise<void> {
   if (looking) return;
   looking = true;
-  let left = AT_ONCE;
+  const more = { left: AT_ONCE };
   try {
     for (const a of contexts.peek()?.accounts ?? []) for (const o of a.orgs) {
       // One team that cannot be reached does not keep the others waiting: the next look finds what is left.
-      if (left > 0 && o.workspaces.length) left -= await inOrg(a, o, left).catch(() => 0);
+      if (more.left > 0 && o.workspaces.length) await inOrg(a, o, more).catch(() => undefined);
     }
   } finally { looking = false; }
 }
 
-async function inOrg(a: AccountNode, o: OrgNode, most: number): Promise<number> {
+async function inOrg(a: AccountNode, o: OrgNode, more: { left: number }): Promise<void> {
   const raw = await api.portal<unknown>(a.id, "GET", `orgs/${encodeURIComponent(bare(o.id))}/tasks?assignee=${encodeURIComponent(`user:${a.user.id}`)}`);
   const places = new Map<string, LateTask[]>();
   for (const t of lateTasks(raw, Date.now())) { const at = JSON.stringify([t.workspace, t.project]); places.set(at, [...(places.get(at) ?? []), t]); }
-  let ran = 0;
   for (const tasks of places.values()) {
     const [t] = tasks, scope = t ? teamOfRow({ account: a.id, org: o.id, note: { workspaceId: t.workspace, projectId: t.project } as never }) : null;
-    const rules = (await rulesFor(scope)).filter((r) => r.when.on === "late");
-    if (scope && rules.length && ran < most) ran += await inPlace(scope, rules, tasks, a.user.id, most - ran);
+    try {
+      const rules = (await rulesFor(scope)).filter((r) => r.when.on === "late");
+      if (scope && rules.length && more.left > 0) await inPlace(scope, rules, tasks, a.user.id, more);
+    } catch { /* nor does one place */ }
   }
-  return ran;
 }
-async function inPlace(scope: CollabScope, rules: Rule[], tasks: LateTask[], me: string, most: number): Promise<number> {
+async function inPlace(scope: CollabScope, rules: Rule[], tasks: LateTask[], me: string, more: { left: number }): Promise<void> {
   const seen = new Set(runsOf((await readCoreRoom(scope, "ruleruns"))?.entries ?? []).map((r) => r.id));
-  let ran = 0;
   for (const t of tasks) {
     const what = `late\u0000${t.id}\u0000${t.due}`;
     // A rule is for what becomes late after it was set, or switched on.
     const open = rules.filter((r) => r.at <= lateSince(t.due) && !seen.has(runId(r.id, what)));
-    const now = open.length && ran < most ? await readTask(scope.account ?? "", t.id) : null;
+    const now = open.length && more.left > 0 ? await readTask(scope.account ?? "", t.id) : null;
     if (!now || now.done || now.due !== t.due || now.assignee !== me) continue;
     const about = { item: { app: TEAMBOARD_APP, key: now.id, title: now.title }, words: now.title, now, late: true as const };
-    for (const r of open) if (ran < most && labelFits(r.when, now.labels) && (await runRule(scope, r, what, about, true))) ran++;
+    for (const r of open) if (more.left > 0 && labelFits(r.when, now.labels) && (await runRule(scope, r, what, about, true))) more.left--;
   }
-  return ran;
 }
