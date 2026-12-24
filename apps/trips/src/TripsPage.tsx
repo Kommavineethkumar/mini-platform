@@ -1,5 +1,5 @@
 // The trips: the one that is on, or the next one, large; the others under it; past ones folded away.
-import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, IconButton, ListRow, useListMotion } from "@mini/kit";
+import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, IconButton, LinkButton, ListRow, useListMotion } from "@mini/kit";
 import type { RefObject } from "preact";
 import { isAhead, isTheirs, type TripRow } from "./core";
 import { whenOf } from "./cards";
@@ -34,7 +34,7 @@ function MainTrip({ row, list, onOpen }: { row: TripRow; list: TripList; onOpen:
   );
 }
 
-export function TripsPage({ list, column, onOpen, onAdd, onMore }: { list: TripList; /** What holds this page, and stays. */ column: RefObject<HTMLElement>; onOpen: (id: string, tab?: Tab) => void; onAdd: (name?: string) => void; onMore: (e: MouseEvent) => void }) {
+export function TripsPage({ list, column, onOpen, onAdd, onImport, onMore }: { list: TripList; /** What holds this page, and stays. */ column: RefObject<HTMLElement>; onOpen: (id: string, tab?: Tab) => void; onAdd: (name?: string) => void; onImport: () => void; onMore: (e: MouseEvent) => void }) {
   const { trips } = list, first = trips[0], main = first && isAhead(first) ? first : undefined;
   const others = trips.filter((t) => t !== main && isAhead(t)), theirs = trips.filter((t) => isTheirs(t) && t.status !== "past"), past = trips.filter((t) => t.status === "past");
   // The first one is drawn large. The trip that takes its place there settles in: its small row does not grow into it.
@@ -49,6 +49,7 @@ export function TripsPage({ list, column, onOpen, onAdd, onMore }: { list: TripL
     <EmptyPanel fill level={1} icon="map" title="Where to next?" body="Keep the plan, the bookings and the packing list of a trip together in one place."
       action={{ label: "Add trip", onClick: () => onAdd(), haspopup: "dialog" }} actions={more}>
       <ChipGroup label="Start with one of these" class="tr-starters">{STARTERS.map((s) => <Chip key={s} icon="plus" haspopup="dialog" onClick={() => onAdd(s)}>{s}</Chip>)}</ChipGroup>
+      <p class="muted">{"Do you have a calendar file from an airline or a planner? "}<LinkButton size="inline" onClick={onImport}>Import it</LinkButton></p>
     </EmptyPanel>
   );
   return <>
