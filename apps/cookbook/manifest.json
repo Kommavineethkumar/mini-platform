@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.cookbook",
   "name": "Cookbook",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1075,6 +1075,10 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "whoGets": {
+                  "type": "string",
+                  "description": "Who said they get it, if anyone"
                 }
               },
               "required": [
