@@ -33,6 +33,7 @@ import { MoreMenu, roomFor, type MoreRow } from "./MoreMenu";
 import { lineInView } from "./handoff/lineInView";
 import { askRow, contactsRow, editorRow, terminalRow } from "./handoff/rows";
 import { useRowMenu } from "./handoff/useRowMenu";
+import { RENAME_KEY, rowAct, rowAfter, trashKey } from "./rowKeys";
 import { runOnRows } from "./runOn";
 import { focusFell } from "./focus";
 import { tablesRow } from "./openInTables";
@@ -337,6 +338,8 @@ export function App() {
   const workspaceVisit = useRef(0);
   const undoPressed = useRef<() => void>(() => {});
   const pointWhenListed = useRef<string>();
+  /** Renamed with F2 in the list: the keys go on from its new name. */
+  const renamedFromList = useRef<string>();
   const uncertainCopies = useRef(new Map<string, { text: string; bytes: number; opening: typeof editOpening.current }>());
   const [copyMatched, setCopyMatched] = useState(false);
   const composingName = useRef(false);
@@ -1074,6 +1077,7 @@ export function App() {
     }
     const file = mode === "rename" && (target === selectionRef.current || shown.some((row) => row.path === target && row.kind !== "dir"));
     setNameDialog({ mode, target, workspace, ...(file ? { file } : {}), ...(mode === "copy" ? { sourcePreview: previewRequest.current } : {}) });
+    renamedFromList.current = undefined;
     setNameValue(mode === "rename" ? target.split("/").at(-1) ?? "" : "");
     setNameError("");
   };
@@ -1514,6 +1518,7 @@ export function App() {
           return;
         }
         setNameDialog(null);
+        if (renamedFromList.current === from) pointWhenListed.current = to;
         // Kin: the person's rename, said to Mini's window so the Editor's makers and Copy links follow it (kinMoved.ts).
         if (sameWorkspace()) { tellMoved(renamed.from, renamed.path); tree.moved(renamed.from, renamed.path); searchAgain(); }
         const renameNotice = renamed.trackingIncomplete
@@ -1850,9 +1855,9 @@ export function App() {
       if ("gone" in entry) return [[{ key: "open", label: "Show what was in it", icon: "file", onSelect: () => { pointAtRow(); selectEntry(entry, narrow); } }, copyRow, ...changed.history(entry.path)]];
       return [
         [{ key: "open", label: "Open", icon: fileIcon({ kind: entry.kind, name: entry.path }), onSelect: () => { pointAtRow(); selectEntry(entry, narrow); } }, ...(entry.kind === "dir" ? [] : editorRow(entry.path)), terminalRow(entry.path, entry.kind), ...(entry.kind === "dir" ? [] : contactsRow(entry.path, () => entry.path === selectionRef.current && dirtyRef.current)), copyRow, ...runOnRows(entry.kind === "dir" ? "folder" : "file", entry.path, runOnHost)],
-        [{ key: "rename", label: "Rename", icon: "edit", disabled: busyNow, onSelect: () => { if (itemsAvailable()) openNameDialog("rename", entry.path); } },
+        [{ key: "rename", label: "Rename", icon: "edit", shortcut: RENAME_KEY, disabled: busyNow, onSelect: () => { if (itemsAvailable()) openNameDialog("rename", entry.path); } },
           ...(entry.kind === "dir" ? [] : [...sendReady.rows(entry.path, entry.kind), ...papers.fileRows(entry.path), ...shelf.rows(entry.path)]), ...zips.rows(entry),
-          { key: "trash", label: "Move to Trash", icon: "trash", disabled: busyNow, onSelect: () => trashItem(entry.path) }],
+          { key: "trash", label: "Move to Trash", icon: "trash", shortcut: formatShortcut(trashKey(platformKind())), disabled: busyNow, onSelect: () => trashItem(entry.path) }],
       ];
     },
   });
@@ -1860,8 +1865,22 @@ export function App() {
   const tidy = useTidy({ folder: path, entries, workspace: itemWorkspace, jobs: picking.jobs, available: itemsAvailable, holdsDraft, guard });
   openTidy.current = tidy.openFor;
   const names = useNames({ folder: path, workspace: itemWorkspace, entries, jobs: picking.jobs, available: itemsAvailable }); // Names from what is inside (Labs: inside/)
+  const actOnRow = (event: KeyboardEvent): boolean => {
+    const act = rowAct(event, platformKind()), entry = act && shown.find((row) => row.path === listKeyRow(event));
+    if (!act || !entry || ("blocked" in entry && entry.blocked) || "gone" in entry) return false;
+    event.preventDefault();
+    if (!itemsAvailable()) return true;
+    rowCursor(entry.path);
+    if (act === "rename") { openNameDialog("rename", entry.path); renamedFromList.current = entry.path; return true; }
+    // The row goes with its focus: the keys stay in the list, on the next one.
+    listRef.current?.focus({ preventScroll: true });
+    if (!holdsDraft(entry.path)) rowCursor(rowAfter(shownPaths, entry.path) ?? entry.path);
+    trashItem(entry.path);
+    return true;
+  };
   const onListKey = (event: KeyboardEvent) => {
     if (picking.key(event, listKeyRow(event))) return;
+    if (event.target !== filterRef.current && !picking.active && actOnRow(event)) return;
     // Modified keys belong to the browser, system or assistive technology, not to Files navigation.
     if (event.ctrlKey || event.altKey || event.metaKey || composingSearch.current || event.isComposing || event.keyCode === 229) return;
     const focused = focusedRow(event);

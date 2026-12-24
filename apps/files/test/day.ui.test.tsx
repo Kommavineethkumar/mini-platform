@@ -183,3 +183,31 @@ it("has no such bar beside a list that is in sight", async () => {
   await opened("a.txt");
   expect(root.querySelector('[aria-label="Files in this list"]')).toBeNull();
 });
+
+it("renames and moves to Trash with F2 and Delete, and the keys stay in the list", async () => {
+  await mount({ "a.txt": "a", "b.txt": "b", "c.txt": "c", "d.txt": "d" });
+  list().focus();
+  await key("Home");
+  await key("F2");
+  await typeIn(nameField(), "ab.txt");
+  await press(button("Rename"));
+  await vi.waitFor(() => expect(rows()).toEqual(["ab.txt", "b.txt", "c.txt", "d.txt"]));
+  expect(cursor()).toBe("ab.txt");
+  await act(async () => list().focus());
+  await key("Delete");
+  await vi.waitFor(() => expect(rows()).toEqual(["b.txt", "c.txt", "d.txt"]));
+  expect(cursor()).toBe("b.txt");
+  await key("Delete");
+  await vi.waitFor(() => expect(rows()).toEqual(["c.txt", "d.txt"]));
+  expect(cursor()).toBe("c.txt");
+  expect(sdk.toast).toHaveBeenLastCalledWith("Moved b.txt to Trash", "Undo");
+  await key("z", { ctrlKey: true });
+  await vi.waitFor(() => expect(rows()).toEqual(["b.txt", "c.txt", "d.txt"]));
+});
+
+it("leaves Delete and F2 to the filter while it is typed in", async () => {
+  await mount({ "a.txt": "a" });
+  need(root.querySelector<HTMLInputElement>('[aria-label="Filter and search workspace files"]'), "filter").focus();
+  expect((await key("Delete")).defaultPrevented).toBe(false);
+  expect(rows()).toEqual(["a.txt"]);
+});
