@@ -73,6 +73,7 @@ import { useBarFill, type FillBarLike } from "./barFill";
 import { activeLoad, activeShellPage, type ShellPage } from "../pageSelectors";
 import { incomingPacketRevision } from "../packetRevisionLink";
 import { walkthroughOn } from "./walkthroughState";
+import { teamFound } from "../teamFound";
 import { startTeamGroups, teamGroupAsk } from "../teamGroups";
 import { startTeamPassages, teamLineFor, teamPassageAsk } from "../teamPassages";
 import { askTeamPage, canAskTeamPage, startTeamPages, teamAsk } from "../teamPages";
@@ -977,7 +978,8 @@ export function Main() {
     // BRW-07: ⇧⌘R toggles Reader, as in other browsers; ⌥⌘R, its older key, still does (Option changes `key` on a Mac, so the code counts).
     else if ((k === "r" || e.code === "KeyR") && (e.shiftKey || e.altKey)) { e.preventDefault(); if (!e.repeat) runCommand("browser.reader"); }
     else if (k === "r") { e.preventDefault(); runCommand("browser.reload"); }
-    else if (k === "d") { e.preventDefault(); void toggleBookmark(); }
+    // Not with Shift: ⇧⌘D is no bookmark, and the shell may keep it here (Zoom out to the desk, a lab).
+    else if (k === "d" && !e.shiftKey) { e.preventDefault(); void toggleBookmark(); }
     else if (e.key === "[") { e.preventDefault(); stepHistory("back"); }
     else if (e.key === "]") { e.preventDefault(); stepHistory("forward"); }
     else if (e.key === "=" || e.key === "+") { e.preventDefault(); changePageZoom("in"); }
@@ -1312,7 +1314,6 @@ export function Main() {
   const askAccess = accessRequests.value;
   const tabHost = tab ? hostOf(tab.url) : "";
   const unseen = downloadsUnseen.value, busy = runningDownloads.value;
-  const sec = tab ? securityOf(tab.url) : "none";
   // Opens a panel under its own toolbar control, or under More when that control is folded away at rest.
   function openAtBar(kind: NonNullable<Menu>["kind"], selector: string, width: number) {
     const el = document.querySelector(selector) ?? document.querySelector('.br-bar button[aria-label="More"]');
@@ -1380,7 +1381,7 @@ export function Main() {
     walkthroughOn: walkthroughOn(),
     designPick: canPointOut,
     practice: canPractice,
-    pageChecks: !settings.value.labsPageChecks ? undefined : web && !!tab && !tab.private && !tab.agent ? "record" : "list",
+    pageChecks: !settings.value.labsPageChecks ? undefined : web && tab && !tab.private && !tab.agent ? "record" : "list",
     translate: canTranslate,
     comparePages: canComparePages,
     liveCard: siteCardsOn.value && !!tab && mayHaveCard(tab),
@@ -1428,7 +1429,7 @@ export function Main() {
     dismissPlaceReturn(tab.id);
   }, [placeBack?.seq, placeBack?.state]);
   const suggestFor = (text: string) => addressSuggestions(text, tab, {
-    tabs: tabs.value.tabs, history: historyFor(history.value, tab), bookmarks: bookmarks.value.items, engine: searchChoice.value, sites: allSitesFor(tab),
+    tabs: tabs.value.tabs, history: historyFor(history.value, tab), bookmarks: bookmarks.value.items, engine: searchChoice.value, team: teamFound.value, sites: allSitesFor(tab),
   });
   toolbarRef.current = {
     // Labs, Look again: the band's rows wear the same "2 changes since Tue" as this view's own field, which stepped aside for it.
@@ -1455,7 +1456,7 @@ export function Main() {
     commit: async ({ text, row, scope, alt, meta, shift }) => {
       const r = row && typeof row === "object" ? (row as Record<string, unknown>) : null;
       const given = r && typeof r.url === "string" && typeof r.kind === "string"
-        ? { kind: r.kind as "tab" | "bookmark" | "history" | "url" | "search" | "ask" | "site", title: String(r.title ?? ""), url: r.url, label: String(r.label ?? ""), score: 0, tabId: typeof r.tabId === "string" ? r.tabId : undefined }
+        ? { kind: r.kind as "tab" | "bookmark" | "history" | "url" | "search" | "ask" | "site" | "team", title: String(r.title ?? ""), url: r.url, label: String(r.label ?? ""), score: 0, tabId: typeof r.tabId === "string" ? r.tabId : undefined }
         : undefined;
       if (scope !== undefined) {
         const site = siteFor(tab, scope);

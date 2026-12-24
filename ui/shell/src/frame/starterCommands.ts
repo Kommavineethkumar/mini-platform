@@ -2,6 +2,7 @@
 // day the way back. commands.ts lists these with the other rows and hands names starting `starter.` to `runStarterCommand`.
 import { openHelp } from "../state/firstDayStore";
 import { openSteps } from "../state/firstStepsStore";
+import { canHand, openHand } from "../state/handWorkStore";
 import { activeTeamScope } from "../state/itemDiscussions";
 import { paletteOpen } from "../state/store";
 import { topicWords } from "../state/whoToAsk";
@@ -13,7 +14,7 @@ const TAKE_OUT = "starter.takeOut", ASK = "starter.ask:";
 type Row = { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean };
 
 /** Always a command, so a person can give it a key of their own in Settings. */
-export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () => { paletteOpen.value = false; openStarters(); }, saveAsSet: () => { paletteOpen.value = false; openShape(); }, getStarted: () => { paletteOpen.value = false; openHelp(); }, readStory: () => { paletteOpen.value = false; openStory(); }, firstSteps: () => { paletteOpen.value = false; openSteps(); }, whoToAsk: () => { paletteOpen.value = false; openAsk(); } };
+export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () => { paletteOpen.value = false; openStarters(); }, saveAsSet: () => { paletteOpen.value = false; openShape(); }, handWork: () => { paletteOpen.value = false; openHand(); }, getStarted: () => { paletteOpen.value = false; openHelp(); }, readStory: () => { paletteOpen.value = false; openStory(); }, firstSteps: () => { paletteOpen.value = false; openSteps(); }, whoToAsk: () => { paletteOpen.value = false; openAsk(); } };
 export const STARTER_PALETTE_COMMANDS: Row[] = [{
   name: "startWithSet", title: "Start with a set…", sub: "The first items for this workspace or project",
   keywords: ["start", "set", "starter", "template", "project", "launch", "weekly", "kickoff", "begin", "first", "new"], icon: "plus", available: () => canStart.value,
@@ -29,6 +30,9 @@ export const STARTER_PALETTE_COMMANDS: Row[] = [{
 }, {
   name: "whoToAsk", title: "Who to ask…", sub: "Who in your team looks after what here, and a message to them",
   keywords: ["who", "ask", "help", "expert", "contact", "owner", "responsible", "question", "team", "looks after", "person"], icon: "users", available: () => activeTeamScope.value?.self != null,
+}, {
+  name: "handWork", title: "Hand over your work…", sub: "Give your tasks, discussions and topics here to a teammate, with a note",
+  keywords: ["hand", "over", "handover", "leave", "leaving", "holiday", "away", "give", "reassign", "pass", "tasks", "cover", "offboard"], icon: "users", available: () => canHand.value,
 }, {
   name: "readStory", title: "Read the story so far…", sub: "What was finished, written and held here, week by week, and what is next",
   keywords: ["story", "history", "catch up", "past", "progress", "summary", "timeline", "weeks", "what happened", "milestones", "project"], icon: "history", available: () => activeTeamScope.value?.self != null,
