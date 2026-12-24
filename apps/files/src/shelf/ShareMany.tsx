@@ -1,5 +1,5 @@
 // "Share with <workspace>…" for several picked files: every file that will go, every one that can't and why, and one button.
-import { Banner, Button, Dialog, Field, Icon, ProgressLine } from "@mini/kit";
+import { Banner, Button, Dialog, Field, Icon, ProgressLine, Waiting } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { fileIcon, fileTone, formatBytes } from "../core";
 import { useFocusBack } from "../focus";
@@ -109,7 +109,7 @@ export function ShareMany({ paths, workspace, team, scopeKey, files, wait, draft
     footer={<><Button disabled={run?.stopping} onClick={run ? stop : onClose}>{run ? run.stopping ? "Stopping…" : "Cancel" : tried || none ? "Close" : "Cancel"}</Button>
       {!none && <Button kind="primary" disabled={!found || !!run || !!wait || unnamed(group)} onClick={() => void go()}>{run ? "Sharing…" : tried ? `Share the other ${left.length === 1 ? "file" : left.length}` : `Share ${count ? plural(count, "file") : "files"}`}</Button>}</>}>
     <div class="shelf-share">
-      {!found && <p class="shelf-says" role="status">Looking at the files…</p>}
+      {!found && <Waiting class="shelf-says" role="status">Looking at the files…</Waiting>}
       {none && <Banner tone="warn" role="alert">None of these files can be shared.</Banner>}
       {end && !run && <Banner tone="warn" role="alert">{end}</Banner>}
       {found && count > 0 && <ul class="shelf-many" aria-label="Files to share">{found.go.map((item) => {

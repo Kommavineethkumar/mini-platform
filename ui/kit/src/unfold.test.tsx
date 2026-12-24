@@ -6,8 +6,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, type VNode } from "preact";
+import { useRef } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { applyMotion, Disclosure, markActed } from "./index";
+import { applyMotion, Disclosure, markActed, useMakesRoom } from "./index";
 
 const ROW = 40, BODY = 100;
 interface Played { el: HTMLElement; frames: Keyframe[]; opts: KeyframeAnimationOptions; ended: boolean; onfinish: (() => void) | null; oncancel: (() => void) | null; cancel: () => void }
@@ -223,6 +224,57 @@ describe("Disclosure", () => {
     expect(played).toEqual([]);
     press("#f-btn"); show(<Fold open={false} ask={ask} />);
     expect(last("next")?.frames).toEqual(slide(BODY));
+  });
+});
+
+describe("useMakesRoom", () => {
+  /** A line before the part and one after it in the box, and a page around the box. */
+  function Part({ holds, under = false }: { holds: string; under?: boolean }) {
+    const box = useRef<HTMLDivElement>(null);
+    useMakesRoom(box, holds, under ? ":scope > .part" : undefined);
+    return <>
+      <p id="top">Top</p>
+      <div ref={box}>{under && <p id="before">Before</p>}{holds && (holds === "two" ? <><p id="one" class="part">1</p><p id="two" class="part">2</p></> : <p id="one" class="part">{holds}</p>)}{under && <footer id="after"><p>After</p></footer>}</div>
+      <p id="next">Next</p>
+    </>;
+  }
+  const by = (holds: string, under = false) => { played = []; markActed(); show(<Part holds={holds} under={under} />); };
+  const ids = () => played.map((p) => p.el.id);
+
+  it("shown, replaced by something taller, and taken away: the part arrives and what stands under it makes room", () => {
+    show(<Part holds="" />); by("one");
+    expect(last("one")?.frames).toEqual(arrives);
+    expect(last("next")?.frames).toEqual(slide(-ROW));
+    by("two");
+    expect(ids()).toEqual(["next", "one", "two"]);
+    expect(last("next")?.frames).toEqual(slide(-ROW));
+    by("");
+    expect(ids()).toEqual(["next"]);
+    expect(last("next")?.frames).toEqual(slide(2 * ROW));
+  });
+
+  it("what else is in the box moves only when it was pushed", () => {
+    show(<Part holds="" under />); by("one", true);
+    expect(ids().sort()).toEqual(["after", "next", "one"]);
+    expect(last("after")?.frames).toEqual(slide(-ROW));
+    by("", true);
+    expect(ids().sort()).toEqual(["after", "next"]);
+  });
+
+  it("the same thing drawn again moves nothing, nor does a change that came by itself", () => {
+    show(<Part holds="one" />); by("one");
+    expect(played).toEqual([]);
+    vi.advanceTimersByTime(5000);
+    show(<Part holds="two" />); show(<Part holds="" />);
+    expect(played).toEqual([]);
+  });
+
+  it("reduced motion keeps a fade of the part; off does nothing", () => {
+    show(<Part holds="" />);
+    applyMotion("reduced"); by("one");
+    expect(played.map((p) => [p.el.id, p.frames])).toEqual([["one", [{ opacity: 0 }, { opacity: 1 }]]]);
+    applyMotion("off"); by("two");
+    expect(played).toEqual([]);
   });
 });
 
