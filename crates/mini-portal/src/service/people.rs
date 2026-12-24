@@ -112,6 +112,9 @@ pub(super) fn member_json(m: &OrgMember, u: &User, full: bool) -> Value {
 pub struct MemberPatch {
     #[serde(default)]
     pub role: Option<String>,
+    /// The role `role` was chosen in place of (`still_their_role`).
+    #[serde(default)]
+    pub from: Option<String>,
     #[serde(default, deserialize_with = "double_option")]
     pub title: Option<Option<String>>,
     #[serde(default, deserialize_with = "double_option")]
@@ -128,6 +131,8 @@ pub fn patch_member(tx: &mut Tx<'_>, user: &User, key: &str, member_id: &str, p:
         perm::require(tx, user, Perm::ManageMembers, &target)?;
     }
     if let Some(role) = &p.role {
+        let now = tx.org_member(&org.id, member_id)?.map(|m| m.role);
+        super::still_their_role(p.from.as_deref().map(Some), now.as_ref().map(|r| r.as_str()))?;
         super::orgs::set_member_role(tx, user, &org.id, member_id, role)?;
     }
     let mut m = tx

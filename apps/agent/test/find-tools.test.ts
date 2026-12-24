@@ -29,6 +29,8 @@ const ASKED: [string, string[]][] = [
   ["what is on my calendar this week", ["schedule.events.list.v1"]],
   ["list the files in a folder", ["files.list.v1"]],
   ["search for a file by name", ["files.search.v1"]],
+  ["read all the documents in a folder", ["files.folder.read.v1"]],
+  ["read the PDF and Word files in my Invoices folder", ["files.folder.read.v1"]],
   ["read a file", ["files.read.v1", "editor.read.v1"]],
   ["write a file", ["files.write.v1", "editor.write.v1"]],
   ["move a file to another folder", ["files.move.v1"]],
