@@ -5,6 +5,7 @@
 import { ICONS } from "@mini/kit/src/icons";
 import type { AppHeader } from "./format";
 import { pagelessScripts, readJobs } from "./jobs";
+import { readSamples } from "./samples";
 import { readTools, toolUseProblems } from "./tools";
 import { fetchProblems } from "./reach";
 import { tableProblems } from "./records";
@@ -18,6 +19,7 @@ export type CheckCode =
   | "html.mini-call"
   | "app.job"
   | "app.tool"
+  | "app.sample"
   | "app.tables"
   | "html.inline-handler"
   | "html.storage"
@@ -148,6 +150,7 @@ export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: r
 
   // Scheduled jobs: what each block says about itself, then the same rules as the page's script for its code.
   for (const p of readJobs(html).problems) found.add("app.job", "error", p.at, p.message);
+  for (const p of readSamples(html).problems) found.add("app.sample", "error", p.at, p.message);
   for (const p of readTools(html).problems) found.add("app.tool", "error", p.at, p.message);
   for (const { body, at } of [...scripts, ...pagelessScripts(html)]) {
     for (const re of SCRIPT_NAVIGATE_RES) found.each(body, at, re, "html.navigate", "error", MESSAGES.navigate);

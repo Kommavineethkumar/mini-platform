@@ -859,6 +859,54 @@ struct Bridge {
     max_log_lines: usize,
     /// The most a value the worker hands to the host may cost (`Limits::heap_bytes`).
     max_value_bytes: usize,
+    /// Streams this call reads as they come (`ctx.capStream`), by the number the worker holds. Dropped with the call.
+    streams: Mutex<HashMap<u32, Arc<OpenStream>>>,
+}
+
+/// One capability stream a worker is reading. Dropping it stops the host's side of it.
+struct OpenStream {
+    rx: tokio::sync::Mutex<StreamEnd>,
+    host: AbortOnDrop,
+}
+
+struct StreamEnd {
+    rx: tokio::sync::mpsc::UnboundedReceiver<MiniResult<Value>>,
+    /// An error that came after chunks the worker has not had yet: told on its next read.
+    failed: Option<MiniError>,
+}
+
+/// Counts what a stream hands to a worker. All of it together has the limit of one value handed across.
+struct StreamLimit {
+    max_bytes: usize,
+    bytes: usize,
+    chunks: usize,
+}
+
+impl StreamLimit {
+    fn new(max_bytes: usize) -> Self {
+        Self {
+            max_bytes,
+            bytes: 0,
+            chunks: 0,
+        }
+    }
+
+    fn take(&mut self, chunk: &Value) -> MiniResult<()> {
+        if self.chunks >= MAX_STREAM_CHUNKS {
+            return Err(MiniError::invalid(
+                "capability stream is too long for a worker",
+            ));
+        }
+        self.chunks += 1;
+        self.bytes = self.bytes.saturating_add(json_len(chunk));
+        if self.bytes > self.max_bytes {
+            return Err(MiniError::invalid(format!(
+                "capability stream is too large for a worker (limit {} MB)",
+                self.max_bytes / (1024 * 1024)
+            )));
+        }
+        Ok(())
+    }
 }
 
 /// The call a context is running, if any. The bridge functions are installed when the context is built, ahead
@@ -882,6 +930,8 @@ impl Drop for AbortOnDrop {
 }
 
 const MAX_STREAM_CHUNKS: usize = 100_000;
+/// Streams one worker call may read at once with `ctx.capStream`.
+const MAX_OPEN_STREAMS: usize = 8;
 
 /// How many bytes `v` is as JSON, without building the text.
 fn json_len(v: &Value) -> usize {
@@ -1018,20 +1068,9 @@ impl Bridge {
                     use futures_util::StreamExt;
                     let mut chunks = Vec::new();
                     // The chunks become one value in the worker: the same byte limit as any value handed across.
-                    let mut bytes = 0usize;
+                    let mut limit = StreamLimit::new(max_bytes);
                     while let Some(c) = s.next().await {
-                        if chunks.len() >= MAX_STREAM_CHUNKS {
-                            return Err(MiniError::invalid(
-                                "capability stream is too long for a worker",
-                            ));
-                        }
-                        bytes = bytes.saturating_add(json_len(&c));
-                        if bytes > max_bytes {
-                            return Err(MiniError::invalid(format!(
-                                "capability stream is too large for a worker (limit {} MB)",
-                                max_bytes / (1024 * 1024)
-                            )));
-                        }
+                        limit.take(&c)?;
                         chunks.push(c);
                     }
                     Ok(Value::Array(chunks))
@@ -1039,6 +1078,95 @@ impl Bridge {
             }
         })
         .await
+    }
+
+    /// `ctx.capStream`: starts the same capability call as [`Bridge::cap`] and answers the number to read it by.
+    fn stream_open(&self, capability: String, op: String, args: Value) -> MiniResult<Value> {
+        let mut streams = lock(&self.streams);
+        if streams.len() >= MAX_OPEN_STREAMS {
+            return Err(MiniError::invalid(format!(
+                "a worker call may read at most {MAX_OPEN_STREAMS} streams at once"
+            )));
+        }
+        let fut = self.env.cap(
+            self.actor.clone(),
+            self.app_id.clone(),
+            self.context.clone(),
+            capability,
+            op,
+            args,
+        );
+        let mut limit = StreamLimit::new(self.max_value_bytes);
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let pump = async move {
+            match fut.await {
+                Err(e) => drop(tx.send(Err(e))),
+                Ok(CapOutput::Json(v)) => drop(tx.send(limit.take(&v).map(|()| v))),
+                Ok(CapOutput::Stream(mut s)) => {
+                    use futures_util::StreamExt;
+                    while let Some(c) = s.next().await {
+                        let part = limit.take(&c).map(|()| c);
+                        let over = part.is_err();
+                        if tx.send(part).is_err() || over {
+                            break;
+                        }
+                    }
+                }
+            }
+        };
+        let task = match &self.host {
+            Some(h) => h.spawn(pump),
+            None => tokio::spawn(pump),
+        };
+        let id = streams.keys().max().map_or(1, |n| n.wrapping_add(1));
+        streams.insert(
+            id,
+            Arc::new(OpenStream {
+                rx: tokio::sync::Mutex::new(StreamEnd { rx, failed: None }),
+                host: AbortOnDrop(task.abort_handle()),
+            }),
+        );
+        Ok(json!(id))
+    }
+
+    /// Everything a stream has sent since the last read, waiting for the first of it; null once it is over.
+    async fn stream_next(&self, id: u32) -> MiniResult<Value> {
+        let Some(open) = lock(&self.streams).get(&id).cloned() else {
+            return Ok(Value::Null);
+        };
+        let mut end = open.rx.lock().await;
+        let first = match end.failed.take() {
+            Some(e) => Some(Err(e)),
+            None => end.rx.recv().await,
+        };
+        let mut chunks = match first {
+            Some(Ok(c)) => vec![c],
+            Some(Err(e)) => {
+                self.stream_close(id);
+                return Err(e);
+            }
+            None => {
+                self.stream_close(id);
+                return Ok(Value::Null);
+            }
+        };
+        while let Ok(part) = end.rx.try_recv() {
+            match part {
+                Ok(c) => chunks.push(c),
+                Err(e) => {
+                    end.failed = Some(e);
+                    break;
+                }
+            }
+        }
+        Ok(Value::Array(chunks))
+    }
+
+    fn stream_close(&self, id: u32) {
+        if let Some(open) = lock(&self.streams).remove(&id) {
+            // A read may still be waiting on it and hold it: stopping the host's side ends that read.
+            open.host.0.abort();
+        }
     }
 
     async fn invoke(&self, action: String, input: Value) -> MiniResult<Value> {
@@ -1180,6 +1308,46 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, slot: &Slot) -> rquickjs::Result<()> {
                 },
             ),
         )?,
+    )?;
+    let s = slot.clone();
+    g.set(
+        "__mini_stream_open",
+        Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'js>, capability: String, op: String, args: JsValue<'js>| {
+                let call = active(&s).map(|b| (read_arg(&ctx, args, b.max_value_bytes), b));
+                match call {
+                    Ok((Ok(args), b)) => envelope(&ctx, b.stream_open(capability, op, args)),
+                    Ok((Err(stop), _)) => arg_stopped(&ctx, stop, "capability args"),
+                    Err(e) => envelope(&ctx, Err(e)),
+                }
+            },
+        )?,
+    )?;
+    let s = slot.clone();
+    g.set(
+        "__mini_stream_next",
+        Function::new(
+            ctx.clone(),
+            Async(move |ctx: Ctx<'js>, id: u32| {
+                let call = active(&s);
+                async move {
+                    match call {
+                        Ok(b) => envelope(&ctx, b.stream_next(id).await),
+                        Err(e) => envelope(&ctx, Err(e)),
+                    }
+                }
+            }),
+        )?,
+    )?;
+    let s = slot.clone();
+    g.set(
+        "__mini_stream_close",
+        Function::new(ctx.clone(), move |id: u32| {
+            if let Ok(b) = active(&s) {
+                b.stream_close(id);
+            }
+        })?,
     )?;
     let s = slot.clone();
     g.set(
@@ -1634,6 +1802,7 @@ async fn run_job(job: Job, limits: Limits, rt_pool: RuntimePool, mut share: Load
         logs: logs.clone(),
         max_log_lines: limits.max_log_lines,
         max_value_bytes: limits.heap_bytes,
+        streams: Mutex::new(HashMap::new()),
     });
     let meta_val = json!({
         "actor": actor,
