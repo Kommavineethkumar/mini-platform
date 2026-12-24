@@ -106,6 +106,19 @@ describe("Board widgets", () => {
     expect((await worker["teamboard.widget.mine.v1"](undefined, ctx)).items).toMatchObject([{ id: made.id, subtitle: "Doing" }]);
   });
 
+  it("a press on an old card, or an Undo, that a teammate was ahead of moves nothing and says why in plain words", async () => {
+    const p = fakePortal(), ctx = p.ctxFor({ kind: "user" });
+    const { task: made } = await worker["teamboard.task.create.v1"]({ title: "Ship it", column: "doing", assignee: "me" }, ctx);
+    const row = (await worker["teamboard.widget.mine.v1"](undefined, ctx)).items?.[0], action = must(row?.action), later = must(row?.more?.[0]);
+    await worker["teamboard.task.update.v1"](action.input, ctx);
+    // A second press of the same tick asks for what is so already.
+    await worker["teamboard.task.update.v1"](action.input, ctx);
+    Object.assign(must(p.tasks.find((t) => t.id === made.id)), { column: "review", due: "2027-02-01" });
+    for (const input of [action.undo.input, action.input]) await expect(worker["teamboard.task.update.v1"](input, ctx)).rejects.toMatchObject({ code: "conflict", message: "A teammate moved this task in the meantime, so it stays where they put it." });
+    await expect(worker["teamboard.task.update.v1"](later.input, ctx)).rejects.toMatchObject({ code: "conflict", message: "A teammate changed the date in the meantime, so theirs stays." });
+    expect(p.tasks.find((t) => t.id === made.id)).toMatchObject({ column: "review", due: "2027-02-01" });
+  });
+
   const more = (w: TaskWidget, id: string) => w.items?.find((i) => i.id === id)?.more?.map((a) => [a.label, a.input, a.undo.input]);
 
   it("a late task moves to tomorrow or next week from its row, and one nobody has begun is started, each with its way back", () => {

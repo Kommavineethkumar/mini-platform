@@ -1,5 +1,6 @@
 // The lines that hold what was typed (state/fileLines.ts), as rows of the launcher: under the file or note they stand in, "Show
 // more lines" after the last of them, and the words for when there are none. Pure.
+import { headOf } from "../../state/headOf";
 import { FILES_APP, NOTES_APP, type CrossHit } from "../../state/crossSearch";
 import { MORE, holdsPhrase, leftOutWords, linesIn, type FoundLine, type LineGroup, type Limits, type LinesAsk, type LinesFound } from "../../state/fileLines";
 import type { PaletteItem } from "../../state/rank";
@@ -51,7 +52,7 @@ export function placeLines(groups: PaletteGroup[], mine: readonly PaletteGroup[]
 /** With the words in quotes, what an app found stays only if it has them exactly. A file's words are in its lines, so here only its name counts. */
 export const keepsPhrase = (h: CrossHit, phrase: string): boolean => holdsPhrase(h.kind === "file" || h.kind === "recent" ? { title: h.title } : h, phrase);
 
-const short = (s: string): string => (s.length > 60 ? `${s.slice(0, 60)}…` : s);
+const short = (s: string): string => (s.length > 60 ? `${headOf(s, 60)}…` : s);
 /** What the list says while it has no line to show; null when it need not say anything. */
 export function linesSay(ask: LinesAsk | null, f: LinesFound | null): string | null {
   if (!ask?.sure || f?.groups.length) return null;

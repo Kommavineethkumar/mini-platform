@@ -117,7 +117,9 @@ async function tellEnded(c: WorkerCtx, s: Session, byTime: boolean) {
 }
 async function finish(c: WorkerCtx, s: Session, i: Input) {
  const now = new Date().toISOString();
- const next: Session = {...s, status:"completed", completedAt:now, notifiedAt:now};
+ // One that ran out while the computer slept or Mini was closed ended when its time was up, not when somebody came to look.
+ const at = s.status === "active" && remaining(s) === 0 && Date.parse(s.endsAt) < Date.parse(now) ? s.endsAt : now;
+ const next: Session = {...s, status:"completed", completedAt:at, notifiedAt:now};
  guard(i,c);
  try {
   const result=await c.cap<{swapped:boolean}>("storage.kv","compareExchange",{key:"focus.session",expected:{present:true,value:s},replacement:{present:true,value:next},expectedWorkspace:c.context.workspace});
@@ -128,9 +130,8 @@ async function finish(c: WorkerCtx, s: Session, i: Input) {
  }
  await disarm(c);
  // A block that ran out while Mini was closed is settled later, even days later: it counts on the day it ended.
- const ended=s.status === "active" && remaining(s) === 0 ? s.endsAt : now;
- await record(c,s,ended,i);
- const k=`focus.count.${new Date(ended).toLocaleDateString()}`;
+ await record(c,s,at,i);
+ const k=`focus.count.${new Date(at).toLocaleDateString()}`;
  await set(c,k,(await get<number>(c,k) ?? 0)+1,i);
  await showBlock(c,{state:"done",minutes:Math.round((s.durationMin*60000-remaining(s))/60000)});
  await tellEnded(c,s,remaining(s) === 0);

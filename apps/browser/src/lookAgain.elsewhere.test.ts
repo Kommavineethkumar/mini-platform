@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Look again (Labs): what one Browser view forgets, every other view stops showing at once. Two views share one store; the host
+// Look again: what one Browser view forgets, every other view stops showing at once. Two views share one store; the host
 // says the store changed (`storage.changed`, key only), and this view drops the change chips, the diff panel with its old text,
 // Look again offers, return notes and linked-page rows for the pages that went. It never writes, reads a page or fetches.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

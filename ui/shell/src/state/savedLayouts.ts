@@ -20,6 +20,7 @@ import {
 } from "./layout";
 import { api } from "../api/client";
 import { restingParams } from "./agentHandoff";
+import { keepDamaged } from "./keepDamaged";
 import { sameLayout } from "./layoutHistory";
 import { noteRestore } from "./restoreFocus";
 import { appliedSummary } from "./resumeModel";
@@ -485,7 +486,10 @@ export function parseSavedLayouts(raw: unknown): SavedLayout[] {
 // ------------------------------------------------------------------ signals and actions (the shell's side)
 
 const ls = typeof localStorage === "undefined" ? undefined : localStorage;
+/** Layouts that do not read are copied aside before a save goes over them. Throws when there is no room for the copy. */
+const keepUnread = () => keepDamaged(SAVED_LAYOUTS_KEY, (v) => Array.isArray(v) && v.every((s) => parseSavedLayout(s) !== null), "your saved layouts");
 function load(): SavedLayout[] {
+  try { keepUnread(); } catch { /* storage is off, or no room for the copy: `persist` does not write over it */ }
   try { const v = ls?.getItem(SAVED_LAYOUTS_KEY); return v ? parseSavedLayouts(JSON.parse(v)) : []; } catch { return []; }
 }
 
@@ -502,7 +506,9 @@ export const activeArrangement = computed(() => matchArrangement(layout.value, m
 
 function persist(next: SavedLayout[]) {
   savedLayouts.value = next;
-  try { ls?.setItem(SAVED_LAYOUTS_KEY, JSON.stringify(next)); } catch { /* private mode or full: kept for this session */ }
+  try { keepUnread(); ls?.setItem(SAVED_LAYOUTS_KEY, JSON.stringify(next)); } catch { // private mode or full: kept for this session
+    toast("This change to your saved layouts is not saved, because Mini's storage on this device is full.", { icon: "warn" });
+  }
 }
 // Another window of this app saved or pinned a layout: follow it.
 if (typeof window !== "undefined") {

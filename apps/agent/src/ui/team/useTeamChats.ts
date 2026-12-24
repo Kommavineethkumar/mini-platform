@@ -77,7 +77,7 @@ export interface TeamHost {
 
 const BROKEN = "This copy can't be read by this version of Mini. Update Mini, then try again.";
 
-export function useTeamChats(c: Controller, scope: CollabScope | undefined, showing: boolean, tipping = showing, following = showing): TeamHost | undefined {
+export function useTeamChats(c: Controller, scope: CollabScope | undefined, showing: boolean, tipping = showing, following = showing, parting = showing): TeamHost | undefined {
   const mini = c.mini, workspace = mini.context?.workspace, scopeKey = scope?.key;
   const { room, failed, retry } = useRoom(mini, scope ? CHATS_ROOM : null, scopeKey, checkChat);
   const live = useCollabRoom(room);
@@ -99,7 +99,7 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
   const nextRoom = useRoom(mini, scope && following ? NEXT_ROOM : null, scopeKey, checkNext).room;
   const nextLive = useCollabRoom(nextRoom);
   const trail = useMemo(() => trailOf(nextLive.entries, rows), [nextLive.entries, rows]);
-  const partRoom = useRoom(mini, scope && showing ? PARTS_ROOM : null, scopeKey, checkPart).room;
+  const partRoom = useRoom(mini, scope && parting ? PARTS_ROOM : null, scopeKey, checkPart).room;
   const partLive = useCollabRoom(partRoom);
   const parts = useMemo(() => partsOf(partLive.entries, rows), [partLive.entries, rows]);
   const topRoom = useRoom(mini, scope && showing ? TOP_ROOM : null, scopeKey, checkTop).room;

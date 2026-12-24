@@ -4,6 +4,7 @@
 // never sent anywhere), and with nothing typed over that app's pane lists them under "Recent answers in Notes". Return
 // copies an answer; the detail shows it whole, and "Ask again" runs the same read-only question again on the person's
 // own press. Pure, but for the one in-memory signal at the end.
+import { headOf } from "../../state/headOf";
 import { signal } from "@preact/signals";
 import type { ActionInfo } from "@mini/types";
 import type { PaletteItem } from "../../state/rank";
@@ -51,7 +52,7 @@ const canUseAnswer = (answer: BarAnswer) => answer.appId === answer.action.appId
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const oneLine = (s: string, max = LINE_MAX): string => {
   const t = s.replace(/\s+/g, " ").trim();
-  return t.length > max ? `${t.slice(0, max - 1)}…` : t;
+  return t.length > max ? `${headOf(t, max - 1)}…` : t;
 };
 
 /** The label of one item in a list answer: its title, name, text or the like, else null. */

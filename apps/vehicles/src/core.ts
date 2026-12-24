@@ -1,6 +1,6 @@
 // What Car and bike knows and works out: vehicles, fill-ups, work done, and papers that run out. Pure.
 // Two rules hold everywhere: a number is kept exactly as it was typed, and a figure that cannot be known is left out.
-import { currencyOf, isCurrency } from "./currencies";
+import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { addDays, dateText, daysBetween, isDay } from "./days";
 import { fromDecimal, plainMoney, toDecimal } from "./money";
 

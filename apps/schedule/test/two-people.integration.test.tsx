@@ -520,6 +520,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Ben writes what came of it and who does
     const { columns } = (await ben.action("teamboard.tasks.list.v1", {})).board as { columns: { id: string; name: string }[] };
     const last = need(columns.at(-1), "the last column");
     await ben.action("teamboard.task.update.v1", { id: task.id, column: last.id });
+    // What her page asked of the Board just now answers it for half a second more (oneAsk in the kit), and all of this took less.
+    await new Promise((r) => setTimeout(r, 600));
     await a.open();
     await until("done, in Asha's page", () => find("Done on the Board"));
     expect(document.querySelector(".talk-step-words.done")?.textContent).toContain("Send the notes");

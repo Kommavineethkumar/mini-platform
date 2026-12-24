@@ -21,7 +21,7 @@ export type TeamDishValue = SharedDish & { who: Person; own: string };
 export interface WishValue { name: string }
 export type TeamValue = TeamDishValue | WishValue;
 export interface TeamEntry { id: string; value: TeamValue; by: string; at: number }
-export type TeamOp = { op: "set"; id: string; value: TeamValue } | { op: "del"; id: string };
+export type TeamOp = { op: "set"; id: string; value: TeamValue; ifSeq?: number } | { op: "del"; id: string; ifSeq?: number };
 
 export const teamDishKey = (id: string): string => `d:${id}`;
 export const wishKey = (id: string, person: string): string => `w:${id}:${person}`;
@@ -97,8 +97,8 @@ export function toPlan(own: readonly DishRow[], team: readonly TeamRow[]): (Dish
   return [...team.filter((t) => t.wishes.length), ...team.filter((t) => !t.wishes.length), ...own.filter((d) => !names.has(flat(d.name)))];
 }
 
-/** Wishes for dishes that were taken off. They stay until something is shared, so that Undo brings a dish back with them. */
-export function lostWishes(entries: readonly { id: string }[]): TeamOp[] {
+/** Wishes for dishes that were taken off. They stay until something is shared, and while Undo may still bring the dish back with them. */
+export function lostWishes(entries: readonly { id: string }[], justGone: (dish: string) => boolean = () => false): TeamOp[] {
   const have = new Set(entries.map((e) => e.id));
-  return entries.flatMap((e): TeamOp[] => { const k = teamKeyOf(e.id); return k?.kind === "w" && !have.has(teamDishKey(k.dish)) ? [{ op: "del", id: e.id }] : []; });
+  return entries.flatMap((e): TeamOp[] => { const k = teamKeyOf(e.id); return k?.kind === "w" && !have.has(teamDishKey(k.dish)) && !justGone(k.dish) ? [{ op: "del", id: e.id }] : []; });
 }

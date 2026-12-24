@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, KV, Section, Select } from "@mini/kit";
 import { toPortalError } from "../host";
-import { confirmDialog } from "../kitx";
+import { confirmDialog, Failed } from "../kitx";
 import * as api from "../portal";
 import { fmtTime } from "../util";
 
@@ -164,7 +164,7 @@ export function PartnerResultAttachment({ account, org, author, requestId, recip
   }
 
   return <Section title="Partner result attachment" sub={readOnly ? "This review does not open or change the attached result." : "Only an existing share addressed to this partner can be attached."}>
-    {error && <p role="alert">{error}</p>}
+    <Failed error={error} />
     {busy && <p role="status">Checking result…</p>}
     {result && <>
       <p role="status">Result attached to agreement version {result.agreement.revision}. {decisionRead === "checking" ? "Checking the current result decision."
@@ -366,7 +366,7 @@ function PartnerResultReplacement({ account, org, author, requestId, recipient, 
   }
 
   return <Section title="Revised partner result" sub="A private save does not change the result shown on the agreement.">
-    {error && <p role="alert">{error}</p>}
+    <Failed error={error} />
     {saved && <p role="status">{saved.publishedAt ? `Version shared on this agreement · ${fmtTime(saved.publishedAt)}.`
         : `Version saved privately · ${fmtTime(saved.savedAt)}. Not shared on this agreement.`}
       {!saved.available && " The saved share is no longer available."}</p>}

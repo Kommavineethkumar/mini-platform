@@ -278,7 +278,7 @@ describe("a page that cannot be read", () => {
 describe("a computer that has other things to do", () => {
   it.each([
     ["memory is short", { paused: false, availableMemoryBytes: 200 * 1024 ** 2 }], ["the battery is being saved", { paused: false, power: "saving" }],
-    ["background work is paused", { paused: true }],
+    ["background work is paused", { paused: true }], ["there is no way out to any site", { paused: false, online: false }],
   ])("waits while %s, comes back soon, and then looks", async (_why, computer) => {
     const h = host();
     await create(h, { ask: "when it says “Book now”" });
@@ -288,6 +288,13 @@ describe("a computer that has other things to do", () => {
     h.state.computer = { paused: false, power: "plugged", availableMemoryBytes: 4 * 1024 ** 3, cpuUsedPct: 3 };
     expect(await later(h, 5)).toMatchObject({ checked: 1, waiting: 0 });
     expect([...h.schedules.values()][0].spec.minutes).toBe(15);
+  });
+  it("blames the connection and not the site when the person presses without one", async () => {
+    const h = host();
+    const { watch } = await create(h, {});
+    h.state.computer = { paused: false, online: false };
+    h.state.site = Object.assign(new Error("dns error"), { code: "upstream_error" });
+    expect(await watchActions["browser.watch.check.v1"]({ id: watch.id }, h.ctx())).toMatchObject({ check: { problem: "no_connection" }, watch: { fails: 0 } });
   });
   it("looks once an hour at most on the battery", async () => {
     const h = host({ computer: { paused: false, power: "battery" } });

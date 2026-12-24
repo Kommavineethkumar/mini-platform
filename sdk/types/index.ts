@@ -292,6 +292,15 @@ export interface WidgetAdd {
    * words with a press. An older Mini sends the words as they are.
    */
   day?: string;
+  /**
+   * The field of the action's input that takes a time and how it repeats, as a `WidgetWhen` (`./widgetWhen`), for a box whose lines all have
+   * one ("Call mum at 6", "Water plants every Thursday"). It is read on this device and said in the box before anything is sent; the words
+   * without it go to `field`. Words that say no time get the next full hour, which the box says too. Not with `day`. An older Mini sends the
+   * words as they are.
+   */
+  when?: string;
+  /** The field of the action's input that takes a length in whole minutes, 1 to 1440 ("Pasta 9 min"), read and said the same way. Not with `day` or `when`. */
+  minutes?: string;
   placeholder?: string; input?: Record<string, unknown>; done?: string }
 /**
  * A bot's face on a row: the look `agent.bots.list.v1` gives a bot, without a picture (a row cannot carry one). `seed` is
@@ -317,6 +326,11 @@ export interface WidgetDays {
   bars?: number[];
   /** Which one is today, counted from 0. Without it the last one is; for days ahead it is 0. */
   today?: number;
+  /**
+   * Beside `bars`: each day's value as you write it ("45 min", "€12.50"), one for each bar. Pointing at a day says it ("Tuesday: 45 min").
+   * "" says only the day, for one that has not come yet. Without it the bare number is said, and marks are always said by Mini.
+   */
+  values?: string[];
 }
 export interface WidgetItem {
   id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number; tint?: WidgetTint;
@@ -326,6 +340,13 @@ export interface WidgetItem {
    * first row is a clock its time is also the `value` (where you gave a text) and the glance. Still write them as of now for an older Mini.
    */
   clock?: string;
+  /**
+   * When this row comes or ends (ms). Mini then keeps how long until then in `badge` ("12 min", "2 h 5 min", "3 days", "Now") and says the
+   * time itself before the `subtitle` ("Tomorrow 9:00 AM"), without running your action again. Still write `badge` as of now for an older Mini.
+   */
+  endsAt?: number;
+  /** Since when this row counts up (ms), like a stopwatch: Mini keeps the time passed in `badge` ("3:05"). Leave it out while paused. */
+  since?: number;
   /**
    * Drawn in place of `icon` when present. A reader that does not know it draws the icon, so send both. A row marked
    * `private` loses it when the widget is redacted.
@@ -1231,6 +1252,18 @@ export type BridgeMessage =
   // `project`. Heard only from an Agent frame with the lab on, and answered with `command labs.projects.names {re, answer}`: names only
   // (`@mini/types/projectNames`), and a refusal while someone else may be looking.
   | { mini: 1; type: "project.names"; id: string; project?: string; workspace?: string }
+  // Projects (labs, core setting `labs.projectdesk`): the person picked a project, or none, at the front of the Editor's or Terminal's tabs.
+  // Heard only from those two with the lab on, and it only turns the sidebar to a project of the active workspace. The projects themselves
+  // reach them as `command labs.projectDesk {workspace, here, projects}` (`@mini/kit` projectDesk.ts), each with that app's own ids only.
+  | { mini: 1; type: "project.go"; project: string | null }
+  // Projects (labs, `labs.projectdesk`): which project each running session of Terminal is of, session id to project id (at most 200), the
+  // whole of it each time it changes. Heard only from a Terminal frame of the workspace in front, kept in memory, and used only for the
+  // sidebar's rows. What the person does there comes back as `command labs.projectDesk.put {workspace, project, sessions, in}`.
+  | { mini: 1; type: "project.sessions"; sessions: Record<string, string> }
+  // Projects (labs, `labs.projectdesk`): Terminal asks the shell to set the project's variables in a session it just started and said is
+  // of that project. The shell types the line that sets them, as its own "New terminal" does, and answers `command labs.projectDesk.vars
+  // {session, set}`. Terminal is told that a project has variables (`vars: true` in `labs.projectDesk`), never which.
+  | { mini: 1; type: "project.vars"; session: string; project: string }
   // Projects (labs): the Agent asks whether the chat `chat`, in one project, may ask the project named `project`, and with `allow`, sent only
   // after the person pressed Allow in that chat, remembers their yes for the two. Heard only from an Agent frame with the lab on, and
   // answered with `command labs.projects.ask {re, answer}` (`@mini/types/projectNames`).

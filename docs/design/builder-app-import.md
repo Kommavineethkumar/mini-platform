@@ -15,7 +15,7 @@ every app that has tables: **Records**.
 ## On the screen
 
 A quiet button at the top right, in the room above the title: "Bring in from a spreadsheet" while the app is empty, "Records" after
-that. In a team it stands in the line that says who sees the records. It is in the flow of the page, so it never lies over a control
+that. In a team it stands in the line that says who sees the records, and is away while the person has something open in that line. It is in the flow of the page, so it never lies over a control
 of the app, and it comes back when the app draws its page again. A preview, the smoke run and screen pictures do not have it.
 
 1. **Choose a file, drop it or paste.** The sheet, the table and the row with the names are found; each can be changed.
@@ -24,7 +24,7 @@ of the app, and it comes back when the app draws its page again. A preview, the 
 3. **Check.** How many are added, updated, skipped and left out; words that are no choice of the field, each with an answer; names that
    are not in a linked table yet, added there unless told otherwise; every row and value that does not fit, by its number in the
    spreadsheet. A value that does not fit is left empty; a row without a needed one is left out. Nothing is saved before this.
-4. **Undo** takes the whole import back until the app is closed. What was changed since stays, and it says how many.
+4. **Undo** takes the whole import back until the app is closed. A field that was changed again since stays, and it says how many.
 
 A table is saved as a `.csv` that opens right in Excel. A text that would run there as a formula gets a `'` in front, which reading it
 back takes off. A copy of everything is one `.json` with every table and the kept files. Putting it back first shows the numbers, then
@@ -50,5 +50,5 @@ off halfway: Builder brings in the rows of a spreadsheet that way (`builder-from
 
 ## Size and speed
 
-The page of an app with tables grows by 6 KB, its worker by 5. The window is a file beside the page (`ui/records.js`, 50 KB, 20 packed), loaded 3
-seconds after the app is up. 2,000 rows with links, on a debug host: read 0.3 s, check 0.6 s, save 1.4 s, and the app draws once.
+The page of an app with tables grows by 6 KB, its worker by 5. The window is a file beside the page (`ui/records.js`, 74 KB, 29 packed, of
+which 24 and 9 are the table of `builder-app-records-table.md`), loaded 3 seconds after the app is up. 2,000 rows with links, on a debug host: read 0.3 s, check 0.6 s, save 1.4 s, and the app draws once.

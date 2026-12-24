@@ -60,14 +60,29 @@ type Mark = { since: number; last?: number };
 const day = (now: number) => Math.floor(now / DAY_MS);
 const store = typeof localStorage === "undefined" ? undefined : localStorage;
 
+let cachedRaw: string | null | undefined;
+let cachedMarks: Record<string, Mark> = {};
+
 function read(): Record<string, Mark> {
   try {
-    const v: unknown = JSON.parse(store?.getItem(KEY) ?? "{}");
-    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, Mark>) : {};
-  } catch { return {}; }
+    const raw = store?.getItem(KEY) ?? null;
+    if (raw === cachedRaw) return cachedMarks;
+    const v: unknown = JSON.parse(raw ?? "{}");
+    cachedRaw = raw;
+    cachedMarks = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, Mark>) : {};
+    return cachedMarks;
+  } catch {
+    cachedRaw = undefined;
+    return {};
+  }
 }
 function write(marks: Record<string, Mark>): void {
-  try { store?.setItem(KEY, JSON.stringify(marks)); } catch { /* private window: this session only */ }
+  try {
+    const raw = JSON.stringify(marks);
+    store?.setItem(KEY, raw);
+    cachedRaw = raw;
+    cachedMarks = marks;
+  } catch { /* private window: this session only */ }
 }
 
 const counting = (): boolean => usageInfo.value?.enabled !== false;
@@ -133,5 +148,7 @@ export function watchLabUse(now: () => number = Date.now): () => void {
 
 /** Forget every record (a test, or the person clearing usage). */
 export function clearLabUse(): void {
+  cachedRaw = undefined;
+  cachedMarks = {};
   try { store?.removeItem(KEY); } catch { /* nothing to forget */ }
 }
