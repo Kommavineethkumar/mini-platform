@@ -128,6 +128,17 @@ it("keeps the words when a teammate changed the due date meanwhile, says so, and
   expect(writes).toEqual(["ben due 2027-01-08", "ben: @{u-asha} Slower than planned: waiting for photos\nNew due date: 8 January 2027\nStatus: Doing"]);
 });
 
+it("speaks of adding a due date to a task that has none", async () => {
+  row = task({ due: null });
+  say("asha", "@{u-ben} How is this going?");
+  const ben = await see("ben");
+  expect(button(ben, "Change the due date")).toBeUndefined();
+  await press(ben, "Add a due date");
+  await press(ben, "No due date");
+  await press(ben, "On track");
+  expect(writes).toEqual(["ben: @{u-asha} On track.\nStatus: Doing"]);
+});
+
 it("does not save the date twice when only the words were refused", async () => {
   say("asha", "@{u-ben} How is this going?");
   const ben = await see("ben");
@@ -227,6 +238,13 @@ it("says it on the card and in the walk, asks from a quiet card with one press, 
   expect(asha.querySelector('[data-t="t"] .t-how')?.textContent?.trim()).toBe("Slower than planned, Ben, today");
   expect(asha.querySelector(".lab-card .t-how")?.textContent?.trim()).toBe("Slower than planned, Ben, today");
   expect(asha.querySelector('[data-t="t"] .t-how svg')).not.toBeNull(); // never by colour alone
+
+  // He has just said it, so the card does not offer to ask him again until a day has passed.
+  expect(button(asha, `${ASK}: Launch page`)).toBeUndefined();
+  comments = comments.map((c) => ({ ...c, createdAt: c.createdAt - 25 * 3_600_000 }));
+  const priya = await board("priya", [row, other]);
+  expect(priya.querySelector('[data-t="t"] .t-how')?.textContent).toContain("Slower than planned, Ben");
+  expect(button(priya, `${ASK}: Launch page`)).toBeDefined();
 
   // Opened again on this device: known without a read.
   await act(() => render(null, asha));

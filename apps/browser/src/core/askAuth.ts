@@ -16,7 +16,8 @@
 import type { AskAnchor } from "./askAnchor";
 import { ASK_ANCHOR_FRESH_MS } from "./askAnchor";
 import { type AgentStep, dialogFromLine, stepCaused } from "./askDialog";
-import { registrableDomain, siteOfAddress } from "./prompts";
+import { type AuthPrompt, registrableDomain, siteOfAddress } from "./prompts";
+import { hostOf, securityOf } from "./url";
 
 /** How long the look at the page may take before the dialog goes on without a control (it is drawn at once either way). */
 export const AUTH_LOOK_MS = 600;
@@ -91,4 +92,16 @@ export function authFromLines(f: AuthFrom): { kind: "control" | "site"; text: st
   const s = authSiteLine(f);
   if (s) out.push({ kind: "site", text: s });
   return out;
+}
+
+export const AUTH_OPEN_LINE = "This connection is not secure. Other people on the network could read what you type here.";
+
+/**
+ * True when a password typed here would travel in the clear: basic sign-in (the only kind that sends it as it is) asked by the very
+ * host the tab is on, over plain http. Nothing is guessed for a proxy or for another host, whose connection the Browser can't see.
+ */
+export function authUnprotected(p: Pick<AuthPrompt, "host" | "scheme" | "isProxy">, pageUrl?: string): boolean {
+  if (p.isProxy || p.scheme !== "basic" || !pageUrl || securityOf(pageUrl) !== "insecure") return false;
+  const bare = (h: string) => h.trim().toLowerCase().replace(/^www\./, "").replace(/:80$/, "");
+  return bare(p.host) === bare(hostOf(pageUrl));
 }
