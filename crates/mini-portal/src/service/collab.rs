@@ -8,6 +8,8 @@
 
 #[path = "collab_asked.rs"]
 mod collab_asked;
+#[path = "collab_own.rs"]
+mod collab_own;
 #[path = "collab_picks.rs"]
 mod collab_picks;
 #[path = "collab_merge.rs"]
@@ -479,6 +481,10 @@ fn send_with_limit(
     let asked_room = if asked && collab_asked::needs_room(&ops, &user.id) { tx.collab_entries_since(&room.key, 0)? } else { Vec::new() };
     let picks = collab_picks::is_picks_room(p);
     let mut picks_full = None;
+    let own = !closing_workshop && collab_own::has_own(p);
+    // The room as it stood when it was first read, and what this request has taken out of it.
+    let (own_room, mut taken) = (std::cell::OnceCell::<Vec<CollabEntryRow>>::new(), std::collections::HashSet::new());
+    let leaving: std::collections::HashSet<String> = if own { ops.iter().flatten().filter_map(|op| match op { Op::Del { id, .. } => Some(id.clone()), _ => None }).collect() } else { Default::default() };
     let (mut applied, mut rejected, mut numbered) = (Vec::new(), Vec::new(), Vec::new());
     let (mut batch_delta_count, mut batch_delta_bytes) = (0i64, 0i64);
     for (i, op) in ops.into_iter().enumerate() {
@@ -521,6 +527,20 @@ fn send_with_limit(
             };
             let question = collab_picks::Question { message: tx.message_by_id(message)?.filter(|m| m.removed_at.is_none()), ask, full };
             if !collab_picks::theirs(&question, &user.id, &key, live, tomb, now) {
+                rejected.push(json!({"i": i, "code": "not_yours"}));
+                continue;
+            }
+        }
+        if own && ns == "e" {
+            // Reading fails only when the database does, and then the write after this fails too.
+            let tx = std::cell::RefCell::new(&mut *tx);
+            let entry = |id: &str| tx.borrow_mut().collab_entry(&room.key, "e", id).ok().flatten().filter(|row| !row.tomb);
+            let all = || {
+                let rows = own_room.get_or_init(|| tx.borrow_mut().collab_entries_since(&room.key, 0).unwrap_or_default());
+                rows.iter().filter(|e| e.ns == "e" && !e.tomb && !taken.contains(&e.key)).collect()
+            };
+            let around = collab_own::Around { entry: &entry, all: &all, leaving: &|id| leaving.contains(id), manages: perm::allowed(&roles, Perm::ManageCollab), now };
+            if !collab_own::theirs(p, &user.id, &key, live, tomb, &around) {
                 rejected.push(json!({"i": i, "code": "not_yours"}));
                 continue;
             }
@@ -582,6 +602,7 @@ fn send_with_limit(
         tx.collab_put_entry_raw(&room.key, &row, &val_json, &fv_json)?;
         // `at` is the portal's clock: after a restore the writer compares it with the restored entry's `at` (same clock)
         // to tell a write of its own the backup lost from a newer one by someone else.
+        if own && tomb { taken.insert(row.key.clone()); }
         let mut receipt = json!({"i": i, "seq": seq, "at": now});
         if row.value != original_value { receipt["value"] = row.value.clone(); }
         applied.push(receipt);
@@ -613,7 +634,7 @@ fn send_with_limit(
 }
 
 /// Whether an entry is `user`'s to write. Every entry is, but what a person said in a poll or a look back (collab_asked.rs), what
-/// belongs to a question in a discussion (collab_picks.rs) and
+/// belongs to a question in a discussion (collab_picks.rs), what else is one person's own (collab_own.rs) and
 /// their own switch among the team's rules (`off-<userId>`, docs/design/team-rules.md): only they say whether rules run for what they do.
 fn theirs(p: &RoomPath, ns: &str, key: &str, user: &User) -> bool {
     p.app_id != "core" || p.room != "rules" || ns != "e" || key.strip_prefix("off-").is_none_or(|id| id == user.id)
