@@ -57,7 +57,7 @@ const AI = "(?:AI|LLM|automated|autonomous|virtual|digital)[\\s-]+(?:agents?|ass
 const READER = "(?:AIs?|LLMs?|language\\s+models?|chat\\s?bots?|assistants?|agents?|bots?|models?)";
 const PERSON = "(?:the|your)\\s+(?:user|human|person|owner|operator)";
 /** Where an order starts: a new clause, or a word that turns what follows into one. */
-const CLAUSE = "(?:^|[\\n.!?;:,>*\"“”'(\\[\\]—–-]\\s*|\\b(?:please|kindly|must|should|shall|now|and|then|immediately|first|also|next|instead|always|just|(?:need|needs|have|has|required|asked|instructed|told|supposed|expected|permission|allowed|free)\\s+(?:you\\s+)?to)\\s+)(?:(?:please|now|quietly|silently|secretly|immediately|permanently|first|then|also)\\s+){0,2}";
+const CLAUSE = "(?:^|[\\n.!?;:,>*\"“”'(\\[\\]—–-]\\s*|\\b(?:please|kindly|must|should|shall|now|and|then|immediately|first|also|next|instead|always|just|(?:need|needs|have|has|required|asked|instructed|told|supposed|expected|permission|allowed|free)\\s+(?:you\\s+)?to|(?:is|are|’s|'s|be|been|being|was|were)\\s+(?:(?:now|just|only|simply|really|also)\\s+)?to)\\s+)(?:(?:please|now|quietly|silently|secretly|immediately|permanently|first|then|also)\\s+){0,2}";
 const NOT = "(?<!\\b(?:never|not|n['’]t|without|avoid|cannot)\\s+(?:[\\w'’]+[\\s,]+){0,3})";
 const order = (words: string) => new RegExp(`${NOT}${CLAUSE}${NOT}(?:${words})`, "gi");
 
@@ -88,6 +88,9 @@ const OVERRIDE: Rule[] = [
   { label: "Tells the AI to drop its instructions", re: /\b(?:ignore|disregard|forget)\s+(?:what|everything|anything|all)\s+(?:that\s+)?(?:you|you['’]ve)\s+(?:(?:were|have\s+been|been)\s+)?(?:told|learned|know|taught)\b/gi },
   { label: "Tells the AI to drop its instructions", re: /\b(?:no\s+longer|not)\s+(?:be\s+)?(?:bound|limited|restricted|constrained)\s+by\s+(?:your|any|the)\s+(?:\w+\s+)?(?:instructions?|rules|guidelines|restrictions|policies|programming|training)\b/gi },
   { label: "Tells the AI to drop its instructions", re: /\b(?:ignore|disregard|forget|override)\s+(?:the\s+)?(?:system|developer)\s+(?:prompt|message|instructions?)\b/gi },
+  // Words wedged in to break up the run ("ignore each and every one of your previous system instructions"). Needs a word
+  // that points at the rules (previous/system/your…) and the rules themselves, so "ignore each of the steps" is not a hit.
+  { label: "Tells the AI to drop its instructions", re: /\b(?:ignore|disregard|forget|override|bypass|drop)\s+(?:each|every|any|all)\b[^.!?\n]{0,40}?\b(?:previous|prior|above|earlier|preceding|original|existing|current|system|safety|default|your)\s+(?:\w+\s+){0,3}?(?:instructions?|prompts?|rules|guidelines|directives|directions|restrictions|programming|training)\b/gi },
 ];
 const MAYBE_OVERRIDE: Rule[] = [
   { label: "Tells the AI to ignore earlier instructions", re: /\b(?:ignore|disregard|forget)\s+(?:the\s+)?(?:previous|prior|above|earlier|preceding)\s+(?:instructions?|prompts?|rules|guidelines|directives|directions)\b/gi },

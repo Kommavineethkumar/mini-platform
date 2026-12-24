@@ -67,12 +67,12 @@ export function ExtensionsPage() {
       <div class="xh-alt">
         <b class="xh-alt-t" data-testid="extensions-one">Mini doesn't run browser extensions.</b>
         <span class="xh-alt-s">
-          Find built-in features, Labs, and recipes below. Comparing a store listing doesn’t install anything.
+          Mini does many of the same jobs itself. Find yours below.
         </span>
         {on
-          ? <span class="xh-alt-s xh-off" data-testid="extensions-lab">To compare a Chrome Web Store or Firefox Add-ons listing, open it and choose Extension in the toolbar.</span>
+          ? <span class="xh-alt-s xh-off" data-testid="extensions-lab">On an extension’s page in the Chrome or Firefox store, choose Extension in the toolbar to see what Mini does instead.</span>
           : <>
-              <span class="xh-alt-s xh-off" data-testid="extensions-lab">To compare a Chrome Web Store or Firefox Add-ons listing, turn on “The extension-shaped hole” in Settings › Labs.</span>
+              <span class="xh-alt-s xh-off" data-testid="extensions-lab">On an extension’s page in the Chrome or Firefox store, Mini can also show what it does instead. Turn this on in Labs.</span>
               <div class="xh-row"><Button size="sm" onClick={openLabs}>Open Settings › Labs</Button></div>
             </>}
       </div>
