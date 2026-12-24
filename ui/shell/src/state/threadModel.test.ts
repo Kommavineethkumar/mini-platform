@@ -360,6 +360,8 @@ describe("paneMap", () => {
     const l: ShellLayout = { mode: 2, items: [item("a", "core", { viewId: "settings" }), item("b", NOTES)] };
     const namer = (appId: string, viewId: string) => (appId === "core" ? ({ settings: "Settings" })[viewId] ?? viewId : name(appId));
     expect(paneMap(l, "a", [], namer).cells.map((c) => c.title)).toEqual(["Settings", "Notes"]);
+    // A page that shows something of its own is named from the pane, which comes third.
+    expect(paneMap(l, "a", [], (_app, _view, it) => `pane ${it.id}`).cells.map((c) => c.title)).toEqual(["pane a", "pane b"]);
   });
 
   describe("paneOf", () => {

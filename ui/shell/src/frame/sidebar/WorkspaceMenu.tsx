@@ -9,6 +9,7 @@ import { TeamMark } from "./TeamMark";
 import { WorkspaceMenuItem } from "./WorkspaceMosaic";
 import { keyFor, shortcutOs } from "../../state/shortcuts";
 import { formatChord, workspaceGoCommand, WORKSPACE_JUMPS } from "../../state/shortcutsModel";
+import { canSplitWorkspaces, openOtherWorkspace, otherWorkspaces } from "../../state/otherWorkspace";
 import { orderedWorkspaces, stepWorkspace } from "../../state/workspaceStep";
 import { MORE_LABEL, useMoreFold } from "../menuFold";
 
@@ -83,6 +84,7 @@ export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?
       {order.length > 1 && <>
         <MenuItem icon="right" shortcut={keyOf("workspaceNext")} onClick={() => { onClose(); void stepWorkspace(1); }}>Next workspace</MenuItem>
         <MenuItem icon="left" shortcut={keyOf("workspacePrev")} onClick={() => { onClose(); void stepWorkspace(-1); }}>Previous workspace</MenuItem>
+        {canSplitWorkspaces.value && <MenuItem icon="beside" onClick={() => { onClose(); openOtherWorkspace(order.length === 2 ? { context: otherWorkspaces.peek()[0]?.context } : {}); }}>Show another workspace beside this</MenuItem>}
         <MenuSep />
       </>}
       <MenuItem icon="plus" onClick={() => { onClose(); newWorkspaceOpen.value = true; }}>New local workspace…</MenuItem>

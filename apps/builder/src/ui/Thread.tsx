@@ -10,7 +10,7 @@ import type { Asked } from "../core/askabout";
 import { planForPeople } from "../core/app/planread";
 import { holdLine, type LineHold, type LinedUp, MAX_LINED_UP } from "../core/lineUp";
 import type { CapDraft, Turn } from "../core/types";
-import type { BuildStep } from "./BuildProgress";
+import { type BuildStep, plainFailure } from "./BuildProgress";
 import { pressLine, pressRows, type StepsRead } from "../core/planSteps";
 import { useEnterSend } from "./useEnterSend";
 
@@ -108,6 +108,16 @@ export interface ThreadProps {
   lineUp?: ThreadLineUp;
   /** Plan first: a question Builder asked in place of making the app. Shown as the newest thing in the chat until it is answered. */
   question?: ThreadQuestion;
+  /** The last ask came to nothing. It stays in the chat, with why and a way on, until something else is sent. */
+  unsent?: ThreadUnsent;
+}
+
+/** An ask that changed nothing: what was asked, and why in plain words. */
+export interface ThreadUnsent {
+  ask: string;
+  message: string;
+  /** Send it again. Absent when the stage already offers that (no app was made at all). */
+  onRetry?: () => void;
 }
 
 /** Line up changes (Labs) as the chat shows it (core/lineUp.ts). */
@@ -253,17 +263,17 @@ function LineView({ line, running }: { line: ThreadLineUp; running: boolean }) {
   );
 }
 
-function TurnView({ turn, last, current, undone, problem, running, onUndo, onShowChanges, onGoTo, onFix, onAnother, onReuse, where }: {
-  turn: Turn; last: boolean; current: boolean; undone: boolean; problem?: string; running: boolean; onReuse?: () => void;
+function TurnView({ turn, version, last, current, undone, problem, running, onUndo, onShowChanges, onGoTo, onFix, onAnother, onReuse, where }: {
+  turn: Turn; version: number; last: boolean; current: boolean; undone: boolean; problem?: string; running: boolean; onReuse?: () => void;
   onUndo?: () => void; onShowChanges?: (turn: Turn) => void; onGoTo?: () => void; onFix?: () => void; onAnother?: () => void;
   where?: ThreadWhere;
 }) {
   const reply = turn.say || (turn.status === "stopped" ? "Stopped." : "Updated your app.");
   const failed = last && current && turn.status === "failed";
   const asked = splitPointed(turn.ask);
+  const changed = turn.parent !== turn.sha;
   return (
-    <article class="bd-turn" aria-current={current ? "step" : undefined}>
-      {(current || undone) && <p class="muted small">{current ? "Current draft" : "Undone"}</p>}
+    <article class={`bd-turn${undone ? " bd-turn-undone" : ""}`} aria-current={current ? "step" : undefined}>
       <div class="bd-turn-askrow">
         {onReuse && asked.said.trim() && <span class="bd-turn-reuse"><IconButton icon="rotate-left" size={12} label="Put this ask back in the box" onClick={onReuse} /></span>}
         <p class="bd-turn-ask">{asked.said}</p>
@@ -277,23 +287,28 @@ function TurnView({ turn, last, current, undone, problem, running, onUndo, onSho
         </p>
       )}
       <PlanView plan={turn.plan} />
-      {turn.at > 0 && (
-        <time class="bd-turn-when muted" dateTime={new Date(turn.at).toISOString()} title={new Date(turn.at).toLocaleString()}>{ago(turn.at)}</time>
-      )}
       {failed && (
         <div class="bd-turn-problem">
           <p class="bd-turn-line"><span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={14} /></span><span>{problem ? `Something's still wrong: ${problem}` : "Something's still wrong."}</span></p>
-          {onFix && <Button size="sm" onClick={onFix} disabled={running}>Try to fix it</Button>}
+          <div class="bd-turn-foot">
+            {onFix && <Button size="sm" onClick={onFix} disabled={running}>Try to fix it</Button>}
+            {onUndo && <Button kind="ghost" size="sm" onClick={onUndo} disabled={running}>Undo this</Button>}
+          </div>
         </div>
       )}
-      {((last && current && onUndo) || onShowChanges || onGoTo || onAnother) && (
-        <div class="bd-turn-foot">
-          {last && current && onUndo && <Button size="sm" onClick={onUndo} disabled={running}>Undo this</Button>}
-          {onGoTo && <Button size="sm" onClick={onGoTo} disabled={running}>Go back to this version</Button>}
-          {onShowChanges && turn.parent !== turn.sha && <Button kind="ghost" size="sm" onClick={() => onShowChanges(turn)}>Show changes</Button>}
-          {onAnother && <Button kind="ghost" size="sm" onClick={onAnother} disabled={running}>Try another way</Button>}
-        </div>
-      )}
+      {/* One quiet line per change: which version it made, when, and what only the chat can do with it. Undo is the header's. */}
+      <div class="bd-turn-meta">
+        <span class="bd-turn-version num">Version {version}</span>
+        {(current || undone) && <span class="bd-turn-state">{current ? "On screen" : "Undone"}</span>}
+        {turn.at > 0 && (
+          <time class="bd-turn-when" dateTime={new Date(turn.at).toISOString()} title={new Date(turn.at).toLocaleString()}>{ago(turn.at)}</time>
+        )}
+        <span class="bd-turn-acts">
+          {onShowChanges && changed && <button type="button" class="bd-turn-act" onClick={() => onShowChanges(turn)}>Show changes</button>}
+          {onGoTo && <button type="button" class="bd-turn-act" aria-label="Go back to this version" title={`Go back to version ${version}. Later versions stay, undone.`} onClick={onGoTo} disabled={running}>Go back</button>}
+          {onAnother && <button type="button" class="bd-turn-act" onClick={onAnother} disabled={running}>Try another way</button>}
+        </span>
+      </div>
     </article>
   );
 }
@@ -322,7 +337,7 @@ export function lastAsk(turns: readonly Pick<Turn, "ask">[]): string | undefined
   return undefined;
 }
 
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, top, ask, lineUp, question: planQuestion, where }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, top, ask, lineUp, question: planQuestion, where, unsent }: ThreadProps) {
   const [text, setText] = useState("");
   const lineFull = (lineUp?.waiting.length ?? 0) >= MAX_LINED_UP;
   const send = () => {
@@ -381,7 +396,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   useEffect(() => {
     const log = logRef.current;
     if (log) log.scrollTop = log.scrollHeight;
-  }, [turns.length, running?.progress, running?.approval, running?.uses, problem, lineUp?.waiting.length, lineUp?.hold, planQuestion?.question]);
+  }, [turns.length, running?.progress, running?.approval, running?.uses, problem, lineUp?.waiting.length, lineUp?.hold, planQuestion?.question, unsent?.message]);
 
   const lastIndex = turns.length - 1;
   const last = turns[lastIndex];
@@ -416,7 +431,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
       {top}
       <div class="bd-thread-log" role="log" aria-live="polite" ref={logRef}>
         {turns.map((turn, i) => [
-          <TurnView key={turn.id} turn={turn} last={i === lastIndex} current={i === head} undone={i > head} problem={problem}
+          <TurnView key={turn.id} turn={turn} version={i + 1} last={i === lastIndex} current={i === head} undone={i > head} problem={problem}
             running={running !== undefined} onUndo={onUndo} onShowChanges={onShowChanges} onFix={onFix}
             onGoTo={onGoTo && canGoTo?.(i) ? () => onGoTo(i) : undefined}
             onReuse={() => fill({ id: "follow-up", ask: splitPointed(turn.ask).said, why: "" })}
@@ -436,7 +451,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
           </article>
         )}
         {ask?.problem && !ask.answering && <p class="bd-asked-problem" role="status">{ask.problem}</p>}
-        {offer.length > 0 && (
+        {offer.length > 0 && !unsent && (
           <ChipGroup class="bd-turn-next" label={ideas ? "Ideas from your app" : "Ideas for a next change"}>
             {offer.map((idea) => (
               <Chip key={idea.ask} size="sm" {...(idea.why ? { title: idea.why, icon: "wand" } : {})} onClick={() => fill(idea)}>{idea.ask}</Chip>
@@ -490,6 +505,21 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             </div>
           </article>
         )}
+        {unsent && !running && !planQuestion && (
+          <article class="bd-turn bd-turn-unsent" role="status">
+            <p class="bd-turn-ask">{splitPointed(unsent.ask).said}</p>
+            <PointedLine names={splitPointed(unsent.ask).pointed} />
+            {unsent.onRetry ? (
+              <div class="bd-turn-problem">
+                <p class="bd-turn-line"><span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={14} /></span><span><b>That change didn't go through.</b> {plainFailure(unsent.message)}</span></p>
+                <div class="bd-turn-foot">
+                  <Button size="sm" onClick={unsent.onRetry}>Try again</Button>
+                  <Button kind="ghost" size="sm" onClick={() => fill({ id: "follow-up", ask: splitPointed(unsent.ask).said, why: "" })}>Change what I asked</Button>
+                </div>
+              </div>
+            ) : <p class="bd-turn-line muted"><span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={14} /></span><span>This didn't work, so there is no app yet.</span></p>}
+          </article>
+        )}
         {lineUp && <LineView line={lineUp} running={running !== undefined} />}
       </div>
       {pinned.length > 0 && (
@@ -536,6 +566,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             <Button kind="ghost" size="sm" class="bd-ask-btn" title="Clear what you typed"
               onClick={() => { setText(""); boxRef.current?.querySelector("textarea")?.focus(); }}>Clear</Button>
           )}
+          <span class="grow" />
           {ask && !running && (
             <Button kind="ghost" size="sm" class="bd-ask-btn" onClick={question} disabled={!text.trim() || Boolean(ask.answering)}
               title="Ask about your app without changing it">Ask</Button>

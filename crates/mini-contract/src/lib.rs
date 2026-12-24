@@ -26,10 +26,12 @@ pub use widgets::{normalize_widget_style, RunStats, WidgetClaim, WidgetDetail, W
 pub mod redaction; // AK9: presentation levels, the one redaction function for widget output
 pub mod topbar; // AK17: the `topbar` block, fixed top-bar actions
 pub mod topbar_activities; // AK18: proactive top-bar activities, triggers, limits, DND, presentation
+pub mod launcher; // commands a package adds to the launcher
 pub mod language_pack; // CR IDE4: the `pack.languagePack` block of language packs
 pub mod background; // AK11: the `background` block, triggers and budgets of services and background work
 pub use background::{BackgroundBlock, BackgroundTrigger};
 pub mod events_allowlist; // AK11/AK18: the one registry of host events third-party code may subscribe to
+pub use launcher::{LauncherArgument, LauncherBlock, LauncherCommand, LauncherOption};
 pub use topbar::{TopbarAction, TopbarBlock};
 pub mod sidebar_privacy; // AK9 gap (phase 3): `private` marks on sidebar rows, the app's `shell.sidebar` privacy declaration
 pub mod suggestions; // AK10: widget suggestions, `relevance` rules of widget surfaces
@@ -189,6 +191,10 @@ pub struct Manifest {
     /// `true` counts; any other value reads as false so a malformed value never refuses an install.
     #[serde(default, deserialize_with = "lenient_true", skip_serializing_if = "std::ops::Not::not")]
     pub needs_computer: bool,
+    /// The app's own capabilities it cannot do its job without (CONTRACT § 2 "Requires"). Every id is one the manifest also
+    /// declares; it grants nothing. The Library says so before an install when this computer does not offer one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requires: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_host: Option<String>,
     /// The newest Mini this app works with (inclusive, plain semver); see `min_host`.
@@ -253,6 +259,9 @@ pub struct Manifest {
     /// Fixed top-bar actions shown while the app is focused (AK17, `topbar.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub topbar: Option<TopbarBlock>,
+    /// Commands the package adds to the launcher (CONTRACT § 2 "Launcher commands", `launcher.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launcher: Option<LauncherBlock>,
     /// A short note the shell shows once to each person the first time they open this version (Labs: First look). Plain text
     /// only, shown as text and never as markup or links; it grants nothing and runs nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -780,6 +789,14 @@ impl Manifest {
                 return Err(MiniError::invalid(format!("action {} uses a worker but entry.worker is missing", a.id)));
             }
         }
+        for (i, id) in self.requires.iter().enumerate() {
+            if self.declares(id).is_none() {
+                return Err(MiniError::invalid(format!("requires names {id}, which is not one of this app's capabilities: add it to capabilities, or take it out of requires")));
+            }
+            if self.requires[..i].contains(id) {
+                return Err(MiniError::invalid(format!("requires lists {id} twice")));
+            }
+        }
         for c in &self.capabilities {
             if !CAPABILITIES.contains(&c.id.as_str()) {
                 return Err(MiniError::invalid(format!("unknown capability {}", c.id)));
@@ -805,6 +822,7 @@ impl Manifest {
         self.validate_retention()?;
         self.validate_surfaces()?;
         self.validate_topbar()?;
+        self.validate_launcher()?;
         self.validate_intro()?;
         self.validate_background()?;
         self.validate_widget_privacy()?;
@@ -1801,6 +1819,23 @@ mod tests {
         assert_eq!(m.declares("net.fetch").unwrap().constraints["hosts"][0], "a.example.com");
         let back: Manifest = serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
         assert_eq!(back, m);
+    }
+
+    #[test]
+    fn requires_names_only_declared_capabilities_once() {
+        let with = |v: Value| {
+            let mut raw = serde_json::to_value(sample()).unwrap();
+            raw["requires"] = v;
+            serde_json::from_value::<Manifest>(raw)
+        };
+        let declared = sample().capabilities[0].id.clone();
+        let ok = with(serde_json::json!([declared])).unwrap();
+        ok.validate().unwrap();
+        assert_eq!(serde_json::to_value(&ok).unwrap()["requires"], serde_json::json!([declared]));
+        assert!(serde_json::to_value(sample()).unwrap().get("requires").is_none(), "left out when empty");
+        assert!(with(serde_json::json!(["host.desktop"])).unwrap().validate().unwrap_err().to_string().contains("requires names host.desktop"));
+        assert!(with(serde_json::json!([declared, declared])).unwrap().validate().unwrap_err().to_string().contains("twice"));
+        assert!(with(serde_json::json!("host.pty")).is_err(), "a list, not one id");
     }
 
     #[test]

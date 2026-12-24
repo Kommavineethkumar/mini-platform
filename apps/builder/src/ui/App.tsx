@@ -135,6 +135,9 @@ const NARROW_PX = 720;
 /** The chat column's width on the working screen: where it starts, its limits and one arrow-key step. */
 export const THREAD_WIDTH = { start: 360, min: 300, max: 480, step: 20 } as const;
 
+/** What a narrow working screen shows above the box: the app or the chat. */
+type WorkSide = "app" | "chat";
+
 /** Whether the window is narrower than NARROW_PX, kept up to date as it is resized. */
 function useNarrow(): boolean {
   const [narrow, setNarrow] = useState(() => window.innerWidth < NARROW_PX);
@@ -288,6 +291,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [backArrival, setBackArrival] = useState<TrailArrival | null>(null);
   const [sendNote, setSendNote] = useState<string | null>(null);
   const narrow = useNarrow();
+  // A narrow window shows the app or the chat. It opens on the app, and turns to the chat when only the person can go on: a
+  // question, something to allow, or a change that came to nothing (with no app yet, the stage says so).
+  const [side, setSide] = useState<WorkSide>("app");
+  const needsAnswer = Boolean(planAsk || running?.uses || running?.approval?.length);
+  useEffect(() => { if (needsAnswer || (unsent && currentDraft.current?.app)) setSide("chat"); }, [needsAnswer, unsent]);
+  useEffect(() => { if (running?.ask) setSide("app"); }, [running?.ask]);
   const [lens, setLens] = useState<Lens>("build");
   const [file, setFile] = useState<FileKey>("view");
   const [theme, setTheme] = useState<"light" | "dark">(host.theme());
@@ -1546,15 +1555,16 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   }
 
   if (working) {
+    const versionNow = (draft.app?.head ?? -1) + 1;
     const view = host.openView;
     const access = modelStatus?.access;
     const style = { "--bd-thread-w": `${threadWidth}px` };
     return (
-      <div class={`bd bd-working${embedded ? " embedded" : ""}${narrow ? " bd-narrow" : ""}`} style={style}>
-        <Header showStart={noCode} name={activeTitle} onRename={(name) => { const d = currentDraft.current; if (d) update({ ...d, name }); }}
+      <div class={`bd bd-working${embedded ? " embedded" : ""}${narrow ? " bd-narrow" : ""}`} style={style} {...(narrow ? { "data-side": side } : {})}>
+        <Header name={activeTitle} {...(versionNow > 0 ? { version: `Version ${versionNow}` } : {})} onRename={(name) => { const d = currentDraft.current; if (d) update({ ...d, name }); }}
           canUndo={turnUndoable} canRedo={turnRedoable}
           onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")}
-          scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop, send: Boolean(draft.app && view) }}
+          scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop, send: Boolean(draft.app && view), empty: !draft.app && !draft.visual }}
           onOpen={openMore} onSend={(to) => { void sendApp(to); }}
           publish={<PublishMenu draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { update(d); save(); }}
             install={host.install} installed={host.installed} share={host.share} onFix={send}
@@ -1573,7 +1583,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           ask={askSession.canAsk ? { busy: askSession.busy, onAsk: askSession.send, places: askSession.places, chosen: askSession.chosen, onToggle: askSession.toggle } : null}
           questions={askSession.questions} asked={askSession.said} notesFrom={notesFrom?.project === draft.projectId ? notesFrom : null} />}
         {whereIs.sheet}
-        {/* One banner at a time: model access first, then an ask that came to nothing. */}
+        {/* One banner at a time. An ask that came to nothing is said in the chat, where its words are. */}
         {access === "none" ? (
           <Banner tone="info" role="status" title="Builder needs a model to write apps."
             action={view && <Button size="sm" onClick={() => view({ app: "core", view: "settings", params: { section: "models" } })}>Choose a model</Button>} />
@@ -1585,17 +1595,19 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ) : sendNote ? (
           <Banner tone="warn" role="status" title={sendNote}
             action={<Button size="sm" onClick={() => setSendNote(null)}>Dismiss</Button>} />
-        ) : unsent && !running && draft.app ? (
-          <Banner tone="warn" role="status" title="That change didn't go through."
-            action={<Button size="sm" onClick={() => send(unsent.ask)}>Try again</Button>}>
-            {unsent.message}
-          </Banner>
         ) : null}
+        {narrow && (
+          <div class="bd-work-side">
+            <Segmented<WorkSide> label="Show" value={side} onChange={setSide}
+              items={[{ value: "app", label: "App" }, { value: "chat", label: needsAnswer ? "Chat, answer needed" : "Chat" }]} />
+          </div>
+        )}
         <div class="bd-work">
           <Thread turns={draft.app?.turns ?? []} head={draft.app?.head ?? -1} running={running} problem={problem}
             {...(planAsk && !draft.app && planAsk.project === draft.projectId
               ? { question: { ask: planAsk.ask, question: planAsk.question, onSkip: () => { void runAsk(planAsk.ask, currentDraft.current ?? draft, undefined, {}); } } }
               : {})}
+            {...(unsent && !running ? { unsent: { ask: unsent.ask, message: unsent.message, ...(draft.app ? { onRetry: () => send(unsent.ask) } : {}) } } : {})}
             onSend={sendPointed} {...(ideas ? { ideas } : {})} {...(pointLab ? { pins, onUnpin: (path: string) => setPins((now) => now.filter((p) => p.path !== path)) } : {})} onStop={stop} onUndo={undoTurn} onFix={() => send(fixAsk)}
             onShowChanges={(t) => { const i = draft.app?.turns.findIndex((x) => x.id === t.id) ?? -1; if (i >= 0) setChangesAt(i); }}
             canGoTo={(i) => Boolean(draft.app && canGoTo(draft.app, i))} onGoTo={goToTurn}
@@ -1655,10 +1667,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                     busy={running && !running.approval && !running.uses ? <StageBusy step={running.step} watching={watchLab && watched.claims.length > 0} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} /> : undefined} />
                 : <div class="bd-build" role="status" aria-label="Loading your app"><Skeleton height={32} /><Skeleton height={240} /></div>)
               : running
-                ? <BuildStage step={running.step} detail={running.progress} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} />
+                ? <BuildStage step={running.step} detail={running.progress} plan={running.plan} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} />
                 : unsent
-                  ? <FailedStage message={unsent.message} retry={() => send(unsent.ask)} />
-                  : <EmptyStage />}
+                  ? <FailedStage message={unsent.message} retry={() => send(unsent.ask)}
+                      edit={() => setFillAsk((f) => ({ ask: splitPointed(unsent.ask).said, key: (f?.key ?? 0) + 1 }))} />
+                  : <EmptyStage asked={Boolean(planAsk)} />}
           </div>
         </div>
         {changesAt !== null && draft.app?.turns[changesAt] && (

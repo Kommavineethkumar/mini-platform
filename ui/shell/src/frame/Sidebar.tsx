@@ -34,7 +34,7 @@ import { wireGravity } from "../state/gravity";
 import { wireAttention } from "../state/attentionStore";
 import { growTiles } from "../state/growStore";
 import { closeMainWindow } from "./closeMain";
-import { stepWorkspace } from "../state/workspaceStep";
+import { usePinch, useSwipe } from "./useShellGestures";
 import { ArcList, PinButton, usePins } from "./sidebar/Arc";
 import { DayHeader, DayList } from "./sidebar/Day";
 import { StacksList } from "./sidebar/Stacks";
@@ -397,62 +397,10 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
     if (tabSearch?.open && !ev.ctrlKey && !ev.metaKey && ev.target.closest(".sb-item:is([data-entry], [data-closed]) > .sb-r")) setSearchOrigin(undefined);
   };
 
-  // Two-finger horizontal swipe (trackpad wheel) and touch swipe switch workspaces like Arc spaces/profiles.
-  const swipe = useRef<{ dx: number; at: number; locked: boolean; scrollBlocked: boolean | null; target: EventTarget | null; touchX: number; touchY: number; touchId: number | null }>({ dx: 0, at: 0, locked: false, scrollBlocked: null, target: null, touchX: 0, touchY: 0, touchId: null });
-  const hasHorizontalScroll = (target: EventTarget | null) => {
-    for (let el = target instanceof Element ? target : null; el && el !== root.current; el = el.parentElement) {
-      if (el.scrollWidth > el.clientWidth + 2 && /^(auto|scroll)$/.test(getComputedStyle(el).overflowX)) return true;
-    }
-    return false;
-  };
-  const onWheel = (ev: WheelEvent) => {
-    if (ev.ctrlKey || Math.abs(ev.deltaX) <= Math.abs(ev.deltaY)) return;
-    const now = Date.now();
-    const s = swipe.current;
-    // Fast-path during momentum decay after a switch: skip DOM scrollWidth/getComputedStyle checks completely
-    // and keep the gesture locked through inertial tail events so a single swipe never double-switches or flickers.
-    if (s.locked && now - s.at <= 240) {
-      s.at = now;
-      ev.preventDefault();
-      return;
-    }
-    if (now - s.at > 240 || s.target !== ev.target) {
-      s.locked = false;
-      s.dx = 0;
-      s.target = ev.target;
-      s.scrollBlocked = hasHorizontalScroll(ev.target);
-    }
-    if (s.scrollBlocked) return;
-    // Consume horizontal motion from the start so the browser cannot take it as history navigation.
-    ev.preventDefault();
-    s.at = now;
-    const scale = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? (root.current?.clientWidth || 252) : 1;
-    s.dx += ev.deltaX * scale;
-    if (Math.abs(s.dx) >= 48) {
-      const delta = s.dx > 0 ? 1 : -1;
-      s.dx = 0;
-      s.locked = true;
-      void stepWorkspace(delta);
-    }
-  };
-  const onTouchStart = (ev: TouchEvent) => {
-    const s = swipe.current;
-    s.touchId = null;
-    const touch = ev.touches.length === 1 ? ev.touches[0] : undefined;
-    if (!touch || hasHorizontalScroll(ev.target)) return;
-    s.touchId = touch.identifier;
-    s.touchX = touch.clientX;
-    s.touchY = touch.clientY;
-  };
-  const onTouchEnd = (ev: TouchEvent) => {
-    const s = swipe.current;
-    const touch = Array.from(ev.changedTouches).find((t) => t.identifier === s.touchId);
-    s.touchId = null;
-    if (!touch) return;
-    const dx = touch.clientX - s.touchX;
-    const dy = touch.clientY - s.touchY;
-    if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.5) void stepWorkspace(dx < 0 ? 1 : -1);
-  };
+  // A sideways swipe (trackpad or touch) switches workspaces, as Arc's spaces do, or what the person set it to
+  // (Settings › Shortcuts › Gestures). A pinch does nothing until it is assigned.
+  const swipe = useSwipe(root, "sidebar.swipe");
+  usePinch(root);
 
   // Docked, the sidebar is a Liquid Glass panel (liquid.css). The sheet is not: it floats over the panes, whose app
   // frames the webview draws above the native glass, so it keeps its own painted material.
@@ -466,7 +414,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
     </button>
   );
   return (
-    <aside ref={root} data-mini-region="shell.sidebar" data-mini-region-label="Sidebar" onWheel={onWheel} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onTouchCancel={() => { swipe.current.touchId = null; }} onMouseEnter={rail || peek ? onPeekEnter : undefined} onMouseDown={rail ? onPeekCancel : undefined} onMouseLeave={rail || peek ? (event) => onPeekLeave?.(event, !!((menu || entryMenu) && document.activeElement?.closest(POPOVER))) : undefined} onFocusOut={peek ? (event) => { if (!((menu || entryMenu) && event.relatedTarget instanceof Element && event.relatedTarget.closest(POPOVER))) onPeekBlur?.(event); } : undefined} tabIndex={sheet ? -1 : undefined} data-tint={sidebarTint.value} data-edge={peek ? currentPeekEdge() : undefined} class={`sidebar l-${lay}${sheet ? " sheet" : ""}${rail ? " rail" : ""}${GLASS && !sheet ? " glass" : ""}`} aria-label="Sidebar" role={modal ? "dialog" : undefined} aria-modal={modal ? "true" : undefined}
+    <aside ref={root} data-mini-region="shell.sidebar" data-mini-region-label="Sidebar" {...swipe} onMouseEnter={rail || peek ? onPeekEnter : undefined} onMouseDown={rail ? onPeekCancel : undefined} onMouseLeave={rail || peek ? (event) => onPeekLeave?.(event, !!((menu || entryMenu) && document.activeElement?.closest(POPOVER))) : undefined} onFocusOut={peek ? (event) => { if (!((menu || entryMenu) && event.relatedTarget instanceof Element && event.relatedTarget.closest(POPOVER))) onPeekBlur?.(event); } : undefined} tabIndex={sheet ? -1 : undefined} data-tint={sidebarTint.value} data-edge={peek ? currentPeekEdge() : undefined} class={`sidebar l-${lay}${sheet ? " sheet" : ""}${rail ? " rail" : ""}${GLASS && !sheet ? " glass" : ""}`} aria-label="Sidebar" role={modal ? "dialog" : undefined} aria-modal={modal ? "true" : undefined}
       data-covered={rail && sidebarSheet.value ? "" : undefined}
       data-glass={sheet ? undefined : ""} data-glass-id={sheet ? undefined : "sidebar"} data-glass-depth={sheet ? undefined : "1"} inert={locked || undefined} data-locked={locked ? "" : undefined}>
       <div class={`drag${TRAFFIC && !fullScreen.value ? " traffic" : ""}`} onMouseDown={windowDrag} data-mini-region="shell.sidebar.header" data-mini-region-label="Workspace header" data-rest-scope>
