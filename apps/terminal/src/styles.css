@@ -539,7 +539,7 @@ body { overflow: hidden; }
 .term .chatview .chat-start { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-4); }
 .term .chatview .chat-mark { color: var(--accent, currentColor); }
 .term .chatview .chat-composer { position: relative; padding: 0 var(--sp-4) var(--sp-3); }
-.term .chatview .chat-field { max-width: 720px; margin: 0 auto; display: flex; align-items: flex-end; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border-radius: var(--r-3xl); background: var(--field); box-shadow: var(--card-shadow); }
+.term .chatview .chat-field { max-width: 720px; margin: 0 auto; display: flex; align-items: flex-end; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border-radius: var(--r-3xl); background: var(--field); box-shadow: var(--field-ring), var(--card-shadow); }
 .term .chatview .chat-field:focus-within { box-shadow: 0 0 0 2px var(--focus-ring), var(--card-shadow); }
 /* Send is a filled round button once there is something to send, and Stop a solid square: as a bare outline it looked like a box to tick. */
 .term .chatview .chat-go { flex: none; display: inline-flex; }

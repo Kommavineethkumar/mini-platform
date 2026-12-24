@@ -691,7 +691,8 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
         {run.escalatedAt && <Banner role="note" icon="zap">Escalated to the primary model{run.escalationReason ? `: ${run.escalationReason}` : "."}</Banner>}
         {run.guard?.flagged && (
           <Banner tone="warn" role="alert" icon="shield">
-            {whoTried(run.guard.source)} tried to give the agent instructions ({run.guard.reasons.slice(0, 3).join(", ") || "flagged"}). The run went from {run.guard.downgradedFrom ?? "its mode"} to Ask for the rest of the task.
+            {whoTried(run.guard.source)} tried to give the agent instructions. {run.mode === "read" ? "The agent was told to ignore them." : "Mini asks you before each change for the rest of this task."}
+            {run.guard.reasons.length > 0 && <details><summary>What it said</summary>{run.guard.reasons.slice(0, 3).map((r) => <div key={r}>{r}</div>)}</details>}
           </Banner>
         )}
         {run.todo && run.todo.length > 0 && (planOn ? <PlanTodoList run={run} /> : <TodoList items={run.todo} expanded />)}

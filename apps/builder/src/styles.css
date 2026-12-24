@@ -84,7 +84,7 @@
 .bd-start-sub { font-size: var(--fs-lead); text-wrap: balance; }
 /* The box and its send row read as one field, raised off the ground: the row sits inside the field's frame, under the text. The
    shadow draws the edge; a line inside its edge shows focus, and contrast themes give it a border. Concentric: Make it has --r-in and sits 10px in. */
-.bd-start-box { display: flex; flex-direction: column; --bd-box-sh: var(--pop-shadow); padding: calc(var(--sp-05) + 1px) calc(var(--sp-15) + 1px) 1px; border: 0; border-radius: calc(var(--r-panel) + var(--r-xs)); background: var(--field); box-shadow: var(--bd-box-sh); }
+.bd-start-box { display: flex; flex-direction: column; --bd-box-sh: var(--pop-shadow); padding: calc(var(--sp-05) + 1px) calc(var(--sp-15) + 1px) 1px; border: 0; border-radius: calc(var(--r-panel) + var(--r-xs)); background: var(--field); box-shadow: var(--field-ring), var(--bd-box-sh); }
 :root[data-material="liquid"] .bd-start-box { --bd-box-sh: var(--card-shadow); }
 .bd-start-box:focus-within { box-shadow: inset 0 0 0 1px var(--focus-ring), var(--bd-box-sh); }
 .bd-start-box textarea { border: 0; background: none; resize: none; field-sizing: content; min-height: calc(var(--sp-12) + var(--sp-6)); max-height: 40vh; font-size: var(--fs-lead); }
@@ -211,7 +211,7 @@
 .bd-notes-offer { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); margin: var(--sp-15) var(--sp-3) 0; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-in); }
 .bd-notes-offer > p { margin: 0; }
 /* The box grows with what is typed (field-sizing), up to a third of the window; then it scrolls. */
-.bd-thread-composer { flex: none; display: flex; flex-direction: column; margin: var(--sp-2) var(--sp-3) var(--sp-3); border: 0; padding: 1px; border-radius: var(--r-panel); background: var(--field); box-shadow: var(--card-lift); }
+.bd-thread-composer { flex: none; display: flex; flex-direction: column; margin: var(--sp-2) var(--sp-3) var(--sp-3); border: 0; padding: 1px; border-radius: var(--r-panel); background: var(--field); box-shadow: var(--field-ring), var(--card-lift); }
 .bd-thread-composer:focus-within { box-shadow: inset 0 0 0 1px var(--focus-ring), var(--card-lift); }
 .bd-thread-composer > :first-child { min-width: 0; }
 .bd-thread-composer textarea { field-sizing: content; min-height: var(--sp-10); max-height: 33vh; border: 0; background: none; resize: none; }

@@ -136,6 +136,18 @@ export function carryOnNote(said: boolean): string {
     : "Your reply reached its length limit before you said anything. Give the answer now, and keep it short.";
 }
 
+/** How many times its step limit a run may go on for by itself (`RunOptions.goOn`), and the most steps of any run. */
+export const GO_ON_TIMES = 4;
+const MOST_STEPS = 200;
+
+/** The next step limit of a run that got on with its checklist since the last one, or nothing when it has to stop there. */
+export function nextLimit(limit: number, first: number, todo: readonly TodoItem[] | undefined, doneBefore: number): number | undefined {
+  const next = Math.min(limit + first, first * GO_ON_TIMES, MOST_STEPS);
+  const done = doneItems(todo);
+  return next > limit && done > doneBefore && done < (todo?.length ?? 0) ? next : undefined;
+}
+export const doneItems = (todo: readonly TodoItem[] | undefined): number => (todo ?? []).filter((t) => t.status === "done").length;
+
 /** From this many tool calls left on, the model is told how many there are. */
 export const FEW_STEPS = 3;
 /** A run shorter than this is too short for the warning to mean anything. */

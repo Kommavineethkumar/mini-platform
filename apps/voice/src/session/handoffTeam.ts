@@ -24,7 +24,7 @@ export interface HandoffTeam extends TeamPlace {
   removeAnswer(answer: string): Promise<void>;
   settle(handoff: string, question: string, settled: boolean): Promise<void>;
   /** The first to take a task has it; anyone after that is told through `onBeaten`. */
-  take(handoff: string, task: string): Promise<void>;
+  take(handoff: string, task: string): Promise</** I have it now, or will once there is a connection. */ boolean>;
   letGo(handoff: string, task: string): Promise<void>;
   /** Says that a task I took is done, or is not after all. Nothing for a task that is not mine. */
   finish(handoff: string, task: string, done: boolean): Promise<void>;
@@ -76,8 +76,8 @@ export async function openHandoffTeam(collab: Pick<MiniCollab, "scope" | "room">
     async settle(handoff, question, settled) { if (parseKey(handoff)?.author === me) await attempt(() => room.update(markKey(handoff, question), { v: 1, settled })); },
     async take(handoff, task) {
       // Nobody has it yet, or the portal refuses this: two people who press at once cannot both get it.
-      try { await room.update(takeKey(handoff, task), { v: 1, by }, { ifSeq: 0 }); }
-      catch (e) { if (codeOf(e) !== "collab_conflict") throw r.said(e); }
+      try { await room.update(takeKey(handoff, task), { v: 1, by }, { ifSeq: 0 }); return true; }
+      catch (e) { if (codeOf(e) !== "collab_conflict") throw r.said(e); return false; }
     },
     async letGo(handoff, task) {
       const e = room.get(takeKey(handoff, task));

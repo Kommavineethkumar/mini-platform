@@ -1,8 +1,11 @@
 import { Chip, Icon } from "@mini/kit";
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AGENT_APP_ID, actionProvided, isObj } from "../model";
 import { PICTURE_KEEP } from "../photo";
 import { TERM_KEYS, keyInput, type TermKey } from "../termkeys";
+import { isLong } from "@mini/sdk/write-down";
+import { keepsIn } from "../keep";
+import { KeepRow, KeepSaid, KeepSlot, useKeep } from "./KeepAs";
 import { PhotoButton, PhotoSaid, usePhotoSend } from "./SendPhoto";
 import type { RemoteCtl } from "./state";
 
@@ -49,6 +52,21 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
   // A photo goes from a phone to Pictures on the computer; there is nothing to send across on the computer itself.
   const photo = usePhotoSend(ctl);
   const photos = ctl.via !== "mini" && ctl.snapshot.apps.length > 0 && actionProvided(ctl.snapshot, PICTURE_KEEP);
+  // On a paired phone the words need not go to the Agent: they can be kept as a note, a task or an event (KeepAs.tsx).
+  const keeper = useKeep(ctl);
+  const [pasted, setPasted] = useState(false);
+  const keeps = ctl.via !== "mini" && !terminal && keepsIn(ctl.snapshot).length > 0;
+  const asks = ctl.snapshot.apps.some((a) => a.actions?.some((x) => x.id === "agent.ask.v1"));
+  const blank = !text.trim();
+  const box = useRef<HTMLTextAreaElement>(null);
+  // The box is one line until there is more in it.
+  useLayoutEffect(() => { const el = box.current; if (!el || !keeps) return; el.style.height = "auto"; if (el.scrollHeight) el.style.height = `${el.scrollHeight}px`; }, [text, keeps]);
+  const write = (v: string, whole = false) => {
+    setText(v);
+    if (keeper.said) keeper.hush();
+    if (!v.trim()) { setPasted(false); keeper.setSlot(null); } else if (whole) setPasted(isLong(v));
+  };
+  const clear = () => { setText(""); setPasted(false); setStatus(""); };
   // The chat this view keeps talking to: the one picked, or the one the last prompt started (not listed yet).
   const conversationId = terminal ? undefined : chosen?.id ?? (target || undefined);
   // The "Send to" picker only shows when there is a choice; with none, prompts start a new agent chat.
@@ -93,27 +111,40 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
     const result = await ctl.send({ op: "invoke_action", action: "terminal.input.v1", input: keyInput(chosen.id, key) }, `term-key:${key.id}`);
     setStatus(result.ok ? (result.status === "pending" ? "Accepted, waiting for approval" : here ? `Pressed ${key.label}` : `Pressed ${key.label} on your desktop`) : (result.error?.message ?? "Command failed"));
   };
+  const picker = hasChoice && (
+    <label class="field">
+      {keeps ? "Questions and commands go to" : "Send to"}
+      <select
+        aria-label={keeps ? "Questions and commands go to" : "Send to"}
+        value={target}
+        onChange={(e) => { setTarget(e.currentTarget.value); setArmed(""); }}
+      >
+        <option value="">New agent chat</option>
+        {target && !chosen && <option value={target}>This agent chat</option>}
+        {sessions.map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.title} · {s.kind === "terminal" ? "Terminal" : "Agent chat"}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  const followChip = (
+    <Chip
+      class="lo-follow"
+      pressed={follow}
+      title={here ? (follow ? "Mini shows the chat you prompt. Press to stop" : "Prompts run without switching what you see. Press to show the chat")
+        : follow ? "Following: your desktop shows the chat you prompt. Tap to stop" : "Not following: prompts run without switching your desktop. Tap to follow"}
+      onClick={() => setFollow(!follow)}
+    >{here ? "Show the chat" : follow ? "Following on desktop" : "Follow on desktop"}</Chip>
+  );
+  // A phone paired on the same network reads this page over plain http, where the browser lets no page read the clipboard.
+  const mayPaste = !!globalThis.navigator?.clipboard?.readText;
+  const off = busy || ctl.snapshot.hostOnline === false;
   return (
     <section class="deck-sec" aria-labelledby="send-h">
-      <header class="sec-head"><Icon name="upload" size={14} /><h2 id="send-h">{here ? "Send a prompt or command" : "Send to your desktop"}</h2></header>
-      {hasChoice && (
-        <label class="field">
-          Send to
-          <select
-            aria-label="Send to"
-            value={target}
-            onChange={(e) => { setTarget(e.currentTarget.value); setArmed(""); }}
-          >
-            <option value="">New agent chat</option>
-            {target && !chosen && <option value={target}>This agent chat</option>}
-            {sessions.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.title} · {s.kind === "terminal" ? "Terminal" : "Agent chat"}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+      <header class="sec-head"><Icon name={keeps ? "edit" : "upload"} size={14} /><h2 id="send-h">{keeps ? "Write it down" : here ? "Send a prompt or command" : "Send to your desktop"}</h2></header>
+      {!keeps && picker}
       {chosen?.preview && (
         <section aria-label="Recent session output">
           <pre class="lo-out">{chosen.preview}</pre>
@@ -126,46 +157,44 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
           ))}
         </div>
       )}
-      {!terminal && (
-        <Chip
-          class="lo-follow"
-          pressed={follow}
-          title={here ? (follow ? "Mini shows the chat you prompt. Press to stop" : "Prompts run without switching what you see. Press to show the chat")
-            : follow ? "Following: your desktop shows the chat you prompt. Tap to stop" : "Not following: prompts run without switching your desktop. Tap to follow"}
-          onClick={() => setFollow(!follow)}
-        >{here ? "Show the chat" : follow ? "Following on desktop" : "Follow on desktop"}</Chip>
-      )}
+      {!keeps && !terminal && followChip}
       <label class="field">
         {chosen?.kind === "terminal"
           ? "Command to run in this terminal"
-          : "Prompt, clipboard snippet or URL"}
+          : keeps ? <span class="sr-only">A note, a task, an event or a question for your computer</span> : "Prompt, clipboard snippet or URL"}
         <textarea
-          rows={3}
+          ref={box}
+          class={keeps ? "keep-in" : undefined}
+          rows={keeps ? 1 : 3}
           value={text}
-          onInput={(e) => setText(e.currentTarget.value)}
-          placeholder="Send a prompt, paste a snippet, or share a URL"
+          onInput={(e) => write(e.currentTarget.value)}
+          onPaste={(e) => { if (blank && isLong(e.clipboardData?.getData("text/plain") ?? "")) setPasted(true); }}
+          placeholder={keeps ? "A note, a task, an event, a question" : "Send a prompt, paste a snippet, or share a URL"}
         />
       </label>
-      <div class="row-btns">
-        <button
+      {keeps && !blank && <KeepRow ctl={ctl} keeper={keeper} text={text} pasted={pasted} ask={asks} off={off} onKept={clear} onAsk={() => void send()} />}
+      {keeps && !blank && <KeepSlot keeper={keeper} text={text} off={off} onKept={clear} />}
+      {!(keeps && (!blank || (!mayPaste && !photos))) && <div class="row-btns">
+        {(mayPaste || !keeps) && <button
           type="button"
           class="tb-btn"
           onClick={() => {
+            if (!mayPaste) { setStatus("Paste from your clipboard into the message field."); return; }
             void navigator.clipboard
               .readText()
-              .then(setText)
+              .then((v) => write(v, true))
               .catch(() =>
                 setStatus("Paste from your clipboard into the message field."),
               );
           }}
         >
-          Paste clipboard
-        </button>
+          {keeps ? "Paste" : "Paste clipboard"}
+        </button>}
         {photos && <PhotoButton photo={photo} disabled={ctl.snapshot.hostOnline === false} />}
-        <button
+        {!keeps && <button
           type="button"
           class="big-btn"
-          disabled={busy || !text.trim() || ctl.snapshot.hostOnline === false}
+          disabled={off || blank}
           onClick={() => void send()}
         >
           {busy
@@ -173,8 +202,10 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
             : chosen?.kind === "terminal"
               ? "Run command"
               : here ? "Send" : "Send to desktop"}
-        </button>
-      </div>
+        </button>}
+      </div>}
+      {keeps && picker}
+      {keeps && asks && !blank && followChip}
       {busy && ctl.source.cancel && (
         <button
           type="button"
@@ -191,6 +222,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
       <p role="status">
         {(busy && LIFECYCLE_WORDS[ctl.commandLifecycle]) || status}
       </p>
+      {keeps && <KeepSaid keeper={keeper} />}
       {photos && <PhotoSaid ctl={ctl} photo={photo} />}
     </section>
   );
