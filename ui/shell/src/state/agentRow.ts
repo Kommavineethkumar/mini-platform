@@ -1,46 +1,77 @@
-// Agent presence in the sidebar (flow TAB-22), the pure part. An agent run is a row with a live line: the step it is on, as
-// the app already publishes it (the Agent's run row title, AGT-02 `liveRowTitle`: "Comparing 212 rows…", else "Working…";
-// "Needs your approval" while it waits). A run that waits on the person wears a "Needs you" ring and floats to the top of its
-// list. Only published facts are read: a run row (`kind: "run"`) with `state.agent` is going while it is `loading` and waits on
-// the person while it is not (`isWaitingRun`, the rule state/drift.ts and state/attention.ts already use). No signals, no DOM.
+// Agent presence in the sidebar (flow TAB-22), the pure part. An agent run is a mark on the row of its chat: the row keeps its one
+// line, and the mark says how the run stands: going, waiting on the person, or stopped before it was done. The step it is on, as the
+// app publishes it (the Agent's run row title, AGT-02 `liveRowTitle`: "Comparing 212 rows…", else "Working…"; "Needs your approval"
+// while it waits), is in the row's tooltip and its spoken name. A run that waits floats to the top of its list. Only published facts
+// are read: a run row (`kind: "run"`) with `state.agent` is going while it is `loading` and waits on the person while it is not
+// (`isWaitingRun`, the rule state/drift.ts and state/attention.ts already use); one with no `agent` that is `unread` stopped (as
+// state/home.ts reads it). No signals, no DOM.
 import type { Node, SbEntry } from "./sidebarModel";
 
 /** A run an agent is at work in. */
 export const isLiveRun = (e: Pick<SbEntry, "kind" | "state">): boolean => e.kind === "run" && !!e.state?.agent && !!e.state.loading;
 /** A run that waits on the person (an approval): its app still marks it as the agent's, but it is not loading. */
 export const isWaitingRun = (e: Pick<SbEntry, "kind" | "state">): boolean => e.kind === "run" && !!e.state?.agent && !e.state.loading;
-const isAgentRun = (e: SbEntry) => isLiveRun(e) || isWaitingRun(e);
+/** A run that ended before it was done (interrupted, or failed), and that nobody has dealt with yet. */
+export const isStoppedRun = (e: Pick<SbEntry, "kind" | "state">): boolean => e.kind === "run" && !e.state?.agent && !e.state?.loading && !!e.state?.unread;
 
-/**
- * The run a row carries as its live line: the first child that is a going or waiting run of the same app (the Agent nests each
- * live run under its chat). The row then draws the run's title under its own and the run is not drawn a second time.
- */
+/** How a run stands. Each has a mark of its own shape (frame/sidebar/rows.tsx `RunMark`), never only a colour. */
+export type RunPhase = "working" | "needs" | "stopped";
+export const runPhase = (e: Pick<SbEntry, "kind" | "state">): RunPhase | null =>
+  isLiveRun(e) ? "working" : isWaitingRun(e) ? "needs" : isStoppedRun(e) ? "stopped" : null;
+
+/** The most pressing of several: what waits on the person, then what stopped, then what is going. */
+export const topPhase = (list: Iterable<Pick<SbEntry, "kind" | "state">>): RunPhase | null => {
+  let top: RunPhase | null = null;
+  for (const e of list) {
+    const p = runPhase(e);
+    if (p === "needs") return p;
+    if (p === "stopped" || (p && !top)) top = p;
+  }
+  return top;
+};
+
+/** The run a row carries as its mark: the first child that is such a run of the same app (the Agent nests each run under its chat). */
 export function liveRunOf(node: Node): Node | undefined {
-  return node.children.find((k) => k.entry.appId === node.entry.appId && isAgentRun(k.entry));
+  return node.children.find((k) => k.entry.appId === node.entry.appId && runPhase(k.entry) !== null);
+}
+
+const parentKey = (e: SbEntry): string => `${e.appId}\u001f${e.parentId}`;
+/** Every run a chat's row carries, by the chat's key, for the lists that do not nest (Tabs, Inbox, a project). */
+export function runsByChat(list: readonly SbEntry[]): ReadonlyMap<string, SbEntry> {
+  const out = new Map<string, SbEntry>();
+  for (const e of list) if (e.parentId && !e.redacted && runPhase(e) !== null && !out.has(parentKey(e))) out.set(parentKey(e), e);
+  return out;
+}
+/** A flat list without the runs whose chat is in it: the chat's row has their mark. Returns the same array when there are none. */
+export function withoutCarriedRuns(list: SbEntry[]): SbEntry[] {
+  const runs = runsByChat(list);
+  if (!runs.size) return list;
+  const carried = new Set<SbEntry>();
+  for (const e of list) { const run = e.kind === "run" ? undefined : runs.get(`${e.appId}\u001f${e.id}`); if (run) carried.add(run); }
+  return carried.size ? list.filter((e) => !carried.has(e)) : list;
 }
 
 /**
- * A run row drawn on its own, not under its chat (a flat list: Thread, Inbox, Sites' "Everything else"): its title is the step
- * and its subtitle names what it belongs to, so the row leads with the subtitle and puts the step on the live line. Never for
- * a redacted row (its placeholder has no subtitle anyway) or a run that names no parent.
+ * A run row drawn on its own, its chat not in the list: its title is the step and its subtitle names what it belongs to, so the row
+ * is named by the subtitle. Never for a redacted row (its placeholder has no subtitle anyway) or a run that names no parent.
  */
-export const runAlone = (e: SbEntry): boolean => isAgentRun(e) && !e.redacted && !!e.parentId && !!e.subtitle?.trim();
+export const runAlone = (e: SbEntry): boolean => runPhase(e) !== null && !e.redacted && !!e.parentId && !!e.subtitle?.trim();
 
-/** What an entry row draws for agent presence; null when the row has no live line. */
+/** What an entry row says of a run; null when the row has none. */
 export interface LiveLine {
-  /** The row's first line. */
+  /** The row's name. */
   head: string;
-  /** The step, under it. */
+  /** The step, for the tooltip and the spoken name. */
   line: string;
-  /** The run waits on the person: the "Needs you" ring. */
-  needs: boolean;
+  phase: RunPhase;
 }
 
-/** The live line of a row: from its live child run, or its own when it is a run drawn alone. */
-export function liveLineOf(node: Node, run: Node | undefined = liveRunOf(node)): LiveLine | null {
+/** The run of a row: its child's, or its own when it is a run drawn alone. */
+export function liveLineOf(node: Node, run: SbEntry | undefined = liveRunOf(node)?.entry): LiveLine | null {
   const e = node.entry;
-  if (run) return { head: e.title, line: run.entry.title, needs: isWaitingRun(run.entry) };
-  if (runAlone(e)) return { head: (e.subtitle ?? "").trim(), line: e.title, needs: isWaitingRun(e) };
+  const phase = runPhase(run ?? e);
+  if (run && phase) return { head: e.title, line: run.title, phase };
+  if (phase && runAlone(e)) return { head: (e.subtitle ?? "").trim(), line: e.title, phase };
   return null;
 }
 

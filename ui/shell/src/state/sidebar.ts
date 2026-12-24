@@ -11,6 +11,7 @@ import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, isRuntimeWi
 import { isLayout, keyOf, needsPerson, pinnedRow, type SbEntry, type SidebarLayout } from "./sidebarModel";
 import { horizontalTabApps } from "./toolbar";
 import { appViewsNow, viewRows, watchUsedViews, type AppViews } from "./viewRows";
+import { runsByChat } from "./agentRow";
 import { DEFAULT_ROW_SHOW, parseRowShow, sameRowShow, usesTwoEngines, type RowProp, type RowShow } from "./rowFacts";
 import { visibleInterval } from "./visibleInterval";
 import { labClosedTabs, labKin } from "./labSignals";
@@ -338,6 +339,9 @@ const published = computed<SbEntry[]>(() => {
  */
 export const entries = computed<SbEntry[]>(() => published.value.filter(e => !isClosedRow(e)));
 
+/** The run each chat's row carries as its mark (state/agentRow.ts), by the chat's key. */
+export const chatRuns = computed(() => runsByChat(entries.value));
+
 /** The open Browser tabs use two or more engines: only then does a row carry the engine's dot (state/rowFacts.ts). */
 export const enginesMixed = computed(() => usesTwoEngines(entries.value));
 
@@ -432,6 +436,14 @@ export function toggleFold(key: string) {
 export const WIDGETS_FOLD = "widgets";
 /** Unfold a section, so what was just put in it is seen. */
 export function unfold(key: string) { if (folded.peek().has(key)) toggleFold(key); }
+/** Put several folds as they should be at once, whatever they were. */
+export function setFolds(keys: Readonly<Record<string, boolean>>) {
+  const s = new Set(folded.peek());
+  for (const [key, on] of Object.entries(keys)) if (on) s.add(key); else s.delete(key);
+  if (s.size === folded.peek().size && [...s].every((k) => folded.peek().has(k))) return;
+  folded.value = s;
+  store.set(local, FOLD_KEY, [...s]);
+}
 
 const pileKey = () => `mini.sidebar.pile.${activeWorkspaceId.value}`;
 export const chosenPile = signal<string | null>(null);

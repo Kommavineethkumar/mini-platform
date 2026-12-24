@@ -3949,6 +3949,11 @@ back, Saved point. Never rewind, turn, checkpoint or run.
   run and its chat to the top of a flat list and `tree` lifts a node that waits to the top of its list and of its siblings,
   stable, everything else in its order. Kit tokens only (`--agent`, `--agent-ink`, `--agent-wash`, `--agent-line`,
   `--dur-loop-slow`).
+- Changed on 2026-12-24, at the person's ask (the sign took too much room): the second line, the wash and ring round a waiting
+  row, the Agent's badge on the icon and the run card above the footer are gone. A run is one 16 px mark at the end of its
+  chat's row (frame/sidebar/RunMark.tsx): a turning ring, a raised hand, or a warning sign for one that was interrupted or
+  failed out of sight. The step is in the row's tooltip and spoken name, and in the top bar's activity. Lists that do not nest
+  (Tabs, Day, Groups, To do, Rooms) no longer give the run a row beside its chat (`presentFlat`).
 - On by default: it reads only what apps already publish, needs nothing from the Rust host, sends nothing and gives the
   agent nothing new.
 - Code: ui/shell/src/state/agentRow.ts (`isLiveRun`, `isWaitingRun`, `liveRunOf`, `runAlone`, `liveLineOf`, `waitsOnYou`,

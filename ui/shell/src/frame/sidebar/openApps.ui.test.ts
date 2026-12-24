@@ -67,6 +67,97 @@ describe("in the Browser layout", () => {
     expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "Roadmap" }), "activate");
   });
 
+  describe("a press anywhere on a row", () => {
+    const main = (id: string) => row(id).querySelector<HTMLElement>(".sb-r")!;
+    const arrow = (id: string) => row(id).querySelector<HTMLElement>(".sb-disc")!;
+    const isOpen = (id: string) => arrow(id).getAttribute("aria-expanded") === "true";
+    const front = () => layout.value.items[0]?.appId;
+    beforeEach(() => {
+      sidebarEntries.value = [board("Roadmap"), board("Ideas"), { ...board("Trip"), appId: "notes" }];
+      open("builder", "canvas", "notes");
+      act(() => render(h(ArcList, { onMenu: vi.fn() }), root));
+    });
+
+    it("opens and folds the list of the app in front, and says so to a screen reader", () => {
+      expect(main("notes").getAttribute("aria-expanded")).toBe("true");
+      press(main("notes"));
+      expect(isOpen("notes")).toBe(false);
+      expect(main("notes").getAttribute("aria-expanded")).toBe("false");
+      expect(root.querySelector('[aria-label="Trip"]')).toBeNull();
+      expect(front()).toBe("notes");
+      press(main("notes"));
+      expect(isOpen("notes")).toBe(true);
+    });
+
+    it("goes to an app that is not in front, in one press, with its list open even when it was folded", () => {
+      expect(main("canvas").hasAttribute("aria-expanded")).toBe(false); // there it goes to the app; the arrow looks inside
+      press(main("canvas"));
+      expect(front()).toBe("canvas");
+      expect(isOpen("canvas")).toBe(true);
+      press(main("canvas"));
+      press(main("notes"));
+      press(main("canvas"));
+      expect(front()).toBe("canvas");
+      expect(isOpen("canvas")).toBe(true);
+    });
+
+    it("keeps what was last chosen wherever the app is next, and on this device", () => {
+      press(arrow("canvas")); // looked inside while away
+      press(main("canvas"));
+      press(main("canvas")); // folded in front
+      press(main("notes"));
+      expect(isOpen("canvas")).toBe(false);
+      expect(JSON.parse(localStorage.getItem("mini.sidebar.folded") ?? "[]")).toContain("app:canvas");
+      press(arrow("canvas"));
+      act(() => open("canvas")); // back by another way than its row
+      expect(isOpen("canvas")).toBe(true);
+    });
+
+    it("does not fold the list it has just opened on the second press of a double click", () => {
+      const click = (detail: number) => act(() => { main("canvas").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail })); });
+      click(1);
+      click(2);
+      expect(front()).toBe("canvas");
+      expect(isOpen("canvas")).toBe(true);
+      click(1);
+      click(2); // in front already: two presses, folded and open again
+      expect(isOpen("canvas")).toBe(true);
+      click(1);
+      expect(isOpen("canvas")).toBe(false);
+    });
+
+    it("still opens beside with Alt, and an app with no list only comes to the front", () => {
+      act(() => { main("notes").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, altKey: true })); });
+      expect(isOpen("notes")).toBe(true);
+      press(main("builder"));
+      expect(front()).toBe("builder");
+      expect(main("builder").hasAttribute("aria-expanded")).toBe(false);
+      press(main("builder"));
+      expect(front()).toBe("builder");
+    });
+  });
+
+  it("has one mark for a folded app: a run that waits, stopped or goes, and none once the list shows it", () => {
+    const chat: SbEntry = { appId: "agent", id: "c", kind: "chat", title: "Paint quotes" };
+    const run = (state: SbEntry["state"]): SbEntry => ({ appId: "agent", id: "run:r", kind: "run", title: "Step", subtitle: "Paint quotes", parentId: "c", state });
+    const marks = () => [...row("agent").querySelectorAll<HTMLElement>(".sb-run, .sb-dot")].map((m) => m.dataset.run ?? "dot");
+    const name = () => row("agent").querySelector(".sb-r")?.getAttribute("aria-label");
+    sidebarEntries.value = [chat, run({ agent: true, loading: true })];
+    open("agent", "notes");
+    act(() => render(h(ArcList, { onMenu: vi.fn() }), root));
+    expect(marks()).toEqual(["working"]);
+    expect(name()).toBe("Agent, 1 chat, working"); // the run is its chat's mark, not one more thing in the count
+    act(() => { sidebarEntries.value = [chat, run({ agent: true })]; });
+    expect(marks()).toEqual(["needs"]);
+    expect(name()).toBe("Agent, 1 chat, needs you");
+    act(() => { sidebarEntries.value = [chat, run({ unread: true })]; });
+    expect(marks()).toEqual(["stopped"]);
+    expect(name()).toBe("Agent, 1 chat, stopped");
+    press(root.querySelector('[aria-label="Unfold Agent"]'));
+    expect(marks()).toEqual([]);
+    expect(root.querySelectorAll('.sb-appitems .sb-run[data-run="stopped"]')).toHaveLength(1);
+  });
+
   it("shows its buttons while the pointer is on the row, and the plus of the app in front all the time", () => {
     apps.value = apps.value.map((x) => (x.id === "canvas" || x.id === "builder" ? { ...x, manifest: { ...x.manifest, capabilities: [{ id: "shell.sidebar", reason: "r", create: "New one" }] } } : x)) as never;
     open("builder", "canvas");
