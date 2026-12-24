@@ -1,6 +1,3 @@
-/* Linux: a solid card with nothing around its corners, as the floating palette (frame/palette.css). */
-html.mini-linux:has(.mb-pop), html.mini-linux:has(.mb-pop) body { background: transparent; }
-html.mini-linux .mb-pop { background: var(--sheet); }
 .mb-pop {
   width: 100vw;
   height: calc(100 * var(--dvh));
@@ -673,3 +670,7 @@ button.mb-stat:hover {
     transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
   }
 }
+
+/* Linux: a solid card with nothing around its corners, as the floating palette (frame/palette.css). */
+html.mini-linux:has(.mb-pop), html.mini-linux:has(.mb-pop) body { background: transparent; }
+html.mini-linux .mb-pop { background: var(--sheet); }
