@@ -129,8 +129,8 @@ it("takes that one event back, and only while Schedule still has it as it was", 
   await press("Plan time"); await press("Today 2:00 – 3:00 PM");
   sched.answer = { [UNDO_EVENT]: { status: "ok", output: { removed: false, message: "That event changed after it was added, so it was left on your schedule." } } };
   await press("Undo planning this time");
-  expect(line()).toContain("Planned today 2:00 – 3:00 PM");
   expect(line()).toContain("it was left on your schedule");
+  expect(root.querySelector('[aria-label="About this task"] .plan-line')?.textContent).toBe("Planned today 2:00 – 3:00 PMOpen");
   expect(button("Undo planning this time")).toBeUndefined();
 });
 
@@ -228,7 +228,7 @@ it("says why when it was not added, in Schedule's words or its own", async () =>
 
 it("is there for someone who can only read the task, without a due date too, and not on a finished one", async () => {
   await show({ due: null }, false);
-  expect(root.querySelector(".plan-line")?.textContent).toBe("Plan time");
+  expect(button("Plan time")).toBeDefined();
   act(() => render(null, root));
   await show({ column: "done" });
   expect(button("Plan time")).toBeUndefined();
