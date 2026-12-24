@@ -2672,6 +2672,49 @@
       "handler": "worker"
     },
     {
+      "id": "browser.page.snooze.v1",
+      "title": "Snooze a link",
+      "description": "Puts a web page away until a time, from its address, without opening it. It comes back then as a tab of the person's own. A page that is snoozed already takes the new time. A link that may hold a sign-in code is refused, because snoozed pages are kept.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "url": { "type": "string", "maxLength": 2000, "description": "Web address, starting with http or https" },
+          "until": { "type": "string", "maxLength": 40, "description": "When it comes back, as a date and time with its offset, e.g. 2026-12-25T09:00:00+01:00. Ahead, and within a year." }
+        },
+        "required": ["url", "until"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "tabId": { "type": "string" },
+          "url": { "type": "string" },
+          "until": { "type": "string" },
+          "created": { "type": "boolean", "description": "False when the page was snoozed already and only its time changed" },
+          "undo": { "type": "object", "description": "The action that takes this back" }
+        }
+      },
+      "preview": { "kind": "text", "template": "Snoozes {url} until {until}" },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "browser.page.snooze.undo.v1",
+      "title": "Undo snoozing a link",
+      "description": "Undoes browser.page.snooze.v1 while the page still waits for the time it was given. For the person only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "tabId": { "type": "string" },
+          "until": { "type": "string", "description": "The time the page waits for now" },
+          "was": { "type": "string", "description": "The time it had before, to put back" }
+        },
+        "required": ["tabId", "until"]
+      },
+      "output": { "type": "object", "properties": { "undone": { "type": "boolean" }, "message": { "type": "string" } } },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "browser.tab.new.v1",
       "title": "Open a new tab",
       "description": "Opens a new tab with the start page and puts the cursor in the address bar. Needs the Browser view to be open.",
