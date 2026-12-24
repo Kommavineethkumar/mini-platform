@@ -84,7 +84,7 @@ export interface RequestOut { text: string; sub?: string; /** May it still be an
  *  Round two hundred and twenty-one: a card or routing number in the summary is masked (./stainNumber.ts `numbersMasked`),
  *  read through ./summaryShown.ts `summaryShown` since round two hundred and twenty-seven, as every line that names a request is. */
 export function glanceRequest(r: RequestIn, a: Audience): RequestOut {
-  if (!shields(a)) return { text: summaryShown(r), inPlace: true, reduced: false };
+  if (!shields(a)) return { text: summaryShown(r.summary), inPlace: true, reduced: false };
   return { text: `${r.actor} is asking you something`, sub: a === "beside" ? r.kindLabel : undefined, inPlace: false, reduced: true };
 }
 
@@ -99,13 +99,14 @@ export function rowSummary(e: Pick<SbEntry, "kind" | "url">): string {
 
 /**
  * A sidebar row for this audience, after the shared privacy step (`redactSidebarEntry`) already made private rows placeholders.
- * Beside: no subtitle, thumbnail or chart label. Sharing: also the title becomes the site or kind, except the row on screen. Away:
+ * Beside: no subtitle, time, thumbnail or chart label. Sharing: also the title becomes the site or kind, except the row on screen. Away:
  * every title. A placeholder row is left as it is.
  */
-export function glanceRow<E extends Pick<SbEntry, "kind" | "title" | "subtitle" | "thumbnail" | "spark" | "url" | "selected" | "redacted">>(e: E, a: Audience): E {
+export function glanceRow<E extends Pick<SbEntry, "kind" | "title" | "subtitle" | "thumbnail" | "spark" | "url" | "selected" | "redacted" | "time">>(e: E, a: Audience): E {
   if (!shields(a) || e.redacted) return e;
   const out = { ...e };
   delete out.subtitle;
+  delete out.time; // it is said in words with the subtitle
   delete out.thumbnail;
   if (out.spark?.label) { const { label: _label, ...spark } = out.spark; out.spark = spark; }
   if (a === "away" || (a === "sharing" && !e.selected)) out.title = rowSummary(e);

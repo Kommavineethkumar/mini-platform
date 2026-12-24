@@ -9,6 +9,8 @@ export const SHOW_AFTER_MS = 5_000;
 /** An activity id is at most 64 characters: "run." and the run's key. */
 const PREFIX = "run.", KEY_MAX = 60;
 export const STOP = "stop";
+/** What Stop runs. Mini runs it as the person without opening Recipes; an older Mini opens Recipes, which runs the same (ui/runStop.ts). */
+const STOP_ACTION = "recipes.run.stop.v1";
 
 export const activityOfRun = (key: string): string => PREFIX + key;
 /** The run a pressed entry belongs to, or null when the entry is not a run's. */
@@ -50,7 +52,7 @@ export function showRun(ctx: WorkerCtx, r: ShownRun): { at(part: number): void; 
   const start = () => {
     if (over || shown || r.key.length > KEY_MAX) return;
     shown = true;
-    void send({ op: "start", kind: "progress", title: r.routine ? "Running a routine" : "Running a recipe", icon: "refresh", startedAt, ...where(), ...(r.canStop ? { actions: [{ id: STOP, label: "Stop" }] } : {}) });
+    void send({ op: "start", kind: "progress", title: r.routine ? "Running a routine" : "Running a recipe", icon: "refresh", startedAt, ...where(), ...(r.canStop ? { actions: [{ id: STOP, label: "Stop", action: STOP_ACTION, input: { runId: r.key } }] } : {}) });
   };
   const timer = typeof setTimeout === "function" ? setTimeout(start, SHOW_AFTER_MS) : undefined;
   return {

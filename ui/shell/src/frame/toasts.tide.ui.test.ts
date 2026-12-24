@@ -56,7 +56,7 @@ describe("Toasts host and the Tide lab", () => {
     toast("Deleted the note", { action: "Undo" });
     pendingRequests.value = [request];
     draw();
-    expect(Object.keys(last()).sort()).toEqual(["items", "label", "onDismiss"]);
+    expect(Object.keys(last()).sort()).toEqual(["goShortcut", "items", "label", "onDismiss"]);
     expect(items().map((t) => [t.id, "duration" in t])).toEqual([[expect.any(Number), false], [expect.any(Number), false], ["req:req_1", false]]);
     act(() => { vi.advanceTimersByTime(4500); });
     expect(toasts.value.map((t) => t.text)).toEqual(["Deleted the note"]);

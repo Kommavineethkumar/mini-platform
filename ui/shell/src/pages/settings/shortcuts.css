@@ -23,6 +23,7 @@
 .sc-rec-box { display: inline-flex; align-items: center; min-width: 170px; outline: 2px solid var(--sys-accent); outline-offset: 1px; cursor: text; color: var(--muted); }
 .sc-find-f > .sc-rec-box { width: 100%; box-sizing: border-box; }
 .sc-notes { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) 0; }
+.sc-notes > .mini-seg { align-self: flex-start; }
 .sc-notes p { margin: var(--sp-1) 0 0; }
 .sc-row[data-recording] { background: color-mix(in srgb, var(--sys-accent) 6%, transparent); }
 /* Find an action: a field like Search settings beside it, with a "/" key hint and a quiet count under it. */

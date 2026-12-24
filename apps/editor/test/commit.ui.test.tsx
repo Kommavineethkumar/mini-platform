@@ -151,7 +151,7 @@ it("commits exactly the ticked files, a new one is told to git first, and what i
   expect(ops("commit")).toEqual([]);
   await write("Say it louder ");
   await key(root.querySelector(".gc-msg"), { key: "Enter", ctrlKey: true });
-  await answer("Committed 2 files as f00ba12. 1 file left.");
+  await answer("Committed 2 files to main. 1 file left.");
   expect(ops("stage")).toEqual([{ repo: "/w", paths: ["new.md"] }]);
   expect(ops("commit")).toEqual([{ repo: "/w", message: "Say it louder", paths: ["a.ts", "new.md"] }]);
   expect(root.querySelector<HTMLTextAreaElement>(".gc-msg")?.value).toBe("");
@@ -230,7 +230,7 @@ it("a partly staged file starts unticked; a conflict can't be ticked and holds t
   expect(row("a.ts")?.textContent).toContain("Partly staged, and stays so.");
   extra = [{ path: "b.ts", xy: "UU" }]; dotGit = { ...dotGit, MERGE_HEAD: "x", MERGE_MSG: "Merge branch 'spring'\n# Conflicts:\n" };
   await act(async () => { window.dispatchEvent(new Event("focus")); });
-  await chipSays("main, 1 conflict");
+  await chipSays("main, 1 file in conflict");
   await press(row("b.ts")?.querySelector<HTMLElement>(".gc-tick"));
   expect(row("b.ts")?.getAttribute("aria-checked")).toBe("false");
   expect(root.querySelector<HTMLButtonElement>(".gc-go .btn")?.disabled).toBe(true);

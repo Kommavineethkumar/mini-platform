@@ -111,7 +111,7 @@ export const positionLine = (name: string, index: number, count: number): string
 /** What a step says to a screen reader: "Notes, pane 2 of 3". */
 export const positionWords = (name: string, index: number, count: number): string => `${name}, pane ${index + 1} of ${count}`;
 /** What running into an end says. */
-export const edgeWords = (edge: "first" | "last"): string => (edge === "first" ? "First pane of the room." : "Last pane of the room. The film stops here.");
+export const edgeWords = (edge: "first" | "last"): string => (edge === "first" ? "First pane of the room." : "Last pane of the room. Nothing comes after it.");
 
 /** A key on the strip: a step, or null when the key is not one. */
 export function stripKey(key: string): 1 | -1 | null {
@@ -230,7 +230,7 @@ export const homePaneLine = (names: readonly string[]): string => (names.length 
 /** A room card's accessible name: the room, its panes in order, its stones, and whether you are in it. */
 export function homeCardLabel(o: { name: string; panes: readonly string[]; current: boolean; stones: number; drafts: number }): string {
   const what = o.panes.length ? `${o.panes.length === 1 ? "1 pane" : `${o.panes.length} panes`}, ${o.panes.join(", ")}` : "empty";
-  const kept = o.stones ? `, ${o.stones} ${o.stones === 1 ? "stone" : "stones"}${o.drafts ? ` (${o.drafts} ${o.drafts === 1 ? "draft" : "drafts"})` : ""}` : "";
+  const kept = o.stones ? `, ${o.stones} ${o.stones === 1 ? "pane note" : "pane notes"}${o.drafts ? ` (${o.drafts} ${o.drafts === 1 ? "draft" : "drafts"})` : ""}` : "";
   return `${o.name}: ${what}${kept}${o.current ? ", you are here" : ""}`;
 }
 

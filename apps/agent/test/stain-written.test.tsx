@@ -159,7 +159,7 @@ describe("Values from web pages the agent put into Mini (Labs: Stain)", () => {
       `desk@harbourferries.exampleFrom ${SITE}. In Notes, 3 h ago.`,
     ]);
     expect(root.textContent).not.toContain("elsewhere.example");
-    expect(root.textContent).toContain("Kept on this device for 7 days for Stain (Labs).");
+    expect(root.textContent).toContain("Kept on this device for 7 days for “Warn before web text is sent” (Labs).");
     expect(rows().map((b) => b.getAttribute("aria-label"))).toEqual([
       `Forget ${ADDR} from ${SITE}`,
       `Forget ops@harbourferries.example from ${SITE}`,

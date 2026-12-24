@@ -1,11 +1,15 @@
 // Settings, Privacy and data: encrypted backup and restore (DP8). The file is sealed with a passphrase chosen here or
-// with the recovery key; Mini never stores either. Restore adds to what is on this computer and never overwrites.
+// with the recovery key; Mini never stores either. A restore looks inside first, brings back only what is ticked, leaves
+// what is here as it is unless the person asks for the newer copy, and can be undone (RestoreDialog.tsx).
 import { useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, ErrorNote, Field, KV, Pill, Segmented, textPx, FilePicker } from "@mini/kit";
-import { api, type BackupInfo, type RestoreReport } from "../../api/client";
-import { useAction } from "../common/hooks";
+import { Button, Checkbox, Dialog, ErrorNote, Field, Segmented, textPx } from "@mini/kit";
+import { api, type RestoreUndoInfo } from "../../api/client";
+import { useAction, useLoad } from "../common/hooks";
+import { ConfirmDialog } from "../common/ui";
 import { Setting, SettingGroup } from "./SettingsUi";
-import { backupFileName, backupNeeds, backupSecretProblem, base64ToBytes, bytesToBase64, restoreRows, restoreSummary, sizeLabel, BACKUP_EXT } from "./privacyModel";
+import { BACKUP_HOLDS, BACKUP_LEAVES_OUT, lastBackupLine, olderLeftOutLine, undoLine, undoneLine } from "./backupModel";
+import { RestoreDialog } from "./RestoreDialog";
+import { backupFileName, backupSecretProblem, base64ToBytes, sizeLabel } from "./privacyModel";
 
 export function downloadBytes(name: string, bytes: Uint8Array, mime = "application/octet-stream") {
   const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime }));
@@ -18,20 +22,36 @@ export function downloadBytes(name: string, bytes: Uint8Array, mime = "applicati
 type SecretKind = "passphrase" | "recovery";
 
 export function BackupSection() {
-  const [open, setOpen] = useState(false);
+  const st = useLoad(() => api.dpBackupStatus(), []);
+  const [open, setOpen] = useState<"make" | "restore" | "undo" | undefined>();
   const [done, setDone] = useState<string | undefined>();
-  const [restoring, setRestoring] = useState(false);
+  const start = (what: "make" | "restore" | "undo") => { setDone(undefined); setOpen(what); };
+  const finish = (message: string) => { setOpen(undefined); setDone(message); void st.reload(); };
+  const undo = st.data?.undo;
   return (
     <SettingGroup id="backup" title="Backup and restore" sub="One encrypted file you can keep anywhere and bring back on this or another computer.">
-      <Setting id="backup-make" title="Make a backup" sub="Saves your chats, memory, terminal text, history, activity and vault."
-        help={<>You can also run <code>mini backup</code> and <code>mini restore</code> in a terminal. Mini asks you to approve them here.</>}
-        control={<Button onClick={() => { setDone(undefined); setOpen(true); }}>Make a backup</Button>} />
-      <Setting id="backup-restore" title="Restore from a backup" sub="Adds a backup's data to this computer without overwriting anything."
-        control={<Button onClick={() => { setDone(undefined); setRestoring(true); }}>Restore from a backup</Button>} />
+      <Setting id="backup-make" title="Make a backup" what={BACKUP_HOLDS} sub={st.data && lastBackupLine(st.data.lastAt, Date.now())}
+        help={<>Not in the file: {BACKUP_LEAVES_OUT.charAt(0).toLowerCase() + BACKUP_LEAVES_OUT.slice(1)} You can also run <code>mini backup</code> and <code>mini restore</code> in a terminal. Mini asks you to approve them here.</>}
+        control={<Button onClick={() => start("make")}>Make a backup</Button>} />
+      <Setting id="backup-restore" title="Restore from a backup" sub="Look inside a backup and choose what comes back. What is here stays, and you can undo it."
+        control={<Button onClick={() => start("restore")}>Restore from a backup</Button>} />
+      {undo && <Setting id="backup-undo" title="Last restore" sub={undoLine(undo)} control={<Button onClick={() => start("undo")}>Undo the restore</Button>} />}
       {done && <div role="status" style={{ fontSize: textPx(12.5), padding: "0 0 var(--sp-3)" }}>{done}</div>}
-      {open && <MakeBackup onClose={() => setOpen(false)} onDone={(m) => { setOpen(false); setDone(m); }} />}
-      {restoring && <RestoreBackup onClose={() => setRestoring(false)} onDone={(m) => { setRestoring(false); setDone(m); }} />}
+      {open === "make" && <MakeBackup onClose={() => setOpen(undefined)} onDone={finish} />}
+      {open === "restore" && <RestoreDialog onClose={() => setOpen(undefined)} onDone={finish} />}
+      {open === "undo" && undo && <UndoRestore undo={undo} onClose={() => { setOpen(undefined); void st.reload(); }} onDone={finish} />}
     </SettingGroup>
+  );
+}
+
+function UndoRestore({ undo, onClose, onDone }: { undo: RestoreUndoInfo; onClose: () => void; onDone: (msg: string) => void }) {
+  const act = useAction();
+  const go = async () => { const r = await act.run(() => api.dpRestoreUndo(undo.id)); if (r) onDone(undoneLine(r.undone)); };
+  return (
+    <ConfirmDialog title="Undo the restore?" confirm="Undo the restore" busy={act.busy} error={act.error} onConfirm={() => void go()} onClose={onClose}
+      sub={undo.replaced > 0 ? "What it added is removed, and what it replaced comes back." : "What it added is removed."}>
+      <div style={{ fontSize: "var(--fs-body)", lineHeight: 1.5 }}>Anything you changed since then stays as it is now.</div>
+    </ConfirmDialog>
   );
 }
 
@@ -47,7 +67,8 @@ function MakeBackup({ onClose, onDone }: { onClose: () => void; onDone: (msg: st
     setP(""); setP2(""); setRk("");
     if (!r) return;
     downloadBytes(backupFileName(), base64ToBytes(r.file));
-    onDone(`Saved ${backupFileName()} (${sizeLabel(r.bytes)}). Keep your ${kind === "passphrase" ? "passphrase" : "recovery key"} safe: without it the backup cannot be opened.`);
+    const older = olderLeftOutLine(r.olderLeftOut);
+    onDone(`Saved ${backupFileName()} (${sizeLabel(r.bytes)}). Keep your ${kind === "passphrase" ? "passphrase" : "recovery key"} safe: without it the backup cannot be opened.${older ? ` ${older}` : ""}`);
   };
   return (
     <Dialog title="Make a backup" sub="The file is encrypted. Only the passphrase or recovery key you use here opens it." width={520} onClose={onClose}
@@ -63,51 +84,7 @@ function MakeBackup({ onClose, onDone }: { onClose: () => void; onDone: (msg: st
           <Field label="Recovery key" value={rk} onInput={setRk} mono placeholder="XXXX-XXXX-XXXX-..." onEnter={() => void go()} autoFocus hint="The key from your saved sheet. Capitals, dashes and spaces do not matter." />
         )}
         <Checkbox checked={vault} onChange={setVault} label="Include my vault (passwords, one-time codes, API keys)" sub="They stay encrypted inside the file." />
-        <ErrorNote error={act.error} />
-      </div>
-    </Dialog>
-  );
-}
-
-function RestoreBackup({ onClose, onDone }: { onClose: () => void; onDone: (msg: string) => void }) {
-  const [file, setFile] = useState<{ name: string; b64: string } | undefined>();
-  const [info, setInfo] = useState<BackupInfo | undefined>();
-  const [secret, setSecret] = useState("");
-  const [report, setReport] = useState<RestoreReport | undefined>();
-  const act = useAction();
-  const pick = async (f: File | undefined) => {
-    setInfo(undefined); setFile(undefined); setReport(undefined);
-    if (!f) return;
-    const b64 = bytesToBase64(new Uint8Array(await f.arrayBuffer()));
-    const i = await act.run(() => api.dpBackupInspect(b64));
-    if (i) { setFile({ name: f.name, b64 }); setInfo(i); }
-  };
-  const go = async () => {
-    if (!file || !info || !secret.trim()) return;
-    const body = info.wrap === "recovery" ? { recoveryKey: secret } : { passphrase: secret };
-    const r = await act.run(() => api.dpRestore(file.b64, body));
-    setSecret("");
-    if (r) { setReport(r.restored); onDone(restoreSummary(r.restored)); }
-  };
-  return (
-    <Dialog title="Restore from a backup" sub={`Adds the backup's data to this computer. Nothing here is overwritten or deleted.`} width={520} onClose={onClose}
-      footer={<><Button kind="ghost" onClick={onClose}>Cancel</Button><Button kind="primary" disabled={act.busy || !info || !secret.trim()} onClick={() => void go()}>{act.busy ? "Working…" : "Restore"}</Button></>}>
-      <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
-        <div>
-          <label class="lbl" for="mini-restore-file">Backup file ({BACKUP_EXT})</label>
-          <FilePicker ariaLabel={`Backup file (${BACKUP_EXT})`} accept={BACKUP_EXT} fileNames={file ? [file.name] : []} onFiles={(fs) => void pick(fs[0])} />
-        </div>
-        {info && file && (
-          <>
-            <div class="muted" style={{ fontSize: textPx(12.5) }}>{file.name}: made {new Date(info.createdAt).toLocaleString()} by {info.producer}. {backupNeeds(info)}</div>
-            {info.wrap === "recovery"
-              ? <Field label="Recovery key" value={secret} onInput={setSecret} mono placeholder="XXXX-XXXX-XXXX-..." onEnter={() => void go()} autoFocus />
-              : <Field label="Backup passphrase" type="password" value={secret} onInput={setSecret} onEnter={() => void go()} autoFocus />}
-          </>
-        )}
-        {report && <div role="status" style={{ fontSize: textPx(12.5) }}>{restoreSummary(report)}</div>}
-        {report && <KV rows={restoreRows(report).map((r) => [r.label, <span>{r.detail} <Pill kind={r.label === "Added" && r.count !== "0" ? "ok" : "neutral"}>{r.count}</Pill></span>])} />}
-        {report && <div class="muted" style={{ fontSize: textPx(12.5) }}>Restore adds, never overwrites.</div>}
+        <div class="muted" style={{ fontSize: textPx(12.5), lineHeight: 1.5 }}><b>Not in the file:</b> {BACKUP_LEAVES_OUT}</div>
         <ErrorNote error={act.error} />
       </div>
     </Dialog>

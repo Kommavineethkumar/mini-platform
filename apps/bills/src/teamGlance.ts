@@ -1,0 +1,67 @@
+// The team's subscriptions where Bills is not open: the launcher's "Upcoming bills", the widget, and an agent that is asked what the team
+// pays for. All of it from the copy on this device (teamCopy.ts), so each says which day that was read. Pure.
+import type { LauncherItem, LauncherSection, WidgetItem } from "@mini/types";
+import { dateText, daysBetween, fullDate } from "./days";
+import { plainMoney } from "./money";
+import { capital } from "./outlook";
+import { type Copy, TEAM_WORDS } from "./teamCopy";
+import { byText, cashOf, changeText, countText, howOften, type Me, needsMe, type Row, rowsOf, stateText, type Value, yearly } from "./teamSubs";
+
+const APP = "dev.mini.bills";
+export type TeamCopy = Copy<Value>;
+
+const meOf = (c: TeamCopy): Me => ({ id: c.me, name: "", manages: false });
+const asOf = (c: TeamCopy, today: string): string => (c.day === today ? "" : `as of ${dateText(c.day, today)}`);
+/** A worker has no locale of the person's, so amounts are plain, as everywhere Bills answers from there. */
+const price = (amount: number, currency: string, about?: boolean): string => `${about ? "about " : ""}${plainMoney(amount, cashOf(currency))}`;
+const who = (p: { id: string; name: string }, me: Me): string => (p.id === me.id ? "You" : p.name);
+const using = (row: Row, me: Me): string[] => row.users.filter((u) => u.uses).map((u) => who(u, me));
+
+function item(row: Row, me: Me, today: string): LauncherItem {
+  const { sub } = row, cost = price(sub.amount, sub.currency, sub.varies), names = using(row, me);
+  const facts = [
+    ["Cost", `${cost} ${howOften(sub)}${changeText(row, price) && `, ${changeText(row, price)} on ${dateText(row.past[0]?.until ?? today, today)}`}`], ["Now", stateText(row, today)], ["Looked after by", who(sub.owner, me)], ["Used by", names.length > 5 ? `${names.slice(0, 5).join(", ")} and ${names.length - 5} more` : names.join(", ")],
+  ] as const;
+  return {
+    id: `team:${row.key}`, title: sub.name, subtitle: stateText(row, today), icon: needsMe(row, me) ? "bell" : "users", tags: [{ text: cost }],
+    detail: { ...(sub.about ? { text: sub.about } : {}), facts: facts.flatMap(([label, value]) => (value ? [{ label, value }] : [])) },
+    actions: [{ do: "open", title: "Open in Bills", icon: "right", view: "main", params: { shared: row.key } }],
+  };
+}
+/** Beside the person's own bills in the launcher: the ones that still run. */
+export function teamSection(c: TeamCopy, today: string, max: number): LauncherSection {
+  const me = meOf(c), rows = rowsOf(c.entries, today).filter((r) => r.where !== "over");
+  return { title: [`Shared in ${c.name}`, asOf(c, today)].filter(Boolean).join(", ").slice(0, 60), items: rows.slice(0, max).map((r) => item(r, me, today)) };
+}
+
+/** What waits for this person: to be decided about, or to be cancelled. `own`: ids of their own bills, which say it themselves. */
+export function teamWaiting(c: TeamCopy, own: ReadonlySet<string>, today: string): WidgetItem[] {
+  const me = meOf(c);
+  return rowsOf(c.entries, today).filter((r) => needsMe(r, me) && !own.has(r.key.slice(2))).map((r) => ({
+    id: `team:${r.key}`, title: r.sub.name, icon: "bell", open: { app: APP, view: "main", params: { shared: r.key } },
+    subtitle: [daysBetween(today, r.by) < 0 ? `Was to be cancelled by ${dateText(r.by, today)}` : `${r.where === "cancel" ? "Cancel it" : "Keep or cancel it"} ${byText(r.by, today)}`, asOf(c, today)].filter(Boolean).join(" · "),
+  }));
+}
+
+export interface TeamSub {
+  key: string; name: string; now: string; cost: number; currency: string; howOften: string; costChanges: boolean; lookedAfterBy: string;
+  state: "running" | "to decide" | "to cancel" | "cancelled"; renewsOn?: string; cancelBy?: string; about?: string; costBefore?: { cost: number; currency: string; until: string }[]; usedBy?: string[]; notNeededBy?: string[];
+}
+export interface TeamSubs { summary: string; place?: string; readOn?: string; subscriptions: TeamSub[]; count: number; untrusted?: typeof TEAM_WORDS }
+const STATE = { running: "running", decide: "to decide", cancel: "to cancel", over: "cancelled" } as const;
+const LIMIT = 100;
+export function teamList(c: TeamCopy | "none" | null, today: string): TeamSubs {
+  if (c === "none") return { summary: "There is no team in a personal workspace, so there are no team subscriptions here.", subscriptions: [], count: 0 };
+  if (!c) return { summary: "The team's subscriptions were not opened on this computer lately. Open Bills here once, then ask again.", subscriptions: [], count: 0 };
+  const me = meOf(c), rows = rowsOf(c.entries, today), sums = yearly(rows).map((s) => price(s.amount, s.currency, s.about)), mine = rows.filter((r) => needsMe(r, me)).length;
+  const subscriptions = rows.slice(0, LIMIT).map((r): TeamSub => {
+    const { sub, where } = r, used = using(r, me), not = r.users.filter((u) => !u.uses).map((u) => who(u, me)), cash = cashOf(sub.currency);
+    return {
+      key: r.key, name: sub.name, now: stateText(r, today), cost: sub.amount / 10 ** cash.scale, currency: sub.currency, howOften: howOften(sub), costChanges: !!sub.varies, lookedAfterBy: who(sub.owner, me), state: STATE[where],
+      ...(where === "over" ? {} : { renewsOn: where === "running" ? r.next : r.renewal, ...(where === "running" ? {} : { cancelBy: r.by }) }),
+      ...(sub.about ? { about: sub.about } : {}), ...(r.past.length ? { costBefore: r.past.map((p) => ({ cost: p.amount / 10 ** cashOf(p.currency).scale, currency: p.currency, until: p.until })) } : {}), ...(used.length ? { usedBy: used } : {}), ...(not.length ? { notNeededBy: not } : {}),
+    };
+  });
+  const told = !rows.length ? `No subscriptions are shared in ${c.name} yet.` : `${countText(rows)}${sums.length ? `, ${sums.length > 1 ? `${sums.slice(0, -1).join(", ")} and ` : ""}${sums.at(-1)} a year` : ""}.${mine ? ` ${capital(mine === 1 ? "1 waits" : `${mine} wait`)} for the person to keep or cancel.` : ""}`;
+  return { summary: `${told}${c.day === today ? "" : ` This is the list as it was read here on ${fullDate(c.day)}.`}`, place: c.name, readOn: c.day, subscriptions, count: rows.length, untrusted: TEAM_WORDS };
+}

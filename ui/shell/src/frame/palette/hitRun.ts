@@ -53,9 +53,14 @@ export async function runHit(h: CrossHit, d: HitDo, actions: readonly ActionInfo
   try {
     const input = d.first ? { ...d.input, ...d.first.add(await readFor(actions, d.first.action, d.first.input)) } : d.input;
     const opts = { asked, viaBar: true };
-    const back = d.back;
+    const { back, backFrom, said } = d;
+    let out: unknown;
+    const runBack = () => {
+      const way = backFrom?.(out), by = way && actions.find((x) => x.id === way.action);
+      if (way && by && !elsewhere(h)) void runAction(by, way.input, { ...opts, said: way.said }); else toast("That can no longer be undone from here.", { icon: "warn" });
+    };
     // The same place and the same kind of change the person just agreed to, so their press of Undo is the whole question.
-    await runAction(a, input, { ...opts, said: d.said, ...(back ? { back: () => { if (!elsewhere(h)) void runAction(a, back.input, { ...opts, said: back.said }); else toast("That can no longer be undone from here.", { icon: "warn" }); } } : {}) });
+    await runAction(a, input, { ...opts, said: (o) => { out = o; return typeof said === "function" ? said(o) : said; }, ...(backFrom ? { back: runBack } : {}), ...(back ? { back: () => { if (!elsewhere(h)) void runAction(a, back.input, { ...opts, said: back.said }); else toast("That can no longer be undone from here.", { icon: "warn" }); } } : {}) });
   } catch (e) { failToast(e); }
 }
 
@@ -75,6 +80,6 @@ export async function runHitPayload(p: Record<string, unknown>): Promise<void> {
   const verbs = hitVerbs(hit, { actions, installed: (id) => appById.peek().get(id)?.enabled === true, now: Date.now() });
   const does = verbById(verbs, p.verb)?.does;
   const now = does?.do === "form" ? (typeof p.text === "string" && p.text.trim() ? does.next(p.text) : undefined) : does;
-  if (!now) { toast("That can't be done with it any more.", { icon: "warn" }); return; }
+  if (!now || typeof now === "string") { toast("That can't be done with it any more.", { icon: "warn" }); return; }
   await runHit(hit, now, actions, p.asked === true);
 }

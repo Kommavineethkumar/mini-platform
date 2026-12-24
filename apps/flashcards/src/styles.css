@@ -41,10 +41,14 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .rows .mini-lr-title { font-size: var(--fs-title); }
 /* Review is what a deck is for: its button does not wait for the pointer. */
 .decks .mini-lr-actions { opacity: 1; }
+.narrow { display: none; }
 .cards .mini-lr-title { font-weight: var(--fw-medium); }
 .list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
 .list-head > div { flex: 0 1 260px; }
 .sentinel { height: 1px; }
+/* What others did to a shared deck */
+.news { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
+.news > p { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 
 /* Adding */
 .form { display: flex; flex-direction: column; gap: var(--sp-4); }
@@ -55,7 +59,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .added:empty { display: none; }
 .block { display: flex; flex-direction: column; gap: var(--sp-2); }
 /* Two columns, front and back, with a line between cards. */
-.pairs li { display: grid; grid-template-columns: 1fr 1fr auto; align-items: center; gap: var(--sp-3); padding: var(--sp-15) 0; border-top: var(--bw) solid var(--hair); }
+.pairs > li { display: grid; grid-template-columns: 1fr 1fr auto; align-items: center; gap: var(--sp-3); padding: var(--sp-15) 0; border-top: var(--bw) solid var(--hair); }
 
 .unread { padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--warn-wash); }
 .unread li { display: flex; flex-wrap: wrap; gap: 0 var(--sp-3); padding-top: var(--sp-1); }
@@ -85,12 +89,22 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .side[data-size="s"] { font-size: var(--fs-lg); line-height: var(--lh); font-weight: var(--fw-regular); letter-spacing: normal; text-wrap: wrap; }
 .side[data-size="s"] > .lines { text-align: start; max-width: 60ch; margin: 0 auto; }
 .answer { padding-top: var(--sp-5); border-top: var(--bw) solid var(--hair2); }
+/* What teammates left to remember it by: quieter than the answer, which is what is being learned. */
+.ways-in { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); }
+.ways { display: grid; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.ways .by { font-size: var(--fs-sm); margin-inline-start: var(--sp-1); }
+/* Somebody asks if the card is still right: said under the answer, before how to remember it. */
+.check { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--field); overflow-wrap: anywhere; }
+.check .do { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
+.checked { font-size: var(--fs-sm); }
+.asked-card { display: grid; gap: var(--sp-1); padding: var(--sp-3); border-radius: var(--r-lg); background: var(--field); overflow-wrap: anywhere; }
 .answers-bar { position: sticky; bottom: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) 0 calc(var(--sp-4) + var(--bottom-inset)); background: var(--ground); }
 .reveal { display: flex; }
 .reveal .btn { flex: 1; min-height: 52px; font-size: var(--fs-title); }
 /* A press anywhere on the card shows the answer. */
 .review:has(.reveal) .stage { cursor: pointer; }
 .answers { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-2); margin: 0; padding: 0; border: 0; min-width: 0; }
+.answers.two { grid-template-columns: repeat(2, 1fr); }
 .answers button {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-05); min-height: 52px; min-width: 0;
   padding: var(--sp-2) var(--sp-1); border: 0; border-radius: var(--r-lg); background: var(--raised); color: var(--ink); box-shadow: var(--pill-shadow);
@@ -103,6 +117,8 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .answers .muted { font-size: var(--fs-sm); }
 /* A live round: the choices are the page's own, the line under them says how it stands. */
 .live-rounds { display: contents; }
+.when { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+.when > * { flex: 1 1 140px; }
 .review-top .presence-stack { flex: none; margin-inline-start: var(--sp-2); }
 .lobby { min-height: 0; flex: 1; }
 .lobby h1 { font-size: var(--fs-head); line-height: var(--lh-tight); }
@@ -126,12 +142,17 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .round-line p { min-width: 0; }
 .finish > p { font-size: var(--fs-lead); }
 .done-count { display: inline-block; }
-.finish .pairs li { align-items: start; }
+.finish .pairs > li { grid-template-columns: 1fr 1fr minmax(96px, auto); align-items: start; justify-items: start; }
+.finish .pairs .btn { justify-self: end; margin-block: calc(-1 * var(--sp-1)); }
+/* The button sits on the line of the card, and what people left goes under both sides. */
+.finish .pairs .ways { grid-column: 1 / -1; }
+.finish section { display: flex; flex-direction: column; gap: var(--sp-2); }
 
 @media (max-width: 460px) {
   .flashcards:has(.answers) { --toast-bottom: 144px; }
   .answers { grid-template-columns: repeat(2, 1fr); }
-  :is(.hint-keys, .wide) { display: none; }
+  :is(.hint-keys, .wide, .decks .mini-lr-meta) { display: none; }
+  .narrow { display: inline; }
   .choices { grid-template-columns: 1fr; }
   .choices button { min-height: var(--hit-lg); }
   .round-stage { min-height: 120px; }

@@ -11,8 +11,10 @@ export interface PackFrom { url: string; x: number; y: number; w: number; h: num
 const SHEETS = 4;
 const leaf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
-export function PackMade({ path, pages, bytes, from, folder, onClose, onUndo, onOpen }: {
-  path: string; pages: number; bytes: number; from: readonly PackFrom[]; folder: string; onClose: () => void; onUndo: () => void; onOpen: () => void;
+export function PackMade({ path, pages, bytes, from, folder, title = "Your PDF is ready", still = "The photos are still there.", about = sizeWords(pages, bytes), done = "Done", onClose, onUndo, onOpen, onShow }: {
+  path: string; pages: number; bytes: number; from: readonly PackFrom[]; folder: string;
+  title?: string; /** What was not touched. */ still?: string; /** What it holds. */ about?: string; done?: string;
+  onClose: () => void; onUndo: () => void; /** Left out where it is no PDF. */ onOpen?: () => void; /** The main button, where it is not opened in Reader. */ onShow?: () => void;
 }) {
   const pack = useRef<HTMLDivElement>(null), sheets = from.slice(0, SHEETS);
   useLayoutEffect(() => {
@@ -28,15 +30,16 @@ export function PackMade({ path, pages, bytes, from, folder, onClose, onUndo, on
     }
     el.querySelector<HTMLElement>(".papers-label")?.animate?.([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: layout * 2, delay: slow, easing: ease, fill: "backwards" });
   }, []);
-  return <Sheet title="Your PDF is ready" sub={`Saved in ${folder ? leaf(folder) : "your workspace folder"}. The photos are still there.`} width={640} scrim onClose={onClose} footer={<div class="papers-madefoot">
+  return <Sheet title={title} sub={`Saved in ${folder ? leaf(folder) : "your workspace folder"}. ${still}`} width={640} scrim onClose={onClose} footer={<div class="papers-madefoot">
     <Button kind="ghost" onClick={onUndo}>Undo</Button>
-    <Button onClick={onClose}>Done</Button>
-    <Button kind="primary" icon="reader" onClick={onOpen}>Open in Reader</Button>
+    <Button onClick={onClose}>{done}</Button>
+    {onOpen && <Button kind="primary" icon="reader" onClick={onOpen}>Open in Reader</Button>}
+    {onShow && <Button kind="primary" onClick={onShow}>Show it</Button>}
   </div>}>
-    <span class="sr-only" role="status">{`${leaf(path)} was made, ${sizeWords(pages, bytes)}`}</span>
+    <span class="sr-only" role="status">{`${leaf(path)} was made, ${about}`}</span>
     <div ref={pack} class="papers-pack">
       <div class="papers-stack" data-count={sheets.length}>{[...sheets.entries()].reverse().map(([i, sheet]) => <img key={sheet.url + String(i)} data-sheet={i} src={sheet.url} alt="" style={{ "--i": i }} />)}</div>
-      <div class="papers-label"><strong>{leaf(path)}</strong><span class="num">{sizeWords(pages, bytes)}</span>{parentPath(path) !== folder && <span>{parentPath(path)}</span>}</div>
+      <div class="papers-label"><strong>{leaf(path)}</strong><span class="num">{about}</span>{parentPath(path) !== folder && <span>{parentPath(path)}</span>}</div>
     </div>
   </Sheet>;
 }

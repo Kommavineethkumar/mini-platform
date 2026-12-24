@@ -291,7 +291,7 @@
 
 /* Pressed reads one step past hover on the navy wall: the light wash grows (drawn from the row's own ink). */
 :root[data-frame="wall"] { --wall-press: color-mix(in srgb, currentColor 20%, transparent); }
-:root[data-frame="wall"] .wall-row:not(:has([aria-current="true"])):has(.wall-hit:active), :root[data-frame="wall"] .wall-me:active { background: var(--wall-press); }
+:root[data-frame="wall"] .wall-row:not(:has(.wall-hit[aria-current="true"])):has(.wall-hit:active), :root[data-frame="wall"] .wall-me:active { background: var(--wall-press); }
 :root[data-frame="wall"] :is(.wall-add, .wall-x):active::after { background: var(--wall-press); }
 :root[data-frame="wall"] .wall-key:active::after { background: color-mix(in srgb, var(--wall-key-ink) 32%, transparent); }
 /* The restored-session strip (styles.css .resume-strip) sits above .main and frames.css moves .main down to make room for it, but

@@ -2,8 +2,10 @@
 // Two people and one who may only look, with a real Portal and a real Mini each: what one does to a shared chore, and what the
 // other pages then say. Skipped without MINI_E2E_BINARY (tools/e2e/two-people.ts says how to run it).
 import type { Mini } from "@mini/sdk";
+import type { WorkerCtx } from "@mini/sdk/worker";
 import { expect, it, vi } from "vitest";
 import { team, until } from "../../../tools/e2e/two-people";
+import type { SharedValue } from "../src/shared";
 
 const APP = "dev.mini.chores";
 
@@ -17,7 +19,7 @@ async function openChores(mini: Mini) {
   render(h(App, {}), root);
   const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim().startsWith(name) && !b.disabled);
   const press = async (name: string) => { (await until(`the button ${name}`, () => button(name))).click(); };
-  await press("Shared");
+  await press("Studio");
   return { root, button, press, says: (words: string) => until(words, () => root.textContent?.includes(words)), close: () => { render(null, root); root.remove(); } };
 }
 
@@ -54,6 +56,27 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared chore, its turns and a thank y
     await vic.says("Asha's turn");
     await asha.press("Say thanks to Ben");
     await ben.says("Asha said thank you");
+
+    // Asha goes away: the turn is Ben's for everyone, and hers again once she is back.
+    asha.button("Close")?.click();
+    await asha.press("More");
+    (await until("the way to say it", () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Say when you are away")))).click();
+    (await until("the days to save", () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === "Save"))).click();
+    await asha.says("You are away until");
+    for (const p of [ben, vic]) await p.says(p === ben ? "Your turn" : "Ben's turn");
+    await asha.press("I’m back");
+    await vic.says("Asha's turn");
+
+    // What Mini on Asha's computer keeps of the list is enough for her morning reminder, which runs without the page.
+    const [{ readCopies }, { entryProblem, waitingFor }] = await Promise.all([import("../src/teamCopy"), import("../src/shared")]);
+    const day = new Date().toISOString().slice(0, 10), [y, ...md] = day.split("-"), later = [Number(y) + 1, ...md].join("-");
+    await until("her turn in Asha's copy", async () => {
+      const [c] = await readCopies<SharedValue>({ cap: asha.mini.cap } as unknown as WorkerCtx, "chores", entryProblem, day);
+      return c?.me === t.of("Asha").id && waitingFor(c.entries, c.me, later) === 1;
+    });
+
+    // And for an answer about it: the worker finds the same copy by the workspace it is asked in.
+    expect(await t.of("Asha").action("chores.team.v1", {})).toMatchObject({ place: "Studio", count: 1, chores: [{ name: "Take out the bins", lastDoneBy: ["Ben"], turn: "You", takeTurns: ["You", "Ben"] }] });
 
     const room = await vic.mini.collab.room("chores", { presenceMs: 0 });
     const id = (who: string) => t.of(who).id;

@@ -11,7 +11,7 @@ import { labFocusDim } from "./labSignals";
 import { activityState } from "./islandActivities";
 import { focusedId, islands, itemTitle, layout, pendingRequests, setToastGate, tideActionLeft, type TideItem, type ToastGate, type ToastItem } from "./store";
 import { appName } from "./sidebar";
-import { inboxItems } from "./inbox";
+import { inboxHeard, inboxItems } from "./inbox";
 import { noteTitle } from "./inboxLogic";
 import { noteWords } from "./itemDiscussions";
 import { focusDimActive, focusDimmed, focusHeldRequests, focusLit, focusOnePane } from "./focusDimSignals";
@@ -33,6 +33,11 @@ export const focusLog = signal<FocusEntry[]>([]);
 /** The last block's digest, kept for this session so it can be opened again. */
 export const focusDigest = signal<FocusDigest | null>(null);
 export const focusDigestOpen = signal(false);
+/** The digest as it is shown: a row of the inbox that is not there any more (its workspace was left, or it was taken back) is let go of. */
+export const focusDigestShown = computed(() => {
+  const d = focusDigest.value, there = new Set(inboxItems.value.map((i) => i.key));
+  return d && { ...d, entries: d.entries.filter((e) => !e.inboxKey || there.has(e.inboxKey)) };
+});
 /** The start sheet (pane, length, how dark, one pane lit). */
 export const focusSheetOpen = signal(false);
 export const focusPrefs = signal<FocusPrefs>(loadPrefs());
@@ -51,7 +56,7 @@ export function setFocusPrefs(p: Partial<FocusPrefs>): void {
 /** The soft dot: things that passed through for you and still wait (a request still pending, an inbox row still unread). */
 export const focusWaiting = computed(() => {
   const pend = new Set(pendingRequests.value.map((r) => r.id));
-  const unread = new Set(inboxItems.value.filter((i) => i.note.readAt === null).map((i) => i.key));
+  const unread = new Set(inboxHeard.value.filter((i) => i.note.readAt === null).map((i) => i.key));
   return focusLog.value.filter((e) => e.outcome === "dot" && (e.requestId ? pend.has(e.requestId) : e.inboxKey ? unread.has(e.inboxKey) : true));
 });
 
@@ -119,7 +124,7 @@ export function sortRequests(): void {
 /** Inbox rows that arrived since the last look: mentions and reviews a soft dot, the rest held silently. */
 export function sortInbox(): void {
   if (!focusRun.peek()) return;
-  for (const it of inboxItems.peek()) {
+  for (const it of inboxHeard.peek()) {
     const k = `i:${it.key}`;
     if (seen.has(k) || it.note.readAt !== null) continue;
     seen.add(k);
@@ -303,7 +308,7 @@ export function wireFocusDim(): void {
     unwire.push(() => { window.removeEventListener("pointerdown", onInput, true); window.removeEventListener("keydown", onInput, true); });
   }
   unwire.push(effect(() => { pendingRequests.value; if (focusRun.value) sortRequests(); }));
-  unwire.push(effect(() => { inboxItems.value; if (focusRun.value) sortInbox(); }));
+  unwire.push(effect(() => { inboxHeard.value; if (focusRun.value) sortInbox(); }));
   unwire.push(effect(() => {
     const run = focusRun.value;
     const items = layout.value.items;

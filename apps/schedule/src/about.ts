@@ -2,9 +2,11 @@
 // (schedule.about.list.v1), the words an event says it with, and what another app may open Schedule with. Pure.
 //
 // Such an event is an Only me event. The answer goes only to the app whose task it is, or to the person themselves, and it
-// names nothing that app did not hand over itself: its own task ids, the event's id and its times.
+// names nothing that app did not hand over itself: its own task ids, the event's id and its times. The Dashboard's wrap-up of
+// the day gets less still (schedule.about.today.v1): which Board tasks had a time today that is over, and that time.
 import { localStamp } from "./agentEvents";
 import { newDraft, type Draft, type Visibility } from "./form";
+import { NOTES_APP } from "./meetingNotes";
 import { DAY_MINUTES, LIMITS, MINUTE, addDays, atMinute, dayFromKey, expandEvents, isAbout, startOfDay, type EventAbout, type ScheduleEvent, type Stored } from "./model";
 import { clean } from "./reminders";
 
@@ -31,13 +33,14 @@ export function plannedFor(events: Stored[], input: unknown, now: number, incomp
   const o = isRecord(input) ? input : {};
   const wanted = new Set((Array.isArray(o.tasks) ? o.tasks : []).filter((x): x is string => typeof x === "string").slice(0, MAX_TASKS));
   // Only from where nobody else writes: an event of a shared schedule never says what this person planned.
-  const mine = events.filter((e) => e.private && e.value.about?.app === o.app && wanted.has(e.value.about?.task ?? ""));
+  const askedOf = ({ about }: ScheduleEvent): string[] => (about && about.app === o.app ? [...new Set(refsOf(about).map((r) => r.task))].filter((t) => wanted.has(t)) : []);
+  const mine = events.filter((e) => e.private && askedOf(e.value).length > 0);
   const count = new Map<string, number>();
   return {
     events: expandEvents(mine, { start: now, end: addDays(startOfDay(now), AHEAD_DAYS) })
       .sort((a, b) => a.value.start - b.value.start || (a.id < b.id ? -1 : 1))
-      .flatMap((x) => {
-        const task = x.value.about?.task ?? "";
+      .flatMap((x) => askedOf(x.value).map((task) => ({ x, task })))
+      .flatMap(({ x, task }) => {
         const n = (count.get(task) ?? 0) + 1;
         count.set(task, n);
         return n > PER_TASK ? [] : [{ task, eventId: x.eventId, start: localStamp(x.value.start), end: localStamp(x.value.end) }];
@@ -46,10 +49,44 @@ export function plannedFor(events: Stored[], input: unknown, now: number, incomp
   };
 }
 
+// ------------------------------------------------------------------ for the Dashboard's wrap-up of the day
+
+export const ABOUT_TODAY_ACTION = "schedule.about.today.v1";
+const DASHBOARD_APP = "dev.mini.dashboard";
+export const BOARD_APP = "dev.mini.teamboard";
+/** How many tasks one answer names. */
+export const MAX_TODAY = 50;
+
+export interface PlannedToday { tasks: { task: string; start: string; end: string }[]; incomplete?: boolean }
+
+/** The Dashboard itself, or the person. Never another app, and never an assistant working for either. */
+export const mayAskToday = (actor: Asker | undefined, task?: string): boolean =>
+  !task && (actor?.kind === "user" || (actor?.kind === "app" && actor.appId === DASHBOARD_APP));
+
+/**
+ * The Board tasks whose time today is over, each with the last such time. A task that has a time still running or to come is
+ * left out: it is planned. Whether it is done is Board's to say, so that is not claimed here.
+ */
+export function plannedToday(events: Stored[], now: number, incomplete = false): PlannedToday {
+  const mine = events.filter((e) => e.private && e.value.about?.app === BOARD_APP);
+  const over = new Map<string, { start: number; end: number }>(), planned = new Set<string>();
+  const today = startOfDay(now);
+  for (const { value: e } of expandEvents(mine, { start: today, end: addDays(today, AHEAD_DAYS) })) {
+    const task = e.about?.task;
+    if (!task) continue;
+    if (e.end > now) planned.add(task);
+    else if (e.start >= today && e.start >= (over.get(task)?.start ?? 0)) over.set(task, { start: e.start, end: e.end });
+  }
+  return {
+    tasks: [...over].filter(([task]) => !planned.has(task)).sort((a, b) => a[1].start - b[1].start).slice(0, MAX_TODAY)
+      .map(([task, t]) => ({ task, start: localStamp(t.start), end: localStamp(t.end) })),
+    ...(incomplete ? { incomplete: true } : {}),
+  };
+}
+
 // ------------------------------------------------------------------ in the event's dialog
 
 /** The apps whose tasks an event can open, as a person says their names. An event for any other app says nothing about it. */
-export const BOARD_APP = "dev.mini.teamboard";
 const APPS: Record<string, string> = { [BOARD_APP]: "Board" };
 
 export const aboutSaid = (about: EventAbout | undefined): string | null => {
@@ -59,6 +96,37 @@ export const aboutSaid = (about: EventAbout | undefined): string | null => {
 
 /** The Board task a block of time is for, or null. */
 export const boardTaskOf = (e: ScheduleEvent): string | null => (e.about?.app === BOARD_APP ? e.about.task : null);
+
+/** One thing an event is for, as it is stored. */
+export interface Ref { app: string; task: string; title: string }
+/** The same with the name it goes by here: a Board task's own id, or a to-do's note and words. */
+export interface Thing extends Ref { key: string }
+
+/** How many things one block can be for. */
+export const TOGETHER = 4;
+/** Everything an `about` names, what is not a thing left out. */
+const refsOf = (about: EventAbout): Ref[] => {
+  const also: unknown = about.also;
+  return [about, ...(Array.isArray(also) ? also : []).slice(0, TOGETHER - 1).map((x: unknown) => (isRecord(x) ? { app: about.app, task: x.task, title: x.title } : null)).filter(isAbout)]
+    .map(({ app, task, title }) => ({ app, task, title }));
+};
+/** The words of a to-do as they are kept and compared: one line, cut to what a title holds. */
+export const todoWords = (s: unknown): string => clean(s, LIMITS.title).trim();
+/** Notes numbers a to-do by its line, which moves as the note is written in: its note and its words name it instead. The words are only here as a sum, since this is also a key lengths are remembered under. */
+export function todoKey(noteId: string, words: string): string {
+  let h = 0xcbf29ce484222325n;
+  for (const c of todoWords(words)) h = BigInt.asUintN(64, (h ^ BigInt(c.codePointAt(0) ?? 0)) * 0x100000001b3n);
+  return `notes~${noteId}~${h.toString(36)}`;
+}
+/** The Board tasks and the to-dos in Notes that an event sets time aside for; none for any other event. */
+export function thingsOf(e: Pick<ScheduleEvent, "about">): Thing[] {
+  if (!e.about || (e.about.app !== BOARD_APP && e.about.app !== NOTES_APP)) return [];
+  const seen = new Set<string>();
+  return refsOf(e.about).map((r) => ({ ...r, key: r.app === NOTES_APP ? todoKey(r.task, r.title) : r.task })).filter((t) => !seen.has(t.key) && seen.add(t.key));
+}
+/** The to-dos in Notes an event is for. */
+export const todosOf = (e: Pick<ScheduleEvent, "about">): Thing[] => thingsOf(e).filter((t) => t.app === NOTES_APP);
+
 /** Whether a value can name a Board task: what `about` can hold. */
 export const isTaskId = (x: unknown): x is string => isAbout({ app: BOARD_APP, task: x, title: "Task" });
 

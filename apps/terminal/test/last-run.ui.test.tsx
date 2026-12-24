@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { ProvideOptions } from "@mini/sdk/link";
-import { LAST_RUN_LIMITS, parseLastRun } from "@mini/sdk/last-run";
+import { LAST_RUN_LIMITS, parseLastRun, parseLastRunWords } from "@mini/sdk/last-run";
 
 const f = vi.hoisted(() => ({
   on: new Map<string, (payload?: unknown) => void>(),
@@ -184,3 +184,34 @@ it("tsc -w: each finished check is a run, read only when it says it is done and 
   await feed(`${clear}[${G("11:28:30 AM")}] File change detected. Starting incremental compilation...\r\n\r\nsomething this does not read\r\n[${G("11:28:30 AM")}] Found 3 errors. Watching for file changes.\r\n\r\n`); await pause(350);
   expect(state()).toBeNull(); // three were said and none could be read: no guess
 }, 30_000);
+
+it("read: gives the Agent the run as Ask the Agent about it does, with secrets covered, and nobody else", async () => {
+  await boot();
+  const AGENT = { appId: "dev.mini.agent", version: "1.0.0" }, secret = `ghp_${"a1B2".repeat(9)}`;
+  expect(options().onOpen?.(AGENT)).toBe(true);
+  await vi.waitFor(() => expect(f.published.length).toBeGreaterThan(0));
+  await feed(ran("npm run typecheck", `token ${secret}\r\n${TWO}`, 2));
+  const id = state()?.id, read = (by: string, what: unknown = id) => options().onCall?.("read", { id: what }, { appId: by });
+  const said = parseLastRunWords(await read(AGENT.appId));
+  expect(said).toMatchObject({ ok: true, title: "npm run typecheck", ran: { command: "npm run typecheck", cwd: "/w", session: "one" } });
+  expect(said.ok && said.text).toContain("src/cart.ts:11:3 Type 'string' is not assignable");
+  expect(JSON.stringify(said)).not.toContain(secret);
+  expect(await read(EDITOR.appId)).toMatchObject({ ok: false });
+  expect(await read(AGENT.appId, "made-up")).toMatchObject({ ok: false });
+  expect(await again(id, AGENT.appId)).toMatchObject({ ok: false }); // the Agent never puts a command at a prompt this way
+  expect(f.sent).not.toHaveBeenCalled();
+}, 20_000);
+
+it("tells which tests failed, by file and line, and which of them pass once only those ran again", async () => {
+  await boot(); await ask();
+  const summary = (rows: string, end: string) => `=========================== short test summary info ============================\r\n${rows}${end}\r\n`;
+  await feed(ran("pytest", `tests/test_cart.py F.F [100%]\r\n_____ test_adds _____\r\n\r\ntests/test_cart.py:9: AssertionError\r\n${summary("FAILED tests/test_cart.py::test_adds - assert 6 == 5\r\nFAILED tests/test_cart.py::TestOff::test_ten - ValueError: no\r\n", "==== 2 failed, 1 passed in 0.04s ====")}`, 1));
+  expect(state()?.tests).toEqual({ failed: 2, whole: ["/w/tests/test_cart.py"], list: [
+    { name: "test_adds", path: "/w/tests/test_cart.py", line: 9, words: "assert 6 == 5" }, { name: "TestOff > test_ten", path: "/w/tests/test_cart.py", words: "ValueError: no" },
+  ] });
+  const only = "pytest tests/test_cart.py::test_adds tests/test_cart.py::TestOff::test_ten";
+  await feed(start(only));
+  expect(state()?.running).toBe(true);
+  await feed(`==== 2 passed in 0.02s ====\r\n${osc("133;D;0")}${prompt()}`);
+  expect(state()).toMatchObject({ exit: 0, running: false, command: only, tests: { failed: 0, whole: [], list: [{ name: "test_adds", passed: true }, { name: "TestOff > test_ten", passed: true }] } });
+}, 20_000);

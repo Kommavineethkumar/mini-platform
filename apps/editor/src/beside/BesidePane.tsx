@@ -6,10 +6,11 @@ import type { Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { Empty } from "@mini/kit";
 import { loadedEditorCore } from "../editorCoreLazy";
-import { renderMarkdown } from "../markdown";
+import { type RenderOptions, renderMarkdown } from "../markdown";
 import type { StainMark } from "../stainMarks";
+import { tickIn } from "../usePreviewLinks";
 import { Divider } from "./Divider";
-import { heightOfLine, lineAtHeight, placeInSource, readingPoint, type Scroller, scrollFor, type Spot, spotsOf, tickLine, wordAt } from "./model";
+import { heightOfLine, lineAtHeight, placeInSource, readingPoint, type Scroller, scrollFor, type Spot, spotsOf, wordAt } from "./model";
 import type { Beside } from "./useBeside";
 
 /** The page follows the text at most this often, and never takes more than about a third of the time. */
@@ -49,13 +50,15 @@ function pressedIn(el: Element, x: number, y: number): ReturnType<typeof wordAt>
   return wordAt(node.textContent ?? "", offset, ahead.toString());
 }
 
-export function BesidePane({ name, view, beside, onLink, stain }: {
-  name: string; view: () => EditorView | null; beside: Beside; onLink: (href: string) => void; stain?: readonly StainMark[];
+export function BesidePane({ name, view, beside, onLink, onFile, stain, block }: {
+  name: string; view: () => EditorView | null; beside: Beside; onLink: (href: string) => void; onFile: (href: string) => void; stain?: readonly StainMark[]; block?: RenderOptions["block"];
 }) {
   const page = useRef<HTMLElement>(null);
   const [doc, setDoc] = useState<Text | undefined>(() => view()?.state.doc);
   const link = useRef(onLink);
   link.current = onLink;
+  const file = useRef(onFile);
+  file.current = onFile;
 
   // Everything the two sides know about each other. Plain values in one ref: none of it is drawn.
   const s = useRef({
@@ -106,13 +109,8 @@ export function BesidePane({ name, view, beside, onLink, stain }: {
   };
 
   const onTick = (line: number, checked: boolean, box: HTMLInputElement) => {
-    const v = view(), core = loadedEditorCore();
-    const now = v && line <= v.state.doc.lines ? v.state.doc.line(line) : undefined;
     // The page can be a moment behind the text: a box whose line moved meanwhile ticks nothing and is drawn again.
-    const same = now && doc && line <= doc.lines && doc.line(line).text === now.text;
-    const next = same ? tickLine(now.text, checked) : null;
-    if (!v || !core || !now || next === null) { box.checked = !checked; refresh(); return; }
-    core.replaceDocOnce(v, v.state.sliceDoc(0, now.from) + next + v.state.sliceDoc(now.to));
+    if (!tickIn(view(), line, doc && line <= doc.lines ? doc.line(line).text : undefined, checked)) box.checked = !checked;
     refresh();
   };
   const tick = useRef(onTick);
@@ -120,8 +118,8 @@ export function BesidePane({ name, view, beside, onLink, stain }: {
 
   const text = useMemo(() => doc?.toString() ?? "", [doc]);
   const body = useMemo(() => renderMarkdown(text, {
-    lines: true, onLink: (href) => link.current(href), onTick: (line, checked, box) => tick.current(line, checked, box), ...(stain ? { stain } : {}),
-  }), [text, stain]);
+    lines: true, onLink: (href) => link.current(href), onFile: (href) => file.current(href), onTick: (line, checked, box) => tick.current(line, checked, box), ...(stain ? { stain } : {}), ...(block ? { block } : {}),
+  }), [text, stain, block]);
 
   // The page has just been laid out again: back to the same place beside the text, and the line being written in sight.
   useLayoutEffect(() => {
