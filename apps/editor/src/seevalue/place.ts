@@ -242,10 +242,12 @@ export function whereTo(text: string, lang: Lang, tree: Tree | null, from: numbe
   const indentOf = (i: number) => /^[ \t]*/.exec(text.slice(lineFrom(i), lineTo(i)))?.[0] ?? "";
   /** Nothing but a comment and the statement's own end after it. */
   const quiet = (i: number): boolean => { const e = lineTo(i); for (let k = i; k < e; k++) if (parts[k] !== COMMENT && !/[\s;]/.test(text[k] ?? "")) return false; return parts[e] !== COMMENT || e === text.length; };
+  /** What starts so would go on with a line above it that has no semicolon. */
+  const joins = (i: number): boolean => family === "js" && /^\s*[([`/+-]/.test(text.slice(i, i + 400));
   const below = (i: number, indent: string): Spot => {
     if (!quiet(i)) return no(SAY.same);
     const e = lineTo(i), next = Math.min(text.length, e + 1);
-    if (family === "js" && !words.semi && /^\s*[([`/+-]/.test(text.slice(next, next + 400))) words.semi = true;
+    if (joins(next)) words.semi = true;
     return { ok: true, expr: shown, at: next, indent, words };
   };
 
@@ -261,9 +263,10 @@ export function whereTo(text: string, lang: Lang, tree: Tree | null, from: numbe
   // Rust gives a value away when it is used, and what a block ends with is its answer: before is the place, but for what the statement itself makes.
   const target = assigned(at, text), makes = /Definition$|^DefName$|^BoundIdentifier$/.test(node.name) || isTarget(node, at, text);
   const before = leaves || !!head || (!makes && [...used].some((w) => target.has(w))) || (family === "rust" && !makes);
-  if (!before) return below(at.to, indentOf(at.from));
   if (family === "py" && at.parent?.name === "Body" && lineFrom(at.from) <= at.parent.from) return no(SAY.same);
+  if (!before) return below(at.to, indentOf(at.from));
   if (text.slice(lineFrom(at.from), at.from).trim()) return no(SAY.same);
+  if (joins(at.from)) words.semi = true;
   return { ok: true, expr: shown, at: lineFrom(at.from), indent: indentOf(at.from), words };
 }
 
@@ -300,8 +303,8 @@ function eachTime(p: Node, node: Node, text: string, family: Family): boolean {
   const first = text.indexOf(";", spec.from);
   return first >= 0 && first < spec.to && node.from > first;
 }
-/** Whether the file ends its statements with one. */
-const semicolons = (text: string): boolean => /;[ \t]*(?:\/\/.*)?$/m.test(text) || !/\n\s*\S/.test(text);
+/** Whether the file ends its statements with one: yes, unless it plainly does without. */
+const semicolons = (text: string): boolean => /;[ \t]*(?:\/\/.*)?$/m.test(text) || !/^[ \t]*(?:const|let|var|import|return)\b.*[\w)\]}"'`][ \t]*$/m.test(text);
 
 /** The edit that puts the line in. */
 export function lineAt(text: string, family: Family, id: string, s: Extract<Spot, { ok: true }>): { from: number; insert: string } {

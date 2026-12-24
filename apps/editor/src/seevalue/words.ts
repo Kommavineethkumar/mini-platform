@@ -57,7 +57,7 @@ export function noteFor(s: ValuesState, a: About): Note {
   }
   // A site's code runs in the browser: when its server is stopped, that says nothing about the line.
   if (later && !(a.family === "js" && !place && stopped(later.exit))) return { value: null, words: "did not run", title: `${by(later)} ended without coming to this line.${a.family === "js" ? " Code that runs in a browser prints there, not in Terminal." : ""}`, place, run: later };
-  if (place && run) return { value: place.last === "" ? "(empty)" : place.last, words: place.n > 1 ? times(place.n) : "", title: `The last value from ${by(run)}. Press to see the ones before it.`, place, run };
+  if (place && run) return { value: place.last === "" ? "(empty)" : place.last, words: place.n > 1 ? times(place.n) : "", title: `${place.n > 1 ? "The last value" : "The value"} from ${by(run)}. Press to see ${place.n > 1 ? "the ones before it" : "all of it"}.`, place, run };
   if (a.savedAt === null) return { value: null, words: "save the file, then run it", title: "The line is not in the saved file yet, so nothing can run it.", place: null, run: null };
   return { value: null, words: "not run yet", title: "Run your program in Terminal and the value stands here.", place: null, run: null };
 }

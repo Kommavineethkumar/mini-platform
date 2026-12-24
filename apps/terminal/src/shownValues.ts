@@ -21,8 +21,8 @@ export interface ShownValuesDeps {
 
 /** The Editor is told at most this often. */
 export const TELL_MS = 300;
-/** Rows of one printed line that are joined, and lines of one value. */
-const ROWS = 40, MORE_LINES = 40;
+/** How far up one printed line is followed to where it began, and how many lines one value may have. */
+const ROWS = 5_000, MORE_LINES = 40;
 const MOST = 2_000;
 
 /** `{ total: 12 }` is how JavaScript prints it, `total = 12` the others. The name is known where it is shown. */
@@ -138,10 +138,11 @@ export class ShownValues {
     if (!e?.running || b.type === "alternate") return;
     const run = this.runOf(id, e);
     if (!run) return;
-    let y = b.baseY + b.cursorY - 1, row = b.getLine(y);
-    if (!row) return;
-    let text = row.translateToString(true);
-    for (let k = 1; row?.isWrapped && k < ROWS; k++) { row = b.getLine(--y); text = (row?.translateToString(false) ?? "") + text; }
+    const end = b.baseY + b.cursorY - 1;
+    let y = end, text = "";
+    while (end - y < ROWS && b.getLine(y)?.isWrapped) y--;
+    // The mark is at its beginning, and more than this of a value is not shown.
+    for (; y <= end && text.length < MOST; y++) text += b.getLine(y)?.translateToString(y === end) ?? "";
     run.reader.line(text);
   }
 

@@ -181,7 +181,7 @@ export function seeValueDesk(d: () => SeeValueParts) {
   };
   const keys = (e: KeyboardEvent): void => {
     if (!e.shiftKey || !e.altKey || e.ctrlKey || e.metaKey || e.isComposing || !(e.code === "KeyV" || (!e.code && e.key.toLowerCase() === "v"))) return;
-    if (document.querySelector('[aria-modal="true"]') || document.querySelector(".ed .qo") || !d().shows.current || !core()?.v.contentDOM.contains(document.activeElement)) return;
+    if (document.querySelector('[aria-modal="true"]') || document.querySelector(".ed .qo") || !d().shows.current || !(e.target instanceof Node && core()?.v.contentDOM.contains(e.target))) return;
     e.preventDefault(); e.stopPropagation();
     if (!e.repeat) toggle();
   };

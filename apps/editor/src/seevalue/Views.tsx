@@ -24,9 +24,9 @@ export function SeeValueViews({ desk, view }: { desk: SeeValueDesk; view: { curr
   return <>
     {any && <button ref={bar} type="button" class="sb ed-values" aria-haspopup="menu" aria-expanded={!!list} title="The lines that show a value, and the way to take them out" onClick={() => { const r = bar.current?.getBoundingClientRect(); if (r) setList({ x: r.left, y: r.top - 6 }); }}><Icon name="eye" size={12} />{words}</button>}
     {list && any && <List desk={desk} at={list} onClose={() => setList(null)} />}
-    {s.menu && <Popover x={s.menu.x} y={s.menu.y} width={wide(290)} label="This line" onClose={desk.close}>
+    {s.menu && <Popover x={s.menu.x} y={s.menu.y} width={wide(320)} label="This line" onClose={desk.close}>
       {s.menu.id ? <MenuItem icon="eyeoff" shortcut={formatShortcut(SEE_KEY)} onClick={act(desk, () => desk.takeOut(s.menu?.id ?? ""))}>Take this line out</MenuItem>
-        : <MenuItem icon="eye" shortcut={formatShortcut(SEE_KEY)} sub="Adds one line that prints it" onClick={act(desk, desk.toggle)}>Show this value when it runs</MenuItem>}
+        : <MenuItem icon="eye" shortcut={formatShortcut(SEE_KEY)} onClick={act(desk, desk.toggle)}>Show this value when it runs</MenuItem>}
       {any && <MenuItem icon="trash" onClick={act(desk, () => void desk.takeOutAll())}>Take them all out of the project</MenuItem>}
       <MenuSep />
       {s.menu.picked && <MenuItem icon="copy" shortcut={formatShortcut("Mod+C")} onClick={act(desk, () => { const v = view.current; if (v) void copyText(v.state.sliceDoc(v.state.selection.main.from, v.state.selection.main.to)).then(() => v.focus()); })}>Copy</MenuItem>}
@@ -35,7 +35,7 @@ export function SeeValueViews({ desk, view }: { desk: SeeValueDesk; view: { curr
     {s.card && card && <Popover x={s.card.x} y={s.card.y} width={wide(420)} label={`Values of ${card.name}`} onClose={desk.close}>
       <div class="ed-values-head mono" title={card.name}>{card.name}</div>
       <p class="ed-values-note">{card.note.place && card.note.run && card.note.value !== null ? `${capital(times(card.note.place.n))} in ${by(card.note.run)}${card.note.run.endedAt === null ? ", still running" : ""}.${card.note.place.n > (s.card.values?.length ?? 0) && (s.card.values?.length ?? 0) > 1 ? ` The last ${s.card.values?.length}, newest first:` : (s.card.values?.length ?? 0) > 1 ? " Newest first:" : ""}` : card.note.title}</p>
-      {card.note.value !== null && !!s.card.values?.length && <ol class="ed-values-list" aria-label="The last values, newest first">{s.card.values.map((v, i) => <li key={i} class="mono">{v || "(empty)"}</li>)}</ol>}
+      {card.note.value !== null && !!s.card.values?.length && <ol class="ed-values-list" tabIndex={0} aria-label="The last values, newest first">{s.card.values.map((v, i) => <li key={i} class="mono">{v || "(empty)"}</li>)}</ol>}
       <MenuSep />
       {card.note.value !== null && <MenuItem icon="copy" onClick={act(desk, () => void copyText(s.card?.values?.[0] ?? card.note.value ?? "").then((ok) => mini.ui.toast(ok ? "Copied the last value" : "The value could not be copied")))}>Copy the last value</MenuItem>}
       <MenuItem icon="eyeoff" onClick={act(desk, () => desk.takeOut(card.id))}>Take this line out</MenuItem>
