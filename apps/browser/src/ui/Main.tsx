@@ -87,6 +87,7 @@ const LazyPacketDialog = lazyModule(() => import("./PacketDialog").then((m) => m
 const LazyWalkthroughBar = lazyModule(() => import("./Walkthrough").then((m) => m.WalkthroughBar));
 const LazyWalkthroughDialog = lazyModule(() => import("./Walkthrough").then((m) => m.WalkthroughDialog));
 // BRW-19: mini://extensions, the v1 answer to "add an extension".
+const LazyNoticeSection = lazyModule(() => import("./NoticeSection").then((m) => m.NoticeSection));
 const LazyTranslateBar = lazyModule(() => import("./TranslateBar").then((m) => m.TranslateBar));
 const LazyExtensionsPage = lazyModule(() => import("./ExtensionsPage").then((m) => m.ExtensionsPage));
 // Compare pages (Labs): mini://compare, the open tabs side by side. Fetched only when such a tab is shown.
@@ -132,6 +133,7 @@ import { EngineItems, EngineProgress } from "./EngineControl";
 import { HolePanel, HolePiece, holeLabel } from "./ExtHole";
 import { holeFor, holeLink, startExtHole } from "../extHole";
 import { PipItem } from "./PipItem";
+import { noticeMark, noticesOn } from "../noticesLab";
 import { PageActions } from "./PageActions";
 import { openKeptAbout } from "../keptAbout";
 import { articleMenuOpened, canFollow, followSite } from "../articles";
@@ -164,7 +166,7 @@ import { DownloadLanding } from "./Landing";
 import { mayTranslate, translateOn, translateTab } from "../translateLab";
 import { AGENT_PAGE_TEXT_MAX, askParams, pageAskParams, shareData } from "../core/share";
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
-import { EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
+import { EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, NOTICE_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { postShell } from "../shell";
 import { signedInThrough } from "../signIns";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
@@ -1358,6 +1360,7 @@ export function Main() {
     identity: labelOf(tab ? identityOf(tab) : newTabIdentity.value, profiles.value),
     lookAgain: !!tab && web && hasKeptReading(tab),
     extHole: holeAt ? { label: holeLabel(hole), filled: hole?.filled } : undefined,
+    saidNo: noticeMark(tab?.id),
     loginOffer: offer ? { host: offer.host } : undefined,
     loginSave: saving ? { host: saving.host, update: saving.kind === "update" } : undefined,
     place: placeStep ? { label: placeStep.label, active: placeStep.active } : undefined,
@@ -1458,6 +1461,7 @@ export function Main() {
         case "downloads": pop("downloads", 340); break;
         case "engine": pop("engine", 320); break;
         case EXT_HOLE_ITEM: if (holeAt) pop("exthole", 320); break;
+        case NOTICE_ITEM: pop("site", 300); break;
         case LOGIN_OFFER_ITEM: if (offer) pop("login", 300); break;
         case LOGIN_SAVE_ITEM: if (saving) pop("loginSave", 320); break;
         case PLACE_ITEM: pressPlace(); break;
@@ -2156,6 +2160,8 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
       <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-25) var(--sp-2)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Cookies from other sites are {settings.value.blockThirdPartyCookies ? "blocked" : "allowed"}. Change this in the Browser's settings.{tab.private ? " This private tab keeps no cookies after it closes." : ""}</div>
       </div>
+      {/* Labs, Say no to cookie notices: what Mini did here, and its switch for this site. Never for an Agent tab. */}
+      {noticesOn.value && native && !tab.agent && isWebUrl(tab.url) && <LazyNoticeSection tab={tab} />}
       {settings.value.labsXray && wvId && <XraySection wvId={wvId} tabId={tab.id} agentTab={tab.agent} address={tab.url} loading={loading} storageTab={tab} />}
       <AgentStorageSection tab={tab} onOpen={() => setStorageOpen(true)} />
       <TaskPermissions tab={tab} name={permissionName} />

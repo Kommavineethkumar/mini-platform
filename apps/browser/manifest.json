@@ -4062,6 +4062,13 @@
       "title": "Labs: Compare pages",
       "description": "Set 2 to 6 open tabs side by side: a column for each page and a row for each fact, like price, weight or check-in, read on this device from what the pages say about themselves. Press a value to see its place on the page. A price that changes while you look says what it was. Private tabs and the Agent's tabs are never compared, and what you compared stays on this device until you delete it or clear site data. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsNotices",
+      "type": "boolean",
+      "title": "Labs: Say no to cookie notices",
+      "description": "When a site opens with a box that asks to allow cookies, Mini presses the site's own \"Reject all\" or \"Only necessary\" for you, or switches the optional choices off and saves. It never says yes: a box with no way to say no stays for you. A hand at the top shows where it did, and Site information turns it off for a site. Private tabs are answered too, with nothing about them kept, and the Agent's tabs never are. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [

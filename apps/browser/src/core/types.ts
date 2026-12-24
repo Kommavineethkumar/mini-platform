@@ -172,6 +172,8 @@ export interface Settings {
   translateTo: string;
   /** Labs, Compare pages (core/compare.ts, comparePages.ts): what several open pages state, side by side, every value a way back to its place. Off by default. */
   labsComparePages: boolean;
+  /** Labs, Say no to cookie notices (noticesLab.ts, notices.ts): Mini presses the site's own "no" in a cookie notice. Off by default. */
+  labsNotices: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -209,6 +211,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsTranslate: false,
   translateTo: "",
   labsComparePages: false,
+  labsNotices: false,
 };
 
 export const KV = {
@@ -281,6 +284,8 @@ export const KV = {
   translate: "browser.translate",
   /** Mute by site (host name → true). Never from private or agent tabs (siteMute.ts). */
   siteMute: "browser.siteMute",
+  /** Labs, Say no to cookie notices (notices.ts): how many were answered and the sites left alone. Nothing from a private tab. */
+  notices: "browser.notices",
   /** Labs, Live cards for websites (siteCards.ts): the person's cards (sites, names and places on a page, never what was read) and the ready-made ones turned off. */
   siteCards: "browser.siteCards",
   /** Labs, Live cards for websites (cardOffer.ts): when Mini last suggested a card, how that went, and marks of the pages it was turned down for. No address. */
