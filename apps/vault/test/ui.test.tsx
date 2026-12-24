@@ -420,6 +420,7 @@ it("says it is waiting for approval in Mini once the vault call outlasts a short
   expect(host.textContent).not.toContain("Waiting for your approval in Mini");
   await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
   expect(host.textContent).toContain("Waiting for your approval in Mini");
+  expect(host.querySelector(".heading-actions .status")).toBeNull(); // said once, by the banner
   await act(async () => { allow({ items: [{ id: "v1", kind: "login", name: "Work" }], locked: false }); await Promise.resolve(); await Promise.resolve(); });
   expect(host.textContent).not.toContain("Waiting for your approval");
   expect(host.textContent).toContain("Work");
