@@ -63,8 +63,8 @@ describe("which setup holds", () => {
     const look: Setup = { id: "a", name: "A", mode: "read" };
     expect(withSetup(opts({ mode: "full" }), look).mode).toBe("read");
     expect(withSetup(opts({ mode: "ask" }), { ...look, mode: "full" }).mode).toBe("ask");
-    // What the person sees in the chat now is their own later choice.
-    expect(withSetup(opts({ mode: "full", modeOnScreen: true }), look).mode).toBe("full");
+    // What the person picked in the chat since is their own later choice.
+    expect(withSetup(opts({ mode: "full", modePicked: true }), look).mode).toBe("full");
   });
 });
 

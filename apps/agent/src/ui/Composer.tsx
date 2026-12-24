@@ -160,10 +160,8 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
   );
   return (
     <span style={{ position: "relative" }}>
-      <button type="button" ref={opener} class="pick" aria-haspopup="menu" aria-expanded={open} aria-label={`Mode: ${IMODE_INFO[imode].label}, ${MODE_INFO[s.mode].label}${extras}${setup ? `, setup ${setup}` : ""}`} onClick={() => setOpen(!open)}>
-        {hero ? <span class="pick-k">Mode:</span> : <Icon name={IMODE_INFO[imode].icon} size={12} />}{setup && `${setup} · `}{IMODE_INFO[imode].label}{asks && ` · ${asks}`}<Icon name="down" size={hero ? 13 : 11} />
-      <button type="button" ref={opener} class="pick" aria-haspopup="menu" aria-expanded={open} aria-label={`Mode: ${words.label}, ${MODE_INFO[s.mode].label}${extras}`} onClick={() => { setMore(false); setOpen(!open); }}>
-        {hero ? <span class="pick-k">Mode:</span> : <Icon name={words.icon} size={12} />}{words.label}{asks && ` · ${asks}`}<Icon name="down" size={hero ? 13 : 11} />
+      <button type="button" ref={opener} class="pick" aria-haspopup="menu" aria-expanded={open} aria-label={`Mode: ${words.label}, ${MODE_INFO[s.mode].label}${extras}${setup ? `, setup ${setup}` : ""}`} onClick={() => { setMore(false); setOpen(!open); }}>
+        {hero ? <span class="pick-k">Mode:</span> : <Icon name={words.icon} size={12} />}{setup && `${setup} · `}{words.label}{asks && ` · ${asks}`}<Icon name="down" size={hero ? 13 : 11} />
       </button>
       {open && (
         <Menu label="Mode" opener={opener} onClose={() => setOpen(false)}>

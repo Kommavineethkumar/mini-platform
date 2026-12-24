@@ -74,7 +74,7 @@ describe("the Mode menu", () => {
 
   it("names the chat's setup on the button and opens the sheet", async () => {
     const { setups, mode, menu } = await composer({}, DEEP);
-    expect(mode.getAttribute("aria-label")).toBe("Mode: Act, Ask first, setup Deep work");
+    expect(mode.getAttribute("aria-label")).toBe("Mode: Work, Ask first, setup Deep work");
     const row = must([...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Setup: Deep work")), "the setup's row");
     await act(() => { row.click(); });
     expect(setups.open).toHaveBeenCalled();
