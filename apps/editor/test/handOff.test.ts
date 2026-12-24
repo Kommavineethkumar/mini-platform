@@ -4,6 +4,7 @@ import { EditorState } from "@codemirror/state";
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock("@mini/sdk", () => ({ mini: { ui: { toastError }, intents: { send: vi.fn() } } }));
 import { canOpen, FILES_APP, openTerminalIn, pathWithLine, sentPath, showInFiles } from "../src/handOff";
+import { WORKSPACE } from "../src/paths";
 
 const at = (doc: string, anchor: number, head = anchor) => EditorState.create({ doc, selection: { anchor, head } });
 
@@ -32,9 +33,9 @@ describe("the hand-offs", () => {
     expect(send.mock.calls.map(([r]: unknown[]) => r)).toEqual([
       { intent: "show.file", data: { path: sentPath("src/a.ts") } },
       { intent: "open.terminal", data: { cwd: sentPath("src") } },
-      { intent: "open.terminal", data: { cwd: "${workspace}/" } },
+      { intent: "open.terminal", data: { cwd: `${WORKSPACE}/` } },
     ]);
-    expect(sentPath("src/a.ts")).toBe("${workspace}/src/a.ts");
+    expect(sentPath("src/a.ts")).toBe(`${WORKSPACE}/src/a.ts`);
   });
   it("leaves a refusal to the shell, and says a lost answer", async () => {
     await showInFiles("a.ts", async () => ({ ok: false, status: "none" }));

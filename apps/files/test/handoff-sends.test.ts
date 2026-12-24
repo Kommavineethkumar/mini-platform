@@ -3,11 +3,12 @@ import { parseLaunch, MAX_ATTACHMENT_TEXT } from "../../agent/src/core/launch";
 import { askSend, editorSend, MAX_ASK_TEXT, opensAsText, terminalSend } from "../src/handoff/sends";
 import { firstInView, lineAt } from "../src/handoff/lineInView";
 import { previewOf } from "../src/core";
+import { WORKSPACE } from "../src/policy";
 
 describe("Open in Editor", () => {
   it("sends the file as text, at the line when there is one", () => {
-    expect(editorSend("src/Makefile", 12)).toEqual({ intent: "open.file", data: { path: "${workspace}/src/Makefile", mime: "text/plain", page: { line: 12 } } });
-    expect(editorSend("a.ts")).toEqual({ intent: "open.file", data: { path: "${workspace}/a.ts", mime: "text/plain" } });
+    expect(editorSend("src/Makefile", 12)).toEqual({ intent: "open.file", data: { path: `${WORKSPACE}/src/Makefile`, mime: "text/plain", page: { line: 12 } } });
+    expect(editorSend("a.ts")).toEqual({ intent: "open.file", data: { path: `${WORKSPACE}/a.ts`, mime: "text/plain" } });
   });
   it.each([["a.ts", "x", true], ["Makefile", "all:", true], ["rows.csv", "a,b", true], ["logo.svg", "<svg/>", true], ["photo.png", "", false], ["book.pdf", "", false], ["odd.txt", "a\0b", false], [".env", "KEY=1", false], ["server.key", "x", false], [".ssh/config", "x", false]])("%s", (path, text, want) => {
     expect(opensAsText(path, previewOf(path, text))).toBe(want);
@@ -19,10 +20,10 @@ describe("Open in Editor", () => {
 });
 
 it("Open a terminal here goes to the folder, and carries no command", () => {
-  expect(terminalSend("src/a.ts", "file")).toEqual({ intent: "open.terminal", data: { cwd: "${workspace}/src" } });
-  expect(terminalSend("src/lib", "dir").data).toEqual({ cwd: "${workspace}/src/lib" });
-  expect(terminalSend("a.ts", "file").data).toEqual({ cwd: "${workspace}/" });
-  expect(terminalSend("", "dir").data).toEqual({ cwd: "${workspace}/" });
+  expect(terminalSend("src/a.ts", "file")).toEqual({ intent: "open.terminal", data: { cwd: `${WORKSPACE}/src` } });
+  expect(terminalSend("src/lib", "dir").data).toEqual({ cwd: `${WORKSPACE}/src/lib` });
+  expect(terminalSend("a.ts", "file").data).toEqual({ cwd: `${WORKSPACE}/` });
+  expect(terminalSend("", "dir").data).toEqual({ cwd: `${WORKSPACE}/` });
 });
 
 describe("Ask the Agent about this file", () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { filesAt, findFiles, parseLineRef } from "../src/lineRef";
+import { WORKSPACE } from "../src/paths";
 
 const paths = (hits: { path: string }[]) => hits.map((h) => h.path);
 
@@ -34,7 +35,7 @@ describe("reading a place in a file", () => {
     ["file:///home/me/my%20work/a.ts", { path: "/home/me/my work/a.ts" }],
     ["C:\\work\\src\\a.ts:12:5", { path: "C:/work/src/a.ts", line: 12, column: 5 }],
     ["src\\a.ts:12", { path: "src/a.ts", line: 12 }],
-    ["${workspace}/src/a.ts:12", { path: "src/a.ts", line: 12 }],
+    [`${WORKSPACE}/src/a.ts:12`, { path: "src/a.ts", line: 12 }],
     ["[id]/page.tsx(9)", { path: "[id]/page.tsx", line: 9 }],
     ["see src/a.ts:12.", { path: "see src/a.ts", line: 12 }],
     [":12", { path: "", line: 12 }],

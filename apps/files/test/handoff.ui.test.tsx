@@ -7,6 +7,7 @@ import { App } from "../src/App";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
 import { closeMore, menuItem, openMore, press } from "./menus";
+import { WORKSPACE } from "../src/policy";
 
 const disk = vi.hoisted(() => ({ fake: undefined as unknown as ReturnType<typeof import("./fake-ctx").fakeCtx> }));
 vi.mock("../src/api", () => {
@@ -53,9 +54,9 @@ it("the open file goes to the Editor, to a terminal in its folder, and to the Ag
   await press(row("src")); await settle();
   await open("src/a.ts");
   await choose("file", "Open in Editor");
-  expect(sdk.send).toHaveBeenLastCalledWith({ intent: "open.file", data: { path: "${workspace}/src/a.ts", mime: "text/plain" } });
+  expect(sdk.send).toHaveBeenLastCalledWith({ intent: "open.file", data: { path: `${WORKSPACE}/src/a.ts`, mime: "text/plain" } });
   await choose("file", "Open a terminal here");
-  expect(sdk.send).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { cwd: "${workspace}/src" } });
+  expect(sdk.send).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { cwd: `${WORKSPACE}/src` } });
   await choose("file", "Ask the Agent about this file");
   expect(sdk.send).toHaveBeenLastCalledWith({ intent: "ask.agent", data: { prompt: expect.stringContaining("`src/a.ts`"), attachments: [{ kind: "file", title: "src/a.ts", text: "```ts\none\ntwo\n```" }] } });
   expect(sdk.send).toHaveBeenCalledTimes(3);
@@ -69,7 +70,7 @@ it("while a file is edited, the Editor opens at the caret's line and is said to 
   const field = root.querySelector("textarea") as HTMLTextAreaElement;
   await act(() => { field.value = "one\nTWO\nthree\n"; field.dispatchEvent(new Event("input", { bubbles: true })); field.setSelectionRange(9, 9); });
   await choose("file", "Open in Editor");
-  expect(sdk.send).toHaveBeenLastCalledWith({ intent: "open.file", data: { path: "${workspace}/a.ts", mime: "text/plain", page: { line: 3 } } });
+  expect(sdk.send).toHaveBeenLastCalledWith({ intent: "open.file", data: { path: `${WORKSPACE}/a.ts`, mime: "text/plain", page: { line: 3 } } });
   expect(sdk.toast).toHaveBeenLastCalledWith("The Editor opened the saved file. Your edits here are not saved yet.");
   await choose("file", "Ask the Agent about this file");
   const sent = sdk.send.mock.calls.at(-1)?.[0] as { data: { prompt: string; attachments: { text: string }[] } };
@@ -107,10 +108,10 @@ it("keeps the file menu to about ten rows, folding the rarer ones once a lab add
 it("opens a terminal in the folder on screen, the workspace folder included", async () => {
   await mount({ "src/a.ts": "x" });
   await choose("folder", "Open a terminal here");
-  expect(sdk.send).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { cwd: "${workspace}/" } });
+  expect(sdk.send).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { cwd: `${WORKSPACE}/` } });
   await press(row("src")); await settle();
   await choose("folder", "Open a terminal here");
-  expect(sdk.send).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { cwd: "${workspace}/src" } });
+  expect(sdk.send).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { cwd: `${WORKSPACE}/src` } });
   await openMore(root);
   expect(names().length).toBeLessThanOrEqual(10);
 });
@@ -127,7 +128,7 @@ it("a right-click on a row opens its menu without opening the file", async () =>
   await rightClick("lib");
   expect(names()).toEqual(["Open", "Open a terminal here", "Copy path", "Rename", "Move to Trash"]);
   await press(menuItem("Open a terminal here"));
-  expect(sdk.send).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { cwd: "${workspace}/lib" } });
+  expect(sdk.send).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { cwd: `${WORKSPACE}/lib` } });
   await rightClick("b.ts");
   await press(menuItem("Open")); await settle();
   expect(root.querySelector(".preview-title h2")?.textContent).toBe("b.ts");

@@ -5,6 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
+import { WORKSPACE } from "../src/paths";
 
 const mocks = vi.hoisted(() => ({ stat: vi.fn(), read: vi.fn(), list: vi.fn(), send: vi.fn(async (_r: unknown) => ({ ok: true })), request: vi.fn(), toast: vi.fn() }));
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
@@ -47,10 +48,10 @@ it("shows the open file in Files, and opens a terminal in its folder, from the M
   await more();
   expect(rows().length).toBeLessThanOrEqual(10);
   await pressRow("Show in Files");
-  expect(mocks.send).toHaveBeenLastCalledWith({ intent: "show.file", data: { path: "${workspace}/src/util.ts" } });
+  expect(mocks.send).toHaveBeenLastCalledWith({ intent: "show.file", data: { path: `${WORKSPACE}/src/util.ts` } });
   await more();
   await pressRow("Open a terminal here");
-  expect(mocks.send).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { cwd: "${workspace}/src" } });
+  expect(mocks.send).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { cwd: `${WORKSPACE}/src` } });
   expect(mocks.send).toHaveBeenCalledTimes(2);
   expect(mocks.request).toHaveBeenCalledTimes(1); // the list is not asked for at every opening
 });
@@ -78,12 +79,12 @@ it("a right-click on a file, a folder and a tab offers the same", async () => {
   expect((await rightClick('.trow[title="src/util.ts"]')).defaultPrevented).toBe(true);
   expect(names()).toEqual(["Open", "Show in Files", "Open a terminal here", "Copy path"]);
   await pressRow("Open a terminal here");
-  expect(mocks.send).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { cwd: "${workspace}/src" } });
+  expect(mocks.send).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { cwd: `${WORKSPACE}/src` } });
 
   await rightClick('.trow[title="src"]');
   expect(names()).toEqual(["Show in Files", "Open a terminal here", "Copy path"]);
   await pressRow("Open a terminal here");
-  expect(mocks.send).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { cwd: "${workspace}/src" } });
+  expect(mocks.send).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { cwd: `${WORKSPACE}/src` } });
 
   await rightClick(".tabs .tab .name");
   expect(names()).toEqual(["Show in Files", "Open a terminal here", "Copy path", "Close"]);
@@ -109,5 +110,5 @@ it("goes to a pasted line from Quick open", async () => {
   expect(root.querySelector('[role="option"]')?.textContent).toContain("Line 3");
   await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); }); await flush();
   const v = EditorView.findFromDOM(root.querySelector(".cm-editor") as HTMLElement);
-  expect(v && v.state.doc.lineAt(v.state.selection.main.head).number).toBe(3);
+  expect(v?.state.doc.lineAt(v.state.selection.main.head).number).toBe(3);
 });

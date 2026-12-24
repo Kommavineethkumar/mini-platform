@@ -52,7 +52,7 @@ export function useNeighbours(): Neighbours & { look(): void } {
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const look = useCallback(() => {
     const workspace = mini.context?.workspace, last = asked.current;
-    if (!mini.request || (last && last.workspace === workspace && Date.now() - last.at < FRESH_MS)) return;
+    if (!mini.request || (last?.workspace === workspace && Date.now() - (last?.at ?? 0) < FRESH_MS)) return;
     const mine = { at: Date.now(), workspace };
     asked.current = mine;
     mini.request<unknown>("GET", APPS_PATH).catch(() => null).then((list) => { if (live.current && asked.current === mine) setApps(list); });

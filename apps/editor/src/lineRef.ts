@@ -1,6 +1,7 @@
 // What people paste into Quick open: "src/a.ts:12" from a terminal, `File "src/a.py", line 12` from Python, "a.ts(12,5)" from a
 // compiler, "a.ts#L12" from a web page, or a full path on this computer. Pure: it reads the words, `findFiles` finds the files.
 import { rankFiles, type Match } from "./fuzzy";
+import { WORKSPACE } from "./paths";
 
 export interface LineRef {
   /** The file as it was written, tidied (no quotes, "./" or "file://"). Empty for ":12", which means the open file. */
@@ -32,7 +33,7 @@ const isAbsolute = (path: string) => /^(?:\/|[a-zA-Z]:[\\/]|\\\\)/.test(path);
 
 /** Without what a sentence, a stack trace or a compiler puts around a place: quotes, "at main (…)", " --> ". */
 function unwrapped(text: string): string {
-  if (text.length > 2 && PAIRS[text[0]!] === text[text.length - 1]) return unwrapped(text.slice(1, -1).trim());
+  if (text.length > 2 && PAIRS[text.charAt(0)] === text[text.length - 1]) return unwrapped(text.slice(1, -1).trim());
   const arrow = text.replace(/^(?:-->|❯|→|>)\s*/, "");
   const frame = /^at\s+(?:.*?\((.+)\)|(\S+:\d+(?::\d+)?))$/.exec(arrow);
   return (frame?.[1] ?? frame?.[2] ?? arrow).trim();
@@ -47,7 +48,7 @@ function tidyPath(text: string): string {
     try { path = decodeURIComponent(path); } catch { /* not encoded: as it is */ }
     path = path.replace(/^\/(?=[a-zA-Z]:)/, "");
   }
-  if (path.startsWith("${workspace}/")) path = path.slice("${workspace}/".length);
+  if (path.startsWith(`${WORKSPACE}/`)) path = path.slice(WORKSPACE.length + 1);
   if (/\\/.test(path)) path = path.replace(/\\/g, "/");
   return path.replace(/^(?:\.{1,2}\/+)+/, "");
 }
