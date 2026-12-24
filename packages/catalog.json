@@ -33053,14 +33053,14 @@
   },
   {
     "packageId": "dev.mini.focus",
-    "version": "0.15.0",
+    "version": "0.16.0",
     "sha256": "9fa35047ded3fbbf3c1364856ffeecac8451987e458d2f70719af8dd572f9f08",
     "size": 252050,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
       "name": "Focus",
-      "version": "0.15.0",
+      "version": "0.16.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
