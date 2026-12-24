@@ -1,84 +1,23 @@
 // The sheet behind "Choose what it shows…" (state/widgetOptions.ts): one row for each thing the app lets a person choose about its
 // widget. A placed widget changes at once, with Undo; one more of the same widget is placed by the button, once it differs.
-import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, ChoicePick, Dialog, ErrorNote, NumberField, SettingRow, Toggle } from "@mini/kit";
-import { widgetOptionDefault, widgetOptionValue, withWidgetOption, type WidgetOption } from "@mini/types";
+import { useEffect, useState } from "preact/hooks";
+import { Button, Dialog, ErrorNote, WidgetOptionRows, type WidgetOptionRowsProps } from "@mini/kit";
+import { withWidgetOption, type WidgetOption } from "@mini/types";
 import { explain } from "../api/client";
 import { appById, failToast, toast } from "../state/store";
-import { anotherTitle, askChoices, canChoose, choiceAsk, choose, optionsOf, placedAt, SAME_THERE, type ChoiceAsk, type Choices } from "../state/widgetOptions";
+import { anotherTitle, askChoices, canChoose, choiceAsk, choose, optionsOf, placedAt, SAME_THERE, type ChoiceAsk } from "../state/widgetOptions";
 import { addAnotherToSidebar, openWidgetTarget, sidebarWidgets } from "../state/widgets";
 import { instanceKey } from "../state/widgetsModel";
 
 type Input = Record<string, unknown> | undefined;
-type Value = string | number | boolean;
-const FIELD_WIDTH = 220;
-/** A number is taken once the typing rests, so "14" is not first a 1. */
-const TYPED_MS = 500;
 
-/** The lists the app answers, for the settings as they are: another board has other labels. `null` while the first answer is on its way. */
-function useAnswers(app: string, options: readonly WidgetOption[], input: Input) {
-  const [got, setGot] = useState<Record<string, Choices & { error?: string }>>({});
-  const asked = options.filter((o) => o.from);
-  const sig = JSON.stringify([app, asked.map((o) => o.from), input ?? null]);
-  useEffect(() => {
-    let live = true;
-    for (const o of asked) askChoices(app, o, input).then((c) => { if (live) setGot((g) => ({ ...g, [o.id]: c })); }, (e: unknown) => { if (live) setGot((g) => ({ ...g, [o.id]: { list: g[o.id]?.list ?? [], error: explain(e) } })); });
-    return () => { live = false; };
-  }, [sig]);
-  return { got, waiting: asked.some((o) => !got[o.id]) };
-}
-
-function NumberRow({ o, value, onChange }: { o: WidgetOption; value: number; onChange: (v: number) => void }) {
-  const [text, setText] = useState<number | null>(value);
-  const timer = useRef<ReturnType<typeof setTimeout>>();
-  useEffect(() => { setText(value); }, [value]);
-  const good = (n: number | null): n is number => n !== null && Number.isInteger(n) && n >= (o.min ?? -Infinity) && n <= (o.max ?? Infinity);
-  const last = useRef<() => void>();
-  // Closing the sheet right after typing keeps what was typed.
-  useEffect(() => () => { clearTimeout(timer.current); last.current?.(); }, []);
+/** The kit's rows (the Dashboard's sheet has the same), asking the app as the shell does. Mounted anew for another app. */
+function Rows({ app, options, input, onChange }: { app: string; options: readonly WidgetOption[]; input: Input; onChange: WidgetOptionRowsProps["onChange"] }) {
   return (
-    <NumberField ariaLabel={o.label} value={text} min={o.min} max={o.max} steppers width={130}
-      error={good(text) ? undefined : o.min !== undefined && o.max !== undefined ? `From ${o.min} to ${o.max}.` : "Write a whole number."}
-      onInput={(n) => {
-        setText(n);
-        clearTimeout(timer.current);
-        last.current = good(n) ? () => { last.current = undefined; onChange(n); } : undefined;
-        if (last.current) timer.current = setTimeout(() => last.current?.(), TYPED_MS);
-      }} />
+    <WidgetOptionRows appName={appById.value.get(app)?.manifest.name ?? "the app"} options={options} input={input} onChange={onChange}
+      ask={(o, typed) => askChoices(app, o, input, typed).catch((e: unknown) => { throw new Error(explain(e)); })}
+      onOpenApp={() => { choiceAsk.value = null; openWidgetTarget({ app }); }} />
   );
-}
-
-/** There is one thing to show so far. The app says what makes there be more, one line for each option; its own words, else what is so. */
-function NothingToChoose({ app, none }: { app: string; none: string[] }) {
-  const name = appById.value.get(app)?.manifest.name ?? "the app";
-  const lines = none.length ? [...new Set(none)] : [`This shows all there is in ${name} so far.`];
-  return (
-    <div data-nothing-to-choose="">
-      <p style={{ margin: 0 }}>Nothing to choose from yet.</p>
-      {lines.map((l) => <p key={l} class="muted" style={{ margin: "var(--sp-1) 0 0" }}>{l}</p>)}
-      <Button style={{ marginTop: "var(--sp-3)" }} onClick={() => { choiceAsk.value = null; openWidgetTarget({ app }); }}>Open {name}</Button>
-    </div>
-  );
-}
-
-function Rows({ app, options, input, onChange }: { app: string; options: readonly WidgetOption[]; input: Input; onChange: (o: WidgetOption, v: Value) => void }) {
-  const { got, waiting } = useAnswers(app, options, input);
-  // Shown together, so a list that turns out to have nothing to choose from never comes and goes.
-  if (waiting) return <p class="muted" style={{ margin: 0 }} role="status">Loading</p>;
-  const rows = options.flatMap((o): { o: WidgetOption; error?: string; control: ComponentChildren }[] => {
-    const v = widgetOptionValue(o, input);
-    if (o.kind === "switch") return [{ o, control: <Toggle label={o.label} on={v === true} onChange={(on) => onChange(o, on)} /> }];
-    if (o.kind === "number") return [{ o, control: <NumberRow o={o} value={Number(v)} onChange={(n) => onChange(o, n)} /> }];
-    const fixed = o.choices ?? [], error = got[o.id]?.error;
-    const list = [...fixed, ...(got[o.id]?.list ?? []).filter((c) => !fixed.some((f) => f.value === c.value))];
-    const there = list.some((c) => c.value === v);
-    if (list.length < 2 && v === widgetOptionDefault(o) && !error) return [];
-    return [{ o, error, control: <ChoicePick label={o.label} width={FIELD_WIDTH} value={String(v)} placeholder={there ? undefined : "Not here now"} onChange={(x) => onChange(o, x)}
-      choices={list} find={got[o.id]?.more ? (typed) => askChoices(app, o, input, typed).then((c) => c.list) : undefined} /> }];
-  });
-  if (!rows.length) return <NothingToChoose app={app} none={options.flatMap((o) => got[o.id]?.none ?? [])} />;
-  return <>{rows.map(({ o, control, error }, i) => <div key={o.id} data-widget-option={o.id}><SettingRow first={i === 0} title={o.label} sub={error ? `Could not read the list: ${error}` : undefined} control={control} /></div>)}</>;
 }
 
 function PlacedChoices({ ask }: { ask: Extract<ChoiceAsk, { kind: "placed" }> }) {

@@ -38,7 +38,7 @@ it("adds the set in one press, says what came, and Undo takes it away without as
   await show();
   expect(line()?.textContent).toBe("Plan my day: add 2 widgets");
   await act(async () => { must(line()?.querySelector<HTMLButtonElement>(".sw-add")).click(); });
-  expect(sidebarWidgets.value.map((w) => w.widget)).toEqual(["summary", "next", "my-open"]);
+  expect(sidebarWidgets.value.map((w) => w.widget)).toEqual(["next", "my-open", "summary"]);
   expect(line()).toBeNull();
   const said = must(toasts.value.at(-1));
   expect(said.text).toBe("Up next and My open tasks are in the sidebar.");
