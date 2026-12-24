@@ -1,0 +1,72 @@
+/* Layout and small looks of the Portal's admin pages. Tokens only; `.portal-pane` is the inline-size container, so these
+   follow the pane's width, not the window's. */
+
+/* A heading beside its explanation keeps its own words together; the explanation wraps instead. */
+.adm-keep { white-space: nowrap; }
+
+/* Overview: every count in one row while it fits, in equal cards after that. */
+.adm-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 124px), 1fr)); gap: var(--sp-3); }
+.adm-stat { display: block; width: 100%; border: 0; margin: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; border-radius: var(--r-lg); }
+.adm-stat .card { transition: background-color var(--dur-fast) var(--ease); }
+button.adm-stat:hover .card { background: var(--hover); }
+button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* Groups and roles: the permission table needs the whole pane; the memberships sit beside it only when there is room for both. */
+.adm-roles { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-8); align-items: start; }
+.adm-roles-main { min-width: 0; display: flex; flex-direction: column; }
+@container (min-width: 1100px) { .adm-roles { grid-template-columns: minmax(0, 1fr) 360px; } }
+
+/* Workspaces: a short list of names beside the workspace being worked on, which gets the room. */
+.adm-list-detail { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--sp-6); align-items: start; }
+@container (max-width: 700px) { .adm-list-detail { grid-template-columns: minmax(0, 1fr); gap: var(--sp-5); } }
+.adm-title { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.adm-title-words { flex: 1; min-width: 0; }
+
+/* Add a person: the fields and the button share one baseline and fill the row. */
+.adm-add { display: flex; gap: var(--sp-2); align-items: flex-end; flex-wrap: wrap; }
+.adm-add > :first-child { flex: 1 1 180px; min-width: 0; }
+.adm-add .btn { min-height: var(--field-h); }
+
+/* Approvals: the queue and the request share the pane; in a narrow one the queue sits on top. */
+.adm-queue { display: flex; height: 100%; min-height: 480px; }
+.adm-queue-list { width: 280px; flex: none; border-right: 1px solid var(--hair); overflow: auto; display: flex; flex-direction: column; }
+.adm-queue-main { flex: 1; min-width: 0; overflow: auto; container-type: inline-size; }
+@container (min-width: 1000px) { .adm-queue-list { width: 340px; } }
+@container (max-width: 640px) {
+  .adm-queue { flex-direction: column; height: auto; }
+  .adm-queue-list { width: auto; border-right: 0; border-bottom: 1px solid var(--hair); overflow: visible; }
+  .adm-queue-main { overflow: visible; flex: none; }
+}
+/* The scan is a few lines and the access map is tall: side by side only when the map's names fit whole. */
+.adm-queue-main .pt-queue-split { grid-template-columns: minmax(0, 1fr); }
+@container (min-width: 760px) { .adm-queue-main .pt-queue-split { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; } }
+
+/* Requests to join and blocked jobs come before the request; the box is only there when one of them is. */
+.adm-queue-notes { padding: var(--sp-5) var(--sp-5) 0; }
+.adm-queue-notes:empty { display: none; }
+/* A long name takes a second line: a cut one ("Mini's resource u…") is the thing being decided on. */
+.adm-queue-main .pt-touch-name { white-space: normal; line-height: 1.25; }
+
+/* Catalog's view picker: never inside a scroller, which would cut the field's lower edge. */
+.adm-show { display: flex; }
+
+/* Activity: the count line sits inside the card, on the table's own left edge. */
+.adm-table-note { padding: var(--sp-25) var(--sp-3) 0; font-size: var(--fs-sm); }
+
+/* Server health: what a service does wraps under its name instead of being cut. */
+.adm-wrap { white-space: normal; min-width: 130px; }
+.adm-health-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-2); }
+
+/* Technical details, closed until asked for. */
+.adm-tech summary { cursor: pointer; font-size: var(--fs-sm); color: var(--muted); width: fit-content; }
+.adm-tech summary:hover { color: var(--ink); }
+.adm-tech summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
+.adm-tech > :not(summary) { margin-top: var(--sp-2); }
+
+/* Board templates: the words keep a readable line; the buttons go under them when both do not fit. */
+.adm-tpl-head { display: flex; align-items: flex-start; gap: var(--sp-25); flex-wrap: wrap; }
+.adm-tpl-head > :first-child { flex: 1 1 300px; min-width: 0; }
+
+@media (forced-colors: active) { .adm-stat .card { border: 1px solid CanvasText; } }
+@media (prefers-reduced-motion: reduce) { .adm-stat .card { transition: none; } }
+:root[data-motion="reduced"] .adm-stat .card { transition: none; }
