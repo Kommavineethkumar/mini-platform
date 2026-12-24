@@ -61,10 +61,10 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `mini.view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string; }` | This view: `{id, instance, slot, params}`. `slot` is the slot at start; `params` came from `openView`. |
 | `mini.hostUrl: string` | The host's base URL, for example `http://127.0.0.1:7410`. |
 | `mini.context: Context` | The active context: `{account?, org?, workspace, project?}`. Updated when the person switches. |
-| `mini.team: TeamLook \| null` | The organisation this team workspace belongs to: its name, and its colour and logo when it chose them. Null in a personal workspace. For things that are the team's, like a report or slides; buttons and selections keep the person's accent. |
 | `mini.theme: Theme` | `"light"` or `"dark"`. The SDK also toggles the `dark` class on `<html>`. |
 | `mini.settings: Record<string, unknown>` | The person's saved settings merged over the manifest defaults. Secrets read as `{set: boolean}`. |
 | `mini.collab: MiniCollab` | Collaborative rooms with personal/team isolation and role-based access: `await mini.collab.room("board")`. docs/design/collaborative-sdk-and-accessibility.md. |
+| `mini.team: TeamLook \| null` | The organisation this team workspace belongs to: its name, and its colour and logo when it chose them. Null in a personal workspace. For things that are the team's, like a report or slides; buttons and selections keep the person's accent. |
 | `mini.audience: AudienceContext` | Who is looking at widgets right now (AK9). Pass widget output through `mini.redactWidget` before drawing it. |
 | `mini.room: RoomContext \| null` | The Room the shell's window is in, told only to the Agent while the Customs lab is on (`hallway: true` with an empty id outside every Room); null otherwise. |
 | `mini.cap<T = any>(capability: string, op: string, args?: unknown): Promise<T>` | Call any capability you declared: `mini.cap("storage.kv", "get", {key})`. The typed helpers below are wrappers around this. |
@@ -618,6 +618,7 @@ export default defineWorker<Actions>({
 | `task?` | `string` | Agent/run id when called by an agent. |
 | `deadlineAt?` | `number` | Absolute wall-clock deadline of this invocation, in milliseconds since epoch. |
 | `cap` | `<T = any>(capability: string, op: string, args?: unknown) => Promise<T>` | Call a capability you declared in the manifest: `ctx.cap("storage.kv", "get", { key })`. |
+| `capStream?` | `(<T = any>(capability: string, op: string, args?: unknown) => AsyncIterableIterator<T>)` | The same call as `cap`, read as it comes: `for await (const chunk of ctx.capStream("model", "complete", req))`. `cap` waits for the whole stream. Leaving the loop stops the host's side. An op that answers one value gives that one value. At most 8 at once. Absent on a Mini from before it. |
 | `invoke` | `<T = unknown>(action: string, input?: unknown) => Promise<T>` | Invoke another action (yours or another app's) through the dispatcher. Resolves to the action's **output** (`const { id } = await ctx.invoke<{ id: string }>("notes.create.v1", { text })`); a denial rejects with an `Error` whose `code` is the contract error code, and a decision that does not come in time rejects with `code: "timeout"` and `detail.request` (CONTRACT § 6). Pass the output type as the type argument; it is `unknown` otherwise. |
 | `log` | `(...args: unknown[]) => void` | Write to the host log (never log secrets). |
 | `settings` | `Record<string, unknown>` | The person's saved settings merged over the manifest defaults; secrets are included. |
