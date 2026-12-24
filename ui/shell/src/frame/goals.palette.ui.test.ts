@@ -52,7 +52,7 @@ it("finds a goal by its words, opens its apps side by side, and lists none in th
   act(() => must(goals()[0]).click());
   await flush();
   expect(paletteOpen.value).toBe(false);
-  expect(open()).toEqual([["dev.mini.reader", { startWith: "sample" }], ["dev.mini.notes", { startWith: "note", title: "Notes from my reading" }]]);
+  expect(open()).toEqual([["dev.mini.reader", { startWith: "sample", path: "mini:reading-in-mini.pdf" }], ["dev.mini.notes", { startWith: "note", title: "Notes from my reading" }]]);
 });
 
 it("stays silent for a goal that cannot start here, and for words that are not one", async () => {
@@ -96,6 +96,10 @@ it("keeps six in sight after Skip for now, and the rest one press away in two gr
   expect(seen()).toHaveLength(START_GOALS.length);
   expect([...root.querySelectorAll("h3")].map((x) => x.textContent)).toEqual(["At work", "At home"]);
   expect(document.activeElement).toBe(seen()[GOALS_IN_SIGHT]);
+  act(() => must([...root.querySelectorAll("button")].find((b) => b.textContent === "Show fewer")).click());
+  await flush();
+  expect(seen()).toHaveLength(GOALS_IN_SIGHT);
+  expect(document.activeElement?.textContent).toBe("More things to do");
 });
 
 it("opens the goal although another read of the app list overtakes its own", async () => {

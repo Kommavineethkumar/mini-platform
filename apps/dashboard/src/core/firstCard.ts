@@ -1,4 +1,4 @@
-// "What do you want to do first?": what the Dashboard's first card offers (ui/FirstCard.tsx). Pure.
+// "What do you want to do?": what the Dashboard's first card offers (ui/FirstCard.tsx). Pure.
 // The goals are the shared list first run and the command bar use too (sdk/types/startGoals.ts).
 import { START_GOALS, goalGroups, goalMissing, type StartGoal } from "@mini/types";
 import type { OpenArgs } from "../client";

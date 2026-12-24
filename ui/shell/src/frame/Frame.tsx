@@ -74,12 +74,13 @@ import { wireBaton } from "../state/baton";
 import { ChromeSeam } from "./ChromeSeam";
 import { currentPeekEdge, edgeRevealOn, sidebarPeeking } from "../state/sidebarPeek";
 import { PEEK_DELAY_MS } from "../state/sidebarPeekModel";
+import { setupIsIn } from "../state/setupDraft";
 import { effect } from "@preact/signals";
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useMemo, useRef } from "preact/hooks";
 import { Button, useExit } from "@mini/kit";
 import { columns, sidePanelOf } from "../state/layout";
 import {
-  apps, dragging, skipOnboarding, focusView, focused, appById, itemTitle, layout, paletteOpen,
+  apps, dragging, finishOnboarding, skipOnboarding, focusView, focused, appById, itemTitle, layout, paletteOpen,
   setMode, shortcutsOpen, sidebarHidden, sidebarSheet, sidebarTint, sidebarToggleStyle, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme, soloPane, firstRunChoice, firstRunFocusAgent,
 } from "../state/store";
 import { pushFocusedAppMenu, runNativeAppMenuCommand, shellAppActions } from "../state/nativeAppMenu";
@@ -651,7 +652,8 @@ const StaticShellLayers = memo(function StaticShellLayers() {
 });
 
 /** First run: the real shell, with the onboarding core page (shell-pages) where the panes go. The sidebar is the real
- *  one, in full and locked: it shows what setup has chosen (state/setupDraft.ts) and takes no input. A bare band keeps
+ *  one, in full and locked: it shows what setup has chosen (state/setupDraft.ts) and takes no input until the last screen has
+ *  its apps in. Something opened there then, or from the command bar, is what the person wants: it ends setup. A bare band keeps
  *  what the window itself needs: dragging, the caption buttons Windows does not draw, and the escape hatch.
  *  Under Liquid Glass the page and the escape hatch are glass like the stage and the band's capsule they stand in for,
  *  so their text gets the same legibility floor (glassBridge.ts) instead of sitting on the bare wallpaper. */
@@ -659,6 +661,11 @@ export function Gate() {
   // Setup reads lab switches too (the one-sentence setup, the look picker), and when it is what Mini starts on,
   // Frame has never been on screen to follow them.
   useEffect(() => { wireLabs(); }, []);
+  // Counted from the moment the sidebar can be used: joining an organisation on the way here brings a layout of its own.
+  const isIn = setupIsIn.value;
+  const before = useMemo(() => (isIn ? new Set(layout.peek().items.map((i) => i.id)) : null), [isIn]);
+  const opened = !!before && layout.value.items.some((i) => !before.has(i.id));
+  useEffect(() => { if (opened) { finishOnboarding(); focusFrontView(); } }, [opened]);
   return (
     <div class={`shell setup${desktop ? " desktop" : ""}${trafficRoom() ? " traffic" : ""}${frameless ? " frameless" : ""}`} data-tint={sidebarTint.value}
       style={{ "--sbw": `${sidebarWidth.value}px` }}>

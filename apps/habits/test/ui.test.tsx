@@ -110,7 +110,7 @@ describe("the first time", () => {
     await open();
     const ask = async () => { await act(async () => { for (const fn of fake.listeners.get("params") ?? []) fn({ startWith: "first" }); }); await settle(); };
     await ask(); await ask();
-    expect(focused()).toBe("Read: I did it today");
+    expect(focused()).toBe("A habit of your own");
     expect((await run("habits.list.v1", {})).habits).toEqual([]);
     await press("Read: I did it today"); (document.activeElement as HTMLElement).blur(); await ask();
     expect(document.activeElement).toBe(document.body);
