@@ -124,7 +124,7 @@ describe("the list", () => {
   });
 
   it("asks with the first lines and how many are left", () => {
-    const changes: ListedChange[] = Array.from({ length: 50 }, (_, i) => ({ n: i + 1, action: ACTIONS[1]!, name: "x", input: {}, line: `Change a note · Note ${i + 1} · title: ${"long ".repeat(30)}` }));
+    const changes: ListedChange[] = Array.from({ length: 50 }, (_, i) => ({ n: i + 1, action: ACTIONS[1]!, name: "x", input: {}, uses: [], gives: [], line: `Change a note · Note ${i + 1} · title: ${"long ".repeat(30)}` }));
     const q = listQuestion("Give each note a title", changes);
     expect(q.length).toBeLessThanOrEqual(900);
     expect(q).toMatch(/^Give each note a title\. Make these 50 changes\?\n\nChange a note:\n• Note 1/);
@@ -312,6 +312,155 @@ describe("a big list where a plan comes first", () => {
     const r = await go(p, on());
     expect(updates(p)).toHaveLength(0);
     expect(r.run.planning ?? r.run.plan).toBeTruthy();
+  });
+});
+
+const FOLDER = { ...act("files.folder.create.v1", "local", obj({ path: { type: "string" }, ifTaken: { enum: ["number"], type: "string" } }, ["path"])), title: "Make a folder", output: obj({ path: { type: "string" }, undo: { type: "object" }, size: { type: "integer" } }) } as ActionInfo;
+const MOVE = { ...act("files.move.v1", "local", obj({ path: { type: "string" }, to: { type: "string" }, at: { type: "integer" } }, ["path", "to"])), title: "Move a file" } as ActionInfo;
+const FILES = [FOLDER, MOVE, ...ACTIONS];
+const SORT = `const folder = change("files.folder.create.v1", { path: "Invoices", ifTaken: "number" });
+for (const path of ["a.pdf", "b.pdf"]) change("files.move.v1", { path, to: folder.path });
+return { into: folder.path };`;
+const filesHost = (o: { folder?: unknown } = {}) => (a: string) => ({ status: "ok" as const, output: a === "files.folder.create.v1" ? o.folder ?? { path: "Invoices 2" } : { ok: true } });
+const files = (scr: Script[], o: { folder?: unknown } = {}) => new FakePlatform({ actions: FILES, script: scr, invoke: filesHost(o) });
+const moves = (p: FakePlatform) => p.invocations.filter((i) => i.action === "files.move.v1").map((i) => i.input);
+
+describe("what a change gives back", () => {
+  it("is a stand-in that is written down as a place and a source, never as a mark in the text", async () => {
+    const r = await run(`const f = change("make", {}); change("put", { to: f.folder.id, tags: ["x", f.name], text: "{{1.folder.id}}" }); return { id: f.folder.id, n: 1 };`);
+    expect(r).toEqual({
+      ok: true, value: { id: "{{1.folder.id}}", n: 1 }, uses: [{ at: ["id"], from: 1, path: ["folder", "id"] }],
+      changes: [{ tool: "make", input: {} }, { tool: "put", input: { to: "{{1.folder.id}}", tags: ["x", "{{1.name}}"], text: "{{1.folder.id}}" }, uses: [{ at: ["to"], from: 1, path: ["folder", "id"] }, { at: ["tags", 1], from: 1, path: ["name"] }] }],
+    });
+  });
+
+  it.each([
+    "return `${f.path}/x`;", "return f.path + '/x';", "if (f.created) change('b', {});", "return f.path ? 1 : 2;", "return f.path === 'x';", "return !f.path;", "return f.path || 'x';", "return f.path ?? 'x';",
+    "for (const x of f.items) change('b', { x });", "return Object.keys(f);", "return JSON.stringify(f);", "f.path = 1;", "return { ...f };", "return [f.path].join('/');", "await read('t', { id: f.id });", "while (f.more) {}", "switch (f.kind) { case 1: return 1; }",
+    "return f.path.split('/');", "return f.constructor;", "return f.__proto__;",
+  ])("can't be read or decided on: %s", async (use) => {
+    const r = await run(`const f = change("make", {}); ${use}`);
+    expect(r).toMatchObject({ ok: false });
+  });
+
+  it("says why in words that help", async () => {
+    expect(await run("const f = change('make', {}); if (f.created) change('b', {});")).toMatchObject({ error: expect.stringContaining("Hand one field of it on whole to a later change") });
+  });
+
+  it("does not trip a script that awaits a change or returns the stand-in", async () => {
+    expect(await run(`await change("a", {}); return ["x"].map((x) => change("b", { x }));`)).toMatchObject({ ok: true, changes: [{ tool: "a" }, { tool: "b" }] });
+  });
+
+  it("goes to the next changes and into the result, and the list said so before anything was made", async () => {
+    const p = files([[script("s", SORT, "Sort the invoices"), next], last]);
+    const r = await go(p);
+    expect(p.invocations.map((i) => i.input)).toEqual([{ path: "Invoices", ifTaken: "number" }, { path: "a.pdf", to: "Invoices 2" }, { path: "b.pdf", to: "Invoices 2" }]);
+    const said = answer(p.requests[1], "s").content;
+    expect(said).toContain('"into":"Invoices 2"');
+    expect(said).toContain("3 of 3 made");
+    expect(r.run.steps.find((s) => s.toolUseId === "s")!.listed![1]).toContain("Invoices 2");
+  });
+
+  it("names the change that makes the value on the list", () => {
+    const list = checkList([
+      { tool: "files.folder.create.v1", input: { path: "Invoices" } },
+      { tool: "files.move.v1", input: { path: "a.pdf", to: "{{1.path}}" }, uses: [{ at: ["to"], from: 1, path: ["path"] }] },
+    ], { tool: (n) => ({ name: n, action: FILES.find((a) => a.id === n)! }), title: (a) => a.title! }, new ItemNames());
+    expect(list).toMatchObject({ changes: [{ gives: [["path"]] }, { line: "Move a file · path: a.pdf, to: what “Make a folder · path: Invoices” makes" }] });
+  });
+
+  it.each([
+    ["a field it does not have", `change("files.move.v1", { path: "a", to: f.folder.id });`, /has no .*folder\.id.*It has: path/],
+    ["the whole answer", `change("files.move.v1", { path: "a", to: f });`, /one single field.*It has: path/],
+    ["a list of values", `change("files.move.v1", { path: "a", to: f.undo });`, /one single field/],
+    ["another kind of value", `change("files.move.v1", { path: "a", to: f.size });`, /is an integer, and this takes a string/],
+    ["a field the input does not have", `change("files.move.v1", { path: "a", into: f.path });`, /does not fit/],
+  ])("refuses %s before anything is made", async (_what, use, why) => {
+    const p = files([[script("s", `const f = change("files.folder.create.v1", { path: "x" }); ${use}`), next], last]);
+    await go(p);
+    expect(p.invocations).toHaveLength(0);
+    expect(answer(p.requests[1], "s")).toMatchObject({ isError: true, content: expect.stringMatching(why) });
+  });
+
+  it("leaves what builds on a change that was not made, and goes on with the rest", async () => {
+    const p = files([[script("s", `${SORT.replace("return", 'change("notes.update.v1", { id: "n1", title: "x" }); return')}`), next], last]);
+    p.invokeImpl = (a) => { if (a === "files.folder.create.v1") throw Object.assign(new Error("The disk is full"), { code: "conflict" }); return { status: "ok", output: {} }; };
+    await go(p);
+    expect(moves(p)).toEqual([]);
+    expect(updates(p)).toHaveLength(1);
+    expect(answer(p.requests[1], "s").content).toMatch(/"into":null.*1 of 4 made.*builds on change 1, which was not made/s);
+  });
+
+  it("makes nothing out of an answer that has no such field, or a long one", async () => {
+    for (const folder of [{ ok: true }, { path: "x".repeat(600) }, { path: { a: 1 } }, { path: null }]) {
+      const p = files([[script("s", SORT), next], last], { folder });
+      await go(p);
+      expect(moves(p)).toEqual([]);
+      expect(answer(p.requests[1], "s").content).toMatch(/of change 1, which is not known|builds on change 1, which was not made/);
+    }
+  });
+
+  it("judges the change again with its real value: rules and questions see that, not the label", async () => {
+    const seen: unknown[] = [];
+    const p = files([[script("s", SORT), next], last]);
+    await go(p, { hooks: { beforeToolCall: ({ action: a, input }) => { if (a !== "files.move.v1") return undefined; seen.push(input); return (input as { to: string }).to === "Invoices 2" ? { decision: "deny", reason: "Not in there." } : undefined; } } });
+    expect(seen).toEqual([{ path: "a.pdf", to: "Invoices 2" }]);
+    expect(moves(p)).toEqual([]);
+    expect(answer(p.requests[1], "s").content).toContain("Not in there.");
+  });
+
+  it("does not take a text that looks like the label for one", async () => {
+    const p = files([[script("s", `change("files.folder.create.v1", { path: "x" }); change("files.move.v1", { path: "{{1.path}}", to: "y" });`), next], last]);
+    await go(p);
+    expect(moves(p)).toEqual([{ path: "{{1.path}}", to: "y" }]);
+  });
+
+  it("asks once, with the source named, where a plan would come first", async () => {
+    const p = files([[script("s", `const f = change("files.folder.create.v1", { path: "Invoices" }); for (let i = 0; i < 9; i++) change("files.move.v1", { path: "f" + i, to: f.path });`), next], last]);
+    p.answerWith((q) => { expect(p.invocations).toHaveLength(0); expect(q.prompt).toContain("to: what “"); return { status: "answered", choiceId: "deny" }; });
+    await go(p, { mode: "ask", interactionMode: "act", planFirst: true, typed: true } as Partial<RunOptions>);
+    expect(p.asked).toHaveLength(1);
+    expect(p.invocations).toHaveLength(0);
+  });
+
+  it("is only shown in a dry run", async () => {
+    const p = files([[script("s", SORT), next], last]);
+    const r = await go(p, { dryRun: true });
+    expect(moves(p)).toEqual([]);
+    expect(r.run.steps.filter((s) => s.batch && s.simulated)).toHaveLength(3);
+  });
+
+  it.each([["as the first move was on its way", 1], ["just after the folder was made", 0]])("keeps to the same folder after a restart %s", async (_when, sent) => {
+    const receipts = new Set<string>();
+    const p = files([[script("s", SORT), next], last]);
+    let disk: Map<string, unknown> | undefined;
+    const real = async (a: string) => {
+      const key = p.extras.at(-1)?.idempotencyKey ?? "";
+      if (receipts.has(key)) return { status: "denied" as const, invocation: "first", error: { code: "conflict", message: "Already ran.", detail: { reason: "already_ran", outcome: "ok" } } };
+      receipts.add(key);
+      return filesHost()(a);
+    };
+    const kept = new Set<string>();
+    // The store as it was when Mini was closed: with the first move sent, or with only the folder's answer saved.
+    p.invokeImpl = async (a) => { if (a === "files.move.v1" && !disk) { disk = structuredClone(p.store.data); for (const k of receipts) kept.add(k); if (sent) kept.add(p.extras.at(-1)!.idempotencyKey!); } return real(a) as never; };
+    let runId = "";
+    await runTurn(p, { text: "x", options: opts(), onRun: (r) => { runId = r.id; } });
+    receipts.clear();
+    for (const k of kept) receipts.add(k);
+    p.store = new MemoryKv();
+    p.store.data = disk! as never;
+    p.requests = [];
+    p.invocations = [];
+    p.script = [last];
+    p.answerWith(() => ({ status: "answered", choiceId: "retry" }));
+    p.invokeImpl = real as never;
+    const saved = await new AgentStore(p.store).getRun(runId);
+    await findInterruptedRuns(new AgentStore(p.store), saved!.resume!.heartbeatAt + OWNER_TIMEOUT_MS + 1);
+    await resumeRun(p, runId);
+    // The folder is not made a second time, and both files go into the one from before.
+    expect(receipts.size).toBe(3);
+    expect(moves(p)).toEqual([{ path: "a.pdf", to: "Invoices 2" }, { path: "b.pdf", to: "Invoices 2" }]);
+    expect(answer(p.requests[0], "s").content).toContain("3 of 3 made");
   });
 });
 

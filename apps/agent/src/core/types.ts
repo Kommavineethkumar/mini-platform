@@ -212,6 +212,9 @@ export interface Step {
   virtualKind?: "fanout" | "escalate" | "report" | "upkeep";
   /** The step of the script (`run_script`) this call was made for: it is shown under it, and the script as a whole took the one step. */
   batch?: string;
+  /** For a change of a script: the key it was sent with, and what it gave back that later changes on the list build on. A script that is run again after a restart finds them here. */
+  sentAs?: string;
+  gave?: Record<string, string | number | boolean>;
   /** For a script's own step: every change on its list, a line each, before any of them was made. */
   listed?: string[];
   /** The sub-agent run of a delegate step; its steps are grouped under this one. */

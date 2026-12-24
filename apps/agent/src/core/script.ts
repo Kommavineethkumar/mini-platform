@@ -7,7 +7,9 @@
 // Design: docs/design/agent-scripts.md. The engine is core/script-engine.ts.
 import { validateArguments } from "./gate";
 import { coerceArguments } from "./tool-repair";
-import { runHere, STOPPED, type ScriptEngine } from "./script-engine";
+import { runHere, STOPPED, type ScriptEngine, type WrittenChange } from "./script-engine";
+import { fill, pathKey, type Scalar, type Use } from "./script-later";
+import { knownToLack, pathsOf } from "./together";
 import type { WebCheck } from "./guard";
 import type { ActionInfo, ToolSpec } from "./types";
 import { AGENT_APP_ID } from "./types";
@@ -25,7 +27,7 @@ export function scriptSpec(): ToolSpec {
   return {
     name: RUN_SCRIPT,
     description:
-      "Do the same thing to many items (about 5 or more) in one step, instead of a call for each: write a short JavaScript script, and only what it returns comes back. Load the tools it needs first. await read(tool, input) gives a tool's result; change(tool, input) puts a change on a list, which is made exactly as listed after the script has ended. No imports, files, network or timers.",
+      "Do the same thing to many items (about 5 or more) in one step, instead of a call for each: write a short JavaScript script, and only what it returns comes back. Load the tools it needs first. await read(tool, input) gives a tool's result; change(tool, input) puts a change on a list, which is made exactly as listed after the script has ended. It returns a stand-in for the answer: a later change can take one field of it whole, like { to: folder.path }. No imports, files, network or timers.",
     inputSchema: {
       type: "object",
       properties: {
@@ -38,7 +40,17 @@ export function scriptSpec(): ToolSpec {
 }
 
 /** One change of the list, checked. */
-export interface ListedChange { n: number; action: ActionInfo; name: string; input: Record<string, unknown>; line: string }
+export interface ListedChange {
+  n: number;
+  action: ActionInfo;
+  name: string;
+  input: Record<string, unknown>;
+  line: string;
+  /** The places in `input` that wait for what an earlier change gives back; a label stands there until then. */
+  uses: Use[];
+  /** The fields of its own answer that something after it waits for. */
+  gives: string[][];
+}
 
 export interface CallEnd {
   /** It ran and gave an answer. */
@@ -46,6 +58,8 @@ export interface CallEnd {
   output?: unknown;
   /** What the model would have read. */
   content: string;
+  /** The fields of its answer that the list waits for (`ListedChange.gives`), by their path. */
+  gave?: Record<string, Scalar>;
   /** Not one bad item but a no: a person, a rule, a plan or a stop point. What is left of the list is not tried. */
   refused?: boolean;
   /** The answer holds words that are not the person's (guard.ts). */
@@ -63,6 +77,8 @@ export interface ScriptHost {
   /** Why the rest should not be done any more, looked at before each change. */
   halted(): string | undefined;
   title(action: ActionInfo, input: unknown): string;
+  /** Nothing is really made (a dry run), so nothing is given back either. */
+  pretend?: boolean;
   engine?: ScriptEngine;
   signal?: AbortSignal;
 }
@@ -106,7 +122,7 @@ export function changeLine(title: string, input: Record<string, unknown>, names:
     .map(([k, v]) => { const said = names.of(v) ?? (typeof v === "object" ? oneLine(JSON.stringify(v), 60) : typeof v === "boolean" ? (v ? "yes" : "no") : oneLine(v, 60)); return `${words(k)}: ${said}`; });
   // Said short here; the list the person opens has each input whole (loop.ts).
   const more = rest.length > 5 ? [...rest.slice(0, 5), `${rest.length - 5} more`] : rest;
-  return [title, thing ?? (typeof input.id === "string" ? oneLine(input.id, 40) : ""), more.join(", ")].filter(Boolean).join(" · ");
+  return [title, thing ?? (typeof input.id === "string" ? oneLine(input.id, 70) : ""), more.join(", ")].filter(Boolean).join(" · ");
 }
 
 /** The shape of a value in a few words, so a script that guessed a field wrong is mended in one go. */
@@ -128,24 +144,65 @@ function notInScripts(a: ActionInfo, changes: boolean): string | undefined {
   return undefined;
 }
 
+/** The part of a schema that `at` leads to, or undefined when it does not say. */
+function schemaAt(schema: unknown, at: readonly (string | number)[]): unknown {
+  return at.reduce<unknown>((s, key) => (!isPlain(s) ? undefined : typeof key === "number" || s.type === "array" ? s.items : isPlain(s.properties) ? s.properties[key] : undefined), schema);
+}
+/** Something that fits in a place whose value is not known yet, so that the rest of the input can be checked. */
+function sample(schema: unknown): unknown {
+  const s = isPlain(schema) ? schema : {};
+  if (Array.isArray(s.enum)) return s.enum[0];
+  if (s.type === "number" || s.type === "integer") return typeof s.minimum === "number" ? Math.ceil(s.minimum) : typeof s.maximum === "number" ? Math.floor(s.maximum) : 1;
+  return s.type === "boolean" ? true : "x".repeat(Math.max(1, typeof s.minLength === "number" ? s.minLength : 1));
+}
+const SINGLE = new Set(["string", "number", "integer", "boolean"]);
+const typeOf = (schema: unknown) => (isPlain(schema) && typeof schema.type === "string" ? schema.type : undefined);
+/** Why a place can't take this field of an earlier change's answer, as far as both apps say what they take and give. */
+function badUse(u: Use, source: ListedChange | undefined, target: unknown): string | undefined {
+  // Its own mistake is said for the source.
+  if (!source) return undefined;
+  const gives = (source.action as { output?: unknown }).output, given = typeOf(schemaAt(gives, u.path)), takes = typeOf(target);
+  const has = `It has: ${(pathsOf(gives) ?? []).slice(0, 12).join(", ") || "nothing that is known before"}`;
+  if (!u.path.length || (given && !SINGLE.has(given))) return `it hands on ${u.path.length ? `"${pathKey(u.path)}" of` : ""} what change ${u.from} gives back as a whole, and only one single field of it can be. ${has}`.replace("on  ", "on ");
+  if (knownToLack(gives, u.path)) return `what change ${u.from} (${source.action.id}) gives back has no "${pathKey(u.path)}". ${has}`;
+  const number = (t: string) => t === "number" || t === "integer";
+  return given && takes && given !== takes && !(number(given) && number(takes)) ? `"${pathKey(u.path)}" of change ${u.from} is ${given === "integer" ? "an" : "a"} ${given}, and this takes a ${takes}` : undefined;
+}
+/** What stands in a line where a value is still to come: which change makes it. */
+const toCome = (source: ListedChange | undefined) => (source ? `what “${oneLine(source.line.split(" · ").slice(0, 2).join(" · "), 50)}” makes` : "");
+
 /** The whole list checked before any of it is done: one bad entry, and nothing is. */
-export function checkList(written: readonly { tool: string; input: unknown }[], host: Pick<ScriptHost, "tool" | "title">, names: ItemNames): { changes: ListedChange[] } | { error: string } {
+export function checkList(written: readonly WrittenChange[], host: Pick<ScriptHost, "tool" | "title">, names: ItemNames): { changes: ListedChange[] } | { error: string } {
   const changes: ListedChange[] = [], seen = new Set<string>(), wrong: string[] = [];
+  const numbered = new Map<number, ListedChange>();
   for (const [i, w] of written.entries()) {
     const bad = (why: string) => { wrong.push(`change ${i + 1} (${oneLine(w.tool, 60)}): ${why}`); };
     const t = host.tool(w.tool);
     if (typeof t === "string") { bad(t); continue; }
     const why = notInScripts(t.action, true);
     if (why) { bad(why); continue; }
-    const input = validateArguments(w.input, t.action.input) ? w.input : coerceArguments(w.input, t.action.input);
-    if (!isPlain(input) || !validateArguments(input, t.action.input)) { bad(`its input ${JSON.stringify(w.input).slice(0, 200)} does not fit the tool's schema`); continue; }
+    const uses = w.uses ?? [];
+    const badly = uses.flatMap((u) => badUse(u, numbered.get(u.from), schemaAt(t.action.input, u.at)) ?? [])[0];
+    if (badly) { bad(badly); continue; }
+    // A value that is still to come is left out of this check: the call itself is checked again once it is there.
+    const whole = (v: unknown) => fill(v, uses, (u) => sample(schemaAt(t.action.input, u.at)));
+    const input = validateArguments(whole(w.input), t.action.input) ? w.input : coerceArguments(w.input, t.action.input);
+    if (!isPlain(input) || !validateArguments(whole(input), t.action.input)) { bad(`its input ${JSON.stringify(w.input).slice(0, 200)} does not fit the tool's schema`); continue; }
     const key = `${t.action.id} ${JSON.stringify(input)}`;
     if (seen.has(key)) { bad("the very same change is already on the list"); continue; }
     seen.add(key);
-    changes.push({ n: i + 1, action: t.action, name: t.name, input, line: changeLine(host.title(t.action, input), input, names) });
+    const said = fill(input, uses, (u) => toCome(numbered.get(u.from))) as Record<string, unknown>;
+    const change: ListedChange = { n: i + 1, action: t.action, name: t.name, input, line: changeLine(host.title(t.action, said), said, names), uses, gives: [] };
+    for (const u of uses) wants(numbered.get(u.from), u);
+    numbered.set(change.n, change);
+    changes.push(change);
   }
   if (!wrong.length) return { changes };
   return { error: `Nothing was changed, because the list is not right: ${wrong.slice(0, 5).join("; ")}${wrong.length > 5 ? `; and ${wrong.length - 5} more` : ""}.` };
+}
+
+function wants(source: ListedChange | undefined, u: Use): void {
+  if (source && u.path.length && !source.gives.some((p) => pathKey(p) === pathKey(u.path))) source.gives.push(u.path);
 }
 
 /** The question before a long list: its first lines, and how many more there are. At most `max` characters. */
@@ -202,12 +259,15 @@ export async function runScript(input: { script: string }, host: ScriptHost): Pr
 
   const end = await (host.engine ?? runHere)(input.script, read, { signal: host.signal });
   if (!end.ok) return result(false, end.error === STOPPED ? "Stopped" : "The script did not work. Nothing was changed", { error: `${end.error} Nothing was changed.`, ...(lastRead ? { lastRead } : {}) });
-  const value = end.value === null ? {} : { result: end.value };
-  if (!end.changes.length) return result(true, reads ? `Looked ${reads === 1 ? "once" : `${reads} times`}, changed nothing` : "Changed nothing", { ...value, changes: "none listed" });
+  const gave = new Map<number, Record<string, Scalar>>();
+  /** What the script returned; a field of an answer it returned is there once that change was made. */
+  const value = () => (end.value === null ? {} : { result: fill(end.value, end.uses ?? [], (u) => gave.get(u.from)?.[pathKey(u.path)] ?? null) });
+  if (!end.changes.length) return result(true, reads ? `Looked ${reads === 1 ? "once" : `${reads} times`}, changed nothing` : "Changed nothing", { ...value(), changes: "none listed" });
 
   const list = checkList(end.changes, host, names);
   if ("error" in list) return result(false, "The list was not right. Nothing was changed", { ...list, ...(lastRead ? { lastRead } : {}) });
   const { changes } = list;
+  for (const u of end.uses ?? []) wants(changes.find((c) => c.n === u.from), u);
   const no = await host.listed(changes);
   if (no) return result(false, "Nothing was changed", { error: no });
 
@@ -217,16 +277,29 @@ export async function runScript(input: { script: string }, host: ScriptHost): Pr
     const c = changes[at]!;
     stopped = host.halted() ?? "";
     if (stopped) break;
-    const done = await host.call(c, c.input, c);
+    const missing = host.pretend ? undefined : c.uses.find((u) => gave.get(u.from)?.[pathKey(u.path)] === undefined);
+    if (missing) {
+      // Not a failure of its own: the ones that do not build on it still go.
+      failed.push({ n: c.n, change: oneLine(c.line, 160), why: gave.has(missing.from) ? `Not tried: it needs "${pathKey(missing.path)}" of change ${missing.from}, which is not known.` : `Not tried: it builds on change ${missing.from}, which was not made.` });
+      continue;
+    }
+    const input = c.uses.length && !host.pretend ? fill(c.input, c.uses, (u) => gave.get(u.from)?.[pathKey(u.path)]) as Record<string, unknown> : c.input;
+    const done = await host.call(c, input, c.uses.length && !host.pretend ? { ...c, input, line: changeLine(host.title(c.action, input), input, names) } : c);
     heed(done);
-    if (done.ok) { made++; inARow = 0; continue; }
+    if (done.ok) {
+      made++;
+      inARow = 0;
+      gave.set(c.n, done.gave ?? {});
+      names.note(done.output);
+      continue;
+    }
     failed.push({ n: c.n, change: oneLine(c.line, 160), why: oneLine(done.content, 300) });
     if (done.refused) { stopped = "that one was not allowed"; at++; break; }
     if (++inARow >= MAX_FAILED_IN_A_ROW) { stopped = `${inARow} in a row failed`; at++; break; }
   }
   const left = changes.length - at;
   return result(made > 0, made === changes.length ? `Made ${plural(made, "change")}` : `Made ${made} of ${plural(changes.length, "change")}`, {
-    ...value,
+    ...value(),
     changes: `${made} of ${changes.length} made`,
     ...(failed.length ? { notMade: failed.slice(0, 20), ...(failed.length > 20 ? { alsoNotMade: failed.length - 20 } : {}) } : {}),
     ...(left ? { notTried: `${left}, from number ${changes[at]!.n} on: ${stopped}` } : {}),

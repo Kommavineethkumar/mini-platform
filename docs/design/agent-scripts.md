@@ -19,7 +19,13 @@ asked once about the list instead: it says more than a plan could. After that ea
 It calls `run_script` with a title and a short script. In the script:
 
 - `await read(tool, input)` gives the result of an action that only looks;
-- `change(tool, input)` writes a change on a list. It does nothing else, and gives nothing back.
+- `change(tool, input)` writes a change on a list. It does nothing else. What it returns is a stand-in for the answer the change will
+  have, and one field of it can be handed on whole to a later change:
+
+```js
+const folder = change("files.folder.create.v1", { path: "Invoices", ifTaken: "number" });
+for (const f of invoices) change("files.move.v1", { path: f.path, to: folder.path });
+```
 
 The model gets back what the script returns, how many changes were made, and which ones were not and why. If a field was guessed
 wrong it also gets the shape of the last thing that was read, so it can mend the script in one go.
@@ -29,6 +35,26 @@ wrong it also gets the shape of the last thing that was read, so it can mend the
 A script that changes things as it goes can ask about one thing and then do another. Here it cannot. When the script has ended,
 its list is final: entries are copies, so nothing alters them. The list is checked whole against each action's own rules for its
 input, and one bad entry means none is done. Then it is shown, and only then is it carried out, in order.
+
+## What a change gives back
+
+Some values exist only once something has been made: the id of a new task, the name a folder got because the first was taken. A
+later change can use such a value (`core/script-later.ts`), and the list still says everything before anything is made:
+
+- **On the list** the value is named by where it comes from: *Move a file · a.pdf · to: what “Make a folder · Invoices” makes*. After
+  the change was made its line has the real value.
+- **Nobody knows it yet, the script included.** Reading it, joining it to a text, comparing it or deciding on it (`if`, `?:`, `||`) is an
+  error that says so. So the list never depends on an answer, only a value on it does.
+- **Checked before the first change:** a field that the answer does not have, a whole answer in place of one value, or a number where a
+  text belongs refuses the list, as any bad entry does. For an app that does not say what it answers, this shows only when the value is due.
+- **Only a single short value goes on** (a text of up to 512 characters, a number, yes or no).
+- **The later change is judged with the real value,** by the rules, the hooks, the app and Mini's own question.
+- **Not made means not built on.** What needs a value from a change that failed is not tried, with that as the reason. The rest goes on.
+- **No mark in the text.** The places are kept beside the input, so a note that holds the words `{{1.id}}` is only a note.
+- **After a restart** the value is taken from the step that was made before Mini was closed. If that was not saved, what builds on it is
+  left, and said. A second folder is never made in its place.
+
+Undo goes from the newest change to the oldest, so the files leave the new folder before the folder goes.
 
 ## Every rule still holds
 
@@ -81,6 +107,5 @@ Offering the tool costs every other job a little: about 2% each in the task scor
 
 ## Not done
 
-- A script cannot use what a change gives back (make a folder, then move files into it by its new id). That takes two scripts, or a
-  first step of its own.
+- A value from a change can't be part of a longer text (`folder.path + "/2026"`), and a script can't look again after a change.
 - How often a real model reaches for a script, and gets it right the first time, has not been measured. The player writes a good one.

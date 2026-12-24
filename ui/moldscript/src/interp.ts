@@ -13,7 +13,11 @@ type Pause = null | { await: unknown };
 type Gen<T> = Generator<Pause, T, unknown>;
 type Kind = "var" | "let" | "const" | "assign";
 
-interface Limits { maxSteps: number; maxDepth: number; yieldMs: number }
+interface Limits {
+  maxSteps: number; maxDepth: number; yieldMs: number;
+  /** Looks at each value a script lets decide something (`if`, `&&`, `!`, `===`), and throws for one that is not known yet. */
+  decides?: (v: unknown) => void;
+}
 
 /** What starting an async function counts for. */
 const TASK_STEPS = 100;
@@ -373,11 +377,11 @@ export class Interpreter {
       case "Continue": return CONTINUE;
       case "Block": return yield* this.block(st.body, new Scope(s));
       case "If":
-        if (yield* this.ev(st.test, s)) return yield* this.exec(st.yes, s);
+        if (this.known(yield* this.ev(st.test, s))) return yield* this.exec(st.yes, s);
         return st.no ? yield* this.exec(st.no, s) : undefined;
       case "While": case "DoWhile": {
         let first = st.type === "DoWhile";
-        while (first || (yield* this.ev(st.test, s))) {
+        while (first || this.known(yield* this.ev(st.test, s))) {
           first = false;
           const c = yield* this.exec(st.body, s);
           if (c === BREAK) break;
@@ -394,7 +398,7 @@ export class Interpreter {
       }
       case "Try": return yield* this.tryStmt(st, s);
       case "Switch": {
-        const d = yield* this.ev(st.disc, s);
+        const d = this.known(yield* this.ev(st.disc, s));
         const inner = new Scope(s);
         let matched = -1;
         for (let i = 0; i < st.cases.length && matched < 0; i++) { const t = st.cases[i].test; if (t && (yield* this.ev(t, inner)) === d) matched = i; }
@@ -418,7 +422,7 @@ export class Interpreter {
     let cur = new Scope(s);
     if (st.init) yield* this.exec(st.init, cur);
     for (;;) {
-      if (st.test && !(yield* this.ev(st.test, cur))) return undefined;
+      if (st.test && !this.known(yield* this.ev(st.test, cur))) return undefined;
       const c = yield* this.exec(st.body, cur);
       if (c === BREAK) return undefined;
       if (c instanceof Return) return c;
@@ -508,6 +512,8 @@ export class Interpreter {
     return out;
   }
 
+  private known<T>(v: T): T { this.limits.decides?.(v); return v; }
+
   private *ev(e: Expr, s: Scope): Gen<unknown> {
     if (this.tick()) yield null;
     switch (e.type) {
@@ -537,13 +543,13 @@ export class Interpreter {
       case "Obj": return yield* this.objectLiteral(e, s);
       case "Fn": return this.makeFunction(e, s);
       case "Unary": return yield* this.unary(e, s);
-      case "Bin": return binop(e.op, yield* this.ev(e.l, s), yield* this.ev(e.r, s));
+      case "Bin": return binop(e.op, this.known(yield* this.ev(e.l, s)), this.known(yield* this.ev(e.r, s)));
       case "Logic": {
-        const l = yield* this.ev(e.l, s);
+        const l = this.known(yield* this.ev(e.l, s));
         if (e.op === "&&" ? !l : e.op === "||" ? l : l !== null && l !== undefined) return l;
         return yield* this.ev(e.r, s);
       }
-      case "Cond": return (yield* this.ev(e.test, s)) ? yield* this.ev(e.yes, s) : yield* this.ev(e.no, s);
+      case "Cond": return this.known(yield* this.ev(e.test, s)) ? yield* this.ev(e.yes, s) : yield* this.ev(e.no, s);
       case "Seq": { let v: unknown; for (const x of e.exprs) v = yield* this.ev(x, s); return v; }
       case "Await": return yield { await: yield* this.ev(e.arg, s) };
       case "Spread": throw new SyntaxError("Unexpected spread");
@@ -619,7 +625,7 @@ export class Interpreter {
     }
     const v = yield* this.ev(e.arg, s);
     switch (e.op) {
-      case "!": return !v; case "-": return -(v as number); case "+": return +(v as number); case "~": return ~(v as number);
+      case "!": return !this.known(v); case "-": return -(v as number); case "+": return +(v as number); case "~": return ~(v as number);
       case "typeof": return typeof v; default: return undefined;
     }
   }

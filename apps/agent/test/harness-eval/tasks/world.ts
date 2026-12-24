@@ -376,10 +376,13 @@ export class World extends FakePlatform {
       case "files.write.v1":
         this.files.set(str(input.path), str(input.content));
         return { path: input.path, bytes: str(input.content).length };
-      case "files.folder.create.v1":
-        if (this.isFolder(str(input.path))) refuse("invalid_input", `"${str(input.path).split("/").pop()}" already exists in this folder.`);
-        this.folders.add(str(input.path));
-        return { path: input.path };
+      case "files.folder.create.v1": {
+        let path = str(input.path);
+        if (this.isFolder(path) && input.ifTaken !== "number") refuse("invalid_input", `"${path.split("/").pop()}" already exists in this folder.`);
+        for (let n = 2; this.isFolder(path); n++) path = `${str(input.path)} ${n}`;
+        this.folders.add(path);
+        return { path };
+      }
       case "files.move.v1": {
         const from = str(input.path), text = this.files.get(from) ?? refuse("not_found", `${from} no longer exists.`);
         const to = `${str(input.to) ? `${str(input.to)}/` : ""}${from.split("/").pop()}`;
