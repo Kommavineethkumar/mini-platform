@@ -2,16 +2,16 @@ import type { RefObject } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Field, Icon, Pill, Segmented, Tile, ago, textPx, useGrantReady } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, RiskPill, StatusPill, Who, confirmDialog, run, useBusy, useNow, useResource, PageHead } from "../kitx";
+import { Async, Avatar, EmptyState, Note, RiskPill, SearchBox, StatusPill, Who, confirmDialog, run, useBusy, useNow, useResource, PageHead } from "../kitx";
 import { can } from "../perms";
 import { toPortalError } from "../host";
 import { useSession } from "../session";
-import { slaCountdown, waited } from "../sla";
-import { bare, fmtTime } from "../util";
+import { slaCountdown, formatDuration, waitingWords } from "../sla";
+import { bare, fmtTime, plural } from "../util";
 import { BlockedEscalation } from "./BlockedEscalation";
 import { WorkspaceAccessRequests } from "./WorkspaceAccessRequests";
 import type { AgentRequest, Device } from "../types";
-import { defaultKind, jointToDecide, reasonError, pendingDevices, totalWaiting, waitingLine, type QueueCounts, type QueueKind } from "../approvalsQueue";
+import { defaultKind, findDecided, jointToDecide, oldestFirst, reasonError, pendingDevices, totalWaiting, waitingLine, type QueueCounts, type QueueKind } from "../approvalsQueue";
 import { DeviceRows, JointRows, ListingDecision, ListingRows, ProjectAccessRows, QueueChips } from "./ApprovalsQueue";
 import { Fold } from "../fold";
 import "./admin.css";
@@ -48,6 +48,7 @@ export function Approvals() {
     projectRetry.current = true;
     try { await project.reload(); } finally { projectRetry.current = false; }
   };
+  const [find, setFind] = useState("");
   const [sel, setSel] = useState<string>(s.nav.params.id ?? "");
   const [listingSel, setListingSel] = useState("");
   const [picked, setPicked] = useState<QueueKind | null>(s.nav.params.id ? "agent" : null);
@@ -62,9 +63,10 @@ export function Approvals() {
 
 
   const all = res.data ?? [];
-  const waiting = all.filter((r) => r.status === "pending").sort((a, b) => a.expiresAt - b.expiresAt);
+  const waiting = oldestFirst(all.filter((r) => r.status === "pending").sort((a, b) => a.expiresAt - b.expiresAt), (r) => r.createdAt);
   const decided = all.filter((r) => r.status !== "pending").sort((a, b) => (b.decidedAt ?? b.createdAt) - (a.decidedAt ?? a.createdAt));
-  const list = tab === "waiting" ? waiting : decided;
+  const found = findDecided(decided, find, s.nameOf);
+  const list = tab === "waiting" ? waiting : found;
   // What is on screen, picked or not, stays there when others arrive ahead of it. Decided by someone else, a request says so and
   // has no buttons; no longer listed, the panel asks for a pick. Only this approver's own decision brings the next one, so
   // another never takes its place under a press aimed at it.
@@ -80,15 +82,17 @@ export function Approvals() {
     openAgent.current = ""; openListing.current = ""; openKind.current = lastOne.current = undefined; decidedHere.current.clear();
   }
   const over = (id: string) => tab === "waiting" && decidedHere.current.has(id) && all.find((r) => r.id === id)?.status !== "pending";
-  const wanted = [sel, openAgent.current].find((id) => id && !over(id) && (id === openAgent.current || all.some((r) => r.id === id)));
+  const wanted = [sel, openAgent.current].find((id) => id && !over(id) && (id === openAgent.current || all.some((r) => r.id === id)) &&
+    // While someone searches, the panel shows one of what they found.
+    (tab === "waiting" || !find.trim() || list.some((r) => r.id === id)));
   const cur = wanted ? all.find((r) => r.id === wanted) : list[0];
   const checkKey = JSON.stringify([s.account, org, s.me?.user.id, cur?.id, cur?.createdAt]);
 
-  const listingList = listings.data ?? [];
-  const deviceList = pendingDevices(devices.data, manage);
+  const listingList = oldestFirst(listings.data ?? [], (l) => l.requestedAt);
+  const deviceList = oldestFirst(pendingDevices(devices.data, manage), (d) => d.createdAt);
   const jointList = jointToDecide(joint.data);
   const projectRows = !project.loading && !project.error && project.data?.scope === projectScope ? project.data.rows : undefined;
-  const projectList = projectRows ?? [];
+  const projectList = oldestFirst(projectRows ?? [], (r) => r.createdAt);
   const counts: QueueCounts = { listings: listingList.length, agent: waiting.length, devices: deviceList.length, joint: jointList.length, project: projectList.length };
   // The kind the page opened by itself stays too, once every source has answered: until its last one is decided here.
   const allRead = [res, listings, devices, joint, project].every((r) => r.data !== undefined || r.error);
@@ -139,33 +143,41 @@ export function Approvals() {
           <Fold id="approvals-filters" title="Filters" autoOpen={filtered || kindsWaiting > (counts[kind] > 0 ? 1 : 0)}>
             <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
               <QueueChips counts={counts} kind={kind} onPick={pickQueue} projectCountKnown={!!projectRows} />
-              {kind === "agent" && <Segmented label="Queue" value={tab} onChange={(t) => { setTab(t); setSel(""); openAgent.current = ""; }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />}
+              {kind === "agent" && <Segmented label="Queue" value={tab} onChange={(t) => { setTab(t); setFind(""); setSel(""); openAgent.current = ""; }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />}
             </div>
           </Fold>
         </div>
         <Panel shows={kind}>
-        {kind === "agent" ? (
-        <Async res={res} rows={4} isEmpty={() => list.length === 0} empty={<EmptyState icon={tab === "waiting" ? "check" : "history"} title={tab === "waiting" ? "Nothing waiting" : "Nothing decided yet"} sub={tab === "waiting" ? "Requests your policies route to admins appear here." : "Decisions you and other approvers make appear here."} />}>
+        {kind === "agent" ? (<>
+        {tab === "decided" && decided.length > 1 && <search class="adm-queue-find">
+          <SearchBox value={find} onInput={setFind} placeholder="Find a decision" page />
+          {find.trim() !== "" && <p class="muted" role="status"><span class="num">{found.length}</span> of {plural(decided.length, "decision")}</p>}
+        </search>}
+        <Async res={res} rows={4} isEmpty={() => list.length === 0} empty={tab === "decided" && decided.length > 0 ? <EmptyState icon="search" title="No decisions match" sub="Try a person, a word from the request or what was decided." action={<Button onClick={() => setFind("")}>Show all decisions</Button>} />
+          : <EmptyState icon={tab === "waiting" ? "check" : "history"} title={tab === "waiting" ? "Nothing waiting" : "Nothing decided yet"} sub={tab === "waiting" ? "Requests your policies route to admins appear here." : "Decisions you and other approvers make appear here."} />}>
           {() => (
             <Rows as="div" keys={list.map((r) => r.id)} view={tab} role="list" aria-label="Requests" style={{ display: "flex", flexDirection: "column", padding: "0 var(--sp-2) var(--sp-3)" }}>
               {list.map((r) => (
                 <button key={r.id} type="button" role="listitem" aria-current={cur?.id === r.id ? "true" : undefined} onClick={() => setSel(r.id)}
                   style={{ all: "unset", cursor: "pointer", display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-25)", borderRadius: "var(--r-lg)", boxShadow: cur?.id === r.id ? "var(--pill-shadow)" : "none", background: cur?.id === r.id ? "var(--raised)" : "transparent" }}>
-                  <Who name={(r.user?.name ?? s.nameOf(r.userId))} size={28} />
+                  {/* The face alone: the name is in the line beside it, and twice left no room for what was asked. */}
+                  <Avatar name={r.user?.name ?? s.nameOf(r.userId)} size={28} />
                   <span style={{ flex: 1, minWidth: 0, lineHeight: 1.25 }}>
                     <span style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.summary}</span>
-                    <span class="muted" style={{ fontSize: textPx(11.5) }}>{(r.user?.name ?? s.nameOf(r.userId))}'s agent · {r.status === "pending" ? waited(r.createdAt, now) : ago(r.decidedAt ?? r.createdAt)}</span>
+                    <span class="muted" style={{ fontSize: textPx(11.5) }}>{(r.user?.name ?? s.nameOf(r.userId))}'s agent · {r.status === "pending" ? waitingWords(r.createdAt, now) : ago(r.decidedAt ?? r.createdAt)}</span>
+                    {/* The oldest comes first, so one that is about to run out says so wherever it stands. */}
+                    {r.status === "pending" && slaCountdown(r.createdAt, r.expiresAt, now).level !== "ok" && <span class="adm-queue-soon">{r.expiresAt > now ? `${formatDuration(r.expiresAt - now)} left` : "Past its deadline"}</span>}
                   </span>
                   {r.status === "pending" ? <RiskPill risk={r.risk} /> : <StatusPill status={r.status} />}
                 </button>
               ))}
             </Rows>
           )}
-        </Async>
-        ) : kind === "listings" ? <ListingRows list={listingList} selected={curListing?.id ?? ""} onSelect={pickListing} />
-          : kind === "devices" ? <DeviceRows list={deviceList} onDecided={after(devices)} />
+        </Async></>
+        ) : kind === "listings" ? <ListingRows now={now} list={listingList} selected={curListing?.id ?? ""} onSelect={pickListing} />
+          : kind === "devices" ? <DeviceRows now={now} list={deviceList} onDecided={after(devices)} />
           : kind === "joint" ? <JointRows list={jointList} />
-          : projectRows ? <ProjectAccessRows list={projectList} onDecided={after(project)} />
+          : projectRows ? <ProjectAccessRows now={now} list={projectList} onDecided={after(project)} />
           : <div style={{ padding: "var(--sp-4)" }}>
               {project.loading || !project.error ? <p role="status">Checking project access requests…</p>
                 : <Note icon="warn">Couldn’t check project access requests.{" "}
@@ -327,7 +339,7 @@ function Detail({ r, now, onDecided, getCheck, setCheck, box }: {
         </div>
         <div style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-lg)", padding: "var(--sp-3)" }}>
           <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Timing</div>
-          <div style={{ fontSize: "var(--fs-body)" }}>{pending ? <>Waiting {waited(r.createdAt, now)}. {sla.level === "overdue" ? "It is past its SLA." : `Expires ${fmtTime(r.expiresAt)}.`}</> : <>{decidedWords(r)}. Decided {r.decidedAt ? fmtTime(r.decidedAt) : ""}{r.decidedBy ? ` by ${s.nameOf(r.decidedBy)}` : ""}.</>}</div>
+          <div style={{ fontSize: "var(--fs-body)" }}>{pending ? <>{waitingWords(r.createdAt, now)}. {sla.level === "overdue" ? "It is past its deadline." : `Expires ${fmtTime(r.expiresAt)}.`}</> : <>{decidedWords(r)}. Decided {r.decidedAt ? fmtTime(r.decidedAt) : ""}{r.decidedBy ? ` by ${s.nameOf(r.decidedBy)}` : ""}.</>}</div>
         </div>
       </div>
 

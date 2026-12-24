@@ -42,10 +42,9 @@ const nameOf = (store: Store, inst: Instance): string => (isPin(inst.ref) && !pi
 
 /** Take a tile off, with a way back in the notice. */
 function takeOff(store: Store, inst: Instance): void {
-  const index = store.doc.value?.items.findIndex((i) => i.id === inst.id) ?? 0, custom = store.custom(inst), title = nameOf(store, inst);
-  store.remove(inst.id);
-  store.say(`${title} removed.`);
-  store.toastAction.value = { label: "Undo", run: () => { if (store.restore(inst, index, custom)) store.say(`${title} is back.`); } };
+  const title = nameOf(store, inst);
+  store.remove(inst.id, title);
+  store.did(`${title} removed.`);
 }
 
 export function TileMenu({ store }: { store: Store }) {

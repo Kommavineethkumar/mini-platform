@@ -58,20 +58,13 @@ export class Pins {
     const s = this.store, before = s.doc.peek();
     if (!before) return;
     this.asking.value = null;
-    const team = s.followsTeam();
     const id = s.add(pinTile(pin));
-    const after = s.doc.peek();
-    if (after === before) return;
+    if (s.doc.peek() === before) return;
     s.focusId = id;
     this.reveal(id);
     const title = pinTitle(pin), app = this.appName(pin.from);
     const cut = pin.kind === "note" && pin.cut ? ` It is long, so only the first part is on the tile${app ? `. The rest is in ${app}` : ""}.` : "";
-    s.say(`“${title}” is on your Dashboard.${s.orgWorkspace() ? " Only you can see it." : ""}${cut}`);
-    s.toastAction.value = { label: "Undo", run: () => {
-      // Nothing changed since: the whole layout goes back, so a dashboard nobody had edited, or one that follows the team, is that again.
-      if (s.doc.peek() === after) s.putBack(before, team); else s.remove(id);
-      s.say(`“${title}” is off your Dashboard again.`, "info");
-    } };
+    s.did(`“${title}” is on your Dashboard.${s.orgWorkspace() ? " Only you can see it." : ""}${cut}`);
   }
 
   reveal(id: string): void {
@@ -85,7 +78,7 @@ export class Pins {
   tick(id: string, nth: number, done: boolean): void {
     const inst = this.store.doc.peek()?.items.find((i) => i.id === id), pin = inst && pinOf(inst);
     if (!inst || pin?.kind !== "note") return;
-    this.store.setSettings(id, { ...inst.input, text: setCheck(pin.text, nth, done) });
+    this.store.keepInput(id, { ...inst.input, text: setCheck(pin.text, nth, done) });
   }
 
   /** The name a person knows an app by, when the Dashboard can tell. */

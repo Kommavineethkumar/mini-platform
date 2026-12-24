@@ -21,6 +21,7 @@ Key: P0 blocks daily use or is a correctness hole. P1 is expected by people who 
 | Needs you | `builtins.tsx`, `host.ts` `requests()` | Pending requests from `GET /api/v1/requests?status=pending&limit=20`, with risk dots; opens Requests. Decisions stay in the shell |
 | Recent activity | `builtins.tsx`, `host.ts` `activity()` | `mini.activity.list` rows |
 | Quick links | `builtins.tsx` | Editable links (settings `links`); defaults to Agent, Library, Requests, Activity, Map, Settings |
+| Team links (1.11.0) | `src/core/teamLinks.ts`, `src/teamLinksState.ts`, `src/ui/TeamLinks.tsx`, `src/ui/TeamLinksEditor.tsx` | One list of links per team, in the collab room `team-links`. Offered only in a team workspace; elsewhere the tile says so. Members add, rename, reorder and remove, viewers open. A link, its later title and its place are entries of their own, so changes made at once do not overwrite each other. The room is open only while such a widget is mounted and the Dashboard is on screen; the last list seen is kept in `storage.kv`. Not in a shared or team layout: the Portal's list of built-in widgets (`DASHBOARD_BUILTINS`, `crates/mini-portal/src/appconfig.rs`) does not name it yet |
 | Clock and date | `builtins.ts` | Time and date |
 | Workspace summary | `builtins.ts`, `host.ts` `summary()` | Enabled apps (from `GET /api/v1/apps`), sessions show a dash when denied |
 

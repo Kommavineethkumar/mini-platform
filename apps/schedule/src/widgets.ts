@@ -23,7 +23,7 @@ export interface ScheduleWidget {
   kind: "timeline" | "empty";
   title: string;
   updatedAt: number;
-  items?: { id: string; title: string; subtitle: string; time: number; icon: string; private: boolean; open: { app: string; view: string; params?: { event: string; day?: string } }; action?: { id: string; label: string; input: { id: string } } }[];
+  items?: { id: string; title: string; subtitle: string; time: number; icon: string; private: boolean; open: { app: string; view: string; params?: { eventId: string; day: string } }; action?: { id: string; label: string; input: { id: string } } }[];
   footer?: { text: string; open: { app: string; view: string } };
   empty?: { text: string };
   glance: { text: string; icon: string };
@@ -55,6 +55,20 @@ export function scheduleRooms(keys: string[], c: WidgetContext): Room[] {
     else if (prefix === team) found.set(prefix, { prefix, private: false });
   }
   return [...found.values()].sort((a, b) => a.prefix.localeCompare(b.prefix));
+}
+
+/** The team room beside `room` that holds who is coming (replies.ts), when this device has a copy of it. */
+export function repliesRoom(keys: string[], rooms: Room[]): string | null {
+  const shared = rooms.find((r) => !r.private);
+  const prefix = shared && `${shared.prefix}-replies`;
+  return prefix && keys.includes(`${prefix}/meta`) ? prefix : null;
+}
+
+/** The team room beside it that holds when people share that they are busy (busy.ts), when this device has a copy of it. */
+export function busyRoom(keys: string[], rooms: Room[]): string | null {
+  const shared = rooms.find((r) => !r.private);
+  const prefix = shared && `${shared.prefix}-busy`;
+  return prefix && keys.includes(`${prefix}/meta`) ? prefix : null;
 }
 
 /** The events in a room's entries: tombstones, malformed values and anything this app could not draw are not events. */
@@ -94,8 +108,8 @@ const JOIN_LABEL = "Join";
 const joinRow = (rows: Occurrence[], now: number): number => rows.findIndex((o) => "occ" in pickJoinable([o], o.eventId, now));
 const joinAction = (o: Occurrence) => ({ id: JOIN_ACTION, label: JOIN_LABEL, input: { id: o.eventId } });
 
-/** Where a row opens: that event, and for a series the day the row is about. Ids only. */
-const openEvent = (o: Occurrence) => ({ app: APP_ID, view: "main", params: { event: o.eventId, ...(o.repeating ? { day: o.day } : {}) } });
+/** Where a row opens: that event on that day (openAt.ts reads it). Ids only. */
+const openEvent = (o: Occurrence) => ({ app: APP_ID, view: "main", params: { eventId: o.eventId, day: o.day } });
 
 /**
  * The next few events from every room read, soonest first. An "Only me" event (or any event of a personal workspace) is

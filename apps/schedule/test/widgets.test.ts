@@ -107,9 +107,9 @@ describe("nextWidget", () => {
       ["me:journal@2024-02-07", "Journal", "Meeting · Repeats", at(7, 12), true],
     ]);
     expect(w.items).toHaveLength(MAX_ROWS);
-    // A row opens that very event, and for a series the day the row is about.
-    expect(w.items![0]).toMatchObject({ icon: KIND_ICON.review, open: { app: APP_ID, view: "main", params: { event: "review" } } });
-    expect(w.items?.[2]?.open.params).toEqual({ event: "journal", day: "2024-02-06" });
+    // A row opens that very event, on the day the row is about.
+    expect(w.items![0]).toMatchObject({ icon: KIND_ICON.review, open: { app: APP_ID, view: "main", params: { eventId: "review", day: expect.any(String) } } });
+    expect(w.items?.[2]?.open.params).toEqual({ eventId: "journal", day: "2024-02-06" });
     expect(w.footer).toEqual({ text: "Open Schedule", open: { app: APP_ID, view: "main" } });
     expect(w.glance.text).toBe("Next in 1 h");
   });
@@ -251,7 +251,7 @@ describe("islandsWidget (the River's compact form)", () => {
     ]);
     // The words stay when rows are hidden, so they never carry a title.
     for (const i of w.items ?? []) for (const t of ["Design review", "1:1 with Ama", "Standup", "Post check-in"]) expect(i.subtitle).not.toContain(t);
-    expect(w.items?.[0]).toMatchObject({ icon: KIND_ICON.review, open: { app: APP_ID, view: "main", params: { event: expect.any(String) } } });
+    expect(w.items?.[0]).toMatchObject({ icon: KIND_ICON.review, open: { app: APP_ID, view: "main", params: { eventId: expect.any(String), day: expect.any(String) } } });
     expect(w.footer).toEqual({ text: "Open Schedule", open: { app: APP_ID, view: "main" } });
     expect(w.glance.text).toBe("Next in 45 min");
   });

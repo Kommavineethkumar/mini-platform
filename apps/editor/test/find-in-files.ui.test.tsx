@@ -3,6 +3,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { FindInFiles } from "../src/FindInFiles";
+import type { FindMemory } from "../src/findMemory";
 import type { SearchResult } from "../src/search";
 
 /** The element the test expects, or a clear failure. */
@@ -287,4 +288,36 @@ it("keeps where the results came from in the status tooltip, not the footer", as
   await vi.waitFor(() => expect(root.querySelector('[role="option"]')?.textContent).toContain("hit.txt"));
   expect(must(root.querySelector(".fif-status")).getAttribute("title")).toMatch(/^Searched by Files/);
   expect(root.querySelector(".qo-foot")?.textContent).not.toContain("Searched by Files");
+});
+
+it("goes back to the place in the list, and Match case, when the same search is opened again", async () => {
+  document.body.append(root);
+  const memory: { current: FindMemory | null } = { current: null };
+  const hits = (...lines: number[]): SearchResult => ({ groups: [{ path: "src/a.ts", nameOnly: false, hits: lines.map((line) => ({ line, col: 1, text: `needle ${line}`, ranges: [[0, 6]] })), more: false }], total: lines.length, truncated: false, source: "scan" });
+  let answer = hits(3, 9, 40);
+  const run = vi.fn(async () => answer), pick = vi.fn();
+  const open = (initial = "needle") => act(() => { render(<FindInFiles initial={initial} memory={memory} run={run} onPick={pick} onClose={() => {}} />, root); });
+  const close = () => act(() => { render(null, root); });
+  const at = () => root.querySelector('[aria-selected="true"] .ln')?.textContent;
+  const key = (name: string) => act(() => { must(root.querySelector("input")).dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })); });
+  await open();
+  await vi.waitFor(() => expect(at()).toBe("3"));
+  await act(() => { must(root.querySelector<HTMLButtonElement>('button[aria-label="Match case"]')).click(); });
+  await vi.waitFor(() => expect(run).toHaveBeenLastCalledWith("needle", { caseSensitive: true }, expect.anything()));
+  await vi.waitFor(() => expect(at()).toBe("3"));
+  await key("ArrowDown"); await key("Enter");
+  expect(pick).toHaveBeenCalledExactlyOnceWith({ path: "src/a.ts", line: 9, column: 1 });
+  await close();
+
+  // The file was edited meanwhile, so the line moved a little.
+  answer = hits(3, 11, 42);
+  await open();
+  await vi.waitFor(() => expect(at()).toBe("11"));
+  expect(run).toHaveBeenLastCalledWith("needle", { caseSensitive: true }, expect.anything());
+  await close();
+
+  // Another search starts at its top, as ever.
+  await open("other");
+  await vi.waitFor(() => expect(at()).toBe("3"));
+  expect(run).toHaveBeenLastCalledWith("other", { caseSensitive: false }, expect.anything());
 });

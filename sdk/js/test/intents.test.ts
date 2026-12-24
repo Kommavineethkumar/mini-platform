@@ -1,7 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { createMini } from "../src/mini";
-import { checkWidgetData, intentOf } from "../src/index";
+import { checkWidgetData, intentOf, parseIntentBack } from "../src/index";
 import { INIT, fakeRoot, makeFetch, makeShell, readyMini, tick } from "./harness";
+
+describe("parseIntentBack", () => {
+  it("gives back a plain copy of the view and its params, and nothing else", () => {
+    const params = { noteId: "n1", at: { line: 3 } };
+    const back = parseIntentBack({ view: "main", params, app: "dev.mini.other" });
+    expect(back).toEqual({ view: "main", params });
+    expect(back?.params).not.toBe(params);
+  });
+  it("is null for anything that is not a way back", () => {
+    const loop: Record<string, unknown> = {}; loop.self = loop;
+    for (const bad of [undefined, null, "main", 1, [], {}, { view: "main" }, { params: {} }, { view: "", params: {} }, { view: "  ", params: {} }, { view: 3, params: {} }, { view: "x".repeat(65), params: {} },
+      { view: "main", params: [] }, { view: "main", params: "n1" }, { view: "main", params: { t: "é".repeat(2048) } }, { view: "main", params: loop }]) expect(parseIntentBack(bad)).toBeNull();
+  });
+});
 
 describe("mini.intents", () => {
   it("sends intent.send over the bridge and reads intent.result", async () => {

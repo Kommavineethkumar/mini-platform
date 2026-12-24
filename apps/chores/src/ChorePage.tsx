@@ -1,0 +1,58 @@
+// One chore: when it is due, how often it really gets done, its notes, and every time it was done. Beside the list where there is
+// room (App.tsx), else in a sheet over it.
+import { Button, ErrorNote, IconButton, ListRow, Skeleton, useKeepFocus } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import type { ChoreRow } from "./core";
+import { fullDate } from "./days";
+import { capital } from "./glances";
+import { menuAt, type MenuAt } from "./ChoreMenu";
+import type { Entry } from "./worker";
+import { chores, explain } from "./useChores";
+
+const SHOWN = 12;
+const ALL = 4000;
+
+export interface ChorePageProps { row: ChoreRow; version: number; onDone: (row: ChoreRow) => void; onDoneOn: (row: ChoreRow) => void; onResume: (row: ChoreRow) => void; onMenu: (at: MenuAt) => void; onEntry: (row: ChoreRow, entry: Entry) => void }
+
+export function ChorePage({ row, version, onDone, onDoneOn, onResume, onMenu, onEntry }: ChorePageProps) {
+  const [history, setHistory] = useState<Entry[] | null>(null);
+  const [all, setAll] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    chores.call("chores.last.v1", { id: row.id, limit: ALL }).then((r) => { if (live) { setHistory(r.history); setError(""); } }, (e) => { if (live) setError(explain(e)); });
+    return () => { live = false; };
+  }, [row.id, version]);
+  const page = useRef<HTMLDivElement>(null);
+  useKeepFocus(page);
+  const paused = row.status === "paused";
+  const facts = [
+    ["How often", capital(row.rhythm) + (row.season ? `, only ${row.season}` : "")],
+    ["Really done", row.usually ? `Usually ${row.usually}` : ""],
+    ["Place", row.place ?? ""],
+  ].filter(([, v]) => v);
+  return (
+    <div ref={page} class="ch-page">
+      <p class="ch-state">{capital(row.when)}{row.doneToday && !paused ? <span class="muted"> · done today</span> : null}</p>
+      <div class="ch-acts">
+        {paused ? <Button onClick={() => onResume(row)}>Turn on again</Button>
+          : <Button icon={row.doneToday ? "check" : undefined} disabled={row.doneToday} onClick={() => onDone(row)}>{row.doneToday ? "Done today" : "Done"}</Button>}
+        <Button haspopup="dialog" onClick={() => onDoneOn(row)}>Done on another day</Button>
+        {!paused && <Button haspopup="menu" onClick={(e) => onMenu(menuAt(e, row, "not-now"))}>Not now</Button>}
+        <span class="ch-grow" />
+        <IconButton icon="more" label={`More for ${row.name}`} haspopup="menu" onClick={(e) => onMenu(menuAt(e, row))} />
+      </div>
+      <dl class="ch-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      {row.notes && <section><h3 class="ch-group">Notes</h3><p class="ch-notes">{row.notes}</p></section>}
+      <section>
+        <h3 class="ch-group">History</h3>
+        {error ? <ErrorNote error={error} /> : !history ? <Skeleton height={34} />
+          : history.length === 0 ? <p class="muted ch-none">No dates yet. Press Done once it is done, or give the day it was last done.</p>
+          : <ul class="ch-history">{(all ? history : history.slice(0, SHOWN)).map((e) => (
+              <li key={e.date}><ListRow wrap title={fullDate(e.date)} sub={e.note} meta="Change" aria-label={`Change ${fullDate(e.date)}${e.note ? `, ${e.note}` : ""}`} onClick={() => onEntry(row, e)} /></li>
+            ))}</ul>}
+        {history && history.length > SHOWN && !all && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show all ${history.length}`}</Button>}
+      </section>
+    </div>
+  );
+}

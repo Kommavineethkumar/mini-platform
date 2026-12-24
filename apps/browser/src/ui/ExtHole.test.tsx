@@ -25,10 +25,10 @@ const answer = (ogTitle: string, ogDescription: string) => async () => ({ url: U
 
 let root: HTMLDivElement;
 const onMenu = vi.fn();
-const onBookmarks = vi.fn();
+const onReadLater = vi.fn();
 const onDone = vi.fn();
 const panel = async (run: (s: string) => Promise<unknown>) => {
-  await act(async () => { render(h(HolePanel, { tab, run, onMenu, onBookmarks, onDone }), root); await new Promise((r) => setTimeout(r, 0)); });
+  await act(async () => { render(h(HolePanel, { tab, run, onMenu, onReadLater, onDone }), root); await new Promise((r) => setTimeout(r, 0)); });
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 };
 function must<T>(x: T | null | undefined): T {
@@ -45,7 +45,7 @@ beforeEach(() => {
   settings.value = { ...DEFAULT_SETTINGS, labsExtHole: true };
   tabs.value = { tabs: [tab] };
   resetExtHoleForTests();
-  for (const f of [quietToast, openView, saveSettings, onMenu, onBookmarks, onDone]) f.mockClear();
+  for (const f of [quietToast, openView, saveSettings, onMenu, onReadLater, onDone]) f.mockClear();
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
 
@@ -70,7 +70,7 @@ describe("the piece", () => {
 describe("the panel", () => {
   it("says it is reading, then one sentence and the built-in that does the job", async () => {
     let done!: (v: unknown) => void;
-    await act(async () => { render(h(HolePanel, { tab, run: () => new Promise((r) => { done = r; }), onMenu, onBookmarks, onDone }), root); });
+    await act(async () => { render(h(HolePanel, { tab, run: () => new Promise((r) => { done = r; }), onMenu, onReadLater, onDone }), root); });
     expect(text()).toContain("Reading the listing on this page");
     await act(async () => { done({ url: URL_A, ogTitle: "Bitwarden Password Manager", ogDescription: "Secures all your passwords.", categories: [] }); await new Promise((r) => setTimeout(r, 0)); });
     expect(root.querySelector("[data-testid=ext-hole-one]")?.textContent).toBe("Bitwarden Password Manager keeps your passwords and fills them in when you sign in.");
@@ -121,7 +121,7 @@ describe("the panel", () => {
   it("a recipe is opened in Recipes to look at, not run", async () => {
     await panel(answer("Pocket", "Save articles to read later."));
     await press("Use this");
-    expect(onBookmarks).toHaveBeenCalled();
+    expect(onReadLater).toHaveBeenCalled();
     await panel(answer("Pocket", "Save articles to read later."));
     const second = must([...root.querySelectorAll<HTMLButtonElement>("[data-testid=ext-hole-offer] button")].at(-1));
     expect(second.textContent).toBe("Use this");

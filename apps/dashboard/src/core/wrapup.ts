@@ -157,7 +157,7 @@ export function buildWrap(input: WrapInput, now: number): Wrap {
     const f = firstTomorrow(input.schedule.out, now);
     if (f) {
       const named = f.busy ? input.next?.items?.find((i) => i.time === f.at)?.title : undefined;
-      next.unshift({ id: "first", icon: "cal", text: `${clockOf(f.at)}: ${named ?? f.title}`, ...(f.more ? { note: `${f.more} more after it` } : {}), open: { app: SCHEDULE, view: "main", ...(f.id ? { params: { event: f.id, day: tomorrow } } : {}) } });
+      next.unshift({ id: "first", icon: "cal", text: `${clockOf(f.at)}: ${named ?? f.title}`, ...(f.more ? { note: `${f.more} more after it` } : {}), open: { app: SCHEDULE, view: "main", ...(f.id ? { params: { eventId: f.id, day: tomorrow } } : {}) } });
     }
   }
 

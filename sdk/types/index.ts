@@ -57,8 +57,10 @@ export * from "./bot";
 import type { CollabRole, CollabScope, WireLocal } from "./collab";
 import type { LayoutEditFromApp, LayoutEditToApp, SiteLayoutFromBrowser, SiteLayoutToBrowser } from "./layoutEdit";
 export * from "./shellKeys"; // the shell's reserved global shortcuts, forwarded by an app frame as `shell.key`
+import type { ProjectEnv } from "./projectEnv";
 import type { ChromeAct, DismissBy, GlideAct, RecentAct, RunChord, RunKey, ShellKey, LabKey } from "./shellKeys";
 import type { SwipeDir } from "./swipes";
+import type { SharedAsk, SharedInfo, SharedItem } from "./sharedItem";
 // `view.params` hand-offs to an open view (CONTRACT § 5).
 import type { ViewParamsCommand } from "./viewParams";
 export * from "./viewParams";
@@ -287,16 +289,23 @@ export interface WidgetData {
 
 // ---------------------------------------------------------------- intents (CONTRACT § 3.8)
 
-export type StandardIntent = "share.text" | "share.url" | "share.file" | "open.url" | "open.file" | "create.note" | "create.task" | "ask.agent";
+export type StandardIntent = "share.text" | "share.url" | "share.file" | "open.url" | "open.file" | "create.note" | "create.task" | "create.event" | "ask.agent";
+/**
+ * The way back to what was sent: view params that open the thing again IN THE SENDING APP. At most 4 KB of JSON, ids only, never
+ * content. It names no app on purpose: the app it belongs to is always the host-told `from`. Read one with `parseIntentBack` (`@mini/sdk`).
+ */
+export interface IntentBack { view: string; params: Record<string, unknown> }
 export interface IntentDataMap {
-  "share.text": { text: string; title?: string };
-  "share.url": { url: string; title?: string; excerpt?: string };
+  "share.text": { text: string; title?: string; back?: IntentBack };
+  "share.url": { url: string; title?: string; excerpt?: string; back?: IntentBack };
   "share.file": { path: string; mime?: string } | { name: string; mime: string; base64: string };
   "open.url": { url: string; /** Kin: the sender's own sidebar entry the link was followed from (`KIN_SOURCE_FIELD`); the Browser's tab reads "Opened from" it. */ kinFrom?: string; /** Ask for a temporary preview over the page the Browser is showing; only `true` counts. Honoured for a personal profile with a live web page in front; otherwise a normal tab opens. */ peek?: boolean };
   "open.file": { path: string; mime?: string; page?: Record<string, unknown>; /** Kin: the sender's own sidebar entry it came from (`KIN_SOURCE_FIELD`). */ kinFrom?: string };
-  "create.note": { text: string; title?: string; /** Kin: the sender's own sidebar entry the text was captured from (`KIN_SOURCE_FIELD`), by id only; Notes cites it when the host-stamped sender is the Browser (a tab). */ kinFrom?: string; /** The kind of note asked for (`recipe`, `notebook`, ...); a handler that does not know it ignores it. */ kind?: string };
-  "create.task": { title: string; notes?: string; due?: string | number };
-  "ask.agent": { prompt: string; attachments?: { kind: string; title: string; text?: string; url?: string }[] };
+  "create.note": { text: string; title?: string; /** Kin: the sender's own sidebar entry the text was captured from (`KIN_SOURCE_FIELD`), by id only; Notes cites it when the host-stamped sender is the Browser (a tab). */ kinFrom?: string; /** The kind of note asked for (`recipe`, `notebook`, ...); a handler that does not know it ignores it. */ kind?: string; back?: IntentBack };
+  "create.task": { title: string; notes?: string; due?: string | number; back?: IntentBack };
+  /** `start` and `end`: unix ms, or a local ISO string (`2026-12-28`, `2026-12-28T10:00`). `url` is http(s). */
+  "create.event": { title: string; notes?: string; start?: string | number; end?: string | number; url?: string; back?: IntentBack };
+  "ask.agent": { prompt: string; attachments?: { kind: string; title: string; text?: string; url?: string }[]; back?: IntentBack };
 }
 export interface IntentDef {
   intent: StandardIntent | (string & {});
@@ -307,6 +316,8 @@ export interface IntentDef {
   view?: string;
   /** Input key → "$.path" into data, a template "{$.title}\n{$.url}", or a literal. */
   map?: Record<string, unknown>;
+  /** Only with action: which own view shows what the action made. `params` values are "$.path" or templates into the action's OUTPUT. After a send the shell then offers "Open". */
+  result?: { view: string; params?: Record<string, unknown> };
   /** Only for data with a url: the URL schemes taken (["file"]). Empty: any. */
   schemes?: string[];
   types?: string[];
@@ -1018,6 +1029,11 @@ export type BridgeMessage =
   // personal one. `init` carries `team` when there is one. `mini.team` and `mini.on("team")`.
   | { mini: 1; type: "team"; team: TeamLook | null }
   | { mini: 1; type: "visibility"; visible: boolean }
+  // Shared items (CONTRACT § 5, "Shared items"): app → shell, which item this view shows (`null`: none) and "open its discussion" or
+  // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. An older shell ignores the first two.
+  | { mini: 1; type: "shared.show"; item: SharedItem | null }
+  | { mini: 1; type: "shared.ask"; act: SharedAsk }
+  | ({ mini: 1; type: "shared.info"; key: string } & SharedInfo)
   | { mini: 1; type: "rect"; x: number; y: number; w: number; h: number; re?: string }
   | { mini: 1; type: "settings"; settings: Record<string, unknown> }
   // shell → app. A frame that is hidden is `lifecycle: hidden`; `discarding` gives it about 300 ms to save.
@@ -1048,6 +1064,9 @@ export type BridgeMessage =
   // token the shell gave that Browser frame for it with `command labs.kin.page {tabId, rows}`, never a row id; the shell opens
   // the row as pressing it in the sidebar does, only from that Browser frame, for its tab still in front, with the lab on.
   | { mini: 1; type: "kin.open"; tabId: string; ref: string }
+  // Projects (labs, core setting `labs.projects`): the person pressed on an environment the Agent proposed in its answer. The shell reads
+  // it only from an Agent frame with the lab on, and only opens that project's environment filled in with it: saving is the person's.
+  | ({ mini: 1; type: "project.environment"; project: string } & ProjectEnv)
   // Stain (labs, the Agent's `labsStain`): a press on a mark in a Notes or Editor Preview. The value and site exactly as the shell
   // told that frame with `command labs.stain {on, values}`; the shell only opens its "What Stain kept" sheet focused on that value,
   // only from Notes or the Editor, with the lab on, for a value it told that frame. The press itself forgets nothing.

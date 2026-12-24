@@ -39,7 +39,7 @@ describe("what lands", () => {
     const h = host(), { store } = await mountLab(root, { host: h, items: [CLOCK] });
     await receive(store, NOTE);
     const t = tile("note");
-    expect(t.dataset.arrived).toBe("1");
+    expect(t.hasAttribute("data-shown")).toBe(true);
     expect(document.activeElement).toBe(t);
     expect(t.getAttribute("aria-label")).toMatch(/^Shopping, medium, 2 of 2/);
     expect(root.querySelector(".mini-toast")?.textContent).toContain("“Shopping” is on your Dashboard.");
@@ -76,17 +76,24 @@ describe("what lands", () => {
     store.dispose();
   });
 
-  it("Undo puts the layout back as it was, and a tile changed since only loses the pin", async () => {
+  it("Undo takes the pin off again", async () => {
     const { store } = await mountLab(root, { host: host(), items: [CLOCK] });
     const before = store.doc.value;
     await receive(store, NOTE);
     await press("Undo");
-    expect(store.doc.value).toEqual(before);
+    expect(store.doc.value?.items).toEqual(before?.items);
     expect(found("note")).toBeNull();
-    await receive(store, PAGE);
+    store.dispose();
+  });
+
+  it("keeps what was ticked when a change from before it is taken back", async () => {
+    const { store } = await mountLab(root, { host: host(), items: [CLOCK] });
+    await receive(store, NOTE);
     await act(async () => { store.resize("clock1", "m"); });
-    await press("Undo");
-    expect(items(store).map((i) => [i.id, i.size])).toEqual([["clock1", "m"]]);
+    await act(async () => { tile("note").querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1].click(); }); await settle();
+    await act(async () => { store.undo(); }); await settle();
+    expect(items(store).map((i) => i.size)).toEqual(["s", "m"]);
+    expect(tile("note").textContent).toContain("2 of 3 done");
     store.dispose();
   });
 
@@ -96,7 +103,7 @@ describe("what lands", () => {
     await receive(store, { ...PAGE, data: { url: "https://www.example.com/a", title: "Another title" } });
     expect(items(store)).toHaveLength(1);
     expect(store.toastText.value).toBe("“Another title” is already on your Dashboard.");
-    expect(store.toastAction.value).toBeUndefined();
+    expect(store.toastOffer.value).toBeUndefined();
     store.dispose();
   });
 
@@ -117,7 +124,7 @@ describe("what lands", () => {
     expect(items(store)).toHaveLength(2);
     expect(mem.has(PIN_MARK_KEY)).toBe(true);
     await act(async () => { wires.params?.({ tile: "clock1" }); }); await settle();
-    expect(tile("clock").dataset.arrived).toBe("1");
+    expect(tile("clock").hasAttribute("data-shown")).toBe(true);
     await act(async () => { wires.params?.({ tile: "gone" }); }); await settle();
     expect(store.toastText.value).toBe("That tile is no longer on your Dashboard.");
     store.dispose();
@@ -146,7 +153,7 @@ describe("what lands", () => {
 });
 
 describe("a dashboard that is not only theirs", () => {
-  it("asks first on a dashboard that follows the team's layout, says who will see it, and Undo goes back to following it", async () => {
+  it("asks first on a dashboard that follows the team's layout, and says who will see it", async () => {
     const h = host(TEAM("suggested")), mem = new Map<string, unknown>([[DOC_KEY, null]]);
     const { store } = await mountLab(root, { host: h, mem });
     expect(store.followsTeam()).toBe(true);
@@ -158,8 +165,6 @@ describe("a dashboard that is not only theirs", () => {
     expect(found("note")).not.toBeNull();
     expect(store.followsTeam()).toBe(false);
     await press("Undo");
-    await settle();
-    expect(store.followsTeam()).toBe(true);
     expect(found("note")).toBeNull();
     store.dispose();
   });

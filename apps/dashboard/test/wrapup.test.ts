@@ -58,7 +58,7 @@ describe("what the wrap-up says", () => {
     const one = opens(input({ requests: { ok: true, requests: [ask("q1")] }, runs: { installed: true, out: { runs: [run("r1")] } }, board: board([task("t5", { due: "2026-01-15" })], "ok"), schedule: { installed: true, out: { events } } }));
     expect(one).toEqual({
       requests: { app: "core", view: "requests", params: { request: "q1" } }, waiting: { app: "dev.mini.agent", view: "run", params: { runId: "r1" } },
-      "due-tomorrow": { app: "dev.mini.teamboard", view: "main", params: { task: "t5" } }, first: { app: "dev.mini.schedule", view: "main", params: { event: "e1", day: "2026-01-15" } },
+      "due-tomorrow": { app: "dev.mini.teamboard", view: "main", params: { task: "t5" } }, first: { app: "dev.mini.schedule", view: "main", params: { eventId: "e1", day: "2026-01-15" } },
     });
     const two = opens(input({ requests: { ok: true, requests: [ask("q1"), ask("q2")] }, runs: { installed: true, out: { runs: [run("r1"), run("r2")] } } }));
     expect(two).toEqual({ requests: { app: "core", view: "requests" }, waiting: { app: "dev.mini.agent", view: "main" } });
