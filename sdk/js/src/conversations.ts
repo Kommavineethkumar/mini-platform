@@ -2,6 +2,7 @@
 // call an address, a conversation's title and preview, the list's filter, @mentions in the composer, recipients typed by
 // hand (remote ones only when the org exchanges mail outside), and paging a thread back. Pure (unit-tested).
 import { addressParts, noticeText, parseAddress, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem } from "@mini/types";
+import { conversationWords } from "@mini/types/itemDiscussion";
 
 export type Names = Partial<Record<Address, string>>;
 /** Someone to mention, message or mail: a person of the org (or a member of the conversation) by name. */
@@ -69,9 +70,9 @@ export function others(c: Pick<Conversation, "members" | "mine">, me: Address): 
   return rest.length ? rest : c.members.filter((a) => a !== me);
 }
 
-/** A channel by its title, a DM by the other person, mail by its subject. */
+/** A channel by its title (Mini's own channels in words, never `comments:…` or `canvas:…`), a DM by the other person, mail by its subject. */
 export function conversationTitle(c: MailItem, names: Names, me: Address): string {
-  if (c.kind === "channel") return c.title?.trim() || "Untitled channel";
+  if (c.kind === "channel") return conversationWords(c.title) ?? (c.title?.trim() || "Untitled channel");
   if (c.kind === "mail") return c.last?.subject?.trim() || c.title?.trim() || "(no subject)";
   const o = others(c, me);
   return o.length ? o.map((a) => whoText(a, names)).join(", ") : "Just you";

@@ -12,6 +12,7 @@ import { installedGuard } from "./installedGuard";
 import { dueSoonWidget, myOpenWidget, notInOrganisation, personalUnreadable } from "./widgets";
 import type { TaskWidget } from "./widgets";
 import { tasksScreen } from "./launcherScreen";
+import { boardReport, type BoardReport } from "./report";
 import type { LauncherAnswer } from "@mini/types";
 import type { BoardApi, PortalClient } from "./portal";
 import { PERSONAL_ME, drivePersonalWork, noSwap, personalApi, personalBoard, personalKey } from "./personal";
@@ -25,6 +26,7 @@ export type Actions = {
     input: { assignee?: string; column?: string; label?: string; query?: string; limit?: number; fields?: Record<string, unknown> };
     output: { board: { workspace: string | null; project: string | null; columns: { id: string; name: string }[]; doneColumn?: string; readOnly?: true }; tasks: SlimTask[] };
   };
+  "teamboard.report.v1": { input: { days?: number; project?: string; assignee?: string } | undefined; output: BoardReport };
   "teamboard.portfolio.schedule.v1": { input: PortfolioScheduleInput; output: PortfolioScheduleView };
   "teamboard.fields.list.v1": {
     input: Record<string, never>;
@@ -173,6 +175,18 @@ function needIn(ctx: WorkerCtx, project: unknown): BoardApi {
   return boardApi(capClient(ctx), { ...(ctx.context as Ctx), project: id });
 }
 
+/**
+ * The board for an action that says it only reads: a personal board nobody opened yet is `null` (reading it the usual way makes
+ * the first one), and one that cannot be read is an error, never replaced.
+ */
+async function readOnly(ctx: WorkerCtx, project: unknown): Promise<BoardApi | null> {
+  if (!isPersonal(ctx) || project !== undefined) return needIn(ctx, project);
+  const store = workerStore(ctx);
+  if (!(await store.get(personalKey(ctx.context.workspace)))) return null;
+  const refuse = async () => { throw new Error("Your board can't be read right now. Open Board, then try again."); };
+  return personalApi({ get: store.get, set: refuse }, ctx.context as Ctx);
+}
+
 /** Per-action memoized lookup for the caller's own portal user id, fetched at most once when "me" is referenced. */
 function makeMe(ctx: WorkerCtx): (assignee: unknown) => Promise<string> {
   let cached: Promise<string> | null = null;
@@ -273,6 +287,20 @@ export default defineWorker<Actions>({
     const doneColumn = data.board.reviewWorkflow?.doneColumn;
     return { board: { workspace: data.board.workspace?.name ?? null, project: data.board.project?.name ?? null, columns: data.board.columns,
       ...(doneColumn ? { doneColumn } : {}), ...(data.can.write ? {} : { readOnly: true as const }) }, tasks };
+  },
+
+  /** The state of the board in data and in words (report.ts). Only reads: it never makes the first personal board. */
+  async "teamboard.report.v1"(input, ctx) {
+    const api = await readOnly(ctx, input?.project || undefined);
+    const who = typeof input?.assignee === "string" ? input.assignee.trim() : "";
+    const direct = serverAssignee(who);
+    let data = api ? await api.board({ assignee: direct }) : null;
+    if (api && data && who && direct === undefined) {
+      const found = assigneeUserId(resolveAssignee(who, data.people, ""));
+      if (found) data = await api.board({ assignee: `user:${found}` });
+    }
+    // One person's report does not repeat their name, and a personal board has only one person.
+    return boardReport(data, input, Date.now(), !isPersonal(ctx) && (!who || direct === "bots" || direct === "mybots"));
   },
 
   async "teamboard.portfolio.schedule.v1"(input, ctx) {

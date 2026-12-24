@@ -77,6 +77,13 @@ export function busyRoom(keys: string[], rooms: Room[]): string | null {
   return prefix && keys.includes(`${prefix}/meta`) ? prefix : null;
 }
 
+/** The team room beside it that holds which times people said suit them (whichTime.ts), when this device has a copy of it. */
+export function whichRoom(keys: string[], rooms: Room[]): string | null {
+  const shared = rooms.find((r) => !r.private);
+  const prefix = shared && `${shared.prefix}-which-time`;
+  return prefix && keys.includes(`${prefix}/meta`) ? prefix : null;
+}
+
 /** The events in a room's entries: tombstones, malformed values and anything this app could not draw are not events. */
 export function storedEvents(entries: { id: string; record: unknown }[], isPrivate: boolean): Stored[] {
   const out: Stored[] = [];

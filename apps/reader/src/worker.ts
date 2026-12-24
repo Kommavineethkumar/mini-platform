@@ -16,7 +16,7 @@ import { parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptList, t
 
 export type ReaderActions = {
   "reader.library.list.v1": { input: { limit?: number } | undefined; output: { documents: DocRecord[] } };
-  "reader.progress.save.v1": { input: { path: string; title?: string; page: number; pages: number; rotation?: Rotation }; output: { saved: DocRecord } };
+  "reader.progress.save.v1": { input: { path: string; title?: string; page: number; pages: number; rotation?: Rotation; back?: { index: number; updatedAt: number } }; output: { saved: DocRecord } };
   "reader.forget.v1": { input: { path: string }; output: { forgotten: boolean } };
   "reader.prefs.get.v1": { input: undefined; output: { prefs: Prefs } };
   "reader.prefs.save.v1": { input: Partial<Prefs>; output: { prefs: Prefs } };
@@ -167,11 +167,15 @@ export default defineWorker<ReaderActions>({
     // record another save has since replaced must be planned again.
     return change(ctx, [key, RECENT_KEY], ([stored, recentRaw]) => {
       const previous = stored as DocRecord | null;
+      // Undo of a forget: the line goes back where it was. Opened again since, the newer place stays.
+      const back = Number.isSafeInteger(input.back?.index) && Number.isFinite(input.back?.updatedAt) ? input.back : undefined;
+      if (back && previous && pathsOf(recentRaw).includes(path)) return { entries: { [key]: previous }, deleteKeys: [], result: { saved: previous } };
       const title = (typeof input.title === "string" && input.title.trim() ? input.title.trim() : previous?.title || basename(path)).slice(0, 160);
       // A save that does not carry a rotation (every page turn) leaves the stored one as it is.
       const rotation = input.rotation === undefined ? previous?.rotation : cleanRotation(input.rotation);
-      const saved: DocRecord = { path, title, page, pages, progress: progressOf(page, pages), updatedAt: Date.now(), ...(rotation === undefined ? {} : { rotation }) };
-      const next = [path, ...new Set(pathsOf(recentRaw).filter((p) => p !== path))];
+      const saved: DocRecord = { path, title, page, pages, progress: progressOf(page, pages), updatedAt: Math.min(Date.now(), back?.updatedAt ?? Number.POSITIVE_INFINITY), ...(rotation === undefined ? {} : { rotation }) };
+      const next = [...new Set(pathsOf(recentRaw).filter((p) => p !== path))];
+      next.splice(Math.max(0, back?.index ?? 0), 0, path);
       const dropped = next.slice(MAX_RECENT).map(docKey).filter((k) => k !== key);
       return { entries: { [key]: saved, [RECENT_KEY]: next.slice(0, MAX_RECENT) }, deleteKeys: dropped, result: { saved } };
     });

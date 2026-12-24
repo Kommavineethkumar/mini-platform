@@ -14,6 +14,7 @@ import { ALL_KINDS_LABEL, KIND_PLURAL, type KindFilter } from "../kinds";
 import { TAG_LIMIT, visibleTags } from "./tagChips";
 import { QUICK_LABEL, type QuickFilter } from "../quickFilters";
 import { NoteRow } from "../NoteRow";
+import { useMakesRoom } from "./motion";
 import { walkRows } from "../shelf/ShelfRail";
 import type { PurgeChoice, Ref, Sel } from "./types";
 
@@ -88,6 +89,8 @@ export function NoteListNotices({ todayRow, inTrash, railOn, kinds, kind, setKin
     const group = tagsRef.current;
     (allTags ? group?.querySelectorAll<HTMLElement>("button[aria-pressed]")[TAG_LIMIT] : group?.querySelector<HTMLElement>('button[aria-expanded="false"]'))?.focus();
   }, [allTags]);
+  // The rest of the tags come in under the first ones, and the list slides down for them.
+  useMakesRoom(tagsRef, allTags ? "all" : "", (box) => ([...box.children] as HTMLElement[]).slice(TAG_LIMIT));
   const foldTags = (all: boolean) => { moved.current = true; setAllTags(all); };
   // A quick filter with nothing to show is hidden, unless it is the one in use.
   const quickShown = (["pinned", "tasks"] as const).filter((q) => quick === q || quickCount[q] > 0);

@@ -3,6 +3,18 @@
    widgets, down to two rows under their heading, and scroll. `--rows` is how many are drawn, so one app never holds room for two. */
 .sb-openapps { --sb-step: calc(max(36px, var(--row, 28px)) + var(--sp-05)); flex: 0 1 auto; margin-bottom: var(--sp-1); max-height: 50%; min-height: calc(var(--sp-8) + min(var(--rows, 0), 2) * var(--sb-step)); overflow-y: auto; overscroll-behavior: contain; }
 .sb-openapps ~ .sb-listwrap { min-height: calc(3 * (max(36px, var(--row, 28px)) + var(--sp-05))); }
+/* Many open apps stand side by side as icons, as many to a line as fit. The one in front is the selected one; one that is on screen beside
+   it has a line under it. */
+.sb-openapps:has(> .sb-opentiles) { --sb-step: 38px; }
+.sb-openapps > .sb-secrow { display: flex; align-items: end; padding-right: var(--sp-2); }
+.sb-openapps > .sb-secrow > .sb-sechead { flex: 1; width: auto; min-width: 0; }
+.sb-openapps .sb-openways { width: 24px; height: 24px; }
+.sb-opentiles { display: flex; flex-wrap: wrap; gap: var(--sp-05); padding: 0 var(--sp-2); }
+.sb-item.sb-opentile { flex: 0 0 max(38px, var(--hit, 28px)); min-height: max(36px, var(--hit, 28px)); margin: 0; }
+.sb-opentile .sb-r { position: relative; padding: 0; justify-content: center; }
+.sb-opentile[data-front] { background: var(--c-row-sel-c, var(--sb-sel)); box-shadow: var(--sb-selshadow); }
+.sb-opentile[data-shown]:not([data-front]) .sb-r::after { content: ""; position: absolute; bottom: 2px; width: 12px; height: 2px; border-radius: var(--r-pill); background: var(--sb-label3); }
+.sb-opentile-mark { position: absolute; top: 3px; right: 3px; display: flex; }
 .sb-openapp .sb-r .t { flex: 0 1 auto; color: var(--sb-label); text-overflow: ellipsis; -webkit-mask-image: none; mask-image: none; }
 .sb-openapp .sb-r .sb-sub { flex: 1 1 0; max-width: none; container-type: inline-size; }
 .sb-openapp .sb-sub > span { display: block; overflow: hidden; text-overflow: ellipsis; }
@@ -14,7 +26,7 @@
    it keeps its place, unseen, so the plus does not move under the pointer. */
 .sb-openapp[data-front][data-create] { --sb-actions-opacity: 1; --sb-actions-pointer: auto; }
 /* What the app is showing ends before the buttons. */
-.sb-openapp:is([data-front][data-create], :hover, :has(:focus-visible)) .sb-r { padding-right: calc(2 * var(--hit-sm, 24px) + var(--sp-1)); }
+.sb-openapp:not(.sb-opentile):is([data-front][data-create], :hover, :has(:focus-visible)) .sb-r { padding-right: calc(2 * var(--hit-sm, 24px) + var(--sp-1)); }
 .sb-openapp[data-front][data-create]:not(:hover, :has(:focus-visible)) .sb-close { pointer-events: none; }
 /* In the Browser layout the list is one column of app rows, which keep their height. The items of an app sit under its name, in line
    with it, and give up room first: past what fits they scroll in their own box, down to four rows, so every open app stays in view. */

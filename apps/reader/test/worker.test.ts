@@ -146,6 +146,23 @@ describe.each(["atomic", "old"] as const)("library and progress (%s host)", (kin
     expect((await worker["reader.library.list.v1"]({ limit: 100 }, ctx)).documents).toHaveLength(MAX_RECENT);
     expect([...store.keys()].filter((k) => k.startsWith("reader:doc:"))).toHaveLength(MAX_RECENT);
   });
+  it("puts a forgotten PDF back where it was in the list, unless it was opened again since", async () => {
+    const { ctx } = host("atomic");
+    for (const path of ["c.pdf", "b.pdf", "a.pdf"]) await worker["reader.progress.save.v1"]({ path, title: path.toUpperCase(), page: 4, pages: 9, rotation: 90 }, ctx);
+    const list = async () => (await worker["reader.library.list.v1"](undefined, ctx)).documents;
+    const before = await list(), b = before[1];
+    if (!b) throw new Error("expected three PDFs");
+    const back = { path: b.path, title: b.title, page: b.page, pages: b.pages, rotation: b.rotation, back: { index: 1, updatedAt: b.updatedAt } };
+    await worker["reader.forget.v1"]({ path: "b.pdf" }, ctx);
+    expect((await list()).map((d) => d.path)).toEqual(["a.pdf", "c.pdf"]);
+    await worker["reader.progress.save.v1"](back, ctx);
+    expect(await list()).toEqual(before);
+    await worker["reader.forget.v1"]({ path: "b.pdf" }, ctx);
+    await worker["reader.progress.save.v1"]({ path: "b.pdf", page: 7, pages: 9 }, ctx);
+    await worker["reader.progress.save.v1"](back, ctx);
+    expect((await list()).map((d) => [d.path, d.page])).toEqual([["b.pdf", 7], ["a.pdf", 4], ["c.pdf", 4]]);
+  });
+
   it("forgetting removes the record and only the record", async () => {
     const { ctx, store } = fakeCtx();
     await worker["reader.progress.save.v1"]({ path: "a.pdf", page: 1, pages: 1 }, ctx);

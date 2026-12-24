@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.builder",
   "name": "Builder",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A studio for making a Mini app. Start from a working blueprint, tick what it may use and read exactly what a person will be asked, describe what you want and review the draft, edit the code beside a live preview with a widget tile, and export a folder that builds.",
   "icon": "icon.svg",
@@ -75,7 +75,7 @@
     {
       "id": "builder.draft.create.v1",
       "title": "Start an app draft",
-      "description": "Use this when the person asks for an app, tool, tracker, widget or new ability for Mini to be made for them. Put everything they said they need in \"sentence\": who uses it, the lists and what each entry holds, the views, what it should do by itself, and what Mini should be able to ask it. It keeps an app draft in Builder and builds nothing yet: when the person opens the draft in Builder, their words are in the box, and pressing Make it builds the whole app. Nothing is installed, shared or published, and it works while Builder is closed. Tell the person to open Builder, choose the app under Your apps and press Make it; adding it to Mini is their own press after that. Do not use it to change an app that already exists. The answer also says which words a plain template made something from, for a Mini with no AI model.",
+      "description": "Use this when the person asks for an app, tool, tracker, widget or new ability for Mini to be made for them. Put everything they said they need in \"sentence\": who uses it, the lists and what each entry holds, the views, what it should do by itself, and what Mini should be able to ask it. It keeps an app draft in Builder and builds nothing yet: when the person opens the draft in Builder, their words are in the box, and pressing Make it builds the whole app. Nothing is installed, shared or published, and it works while Builder is closed. Tell the person to open Builder, choose the app under Your apps and press Make it; adding it to Mini is their own press after that. To change an app that is made already, use builder.app.change.v1. The answer also says which words a plain template made something from, for a Mini with no AI model.",
       "input": {
         "type": "object",
         "properties": {
@@ -135,6 +135,68 @@
           }
         },
         "required": ["draftId", "name", "next", "understood", "notMade"]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "builder.apps.list.v1",
+      "title": "List the apps made in Builder",
+      "description": "The apps the person makes in Builder in this workspace, last changed first: which version each is on, whether it is published (in their Mini, shared or given as a file), whether it has changes people do not have yet, and a change that already waits for them. Use it to find the app before builder.app.change.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "find": { "type": "string", "maxLength": 100, "description": "Words from the app's name. Left out: every app." }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "apps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "draftId": { "type": "string" },
+                "name": { "type": "string" },
+                "about": { "type": "string" },
+                "version": { "type": "number", "description": "The version on screen in Builder. 0: nothing is made yet." },
+                "published": { "type": "boolean" },
+                "unpublishedChanges": { "type": "boolean" },
+                "waitingChange": { "type": "string" }
+              },
+              "required": ["draftId", "name", "version", "published", "unpublishedChanges"]
+            }
+          },
+          "more": { "type": "number", "description": "How many more there are. Narrow them with find." }
+        },
+        "required": ["apps", "more"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "builder.app.change.v1",
+      "title": "Ask for a change to an app",
+      "description": "Use this when the person asks to change, fix or add something to an app they made in Builder, also when it is published and people use it. It leaves the change with the app and changes nothing yet: when the person opens the app in Builder, the words are in the box, and sending them makes the change. Everyone goes on using the published version until the person publishes the new one, and what they put in the app is kept. Say what should be different, as fully as the person said it, and name what must stay. It cannot publish, share or go back to an earlier version: the person does those in Builder, under Publish and Share. A second change for the same app goes under one that still waits.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "app": { "type": "string", "minLength": 1, "maxLength": 100, "description": "The app: its draftId from builder.apps.list.v1, or its name when only one app has it." },
+          "change": { "type": "string", "minLength": 1, "maxLength": 4000, "description": "What should change, in the person's own words." }
+        },
+        "required": ["app", "change"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "draftId": { "type": "string" },
+          "name": { "type": "string" },
+          "published": { "type": "boolean" },
+          "waitingChange": { "type": "string", "description": "Everything that waits for the person to send." },
+          "next": { "type": "string", "description": "What the person does next. Pass it on in your own words." }
+        },
+        "required": ["draftId", "name", "published", "waitingChange", "next"]
       },
       "sideEffect": "local",
       "handler": "worker"

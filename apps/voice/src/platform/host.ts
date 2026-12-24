@@ -11,6 +11,8 @@ import { createTts } from "./tts";
 import { toWav } from "./wav";
 import { readPacks, type SpeechPacks } from "../core/installs";
 import { forgetOne, forgetRecent, putBackOne, rememberTranscript, type RecentTranscript } from "../core/recent";
+import { FIXES_KEY, readFixes } from "../core/wordFixes";
+import { isPersonalWorkspaceId } from "@mini/types/workspace";
 import { recognitionCtor, startWebSpeech } from "./webspeech";
 
 export interface Host {
@@ -136,6 +138,8 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
     // After the list is on screen: a bot with its own picture is drawn with it. Never rejects, a failure leaves that bot's face as it was.
     botPictures: (bots, have) => readBotPictures(bots, (id) => mini.invoke(BOT_PICTURE_ACTION, { botId: id }).then((r) => (r.status === "ok" ? r.output : undefined)), { have }),
     async target() { return (await mini.kv.get<string>("voice.target")) ?? ""; },
+    // Only in a personal workspace, where they are kept (ui/useWordFixes.ts).
+    async wordFixes() { return isPersonalWorkspaceId(mini.context?.workspace) ? readFixes(await mini.kv.get(FIXES_KEY)) : []; },
     async ask(prompt, conversationId, mustExist) {
       void mini.kv.set("voice.lastConversation", conversationId).catch(() => {});
       return mini.invoke("agent.ask.v1", { prompt, conversationId, ...(mustExist ? { mustExist: true } : {}) }, { waitMs: 0 }).then((r) => {

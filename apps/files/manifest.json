@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.files",
   "name": "Files",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Browse, search, preview, copy and move workspace files. Deleted items wait in Trash until you empty it. Create checkpoints before edits and rewind when you need to.",
   "icon": "icon.svg",
@@ -27,6 +27,8 @@
     { "id": "files.tidy.apply.v1", "title": "Tidy a folder", "description": "Moves the loose files directly in a folder into folders by kind, by month or both. Never replaces anything: a taken name gets a number. With expectedDigest from the plan it moves nothing when the folder has changed since. files.tidy.undo.v1 puts the files back for 30 days.", "input": { "type": "object", "properties": { "path": { "type": "string", "description": "The folder, inside the workspace. Leave out for the workspace folder." }, "by": { "type": "string", "enum": ["kind", "month", "kindAndMonth"], "description": "kind: Pictures, Documents, Spreadsheets, Presentations, Videos, Music, Archives, Code. month: by when a file last changed, like “2026-03 March”. kindAndMonth: a month inside each kind." }, "olderThanDays": { "type": "number", "minimum": 0, "description": "Only files that have not changed for this many days." }, "expectedDigest": { "type": "string" } }, "required": ["by"] }, "output": { "type": "object", "properties": { "path": { "type": "string" }, "moved": { "type": "number" }, "bytes": { "type": "number" }, "folders": { "type": "array", "items": { "type": "object", "properties": { "folder": { "type": "string" }, "count": { "type": "number" }, "made": { "type": "boolean" } } } }, "skipped": { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "reason": { "type": "string" } } } }, "skippedCount": { "type": "number" }, "text": { "type": "string", "description": "A short summary in plain words, ready to save as a note." }, "undo": { "type": "object", "properties": { "action": { "type": "string" }, "input": { "type": "object" }, "title": { "type": "string" } } } } }, "sideEffect": "local", "handler": "worker" },
     { "id": "files.tidy.undo.v1", "title": "Undo a tidy", "description": "Puts back the files one tidy moved, each only while it is still where the tidy put it and its old name is free, then takes away the folders the tidy made if they are empty. Says what stayed. Files keeps the newest 10 tidies for 30 days.", "input": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }, "output": { "type": "object", "properties": { "path": { "type": "string" }, "putBack": { "type": "number" }, "left": { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "reason": { "type": "string" } } } }, "leftCount": { "type": "number" }, "foldersRemoved": { "type": "number" }, "foldersLeft": { "type": "array", "items": { "type": "string" } }, "text": { "type": "string", "description": "A short summary in plain words, ready to save as a note." } } }, "sideEffect": "local", "handler": "worker" },
     { "id": "files.large.v1", "title": "Find big or old files", "description": "Lists the biggest files under a folder, or the longest untouched when only olderThanDays is given. Leaves out hidden and blocked items and folders of installed or built code, and stops after 20,000 items or 8 seconds (complete is then false).", "input": { "type": "object", "properties": { "path": { "type": "string", "description": "The folder, inside the workspace. Leave out for the workspace folder." }, "minMb": { "type": "number", "minimum": 0, "description": "Only files of this many MB or more." }, "olderThanDays": { "type": "number", "minimum": 0, "description": "Only files that have not changed for this many days." }, "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "How many files to list, 20 by default." } } }, "output": { "type": "object", "properties": { "path": { "type": "string" }, "files": { "type": "array", "items": { "type": "object", "properties": { "path": { "type": "string" }, "name": { "type": "string" }, "bytes": { "type": "number" }, "modifiedAt": { "type": ["number", "null"] } } } }, "count": { "type": "number", "description": "How many files match, listed or not." }, "bytes": { "type": "number" }, "complete": { "type": "boolean" }, "text": { "type": "string", "description": "A short summary in plain words, ready to save as a note." } } }, "sideEffect": "none", "handler": "worker" },
+    { "id": "files.picture.keep.v1", "title": "Keep a picture in the workspace", "description": "Saves a PNG, JPEG, WebP or GIF picture (at most 10 MB) into the workspace's Pictures folder, which is made when missing. Never replaces anything: a taken name gets a number. Answers the path it was kept at. The picture travels in the call, so an app's screen sends it with mini.cap(\"actions.invoke\", \"invoke\", { action, input }), which takes more than mini.call (2 MB in all).", "input": { "type": "object", "properties": { "name": { "type": "string", "description": "What to call the file. Characters a file name cannot hold are taken out, and the ending follows the kind of picture. When blank, the title of the source is used." }, "mediaType": { "type": "string", "enum": ["image/png", "image/jpeg", "image/webp", "image/gif"] }, "data": { "type": "string", "description": "The picture as plain base64, with no data: in front" }, "source": { "type": "object", "description": "Where the picture came from. Only the title is used, for a picture with no name of its own; the address is not kept, as a file has no place for it.", "properties": { "url": { "type": "string" }, "title": { "type": "string" } } } }, "required": ["name", "mediaType", "data"] }, "output": { "type": "object", "properties": { "path": { "type": "string" }, "name": { "type": "string" }, "bytes": { "type": "integer" } }, "required": ["path", "name", "bytes"] }, "sideEffect": "local", "handler": "worker", "preview": { "kind": "text", "template": "Keeps the picture “{name}” in the Pictures folder" } },
+    { "id": "files.picture.read.v1", "title": "Read a workspace picture", "description": "Reads a PNG, JPEG, WebP or GIF picture (at most 10 MB) from the workspace, as base64. Any other file is refused. Changes nothing.", "input": { "type": "object", "properties": { "path": { "type": "string", "description": "The picture's path in the workspace, such as Pictures/Floor plan.png" } }, "required": ["path"] }, "output": { "type": "object", "properties": { "path": { "type": "string" }, "mediaType": { "type": "string" }, "data": { "type": "string" }, "bytes": { "type": "integer" } }, "required": ["path", "mediaType", "data", "bytes"] }, "sideEffect": "none", "handler": "worker" },
     { "id": "files.checkpoint.create.v1", "title": "Create file checkpoint", "input": { "type": "object", "properties": { "path": { "type": "string" }, "label": { "type": "string" } }, "required": ["path"] }, "output": { "type": "object" }, "preview": { "kind": "text", "template": "Keeps a checkpoint of {path} as it is now" }, "sideEffect": "local", "handler": "worker" },
     { "id": "files.checkpoint.list.v1", "title": "List file checkpoints", "input": { "type": "object", "properties": { "path": { "type": "string" }, "limit": { "type": "integer" } } }, "output": { "type": "object" }, "sideEffect": "none", "handler": "worker" },
     { "id": "files.checkpoint.diff.v1", "title": "Compare checkpoint with current file", "input": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }, "output": { "type": "object" }, "sideEffect": "none", "handler": "worker" },
@@ -94,6 +96,13 @@
   "capabilities": [
     { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Browse, read and edit files inside the active workspace" },
     { "id": "storage.kv", "reason": "Keep your recent files, edits you have not saved yet, bounded file checkpoints and where a tidy moved files from on this device" },
+    {
+      "id": "actions.invoke",
+      "reason": "Ask Mini's agent to answer a question from passages of your files, when Ask this folder is on in Labs and you press Answer from these. It sends only the passages you see and your question.",
+      "actions": [
+        "agent.ask.v1"
+      ]
+    },
     { "id": "shell.sidebar", "create": "Open another folder", "reason": "List the folders and files you have open in Mini's sidebar", "privacy": "private" }
   ],
   "settings": [
@@ -147,6 +156,13 @@
       "default": false
     },
     {
+      "key": "labsNames",
+      "type": "boolean",
+      "title": "Labs: Names from what is inside",
+      "description": "Adds “Suggest better names…” to the More menu of a folder that holds names like scan0012 or IMG_2034. Files reads the start of each one on this device and offers a name from its heading, first line, email subject or the date a photo was taken, written like the other names in the folder. You can change or leave out any of them, and one Undo puts the old names back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTree",
       "type": "boolean",
       "title": "Labs: The whole folder tree",
@@ -158,6 +174,20 @@
       "type": "boolean",
       "title": "Labs: Shared files",
       "description": "In a team workspace, adds “Share with” to a file's More menu and “Shared files” to the folder's. Sharing puts a copy of that one file where everyone in the workspace can look at it, comment on it and save it; nothing is shared until you press “Share file”. Personal workspaces have no teammates, so nothing changes there. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCopies",
+      "type": "boolean",
+      "title": "Labs: Clear out copies",
+      "description": "Adds “Find copies…” to the More menu in Files. It looks through the folder for files that are exactly the same and for pictures that look alike, marks one of each to keep and says why, first of all a file your notes link to. One button moves the rest to Trash, and one Undo puts them all back. Pictures are compared on this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsAskFolder",
+      "type": "boolean",
+      "title": "Labs: Ask this folder",
+      "description": "Adds “Ask this folder…” to the More menu in Files. Ask in your own words and it shows where your text files talk about it, on this device. Press “Answer from these” and the Agent answers from those passages alone, with a number for each source. Off by default; also in Settings › Labs.",
       "default": false
     }
   ]

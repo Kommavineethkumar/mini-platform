@@ -35,6 +35,7 @@ mini.ready().then(() => {
     copy: copyText,
     openCacheFolder: async () => { await mini.call("sysmon.cache.open.v1", {}); },
     clearCaches: () => mini.call("sysmon.cache.clear.v1", {}),
+    openPage: (p) => { mini.ui.openView({ app: "core", view: p.view, params: p.params }); },
   };
   const openDiagnostics = () => mini.ui.openView({ view: "diagnostics" });
   // What it can touch (accessTaken.ts): only opens System Monitor's own page in the Library, where the person decides.

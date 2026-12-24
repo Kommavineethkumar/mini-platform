@@ -13,6 +13,7 @@
 // (fixed or absolute) leave one: a copy of an in-flow element would push its neighbours about.
 import type { RefObject } from "preact";
 import { useLayoutEffect } from "preact/hooks";
+import { copyLeaves } from "./flight";
 import { motionLevel } from "./motion";
 
 const FALLBACK_MS = 100;
@@ -180,7 +181,9 @@ export function leaveRow(row: HTMLElement, parent: HTMLElement | null, at: RowPl
     clearTimeout(timer);
     if (anim) { anim.onfinish = null; anim.oncancel = null; }
     copy.remove();
+    gone();
   };
+  const gone = copyLeaves(copy);
   ghosts.set(copy, done);
   try { anim = copy.animate([{ opacity: "1", transform: "none" }, { opacity: "0", transform: level === "full" ? `scale(${token("--motion-pop", ".97")})` : "none" }], { duration, easing: token("--ease", "cubic-bezier(.2,.8,.2,1)"), fill: "forwards" }); } catch { anim = null; }
   if (!anim) { done(); return null; }

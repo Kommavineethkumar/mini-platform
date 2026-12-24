@@ -60,7 +60,7 @@ describe("Recipes: Next routines widget", () => {
     expect([w.actions, w.glance?.text]).toEqual([undefined, "All paused"]);
     const none = nextRoutinesWidget([], () => undefined, undefined, NOW);
     expect(checkWidgetData(none)).toBeNull();
-    expect(none).toMatchObject({ kind: "empty", footer: { text: "Open Recipes" } });
+    expect(none).toMatchObject({ kind: "empty", empty: { text: "Nothing runs by itself yet." }, footer: { text: "Pick a recipe to schedule", open: { params: { tab: "recipes" } } } });
   });
 
   it("says a run's own words when no step says what went wrong", () => {

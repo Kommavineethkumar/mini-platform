@@ -3,7 +3,7 @@
 // which leaves nothing behind, and no flight at all when motion is reduced, off, or nobody has used the window yet.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyMotion } from "@mini/kit";
-import { RESEAT_OPACITY, SHIFT_MAX, SWIPE_OPACITY, SWIPE_SHIFT, arrivePane, attachPane, landPane, measurePanes, reseatPanes, setPaneMotionTouched, settlePane, shiftFrom, shiftPanes, swipeInPane } from "./paneSettle";
+import { RESEAT_OPACITY, SHIFT_MAX, SWIPE_OPACITY, SWIPE_SHIFT, arrivePane, attachPane, landPane, measurePanes, reseatPanes, setPaneMotionTouched, settlePane, shiftFrom, shiftPanes, swipeInPane, TAKE_OPACITY, takesPlace } from "./paneSettle";
 import { setFrameFollower } from "./layer/placeNow";
 
 let stage: HTMLElement;
@@ -87,6 +87,27 @@ describe("arriving, attaching and taking the window", () => {
     expect(starts).toContain("translate(0px, 0px) scale(0.97)|0");
     expect(el.style.transform).toBe("translate(0px, 0px)");
     expect(el.style.opacity).toBe("");
+  });
+  it("a pane that takes another's place starts half there, so the stage is never blank between the two", () => {
+    const start = (took: boolean, asked = false) => {
+      const el = pane(took ? "t" : "n");
+      const starts: string[] = [];
+      Object.defineProperty(el, "offsetWidth", { configurable: true, get: () => { starts.push(el.style.opacity); return 400; } });
+      arrivePane(el, asked, took);
+      return starts.at(-1);
+    };
+    expect(start(true)).toBe(String(TAKE_OPACITY));
+    expect(start(false)).toBe("0");
+    expect(start(true, true), "a pane the Agent opened comes from nothing, under its light").toBe("0");
+  });
+  it("knows a switch from a new column", () => {
+    const one = (id: string) => ({ mode: 1, dock: false, ids: [id] });
+    expect(takesPlace(one("a"), one("b")), "another view in the same column").toBe(true);
+    expect(takesPlace(one("a"), { mode: 1, dock: false, ids: [] }), "the last one closed: the home page").toBe(true);
+    expect(takesPlace(one("a"), { mode: 2, dock: false, ids: ["a", "b"] }), "opened beside").toBe(false);
+    expect(takesPlace(one("a"), { mode: 2, dock: false, ids: ["a"] }), "split into an empty column").toBe(false);
+    expect(takesPlace(one("a"), { mode: 1, dock: true, ids: ["a", "d"] }), "a dock under it").toBe(false);
+    expect(takesPlace({ mode: 2, dock: false, ids: ["a", "b"] }, { mode: 1, dock: false, ids: ["c"] }), "another workspace").toBe(true);
   });
   it("nothing moves before the person has used the window", () => {
     setPaneMotionTouched(false);
