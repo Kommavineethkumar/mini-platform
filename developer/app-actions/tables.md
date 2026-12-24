@@ -200,7 +200,6 @@ It takes nothing.
 | Field | Type | What it is |
 | --- | --- | --- |
 | `files` | list of objects |  |
-| `why` | string | noFolder: the workspace has no folder, so there are none. |
 
 ## Remove a table from the recent list
 
@@ -279,5 +278,4 @@ const out = await ctx.invoke("tables.create.v1", { name: "Trip", columns: [ "…
 | Field | Type | What it is |
 | --- | --- | --- |
 | `path` | string | Where the table is, or nothing when it could not be made. |
-| `why` | string | Why it could not be made, as one word. noFolder: the workspace has no folder yet. |
 | `words` | string |  |
