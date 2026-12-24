@@ -617,6 +617,9 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .start-rise { animation: none; } }
 
 .starter-open { width: 100%; border: 0; background: transparent; padding: var(--sp-2) 34px var(--sp-2) var(--sp-25); border-radius: inherit; display: flex; flex-direction: row; align-items: center; gap: 9px; font-size: var(--fs-body); min-width: 0; color: var(--ink); text-align: left; }
+.start-tile.qtile:has(> .start-kept) { position: relative; }
+.start-kept { position: absolute; top: var(--sp-2); right: var(--sp-2); display: inline-flex; color: var(--muted); }
+.start-tile.qtile:has(> .start-kept) > .tx { padding-right: var(--sp-4); }
 .starter-pin { position: absolute; top: 50%; right: 6px; margin-top: -12px; width: 24px; height: 24px; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: transparent; color: var(--muted); display: inline-grid; place-items: center; opacity: 0; transition: opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .qtile.starter:hover .starter-pin, .starter-pin:focus-visible, .starter-pin.on { opacity: 1; }
 .starter-pin:hover { background: var(--fill2); color: var(--ink); box-shadow: var(--c-btn-hov-sh, none); }

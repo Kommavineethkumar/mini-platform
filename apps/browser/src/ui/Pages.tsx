@@ -19,6 +19,8 @@ import type { Bookmark, BookmarkFolder, HistoryEntry, SearchChoice } from "../co
 import { hostHistoryReadScope } from "../core/hostHistory";
 import { OPEN_ALL_CAP, bookmarkUrlKey, fileBookmarks, fileBookmarksBack, findBookmark, folderUrls, putBookmarksBack, takeBookmarks, type FiledBookmark, type TakenBookmark, readBookmarkOrder, sortBookmarks, type BookmarkOrder, type FolderReceipt } from "../core/bookmarks";
 import { hostOf, parseInput } from "../core/url";
+import { START_KEPT_MAX, START_ROW, keepSite, keptOnStart, letGoSite, putSiteBack, startTiles, takeSiteOff } from "../core/startSites";
+import { changeStartSites, loadStartSites, startSites } from "../startSites";
 import { bookmarkPage } from "../bookmarkActions";
 import { mini } from "../mini";
 import { peekLink } from "../peekLink";
@@ -64,7 +66,9 @@ export function resolveStartInput(text: string, scope: SearchScope = "web", engi
 }
 
 /** How many tiles the start page's row holds. */
-const START_TILES = 4;
+const START_TILES = START_ROW;
+/** How long New Tab's "Don't show" can be undone from its toast. */
+const START_UNDO_MS = 10_000;
 
 /** A few well-known places so a fresh install opens onto somewhere to go, not an empty page. */
 export const STARTERS: { url: string; title: string; sub: string }[] = [
@@ -669,13 +673,14 @@ export function pageRowTitle(url: string, change: ReturnType<typeof tileChangeFo
 }
 
 /** A start page tile. With Look again on, a page holding changes not looked at yet wears "2 changes since Tue" in place of its host. */
-function PageTile({ url, title, viewer, onOpen, onOpenAtChange, onOpenBackground, onOpenBeside, menu }: { menu: RowMenu; url: string; title: string; viewer: TileViewer; onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string): void; onOpenBeside?(url: string): void }) {
+function PageTile({ kept, url, title, viewer, onOpen, onOpenAtChange, onOpenBackground, onOpenBeside, menu }: { /** Kept at the front of Recent by the person. */ kept?: boolean; menu: RowMenu; url: string; title: string; viewer: TileViewer; onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string): void; onOpenBeside?(url: string): void }) {
   const ch = onOpenAtChange ? tileChangeFor(url, viewer) : undefined;
   const ways = { background: onOpenBackground, beside: onOpenBeside };
   return (
     <button type="button" class="qtile start-tile" {...middleOpens(onOpenBackground, url)} {...menuOpens(menu, url)} onClick={(e) => openPage(url, ch, e, onOpen, onOpenAtChange, ways)} title={pageRowTitle(url, ch, Date.now(), ways, onOpenAtChange)}>
       <SiteBadge url={url} title={title} />
       <span class="tx"><span class="n" dir="auto">{title || hostOf(url)}</span>{ch ? <Chip class="qtile-changes" size="sm" icon="eye">{historyChipText(ch, Date.now())}</Chip> : <span class="d">{placeOf(url, title)}</span>}</span>
+      {kept && <span class="start-kept" title="Kept on New Tab"><Icon name="pin" size={12} /><span class="sr-only">Kept on New Tab</span></span>}
     </button>
   );
 }
@@ -689,15 +694,12 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBesi
   onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string): void; onOpenBeside?(url: string): void; privateTab: boolean; viewer?: ListViewer;
   searchDraft?: StartSearchDraft; onSearchDraftChange?(patch: Partial<StartSearchDraft>): void;
 }) {
-  useEffect(() => { void loadStartersHidden(); void loadStartPick(); }, []);
-  const recent = useMemo(() => {
-    const seen = new Set<string>(); const out = [];
-    for (let i = history.value.length - 1; i >= 0 && out.length < START_TILES; i--) { const h = history.value[i]!; const k = hostOf(h.url); if (seen.has(k)) continue; seen.add(k); out.push(h); }
-    return out;
-  }, [history.value]);
+  useEffect(() => { void loadStartersHidden(); void loadStartPick(); void loadStartSites(); return mini.on("context", () => void loadStartSites()); }, []);
+  const chosen = startSites.value;
+  const recent = useMemo(() => startTiles(history.value, chosen), [history.value, chosen]);
   const marks = bookmarks.value.items;
   // Nothing visited yet: the row offers suggestions (until hidden, or until there are bookmarks of the person's own) and the import line.
-  const fresh = !privateTab && !recent.length;
+  const fresh = !privateTab && !history.value.length && !recent.length;
   const starterKeys = new Set(STARTERS.map((x) => bookmarkUrlKey(x.url)));
   const hidden = startersHidden.value;
   const showStarters = fresh && hidden === false && marks.every((b) => starterKeys.has(bookmarkUrlKey(b.url)));
@@ -736,6 +738,36 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBesi
   // A tile's own menu, as on History and Bookmarks. A suggested site keeps its own bookmark button, so its menu leaves that out.
   const menu = useRowMenu();
   const menuTile = menu.at ? [...tiles, ...(showStarters ? STARTERS : [])].find((t) => t.url === menu.at?.id) : undefined;
+  // Keep a site at the front, or take it off Recent for good. A tile that goes gives the keyboard to the one now in its place.
+  const tileGone = useRef<number>();
+  const changeSites = async (change: Parameters<typeof changeStartSites>[0]) => {
+    if (await changeStartSites(change)) return true;
+    mini.ui.toastError("Mini couldn’t save that. Try again.");
+    return false;
+  };
+  const nameOf = (t: { url: string; title: string }) => t.title || hostOf(t.url);
+  const keep = async (t: { url: string; title: string }) => {
+    if (chosen.kept.length >= START_KEPT_MAX) { quietToast(`New Tab keeps up to ${START_KEPT_MAX} sites. Stop keeping one first.`); return; }
+    if (await changeSites((s) => keepSite(s, t))) quietToast(`Kept “${nameOf(t)}” on New Tab`);
+  };
+  const letGo = async (t: { url: string; title: string }) => {
+    if (await changeSites((s) => letGoSite(s, t.url))) quietToast(`Stopped keeping “${nameOf(t)}” on New Tab`);
+  };
+  const takeOff = async (t: { url: string; title: string }) => {
+    const was = chosen;
+    tileGone.current = tiles.findIndex((x) => x.url === t.url);
+    if (!await changeSites((s) => takeSiteOff(s, t.url))) { tileGone.current = undefined; return; }
+    quietToast(`${hostOf(t.url)} won’t show in Recent`, { label: "Undo", run: () => { void changeSites((s) => putSiteBack(s, t.url, was)); } }, START_UNDO_MS);
+  };
+  const showTakenOff = async () => { if (await changeSites((s) => ({ ...s, off: [] }))) quietToast("Every site can show in Recent again"); };
+  useLayoutEffect(() => {
+    const at = tileGone.current;
+    if (at === undefined) return;
+    tileGone.current = undefined;
+    if (!focusFell()) return;
+    const left = tilesBox.current?.querySelectorAll<HTMLElement>(".start-tile") ?? [];
+    (left[Math.min(at, left.length - 1)] ?? startBox.current?.querySelector<HTMLElement>('input[name="q"]'))?.focus({ preventScroll: true });
+  }, [chosen]);
   // Look again: one local read per tile, afresh each time the page is shown, in another tab or profile, or the switch turns on.
   const lookOn = lookAgainOn.value && !!onOpenAtChange;
   const tileUrls = tiles.map((t) => t.url);
@@ -750,7 +782,18 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBesi
       {privateTab && <PrivateNote />}
       {menuTile && <PageRowMenu menu={menu} label="Page actions" url={menuTile.url} ways={{ background: onOpenBackground, beside: onOpenBeside }}>
         {!showStarters && !findBookmark(bookmarks.value, menuTile.url) && <MenuItem icon="bookmark" onClick={menu.pick(() => bookmarkPage({ url: menuTile.url, title: menuTile.title, private: privateTab }))}>Add to bookmarks</MenuItem>}
+        {!showStarters && pick === "recent" && <>
+          <MenuSep />
+          {keptOnStart(chosen, menuTile.url)
+            ? <MenuItem icon="pin" onClick={menu.pick(() => letGo(menuTile))}>Stop keeping on New Tab</MenuItem>
+            : <MenuItem icon="pin" onClick={menu.pick(() => keep(menuTile))}>Keep on New Tab</MenuItem>}
+          <MenuItem icon="eyeoff" onClick={menu.pick(() => takeOff(menuTile))}>Don’t show this site here</MenuItem>
+          {chosen.off.length > 0 && <MenuItem icon="eye" onClick={menu.pick(showTakenOff)}>{`Show hidden sites again (${chosen.off.length})`}</MenuItem>}
+        </>}
       </PageRowMenu>}
+      {!privateTab && !recent.length && !fresh && chosen.off.length > 0 && (
+        <div class="start-import"><button type="button" class="btn ghost sm" onClick={() => void showTakenOff()}>Show hidden sites again</button></div>
+      )}
       {tiles.length > 0 && (
         <section class="start-picks" aria-label={pick === "recent" ? "Recently visited" : "Bookmarks"}>
           <div class="start-picks-head">
@@ -758,7 +801,7 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBesi
             <button type="button" class="start-link" aria-label={pick === "recent" ? "See all history" : "See all bookmarks"} onClick={() => onOpen(pick === "recent" ? "mini://history" : "mini://bookmarks")}>See all<Icon name="right" size={12} /></button>
           </div>
           <div ref={tilesBox} class="start-tiles" role={both ? "tabpanel" : undefined}>
-            {tiles.map((t) => <PageTile key={pick === "recent" ? t.url : `bookmark:${t.id}:${t.url}`} url={t.url} title={t.title} viewer={viewer} onOpen={onOpen} onOpenAtChange={onOpenAtChange} onOpenBackground={onOpenBackground} onOpenBeside={onOpenBeside} menu={menu} />)}
+            {tiles.map((t) => <PageTile key={"id" in t ? `bookmark:${t.id}:${t.url}` : t.url} kept={pick === "recent" && keptOnStart(chosen, t.url)} url={t.url} title={t.title} viewer={viewer} onOpen={onOpen} onOpenAtChange={onOpenAtChange} onOpenBackground={onOpenBackground} onOpenBeside={onOpenBeside} menu={menu} />)}
           </div>
         </section>
       )}
