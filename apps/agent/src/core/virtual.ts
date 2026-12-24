@@ -119,8 +119,10 @@ const TODO_ITEM_PROPS = {
 const TODO_CHANGE_PROPS = Object.fromEntries(Object.entries(TODO_ITEM_PROPS).map(([k, { description: _, ...v }]: [string, Record<string, unknown>]) => [k, v]));
 
 /**
- * Tools of the loop that are of use only after another one was: what follows a checklist, a program or a helper that goes on
- * by itself. In a run that loads its tools on the way they come with that one's result (`comesWith`), not with every request.
+ * Tools of the loop that are of use only after another one was, and few runs use that one: what follows a program or a helper
+ * that goes on by itself. In a run that loads its tools on the way they come with its result (`comesWith`), not with every
+ * request. Not `todo_update`: many runs keep a checklist, and a provider without `defer_loading` pays for the whole
+ * conversation again when a tool joins.
  */
 const HELPER_TOOL_TEXT: Readonly<Record<string, string>> = {
   agent_status: "How this run's async sub-agents are doing: all of them, or those in id or ids.",
@@ -129,7 +131,7 @@ const HELPER_TOOL_TEXT: Readonly<Record<string, string>> = {
   agent_wait: "Wait for async sub-agents, all of them or those in id or ids, for at most timeoutMs, and see how they are doing.",
 };
 const HELPER_TOOLS = Object.keys(HELPER_TOOL_TEXT);
-const COMPANIONS: Readonly<Record<string, readonly string[]>> = { [TODO_TOOL]: [TODO_UPDATE_TOOL], bash_background: ["task_output", "task_wait", "task_kill"], [DELEGATE_TOOL]: HELPER_TOOLS };
+const COMPANIONS: Readonly<Record<string, readonly string[]>> = { bash_background: ["task_output", "task_wait", "task_kill"], [DELEGATE_TOOL]: HELPER_TOOLS };
 export const COMES_LATER: ReadonlySet<string> = new Set(Object.values(COMPANIONS).flat());
 /** The tools that a call of `name` makes useful. A helper that is waited for has reported by then. */
 export const comesWith = (name: string, input: unknown): readonly string[] => (name === DELEGATE_TOOL && (input as { mode?: unknown } | null)?.mode !== "async" ? [] : COMPANIONS[name] ?? []);
@@ -163,7 +165,7 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
     {
       name: TODO_TOOL,
       description:
-        "Keep a short checklist for a task with several steps. Send the whole list every time you change it; mark one item in_progress while you work on it and done when it is finished, or blocked (with blockedReason) when it cannot go on. The person sees it above the message box. Skip it for simple requests.",
+        "Keep a short checklist for a task with several steps; the person sees it above the message box. This sends the whole list; todo_update changes it. One item is in_progress while you work on it, then done, or blocked (with blockedReason) when it cannot go on. Skip it for simple requests.",
       inputSchema: {
         type: "object",
         properties: {
@@ -191,7 +193,7 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
   if (o.todoUpdate) {
     specs.push({
       name: TODO_UPDATE_TOOL,
-      description: "Change the existing checklist without resending it: add an item, set an item's status or note (by id, or by 0-based index), or remove one.",
+      description: "Change the checklist: add an item, set one's status or note (by id, or by 0-based index), or remove one.",
       inputSchema: {
         type: "object",
         properties: {

@@ -147,20 +147,27 @@ describe("tools loaded on the way", () => {
     expect(git).toContain("- Git: See what changed");
   });
 
-  it("brings what follows a checklist or a helper with its own result, and keeps it in the next message", async () => {
-    const names = (r: CompleteRequest) => r.tools!.map((t) => t.name);
-    const p = Object.assign(new FakePlatform({ actions: MANY, script: [[tool("t1", "todo", { items: [{ text: "Look", status: "in_progress" }] }), done("tool_use")], [text("Done."), done()], [text("Again."), done()]] }), { asyncChildren: true });
+  it("brings what follows a helper that goes on by itself with its own result, and keeps it in the next message", async () => {
+    const names = (r: CompleteRequest) => r.tools!.map((t) => t.name), helpers = ["agent_status", "agent_cancel", "agent_send", "agent_wait"];
+    const p = Object.assign(new FakePlatform({ actions: MANY }), { asyncChildren: true }), own: CompleteRequest[] = [];
+    p.complete = async function* (req) {
+      if (JSON.stringify(req.messages[0]).includes("read one page")) { yield text("Read."); yield done(); return; }
+      own.push(structuredClone(req));
+      if (own.length === 1) { yield tool("d", "delegate", { task: "read one page", mode: "async" }); yield done("tool_use"); }
+      else { yield text("Done."); yield done(); }
+    };
     const { conversation } = await runTurn(p, { text: "go", options: opts() });
+    const turn = own.length;
     await runTurn(p, { text: "and now", conversationId: conversation.id, options: opts() });
-    const [first, second, next] = p.requests;
-    for (const later of ["todo_update", "agent_wait"]) expect(names(first!)).not.toContain(later);
-    expect(first!.laterTools!.map((t) => t.name)).toEqual(expect.arrayContaining(["todo_update", "agent_status", "agent_wait", "agent_send", "agent_cancel"]));
+    const [first, second] = own;
+    for (const later of helpers) expect(names(first!)).not.toContain(later);
+    expect(first!.laterTools!.map((t) => t.name)).toEqual(expect.arrayContaining(helpers));
     expect(second!.laterTools).toEqual(first!.laterTools);
-    expect(second!.messages.at(-1)!.content).toEqual([expect.objectContaining({ type: "tool_result", tools: ["todo_update"] })]);
-    expect(names(second!)).toContain("todo_update");
-    expect(next!.tools).toEqual(second!.tools);
+    expect(second!.messages.flatMap((m) => (typeof m.content === "string" ? [] : m.content.flatMap((b) => (b.type === "tool_result" ? b.tools ?? [] : []))))).toEqual(helpers);
+    expect(names(second!)).toEqual(expect.arrayContaining(helpers));
+    expect(own[turn]!.tools).toEqual(second!.tools);
+    // A helper that is waited for has reported by then.
     expect(comesWith("delegate", { task: "x" })).toEqual([]);
-    expect(comesWith("delegate", { task: "x", mode: "async" })).toEqual(["agent_status", "agent_cancel", "agent_send", "agent_wait"]);
   });
 
   it("keeps the first request of every chat small", async () => {
@@ -168,7 +175,7 @@ describe("tools loaded on the way", () => {
     const [first] = p.requests, tools = first!.tools!.reduce((n, t) => n + JSON.stringify(t).length, 0);
     // Half of what a usual job costs is this text, sent with every step of every chat. More of it? Load it with the thing that
     // needs it (`toolGuides`, `comesWith`, `find_tools`), or say it shorter; raise a figure only for what every chat needs.
-    expect(tools).toBeLessThan(17_000);
+    expect(tools).toBeLessThan(17_500);
     expect(first!.system!.length).toBeLessThan(5_000);
   });
 

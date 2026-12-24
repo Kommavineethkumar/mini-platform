@@ -1824,7 +1824,6 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // The loop's own tools that come with another one's result (`comesWith`): the ones this run or an earlier turn has.
   const companions = new Set<string>([
     ...conv.history.flatMap((m) => (typeof m.content === "string" ? [] : m.content.flatMap((b) => (b.type === "tool_result" ? b.tools ?? [] : [])))).filter((n) => COMES_LATER.has(n)),
-    ...(conv.todo?.length ? comesWith(TODO_TOOL, {}) : []),
     ...(run.bgTasks?.length ? comesWith("bash_background", {}) : []),
     ...(run.childJobs?.length ? comesWith(DELEGATE_TOOL, { mode: "async" }) : []),
   ]);

@@ -21,6 +21,7 @@ const SHRUNK_RESULT_CHARS = 600;
 /** A result that loaded tools stays whole up to here. */
 const LOADED_RESULT_CHARS = 4_000;
 const SUMMARY_MAX_TOKENS = 2_000;
+/** The provider's cache is marked right before them too (`RECENT_MESSAGES` in crates/mini-caps/src/model/wire.rs). */
 const KEEP_RECENT_MESSAGES = 4;
 const IMAGE_TOKENS = 1_200;
 const IMAGE_CHARS = IMAGE_TOKENS * CHARS_PER_TOKEN;
