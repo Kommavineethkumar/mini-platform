@@ -444,7 +444,9 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .cat-ghost.cat-plain { padding: var(--sp-25); background: var(--pop); }
 .cat-ghost .cat-row, .cat-ghost .cat-d { display: none; }
 .cat-ghost[data-ok="no"]::after { content: "Not available here"; position: absolute; left: 50%; bottom: -12px; transform: translateX(-50%); padding: var(--sp-1) var(--sp-25); border-radius: var(--r-pill); background: var(--badge-red); color: #fff; font-size: calc(11.5px * var(--text-scale)); font-weight: 650; white-space: nowrap; }
-.cat-ghost[data-ok="no"] { opacity: .7; filter: grayscale(.5); }
+/* The card is dimmed, not the label under it: faded and greyed with the card, its white words fell under 4.5:1. */
+.cat-ghost[data-ok="no"] { opacity: 1; }
+.cat-ghost[data-ok="no"] > * { opacity: .7; filter: grayscale(.5); }
 
 /* ---- Edit widget */
 .ew { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-15) var(--sp-15) var(--sp-1); }
@@ -621,11 +623,41 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 @media (max-width: 400px) { .nt-card { padding-inline: var(--sp-3); } .nt-note { padding-inline: var(--sp-3); } }
 @media (prefers-contrast: more) { .nt-card { box-shadow: 0 0 0 1px var(--hair3); } }
 @media (forced-colors: active) { .nt-card, .nt-wait > .btn { border: 1px solid CanvasText; } }
-/* Writing one (ui/NoticeDialog.tsx). */
+/* Both lists can have something waiting: the second button stands under the first. */
+.nt-wait ~ .nt-wait { top: calc(var(--sp-05) + var(--hit) + var(--sp-1)); }
+/* Ask the team (ui/Questions.tsx): a question among the notices' own rows, its answers, and behind each a thin bar as wide as its share. */
+.qs-out { margin: 0; max-width: 100%; font-size: var(--fs-lead); line-height: 1.4; overflow-wrap: anywhere; }
+.qs-all { flex: 1 0 100%; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
+.qs-answers { list-style: none; box-sizing: border-box; width: 100%; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.qs-a { position: relative; box-sizing: border-box; width: 100%; min-height: max(32px, var(--hit)); display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); overflow: hidden; background: var(--fill); color: var(--ink); font: inherit; font-size: var(--fs-body); line-height: var(--lh); text-align: start; transition: background-color var(--dur-fast) var(--ease); }
+button.qs-a:hover { background: linear-gradient(var(--hover), var(--hover)), var(--fill); }
+button.qs-a:active { background: linear-gradient(var(--press), var(--press)), var(--fill); }
+button.qs-a[aria-disabled="true"], button.qs-a[aria-disabled="true"]:is(:hover, :active) { background: var(--fill); }
+.qs-bar { position: absolute; inset-block-end: 0; inset-inline-start: 0; block-size: 3px; max-inline-size: 100%; background: var(--ctl-line); pointer-events: none; transition: inline-size var(--dur-slow) var(--ease); }
+.qs-a[aria-checked="true"] > .qs-bar, .qs-a[data-most] > .qs-bar { background: var(--accent); }
+.qs-tick { flex: none; position: relative; display: inline-flex; }
+.qs-tick > .box { width: 16px; height: 16px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+button.qs-a[aria-disabled="true"] > .qs-tick { opacity: var(--op-disabled); }
+.qs-words { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); }
+.qs-t, .qs-who { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.qs-a[aria-checked="true"] .qs-t, .qs-a[data-most] .qs-t { font-weight: var(--fw-semibold); }
+.qs-who { font-size: var(--fs-sm); color: var(--muted); }
+.qs-n { flex: none; font-size: var(--fs-sm); line-height: inherit; color: var(--muted); }
+.qs-every { display: inline-flex; margin-inline-start: calc(-1 * var(--sp-2)); }
+.qs-why { color: var(--danger-ink); }
+:root[data-motion="reduced"] .qs-bar { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .qs-bar { transition: none; } }
+@media (forced-colors: active) { .qs-a { border: 1px solid CanvasText; } .qs-bar { background: Highlight; forced-color-adjust: none; } }
+/* Writing one (ui/NoticeDialog.tsx, ui/QuestionDialog.tsx). */
 .nd { display: flex; flex-direction: column; gap: var(--sp-35); }
 .nd-until { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-25); }
 .nd-until > * { min-width: 0; max-width: 100%; }
 .nd-until > :first-child { flex: 1 1 200px; }
+.nd-when > :first-child { flex-basis: 100%; }
+.nd-list { min-width: 0; margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.nd-list > legend { padding: 0; }
+.nd-kept { margin: 0; padding-inline-start: var(--sp-4); font-size: var(--fs-body); overflow-wrap: anywhere; }
+.nd-asked { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .nd-add { display: inline-flex; margin-inline-start: calc(-1 * var(--sp-2)); }
 .nd-say, .nd-problem { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .nd-say { color: var(--muted); }

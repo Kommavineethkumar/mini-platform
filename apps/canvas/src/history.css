@@ -30,5 +30,13 @@
 .canvas-app .canvas-history-count { min-width: 7ch; text-align: right; color: var(--muted); font-size: var(--fs-meta); }
 .canvas-app .canvas-history-paused { margin: 0; padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-meta); }
 .canvas-history-note { margin: 0; color: var(--muted); }
+/* What the agent was doing at the moment on show, and another way from there (WayBar.tsx). */
+.canvas-app .way-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-height: 46px; padding: var(--sp-15) var(--sp-3); border-top: 1px solid var(--hair); }
+.canvas-app .way-bar > p { flex: 1 1 160px; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-title); }
+.canvas-app .way-bar small { color: var(--muted); font-size: var(--fs-meta); }
+.canvas-app .way-bar form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); flex: 1 1 320px; margin: 0; }
+.canvas-app .way-bar form input { flex: 1; min-width: 180px; min-height: 36px; }
+.canvas-app .way-bar form small { flex-basis: 100%; }
+.canvas-app .way-bar > .way-trouble { flex-basis: 100%; white-space: normal; color: var(--danger); font-size: var(--fs-meta); }
 /* Under the bar it is a line of its own, as the one about newer moments is; in the dialog it is a plain paragraph. */
 .canvas-app .canvas-history > .canvas-history-note { padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); font-size: var(--fs-meta); }

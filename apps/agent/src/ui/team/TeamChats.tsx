@@ -1,0 +1,237 @@
+// Shared chats: the page with what the team shared, newest first, and the one that is picked beside it (narrow, one or the
+// other), and the dialog that shares or updates one. Both stand on one open room. docs/design/agent-shared-chats.md
+import { ago, Avatar, Banner, Button, Dialog, EmptyPanel, Field, Icon, IconButton, inShell, Spinner, useListMotion } from "@mini/kit";
+import { NO_SHARED_INFO, type SharedInfo } from "@mini/types/sharedItem";
+import { memo } from "preact/compat";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { shareWords } from "../../core/team/jobs";
+import { FILTER_FROM, filterChats, messages, type SharedChat, type SharedCopy, type SharedTurn } from "../../core/team/shared";
+import type { Controller } from "../controller";
+import { messageBox } from "../keyFocus";
+import { Markdown } from "../markdown";
+import type { DoorState } from "./door";
+import { ShareChat } from "./ShareChat";
+import { Stands } from "./Stands";
+import { type OwnState, type TeamHost, useTeamChats } from "./useTeamChats";
+import "./team.css";
+
+/** A time in the middle of a sentence. */
+const when = (at: number, now: number) => { const words = ago(at, now); return /^(Just|Yes)/.test(words) ? words.charAt(0).toLowerCase() + words.slice(1) : / ago$/.test(words) ? words : `on ${words}`; };
+const NARROW = 680;
+
+export interface TeamChatsProps {
+  c: Controller;
+  door: DoorState;
+  /** The page is on screen. The dialog can be open without it. */
+  page: boolean;
+  onOpenChat: (id?: string) => void;
+}
+
+export function TeamChats({ c, door, page, onOpenChat }: TeamChatsProps) {
+  const host = useTeamChats(c, door.door?.scope, page);
+  const [pick, setPick] = useState<string | undefined>(door.asked?.id);
+  useEffect(() => { if (door.asked) setPick(door.asked.id); }, [door.asked?.n]);
+  // Another workspace has other chats.
+  const key = host?.scopeKey, last = useRef(key);
+  useEffect(() => { if (last.current !== undefined && key !== undefined && last.current !== key) setPick(undefined); last.current = key; }, [key]);
+  return <>
+    {page && (host ? <Page key={key} c={c} host={host} pick={pick} onPick={setPick} onOpenChat={onOpenChat} onUpdate={(id) => door.door?.share(id)} />
+      : <div class="ag-scroll"><EmptyPanel fill icon="users" title="Shared chats are for teams" body="This workspace is only yours. Switch to a team workspace or project in Mini's sidebar to see the chats shared there." /></div>)}
+    {host && door.sharing && <ShareChat key={door.sharing} host={host} chatId={door.sharing} onClose={door.closeSharing} onDone={(chat, updated) => {
+      door.closeSharing();
+      setPick((now) => page ? chat.id : now);
+      try { c.mini.ui.toast(updated ? `Updated “${chat.title}”` : `Shared “${chat.title}” with ${host.team}`); } catch { /* outside the shell */ }
+    }} />}
+  </>;
+}
+
+function useNarrow(ref: { current: HTMLElement | null }): boolean {
+  const [narrow, setNarrow] = useState(() => window.innerWidth < NARROW);
+  useLayoutEffect(() => {
+    const measure = () => setNarrow((ref.current?.clientWidth || window.innerWidth) < NARROW);
+    measure();
+    if (!ref.current || typeof ResizeObserver === "undefined") { window.addEventListener("resize", measure); return () => window.removeEventListener("resize", measure); }
+    const watch = new ResizeObserver(measure);
+    watch.observe(ref.current);
+    return () => watch.disconnect();
+  }, []);
+  return narrow;
+}
+
+function Page({ c, host, pick, onPick, onOpenChat, onUpdate }: { c: Controller; host: TeamHost; pick: string | undefined; onPick: (id: string | undefined) => void; onOpenChat: (id?: string) => void; onUpdate: (chatId: string) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const narrow = useNarrow(box);
+  const [hosted] = useState(inShell);
+  const [query, setQuery] = useState("");
+  const now = Date.now();
+  const { rows, state } = host;
+  const shown = useMemo(() => filterChats(rows, query), [rows, query]);
+  const chat = rows.find((r) => r.id === pick);
+  // What was picked, kept so its going away can be said instead of the pane just emptying.
+  const was = useRef<SharedChat>();
+  if (chat) was.current = chat;
+  const known = state === "live" || state === "offline";
+  const gone = known && !chat && pick !== undefined;
+  const list = useRef<HTMLUListElement>(null);
+  const pane = useRef<HTMLElement>(null);
+  const jump = useRef<"pane" | "row">();
+  const from = useRef<string>();
+  useListMotion(list, shown.map((r) => r.id));
+
+  // Mini shows who else reads this one, and keeps its discussion. Only a chat its owner shared is ever named here.
+  const shared = c.mini.shared;
+  useEffect(() => { shared?.show?.(chat ? { key: chat.id, title: chat.title } : null); }, [shared, chat?.id, chat?.title]);
+  useEffect(() => () => shared?.show?.(null), [shared]);
+
+  const choose = (id: string | undefined) => {
+    // Narrow, the other side takes the whole page, so the keyboard goes with it.
+    if (narrow) jump.current = id === undefined ? "row" : "pane";
+    onPick(id);
+  };
+  useLayoutEffect(() => {
+    const to = jump.current;
+    jump.current = undefined;
+    if (to === "pane") pane.current?.focus({ preventScroll: true });
+    else if (to === "row") (list.current?.querySelector<HTMLElement>(`[data-flip-key="${from.current}"] button`) ?? list.current)?.focus({ preventScroll: true });
+    if (pick !== undefined) from.current = pick;
+  });
+  const step = (event: KeyboardEvent) => {
+    const by = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+    if (!by || event.metaKey || event.ctrlKey || event.altKey) return;
+    const buttons = [...(list.current?.querySelectorAll<HTMLElement>("li > button") ?? [])], at = buttons.indexOf(document.activeElement as HTMLElement), next = buttons[at + by];
+    if (at < 0 || !next) return;
+    event.preventDefault();
+    next.focus();
+  };
+
+  const detail = !!chat || gone, back = narrow ? () => choose(undefined) : undefined;
+  return <div ref={box} class={`tc-page${narrow ? " narrow" : ""}`} data-mini-region="shared" data-mini-region-label="Shared chats">
+    {(!narrow || !detail) && <div class="tc-head">
+      <h1 class={hosted ? "visually-hidden" : "t-head"}>Shared chats</h1>
+      {known && <p>{host.team}{rows.length ? ` · ${rows.length} ${rows.length === 1 ? "chat" : "chats"}` : ""}</p>}
+    </div>}
+    {state === "loading" ? <EmptyPanel fill kind="loading" title="Opening shared chats" />
+      : state === "failed" ? <EmptyPanel fill kind="error" title="Shared chats can't be opened right now" body="Check your connection, then try again." action={{ label: "Try again", icon: "refresh", onClick: host.retry }} />
+        : state === "removed" ? <EmptyPanel fill icon="lock" title="You no longer have access" body={`Ask someone in ${host.team} if you need to see its shared chats.`} />
+          : <>
+            {state === "offline" && <Banner tone="warn" icon="cloudoff" role="status">You're offline. You can look at this list; opening and updating chats comes back when you're connected.</Banner>}
+            {!rows.length && !gone ? <EmptyPanel fill icon="users" title="Nothing shared yet" body={host.readOnly ? `Chats that people in ${host.team} share show up here.` : `Open one of your chats, then pick “Share with ${host.team}” in its More menu. You choose which messages go.`} action={host.readOnly ? undefined : { label: "Back to your chats", onClick: () => onOpenChat() }} />
+              : <div class="tc-split">
+                {(!narrow || !detail) && <div class="tc-side">
+                  {(rows.length >= FILTER_FROM || query) && <Field ariaLabel="Filter shared chats" icon="search" value={query} onInput={setQuery} placeholder="Filter by name, person or note" />}
+                  <ul ref={list} tabIndex={-1} class="tc-rows" aria-label="Shared chats" onKeyDown={step}>{shown.map((r) => {
+                    const mark = host.mark(r), who = r.by.id === host.me?.id ? "You" : r.by.name;
+                    return <li key={r.id} data-flip-key={r.id}><button type="button" class={`tc-row${r.id === pick ? " picked" : ""}`} aria-current={r.id === pick ? "true" : undefined} onClick={() => choose(r.id)}>
+                      <Avatar name={r.by.name} size={28} />
+                      <span class="tc-row-text">
+                        <strong>{r.title}</strong>
+                        <small>{who} · {ago(r.updatedAt, now)}{mark && <> · <span class="tc-mark"><i aria-hidden="true" />{mark}</span></>}</small>
+                        {r.note && <span class="tc-row-note">{r.note}</span>}
+                      </span>
+                    </button></li>;
+                  })}</ul>
+                  {!shown.length && query && <p class="tc-quiet" role="status">No shared chat matches “{query.trim()}”.</p>}
+                </div>}
+                {(!narrow || detail) && <section ref={pane} tabIndex={-1} class="tc-pane" aria-label={chat ? chat.title : "Shared chat"}>
+                  {chat ? <Reader key={chat.id} c={c} host={host} chat={chat} now={now} back={back} onUpdate={onUpdate} onOpenChat={onOpenChat} />
+                    : gone ? <EmptyPanel fill icon="chat" announce title="This chat is no longer shared" body={was.current?.id === pick ? `${was.current?.title} was taken off the list.` : "The person who shared it took it off the list, or it was shared somewhere else."} action={back ? { label: "Back to the list", icon: "left", onClick: back } : undefined} />
+                      : <EmptyPanel fill icon="chat" title="Choose a chat to read" body="Pick any chat in the list." />}
+                </section>}
+              </div>}
+          </>}
+  </div>;
+}
+
+type Opened = { kind: "reading" } | { kind: "ready"; copy: SharedCopy } | { kind: "failed"; message: string };
+
+function Reader({ c, host, chat, now, back, onUpdate, onOpenChat }: { c: Controller; host: TeamHost; chat: SharedChat; now: number; back?: (() => void) | undefined; onUpdate: (chatId: string) => void; onOpenChat: (id?: string) => void }) {
+  const [opened, setOpened] = useState<Opened>({ kind: "reading" });
+  const [turn, setTurn] = useState(0);
+  const [own, setOwn] = useState<OwnState>();
+  const [stopping, setStopping] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [error, setError] = useState("");
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+  const mine = chat.by.id === host.me?.id, online = host.state === "live";
+  const [talk, setTalk] = useState<SharedInfo>(NO_SHARED_INFO);
+  useEffect(() => c.mini.shared?.onInfo?.(setTalk), [c]);
+
+  useEffect(() => {
+    const stop = new AbortController();
+    // An update is read behind what is on screen, so a reader never loses their place to a spinner.
+    setOpened((now) => now.kind === "ready" ? now : { kind: "reading" });
+    host.read(chat, stop.signal).then((copy) => { if (!stop.signal.aborted) setOpened({ kind: "ready", copy }); },
+      (e) => { if (!stop.signal.aborted) setOpened({ kind: "failed", message: shareWords(e) }); });
+    return () => stop.abort();
+  }, [chat.copy, turn]);
+  // Back online, a copy that could not be fetched is tried again by itself.
+  useEffect(() => { if (online && opened.kind === "failed") setTurn((n) => n + 1); }, [online]);
+  useEffect(() => {
+    if (!mine) return;
+    let live = true;
+    const look = () => { if (document.visibilityState !== "hidden") void host.own(chat).then((state) => { if (live) setOwn(state); }).catch(() => {}); };
+    look();
+    window.addEventListener("focus", look);
+    return () => { live = false; window.removeEventListener("focus", look); };
+  }, [mine, chat.version]);
+
+  const stop = async () => {
+    setAsking(false);
+    setError("");
+    setStopping(true);
+    try { await host.stop(chat); try { c.mini.ui.toast(`Stopped sharing “${chat.title}”`); } catch { /* outside the shell */ } }
+    catch (e) { if (alive.current) setError(shareWords(e)); }
+    finally { if (alive.current) setStopping(false); }
+  };
+
+  // The words become a chip on a new chat of this person's own. Nothing goes back to the one who shared it.
+  const goOn = () => {
+    if (opened.kind !== "ready") return;
+    c.continueShared(chat, opened.copy);
+    onOpenChat();
+    // The page goes, and what they press next is a key.
+    requestAnimationFrame(() => messageBox()?.focus({ preventScroll: true }));
+  };
+
+  const here = own?.kind === "here" ? own : undefined, fresh = here?.fresh ?? 0, may = !host.readOnly;
+  return <>
+    <header class="tc-title">
+      {back && <IconButton icon="left" label="Back to the list" onClick={back} />}
+      <div>
+        <h2>{chat.title}</h2>
+        <p>{mine ? "You shared this" : `Shared by ${chat.by.name}`} {when(chat.at, now)}{chat.version > 1 ? ` · updated ${when(chat.updatedAt, now)}` : ""} · {messages(chat.turns)}</p>
+      </div>
+    </header>
+    {chat.note && <p class="tc-why">{chat.note}</p>}
+    <div class="tc-acts">
+      {!mine && <Button size="sm" kind="primary" icon="plus" disabled={opened.kind !== "ready"} title="Your agent reads this chat. Nothing is sent until you write." onClick={goOn}>Continue in my own chat</Button>}
+      {talk.available && <Button size="sm" icon="chat" onClick={() => c.mini.shared?.discuss?.()}>{talk.comments ? `Discuss (${talk.comments.toLocaleString("en-US")})` : "Discuss"}</Button>}
+      {mine && here && <Button size="sm" onClick={() => onOpenChat(here.chat)}>Open my chat</Button>}
+      {may && mine && here && <Button size="sm" kind={fresh ? "primary" : undefined} haspopup="dialog" disabled={!online || stopping} onClick={() => onUpdate(here.chat)}>Update…</Button>}
+      {may && mine && talk.available && <Button size="sm" haspopup="dialog" disabled={!online || stopping} onClick={() => c.mini.shared?.handOver?.()}>Hand over…</Button>}
+      {may && host.mayStop(chat) && <Button size="sm" haspopup="dialog" disabled={!online || stopping} onClick={() => setAsking(true)}>{stopping ? "Stopping…" : "Stop sharing…"}</Button>}
+    </div>
+    {may && fresh > 0 && <p class="tc-note"><Icon name="info" size={13} /><span>Your chat has {fresh === 1 ? "1 newer message" : `${fresh.toLocaleString("en-US")} newer messages`}. Teammates see them once you update this.</span></p>}
+    {may && mine && own?.kind === "gone" && <p class="tc-note"><Icon name="info" size={13} /><span>Your own chat is gone, so this copy can't be updated. Teammates can still read it.</span></p>}
+    {error && <Banner tone="danger" role="alert" onDismiss={() => setError("")}>{error}</Banner>}
+    {opened.kind === "ready" ? <>
+      {opened.copy.stands && <section class="tc-stood" aria-label="Where it stands"><h3>Where it stood {when(chat.updatedAt, now)}</h3><Stands items={opened.copy.stands} /></section>}
+      <Turns turns={opened.copy.turns} by={mine ? "You" : chat.by.name} />
+    </>
+      : opened.kind === "reading" ? <div class="tc-wait" role="status"><Spinner /><p>Opening the chat…</p></div>
+        : <EmptyPanel size="compact" kind="error" title="This chat can't be opened" body={opened.message} action={{ label: "Try again", icon: "refresh", onClick: () => setTurn((n) => n + 1) }} />}
+    {asking && <Dialog title="Stop sharing this chat?" sub={chat.title} width={440} onClose={() => setAsking(false)}
+      footer={<><Button onClick={() => setAsking(false)}>Cancel</Button><Button kind="danger" disabled={!online} onClick={() => void stop()}>Stop sharing</Button></>}>
+      <p class="tc-says">{mine ? "Teammates can no longer open it here. Your own chat stays as it is." : `${chat.by.name} shared this. No one can open it here after that. ${chat.by.name} keeps their own chat.`}</p>
+    </Dialog>}
+  </>;
+}
+
+/** The messages. What a person typed is shown as typed; an answer keeps its headings, lists and code, and can act on nothing here. */
+const Turns = memo(function Turns({ turns, by }: { turns: SharedTurn[]; by: string }) {
+  return <ol class="tc-turns">{turns.map((t, i) => <li key={i} class={`tc-turn ${t.who}`}>
+    <p class="tc-who"><strong>{t.who === "person" ? by : "Agent"}</strong></p>
+    {t.who === "person" ? <p class="tc-plain">{t.text}</p> : <Markdown text={t.text} inert />}
+  </li>)}</ol>;
+});

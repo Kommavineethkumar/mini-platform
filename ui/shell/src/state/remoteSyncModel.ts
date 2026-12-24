@@ -4,6 +4,7 @@ import { REMOTE_APP_ID, type RemoteLiveActivity, type ShellRemoteCommand, type S
 import { digestItem, type SayDigest } from "../../../../apps/remote/src/sayland";
 import { handItem, type HandDigest } from "../../../../apps/remote/src/remotehand";
 import { runCardItem, type RunCardDigest } from "../../../../apps/remote/src/runcard";
+import { padItem, type PadDigest } from "../../../../apps/remote/src/phonepad";
 import { CORE, type ViewItem } from "./layout";
 import type { ShownStatus } from "./statusModel";
 
@@ -25,6 +26,8 @@ export interface RemoteSyncInput {
   remotehand?: HandDigest | null;
   /** The run on the phone (labs.runcard): a card for each live Agent run for the paired phone, one more status item. */
   runcard?: RunCardDigest | null;
+  /** The pad an app puts on the paired phone (`mini.phone`), one more status item; none while locked. */
+  phonepad?: PadDigest | null;
 }
 
 const realApp = (id: string) => id !== CORE && id !== REMOTE_APP_ID;
@@ -70,7 +73,7 @@ export function buildRemoteState(input: RemoteSyncInput, lastActiveAppId: string
       tooltip: s.tooltip, progress: s.progress, tint: s.tint,
       menu: s.menu?.map(({ id, label }) => ({ id, label })),
     }))), ...(input.sayland ? [digestItem(input.sayland)] : []), ...(input.remotehand ? [handItem(input.remotehand)] : []),
-      ...(input.runcard ? [runCardItem(input.runcard)] : [])],
+      ...(input.runcard ? [runCardItem(input.runcard)] : []), ...(input.phonepad ? [padItem(input.phonepad)] : [])],
     presenting: input.presenting,
     ...(typeof input.followHostApps === "boolean" ? { followHostApps: input.followHostApps } : {}),
   };

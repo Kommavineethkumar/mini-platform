@@ -35,6 +35,7 @@ function fixtureRoom(key: string, initial: (typeof bob)[]) {
     scope: { kind: "workspace", key, role: "editor", label: { workspace: key }, capabilities: { canRead: true, canWrite: true, canArrange: true, isPersonal: false } },
     status: "live",
     readOnly: false,
+    capabilities: { canRead: true, canWrite: true, canArrange: true },
     entries: () => empty,
     arrangement: () => arrangement,
     presence: () => cached,
