@@ -24,7 +24,7 @@ const key = (k: string) => act(async () => { (document.activeElement ?? document
 const more = () => must(root.querySelector<HTMLButtonElement>(".ag-msg-more button"));
 const row = () => document.querySelector<HTMLButtonElement>("[data-ask-elsewhere]");
 const rows = () => [...document.querySelectorAll("[data-place]")].map((r) => [...r.querySelectorAll(".t > span")].map((x) => x.textContent));
-const say = () => document.querySelector(".ag-send-say")?.textContent;
+const say = () => document.querySelector(".ag-ask-say")?.textContent;
 
 function ctl(o: { workspaces?: unknown[]; bot?: boolean; attachments?: unknown[]; fails?: boolean; context?: unknown } = {}) {
   const openView = vi.fn();
@@ -63,13 +63,13 @@ describe("the panel", () => {
     const { c, openView } = ctl({ attachments: [{ kind: "text", label: "A note" }] });
     await show(c);
     await press(row());
-    expect(document.querySelector(".ag-send h3")?.textContent).toBe("Ask in");
+    expect(document.querySelector(".ag-ask h3")?.textContent).toBe("Ask in");
     expect(rows()).toEqual([["Garden", "Studio · Acme"], ["Studio", "Workspace · Acme"], ["Personal", "Workspace"]]);
     expect(say()).toBe("Attached items stay here.");
-    expect(document.querySelector('.ag-send input')).toBeNull();
+    expect(document.querySelector('.ag-ask input')).toBeNull();
     await press(document.querySelector<HTMLElement>("[data-place]"));
     expect(openView).toHaveBeenCalledExactlyOnceWith({ view: "main", slot: "pane", context: { account: "acct_1", org: "org_1", workspace: "acct_1/ws_1", project: "p_2" }, params: { source: "elsewhere", crossing: expect.stringMatching(/^cx_[a-z0-9]{16}$/), prefill: "Which tap?", data: { project: "p_2" } } });
-    expect(document.querySelector(".ag-send")).toBeNull();
+    expect(document.querySelector(".ag-ask")).toBeNull();
   });
   it("is worked with the arrows, and Escape goes back to its row and then closes", async () => {
     await show(ctl().c);
@@ -88,7 +88,7 @@ describe("the panel", () => {
   it("has a field to find a place when there are many", async () => {
     await show(ctl({ workspaces: [home, team([KITCHEN, ...Array.from({ length: 8 }, (_, i) => ({ id: `q${i}`, name: `House ${i}` }))])] }).c);
     await press(row());
-    const field = must(document.querySelector<HTMLInputElement>(".ag-send input"));
+    const field = must(document.querySelector<HTMLInputElement>(".ag-ask input"));
     expect(document.activeElement).toBe(field);
     expect(rows()).toHaveLength(10);
     const type = (v: string) => act(async () => { field.value = v; field.dispatchEvent(new InputEvent("input", { bubbles: true })); });
