@@ -14,7 +14,7 @@ import { LAST_APP, EMPTY_PREFS, WORKSPACE_JUMPS, assign, workspaceGoCommand } fr
 import { visibleFrames } from "../state/frames";
 import { paletteOpen } from "../state/store";
 import { markReady, registerFrame } from "./bridge";
-import { RUN_KEYS_KEEP, runChordsFor, runKeyCommand, runKeysFor, wireRunKeys } from "./runKeys";
+import { runRunKey, RUN_KEYS_KEEP, runChordsFor, runKeyCommand, runKeysFor, wireRunKeys } from "./runKeys";
 
 const run = vi.hoisted(() => vi.fn((_name: string) => true));
 vi.mock("./commandsLoader", async (orig) => ({ ...(await orig<Record<string, unknown>>()), runCommandSoon: run }));
@@ -27,7 +27,7 @@ const mac = shortcutOs === "mac";
 const jump = (n: number): RunKey => (mac ? `Ctrl+${n}` : `Alt+${n}`) as RunKey;
 const STACK: RunKey = mac ? "Ctrl+Mod+N" : "Mod+Shift+S";
 const makeStackCmd = "makeStack";
-/** Back to the last app has no name of its own in the run keys: it always travels as a chord. */
+/** Back to the last app: to an app frame it always travels as a chord. */
 const LAST: RunChord = { key: mac ? "Ctrl+`" : "Mod+`", code: "Backquote", ctrl: true, alt: false, shift: false, meta: false };
 /** The chords beside that one. */
 const moved = (list: readonly RunChord[] | undefined) => list?.filter((c) => c.key !== LAST.key);
@@ -183,6 +183,13 @@ describe("a forwarded run key", () => {
     const f = recorder(TERMINAL);
     f.press(LAST.key);
     expect(run.mock.calls.map((c) => c[0])).toEqual([LAST_APP]);
+  });
+
+  it("goes back to the last app from a native web page, by the name the page gives the key, until the key is moved", () => {
+    expect(runRunKey("Ctrl+`")).toBe(true);
+    expect(run.mock.calls.map((c) => c[0])).toEqual([LAST_APP]);
+    shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, LAST_APP, "key", "Mod+Shift+Y", { os: shortcutOs, hyper: false }) };
+    expect(runRunKey("Ctrl+`")).toBe(false);
   });
 
   it("runs the command, as the shell's own key does", () => {

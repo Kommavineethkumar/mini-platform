@@ -21,6 +21,8 @@ import { tellMoved } from "./kinMoved";
 import { comparisonShown } from "./comparisonShown";
 import { checkpointNameShown } from "./checkpointName";
 import { MoreMenu, type MoreRow } from "./MoreMenu";
+import { useDraftKeep } from "./draftKeep";
+import { placeOfKey, shownPlace, stillThere, useOpenPlaces } from "./openPlaces";
 import { itemCount, jsonKind, kindWord } from "./previewWords";
 import { useLabSwitch } from "./labSwitch";
 import { PageView } from "./previews/PageView";
@@ -127,10 +129,12 @@ async function quietly<T>(run: () => Promise<T> | undefined): Promise<T | undefi
 const rawText = (p: Preview | null): string | undefined => p ? p.source ?? p.content : undefined;
 
 export function App() {
-  const initial = mini.view.params as { path?: unknown; checkpoints?: boolean } | undefined;
-  const [path, setPath] = useState(() => { try { return normalizePath(initial?.path ?? ""); } catch { return ""; } });
+  const initial = mini.view.params as { path?: unknown; folder?: unknown; checkpoints?: boolean } | undefined;
+  const [path, setPath] = useState(() => { try { return normalizePath(initial?.path ?? initial?.folder ?? ""); } catch { return ""; } });
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [selection, setSelection] = useState<string | null>(null);
+  // The file Files opened by itself on start. Until the person picks something this view is at home: no row (openPlaces.ts).
+  const [autoFile, setAutoFile] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState("");
   // No folder yet (APP-FILES-07): the host refused with its no-folder reason, so the tree is replaced by an empty state.
@@ -420,6 +424,39 @@ export function App() {
       return [];
     } finally { if (current()) { folderListing.current = false; if (!quiet) setBusy(false); } }
   }, [guard, setFolderFailure]);
+  /** Go into a folder with no file chosen. Callers have settled unsaved edits first (`guard`). */
+  const enterFolder = (folder: string) => {
+    previewRequest.current++;
+    closeDiskReview();
+    setQuery(""); setSearchResult(undefined); setFilter("all");
+    void loadFolder(folder, true);
+    setSelection(null); setPreview(null);
+  };
+  // Edits that were not saved when Mini let this view go wait on this device and come back with their file (draftKeep.ts).
+  const drafts = useDraftKeep(dirty, () => dirtyRef.current && selectionRef.current && openedWorkspace.current
+    ? { workspace: openedWorkspace.current, path: selectionRef.current, text: currentDraft.current, base: rawText(preview), revision: openedRevision } : null);
+  const bringBackDraft = async (file: string, value: { preview: Preview; revision?: string }, current: () => boolean) => {
+    const disk = rawText(value.preview), typed = draftRevision.current;
+    if (disk === undefined) return;
+    const kept = await drafts.find(file);
+    if (!kept || !current() || editOpening.current || typed !== draftRevision.current) return;
+    drafts.hold(kept);
+    if (kept.text === disk) { drafts.settle(); return; }
+    setAutoFile(null);
+    if (kept.revision !== value.revision) {
+      // The file changed meanwhile: the edit goes on from the text it began with, so Save and Compare still see the change.
+      if (kept.base !== undefined) setPreview({ ...previewOf(file, kept.base), hint: value.preview.hint });
+      setOpenedRevision(kept.revision);
+      setSaveError("This file changed on disk since these edits. Compare with disk before you save.");
+    }
+    setEdit(true);
+    draftRevision.current++;
+    dirtyRef.current = true;
+    setDraft(kept.text);
+    mini.ui.toast("Your unsaved edits are back.");
+  };
+  const bringBack = useRef(bringBackDraft);
+  bringBack.current = bringBackDraft;
   const openFile = useCallback(async (file: string, force = false, focus?: "retry" | "preview") => {
     if (!force && (dirtyRef.current || fileTextComposing())) { guard(() => void openFile(file, true, focus)); return; }
     const workspace = mini.context?.workspace;
@@ -441,6 +478,7 @@ export function App() {
       const pane = previewPane.current;
       if (focus === "retry" && pane && previewBody.current?.contains(pane.ownerDocument.activeElement)) pane.focus({ preventScroll: true });
       setPreview(value.preview); setOpenedRevision(value.revision); setDraft(rawText(value.preview) ?? "");
+      void bringBack.current(file, value, () => mounted.current && request === previewRequest.current && workspace === mini.context?.workspace);
     } catch (e) {
       if (request !== previewRequest.current || workspace !== mini.context?.workspace) return;
       setPreview(null);
@@ -454,7 +492,7 @@ export function App() {
     const first = items.find((item) => item.kind === "file" && !item.hidden && !item.blocked);
     // A narrow pane shows either the list or a file: do not hide the list behind a file nobody chose.
     const narrowPane = mini.view.slot === "sidebar-panel" || window.innerWidth < 620;
-    if (first && !narrowPane) void openFile(first.path);
+    if (first && !narrowPane) { setAutoFile(first.path); void openFile(first.path); }
   }, [openFile]);
   // While the no-folder state shows, look again when the view comes back on screen, when the window gets focus and every
   // few seconds while it is visible: once a folder is chosen (Settings › Workspaces), the tree loads without a reload.
@@ -608,10 +646,13 @@ export function App() {
   };
 
   useEffect(() => {
-    let initialFile = "";
-    try { if (typeof initial?.path === "string") initialFile = normalizePath(initial.path); }
-    catch (e) { setError(explain(e)); }
+    let initialFile = "", initialFolder = "";
+    try {
+      if (typeof initial?.path === "string") initialFile = normalizePath(initial.path);
+      else if (typeof initial?.folder === "string") initialFolder = normalizePath(initial.folder);
+    } catch (e) { setError(explain(e)); }
     if (initialFile) { void loadFolder(parent(initialFile)); void openFile(initialFile); }
+    else if (initialFolder) void loadFolder(initialFolder);
     else void loadFolder("").then(openFirstFile);
     if (initial?.checkpoints) void loadCheckpointList(initialFile || undefined);
     void loadRecent();
@@ -663,22 +704,28 @@ export function App() {
     const offNewCheckpoint = mini.handle("files.checkpoint.create.open.v1", async () => { await checkpointAction.current(); return { started: true }; });
     const offParams = mini.on("command", ({ name, args }) => {
       if (name !== "view.params") return;
-      const next = (args as { path?: unknown; checkpoints?: boolean } | undefined);
+      const next = (args as { path?: unknown; folder?: unknown; checkpoints?: boolean } | undefined);
       const checkpoints = next?.checkpoints;
-      if (typeof next?.path === "string") {
+      const target = typeof next?.path === "string" ? next.path : next?.folder;
+      if (typeof target === "string") {
         // Another plain link must not replace the destination already awaiting this workspace's discard decision.
         const pending = currentPendingNav.current;
         if (!checkpoints && pending && pending.workspace === mini.context?.workspace) return;
         if (fileTextComposing()) {
-          mini.ui.toast("Finish composing your text, then open the file again.");
+          mini.ui.toast(`Finish composing your text, then open the ${target === next?.path ? "file" : "folder"} again.`);
           return;
         }
         try {
-          const file = normalizePath(next.path);
+          const file = normalizePath(target);
+          if (target !== next?.path) {
+            guard(() => { closeCheckpoints(); setPreviewError(undefined); setShowPreview(false); enterFolder(file); });
+            return;
+          }
           if (!checkpoints && resumeLinkedDraft.current(file)) return;
           guard(() => {
             // Retire the previous file's history only after this navigation is accepted.
             closeCheckpoints();
+            setAutoFile(null);
             void loadFolder(parent(file), true);
             void openFile(file, true);
             if (checkpoints) { setCheckpointOpen(true); void loadCheckpointList(file); }
@@ -822,16 +869,11 @@ export function App() {
     if ((searching && (folderListing.current === "foreground" || searchWorkspace !== mini.context?.workspace)) || composingSearch.current || currentQuery.current !== queryState) return;
     if ((entry as FileEntry).blocked) { setError((entry as FileEntry).blockReason ?? "This credential path is blocked."); return; }
     if (entry.kind === "dir") {
-      guard(() => {
-        previewRequest.current++;
-        closeDiskReview();
-        setQuery(""); setSearchResult(undefined); setFilter("all");
-        void loadFolder(entry.path, true);
-        setSelection(null); setPreview(null);
-      });
+      guard(() => enterFolder(entry.path));
       return;
     }
     if (resumeOpenDraft(entry.path, focusPreview)) return;
+    setAutoFile(null);
     void openFile(entry.path, false, focusPreview ? "preview" : undefined);
   };
   const goBack = () => { void loadFolder(parent(path)); };
@@ -1612,6 +1654,43 @@ export function App() {
     }
   };
 
+  // One row in Mini's sidebar for the place this view shows (openPlaces.ts). A draft left from another workspace is not one here.
+  const foreign = !!preview && openedWorkspace.current !== mini.context?.workspace;
+  const goHome = () => {
+    closeCheckpoints();
+    setPicker(null);
+    closeNameDialog();
+    setEdit(false); setPreviewError(undefined); setShowPreview(false);
+    settledListing.current = undefined;
+    setEntries([]); setPath("");
+    enterFolder("");
+  };
+  const places = useOpenPlaces(shownPlace({
+    file: foreign || selection === autoFile ? null : selection, folder: path,
+    settled: !busy && (!path || settledListing.current?.folder === path),
+  }), {
+    open: async (key) => {
+      const place = placeOfKey(key), workspace = mini.context?.workspace;
+      if (!place) return false;
+      if (!(await stillThere(place.path, api.list))) {
+        mini.ui.toast(`${basename(place.path)} is no longer in this workspace.`);
+        return false;
+      }
+      // The person went somewhere here while Files looked: that stays.
+      if (!mounted.current || workspace !== mini.context?.workspace || places.shown() || dirtyRef.current || fileTextComposing()) return true;
+      if (place.kind === "folder") enterFolder(place.path);
+      else { setAutoFile(null); void loadFolder(parent(place.path), true); void openFile(place.path, true); }
+      return true;
+    },
+    close: () => {
+      const held = dirtyRef.current || fileTextComposing();
+      guard(goHome);
+      return !held;
+    },
+    create: () => setShowPreview(false),
+    holdsDraft: () => dirtyRef.current || fileTextComposing(),
+  });
+
   const failCard = premended && saveFail && saveFail.text === saveError && saveFail.path === selection ? saveFail.card : null;
   const memoJsonTree = useMemo(
     () => (preview?.kind === "json" && !edit && preview.tree !== undefined ? jsonNode(preview.tree, "root", 0, { nodes: 0, truncated: false }) : null),
@@ -1816,7 +1895,7 @@ export function App() {
         </div>}
       </section>
       <section ref={previewPane} tabIndex={-1} class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview" data-mini-region="preview" data-mini-region-label="Preview">
-        <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => backToFiles("list")} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? "file" : "reader"} size={14}/></span><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path" hidden={basename(selection) === selection || undefined}>{selection}</span>}{selection && <IconSwapButton key={pathCopyPreview} icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile || renamingFile.current || !!pendingNav} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}</>}{selection && <MoreMenu label={`More for ${basename(selection)}`} menuLabel="File actions" groups={[[
+        <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => backToFiles("list")} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? "file" : "reader"} size={14}/></span><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path" hidden={basename(selection) === selection || undefined}>{selection}</span>}{selection && <IconSwapButton key={pathCopyPreview} icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile || renamingFile.current || !!pendingNav} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={() => { setAutoFile(null); setEdit(true); }}>Edit</Button>}</>}{selection && <MoreMenu label={`More for ${basename(selection)}`} menuLabel="File actions" groups={[[
           { key: "copy-name", label: "Copy file name", icon: "copy", onSelect: () => void copyText(basename(selection)) },
           { key: "rename-file", label: "Rename file", icon: "edit", disabled: savingFile || renamingFile.current, onSelect: renameFile },
           { key: "create-checkpoint", label: "Create checkpoint", icon: "history", disabled: checkpointCreating, onSelect: () => void createCheckpoint() },
