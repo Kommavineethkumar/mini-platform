@@ -131,6 +131,22 @@ describe("the lines of a page", () => {
     expect(brief(lines("en", ["3 Jan", "Talk"]))).toEqual([["Talk", "2027-01-03", "", ""]]);
   });
 
+  it("a page's own way of setting out its dates", () => {
+    const named = (title: string, lang: string, ...l: [string, string][]) => brief(look({ title, lang, lines: l.map(([text, under]) => ({ text, under })) }));
+    // A conference: the kind of day over each date, and the place after the days it is on.
+    expect(named("Important Dates - ICASSP 2027", "en-US", ["16-21 May 2027, Toronto, Canada", ""], ["27 Jan 2027", "Final Paper Submission"], ["24 Jul 2026", "Special Session Proposal Deadline"])).toEqual([["Final Paper Submission: ICASSP 2027", "2027-01-27", "", ""], ["ICASSP 2027", "2027-05-16", "2027-05-21", ""]]);
+    // A table with a track in it, and a sentence.
+    expect(named("ECSA 2027", "en", ["Wed 14 Apr 2027, Research, Review deadline", "Important Dates"], ["It will take place from September 27 to October 1, 2027 in Porto.", "About"])).toEqual([["Research, Review deadline: ECSA 2027", "2027-04-14", "", ""], ["ECSA 2027", "2027-09-27", "2027-10-01", ""]]);
+    // A theatre: two evenings in one line, and what else is on, which needs a name of its own.
+    expect(named("Tenille Townes | Capitol", "en", ["Saturday January 16 , 2027 07:00PM Sunday January 17 , 2027 02:00PM", "Tenille Townes"], ["Tuesday January 26 , 2027 07:00PM", "You might also like"], ["The Lips Tuesday February 2, 2027 Irving Plaza", "Related events"])).toEqual([["Tenille Townes", "2027-01-16", "", "19:00"], ["Tenille Townes", "2027-01-17", "", "14:00"], ["The Lips Irving Plaza", "2027-02-02", "", ""]]);
+    // A museum in Berlin.
+    expect(named("Schwerer Stoff?", "de", ["So 10.01.2027 | 12:00 Uhr bis 13:00 Uhr", "Schwerer Stoff?"], ["vom 12. bis 14. März 2027", "Tage der Musik"])).toEqual([["Schwerer Stoff?", "2027-01-10", "", "12:00"], ["Tage der Musik", "2027-03-12", "2027-03-14", ""]]);
+    expect(named("Expo", "fr", ["du 12 au 14 mars 2027", "Salon"])).toEqual([["Salon", "2027-03-12", "2027-03-14", ""]]);
+  });
+  it("from a moment to one on the next day is its hours", () => {
+    expect(lines("en", ["31 January 2027 22:00 – 1 February 2027 03:00", "Night"]).rows).toMatchObject([{ title: "Night", date: "2027-01-31", start: "22:00", length: 300 }]);
+  });
+
   it("every Tuesday at 18:00 is a series", () => {
     expect(lines("en", ["Every Tuesday 18:00", "Choir"]).rows[0]).toMatchObject({ title: "Choir", date: "2026-12-29", start: "18:00", repeat: "weekly" });
   });

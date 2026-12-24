@@ -25,6 +25,9 @@ describe("the lines that name a day", () => {
   it("an hour in the next box goes with its day", () => {
     expect(lines(`<div><h2>Demo</h2><div>12 March 2027</div><div>7:00 pm to 9:00 pm</div></div>`)).toEqual([["12 March 2027, 7:00 pm to 9:00 pm", "Demo"]]);
   });
+  it("a day in several boxes is one line", () => {
+    expect(lines(`<div><h2>Demo</h2><div>January 29</div><div>, 2027</div><div>08:00PM</div></div>`)).toEqual([["January 29 2027, 08:00PM", "Demo"]]);
+  });
   it("a table row is one line, and a term goes with what it says", () => {
     expect(lines(`<h2>Important dates</h2><table><tr><th>Submission deadline</th><td>Jan 28, 2027</td></tr></table><dl><dt>Notification:</dt><dd>Mar 1, 2027</dd></dl>`)).toEqual([["Submission deadline, Jan 28, 2027", "Important dates"], ["Notification: Mar 1, 2027", "Important dates"]]);
   });

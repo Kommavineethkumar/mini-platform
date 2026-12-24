@@ -138,7 +138,9 @@ try{go(document.body,document.body,0);flush(document.body);}catch(e){failed=!ld.
 var found=[];
 for(var i=0;i<lines.length&&found.length<${L.lines};i++){
   var x=lines[i];if(!names(x.t))continue;
-  var text=x.t,n=lines[i+1];
+  var text=x.t,k=i+1,n=lines[k];
+  // "January 29" and ", 2027" in boxes of their own, and the weekday before them.
+  if(!/20\\d\\d/.test(text)&&n&&/^,?\\s*20\\d\\d$/.test(n.t)&&near(x.el,n.el)){text+=' '+n.t.replace(/^,?\\s*/,'');n=lines[++k];}
   // "Fri 12 March" in one box and "19:00 to 22:00" in the next.
   if(!CLOCK.test(text)&&n&&n.t.length<=60&&CLOCK.test(n.t)&&!names(n.t)&&near(x.el,n.el))text+=', '+n.t;
   if(text.length>${L.line}){

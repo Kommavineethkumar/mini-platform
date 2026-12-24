@@ -188,7 +188,15 @@ function takeZone(text: string): Zoned {
 const M = `(?:${EN.map((m) => `${m.slice(0, 3)}(?:${m.slice(3)}|t)?`).join("|")})\\.?`.replace("May(?:|t)?", "May");
 const AFTER_MONTH = new RegExp(`\\b(${M})\\s+(\\d{1,2}(?:st|nd|rd|th)?(?:\\s*(?:,|&|and)\\s*\\d{1,2}(?:st|nd|rd|th)?(?![\\d:.]|\\s*[ap]\\.?m)){1,11})(?:,?\\s+(20\\d\\d))?`, "i");
 const BEFORE_MONTH = new RegExp(`(?<![\\d:.])(\\d{1,2}(?:st|nd|rd|th)?(?:\\s*(?:,|&|and)\\s*\\d{1,2}(?:st|nd|rd|th)?){1,11})\\s+(${M})(?![\\p{L}])(?:,?\\s+(20\\d\\d))?`, "iu");
+const CLOCK = "\\d{1,2}(?::\\d\\d)?\\s*[ap]\\.?m\\b\\.?|\\d{1,2}:\\d\\d";
+const FULL_DAY = `(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\\.?,?\\s+)?(?:${M}\\s+\\d{1,2}(?:st|nd|rd|th)?\\s*,?\\s*20\\d\\d|\\d{1,2}(?:st|nd|rd|th)?\\s+${M}\\s*,?\\s*20\\d\\d|20\\d\\d-\\d\\d-\\d\\d)`;
+const MOMENTS = new RegExp(`${FULL_DAY}\\s*,?\\s*(?:at\\s+)?(?:${CLOCK})`, "gi");
+/** "12 March 2027 19:00 – 13 March 2027 02:00": the end is on a day of its own. */
+const TO_MOMENT = new RegExp(`(${FULL_DAY}\\s*,?\\s*(?:at\\s+)?(?:${CLOCK}))\\s*(?:-|–|—|to|until|till)\\s*(${FULL_DAY}\\s*,?\\s*(?:at\\s+)?(?:${CLOCK}))`, "i");
 function eachDay(line: string): string[] {
+  // "Sat 16 Jan 2027 7pm Sun 17 Jan 2027 2pm" is two, and with "to" between them one.
+  const full = TO_MOMENT.test(line) ? [] : [...line.matchAll(MOMENTS)];
+  if (full.length > 1) return full.map((m, i) => `${line.slice(0, full[0]?.index)}${line.slice(m.index, full[i + 1]?.index)}`);
   const a = AFTER_MONTH.exec(line), b = a ? null : BEFORE_MONTH.exec(line), m = a ?? b;
   if (!m) return [line];
   const days = (a ? m[2] : m[1])?.match(/\d{1,2}/g) ?? [], month = a ? m[1] : m[2];
@@ -205,7 +213,7 @@ const JUST_GONE = 270;
 function plainLine(text: string, lang: string, order: DayOrder): { text: string; other: string } {
   // "3. Februar" begins with a day, not with the number of a list.
   let s = text.replace(/\u00a0/g, " ").replace(/^[\s•·▪*–—-]+/, ""), other = "";
-  s = s.replace(/(20\d\d)\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日?/g, (_, y: string, m: string, d: string) => ` ${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")} `)
+  s = s.replace(/\s+,/g, ",").replace(/(20\d\d)\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日?/g, (_, y: string, m: string, d: string) => ` ${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")} `)
     .replace(/(?<!\d)(\d{1,2})月(\d{1,2})日/g, (_, m: string, d: string) => ` ${EN[Number(m) - 1] ?? ""} ${d} `)
     .replace(/(?<![\d./-])(20\d\d)([./])(\d{1,2})\2(\d{1,2})(?![\d./-])/g, (_, y: string, _s, m: string, d: string) => `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`)
     .replace(NUMERIC, (all, a: string, mark: string, b: string, y: string) => {
@@ -217,11 +225,18 @@ function plainLine(text: string, lang: string, order: DayOrder): { text: string;
     });
   if (lang && !/^en\b/i.test(lang)) {
     for (const [re, english] of dayNames(lang)) s = s.replace(re, english);
+    // "12. bis 14. March", "du 12 au 14 March", "12.–14. March"; "12 et 14 March" is two days.
+    const month = `(?=\\.?\\s+(?:de\\s+)?(?:${EN.join("|")}))`;
+    s = s.replace(new RegExp(`(\\d{1,2})\\.?\\s+(?:und|et|y|e|en|og|och|i|и)\\s+(\\d{1,2})${month}`, "giu"), "$1 and $2")
+      .replace(new RegExp(`(\\d{1,2})\\.?(?:\\s+(?!and\\b)\\p{L}{1,3}\\s+|\\s*[-–—]\\s*)(\\d{1,2})${month}`, "giu"), "$1-$2");
     // "12. March", "12 de March de 2027", "19h30", "19.30 Uhr", "19 Uhr"
     s = s.replace(new RegExp(`(\\d{1,2})\\.?(?:er|º|ª)?\\s+(?:de\\s+|d['’])?(${EN.join("|")})(?:\\s+de[l]?)?(?=\\s|,|$)`, "g"), "$1 $2")
       .replace(/(\d:\d\d)\s*h(?![\p{L}\d])/giu, "$1").replace(/(?<![\d:.])(\d{1,2})\s*h\s*(\d\d)?(?![\p{L}\d])/gu, (_, h: string, m?: string) => `${h}:${m ?? "00"}`)
       .replace(/(?<![\d:.])(\d{1,2})(?:[.:](\d\d))?\s*uhr\b/giu, (_, h: string, m?: string) => `${h}:${m ?? "00"}`);
   }
+  if (lang && !/^en\b/i.test(lang)) s = s.replace(/(\d:\d\d)\s+\p{L}{1,4}\s+(\d{1,2}:\d\d)/gu, "$1-$2");
+  // The weekday beside a day written in numbers says nothing more.
+  s = s.replace(/\b(?:mon|tues|wednes|thurs|fri|satur|sun)day[.,]?\s+(?=20\d\d-\d\d-\d\d)/gi, "");
   s = spokenTimes(s).replace(/(\d{4}-\d\d-\d\d) (\d\d:\d\d)\s*(?:-|–|—|to|until)?\s*\1 (\d\d:\d\d)/g, "$1 $2-$3");
   return { text: s.replace(/\s+/g, " ").trim(), other };
 }
@@ -229,26 +244,35 @@ function plainLine(text: string, lang: string, order: DayOrder): { text: string;
 /** Words that say what kind of day it is, and need the thing beside them: "Submission deadline". */
 const KIND_OF_DAY = /\b(?:deadline|due|closes|closing|opens|opening|registration|submission|submit|apply|applications?|notification|notified|early[- ]bird|sale|launch(?:es)?|release|available|starts?|begins?|ends?|last day|doors|camera[- ]ready)\b/i;
 /** A heading that only says a list of dates follows. */
-const ONLY_DATES = /^(?:(?:important|key|upcoming|all|the|next)\s+)*(?:dates?|deadlines?|events?|schedule|timeline|calendar|programme|program|agenda|when|what['’]s on)(?:\s+(?:and|&)\s+(?:dates?|deadlines?|times?|events?|location|venue|place))?\s*:?$/i;
+const ONLY_DATES = /^(?:(?:important|key|upcoming|all|the|next|conference|event|related|other|more)\s+)*(?:dates?|deadlines?|events?|schedule|timeline|calendar|programme|program|agenda|when|what['’]s on)(?:\s+(?:and|&)\s+(?:dates?|deadlines?|times?|events?|location|venue|place))?\s*:?$/i;
 const LABEL = /^(?:when|dates?|times?|starts?|ends?|day|on|at|the|from|until|to|and|time|date and time|saturday|sunday|monday|tuesday|wednesday|thursday|friday|posted|published|updated)(?:\s*[:&,-]?\s*(?:and\s+)?(?:times?|dates?))?\s*:?$/i;
-/** "Spring launch | Acme" is called "Spring launch". */
-const shortTitle = (s: string): string => { const part = s.split(/\s+[|·•–—-]\s+/)[0] ?? s; return part.length >= 4 ? part : s; };
+/** A heading that names a part of the page and not what happens. */
+const PART_OF_PAGE = /^(?:about|attending|attend|venue|location|where|details|additional details|overview|information|info|more info(?:rmation)?|tickets|buy tickets|contact|welcome|home|news|latest news|what to expect|summary|description)\s*:?$/i;
+/** What is under it is about something else, which only its own words can name. */
+const ELSEWHERE = /^(?:you (?:might|may) also like|see also|more like this|(?:related|similar|other|more)\b.*)$/i;
+const nothing = (s: string): boolean => !s || ONLY_DATES.test(s) || LABEL.test(s) || PART_OF_PAGE.test(s);
+/** "Important dates - Spring launch | Acme" is called "Spring launch". */
+const shortTitle = (s: string): string => s.split(/\s+[|·•–—-]\s+/).find((part) => part.length >= 4 && !nothing(part)) ?? s;
+/** A line that speaks ("The fair takes place in Porto."), and is no name. */
+const SPEAKS = /[.!?]$|\b(?:will|takes? place|is|are|was|were|has|have|please|we|you)\b/i;
 
 /** What a line's event is called: its own words, else the heading over it, or both when its words only say what kind of day it is. */
-function lineName(left: string, under: string, page: string, alone: boolean): string {
+function lineName(left: string, under: string, page: string, alone: boolean, place: boolean): string {
   const thing = shortTitle(page), count = left.split(" ").length;
-  const over = !under || ONLY_DATES.test(under) || LABEL.test(under) ? thing
+  const over = nothing(under) ? thing
     : KIND_OF_DAY.test(under) && under.split(" ").length <= 4 && !under.toLowerCase().includes(thing.toLowerCase()) ? `${under.replace(/:$/, "")}: ${thing}` : under;
-  const own = /\p{L}{2}/u.test(left) && !LABEL.test(left) && !COUNTS.test(left) && !/https?:/i.test(left) ? left : "";
+  const own = /\p{L}{2}/u.test(left) && !nothing(left) && !COUNTS.test(left) && !/https?:/i.test(left) ? left : "";
+  if (ELSEWHERE.test(under)) return SPEAKS.test(own) ? "" : own;
   if (!own) return over;
   if (KIND_OF_DAY.test(own) && count <= 6) return own.toLowerCase().includes(over.toLowerCase()) ? own : `${own}: ${over}`;
   // The only date in its box: the box is about it, and what is left of the line is where it is, or part of a sentence.
-  return (alone && under && over === under) || count > 14 ? over : own;
+  return place || (alone && under && over === under) || count > 14 || (count > 4 && SPEAKS.test(own)) ? over : own;
 }
 
 interface LineLook extends Look { weekStart: WeekStart; written: number | null; lang: string; order: DayOrder; page: string; /** The clock the page's own data is on, by day: "Doors 18:00" beside an event in Lisbon is Lisbon's 18:00. */ clocks: ReadonlyMap<string, { zone: string; said: string }> }
 function lineRow(raw: string, under: string, alone: boolean, o: LineLook): Row | "past" | null {
-  const plain = plainLine(raw, o.lang, o.order), zoned = takeZone(plain.text), text = zoned.text, check: string[] = [], today = startOfDay(o.now);
+  const plain = plainLine(raw, o.lang, o.order), both = TO_MOMENT.exec(plain.text);
+  const zoned = takeZone(both ? plain.text.replace(both[0], both[1] ?? "") : plain.text), text = zoned.text, check: string[] = [], today = startOfDay(o.now);
   const named = NAMED_DAY.test(text), relative = !named && RELATIVE.test(text);
   // "next Friday" counts from the day the page was written.
   const from = relative && o.written !== null && o.written <= o.now ? atMinute(o.written, 12 * 60) : o.now, reading = { now: from, weekStart: o.weekStart, names: [] };
@@ -259,7 +283,11 @@ function lineRow(raw: string, under: string, alone: boolean, o: LineLook): Row |
   if (named && !YEAR.test(text) && !repeats) {
     if (daysBetween(today, typed.day) > JUST_GONE || typed.notes.some((n) => n.startsWith("The weekday and the date"))) return "past";
   } else if (typed.notes.some((n) => n.startsWith("The weekday and the date"))) check.push("The weekday beside this date does not match it, so check the page.");
-  let day = typed.day, minute = timed ? typed.start : null;
+  let day = typed.day, minute = timed ? typed.start : null, length = timed ? typed.length : null;
+  if (both?.[2] && minute !== null) {
+    const end = readLine(both[2], reading), long = end.day === null || end.start === null ? 0 : Math.round((atMinute(end.day, end.start) - atMinute(day, minute)) / MINUTE);
+    if (long >= LIMITS.minMinutes && long < DAY_MINUTES) length = long;
+  }
   const saidLine: string[] = [];
   const on = zoned.zone ? zoned : zoned.said ? undefined : o.clocks.get(dayKey(day));
   if (minute !== null && on && !several) {
@@ -272,10 +300,13 @@ function lineRow(raw: string, under: string, alone: boolean, o: LineLook): Row |
   if (minute === null ? (several?.last ?? day) < today : atMinute(day, minute) <= o.now) return "past";
   if (plain.other) check.push(`This could also be ${daySaid(dayFromKey(plain.other) ?? 0, o.now)}, so check the page.`);
   if (relative) check.push(o.written !== null && o.written <= o.now ? `Counted from ${daySaid(o.written, o.now)}, when the page was written.` : "Counted from today, and the page may be older, so check the date.");
-  const title = cutTo(lineName(nameOf(typed), under, o.page, alone), LIMITS.title);
+  // "16-21 May 2027, Toronto, Canada": what follows the days without a colon or a dash is where it is.
+  const left = nameOf(typed).split(" ").every((w) => o.lang && !/^en\b/i.test(o.lang) && /^[\p{L}.]{1,3}$/u.test(w)) ? "" : nameOf(typed);
+  const at = left ? text.lastIndexOf(left) : -1, place = !!several && at > 0 && text.endsWith(left) && /\d,?\s*$/.test(text.slice(0, at));
+  const title = cutTo(lineName(left, under, o.page, alone, place), LIMITS.title);
   if (!title) return null;
   return {
-    line: raw, under: "", title, date: dayKey(day), last: several ? dayKey(several.last) : "", start: minute === null ? "" : timeInput(atMinute(day, minute)), length: timed ? typed.length : null,
+    line: raw, under: "", title, date: dayKey(day), last: several ? dayKey(several.last) : "", start: minute === null ? "" : timeInput(atMinute(day, minute)), length,
     ...(repeats ? { repeat: typed.repeat, every: typed.every, until: typed.until } : {}), ...(saidLine.length ? { said: saidLine.join(" ") } : {}), ...(check.length ? { check: check.join(" ") } : {}),
     ...(minute !== null && !zoned.said && !on ? { floating: true as const } : {}),
   };
@@ -319,7 +350,7 @@ export function pageRows(p: FromPage, o: { now: number; weekStart: WeekStart; ho
     }
     if (r === "past") { if (!p.events.length) past++; } else if (r) found.push(r);
   }
-  const once = found.filter((r, i) => found.findIndex((x) => lower(x.title) === lower(r.title) && x.date === r.date && x.start === r.start) === i).sort((a, b) => startOf(a) - startOf(b));
+  const once = found.filter((r, i) => found.findIndex((x) => lower(x.title) === lower(r.title) && x.date === r.date && x.last === r.last && x.start === r.start) === i).sort((a, b) => startOf(a) - startOf(b));
   const taken = new Set(o.stored.map((x) => `${lower(x.value.title)}@${x.value.start}`));
   // What was made from this very page before: on the event when it is the person's own, else what this device kept beside it.
   const kept = new Map(o.origins), mine = p.url ? o.stored.filter((x) => (x.private || x.value.from ? x.value.from : kept.get(x.id))?.url === p.url) : [];
