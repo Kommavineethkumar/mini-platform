@@ -94,7 +94,7 @@ it("keeps the file menu to about ten rows, folding the rarer ones", async () => 
   await mount({ "a.ts": "x" }); await open("a.ts");
   await openMore(root, "file");
   expect(names()).toHaveLength(10);
-  expect(names()).toEqual(expect.arrayContaining(["Open in Editor", "Open a terminal here", "Find in this file", "More…"]));
+  expect(names()).toEqual(expect.arrayContaining(["Open in Editor", "Open a terminal here", "Send to…", "Find in this file", "Move to…", "More…"]));
   await act(() => render(null, root));
   sdk.settings = { labsCompare: true };
   await mount({ "a.ts": "x" }); await open("a.ts");
@@ -102,7 +102,7 @@ it("keeps the file menu to about ten rows, folding the rarer ones", async () => 
   expect(names()).toHaveLength(11);
   expect(names()).toContain("Compare with…");
   await press(menuItem("More…"));
-  expect(names()).toEqual(expect.arrayContaining(["Copy file name", "Duplicate"]));
+  expect(names()).toEqual(expect.arrayContaining(["Copy file name", "Duplicate", "Copy to…"]));
 });
 
 it("opens a terminal in the folder on screen, the workspace folder included", async () => {

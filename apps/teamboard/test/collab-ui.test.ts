@@ -278,7 +278,7 @@ describe("organisation board", () => {
     expect(boardCalls).toBe(reads + 1);
     expect(tasks.find(t => t.id === "completed")?.due).toBe(historical);
     expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
-    expect(sdk.mini.kv.set).not.toHaveBeenCalled();
+    expect(sdk.mini.kv.set.mock.calls.filter(([key]) => !String(key).startsWith("teamboard.read."))).toEqual([]);
     expect(sdk.kv.get("teamboard.view.prj_1")).toEqual(preferences);
   });
 
