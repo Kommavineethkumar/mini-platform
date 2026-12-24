@@ -163,8 +163,10 @@ function ShopDialog({ plan, list, title, desk, showList, onClose }: { plan: Week
     } catch (e) { setError(words(e)); setBusy(false); }
   }
   const all = can.length > 0 && there.length === can.length;
+  /** Ticked or unticked by the person: the ticks that come with the list are not theirs. */
+  const flipped = can.filter((m) => chosen.has(m.id) !== (m.state === "new")).map((m) => m.id);
   return (
-    <Dialog title={title} width={440} onClose={onClose} footer={
+    <Dialog title={title} width={440} typed={flipped} onClose={onClose} footer={
       <><Button onClick={onClose}>{chosen.size ? "Cancel" : "Close"}</Button>{can.length > 0 && <BusyButton kind="primary" busy={busy} busyLabel="Adding…" disabled={!chosen.size} onClick={() => void add()}>{chosen.size && !all ? `Add ${there.length ? "the rest: " : ""}${counted(chosen.size, "dish", "dishes")}` : chosen.size ? `Add ${counted(chosen.size, "dish", "dishes")} again` : "Add"}</BusyButton>}</>
     }>
       <div class="fields">
