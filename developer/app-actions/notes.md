@@ -12,6 +12,7 @@ Write notes, to-do lists and ideas. Search, pin and link them, and let the agent
 | [List to-dos with a date](#list-to-dos-with-a-date) | Lists the open checkboxes in notes whose line names a date between from and to (YYYY-MM-DD, both included), earliest first, each with its note. | Reads |
 | [List to-dos ticked lately](#list-to-dos-ticked-lately) | Lists the checkboxes in notes that were still open at or after a moment and are ticked now, going by the earlier versions Notes keeps of each note. | Reads |
 | [Find a meeting's notes](#find-a-meetings-notes) | Says whether an event on a calendar has its own note, and which note the last time of a repeating event has, with how many to-dos are still open in each and how many decisions this meeting's note holds. | Reads |
+| [Find a team's shared notes of a meeting](#find-a-teams-shared-notes-of-a-meeting) | Says whether the workspace or project in front is a team's, whose members can share one note for an event on their calendar, and the id of that note once somebody has started it. | Reads |
 | [Find the note a decision is from](#find-the-note-a-decision-is-from) | Says which of the person's own notes on this device a decision on Board was added from: the note's id and title, never its words. | Reads |
 | [List open to-dos](#list-open-to-dos) | Lists the unticked checkboxes in all notes, each with its note; the notes changed last come first. | Reads |
 | [List notes left alone for a while](#list-notes-left-alone-for-a-while) | Lists the notes nobody has changed for some days, the longest first, to go through and clear out. | Reads |
@@ -24,6 +25,7 @@ Write notes, to-do lists and ideas. Search, pin and link them, and let the agent
 | [Find the note beside a page or PDF](#find-the-note-beside-a-page-or-pdf) | For the Browser and the Reader, when a person takes notes beside what they read: which pages or PDFs have a note chosen for them and, with key, that one's note. | Reads |
 | [Export a note as a file](#export-a-note-as-a-file) | Gives a note as a file to save: Markdown (the note's text under a short header with its title and tags) or a web page that stands alone, with every character of the note escaped. | Reads |
 | [Check notes before importing](#check-notes-before-importing) | Says which of the given texts are already notes here, by a short mark of each text that Notes' import window works out, and what the last import was. | Reads |
+| [Check highlights before importing](#check-highlights-before-importing) | Says which highlights of the given books and pages are in notes here already, by short marks that Notes' import window works out. | Reads |
 | [Export all notes](#export-all-notes) | Gives every note as a Markdown file that Notes can import again exactly as it is, with its dates, pin and kind, up to 200 notes or about 1 MB in one answer. | Reads |
 | [Create a note](#create-a-note) | Adds a note. | Changes |
 | [Take a to-do out of a note](#take-a-to-do-out-of-a-note) | Takes one open checkbox line out of a note, as the way back for one just added. | Changes |
@@ -43,9 +45,10 @@ Write notes, to-do lists and ideas. Search, pin and link them, and let the agent
 | [Take back the last words added beside a page or PDF](#take-back-the-last-words-added-beside-a-page-or-pdf) | Takes the last words added with notes.beside.add.v1 back out of the note, while they still read as they were added. | Changes |
 | [Import Markdown files as notes](#import-markdown-files-as-notes) | Adds each .md file as a new plain note. | Changes |
 | [Add imported notes](#add-imported-notes) | Adds up to 200 notes read from another tool's export, each with its text and, when known, when it was made and last edited. | Changes |
+| [Add imported highlights](#add-imported-highlights) | Adds highlights read from a Kindle, Readwise, Instapaper or Hypothesis file, as Notes' import window prepares them: one note for each book or page. | Changes |
 | [Add a line to a note](#add-a-line-to-a-note) | Adds one line at the end of a note, written as the line before it: a to-do after a to-do, a list item after a list item. | Changes |
 | [Delete a note](#delete-a-note) | Moves a note to Trash, where it can be restored. | Deletes |
-| [Take back the last import](#take-back-the-last-import) | Moves the notes the last import added to Trash, where they can be restored. | Deletes |
+| [Take back the last import](#take-back-the-last-import) | Moves the notes the last import added to Trash, where they can be restored, and takes highlights it put into other notes out again. | Deletes |
 
 **You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `show.note` (Open the note), `share.url` (Save to Notes), `share.text` (Save to Notes) and `create.note` (New note).
 
@@ -247,6 +250,31 @@ const out = await ctx.invoke("notes.meeting.find.v1", { key: "2026-12-28" });
 | `last.openTodos` | number |  |
 | `last.stays` | boolean | true when its to-dos can't be moved, because the person marked the note read only. |
 | `bring` | number | How many things are to be brought up, in the note or waiting for it. Left out when there are none. |
+
+## Find a team's shared notes of a meeting
+
+`notes.meeting.team.v1`
+
+Says whether the workspace or project in front is a team's, whose members can share one note for an event on their calendar, and the id of that note once somebody has started it. Answers from what this device has of the team's notes, so one a teammate has just started may be missing. Never a note's words. The note opens with the view's params, like any other.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("notes.meeting.team.v1", { key: "2026-12-28" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `key` (needed) | string | The event's id, with @YYYY-MM-DD after it for one time of a repeating event. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `team` | boolean |  |
+| `noteId` | string | The shared note. Left out when there is none yet. |
 
 ## Find the note a decision is from
 
@@ -582,6 +610,31 @@ const out = await ctx.invoke("notes.import.check.v1", {});
 | --- | --- | --- |
 | `here` | list of strings | The marks a note here already has. |
 | `last` | object | The last import, when it can still be taken back: its id, where it came from, when, and how many notes it added. |
+
+## Check highlights before importing
+
+`notes.highlights.check.v1`
+
+Says which highlights of the given books and pages are in notes here already, by short marks that Notes' import window works out. Changes nothing.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("notes.highlights.check.v1", { works: [] });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `works` (needed) | list of objects | Each book or page by its mark, with the marks of its highlights. At most 50000. |
+| `expectedWorkspace` | string | Reject the read if the active workspace has changed. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `works` | list | The books and pages that have a note here: the note, and the marks of the highlights it was given. |
 
 ## Export all notes
 
@@ -1226,6 +1279,37 @@ const out = await ctx.invoke("notes.import.add.v1", { notes: [ { text: "Call the
 | `here` | integer | Notes left out because they are already here. |
 | `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. |
 
+## Add imported highlights
+
+`notes.highlights.add.v1`
+
+Adds highlights read from a Kindle, Readwise, Instapaper or Hypothesis file, as Notes' import window prepares them: one note for each book or page. A book with a note here gets its new highlights at the end of that note; what is here already is left out, and nothing the person wrote is changed. Taken back as a whole with notes.import.undo.v1. To save a quote yourself, use notes.append.v1 or notes.create.v1.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("notes.highlights.add.v1", { works: [ {} ], from: "kindle" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `works` (needed) | list of objects | Each book or page: its mark, what a new note begins with, and its highlights with their source lines. At most 100. |
+| `from` (needed) | "kindle", "readwise", "instapaper", "hypothesis", "files" | The tool they come from. |
+| `import` | string | The import these belong to, from the first call's answer. |
+| `expectedWorkspace` | string | Reject the write if the active workspace has changed. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `import` | string | The import's id. |
+| `added` | integer | Highlights added. |
+| `here` | integer | Highlights left out because they are here already. |
+| `made` | integer | New notes. |
+| `grown` | integer | Notes that got more highlights. |
+
 ## Add a line to a note
 
 `notes.line.add.v1`
@@ -1289,7 +1373,7 @@ const out = await ctx.invoke("notes.delete.v1", { id: "<its id>" });
 
 `notes.import.undo.v1`
 
-Moves the notes the last import added to Trash, where they can be restored. Notes changed since the import stay.
+Moves the notes the last import added to Trash, where they can be restored, and takes highlights it put into other notes out again. Notes changed since the import stay.
 
 **Deletes or overwrites something. The person is not asked when your app calls it, unless they made a rule; an agent asks first. Ask on your own screen before you call it.**
 

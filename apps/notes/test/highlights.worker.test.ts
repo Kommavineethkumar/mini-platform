@@ -140,7 +140,7 @@ describe("the source line of a book", () => {
     const rows = gatherAll([], fromNotes([{ id: "n_1", text: TEXT, title: "Dune", updatedAt: 5 } as never], null)), [row] = searchRows(rows, "mind-killer herbert");
     expect(row).toMatchObject({ words: "Fear is the mind-killer.", place: null, open: { app: "dev.mini.notes", view: "main", params: { noteId: "n_1" } } });
     if (!row) throw new Error("not found");
-    expect(whereOf(row)).toBe("Dune, by Frank Herbert · page 12, location 170-172 · in Dune");
+    expect(whereOf(row)).toBe("Dune, by Frank Herbert · page 12 · in Dune");
     expect(captureOf(row, false).title).toBe("Dune, by Frank Herbert · page 12, location 170-172");
     expect(gatherEdit("Essay", 5, row, false)?.insert).toContain(LINE);
   });

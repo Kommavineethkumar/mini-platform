@@ -6,6 +6,7 @@ import { Checkbox, Select } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { CITE_STYLES, CITE_STYLE_NAMES, type CiteStyle } from "@mini/sdk/cite";
 import { useEffect, useState } from "preact/hooks";
+import { api } from "../api";
 import type { WordsKv } from "../findall/saved";
 import { pdfsUnder, type Entry } from "../home/folderPdfs";
 import type { PlacesKv } from "../place";
@@ -20,13 +21,19 @@ type Kv = PlacesKv & WordsKv;
 const OPTIONS = CITE_STYLES.map((value) => ({ value, label: CITE_STYLE_NAMES[value] }));
 
 /** Every PDF here: the ones Reader has looked into, and the others of the folder by their names. One that is gone is not offered. */
-async function ownPdfs(kv: Kv, workspace: string): Promise<OwnPdf[]> {
+async function ownPdfs(kv: Kv, workspace: string): Promise<{ own: OwnPdf[]; unread: number }> {
   const list = (folder: string) => mini.fs.list(folder ? hostPath(folder) : WORKSPACE) as Promise<Entry[]>;
   const known = await loadOwn(kv, workspace);
+  // The title of a PDF that was opened and said nothing more of itself is only in the list of recent ones.
+  const recent = await api.library(1000).then((r) => r.documents, () => []), had = new Map(known.map((p) => [p.path, p]));
+  for (const { path, title } of recent) {
+    const p = had.get(path), name = basename(path).replace(/\.pdf$/i, "");
+    if (!p) { const one = { path, title: title || name }; had.set(path, one); known.push(one); } else if (title && p.title === name) p.title = title;
+  }
   try {
-    const top = await list(""), { pdfs, cut } = await pdfsUnder((f) => (f ? list(f) : Promise.resolve(top))), there = new Set(pdfs.map((p) => p.path)), had = new Set(known.map((p) => p.path));
-    return [...(cut ? known : known.filter((p) => there.has(p.path))), ...pdfs.filter((p) => !had.has(p.path)).map((p) => ({ path: p.path, title: basename(p.path).replace(/\.pdf$/i, "") }))];
-  } catch { return known; }
+    const top = await list(""), { pdfs, cut } = await pdfsUnder((f) => (f ? list(f) : Promise.resolve(top))), there = new Set(pdfs.map((p) => p.path)), others = pdfs.filter((p) => !had.has(p.path));
+    return { own: [...(cut ? known : known.filter((p) => there.has(p.path))), ...others.map((p) => ({ path: p.path, title: basename(p.path).replace(/\.pdf$/i, "") }))], unread: others.length };
+  } catch { return { own: known, unread: 0 }; }
 }
 
 export interface ImportRefsProps {
@@ -45,8 +52,8 @@ export function ImportRefs({ brought, style, onDone, onProblem, onClose }: Impor
   const [last, setLast] = useState<LastRefs | undefined>();
   useEffect(() => { loadRefsKept(kv, workspace).then((k) => setLast(k.last), () => undefined); }, []);
   const read = async (files: BroughtFile[]): Promise<Here> => {
-    const file = await readRefsFiles(files.map((f) => f.file)), own = await ownPdfs(kv, workspace), matched = matchRefs(file.read.refs, own);
-    return { file, own, matched, standing: await standings(kv, workspace, matched.matches), kept: await loadRefsKept(kv, workspace) };
+    const file = await readRefsFiles(files.map((f) => f.file)), { own, unread } = await ownPdfs(kv, workspace), matched = matchRefs(file.read.refs, own);
+    return { file, own, unread, matched, standing: await standings(kv, workspace, matched.matches), kept: await loadRefsKept(kv, workspace) };
   };
   const add = async (here: Here, choices: Choices): Promise<void> => {
     const plan = planRefs(here, choices), at = Date.now(), name = here.file.name;
@@ -69,8 +76,8 @@ export function ImportRefs({ brought, style, onDone, onProblem, onClose }: Impor
       read={read} look={async (here, choices) => planRefs(here, choices)} explain={(e) => (e instanceof Error && e.message ? e.message : "This file could not be read. Try again.")}
       adjust={(plan, choices, set) => plan.rest.length > 0 && (
         <div class="refs-list-too">
-          <Checkbox checked={plan.listing} disabled={!plan.fills.length} onChange={(list) => set({ ...choices, list })} label={plan.fills.length ? `Also make a reading list of the other ${plan.rest.length.toLocaleString("en")} in Notes` : `Make a reading list of ${plan.rest.length === 1 ? "it" : `these ${plan.rest.length.toLocaleString("en")}`} in Notes`} sub="Each with a box to tick and its link." />
-          {plan.listing && <Select label="Style" value={choices.style} options={OPTIONS} onChange={(s) => set({ ...choices, style: s })} width={140} />}
+          {plan.fills.length > 0 && <Checkbox checked={plan.listing} onChange={(list) => set({ ...choices, list })} label={plan.rest.length === 1 ? "Also put the other one on a reading list in Notes" : `Also make a reading list of the other ${plan.rest.length.toLocaleString("en")} in Notes`} />}
+          {plan.listing && <Select label="Style of the list" value={choices.style} options={OPTIONS} onChange={(s) => set({ ...choices, style: s })} width={140} />}
         </div>
       )}
       addLabel={(_n, plan) => addWords(plan)} add={add}

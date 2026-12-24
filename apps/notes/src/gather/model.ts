@@ -139,13 +139,16 @@ export function gatherAll(kept: readonly Gathered[], notes: readonly Gathered[])
   return out;
 }
 
+/** Where in its book: the page alone when it has one, as the row is narrow and the line in the note says the rest. */
+export const bookPlace = (g: Gathered): string => (g.book?.at ?? "").replace(/^(pages? [^,]+), .*$/, "$1");
+
 /** The line under a row's words: "Quay · en.wikipedia.org", "Tides and harbours · page 2", and the note a quote is in. */
 export function whereOf(g: Gathered): string {
   const p = g.place, parts: string[] = [];
   if (g.words) parts.push(g.title);
   if (p?.kind === "page") { const site = siteOf(p.url); if (site !== g.title) parts.push(site); }
   if (p?.kind === "document") { const file = fileOf(p.path); if (!g.words || !p.page) { if (file !== g.title) parts.push(file); } if (p.page) parts.push(`page ${p.page}`); }
-  if (g.book?.at) parts.push(g.book.at);
+  if (g.book?.at) parts.push(bookPlace(g));
   if (g.kind === "app") parts.push(g.via);
   if (g.note) parts.push(`in ${g.note}`);
   return parts.filter(Boolean).join(" · ");

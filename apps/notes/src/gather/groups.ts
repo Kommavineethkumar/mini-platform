@@ -4,7 +4,7 @@ import { sourceKey } from "@mini/sdk";
 import { keptAround } from "@mini/sdk/kept";
 import { siteOf } from "../sources/parse";
 import { saidWords } from "./edit";
-import { flat, whereOf, type Gathered } from "./model";
+import { bookPlace, flat, whereOf, type Gathered } from "./model";
 
 export interface GatherGroup { key: string; title: string; /** The page's site, where its title does not say it. */ site: string; rows: Gathered[] }
 
@@ -45,7 +45,7 @@ export function firstGroups(groups: readonly GatherGroup[], most: number): Gathe
 }
 
 /** The line under a row that stands under its page's or PDF's name: only what the name does not say. */
-export const whereInGroup = (g: Gathered): string => [g.place?.kind === "document" && g.place.page ? `Page ${g.place.page}` : "", g.book?.at.replace(/^./, (c) => c.toUpperCase()) ?? "", g.words ? "" : whereOf(g), g.note ? `in ${g.note}` : ""].filter(Boolean).join(" · ");
+export const whereInGroup = (g: Gathered): string => [g.place?.kind === "document" && g.place.page ? `Page ${g.place.page}` : "", bookPlace(g).replace(/^./, (c) => c.toUpperCase()), g.words ? "" : whereOf(g), g.note ? `in ${g.note}` : ""].filter(Boolean).join(" · ");
 
 /** How much of a text the three lines of a found row hold. */
 const SEEN = 78;

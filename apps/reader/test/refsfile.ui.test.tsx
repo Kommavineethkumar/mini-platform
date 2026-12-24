@@ -7,11 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { citeKeyOf, readCite, updateCite } from "../src/cite/kept";
 import { ImportRefs } from "../src/refsfile/ImportRefs";
 
-const fx = vi.hoisted(() => ({ kv: new Map<string, unknown>(), files: [] as string[], opened: [] as unknown[], refuse: false, closed: false }));
+const fx = vi.hoisted(() => ({ kv: new Map<string, unknown>(), files: [] as string[], opened: [] as unknown[], refuse: false, closed: false, recent: [] as { path: string; title: string }[] }));
 vi.mock("@mini/sdk", async () => ({
   ...(await import("../../../sdk/js/src/source")),
   mini: {
-    context: { workspace: "w" },
+    context: { workspace: "w" }, on: () => () => {}, typed: () => ({ call: async (id: string) => (id === "reader.library.list.v1" ? { documents: fx.recent } : {}) }),
     kv: { get: async (k: string) => structuredClone(fx.kv.get(k)), set: async (k: string, v: unknown) => { fx.kv.set(k, structuredClone(v)); }, getPrefix: async (p: string) => [...fx.kv].filter(([k]) => k.startsWith(p)).map(([key, value]) => ({ key, value: structuredClone(value) })) },
     fs: { list: async () => { if (fx.closed) throw new Error("taken"); return fx.files.map((name) => ({ name, kind: "file", size: 1, mtime: 1 })); } },
     ui: { openView: (v: unknown) => { if (fx.refuse) throw new Error("no"); fx.opened.push(v); } },
@@ -29,7 +29,7 @@ const press = async (el: HTMLElement | null | undefined) => { if (!el) throw new
 const open = async () => { render(null, host); await act(async () => { render(<ImportRefs brought={[{ file: new File([LIB], "lib.bib"), path: "lib.bib" }]} style="apa" onDone={done} onProblem={problem} onClose={close} />, host); }); await tick(); };
 
 beforeEach(async () => {
-  fx.kv.clear(); fx.opened.length = 0; fx.refuse = false; fx.closed = false; fx.files = ["Lee - 2020 - Tides and harbours.pdf", "Quays of the north.pdf", "typed.pdf", "gone-soon.pdf"];
+  fx.kv.clear(); fx.opened.length = 0; fx.refuse = false; fx.closed = false; fx.recent = []; fx.files = ["Lee - 2020 - Tides and harbours.pdf", "Quays of the north.pdf", "typed.pdf", "gone-soon.pdf"];
   await updateCite(kv, "w", "typed.pdf", () => ({ own: { title: "Typed by hand once", year: "2002" } }));
   await updateCite(kv, "w", "deleted.pdf", () => ({ found: { title: "Lanterns of the coast" } }));
 });
@@ -61,13 +61,19 @@ describe("importing references", () => {
   it("opens the ones with no PDF as a reading list in Notes when that is ticked, once", async () => {
     await open();
     await press(document.querySelector<HTMLElement>('.refs-list-too input[type="checkbox"], .refs-list-too [role="checkbox"]'));
-    expect(text()).toContain("Notes opens with the reading list, and you save it there.");
+    expect(text()).toContain("Notes opens with the others as a reading list, each with a box to tick and its link. You save it there.");
     await press(button("Add details to 2 PDFs"));
     expect(fx.opened).toEqual([expect.objectContaining({ app: "dev.mini.notes", view: "capture", params: { capture: expect.objectContaining({ title: "Reading list from lib.bib", text: "- [ ] *Lanterns of the coast*. (2010)." }) } })]);
     await open();
     expect(text()).toContain("1 went on a reading list before, so it is not listed again.");
     expect(document.querySelector(".refs-list-too")).toBeNull();
     expect(button("Close")).toBeTruthy();
+  });
+  it("knows a PDF by the title it was opened with, and says how many it knows by name alone", async () => {
+    fx.files = ["scan-1.pdf", "scan-2.pdf"]; fx.recent = [{ path: "scan-1.pdf", title: "Lanterns of the coast" }];
+    await open();
+    expect(text()).toContain("4 references. 1 is a PDF you have.");
+    expect(text()).toContain("Reader knows 1 PDF in your folder by name only. Open it once, then import again, to match it by title.");
   });
   it("still fills what it can while the folder can't be read, and says when Notes is not there", async () => {
     fx.closed = true; fx.refuse = true;

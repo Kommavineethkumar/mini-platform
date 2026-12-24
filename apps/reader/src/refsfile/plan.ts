@@ -34,7 +34,7 @@ export async function readRefsFiles(files: readonly Pick<File, "name" | "size" |
   return { name: files.length === 1 ? files[0]?.name ?? "" : `${files.length} files`, read };
 }
 
-export interface Here { file: RefsFile; own: readonly OwnPdf[]; matched: Matched; standing: readonly Standing[]; kept: RefsKept }
+export interface Here { file: RefsFile; own: readonly OwnPdf[]; /** PDFs of the folder Reader knows only the name of. */ unread?: number; matched: Matched; standing: readonly Standing[]; kept: RefsKept }
 export interface Choices { /** Make a reading list of the ones with no PDF here. Unset: only when there is nothing else to do. */ list?: boolean; style: CiteStyle }
 export interface RefsPlan extends Found { fills: Match[]; /** The ones that could be listed. */ rest: FileRef[]; listing: boolean; list: { target: ListTarget; marks: string[] } | null }
 
@@ -44,7 +44,7 @@ const count = (n: number, one: string, many = `${one}s`): string => `${n.toLocal
 /** What a reference reads as where its parts cannot be put in a style. */
 const asText = (d: CiteDetails): string => [d.authors?.join(", "), d.title, d.year].filter(Boolean).join(". ");
 
-export function planRefs({ file, matched, standing, kept }: Here, choices: Choices): RefsPlan {
+export function planRefs({ file, unread = 0, matched, standing, kept }: Here, choices: Choices): RefsPlan {
   const fills = matched.matches.filter((_, i) => standing[i] === "new"), of = (s: Standing): number => standing.filter((x) => x === s).length, same = of("same"), own = of("own");
   const before = new Set(kept.listed), rest = matched.rest.filter((r) => !before.has(refMark(r.details))), listed = matched.rest.length - rest.length;
   const listing = rest.length > 0 && (choices.list ?? !fills.length);
@@ -62,7 +62,8 @@ export function planRefs({ file, matched, standing, kept }: Here, choices: Choic
       ...(own ? [`${count(own, "PDF")} ${own === 1 ? "keeps" : "keep"} the details you typed.`] : []),
       ...(listed ? [`${listed.toLocaleString("en")} went on a reading list before, so ${listed === 1 ? "it is" : "they are"} not listed again.`] : []),
       ...(matched.again ? [`${matched.again.toLocaleString("en")} ${matched.again === 1 ? "is a repeat" : "are repeats"} and ${matched.again === 1 ? "is" : "are"} left out.`] : []),
-      ...(note ? [`Notes opens with the reading list, and you save it there.${note.left ? ` One note holds ${sent.toLocaleString("en")} of them. Bring the file in again for the rest.` : ""}`] : []),
+      ...(note ? [`Notes opens with ${fills.length ? "the others as " : ""}a reading list, each with a box to tick and its link. You save it there.${note.left ? ` One note holds ${sent.toLocaleString("en")} of them. Bring the file in again for the rest.` : ""}`] : []),
+      ...(unread && rest.length ? [`Reader knows ${count(unread, "PDF")} in your folder by name only. Open ${unread === 1 ? "it" : "them"} once, then import again, to match ${unread === 1 ? "it" : "them"} by title.`] : []),
     ],
     ...leftParts(file.read.left, LEFT, ["entry", "entries"]),
   };
