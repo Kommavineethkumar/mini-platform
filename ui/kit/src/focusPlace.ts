@@ -133,6 +133,11 @@ export function useKeepFocus(ref: RefObject<HTMLElement>): void {
     if (!root || typeof MutationObserver === "undefined") return;
     let place: FocusPlace | null = null;
     const onIn = (e: FocusEvent) => { place = focusPlace(e.target as Element, root); };
+    // Enter that ends a name typed in place takes its box away, and the browser gives the rest of that same press to whatever has
+    // the keyboard next: moved at once, it would press the button beside the name too. The move waits until the press is over.
+    let pressing = false;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Enter") { pressing = true; setTimeout(() => { pressing = false; }, 0); } };
+    const soon = (fn: () => void) => { if (pressing) setTimeout(fn, 0); else queueMicrotask(fn); };
     // Leaving on purpose (another control, a click on empty ground) forgets the place. A control that is being removed or
     // disabled can lose focus the same way, and that one is still wanted.
     const onOut = (e: FocusEvent) => {
@@ -145,7 +150,7 @@ export function useKeepFocus(ref: RefObject<HTMLElement>): void {
       if (!focusFree() && document.activeElement !== place.el) { place = null; return; }
       const was = place;
       // What is inside may look after the keyboard itself, and knows better where it goes: it has its turn first.
-      queueMicrotask(() => {
+      soon(() => {
         if (place !== was) return;
         place = null;
         if (focusFree() || document.activeElement === was.el) focusNear(was, root);
@@ -153,9 +158,10 @@ export function useKeepFocus(ref: RefObject<HTMLElement>): void {
     });
     root.addEventListener("focusin", onIn);
     root.addEventListener("focusout", onOut);
+    root.addEventListener("keydown", onKey, true);
     if (root.contains(document.activeElement)) place = focusPlace(document.activeElement, root);
     watch.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled", "hidden", "inert"] });
-    return () => { root.removeEventListener("focusin", onIn); root.removeEventListener("focusout", onOut); watch.disconnect(); };
+    return () => { root.removeEventListener("focusin", onIn); root.removeEventListener("focusout", onOut); root.removeEventListener("keydown", onKey, true); watch.disconnect(); };
   }, []);
 }
 

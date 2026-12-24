@@ -299,6 +299,23 @@ describe("focus after the opener has gone", () => {
     expect(at()).toBe(document.body);
   });
 
+  it("useKeepFocus waits until the Enter that ended a name is over, or the same press would press the button beside it", async () => {
+    function Named() {
+      const ref = useRef<HTMLDivElement>(null), [naming, setNaming] = useState(true);
+      useKeepFocus(ref);
+      return <div ref={ref}>{naming && <input id="name" onKeyDown={(e) => { if (e.key === "Enter") setNaming(false); }} />}<button type="button" id="more">More</button></div>;
+    }
+    draw(<Named />);
+    act(() => el("#name").focus());
+    press("Enter");
+    // Every microtask of the press has run by now, and the browser would send the rest of it to what has the keyboard.
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    expect(document.querySelector("#name")).toBeNull();
+    expect(at()?.id).not.toBe("more");
+    await settle();
+    expect(at()?.id).toBe("more");
+  });
+
   it("a part inside that looks after the keyboard itself says where it goes, whichever of the two began first", async () => {
     function Panel({ older }: { older: boolean }) {
       const ref = useRef<HTMLDivElement>(null);
