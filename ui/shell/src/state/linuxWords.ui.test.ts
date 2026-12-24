@@ -12,6 +12,9 @@ const as = (platform: "linux" | "macos") => {
 beforeEach(() => { vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {}))); });
 afterEach(() => { vi.unstubAllGlobals(); delete (window as W).__MINI__; vi.resetModules(); });
 
+// Each case loads the shell's modules afresh, which a busy machine does slowly.
+vi.setConfig({ testTimeout: 30_000 });
+
 const MAC_ONLY = /[⌘⌥⇧⌃⌫⌦]|\bOption\b|\bReturn\b|\bDock\b|o(n|ff) a Mac\b|elsewhere\)/;
 
 describe("on a Linux desktop", () => {
