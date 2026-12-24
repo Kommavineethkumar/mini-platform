@@ -10,8 +10,8 @@
 .web-pdf[data-at="failed"] small { color: var(--ink-soft, var(--muted)); font-size: var(--fs-sm); }
 .web-pdf-acts { display: flex; flex: none; align-items: center; gap: var(--sp-1); }
 .web-pdf-bar { position: relative; display: block; height: 3px; margin-top: var(--sp-05); overflow: hidden; border-radius: var(--r-pill); background: var(--fill2); }
-.web-pdf-bar > i { position: absolute; inset: 0; border-radius: inherit; background: var(--accent); transform-origin: left; transition: transform var(--dur-layout) linear; }
-.web-pdf-bar.any > i { width: 30%; animation: web-pdf-any var(--dur-loop) ease-in-out infinite alternate; }
+.web-pdf-bar > i { position: absolute; inset: 0; border-radius: inherit; background: var(--accent); transform-origin: left; transition: transform var(--dur-base) linear; }
+.web-pdf-bar.any > i { width: 30%; animation: web-pdf-any 1.4s ease-in-out infinite alternate; /* style-ok: a loop of its own, not a step of a transition */ }
 @keyframes web-pdf-any { from { transform: translateX(0); } to { transform: translateX(233%); } }
 @media (prefers-reduced-motion: reduce) { .web-pdf-bar > i { transition: none; } .web-pdf-bar.any > i { width: 100%; opacity: .45; animation: none; } }
 .empty-state .web-pdf { width: min(100%, 460px); margin-top: var(--sp-3); }
