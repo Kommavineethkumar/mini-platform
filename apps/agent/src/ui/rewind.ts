@@ -6,6 +6,7 @@
 // replaces older history by a summary. So the cut is found from the end: the history's last user-text insertions must be,
 // in order, the message and everything the person said after it. When they are not, nothing is cut.
 import type { ContentBlock, ContextAttachment, Conversation, ConvItem, ModelMessage, Run } from "../core/types";
+import { pickedAgain } from "../core/picked";
 import { PRUNED_IMAGE } from "../core/vision";
 import { isImageType } from "./images";
 
@@ -44,7 +45,7 @@ function insertions(history: readonly ModelMessage[]): Insertion[] {
 /** `userContent(text, attachments)` is the text itself, or the attached context followed by a blank line and the text. */
 const carries = (content: string, text: string) => content === text || content.endsWith(`\n\n${text}`);
 
-const CONTEXT_RE = /<context kind="(page|terminal|file|text|skill|memory|run|doc)" label="([^"]*)"(?: note-id="([^"]*)")?(?: updated-at="(\d+)")?>\n([\s\S]*?)\n<\/context>/g;
+const CONTEXT_RE = /<context kind="(page|terminal|file|text|skill|memory|run|doc)" label="([^"]*)"(?: note-id="([^"]*)")?(?: updated-at="(\d+)")?(?: (task|event|app)-id="([^"]*)")?(?: event-day="([^"]*)")?>\n([\s\S]*?)\n<\/context>/g;
 
 /** The page, file, terminal, text and memory context a message was sent with, read back from what the model was given. */
 export function contextsOf(content: string, text: string): { attachments: ContextAttachment[]; skill: boolean } {
@@ -53,9 +54,10 @@ export function contextsOf(content: string, text: string): { attachments: Contex
   let skill = false;
   for (const m of head.matchAll(CONTEXT_RE)) {
     if (m[1] === "skill") { skill = true; continue; } // a skill comes back from the "/name" when the message is sent again
-    attachments.push({ kind: m[1] as ContextAttachment["kind"], label: m[2]!, text: m[5]!.replace(/<\\\/context>/gi, "</context>"),
+    attachments.push({ kind: m[1] as ContextAttachment["kind"], label: m[2]!, text: m[8]!.replace(/<\\\/context>/gi, "</context>"),
       // A note goes back with its id and when it last changed, so a write to it is still guarded.
-      ...(m[3] ? { refId: `beside:note:${m[3]}`, untrusted: true as const, ...(m[4] ? { updatedAt: Number(m[4]) } : {}) } : {}) });
+      ...(m[3] ? { refId: `beside:note:${m[3]}`, untrusted: true as const, ...(m[4] ? { updatedAt: Number(m[4]) } : {}) } : {}),
+      ...(m[5] && m[6] ? pickedAgain(m[5], m[6], m[7], m[2] ?? "") : {}) });
   }
   return { attachments, skill };
 }

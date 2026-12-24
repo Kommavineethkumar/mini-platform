@@ -57,7 +57,7 @@ import { retryWords, runSummaryLine, stepCount } from "./run/summary";
 import { ledgerParams, markWords, useTrustMarks, type TrustMark } from "./trustMark";
 import { appIconSrc, batchGlyph, StepLead, stepAppId, stepGlyph } from "./stepIcons";
 
-export { TodoList, TodoStrip, attIcon, dur, kTokens, openInEditor, openModelSettings, openRequests, openRun, openView, toast, todoProgress, useCtl } from "./common";
+export { TodoList, TodoStrip, attIcon, chipIcon, dur, kTokens, openInEditor, openModelSettings, openRequests, openRun, openView, toast, todoProgress, useCtl } from "./common";
 export { chatMarkdown, runMarkdown } from "./export";
 export { exploreCounts, familySummary, groupSegments, groupSteps, isExplore, stepFamily, truncationLabel, type StepFamily, type StepGroup, type TimelineItem } from "./run/model";
 export { LiveDur, RunClock, useNow } from "./run/RunClock";

@@ -35,6 +35,17 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 `@` and two letters ask `editor.files.recent.v1` with `{}` once, git's `status` once and `files.search.v1` with `{ query, byteBudget: 1 }` (names only); a file is read when it is picked (`apps/agent/test/your-work.ui.test.tsx`).
 
+**Things of other apps, to the Agent** (picked with `@`, `apps/agent/src/ui/appMentions.ts`). Asked by the person's own view while the list is open, never by a run; each app is asked by its own read-only action and an app that does not answer is asked once:
+
+| Row | What the list asks | What a pick puts on the message |
+|---|---|---|
+| a Board task | `teamboard.tasks.list.v1` with `{ query?, limit: 200 }` | the same action again with the title as `query`: title, column, due day, assignee's name, labels, what it waits for, notes. `from` is `{ kind: "task", id, title, place }`, and the tag the model sees has `task-id` |
+| a Schedule event | `schedule.events.list.v1` with `{ from, to, limit: 100 }`, today and 30 days on, once for each opening; not in a personal workspace | title, day, times, link, host, people and notes, from that answer. `from` is `{ kind: "event", id, day, title, place }`, the tag has `event-id` and `event-day`. An event marked `busy` or `private` is never offered |
+| an app in Builder | `builder.apps.list.v1` with `{ find? }` | name, about, version, and that its code was not read. `from` is `{ kind: "app", id, title, place }`, `id` the `draftId`; the tag has `app-id` |
+| a file | as above | the file as before, now with `from` `{ kind: "file", path }`, so its chip opens in the Editor |
+
+Tests: `apps/agent/test/app-mentions.test.tsx`, which reads the answers those apps' own code gives.
+
 **The same chat again** (the fix still fails). Every field is optional and additive:
 
 | Field | Who sends it | What the receiver does | Test |

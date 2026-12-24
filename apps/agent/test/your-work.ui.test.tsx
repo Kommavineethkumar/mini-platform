@@ -137,12 +137,12 @@ describe("@ finds files by name", () => {
     const { c, invoke } = start();
     await draw(c);
     await type(c, "fix @ca");
-    expect(offers()).toEqual([["@cart.ts", "src · in front in the Editor"], ["@cards.ts", "lib · open in the Editor"], ["@cart.test.ts", "test"]]);
+    expect(offers()).toEqual([["@cart.ts", "File · src · in front in the Editor"], ["@cards.ts", "File · lib · open in the Editor"], ["@cart.test.ts", "File · test"]]);
     expect(invoke.mock.calls.filter(([id]) => id === "files.read.v1")).toEqual([]); // names only until a pick
     const ta = must(root.querySelector("textarea"));
     await act(async () => { ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
     await wait();
-    expect(c.state.attachments).toEqual([expect.objectContaining({ kind: "file", label: "cart.ts", text: "one\ntwo\nthree\n" })]);
+    expect(c.state.attachments).toEqual([expect.objectContaining({ kind: "file", label: "cart.ts", text: "one\ntwo\nthree\n", from: { kind: "file", path: "src/cart.ts" } })]);
     expect(must(root.querySelector("textarea")).value).toBe("fix ");
   });
 
@@ -150,13 +150,23 @@ describe("@ finds files by name", () => {
     const { c, invoke } = start();
     await draw(c);
     await type(c, "@cart.ts"); await type(c, "@cart.ts:2");
-    expect(offers()).toEqual([["@cart.ts:2", "src · in front in the Editor"]]);
+    expect(offers()).toEqual([["@cart.ts:2", "File · src · in front in the Editor"]]);
     expect(invoke.mock.calls.filter(([id]) => id === "files.search.v1")).toHaveLength(1);
     const ta = must(root.querySelector("textarea"));
     await act(async () => { ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true })); });
     await wait();
-    expect(c.state.attachments).toEqual([expect.objectContaining({ label: "cart.ts, line 2" })]);
+    expect(c.state.attachments).toEqual([expect.objectContaining({ label: "cart.ts, line 2", from: { kind: "file", path: "src/cart.ts", line: 2 } })]);
     expect(c.state.attachments[0]?.text).toContain("The person points at line 2:\n2: two\n");
+  });
+
+  it("starts @file: with the files that are open or changed, with no search; one with keys in it is not named", async () => {
+    const { c, invoke } = start();
+    await draw(c); await type(c, "@file:");
+    expect(offers()).toEqual([["@cart.ts", "File · src · in front in the Editor"], ["@cards.ts", "File · lib · open in the Editor"], ["@price.ts", "File · src · changed"]]);
+    expect(invoke.mock.calls.filter(([id]) => id === "files.search.v1")).toEqual([]);
+    const none = start({ git: false, actions: ACTIONS.slice(0, 3) });
+    render(null, root); await draw(none.c); await type(none.c, "@file:");
+    expect(root.querySelector('.ag-mention-menu[role="status"]')?.textContent).toBe("Type two letters of a file's name.");
   });
 
   it("asks nothing for one letter, for another kind of mention, or without an app that reads files", async () => {
