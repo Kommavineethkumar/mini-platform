@@ -20,7 +20,8 @@ const row = (p: Page, id = "figures") => p.root.querySelector(`li[data-note="${i
 const under = (p: Page, id = "figures") => row(p, id)?.querySelector(".note-task")?.textContent ?? "";
 const kept = () => space.entries().filter((e) => e.id.startsWith("task:"));
 const put = (value: unknown, by = "ben", id = "figures") => space.write(KEY, by, [{ op: "set", id: `task:review:${id}`, value }]);
-const pick = async (p: Page, name: string) => { const box = p.all(".note-task-who label").find((l) => l.textContent?.startsWith(name))?.querySelector("input"); if (!box) throw new Error(`no ${name}`); await act(async () => { box.click(); }); };
+const people = (p: Page) => p.root.querySelector<HTMLSelectElement>(".note-task-form select");
+const pick = async (p: Page, name: string) => { const box = people(p), to = [...(box?.options ?? [])].find((o) => o.text.startsWith(name)); if (!box || !to) throw new Error(`no ${name}`); await act(async () => { box.value = to.value; box.dispatchEvent(new Event("change", { bubbles: true })); }); };
 
 describe("a comment becomes a task", () => {
   it("asks for a title and a person, says what the board will see, and both people see it was made", async () => {

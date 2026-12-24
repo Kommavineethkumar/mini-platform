@@ -35,9 +35,9 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("two people press at once and one task i
     const MAKE = "Make a task from Ben’s comment", OPEN = "Open the task made from Ben’s comment";
 
     for (const p of [asha, ben]) { await p.press(MAKE); await p.says("Asha"); await p.says("No one yet"); }
-    expect(asha.all(".note-task-who label").map((l) => l.textContent).join()).not.toContain("Vic"); // could not do it
-    const box = asha.all(".note-task-who label").find((l) => l.textContent?.startsWith("Ben"))?.querySelector("input");
-    await act(async () => { box?.click(); });
+    expect(asha.root.querySelector(".note-task-form select")?.textContent).not.toContain("Vic"); // could not do it
+    const box = asha.root.querySelector<HTMLSelectElement>(".note-task-form select"), to = [...(box?.options ?? [])].find((o) => o.text.startsWith("Ben"));
+    await act(async () => { if (box && to) { box.value = to.value; box.dispatchEvent(new Event("change", { bubbles: true })); } });
     await act(async () => { asha.button("Make task")?.click(); ben.button("Make task")?.click(); });
     for (const p of [asha, ben, vic]) await p.says("Task made");
     expect(did[1]?.mock.calls[0]).toEqual(["commented on it"]);

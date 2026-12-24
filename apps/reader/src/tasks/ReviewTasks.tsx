@@ -2,7 +2,7 @@
 // docs/design/review-tasks.md). App holds this while such a review is open; the panel is given what goes under each comment.
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, ErrorNote, Field, Icon, LinkButton, Radio, RadioGroup } from "@mini/kit";
+import { Button, ErrorNote, Icon, LinkButton, Select } from "@mini/kit";
 import { didReview } from "../live/useSharedReview";
 import type { Note, ReviewView } from "../review";
 import { commentLink, type Mark, NOT_THERE, type Person, TITLE_MAX, titleOf, whatTheBoardSees } from "./model";
@@ -88,13 +88,10 @@ function TaskRow({ view, note, tasks, say }: { view: ReviewView; note: Note; tas
   );
 }
 
-/** More people than this, and a field finds them by name. */
-const MANY = 6;
-
 function TaskForm({ note, tasks, draft, busy, why, onDraft, onGo, onCancel }: { note: Note; tasks: Tasks; draft: Draft; busy: boolean; why: string; onDraft(d: Draft): void; onGo(): void; onCancel(): void }) {
   const id = useId(), box = useRef<HTMLFormElement>(null);
   const [people, setPeople] = useState<Person[] | "busy" | "failed" | "look">("busy");
-  const [turn, setTurn] = useState(0), [q, setQ] = useState("");
+  const [turn, setTurn] = useState(0);
   useEffect(() => {
     let live = true;
     setPeople("busy");
@@ -102,8 +99,11 @@ function TaskForm({ note, tasks, draft, busy, why, onDraft, onGo, onCancel }: { 
     return () => { live = false; };
   }, [turn]);
   useEffect(() => { const field = box.current?.querySelector("input"); field?.focus(); field?.select(); }, []);
-  const list = Array.isArray(people) ? people : [], find = q.trim().toLowerCase();
-  const shown = list.filter((p) => p.id === draft.to?.id || p.name.toLowerCase().includes(find));
+  // The whole form is in view, its button too: the panel is often short.
+  useEffect(() => { box.current?.scrollIntoView?.({ block: "nearest" }); }, [people]);
+  // Two people with one name are told apart by a number, as the list shows names alone.
+  const list = Array.isArray(people) ? people : [];
+  const nameIn = (p: Person, i: number) => { const same = list.slice(0, i).filter((o) => o.name === p.name).length; return `${p.name}${same ? ` (${same + 1})` : ""}${p.id === tasks.me.id ? " (you)" : ""}`; };
   return (
     <form ref={box} class="note-task-form" aria-labelledby={`${id}-t`} onSubmit={(e) => { e.preventDefault(); if (people !== "look") onGo(); }}
       onKeyDown={(e) => { if (e.key !== "Escape" || e.isComposing) return; e.preventDefault(); e.stopPropagation(); if (!busy) onCancel(); }}>
@@ -112,14 +112,8 @@ function TaskForm({ note, tasks, draft, busy, why, onDraft, onGo, onCancel }: { 
       {people === "busy" ? <p class="note-status" role="status">Looking for people…</p>
         : people === "failed" ? <p class="note-status" role="alert">Reader cannot say who could do it right now. You can make the task without a person. <LinkButton size="inline" onClick={() => setTurn((n) => n + 1)}>Try again</LinkButton></p>
           : people === "look" ? <p class="note-status" role="alert">You can look at the tasks here, but not add one.</p>
-            : <>
-              {list.length > MANY && <Field ariaLabel="Find a person" placeholder="Find a person" value={q} onInput={setQ} />}
-              <RadioGroup class="note-task-who" label="Who does it">
-                <Radio name={`${id}-to`} checked={!draft.to} disabled={busy} onChange={() => onDraft({ ...draft, to: null })} label="No one yet" />
-                {shown.map((p) => <Radio key={p.id} name={`${id}-to`} checked={draft.to?.id === p.id} disabled={busy} onChange={() => onDraft({ ...draft, to: p })} label={p.id === tasks.me.id ? `${p.name} (you)` : p.name} />)}
-              </RadioGroup>
-              {find && !shown.length && <p class="note-status" role="status">Nobody here has that name.</p>}
-            </>}
+            : <Select label="For" value={draft.to?.id ?? ""} disabled={busy} options={[{ value: "", label: "No one yet" }, ...list.map((p, i) => ({ value: p.id, label: nameIn(p, i) }))]}
+              onChange={(to) => onDraft({ ...draft, to: list.find((p) => p.id === to) ?? null })} />}
       <p class="note-status">{whatTheBoardSees(tasks.where, note)}</p>
       {why && <ErrorNote error={why} />}
       <div class="look-acts">
