@@ -7,10 +7,10 @@
 import { useEffect } from "preact/hooks";
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
 import { sidebarCreateLabel } from "@mini/types";
-import { type ShellApp } from "../api/client";
+import type { ShellApp } from "../api/client";
 import { arrangeApp, arrangeOptionsFor, openApp, paneShowing } from "../state/launcher";
 import { columns } from "../state/layout";
-import { layout, openCore, failToast, toast } from "../state/store";
+import { layout, openCore, failToast } from "../state/store";
 import { labPair } from "../state/labSignals";
 import { closeOpenApp, openRows } from "../state/openApps";
 import { fillWithPair, pairApps, pairChoices, pairMenuFor, restorePair } from "../state/pair";

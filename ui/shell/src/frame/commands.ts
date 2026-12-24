@@ -60,7 +60,7 @@ import { startVoice, voiceAvailable } from "./voice/start";
 import { openInbox } from "../state/inbox";
 import { openAgentsInbox } from "../state/agentAttention";
 import { agentInstalled, askToOpenBuilder, builderInstalled, openAgentToBuild } from "../state/builderHook";
-import { navigate, openView, paletteOpen, paletteSeed, pendingRequests, refreshRequests, resolvedTheme, reviewRequestId, setMode, shortcutsOpen, failToast, toast, toggleAgentPanel, closeView, agentApp, goHome } from "../state/store";
+import { navigate, openView, paletteOpen, pendingRequests, refreshRequests, resolvedTheme, reviewRequestId, setMode, shortcutsOpen, failToast, toast, toggleAgentPanel, closeView, agentApp, goHome } from "../state/store";
 import { protection } from "../state/lock";
 import { checkFromMenu } from "../state/appUpdate";
 import { launcherApps, openLauncher } from "../state/launcher";

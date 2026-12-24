@@ -88,6 +88,13 @@ describe("a name", () => {
     await open("message bea"); expect(selected()).toBe("Message Bea Cole"); await key("Enter");
     expect(layout.value.items[0]?.params).toEqual({ section: "messages", to: "Bea Cole" });
   });
+  it("offers a guest of the organisation no message to anyone", async () => {
+    contexts.value = JSON.parse(JSON.stringify(tree(TEAM)).replace('"role":"member"', '"role":"guest"'));
+    await open("sam lee");
+    expect(people().join()).toContain("Sam Lee");
+    await key("k", { ctrlKey: true });
+    expect(root.textContent).not.toContain("Message Sam");
+  });
   it("says who is here now, and lists no second row to go to them", async () => {
     await act(async () => { for (const t of [...eventTaps]) t({ type: "portal.collab.presence", account: "acc", orgId: "org", mine: false, scope: { kind: "workspace", workspaceId: "acc/ws", projectId: null }, target: { kind: "collab", id: "core/people" }, data: { session: "s", peer: { id: "sam", name: "Sam Lee", live: { v: 1, app: BOARD, view: "main", key: "k", title: "Sprint plan", since: Date.now() } } } } as never); });
     await open("sam lee");

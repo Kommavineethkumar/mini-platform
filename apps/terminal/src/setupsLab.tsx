@@ -18,8 +18,8 @@ export interface PaneStart {
   name?: string;
   /** It opens behind what the person is looking at: its shell must not be drawn over that while it starts. */
   behind: boolean;
-  /** The folder is one that was saved: when it can't be opened, start in the default one and say so here. */
-  folderGone(): void;
+  /** The folder is one that was saved: when it can't be opened, start in the default one and say so here. Absent: start nothing then. */
+  folderGone?(): void;
   place(tabs: Tab[], id: string, active: string | null): { tabs: Tab[]; active: string | null };
 }
 

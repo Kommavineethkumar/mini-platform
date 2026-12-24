@@ -323,5 +323,9 @@ export function startFrameLifecycle() {
     keepAliveLimit.value = clampLimit(v);
   }).catch(() => {});
   void loadLimit();
-  eventTaps.add((ev) => { if (ev.type === "settings.changed") void loadLimit(); });
+  eventTaps.add((ev) => {
+    if (ev.type !== "settings.changed") return;
+    const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
+    if (!keys.length || keys.some((k) => k === "frames.keepAlive" || k === "core.frames.keepAlive" || k === "frames" || k === "core")) void loadLimit();
+  });
 }

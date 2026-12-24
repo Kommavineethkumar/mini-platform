@@ -879,6 +879,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       const all = (t: TableSpec) => Array.from(live(t.name).values()).sort(tools.order).map((r) => copy(r, t));
       /** What removed records held in fields that were taken away: the app's own copy, which Undo puts back, does not have it. */
       const away = new Map<string, Record<string, unknown>>();
+      /** Changes by someone else that this person was told of while saving their own. */
+      const told = new Set<string>();
       const rowsOf = (name: string) => tools.over(live(name));
 
       // Listeners hear about every change once per turn, whoever made it, so an app draws from one place.
@@ -957,6 +959,22 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
             for (const f of t.fields) if (had[f.name] !== undefined && (JSON.stringify(given[f.name]) === JSON.stringify(had[f.name]) || (f.type === "number" && String(given[f.name]) === String(had[f.name])))) delete given[f.name];
             const next = tools.make(cfg.tables, t, given, from, rowsOf, true, real ? held.get(t.name)?.find : undefined);
             for (const f of t.fields) if (had[f.name] !== undefined && JSON.stringify(next[f.name]) === JSON.stringify(had[f.name])) next[f.name] = from[f.name];
+            // Both changed one field: the person hears once what is there now, and saving again uses theirs.
+            const over = t.fields.filter((f) => {
+              const [mine, there, was] = [next[f.name], from[f.name], had[f.name]].map((v) => JSON.stringify(v));
+              const heard = `${t.name}/${from.id}/${f.name}/${there}`;
+              if (!real || was === undefined || there === was || there === mine || told.has(heard)) return false;
+              told.add(heard);
+              return true;
+            });
+            if (over.length > 0) {
+              const now = over.map((f) => {
+                const v = from[f.name];
+                const text = ["link", "file", "yesno", "date", "datetime"].includes(f.type) ? "" : tools.text(Array.isArray(v) ? v.join(", ") : (v ?? ""), 81, false);
+                return `${tools.say(f)}${text ? ` (now “${text.length > 80 ? `${text.slice(0, 79).trimEnd()}…` : text}”)` : ""}`;
+              });
+              throw new Error(`Changed since you opened this: ${now.join(", ")}. Save again to use yours instead.`);
+            }
             const r = { ...from, ...next, updatedAt: Date.now() } as AppRecord;
             // An example is tried out in place and stays an example: nothing about it is saved.
             if (real) save(t, r, from);
@@ -1116,7 +1134,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       files = makeFiles ? makeFiles(host, queue) : null;
       store = own;
       // Without a way to share, or when it fails, the app keeps its records here as it always did.
-      if (host && typeof host.share === "function") store = await host.share(own, cfg.tables.map((t) => t.name), Object.fromEntries(cfg.tables.map((t) => [t.name, { one: t.one, many: t.many, title: t.title, fields: t.fields.filter((f) => !f.works).map((f) => ({ name: f.name, type: f.type })) }]))).catch(() => own);
+      if (host && typeof host.share === "function") store = await host.share(own, cfg.tables.map((t) => t.name), Object.fromEntries(cfg.tables.map((t) => [t.name, { one: t.one, many: t.many, title: t.title, fields: t.fields.filter((f) => !f.works).map((f) => ({ name: f.name, type: f.type, ...(f.table ? { table: f.table } : {}) })) }]))).catch(() => own);
       // Not waited for: the app starts without it.
       if (await read(load)) void files?.sweep(cfg.tables, (name) => rows.get(name)?.values() ?? [], Date.now()).catch(() => undefined);
       // The Agent's changes to shared records (`recordManifestActions`). Mini asked the person before this is called, and
