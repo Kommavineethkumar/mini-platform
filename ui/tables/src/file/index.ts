@@ -9,9 +9,10 @@ import { Work } from "./work";
 import { openXlsx } from "./xlsx";
 import { locked } from "./zip";
 
-export { cellsOf, type Changed, withCells, withChanges } from "./sheet";
+export { cellsOf, type Changed, countFilled, type Filled, withCells, withChanges } from "./sheet";
 export { type Making, newTable, pastedTable } from "./made";
 export { countRows, cut, put, rowsIn, runsOf } from "./runs";
+export { Work } from "./work";
 export { csvBytes, holdsAnything, xlsxBytes } from "./write";
 
 export interface OpenOptions {

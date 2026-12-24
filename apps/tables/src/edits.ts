@@ -3,7 +3,7 @@
 // what each sheet shows, what to hand `TableFile.save`, and what is not saved yet. Rows and columns go by the numbers they keep
 // (@mini/tables, SheetChanges); `rowAt` and `placeOf` go between those and the places on screen. Pure.
 import type { FileSheet, RowRun, SheetChanges } from "@mini/tables";
-import { countRows, cut, put, rowsIn, runsOf } from "./parts";
+import { countRows, cut, type Filled, put, rowsIn, runsOf } from "./parts";
 
 export type Cells = ReadonlyMap<string, string>;
 export interface Typed { sheet: number; row: number; col: number; text: string }
@@ -58,7 +58,34 @@ export class Edits {
   cells(sheet: number): Cells { return this.now.get(sheet) ?? NONE; }
   shape(sheet: number): Shape | undefined { return this.shapes.get(sheet); }
   /** All of it, as `withChanges` takes it. */
-  changed(sheet: number): { cells: Cells } & Shape { return { cells: this.cells(sheet), ...this.shapes.get(sheet) }; }
+  changed(sheet: number): { cells: Cells; filled?: ReadonlyMap<number, Filled> } & Shape { const filled = this.fills.get(sheet); return { cells: this.cells(sheet), ...this.shapes.get(sheet), ...(filled ? { filled } : {}) }; }
+  /** Cells that came with a new column, by its number. No other column ever gets that number, so they stay for Undo and Redo. */
+  private fills = new Map<number, Map<number, Filled>>();
+  /** What a cell says when nothing was typed over it, or undefined where there is no such cell. */
+  private given(sheet: number, row: number, col: number): string | undefined {
+    const base = this.base(sheet);
+    if (!base || row >= base.rows) return undefined;
+    return col < base.columns.length ? base.text(row, col) : this.fills.get(sheet)?.get(col)?.[row] ?? "";
+  }
+  /** The cells that came with these columns and that nobody typed over. */
+  private *filled(sheet: number, columns: Iterable<number>, over: Cells): Generator<Typed> {
+    const own = this.base(sheet)?.rows ?? 0;
+    for (const col of columns) { const cells = this.fills.get(sheet)?.get(col); if (cells) for (let row = 0; row < own; row++) if (cells[row] && !over.has(cellKey(row, col))) yield { sheet, row, col, text: cells[row] }; }
+  }
+  /** About how many cells a draft would hold. Counting them costs nothing, writing them down does. */
+  weight(): number {
+    let n = 0;
+    for (const [sheet, m] of this.now) n += m === this.saved.cells.get(sheet) ? 0 : m.size;
+    for (const [sheet, of] of this.fills) { const there = new Set(this.named(sheet, this.saved).map((c) => c.col)); for (const { col } of this.columns(sheet)) if (!there.has(col)) n += of.get(col)?.length ?? 0; }
+    return n;
+  }
+  /** Columns at the end that come with their cells, as one step. Numbers are from `newColumn`; `typed` is for rows the file did not have. */
+  bring(sheet: number, columns: readonly { col: number; name: string; cells: Filled }[], typed: readonly Typed[] = []): boolean {
+    let of = this.fills.get(sheet);
+    if (!of) { of = new Map(); this.fills.set(sheet, of); }
+    for (const c of columns) of.set(c.col, c.cells);
+    return this.reshape(sheet, { columns: [...this.columns(sheet), ...columns.map(({ col, name }) => ({ col, name }))] }, { row: 0, col: columns[0]?.col ?? 0 }, typed);
+  }
   get canUndo(): boolean { return this.done.length > 0; }
   get canRedo(): boolean { return this.undone.length > 0; }
 
@@ -88,8 +115,8 @@ export class Edits {
   }
 
   private original(sheet: number, key: string): string {
-    const at = cellAt(key), base = this.base(sheet);
-    return base && at.row < base.rows ? base.text(at.row, at.col) : "";
+    const at = cellAt(key);
+    return this.given(sheet, at.row, at.col) ?? "";
   }
   /** A number for a new row: past all there were. */
   private fresh(sheet: number, standing = this.rows(sheet)): number { return standing.reduce((n, [first, count]) => Math.max(n, first + count), Math.max(this.high.get(sheet) ?? 0, this.kept.get(sheet) ?? 0, this.base(sheet)?.rows ?? 0)); }
@@ -119,9 +146,9 @@ export class Edits {
   private steps(typed: readonly Typed[]): CellStep[] {
     const step = new Map<string, CellStep>();
     for (const t of typed) {
-      const key = cellKey(t.row, t.col), at = `${t.sheet} ${key}`, base = this.base(t.sheet), had = step.get(at), before = had ? had.before : this.cells(t.sheet).get(key);
+      const key = cellKey(t.row, t.col), at = `${t.sheet} ${key}`, had = step.get(at), before = had ? had.before : this.cells(t.sheet).get(key);
       // Typed back to what the file says: no change is left. An added row keeps its empty cell, or the row would go.
-      const after = base && t.row < base.rows && base.text(t.row, t.col) === t.text ? undefined : t.text;
+      const after = this.given(t.sheet, t.row, t.col) === t.text ? undefined : t.text;
       if (before === after) step.delete(at); else step.set(at, { sheet: t.sheet, key, before, after });
     }
     return [...step.values()];
@@ -153,6 +180,14 @@ export class Edits {
     if (same(before ?? {}, after)) return this.type(typed);
     this.do(this.steps(typed), { sheet, ...at }, [{ sheet, before, after }]);
     return true;
+  }
+  /** Rows, columns and cells kept from last time. `came`: the new columns had come with their cells, and do so again. */
+  restore(sheet: number, shape: Shape, cells: readonly Typed[], came: boolean): boolean {
+    const base = this.base(sheet), wide = base?.columns.length ?? 0, own = base?.rows ?? 0, of = new Map<number, string[]>();
+    if (came) for (const c of shape.columns ?? []) if (c.col >= wide) of.set(c.col, new Array<string>(own).fill(""));
+    const typed = of.size ? cells.filter((c) => { const into = c.row < own ? of.get(c.col) : undefined; if (into) into[c.row] = c.text; return !into; }) : cells;
+    if (of.size) this.fills.set(sheet, new Map([...(this.fills.get(sheet) ?? []), ...of]));
+    return this.reshape(sheet, shape, { row: 0, col: 0 }, typed);
   }
   /** What a sheet's rows would be without some, by their numbers. */
   without(sheet: number, rows: ReadonlySet<number>): RowRun[] {
@@ -213,8 +248,8 @@ export class Edits {
   unsaved(): Typed[] { return this.sheets().flatMap((sheet) => this.differing(sheet)); }
 
   private blank(sheet: number, row: number, s: State): boolean {
-    const base = this.base(sheet), cells = s.cells.get(sheet) ?? NONE;
-    return !this.named(sheet, s).some(({ col }) => (cells.get(cellKey(row, col)) ?? (base && row < base.rows ? base.text(row, col) : "")).trim());
+    const cells = s.cells.get(sheet) ?? NONE;
+    return !this.named(sheet, s).some(({ col }) => (cells.get(cellKey(row, col)) ?? this.given(sheet, row, col) ?? "").trim());
   }
   /** How many things are not saved: a cell, a row or a column each count as one. Nothing when there is nothing to save. */
   count(): number {
@@ -236,7 +271,9 @@ export class Edits {
   /** What a save writes of one sheet, its rows and columns as `shape` has them. New rows without a cell are not written, unless they are `asked` about. */
   change(sheet: number, shape = this.shapes.get(sheet), asked = false): SheetChanges | null {
     const base = this.base(sheet), own = base?.rows ?? 0, all = this.cells(sheet), columns = shape?.columns && !same(shape.columns, this.named(sheet, NOTHING)) ? shape.columns : undefined, there = shape?.columns && new Set(shape.columns.map((c) => c.col));
-    const list = [...all].map(([key, text]) => ({ ...cellAt(key), text })).filter((c) => !there || there.has(c.col)).sort((a, b) => a.row - b.row || a.col - b.col);
+    const list = [...all].map(([key, text]) => ({ ...cellAt(key), text })).filter((c) => !there || there.has(c.col));
+    if (this.fills.has(sheet) && !asked) for (const { row, col, text } of this.filled(sheet, there ?? [], all)) list.push({ row, col, text });
+    list.sort((a, b) => a.row - b.row || a.col - b.col);
     if (!shape?.rows) {
       const last = list.reduce((n, c) => (c.text ? Math.max(n, c.row) : n), own - 1), cells = list.filter((c) => c.row <= last);
       return cells.length || columns ? { sheet, cells, ...(columns ? { columns } : {}) } : null;
@@ -257,9 +294,9 @@ export class Edits {
       const grown = [...first.keys()].some((k) => cellAt(k).row >= own), shape = this.shapes.get(sheet), then = was.shapes.get(sheet);
       if (!grown && !then && !shape) { if (cells.length) { out.cells.push(...cells); out.rows[sheet] = own; } continue; }
       const touched = new Set([...first.keys()].map((k) => cellAt(k).row)), onDisk = [...rowsIn(this.standing(sheet, was))].filter((r) => (r < own && !touched.has(r)) || !this.blank(sheet, r, was)), rowOf = new Map(onDisk.map((r, i) => [r, i]));
-      const before = this.named(sheet, was), colOf = new Map(before.map((c, i) => [c.col, i])), columns = this.columns(sheet), text = (row: number, col: number): string => this.cells(sheet).get(cellKey(row, col)) ?? (row < own ? base.text(row, col) : "");
+      const before = this.named(sheet, was), colOf = new Map(before.map((c, i) => [c.col, i])), columns = this.columns(sheet), text = (row: number, col: number): string => this.cells(sheet).get(cellKey(row, col)) ?? this.given(sheet, row, col) ?? "";
       let row = onDisk.length, col = before.length;
-      const rows: number[] = [], again: Typed[] = [], back = columns.filter((c) => !colOf.has(c.col) && c.col < base.columns.length).map((c) => c.col);
+      const rows: number[] = [], again: Typed[] = [], back = columns.filter((c) => !colOf.has(c.col) && (c.col < base.columns.length || this.fills.get(sheet)?.has(c.col))).map((c) => c.col);
       for (const c of columns) if (!colOf.has(c.col)) colOf.set(c.col, col++);
       for (const r of rowsIn(this.rows(sheet))) {
         // A row, or a column, that is in the file as it was opened and not in the one on disk is brought back with all it says.

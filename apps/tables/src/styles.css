@@ -114,3 +114,24 @@ body { margin: 0; background: var(--ground); color: var(--ink); font-family: var
   .start { padding-top: var(--sp-5); }
   .files-time { display: none; }
 }
+
+/* A second table beside this one (Bring.tsx). The dialog keeps its height while it works, so nothing jumps when the answer is there. */
+.bring { display: flex; flex-direction: column; flex: 0 1 auto; gap: var(--sp-35); min-width: 0; min-height: min(360px, 46vh); }
+.bring > :not(.tb-diff) { flex: none; }
+.bring-wait { align-items: center; justify-content: center; gap: var(--sp-3); color: var(--muted); text-align: center; }
+.bring-wait p { margin: 0; max-width: 380px; color: var(--ink2); line-height: 1.5; overflow-wrap: anywhere; }
+.bring h3 { margin: 0 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.bring .start-find { margin: 0; }
+.bring-look { min-width: 0; min-height: 196px; }
+.bring-found { display: flex; flex-direction: column; gap: var(--sp-1); }
+.bring-found p { margin: 0; }
+.bring-found b { font-weight: var(--fw-semibold); }
+.bring-link { margin-left: var(--sp-2); min-height: var(--hit-sm); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--accent-text, var(--accent)); font: inherit; }
+.bring-link:hover { background: var(--hover); }
+.bring-two { display: grid; grid-template-columns: minmax(140px, 190px) minmax(0, 1fr); gap: var(--sp-5); align-items: start; }
+.bring-ticks { min-width: 0; margin: 0; padding: 0; border: 0; }
+.bring-ticks legend { padding: 0; margin-bottom: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.bring-list { display: flex; flex-direction: column; gap: var(--sp-1); overflow-wrap: anywhere; }
+.bring-list.long { max-height: 220px; overflow-y: auto; }
+.bring-list .mini-check { padding: var(--sp-05) 0; }
+@media (max-width: 560px) { .bring-two { grid-template-columns: minmax(0, 1fr); gap: var(--sp-35); } }
