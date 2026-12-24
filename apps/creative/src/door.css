@@ -16,9 +16,9 @@
   animation: door-chip-in var(--dur-enter) var(--ease-pop) both;
 }
 .door-knocks-faces { display: inline-flex; }
+.door-knocks-faces .door-face { animation: door-rap var(--dur-loop-fast) var(--ease-in-out) both; animation-delay: calc(var(--dur-fast) * var(--i, 0)); }
 .door-knocks-faces .door-face + .door-face { margin-inline-start: calc(var(--sp-2) * -1); }
 /* Knock, knock, knock: each face nods towards the words three times, one after another. */
-.door-knocks-faces .door-face { animation: door-rap var(--dur-loop-fast) var(--ease-in-out) both; animation-delay: calc(var(--dur-fast) * var(--i, 0)); }
 .door-knocks-text { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* On a phone the names keep a line of their own and the answers stand under them, so neither is cut. */
