@@ -7,25 +7,13 @@ let responses: Record<string, unknown> = {};
 const mem = new Map<string, string>();
 const win: Record<string, unknown> = { innerWidth: 1400, innerHeight: 900, matchMedia: undefined, addEventListener() {}, location: { search: "" } };
 
-/** What a module needs to find as it loads. */
-function stubBrowser(): void {
+// Reading the store and all it brings takes seconds on a busy computer the first time, which is no part of what is timed here.
+beforeAll(async () => { vi.stubGlobal("window", win); vi.stubGlobal("location", { search: "", origin: "http://127.0.0.1:7410" }); await import("./store").catch(() => {}); vi.unstubAllGlobals(); }, 60_000);
+beforeEach(() => {
   vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) });
   vi.stubGlobal("location", { search: "", origin: "http://127.0.0.1:7410" });
   vi.stubGlobal("window", win);
   vi.stubGlobal("document", { documentElement: { classList: { toggle() {} }, style: {}, dataset: {} }, addEventListener() {}, visibilityState: "visible" });
-}
-
-// The first load of the shell's modules is slow on a busy computer. It happens here, once, so that it does not count
-// against the first test's five seconds; each test still loads them afresh.
-beforeAll(async () => {
-  stubBrowser();
-  vi.stubGlobal("fetch", async () => ({ ok: true, status: 200, statusText: "OK", text: async () => "[]" }));
-  await import("./store");
-  await import("./sidebar");
-}, 60_000);
-
-beforeEach(() => {
-  stubBrowser();
   vi.useFakeTimers();
   vi.resetModules();
   calls.length = 0;
