@@ -45,7 +45,7 @@ function Side({ name, x, busy }: { name: string; x?: CheckSide; busy: boolean })
     <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)", padding: "var(--sp-2) var(--sp-25)", borderRadius: "var(--c-card-r, var(--r-md))", background: "var(--fill)" }}>
       <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-sm)" }}>{name}</div>
       {!x ? <div class="muted">{busy ? <Spinner size={12} /> : "Not run."}</div> : <>
-        <div class="muted" style={{ fontSize: textPx(11.5), fontVariantNumeric: "tabular-nums" }}>{sideFacts(x)}</div>
+        <div class="muted" style={{ fontSize: "var(--fs-meta)", fontVariantNumeric: "tabular-nums" }}>{sideFacts(x)}</div>
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
         <section aria-label={`${name}'s answer`} tabIndex={0} style={{ maxHeight: 220, overflow: "auto", overflowWrap: "anywhere", lineHeight: 1.45, fontSize: "var(--fs-sm)" }}>
           {x.error ? <span class="muted">It stopped: {x.error}</span> : x.text ? <Markdown text={x.text} /> : <span class="muted">No answer.</span>}

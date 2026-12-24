@@ -2423,11 +2423,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       {cur.kind === "quicklink" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{(cur.data as QuicklinkMatch).needsQuery && !(cur.data as QuicklinkMatch).query ? `Type a search after the name, then press ${enterWord()}.` : "Opens this link in the Browser. Edit quicklinks in Settings › General."}</div>}
       {WEB_KINDS.has(cur.kind) && <><div class="muted mono" style={{ fontSize: "var(--fs-meta)", wordBreak: "break-all" }}>{(cur.data as CrossHit).url}</div><div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{cur.kind === "tab" ? "Goes to this open tab." : "Opens this page in the Browser."}</div></>}
       {opensWords(cur.kind) && !nextEventOf(cur) && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{opensWords(cur.kind)}</div>}
-      {(() => { const d = teamOf(cur); return d ? <div class="muted" style={{ fontSize: textPx(12.5) }}>{teamOpens(d)}</div> : null; })()}
+      {(() => { const d = teamOf(cur); return d ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{teamOpens(d)}</div> : null; })()}
       {cur.kind === "chat" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Opens this conversation in the agent.</div>}
       {cur.kind === "recent" && <><div class="muted mono" style={{ fontSize: "var(--fs-meta)", wordBreak: "break-all" }}>{(cur.data as CrossHit).ref}</div><div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Brings this file to the front in the Editor.</div></>}
       {cur.kind === "note" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Opens this note in Notes.</div>}
-      {cur.kind === "folder" && <div class="muted mono" style={{ fontSize: textPx(11.5), wordBreak: "break-all" }}>{(cur.data as CrossHit).ref}/</div>}
+      {cur.kind === "folder" && <div class="muted mono" style={{ fontSize: "var(--fs-meta)", wordBreak: "break-all" }}>{(cur.data as CrossHit).ref}/</div>}
       {cur.kind === "file" && (() => {
         const h = cur.data as CrossHit;
         return (

@@ -359,7 +359,7 @@ export function useReviewConfirmation(reviewId: string | undefined, updating: bo
 
 /** A section heading in the review sheet: a real h3 for assistive tech that keeps the `.cap` label's look, so it drops
  *  the heading margin and display face it would otherwise take from the kit. */
-const REVIEW_LIST = { margin: "var(--sp-15) 0 0", paddingLeft: 18, fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: 3 };
+const REVIEW_LIST = { margin: "var(--sp-15) 0 0", paddingLeft: 18, fontSize: "var(--fs-sm)", display: "flex", flexDirection: "column", gap: 3 };
 const CAP_HEADING = { margin: 0, fontFamily: "inherit" };
 
 export function ReviewDialog(props: {
