@@ -1,5 +1,5 @@
 // What a person sees of Mini on Windows before its window opens: the icon, the setup program, the exe's manifest, the
-// portable ZIP and the Store package. These read the files; docs/RELEASING.md says what to try by hand on Windows.
+// portable ZIP. These read the files; docs/RELEASING.md says what to try by hand on Windows.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
