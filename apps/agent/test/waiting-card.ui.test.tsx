@@ -142,8 +142,8 @@ it("says once that a request was blocked from its card, in a line that was there
   const card = must(root.querySelector(".req-card"));
   const line = must(card.querySelector(':scope > [role="status"]'));
   expect(line.textContent).toBe("");
-  const block = must([...card.querySelectorAll("button")].find((b) => b.textContent === "Block in this chat"));
-  expect(block.getAttribute("aria-label")).toBe("Block in this chat: create a note");
+  const block = must([...card.querySelectorAll("button")].find((b) => b.textContent === "Always say no in this chat"));
+  expect(block.getAttribute("aria-label")).toBe("Always say no in this chat: create a note");
   await act(async () => { block.click(); });
   await vi.waitFor(() => expect(line.textContent).toMatch(/^Blocked: the agent will not create a note in this chat\./));
 });
