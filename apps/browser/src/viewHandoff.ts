@@ -1,3 +1,5 @@
+import { cardWish, openTabOfSite } from "./core/cardWish";
+import { cardEditAsked, siteCardsOn } from "./siteCards";
 import { owners, pages, takePageCommitted } from "./pages";
 import { activate, openTab, switchableTabs } from "./tabActions";
 import { recentTabs } from "./core/recentTabs";
@@ -136,6 +138,15 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
       return;
     }
     params = link.params;
+  }
+  // Live cards (Labs): Builder opens a website to make a card for it. Its page opens as any other would, then the card's dialog.
+  const wish = cardWish(params);
+  if (wish !== null && siteCardsOn.peek() && !opts.resume) {
+    const { liveCard: _asked, ...page } = params, there = openTabOfSite(String(params.url), tabs.value.tabs);
+    await applyViewParams(there ? { tabId: there } : page, opts);
+    const id = tabs.value.activeId;
+    if (id) cardEditAsked.value = { tabId: id, ...(wish ? { want: wish } : {}) };
+    return;
   }
   if (typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url) && validSelector(params.popElement)) {
     return applyElementPop(params.url, params.popElement, opts);

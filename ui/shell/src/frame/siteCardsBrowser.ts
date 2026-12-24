@@ -2,6 +2,7 @@
 // its tab only while this lab is on. The switch is a core setting the Browser cannot read, so the shell tells every Browser frame: a
 // `labs.sitecards {on}` command when the lab changes, and to a new Browser document once it is ready while the lab is on (the same
 // path as Closed tabs in the sidebar, closedTabsBrowser.ts). A Browser that never hears it reads no page and answers no card.
+// Builder hears it too: it offers "Live card" among the things to make only while the lab is on (apps/builder/src/core/liveCard.ts).
 import { labSiteCards } from "../state/labSignals";
 import { wireLabBroadcast } from "./labBroadcast";
 import { BROWSER_APP } from "./premendedPortal";
@@ -14,5 +15,5 @@ let wired = false;
 export function wireSiteCardsBrowser(): void {
   if (wired) return;
   wired = true;
-  wireLabBroadcast(labSiteCards, SITE_CARDS_COMMAND, (id) => id === BROWSER_APP);
+  wireLabBroadcast(labSiteCards, SITE_CARDS_COMMAND, (id) => id === BROWSER_APP || id === "dev.mini.builder");
 }

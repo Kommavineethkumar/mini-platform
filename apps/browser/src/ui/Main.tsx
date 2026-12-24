@@ -467,7 +467,7 @@ export function Main() {
   useEffect(() => {
     if (!cardAsk || cardAsk.tabId !== tab?.id) return;
     cardEditAsked.value = null;
-    void editCard(cardAsk.tabId);
+    void editCard(cardAsk.tabId, cardAsk.want);
   }, [cardAsk, tab?.id]);
 
   // --- one-time wiring
@@ -1851,10 +1851,10 @@ export function Main() {
   }
 
   /** Live cards (Labs): make a card for the tab's site, or change the one it has. Loaded on first use, like the picker. */
-  async function editCard(tabId: string) {
+  async function editCard(tabId: string, want?: string) {
     cardShown.value = true;
     const flow = await import("../siteCardEdit").catch(() => null);
-    if (!flow || !(await flow.openCardDraft(tabId))) mini.ui.toastError("This page can't have a live card.");
+    if (!flow || !(await flow.openCardDraft(tabId, want))) mini.ui.toastError("This page can't have a live card.");
   }
 
   /** Copy the tab's page to build an action on. Loaded on first use, like the picker below. */
