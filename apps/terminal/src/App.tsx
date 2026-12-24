@@ -1,4 +1,4 @@
-import type { ComponentType } from "preact";
+import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
 import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, Spinner, textPx } from "@mini/kit";
@@ -32,6 +32,7 @@ import { syncKeepShells } from "./keepShells";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 import { resolvePath, type FileLink } from "./shellint";
 import { useSetups, type PaneStart, type Setups } from "./setupsLab";
+import { useTeamShare, type TeamShareApp } from "./teamShare";
 import { SCHEME_IDS, followPackGround, type SchemeId } from "./theme";
 import { SEAM_UNDO, SEAM_UPDATE, createTermLandings, placeSeams, reportPaste, seamSession, termSeamUndo, termSeamUpdate, type ShellNow, type TermSeamDeps } from "./seams";
 
@@ -439,6 +440,8 @@ export function App() {
 
   /** Labs: Commands in this session, Errors you can open, Open what just started and the others that read a command (commandLabs.tsx). */
   const commandLabs = useRef<CommandLabs | null>(null);
+  /** Sharing a command with the workspace (teamShare.tsx). */
+  const teamShare = useRef<TeamShareApp | null>(null);
   /** Labs: Project set-ups (setupsLab.tsx). */
   const setups = useRef<Setups | null>(null);
   /** Goes up when a list sends commands to the snippet form, so an open one starts again with them; nothing else restarts it. */
@@ -468,7 +471,7 @@ export function App() {
   }, []);
 
   const newLive = useCallback((scheme?: SchemeId, cwd?: string): LiveSession =>
-    new LiveSession(screen.current!, { dark: mini.theme === "dark", settings: settingsRef.current, os: OS, hooks: hooks(), ...(scheme ? { scheme } : {}), ...(cwd ? { cwd } : {}) }), [hooks]);
+    new LiveSession(screen.current!, { dark: mini.theme === "dark", settings: settingsRef.current, os: OS, hooks: hooks(), keepLog: !!teamShare.current?.canShare, ...(scheme ? { scheme } : {}), ...(cwd ? { cwd } : {}) }), [hooks]);
   /** A socket to a host session. `after` is the stream position this view's screen has reached, so the host sends only what followed. */
   const link = (id: string, after?: number | null) => new PtyLink(mini.wsUrl(`/api/v1/ws/pty/${encodeURIComponent(id)}`, after != null ? { after } : undefined));
   /** Sessions this view closed. The host forgets them, but a list fetched before the close can still name one: never bring it back. */
@@ -1523,9 +1526,17 @@ export function App() {
     else if (was && run && was.id === activeId && was.since === run.since) setCmdSaid(commandSaid(run));
   }, [activeId, run]);
   const pill = run ? cmdPill(run, Math.max(clock, run.since)) : null;
+  const showTerminal = (id: string) => { if (chatPanesRef.current.has(id)) setChat(id, false); };
+  const broadcasting = () => !!(activeRef.current && tabOf(tabsRef.current, activeRef.current)?.broadcast);
+  const team = useTeamShare({
+    session: activeLive, activeId, over: compact, shellIntegration: () => settingsRef.current.shellIntegration, broadcasting, showTerminal, opening: () => commandLabs.current?.hide(),
+  });
+  teamShare.current = team;
+  // What was run is remembered (in memory, here) only where the last command can be shared.
+  useEffect(() => { live.current.forEach((s) => { s.keepLog(team.canShare); }); }, [team.canShare]);
   const lists = useCommandLabs({
     activeId, session: activeLive, settings: () => settingsRef.current, over: compact, snippets, openSnippet: (draft) => { snipForm.current++; openSnippets(draft); }, openFile: openFileLink, openLink,
-    showTerminal: (id) => { if (chatPanesRef.current.has(id)) setChat(id, false); },
+    showTerminal, broadcasting, share: team.canShare ? team.shareEntry : undefined, opening: team.hide,
   });
   commandLabs.current = lists;
   const setupsLab = useSetups({
@@ -1554,8 +1565,10 @@ export function App() {
       )}
       {activeId && !chatPanes.has(activeId) && <IconButton icon="search" label={`Find in this session (${sk("find")})`} onClick={openFind} />}
       {/* ⋯ is the last control: splits, history, snippets, export and the settings dialogs live behind it. */}
-      <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreMenu}
-        onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMoreMenu({ x: Math.max(8, r.right - menuWidth()), y: r.bottom + 4 }); }} />
+      <span class="moredot" data-new={team.unseen ? "" : undefined}>
+        <IconButton icon="more" label={team.unseen ? `More. ${team.unseen} new from your team` : "More"} haspopup="menu" expanded={!!moreMenu}
+          onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMoreMenu({ x: Math.max(8, r.right - menuWidth()), y: r.bottom + 4 }); }} />
+      </span>
     </>
   );
 
@@ -1719,8 +1732,9 @@ export function App() {
       </main>
 
       {lists.panel}
+      {team.panel}
       {/* One column at a time: an open list stands where the sessions are, which the tabs still reach. */}
-      {!compact && !lists.open && (
+      {!compact && !lists.open && !team.open && (
         <aside class="side" aria-label="Sessions" data-mini-region="sessions" data-mini-region-label="Sessions">
           <div class="head" data-mini-region="sessions/header" data-mini-region-label="Sessions header"><span>Sessions</span>{!!sessions?.length && <span class="count">{sessions.length}</span>}</div>
           <div class="list" ref={sideListRef} data-mini-region="sessions/list" data-mini-region-label="Session list">
@@ -1774,6 +1788,7 @@ export function App() {
           </Dialog>)}
 
       {setupsLab.dialog}
+      {team.dialog}
 
       {newMenu && (
         <ProfileMenu x={newMenu.x} y={newMenu.y} profiles={profiles} onClose={() => setNewMenu(null)}
@@ -1797,10 +1812,17 @@ export function App() {
           </>}
           {broadcastable && tab && <MenuItem icon="speaker" onClick={() => { setMoreMenu(null); toggleBroadcast(tab.key); }} shortcut={sk("broadcast")}>{tab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>}
           {setupsLab.rows(() => setMoreMenu(null), noStart)}
-          {(activeId || broadcastable) && <MenuSep />}
-          <MenuItem icon="gear" onClick={() => { setMoreMenu(null); setProfilesOpen(true); }}
-            sub={profilesState === "loading" ? "Loading saved Terminal profiles…" : profilesState === "unavailable" ? "Couldn’t load saved profiles. Open to retry." : undefined}>Terminal profiles…</MenuItem>
-          <MenuItem icon="agent" onClick={() => { setMoreMenu(null); setAgentsOpen(true); }}>Agent commands…</MenuItem>
+          {team.on && <>
+            {(activeId || broadcastable) && <MenuSep />}
+            {activeId && team.canShare && <MenuItem icon="share" onClick={() => { setMoreMenu(null); team.shareLast(); }}>Share the last command…</MenuItem>}
+            <MenuItem icon="users" onClick={() => { setMoreMenu(null); team.toggle(); }} check={team.open} sub={team.unseen ? `${team.unseen} new` : undefined}>Shared by your team</MenuItem>
+          </>}
+          {(activeId || broadcastable || team.on) && <MenuSep />}
+          <Folded fold={team.on}>
+            <MenuItem icon="gear" onClick={() => { setMoreMenu(null); setProfilesOpen(true); }}
+              sub={profilesState === "loading" ? "Loading saved Terminal profiles…" : profilesState === "unavailable" ? "Couldn’t load saved profiles. Open to retry." : undefined}>Terminal profiles…</MenuItem>
+            <MenuItem icon="agent" onClick={() => { setMoreMenu(null); setAgentsOpen(true); }}>Agent commands…</MenuItem>
+          </Folded>
         </Popover>
       )}
 
@@ -1825,6 +1847,7 @@ export function App() {
           find={() => { setMenu(null); openFind(); }}
           ask={() => { setMenu(null); askAgent(); }}
           saveSnippet={() => { setMenu(null); openSnippets(selectionRef.current.trim()); }}
+          share={team.canShare ? () => { setMenu(null); team.shareText(selectionRef.current); } : undefined}
           copyOutput={activeId && cmdRuns[activeId]?.took !== undefined ? () => { setMenu(null); void copyLastOutput(); } : undefined}
           clear={() => { setMenu(null); activeLive()?.clear(); activeLive()?.focus(); }}
           history={() => { setMenu(null); openHistory(); }}
@@ -1870,6 +1893,13 @@ function useLandAfterMore(more: boolean) {
   return mark;
 }
 
+/** Rows of a menu that wait behind More… while `fold`: the team's rows need their place. */
+function Folded({ fold, children }: { fold: boolean; children: ComponentChildren }) {
+  const [more, setMore] = useState(false);
+  const mark = useLandAfterMore(more);
+  return fold && !more ? <MenuItem icon="more" onClick={() => setMore(true)}>More…</MenuItem> : <><span ref={mark} hidden />{children}</>;
+}
+
 /** Profiles shown before More…; the rest and the Split right rows wait behind it. */
 const PROFILES_AT_REST = 7;
 
@@ -1901,6 +1931,8 @@ function TerminalMenu(p: {
   copy: () => void; paste: () => void; find: () => void; ask: () => void; saveSnippet: () => void; openCall?: () => void;
   /** Copy what the last finished command printed; offered in Copy's place when nothing is selected. */
   copyOutput?: () => void;
+  /** Share the selection with the workspace; absent where that is not possible. */
+  share?: () => void;
   clear: () => void; history: () => void; snippets: () => void; splitRight: () => void; splitDown: () => void; exportOutput: () => void;
   /** Out of the terminal to the row of tabs: Tab is the shell's, so the row shows the key that leaves. */
   leave: () => void;
@@ -1918,6 +1950,7 @@ function TerminalMenu(p: {
       {p.selected && <>
         <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the agent</MenuItem>
         <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>
+        {p.share && <MenuItem icon="share" onClick={p.share}>Share selection…</MenuItem>}
       </>}
       {p.openCall && <MenuItem icon="term" onClick={p.openCall} sub="Nothing runs until you confirm there">Open in Mini's bar</MenuItem>}
       {!more ? <MenuItem icon="more" onClick={() => setMore(true)}>More…</MenuItem> : <>

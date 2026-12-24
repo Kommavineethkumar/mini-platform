@@ -58,6 +58,12 @@ export interface CommandLabsDeps {
   openLink(url: string): void;
   /** Chat is showing in the pane: show its terminal. */
   showTerminal(id: string): void;
+  /** Typing in the pane in front goes to the other panes of its tab too. */
+  broadcasting(): boolean;
+  /** Share one with the workspace; absent where that is not possible. */
+  share: ((e: CmdEntry) => void) | undefined;
+  /** A list opens, so what else stands at the right goes. */
+  opening(): void;
 }
 
 export interface CommandLabs {
@@ -66,6 +72,8 @@ export interface CommandLabs {
   /** A list is open beside or over the terminal. */
   open: boolean;
   toggleCommands(): void;
+  /** Close the list, for another that takes its place. The keyboard is left alone. */
+  hide(): void;
   /** Settings may have changed. */
   refresh(): void;
   /** A session's log changed (live.ts `onLogChange`). */
@@ -100,7 +108,7 @@ export function useCommandLabs(d: CommandLabsDeps): CommandLabs {
   const changed = useCallback(() => bus.fire(), [bus]);
   /** A list takes the keyboard when the person opens it, not when another tab comes to the front. */
   const takeFocus = useRef(false);
-  const openPanel = (w: "commands" | "problems") => { takeFocus.current = true; void loadPanels().then(() => setWhich(w), () => mini.ui.toastError("Could not open the list. Try again.")); };
+  const openPanel = (w: "commands" | "problems") => { takeFocus.current = true; now.current.opening(); void loadPanels().then(() => setWhich(w), () => mini.ui.toastError("Could not open the list. Try again.")); };
   const close = useCallback(() => { setWhich(null); now.current.session()?.focus(); }, []);
   /** A list or the filter went away by itself: the terminal gets the keyboard only if that had it, never from another field or window. */
   const toTerminal = () => {
@@ -140,11 +148,12 @@ export function useCommandLabs(d: CommandLabsDeps): CommandLabs {
       return <FilterView key={`${filtering.id}/${filtering.n}`} session={session} log={log} n={filtering.n} rect={rect} onLogs={(fn) => bus.on(fn)} onClose={closeFilter} />;
     },
     toggleCommands: () => { if (which === "commands") close(); else openPanel("commands"); },
+    hide: () => setWhich(null),
     button: d.activeId && (errors || sites) ? <>
       {sites && <SitesButton key={d.activeId} bus={bus} read={read} short={d.over} onOpen={(url) => now.current.openLink(url)} />}
       {errors && <ProblemsButton bus={bus} read={read} short={d.over} open={which === "problems"} onPress={() => (which === "problems" ? close() : openPanel("problems"))} />}
     </> : null,
-    panel: !shown || !d.activeId ? null : which === "commands" ? <CommandsPane key={d.activeId} {...frame} onFilter={canFilter ? openFilter : undefined} /> : <ProblemsPane key={d.activeId} {...frame} />,
+    panel: !shown || !d.activeId ? null : which === "commands" ? <CommandsPane key={d.activeId} {...frame} onFilter={canFilter ? openFilter : undefined} onShare={d.share} /> : <ProblemsPane key={d.activeId} {...frame} />,
   };
 }
 
@@ -182,7 +191,20 @@ function useOpening(p: PaneProps): boolean {
   return opening.current;
 }
 
-function CommandsPane(p: PaneProps & { onFilter: ((e: CmdEntry) => void) | undefined }) {
+/** Put a command at a session's prompt without Enter. False when it was not put there, and the person has been told why. */
+export async function putAtPrompt(pane: LiveSession, command: string, broadcasting: boolean, before: () => void): Promise<boolean> {
+  const no = (why: string) => { mini.ui.toast(why); return false; };
+  const is = pane.callTypeNow(false);
+  if (!is.accepting) return no("This shell is not connected. Nothing was put at the prompt");
+  if (is.fullscreen || is.running || is.secret) return no("A program is running in this terminal. Nothing was put at the prompt");
+  // Without bracketed paste a shell runs each line as it arrives, and this promises that nothing runs. While typing goes to every
+  // pane, one of the others may be such a shell.
+  if (command.includes("\n") && (broadcasting || !pane.term.modes.bracketedPasteMode)) return no(`This command has several lines, and ${broadcasting ? "another pane" : "this shell"} would run them at once. Copy it instead`);
+  before();
+  return pane.pasteText(command);
+}
+
+function CommandsPane(p: PaneProps & { onFilter: ((e: CmdEntry) => void) | undefined; onShare: ((e: CmdEntry) => void) | undefined }) {
   useLogs(p.bus);
   const opening = useOpening(p);
   const Panel = panels?.CommandsPanel;
@@ -206,16 +228,9 @@ function CommandsPane(p: PaneProps & { onFilter: ((e: CmdEntry) => void) | undef
     const n = lineCount(out.text);
     void copy(out.text, `Copied ${n} ${n === 1 ? "line" : "lines"}${out.cut ? ". The rest had scrolled out of the terminal" : ""}`);
   };
-  const putAtPrompt = async (e: CmdEntry) => {
+  const toPrompt = async (e: CmdEntry) => {
     const pane = session();
-    if (!pane || e.command === null) return;
-    const is = pane.callTypeNow(false);
-    if (!is.accepting) { mini.ui.toast("This shell is not connected. Nothing was put at the prompt"); return; }
-    if (is.fullscreen || is.running || is.secret) { mini.ui.toast("A program is running in this terminal. Nothing was put at the prompt"); return; }
-    // Without bracketed paste a shell runs each line as it arrives, and this row promises that nothing runs.
-    if (e.command.includes("\n") && !pane.term.modes.bracketedPasteMode) { mini.ui.toast("This command has several lines, and this shell would run them at once. Copy it instead"); return; }
-    terminal();
-    if (!(await pane.pasteText(e.command)) || session() !== pane) return;
+    if (!pane || e.command === null || !(await putAtPrompt(pane, e.command, d().broadcasting(), terminal)) || session() !== pane) return;
     if (p.over) p.close(); else pane.focus();
   };
   const saveSnippet = (commands: string[]) => {
@@ -228,7 +243,8 @@ function CommandsPane(p: PaneProps & { onFilter: ((e: CmdEntry) => void) | undef
   };
   return (
     <Panel cover={s?.covering ? maskedText : undefined} entries={log?.log.entries ?? []} shell={heard ? "ready" : d().settings().shellIntegration ? "silent" : "off"} over={p.over} focus={opening}
-      onGo={go} onCopyCommand={(e) => void copy(e.command ?? "", "Copied")} onCopyOutput={copyOutput} onPutAtPrompt={(e) => void putAtPrompt(e)}
+      onGo={go} onCopyCommand={(e) => void copy(e.command ?? "", "Copied")} onCopyOutput={copyOutput} onPutAtPrompt={(e) => void toPrompt(e)}
+      {...(p.onShare ? { onShare: p.onShare } : {})}
       {...(p.onFilter ? { onFilterOutput: (e: CmdEntry) => { if (p.over) p.close(); p.onFilter?.(e); } } : {})}
       onSaveSnippet={saveSnippet} onCopySteps={(c) => void copy(asSteps(c), `Copied ${c.length} ${c.length === 1 ? "step" : "steps"}`)} onClose={p.close} />
   );

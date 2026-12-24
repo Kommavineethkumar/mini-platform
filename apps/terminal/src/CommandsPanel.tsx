@@ -1,13 +1,10 @@
 // Labs: Commands in this session. What was run in the pane with the keyboard, newest first: pressing one goes to it in the
 // output, its small menu copies it or puts it back at the prompt, and Select turns several into a snippet or a list of steps.
 // Everything shown is the in-memory log of this session (cmdLog.ts); nothing here runs a command.
-import { Button, Chip, EmptyPanel, Icon, ListRow, MenuItem, Popover, ago } from "@mini/kit";
+import { Button, Chip, EmptyPanel, Icon, ListRow, MenuItem, Popover } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { byFolder, ending, endingLine, failed, inRunOrder, listed, shortCommand, untoldReason, type CmdEntry } from "./cmdLog";
-import { PathHead, SidePanel } from "./SidePanel";
-
-/** `ago` for the middle of a line: "just now", "yesterday". */
-const since = (ms: number, now: number) => ago(ms, now).replace(/^(?:Just now|Yesterday)$/, (s) => s.toLowerCase());
+import { PathHead, SidePanel, since } from "./SidePanel";
 
 /** A search field is worth its space from this many commands on. */
 export const SEARCH_FROM = 9;
@@ -28,6 +25,8 @@ export interface CommandsPanelProps {
   cover?: ((text: string) => string) | undefined;
   /** Labs, Only the lines that match: read its output through a filter. Absent while that is off. */
   onFilterOutput?(e: CmdEntry): void;
+  /** Share it with the workspace. Absent in a personal workspace and for people who may only look. */
+  onShare?(e: CmdEntry): void;
   /** Open the snippet form with these commands; false when they were not taken (the person has been told why). */
   onSaveSnippet(commands: string[]): boolean;
   onCopySteps(commands: string[]): void;
@@ -125,6 +124,7 @@ export function CommandsPanel(p: CommandsPanelProps) {
           <MenuItem icon="doc" onClick={pick(p.onCopyOutput)}>Copy output</MenuItem>
           {p.onFilterOutput && <MenuItem icon="filter" onClick={pick(p.onFilterOutput)}>Filter the output…</MenuItem>}
           {menuEntry.command !== null && <MenuItem icon="term" onClick={pick(p.onPutAtPrompt)} sub="It does not run until you press Enter">Put at the prompt</MenuItem>}
+          {p.onShare && <MenuItem icon="share" onClick={pick(p.onShare)}>Share…</MenuItem>}
         </Popover>
       )}
     </SidePanel>
