@@ -159,11 +159,21 @@ describe("taking it back", () => {
     const off = { ...room(), remove: vi.fn(async () => { throw new Error("secret /Users/me"); }) };
     expect((await undoAsked({ id: "e1", version: 7 }, BOARD, off)).message).toBe("Could not take that event off your schedule. Try again.");
   });
-  it("is answered to an app only, once the screen is ready", async () => {
-    expect((await runUndo({ id: "e1", version: 7 }, { kind: "user" })).message).toContain("Only the app");
+  it("the person takes back one that is for nobody's task, and none that an app keeps", async () => {
+    const mine = room(7, { value: withoutAbout(block) });
+    expect(await undoAsked({ id: "e1", version: 6 }, null, mine)).toMatchObject({ removed: false, message: expect.stringContaining("changed after it was added") });
+    expect(await undoAsked({ id: "e1", version: 7 }, null, mine)).toEqual({ removed: true });
+    expect(await undoAsked({ id: "e1", version: 7 }, null, room())).toMatchObject({ removed: false });
+  });
+  it("is answered to an app and to the person, never to an assistant, once the screen is ready", async () => {
+    expect((await runUndo({ id: "e1", version: 7 }, { kind: "agent" })).message).toContain("Only you, or the app");
+    expect((await runUndo({ id: "e1", version: 7 }, { kind: "user" }, 5, 1, "t1")).message).toContain("Only you, or the app");
+    expect((await runUndo({ id: "e1", version: 7 }, { kind: "user" }, 5, 1)).message).toContain("still opening");
     expect((await runUndo({ id: "e1", version: 7 }, { kind: "app", appId: BOARD }, 5, 1)).message).toContain("still opening");
     bindUndoer(async (_input, app) => ({ removed: app === BOARD }));
     expect(await runUndo({ id: "e1", version: 7 }, { kind: "app", appId: BOARD }, 5, 1)).toEqual({ removed: true });
+    bindUndoer(async (_input, app) => ({ removed: app === null }));
+    expect(await runUndo({ id: "e1", version: 7 }, { kind: "user" }, 5, 1)).toEqual({ removed: true });
     bindUndoer(null);
   });
 });
