@@ -6,7 +6,8 @@ body { overflow: hidden; background: var(--ground); }
   display: flex; flex-direction: column; height: 100%; min-width: 0; position: relative;
   background: var(--ground); color: var(--ink);
 }
-.br .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; }
+/* On the body, not on .br: some dialogs are drawn outside it, and their main button looks like every other one. */
+body .btn.primary:not(:disabled) { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; }
 
 /* Toolbar: crisp 38px bar, 28px controls, 7px-radius URL input */
 .br-bar { height: 38px; flex: none; display: flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-2); background: var(--ground); border-bottom: 1px solid var(--hair); position: relative; }
