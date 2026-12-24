@@ -55,7 +55,7 @@ export function TeamChats({ c, door, page, onOpenChat }: TeamChatsProps) {
   return <>
     {page && (host && door.door ? <Page key={key} c={c} host={host} door={door.door} pick={pick} onPick={setPick} onOpenChat={onOpenChat} onUpdate={(id) => door.door?.share(id)} onTold={door.noted} />
       : <div class="ag-scroll"><EmptyPanel fill icon="users" title="Shared chats are for teams" body="This workspace is only yours. Switch to a team workspace or project in Mini's sidebar to see the chats shared there." /></div>)}
-    {host && door.sharing && <ShareChat key={door.sharing} host={host} chatId={door.sharing} onClose={door.closeSharing} onDone={(chat, updated, missed) => {
+    {host && door.sharing && <ShareChat key={`${door.sharing} ${door.answer ?? ""}`} host={host} chatId={door.sharing} {...(door.answer === undefined ? {} : { answer: door.answer })} onClose={door.closeSharing} onDone={(chat, updated, missed) => {
       door.closeSharing();
       setPick((now) => page ? chat.id : now);
       try { c.mini.ui.toast(updated ? `Updated “${chat.title}”` : `Shared “${chat.title}” with ${host.team}`); if (missed) c.mini.ui.toast(missed); } catch { /* outside the shell */ }

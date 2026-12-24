@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import type { CapabilityGuide } from "@mini/types";
 import manifest from "../manifest.json";
@@ -252,7 +252,7 @@ describe("platform worker", () => {
         "schedule/set": () => ({ schedule: { id: "reminder-x", describe: "said", nextAt: times.nextAt } }),
         "schedule/list": () => ({ schedules: [{ id: "reminder-x", action: "platform.reminder.fire.v1", describe: "said", nextAt: times.nextAt, input: { id: "x" } }] }),
       });
-      const listed = async () => (await run<{ reminders: Args[] }>("platform.reminder.list.v1", {}, x.c)).reminders[0]!;
+      const listed = async () => (await run<{ reminders: Args[] }>("platform.reminder.list.v1", {}, x.c)).reminders[0];
       const fire = async (now: string, kind = "app") => { vi.setSystemTime(T(now)); (x.c as unknown as { actor: unknown }).actor = { kind, appId: "dev.mini.platform" }; return (await run<{ shown: boolean }>("platform.reminder.fire.v1", { id: "x" }, x.c)).shown; };
       return { ...x, kept, times, listed, fire };
     };
@@ -435,6 +435,9 @@ describe("platform worker", () => {
     });
   });
   it("an earlier reminder comes back as it was: one changed, or taken off", async () => {
+    // Both ways back count from now, so the clock stands still between them.
+    vi.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
+    onTestFinished(() => { vi.useRealTimers(); });
     const day = 86_400_000, first = Math.ceil(Date.now() / day) * day + 7 * day + 9 * 3_600_000;
     for (const was of [
       { text: "Pay rent", at: first, again: { repeats: "month", day: new Date(first).getUTCDate(), minute: 9 * 60 + 330, zone: 330 } }, { text: "Call mum", at: first, about: { app: "dev.mini.notes", params: { noteId: "n1" } } },

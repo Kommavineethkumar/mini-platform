@@ -52,7 +52,7 @@ it("finds a goal by its words, opens its apps side by side, and lists none in th
   act(() => must(goals()[0]).click());
   await flush();
   expect(paletteOpen.value).toBe(false);
-  expect(open()).toEqual([["dev.mini.reader", { startWith: "sample" }], ["dev.mini.notes", { startWith: "note", title: "Notes from my reading" }]]);
+  expect(open()).toEqual([["dev.mini.reader", { startWith: "sample", path: "mini:reading-in-mini.pdf" }], ["dev.mini.notes", { startWith: "note", title: "Notes from my reading" }]]);
 });
 
 it("stays silent for a goal that cannot start here, and for words that are not one", async () => {
@@ -96,6 +96,10 @@ it("keeps six in sight after Skip for now, and the rest one press away in two gr
   expect(seen()).toHaveLength(START_GOALS.length);
   expect([...root.querySelectorAll("h3")].map((x) => x.textContent)).toEqual(["At work", "At home"]);
   expect(document.activeElement).toBe(seen()[GOALS_IN_SIGHT]);
+  act(() => must([...root.querySelectorAll("button")].find((b) => b.textContent === "Show fewer")).click());
+  await flush();
+  expect(seen()).toHaveLength(GOALS_IN_SIGHT);
+  expect(document.activeElement?.textContent).toBe("More things to do");
 });
 
 it("opens the goal although another read of the app list overtakes its own", async () => {
@@ -145,9 +149,8 @@ it("gives a workspace with no folder one, for a goal that works on files, and sa
   list.ids = ["dev.mini.editor", "dev.mini.terminal"];
   const has = (folder?: string) => ({ local: [{ id: "local:ws_1", name: "Personal", ...(folder ? { folder } : {}) }], accounts: [], active: { workspace: "local:ws_1" } }) as never;
   contexts.value = has();
-  const seed = vi.spyOn(api, "seedWorkspace").mockImplementation(async () => { expect(open()).toEqual([]); return { id: "local:ws_1", name: "Personal", folder: "/x" }; });
-  vi.spyOn(api, "contexts").mockResolvedValue(has("/x"));
-  vi.spyOn(api, "status").mockResolvedValue({ profile: "/home/pat/.mini" } as never);
+  const seed = vi.spyOn(api, "seedWorkspace").mockImplementation(async () => { expect(open()).toEqual([]); return { id: "local:ws_1", name: "Personal", folder: "/home/pat/.mini/workspaces/personal" }; });
+  vi.spyOn(api, "contexts").mockResolvedValue(has("/home/pat/.mini/workspaces/personal"));
   try {
     paletteOpen.value = true;
     act(() => render(h(Palette, {}), root));

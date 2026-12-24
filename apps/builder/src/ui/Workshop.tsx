@@ -222,7 +222,7 @@ export function Workshop({ store, onInstall, firstLook = false }: { store: Works
 
 function Author({ store, busy, onSubmit, firstLook = false }: { store: WorkshopStore; busy: boolean; onSubmit: (f: FrozenDraft) => void; firstLook?: boolean }) {
   const me = store.me();
-  const [templateId, setTemplateId] = useState(WORKSHOP_TEMPLATES[0]!.appId);
+  const [templateId, setTemplateId] = useState(WORKSHOP_TEMPLATES[0].appId);
   const [version, setVersion] = useState("1.0.0");
   const [site, setSite] = useState(false);
   const [host, setHost] = useState("tickets.example.internal");

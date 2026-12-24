@@ -54,7 +54,7 @@ export function contextsOf(content: string, text: string): { attachments: Contex
   let skill = false;
   for (const m of head.matchAll(CONTEXT_RE)) {
     if (m[1] === "skill") { skill = true; continue; } // a skill comes back from the "/name" when the message is sent again
-    attachments.push({ kind: m[1] as ContextAttachment["kind"], label: m[2]!, text: m[8]!.replace(/<\\\/context>/gi, "</context>"),
+    attachments.push({ kind: m[1] as ContextAttachment["kind"], label: m[2], text: m[8].replace(/<\\\/context>/gi, "</context>"),
       // A note goes back with its id and when it last changed, so a write to it is still guarded.
       ...(m[3] ? { refId: `beside:note:${m[3]}`, untrusted: true as const, ...(m[4] ? { updatedAt: Number(m[4]) } : {}) } : {}),
       ...(m[5] && m[6] ? pickedAgain(m[5], m[6], m[7], m[2] ?? "") : {}) });
@@ -74,7 +74,7 @@ export function rewindTo(conv: Conversation, itemId: string, runs: Readonly<Reco
   const expected: { text: string; target: boolean }[] = [];
   let targetKept = false;
   for (let i = idx; i < conv.items.length; i++) {
-    const it = conv.items[i]!;
+    const it = conv.items[i];
     if (it.kind !== "user") continue;
     const next = conv.items[i + 1];
     const run = next?.kind === "run" ? runs[next.runId] : undefined;
@@ -86,7 +86,7 @@ export function rewindTo(conv: Conversation, itemId: string, runs: Readonly<Reco
   const all = insertions(conv.history);
   if (expected.length > all.length) return { ok: false, reason: "Earlier messages were summarized, so this one can't be sent again from here." };
   const tail = all.slice(all.length - expected.length);
-  if (tail.some((t, k) => !carries(t.text, expected[k]!.text))) return { ok: false, reason: "This chat changed in a way that makes this message hard to take back. Send it as a new message instead." };
+  if (tail.some((t, k) => !carries(t.text, expected[k].text))) return { ok: false, reason: "This chat changed in a way that makes this message hard to take back. Send it as a new message instead." };
 
   let history: ModelMessage[] = conv.history.slice();
   const images = item.attachments?.filter((a) => a.kind === "image") ?? [];
@@ -95,7 +95,7 @@ export function rewindTo(conv: Conversation, itemId: string, runs: Readonly<Reco
   let ctx: { attachments: ContextAttachment[]; skill: boolean } = { attachments: [], skill: false };
   const first = tail[0];
   if (first) {
-    const m = conv.history[first.msg]!;
+    const m = conv.history[first.msg];
     if (first.block < 0 || typeof m.content === "string") history = conv.history.slice(0, first.msg);
     else {
       let start = first.block;

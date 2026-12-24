@@ -1,6 +1,7 @@
 // "Your own templates" (labs): dates and times in a note's words. Finds them in the styles people write (12 Dec 2026,
 // December 12, 12/12/26, 2026-12-12, 2026年12月12日, 14:30), says whether one is a given day, and writes another day the
 // same way. Pure: month and weekday names come from Intl, in the person's own language and in English.
+import { homeDates } from "@mini/types/region";
 
 export interface Day { y: number; m: number; d: number }
 type PartKind = "d" | "m" | "y" | "month" | "weekday" | "suffix";
@@ -11,7 +12,7 @@ export interface FoundDate { from: number; to: number; text: string; /** "month"
 interface Names { style: string[]; at: number }
 interface Words { months: string[][]; weekdays: string[][]; month: Map<string, Names>; weekday: Map<string, Names>; dmy: RegExp; mdy: RegExp; my: RegExp }
 
-const languages = (): string[] => { try { return [...(navigator.languages ?? []), navigator.language].filter(Boolean); } catch { return []; } };
+const languages = (): string[] => { try { return [homeDates(), ...(navigator.languages ?? []), navigator.language].filter((l): l is string => !!l); } catch { return []; } };
 const known = new Map<string, Words>();
 const plain = (s: string) => s.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
 const bare = (s: string) => s.normalize("NFC").replace(/\.$/, "").toLowerCase();

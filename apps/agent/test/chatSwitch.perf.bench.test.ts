@@ -143,7 +143,7 @@ describe("Agent chat switch Wave 4 baseline", () => {
 
     const t0 = performance.now();
     for (let i = 0; i < 40; i++) {
-      const id = h.convIds[i % h.convIds.length]!;
+      const id = h.convIds[i % h.convIds.length];
       const ok = await c.open(id);
       expect(ok).toBe(true);
     }
@@ -156,7 +156,7 @@ describe("Agent chat switch Wave 4 baseline", () => {
     for (let i = 0; i < 40; i++) {
       const start = (i % 5) * 15;
       for (let j = 0; j < 15; j++) {
-        blocksTotal += splitBlocks(h.markdownReplies[start + j]!).length;
+        blocksTotal += splitBlocks(h.markdownReplies[start + j]).length;
       }
     }
     const mdMs = performance.now() - tMd;
@@ -175,7 +175,7 @@ describe("Agent chat switch Wave 4 baseline", () => {
     expect(h.stats.kvGets).toBeLessThanOrEqual(10);
     expect(stateChanges).toBeLessThanOrEqual(50);
     // Markdown splitBlocks LRU must return identical cached array reference on repeat switches:
-    expect(splitBlocks(h.markdownReplies[0]!)).toBe(splitBlocks(h.markdownReplies[0]!));
+    expect(splitBlocks(h.markdownReplies[0])).toBe(splitBlocks(h.markdownReplies[0]));
     expect(blocksTotal).toBeGreaterThan(0);
   });
 });

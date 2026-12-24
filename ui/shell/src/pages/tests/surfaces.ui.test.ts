@@ -37,7 +37,7 @@ beforeAll(async () => {
 const posted = new WeakMap<object, unknown[]>();
 Object.defineProperty(HTMLIFrameElement.prototype, "contentWindow", {
   configurable: true,
-  get() { let l = posted.get(this); if (!l) posted.set(this, (l = [])); return { postMessage: (d: unknown) => { l!.push(d); } }; },
+  get() { let l = posted.get(this); if (!l) posted.set(this, (l = [])); return { postMessage: (d: unknown) => { l.push(d); } }; },
 });
 
 let root: HTMLDivElement;
@@ -64,6 +64,7 @@ describe("the surface picker", () => {
     await act(() => { render(h(SurfacePicker, { appId: APP, toast }), root); });
     expect(text()).toContain("Where it appears");
     for (const t of ["Status line", "Notes settings", "Sidebar footer"]) expect(text(), t).toContain(t);
+    expect(root.querySelector("select")?.getAttribute("aria-label")).toBe("Where Status line shows");
     const sw = root.querySelector('button[role="switch"][aria-label="Show Status line"]') as HTMLButtonElement;
     expect(sw.getAttribute("aria-checked")).toBe("true");
     await act(async () => { sw.click(); });

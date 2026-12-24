@@ -20,7 +20,7 @@ export interface WheelTurn { last: number; dir: 1 | -1; armed: boolean; turned: 
  */
 export function wheelTurn(s: WheelTurn | null, e: { time: number; dir: 1 | -1; atLimit: boolean }): { state: WheelTurn; act: "turn" | "hold" | "pass" } {
   const fresh = !s || e.time - s.last >= TURN_REST_MS || e.dir !== s.dir;
-  const state: WheelTurn = fresh ? { last: e.time, dir: e.dir, armed: e.atLimit, turned: false } : { ...s!, last: e.time };
+  const state: WheelTurn = fresh ? { last: e.time, dir: e.dir, armed: e.atLimit, turned: false } : { ...s, last: e.time };
   if (!state.armed) return { state, act: "pass" };
   if (state.turned) return { state, act: "hold" };
   return { state: { ...state, turned: true }, act: "turn" };

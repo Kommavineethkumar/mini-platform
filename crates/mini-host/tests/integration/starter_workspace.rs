@@ -19,7 +19,7 @@ async fn call(method: &str, url: String, token: Option<String>, body: Value) -> 
                 if let Some(auth) = &auth { request = request.header("Authorization", auth); }
                 request.call()
             } else {
-                let mut request = agent.post(&url);
+                let mut request = if method == "PATCH" { agent.patch(&url) } else { agent.post(&url) };
                 if let Some(auth) = &auth { request = request.header("Authorization", auth); }
                 request.send_json(body.clone())
             };
@@ -76,6 +76,11 @@ async fn shell_seed_is_private_idempotent_and_ready_for_apps() {
     let app = Some(token["token"].as_str().unwrap().to_owned());
     assert_eq!(call("POST", url(&seed), app.clone(), json!({})).await.0, 403);
 
+    assert_eq!(call("GET", url(&seed), app.clone(), json!({})).await.0, 403);
+    let (status, place) = call("GET", url(&seed), shell.clone(), json!({})).await;
+    assert_eq!((status, place), (200, json!({ "folder": profile.join("workspaces").join("personal") })));
+    assert!(!profile.join("workspaces").exists(), "asking makes nothing");
+
     let (status, workspace) = call("POST", url(&seed), shell.clone(), json!({})).await;
     assert_eq!(status, 200, "{workspace}");
     let dir = profile.join("workspaces/personal").canonicalize().unwrap();
@@ -130,6 +135,115 @@ async fn creation_requires_opt_in_and_preserves_custom_folders() {
     assert_eq!(status, 200, "{seeded}");
     assert!(std::path::Path::new(seeded["folder"].as_str().unwrap()).join("Welcome to Mini.md").is_file());
     assert_eq!(std::fs::read(existing.join("Scratchpad.md")).unwrap(), b"existing content");
+    assert!(seeded["folder"].as_str().unwrap().ends_with("seeded"), "a folder of its own: {seeded}");
     assert_eq!(call("POST", url("/local/workspaces/local:missing/seed"), shell, json!({})).await.0, 404);
     host.shutdown.shutdown();
+}
+
+/// A host with nothing in it, driven as the shell drives it.
+struct Mini {
+    temp: tempfile::TempDir,
+    host: mini_host::RunningHost,
+}
+
+impl Mini {
+    async fn new() -> Mini {
+        let temp = tempfile::tempdir().unwrap();
+        let host = HostBuilder::new(temp.path().join("profile")).memory_keystore().port(0).build().unwrap().serve().await.unwrap();
+        Mini { temp, host }
+    }
+    fn folder(&self, name: &str) -> std::path::PathBuf {
+        self.temp.path().join("profile/workspaces").join(name)
+    }
+    async fn ask(&self, method: &str, path: &str, body: Value) -> (u16, Value) {
+        call(method, format!("{}/api/v1{path}", self.host.url()), Some(self.host.shell_token.clone()), body).await
+    }
+    async fn workspace(&self, body: Value) -> String {
+        let (status, ws) = self.ask("POST", "/local/workspaces", body).await;
+        assert_eq!(status, 200, "{ws}");
+        ws["id"].as_str().unwrap().to_string()
+    }
+    /// Makes a workspace's folder, and answers its name. Where it goes was said before.
+    async fn seed(&self, id: &str) -> String {
+        let seed = format!("/local/workspaces/{id}/seed");
+        let (_, place) = self.ask("GET", &seed, json!({})).await;
+        let (status, ws) = self.ask("POST", &seed, json!({})).await;
+        assert_eq!(status, 200, "{ws}");
+        let folder = std::path::PathBuf::from(ws["folder"].as_str().unwrap());
+        assert_eq!(std::path::Path::new(place["folder"].as_str().unwrap()).canonicalize().unwrap(), folder);
+        assert!(folder.join("Welcome to Mini.md").is_file() && folder.join("Scratchpad.md").is_file());
+        assert_eq!(folder.parent().unwrap(), self.folder("").canonicalize().unwrap());
+        folder.file_name().unwrap().to_str().unwrap().to_string()
+    }
+    async fn made(&self, name: &str) -> (String, String) {
+        let id = self.workspace(json!({ "name": name })).await;
+        let folder = self.seed(&id).await;
+        (id, folder)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn every_workspace_gets_a_folder_of_its_own() {
+    let t = Mini::new().await;
+    for (name, folder) in [("Personal", "personal"), ("Garden", "garden"), ("GARDEN!", "garden-2"), ("Personal 2", "personal-2"), ("personal", "personal-3"), ("aux", "aux-workspace"), ("../..", "workspace")] {
+        assert_eq!(t.made(name).await.1, folder, "{name}");
+    }
+    // Pressed twice at once, one folder.
+    let id = t.workspace(json!({ "name": "Twice" })).await;
+    let seed = format!("/local/workspaces/{id}/seed");
+    let (a, b) = tokio::join!(t.ask("POST", &seed, json!({})), t.ask("POST", &seed, json!({})));
+    assert_eq!((a.0, &a.1["folder"]), (200, &b.1["folder"]));
+    assert!(!t.folder("twice-2").exists());
+    t.host.shutdown.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_rename_keeps_the_folder_and_asking_again_finds_it() {
+    let t = Mini::new().await;
+    let (id, folder) = t.made("Garden").await;
+    let at = format!("/local/workspaces/{id}");
+    assert_eq!(t.ask("PATCH", &at, json!({ "name": "Allotment" })).await.0, 200);
+    assert_eq!(t.seed(&id).await, folder);
+    // Taken away and asked for again: the same folder, with what is in it, though another "Garden" came meanwhile.
+    std::fs::write(t.folder("garden").join("Seeds.md"), "beans").unwrap();
+    assert_eq!(t.ask("PATCH", &at, json!({ "folder": null })).await.0, 200);
+    assert_eq!(t.made("Garden").await.1, "garden-2");
+    assert_eq!(t.seed(&id).await, folder);
+    assert_eq!(std::fs::read_to_string(t.folder("garden").join("Seeds.md")).unwrap(), "beans");
+    // Deleted outside Mini: made again in the same place.
+    std::fs::remove_dir_all(t.folder("garden")).unwrap();
+    assert_eq!(t.seed(&id).await, folder);
+    t.host.shutdown.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_folder_in_use_or_with_something_in_it_is_left_alone() {
+    let t = Mini::new().await;
+    std::fs::create_dir_all(t.folder("garden")).unwrap();
+    std::fs::write(t.folder("garden").join("mine.txt"), "mine").unwrap();
+    assert_eq!(t.made("Garden").await.1, "garden-2");
+    assert_eq!(std::fs::read_dir(t.folder("garden")).unwrap().count(), 1);
+    // A file by that name, and a folder that holds the one another workspace uses.
+    std::fs::write(t.folder("work"), "a file").unwrap();
+    assert_eq!(t.made("Work").await.1, "work-2");
+    std::fs::create_dir_all(t.folder("reading/papers")).unwrap();
+    t.workspace(json!({ "name": "Papers", "folder": t.folder("reading/papers") })).await;
+    assert_eq!(t.made("Reading").await.1, "reading-2");
+    // An empty one is as good as none.
+    std::fs::create_dir(t.folder("recipes")).unwrap();
+    assert_eq!(t.made("Recipes").await.1, "recipes");
+    t.host.shutdown.shutdown();
+}
+
+/// An older Mini kept no note of whose `personal` is. It is "Personal"'s while no workspace has it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_folder_an_older_mini_made_is_found_again() {
+    let t = Mini::new().await;
+    std::fs::create_dir_all(t.folder("personal")).unwrap();
+    std::fs::write(t.folder("personal").join("Scratchpad.md"), "mine").unwrap();
+    assert_eq!(t.made("Garden").await.1, "garden");
+    assert_eq!(t.made("Personal").await.1, "personal");
+    assert_eq!(std::fs::read_to_string(t.folder("personal").join("Scratchpad.md")).unwrap(), "mine");
+    assert_eq!(t.made("Personal").await.1, "personal-2");
+    t.host.shutdown.shutdown();
 }

@@ -1,5 +1,6 @@
 // "See your notes as cards" (labs, `labsCards`): what a card shows of a note, how the cards are grouped, and where each one
 // stands. Pure: no SDK, no DOM, so the place of every card is known before any of them is drawn and nothing jumps on a scroll.
+import { homeWeek } from "@mini/types/region";
 import { NOTE_KINDS, TASK_LINE, extractTags, isPictureLine, kindOf, noteOrder, titleSpan, withoutPictures, words, type NoteKind, type NoteView } from "../core";
 import { INLINE_RE, trimBareLinkTail } from "../inline";
 import { KIND_PLURAL } from "../kinds";
@@ -186,12 +187,7 @@ export interface Group { id: string; label: string; items: NoteView[]; /** The p
 const dayStart = (ms: number): number => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
 const shift = (day: number, by: number): number => { const d = new Date(day); d.setDate(d.getDate() + by); return d.getTime(); };
 /** The first day of the week where the person is, 0 for Sunday; Monday where the engine does not say. */
-export function weekStart(locale?: string): number {
-  try {
-    const l = new Intl.Locale(locale ?? new Intl.DateTimeFormat().resolvedOptions().locale) as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } };
-    return ((l.getWeekInfo?.() ?? l.weekInfo)?.firstDay ?? 1) % 7;
-  } catch { return 1; }
-}
+export const weekStart = (locale?: string): number => homeWeek(locale).first % 7;
 
 /** Which day group a time falls in: Today, Yesterday, This week, then each month by its name (with its year once that is another one). */
 export function dayGroups(now: number, firstDay = weekStart()): (ms: number) => { id: string; label: string } {
