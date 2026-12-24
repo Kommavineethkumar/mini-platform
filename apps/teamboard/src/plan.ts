@@ -30,7 +30,7 @@ export function weekStart(day: string): string {
 const minDay = (a: string, b: string): string => (a < b ? a : b);
 const maxDay = (a: string, b: string): string => (a > b ? a : b);
 
-function dayLabel(day: string, opts: Intl.DateTimeFormatOptions): string {
+export function dayLabel(day: string, opts: Intl.DateTimeFormatOptions): string {
   const [y, m, d] = day.split("-").map(Number);
   return new Date(Date.UTC(y!, m! - 1, d!)).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
 }

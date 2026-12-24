@@ -1456,7 +1456,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             </span>
           )}
         </section>
-        {mentionsOpen && !personal && <BoardMentions account={ctx.account??""} org={bare(ctx.org)} onOpen={openMention} defaultOpen onClosed={() => setMentionsOpen(false)} />}
+        {mentionsOpen && !personal && <BoardMentions account={ctx.account??""} org={bare(ctx.org)} people={data?.people} onOpen={openMention} defaultOpen onClosed={() => setMentionsOpen(false)} />}
       </div>
       {moreMenu && (
         <Popover x={moreMenu.x} y={moreMenu.y} width={240} label="Board actions" onClose={closeMore}>
@@ -1918,7 +1918,9 @@ function Card({ task, completed, alsoOn = "", quietDays, cardDefs, people, today
       {(!quietOwner || milestone || task.work || targetDate || due || task.commentCount > 0) && <span class="t-meta">
         {quietOwner && milestone && <MilestoneBadge title={milestone} />}
         {!quietOwner && <><AssigneeMark task={task} />
-        <span class="who">{isBotTask(task) ? `Bot · ${who}` : who}</span></>}
+        {isBotTask(task) ? <span class="who">{/^(a )?bot$/i.test(who) ? who : `Bot · ${who}`}</span>
+          : /^\S{15}/.test(who) ? <span class="who" title={who}>{who}</span>
+          : <span class="who words" title={who}>{who.split(/(\s+)/).map((w, i) => i % 2 ? w : <span key={i}>{w}</span>)}</span>}</>}
         {task.work && <WorkPill work={task.work} />}
         {(targetDate || due || task.commentCount > 0) && <span class="t-when">
           {targetDate ? <time class="due" dateTime={targetDate} title={`Target date ${targetDate}`}>Target {shortDay(targetDate)}</time>

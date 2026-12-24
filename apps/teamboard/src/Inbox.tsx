@@ -7,7 +7,7 @@ import { Component, createRef, type ComponentChildren, type RefObject } from "pr
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { ConversationHandle } from "@mini/sdk";
-import { AutoChunkSentinel, Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Segmented, Sheet, Spinner, TextArea, inShell } from "@mini/kit";
+import { AutoChunkSentinel, Avatar, Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Segmented, Sheet, Spinner, TextArea, inShell } from "@mini/kit";
 import { addressParts, botAddress, noticeText, userAddress, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem, type Message } from "@mini/types";
 import {
   KIND_LABEL, PAGE, addressLabel, byRecent, canWrite, conversationTitle, encodeMentions, filterConversations, lastLine, latestSeq,
@@ -43,8 +43,8 @@ const KIND_ICON: Record<ConversationKind, string> = { channel: "users", dm: "use
 
 function when(at: number, now = Date.now()): string {
   const d = new Date(at), today = new Date(now);
-  if (d.toDateString() === today.toDateString()) return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  return d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === today.toDateString()) return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return d.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 /** Match the saved message for members already named in this Inbox. Keep other excerpt text as supplied. */
@@ -575,9 +575,9 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
       </div>
       <search class="tb-in-tools" hidden={nothingYet && !q}>
         <div class="tb-in-search-row">
-          <input ref={searchRef} class="inp" type="search" aria-label="Search conversations by title or member" placeholder="Search by title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
-          {(convs.length > 0 || unreadOnly) && <Button size="sm" kind="ghost" pressed={unreadOnly} onClick={() => toggleAttention("unread")}>Unread</Button>}
-          {(draftRows.size > 0 || draftsOnly) && <Button size="sm" kind="ghost" pressed={draftsOnly} title="Drafts in this open Inbox" onClick={toggleDrafts}>Drafts</Button>}
+          <input ref={searchRef} class="inp" type="search" aria-label="Search conversations by title or member" placeholder="Search" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
+          {(convs.length > 0 || unreadOnly) && <Button size="sm" pressed={unreadOnly} onClick={() => toggleAttention("unread")}>Unread</Button>}
+          {(draftRows.size > 0 || draftsOnly) && <Button size="sm" pressed={draftsOnly} title="Drafts in this open Inbox" onClick={toggleDrafts}>Drafts</Button>}
         </div>
         {(kind !== "all" || new Set(convs.map((c) => c.kind)).size > 1) && <Segmented<KindFilter> label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />}
       </search>
@@ -611,7 +611,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
               <li key={c.id}>
                 <button type="button" class="tb-in-row" data-conversation={c.id} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={event => openFromRow(c.id, event)}
                   aria-label={`${KIND_LABEL[c.kind]}: ${title}${unread ? `, ${unread} unread` : ""}${localDraft ? ". Local draft" : ""}${archiveTime ? `. ${archiveTime.exact}` : ""}${line ? `. ${line}` : ""}`}>
-                  <span class="tb-in-icon" aria-hidden="true"><Icon name={KIND_ICON[c.kind]} size={14} /></span>
+                  <ConversationMark kind={c.kind} title={title} />
                   <span class="tb-in-main">
                     <span class="tb-in-top">
                       <span class="tb-in-title ell">{c.kind === "channel" ? `# ${title}` : title}</span>
@@ -621,7 +621,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
                         ? <time class="tb-in-time num" dateTime={archiveTime.iso} title={archiveTime.exact}>{archiveTime.label}</time>
                         : <span class="tb-in-time num">{c.head > 0 ? when(c.lastAt) : ""}</span>}
                     </span>
-                    <span class="tb-in-line ell">{line || (c.head > 0 ? " " : "No messages yet")}</span>
+                    <span class="tb-in-line ell">{(c.kind === "dm" && line.startsWith(`${title}: `) ? line.slice(title.length + 2) : line) || (c.head > 0 ? " " : "No messages yet")}</span>
                   </span>
                   {unread > 0 && <Badge kind="progress">{unread}</Badge>}
                 </button>
@@ -833,7 +833,7 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
             const button = event.currentTarget;
             onBack(event.detail === 0 && button instanceof HTMLElement && button.ownerDocument.activeElement === button);
           }} />}
-        <span class="tb-in-icon" aria-hidden="true"><Icon name={KIND_ICON[kind ?? "channel"]} size={14} /></span>
+        <ConversationMark kind={kind ?? "channel"} title={title} />
         <div class="tb-in-thread-title">
           <h2 class="ell">{kind === "channel" ? `# ${title}` : title || " "}</h2>
           {conv && <span class="tb-in-thread-sub muted ell">{kind === "dm" ? KIND_LABEL.dm : `${conv.members.length} member${conv.members.length === 1 ? "" : "s"}`}{conv.scope.kind !== "org" ? ` · ${SCOPE_WORDS[conv.scope.kind]}` : ""}</span>}
@@ -879,7 +879,7 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
         )}
         {status === "ready" && !items.length && <p class="tb-in-note">No messages yet. {member ? "Write the first one below." : ""}</p>}
         <ol class="tb-in-items">
-          {items.map((m) => <Row key={rowKey(m)} m={m} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined} onDm={onDm} />)}
+          {items.map((m, i) => <Row key={rowKey(m)} m={m} follows={kind !== "mail" && followsOn(items[i - 1], m)} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined} onDm={onDm} />)}
         </ol>
       </div>
       {status === "ready" && conv && (member
@@ -892,7 +892,7 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
 }
 
 const archivedMailTime = new Intl.DateTimeFormat(undefined, {
-  day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+  day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit",
 });
 const exactMailTime = new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeStyle: "long" });
 const archivedMailInboxTime = new Intl.DateTimeFormat(undefined, {
@@ -915,7 +915,21 @@ function MailHistoryTime({ at }: { at: number }) {
   </time>;
 }
 
-function Row({ m, me, names, kind, failed, onDm }: { m: ChatMessage; me: Address; names: Names; kind?: ConversationKind; failed?: string; onDm: (a: Address) => void }) {
+/** A direct message shows the person; a channel and mail show what they are. */
+function ConversationMark({ kind, title }: { kind: ConversationKind; title: string }) {
+  return kind === "dm" && title.trim()
+    ? <span class="tb-in-face" aria-hidden="true"><Avatar name={title} size={26} /></span>
+    : <span class="tb-in-icon" aria-hidden="true"><Icon name={KIND_ICON[kind]} size={14} /></span>;
+}
+
+const RUN_MS = 5 * 60_000;
+/** Whether a message carries straight on from the one above: same writer, a few minutes apart, so its name need not be said again. */
+export function followsOn(before: ChatMessage | undefined, m: ChatMessage): boolean {
+  return !!before && !before.notice && !m.notice && !before.pending && !m.pending && !!m.from && before.from === m.from &&
+    before.via === m.via && m.at - before.at >= 0 && m.at - before.at < RUN_MS;
+}
+
+function Row({ m, me, names, kind, failed, follows, onDm }: { follows: boolean; m: ChatMessage; me: Address; names: Names; kind?: ConversationKind; failed?: string; onDm: (a: Address) => void }) {
   // The portal's own line ("not delivered"): never shown as something a person wrote.
   if (m.notice) {
     return (
@@ -929,8 +943,10 @@ function Row({ m, me, names, kind, failed, onDm }: { m: ChatMessage; me: Address
   const who = m.from ? whoText(m.from, names, me) : "You";
   const host = m.from ? addressLabel(m.from, names).host : null;
   return (
-    <li class="tb-in-item" data-mine={mine ? "" : undefined} data-pending={m.pending ? "" : undefined} data-id={m.pending ? undefined : m.id}>
-      <div class="tb-in-meta">
+    <li class="tb-in-item" data-follows={follows ? "" : undefined} data-mine={mine ? "" : undefined} data-pending={m.pending ? "" : undefined} data-id={m.pending ? undefined : m.id}>
+      {!follows && <span class="tb-in-face" aria-hidden="true">{m.from && addressParts(m.from)?.kind !== "user"
+        ? <span class="agent-av"><Icon name="agent" size={14} /></span> : <Avatar name={m.from ? addressLabel(m.from, names).name : who} size={26} />}</span>}
+      <div class={follows ? "tb-in-meta sr-only" : "tb-in-meta"}>
         <span class="tb-in-who">{who}</span>
         {host && !mine && <span class="tb-in-host" title="On another portal">@{host}</span>}
         {!m.pending && m.via && <span class="tb-in-via">via {m.via}</span>}
@@ -1041,7 +1057,7 @@ function Composer({ cid, drafts, kind, subject: thread, people, onSend }: {
   return (
     <form class="tb-in-compose" onSubmit={(e) => { e.preventDefault(); void submit(e.submitter); }}>
       <span id="tb-in-keys" class="sr-only">Enter sends. Shift+Enter starts a new line.</span>
-      {kind === "mail" && <input class="inp tb-in-subject-input" aria-label="Subject" placeholder={thread ? `Subject (optional, the thread is "${thread}")` : "Subject (optional)"} value={subject} onInput={e => typeSubject(e.currentTarget.value)} onCompositionStart={() => beginComposition("subject")}
+      {kind === "mail" && <input class="inp tb-in-subject-input" aria-label="Subject" placeholder="Subject (optional)" title={thread ? `The thread is "${thread}"` : undefined} value={subject} onInput={e => typeSubject(e.currentTarget.value)} onCompositionStart={() => beginComposition("subject")}
         onCompositionEnd={e => { typeSubject(e.currentTarget.value); endComposition("subject"); }} />}
       <div class="tb-in-compose-row">
         <div class="tb-in-input">
