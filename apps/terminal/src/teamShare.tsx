@@ -292,7 +292,14 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
     const back = await f();
     if (back) { undo.current = [...undo.current.slice(-3), back]; mini.ui.toast(said, "Undo"); }
   });
-  const takeBack = (s: Pick<TeamShare, "key">) => undoable(() => room?.stop(s.key), event && s.key === book?.key ? "Stopped sharing. The event is still on your Schedule" : "Stopped sharing");
+  const takeBack = (s: Pick<TeamShare, "key">) => undoable(async () => {
+    const was = room?.list().find((x) => x.key === s.key), title = was ? shareTitle(was, 80) : room?.runbooks().find((b) => b.key === s.key)?.title;
+    const back = await room?.stop(s.key);
+    if (!back || !title) return back;
+    // The team's What changed list still holds this person's line with the command in it: a line for the same thing takes its place.
+    did("stopped sharing it", { key: s.key, title: "Something from Terminal" });
+    return async () => { await back(); did("shared it again", { key: s.key, title }); };
+  }, event && s.key === book?.key ? "Stopped sharing. The event is still on your Schedule" : "Stopped sharing");
   /** One that is open closes at the press: it is gone from the room before the answer comes. */
   const stop = (s: Pick<TeamShare, "key">) => { setReading(null); setBookAt((k) => (k === s.key ? null : k)); void takeBack(s); };
   const suggest = async (to: string, what: SuggestDraft) => {

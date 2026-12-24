@@ -64,7 +64,9 @@ export function withGoals(groups: PaletteGroup[], goals: readonly PaletteItem[],
   const at = groups.findIndex((g) => g.kind !== "calc" && g.kind !== "quicklink");
   if (at < 0) return [...groups, mine];
   const typed = words(query), said = query.trim().toLowerCase();
-  const own = (i: PaletteItem | undefined) => !!i && i.kind !== "agent" && i.kind !== "verb" && i.kind !== "web" && (names(i.title, typed) || !!OTHER_WORDS[i.id]?.includes(said));
+  // A whole sentence that found an installed app by what it is for: the goal opens that same app, so the app keeps its place.
+  const itsApp = (i: PaletteItem | undefined) => typed.length > 3 && i?.kind === "app" && goals.every((x) => startGoal(x.id.slice(GOAL_PREFIX.length))?.open.every((o) => i.id === o.app || i.id === `app:${o.app}`));
+  const own = (i: PaletteItem | undefined) => itsApp(i) || !!i && i.kind !== "agent" && i.kind !== "verb" && i.kind !== "web" && (names(i.title, typed) || !!OTHER_WORDS[i.id]?.includes(said));
   let to = at;
   // Two groups at most, so a common word ("focus") does not bury them.
   while (to < Math.min(groups.length, at + 2) && own(groups[to]?.items[0])) to++;

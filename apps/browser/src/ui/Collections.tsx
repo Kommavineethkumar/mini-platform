@@ -337,7 +337,7 @@ function Board({ c, viewerId, heading, tell, fail, line, onOpen, onOpenBackgroun
     {menu.at && menuCard && (
       <Popup x={menu.at.x} y={menu.at.y} width={ROW_MENU_WIDTH} label="Card actions" onClose={menu.close}>
         {onOpenBackground && <MenuItem icon="plus" onClick={() => { menu.close(); onOpenBackground(menuCard); }}>Open in new tab</MenuItem>}
-        {onOpenBeside && <MenuItem icon="split" onClick={() => { menu.close(); onOpenBeside(menuCard.url); }}>Open beside this tab</MenuItem>}
+        {onOpenBeside && <MenuItem icon="beside" onClick={() => { menu.close(); onOpenBeside(menuCard.url); }}>Open beside this tab</MenuItem>}
         <MenuItem icon="copy" onClick={() => { menu.close(); void copyAddress(menuCard.url); }}>Copy address</MenuItem>
         <MenuSep />
         <MenuItem icon="edit" onClick={() => { menu.close(); setNoting(menuCard.id); }}>{menuCard.note ? "Change note" : "Add a note"}</MenuItem>
