@@ -306,7 +306,17 @@ const out = await ctx.invoke("files.checkpoint.list.v1", {});
 | `path` | string |  |
 | `limit` | integer |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call files.checkpoint.list.v1`.
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `checkpoints` | list of objects |  |
+| `checkpoints[].id` | string |  |
+| `checkpoints[].path` | string |  |
+| `checkpoints[].label` | string |  |
+| `checkpoints[].size` | number | bytes. |
+| `checkpoints[].createdAt` | number | ms time. |
+| `checkpoints[].hash` | string | a mark of the text. |
 
 ## Compare checkpoint with current file
 
@@ -489,7 +499,15 @@ const out = await ctx.invoke("files.write.v1", { path: "todo.md", content: "Call
 | `createDirs` | boolean |  |
 | `expectedRevision` | string |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call files.write.v1`.
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` | string | where it is in the workspace. |
+| `bytes` | number | how much was written. |
+| `checkpointId` | string | the kept version of what was there before. |
+| `revision` | string | a mark of the new text, when expectedRevision was given. |
+| `undo` | object | How to take this change back: one of Files' own actions and its input, with what it does in a line. |
 
 ## Write several files
 
@@ -579,7 +597,13 @@ const out = await ctx.invoke("files.create.v1", { path: "todo.md" });
 | `path` (needed) | string |  |
 | `content` | string |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call files.create.v1`.
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` | string | where it is in the workspace. |
+| `bytes` | number | how much was written. |
+| `undo` | object | How to take this change back: one of Files' own actions and its input, with what it does in a line. |
 
 ## Create a workspace folder
 
@@ -599,7 +623,11 @@ const out = await ctx.invoke("files.folder.create.v1", { path: "todo.md" });
 | --- | --- | --- |
 | `path` (needed) | string |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call files.folder.create.v1`.
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` | string | where it is in the workspace. |
 
 ## Rename a workspace file or folder
 
@@ -620,7 +648,14 @@ const out = await ctx.invoke("files.rename.v1", { path: "todo.md", name: "Trip" 
 | `path` (needed) | string |  |
 | `name` (needed) | string |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call files.rename.v1`.
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` | string | where it is now. |
+| `from` | string | where it was. |
+| `trackingIncomplete` | boolean | true when bookmarks and kept versions still name the old place. |
+| `undo` | object | How to take this change back: one of Files' own actions and its input, with what it does in a line. |
 
 ## Move a workspace file or folder to Trash
 
@@ -642,7 +677,18 @@ const out = await ctx.invoke("files.trash.v1", { path: "todo.md" });
 | `expectedRevision` | string | Only a file whose text still has this revision, as files.read.v1 gives it. |
 | `expectedState` | string | Only an item nothing changed in since, as the undo of a copy names it. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call files.trash.v1`.
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `item` | object |  |
+| `item.id` | string | what files.trash.restore.v1 takes. |
+| `item.name` | string |  |
+| `item.from` | string | where it was. |
+| `item.kind` | string | file or dir. |
+| `item.size` | number | bytes. |
+| `item.trashedAt` | number | ms time. |
+| `undo` | object | How to take this change back: one of Files' own actions and its input, with what it does in a line. |
 
 ## Put an item back from Trash
 
@@ -662,7 +708,13 @@ const out = await ctx.invoke("files.trash.restore.v1", { id: "<its id>" });
 | --- | --- | --- |
 | `id` (needed) | string |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call files.trash.restore.v1`.
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` | string | where it is now. |
+| `from` | string | where it was. |
+| `keptBoth` | boolean | true when its name was taken, so it got another. |
 
 ## Copy a workspace file or folder
 
@@ -684,7 +736,16 @@ const out = await ctx.invoke("files.copy.v1", { path: "todo.md" });
 | `to` | string | The folder to copy into. Leave out to duplicate in place. |
 | `addToName` | string | Words added to the copy's name: with 2026-12-24, Plan.md is copied as Plan 2026-12-24.md. At most 80 characters. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call files.copy.v1`.
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` | string | where the copy is. |
+| `from` | string | what was copied. |
+| `files` | number | how many files. |
+| `bytes` | number |  |
+| `skipped` | number | how many were left out. |
+| `undo` | object | How to take this change back: one of Files' own actions and its input, with what it does in a line. |
 
 ## Move a workspace file or folder
 
@@ -705,7 +766,14 @@ const out = await ctx.invoke("files.move.v1", { path: "todo.md", to: "…" });
 | `path` (needed) | string |  |
 | `to` (needed) | string | The folder to move into. Empty for the workspace folder. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call files.move.v1`.
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` | string | where it is now. |
+| `from` | string | where it was. |
+| `trackingIncomplete` | boolean | true when bookmarks and kept versions still name the old place. |
+| `undo` | object | How to take this change back: one of Files' own actions and its input, with what it does in a line. |
 
 ## Tidy a folder
 
@@ -856,7 +924,18 @@ const out = await ctx.invoke("files.checkpoint.create.v1", { path: "todo.md" });
 | `path` (needed) | string |  |
 | `label` | string |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call files.checkpoint.create.v1`.
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `checkpoint` | object |  |
+| `checkpoint.id` | string |  |
+| `checkpoint.path` | string |  |
+| `checkpoint.label` | string |  |
+| `checkpoint.size` | number | bytes. |
+| `checkpoint.createdAt` | number | ms time. |
+| `checkpoint.hash` | string | a mark of the text. |
+| `deduplicated` | boolean | true when the newest kept version is the same, so none was added. |
 
 ## Restore file checkpoint
 
@@ -879,7 +958,15 @@ const out = await ctx.invoke("files.checkpoint.restore.v1", { id: "<its id>" });
 | `review.path` | string |  |
 | `review.currentHash` | string or null |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call files.checkpoint.restore.v1`.
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `restored` | boolean |  |
+| `path` | string |  |
+| `checkpointId` | string |  |
+| `safetyCheckpointId` | string | the kept version of what was there before. |
+| `undo` | object | How to take this change back: one of Files' own actions and its input, with what it does in a line. |
 
 ## Keep a folder as it is now
 

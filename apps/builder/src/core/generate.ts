@@ -201,7 +201,7 @@ export function scaffoldFiles(d: Draft): Record<string, string> {
       name: `@mini-app/${slug}`, version: d.version, private: true, type: "module",
       scripts: { dev: "vite", build: "vite build", typecheck: "tsc -p tsconfig.json --noEmit", test: "vitest run --passWithNoTests" },
       dependencies: { "@mini/kit": "workspace:*", "@mini/sdk": "workspace:*", "@mini/types": "workspace:*", preact: "10.29.8" },
-      devDependencies: { "@preact/preset-vite": "2.10.6", typescript: "5.9.3", vite: "7.3.7", vitest: "3.2.7" },
+      devDependencies: { typescript: "5.9.3", vite: "7.3.7", vitest: "3.2.7" },
     }, null, 2)}\n`,
     "tsconfig.json": `${JSON.stringify({ extends: "../../tsconfig.base.json", compilerOptions: { noImplicitAny: false }, include: ["src", "test", "*.ts"] }, null, 2)}\n`,
     "vite.config.ts": `import { defineMiniApp } from "@mini/sdk/vite";\n\nexport default defineMiniApp({ root: import.meta.dirname${hasView ? "" : ", headless: true"} });\n`,

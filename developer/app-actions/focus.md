@@ -8,19 +8,19 @@ A calm focus timer. Private, unless you let your team see when you are focusing,
 | --- | --- | --- |
 | [Session Digest](#session-digest) | Summary view: totals, focused minutes per day, categories and streak over the last days, built from the same records as focus.digest.list.v1. | Reads |
 | [Digest List](#digest-list) | Per-session records of completed focus blocks (title, category, links, planned and focused minutes, one-line summary), newest first. | Reads |
-| [Presets List](#presets-list) | Manage your private focus blocks. | Reads |
-| [Session Start](#session-start) | Manage your private focus blocks. | Changes |
-| [Session Status](#session-status) | Manage your private focus blocks. | Changes |
-| [Session Pause](#session-pause) | Manage your private focus blocks. | Changes |
-| [Session Resume](#session-resume) | Manage your private focus blocks. | Changes |
-| [Session Complete](#session-complete) | Manage your private focus blocks. | Changes |
-| [Session Cancel](#session-cancel) | Manage your private focus blocks. | Changes |
+| [Presets List](#presets-list) | The lengths offered when a focus block begins, each with a name. | Reads |
+| [Session Start](#session-start) | Starts a focus block with a name and a length in minutes, 25 when none is given. | Changes |
+| [Session Status](#session-status) | Says whether a focus block runs or is paused, what it is about, how much time is left and how many were finished today. | Changes |
+| [Session Pause](#session-pause) | Pauses the running focus block. | Changes |
+| [Session Resume](#session-resume) | Goes on with the paused focus block, with the time that was left. | Changes |
+| [Session Complete](#session-complete) | Ends the running or paused focus block as done, and counts it. | Changes |
+| [Session Cancel](#session-cancel) | Stops the running or paused focus block without counting it. | Changes |
 | [Bring back a cancelled block](#bring-back-a-cancelled-block) | Brings back the focus block you just cancelled, as it was: within 10 minutes of the cancel, only if no other block has started since, and a running block only while its time has not run out. | Changes |
 | [Add time to a focus block, or end it sooner](#add-time-to-a-focus-block-or-end-it-sooner) | Gives the running or paused focus block more minutes: 5 when no number is given. | Changes |
 | [Say what a focus block is about](#say-what-a-focus-block-is-about) | Changes the name of the running or paused focus block. | Changes |
 | [Keep my times to focus together](#keep-my-times-to-focus-together) | Focus hands over the times to focus together that the person said they are in for, so that the island can say when one begins. | Changes |
 | [Start the planned focus time](#start-the-planned-focus-time) | Start your own block for a time to focus together that has begun and that you said you are in for. | Changes |
-| [Presets Save](#presets-save) | Manage your private focus blocks. | Changes |
+| [Presets Save](#presets-save) | Replaces the lengths offered when a focus block begins. | Changes |
 
 **You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `focus.start` (Start a focus block), `share.text` (Focus on this) and `share.url` (Focus on this).
 
@@ -82,7 +82,7 @@ const out = await ctx.invoke("focus.digest.list.v1", {});
 
 `focus.presets.list.v1`
 
-Manage your private focus blocks.
+The lengths offered when a focus block begins, each with a name.
 
 **Changes nothing. Nobody is asked.**
 
@@ -96,13 +96,19 @@ const out = await ctx.invoke("focus.presets.list.v1", {});
 | --- | --- | --- |
 | `expectedWorkspace` | string |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call focus.presets.list.v1`.
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `presets` | list of objects |  |
+| `presets[].title` | string |  |
+| `presets[].minutes` | integer |  |
 
 ## Session Start
 
 `focus.session.start.v1`
 
-Manage your private focus blocks.
+Starts a focus block with a name and a length in minutes, 25 when none is given. Refused while another block runs or is paused.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -123,13 +129,29 @@ const out = await ctx.invoke("focus.session.start.v1", {});
 | `back` | object | From an app only: the view params that open the thing the block is about again in that app (docs/CONTRACT.md § 3.8), ids only. |
 | `linkedNoteId` | string |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call focus.session.start.v1`.
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `session` | object | The block that began. |
+| `session.title` | string |  |
+| `session.status` | "active", "paused", "completed", "cancelled" |  |
+| `session.startedAt` | string | ISO 8601, in UTC. |
+| `session.endsAt` | string | ISO 8601, in UTC. |
+| `session.durationMin` | number | minutes it was planned for. |
+| `session.remainingMs` | number | what is left while it is paused. |
+| `session.completedAt` | string | ISO 8601, in UTC. |
+| `session.category` | string |  |
+| `session.linkedTaskId` | string | the Board task it is for. |
+| `session.linkedNoteId` | string | the note it is about. |
+| `session.linkedHourId` | string | the Capital hour it is for. |
+| `undo` | object | How to take this change back: one of Focus' own actions and its input, with what it does in a line. |
 
 ## Session Status
 
 `focus.session.status.v1`
 
-Manage your private focus blocks.
+Says whether a focus block runs or is paused, what it is about, how much time is left and how many were finished today.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -143,13 +165,32 @@ const out = await ctx.invoke("focus.session.status.v1", {});
 | --- | --- | --- |
 | `expectedWorkspace` | string |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call focus.session.status.v1`.
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `status` | "idle", "active", "paused" | idle when no block runs or is paused. |
+| `session` | object | The running or paused block, else the last one. Left out when there was none. |
+| `session.title` | string |  |
+| `session.status` | "active", "paused", "completed", "cancelled" |  |
+| `session.startedAt` | string | ISO 8601, in UTC. |
+| `session.endsAt` | string | ISO 8601, in UTC. |
+| `session.durationMin` | number | minutes it was planned for. |
+| `session.remainingMs` | number | what is left while it is paused. |
+| `session.completedAt` | string | ISO 8601, in UTC. |
+| `session.category` | string |  |
+| `session.linkedTaskId` | string | the Board task it is for. |
+| `session.linkedNoteId` | string | the note it is about. |
+| `session.linkedHourId` | string | the Capital hour it is for. |
+| `remainingSeconds` | number | 0 when idle. |
+| `progress` | number | 0 to 1. |
+| `todayCount` | number | blocks finished today. |
 
 ## Session Pause
 
 `focus.session.pause.v1`
 
-Manage your private focus blocks.
+Pauses the running focus block. The time that is left is kept.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -164,13 +205,29 @@ const out = await ctx.invoke("focus.session.pause.v1", {});
 | `expectedWorkspace` | string |  |
 | `expectedTimer` | object | The timer as you last saw it; the action refuses if it has changed since. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call focus.session.pause.v1`.
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `session` | object | The block as it is now. |
+| `session.title` | string |  |
+| `session.status` | "active", "paused", "completed", "cancelled" |  |
+| `session.startedAt` | string | ISO 8601, in UTC. |
+| `session.endsAt` | string | ISO 8601, in UTC. |
+| `session.durationMin` | number | minutes it was planned for. |
+| `session.remainingMs` | number | what is left while it is paused. |
+| `session.completedAt` | string | ISO 8601, in UTC. |
+| `session.category` | string |  |
+| `session.linkedTaskId` | string | the Board task it is for. |
+| `session.linkedNoteId` | string | the note it is about. |
+| `session.linkedHourId` | string | the Capital hour it is for. |
+| `undo` | object | How to take this change back: one of Focus' own actions and its input, with what it does in a line. |
 
 ## Session Resume
 
 `focus.session.resume.v1`
 
-Manage your private focus blocks.
+Goes on with the paused focus block, with the time that was left.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -185,13 +242,29 @@ const out = await ctx.invoke("focus.session.resume.v1", {});
 | `expectedWorkspace` | string |  |
 | `expectedTimer` | object | The timer as you last saw it; the action refuses if it has changed since. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call focus.session.resume.v1`.
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `session` | object | The block as it is now. |
+| `session.title` | string |  |
+| `session.status` | "active", "paused", "completed", "cancelled" |  |
+| `session.startedAt` | string | ISO 8601, in UTC. |
+| `session.endsAt` | string | ISO 8601, in UTC. |
+| `session.durationMin` | number | minutes it was planned for. |
+| `session.remainingMs` | number | what is left while it is paused. |
+| `session.completedAt` | string | ISO 8601, in UTC. |
+| `session.category` | string |  |
+| `session.linkedTaskId` | string | the Board task it is for. |
+| `session.linkedNoteId` | string | the note it is about. |
+| `session.linkedHourId` | string | the Capital hour it is for. |
+| `undo` | object | How to take this change back: one of Focus' own actions and its input, with what it does in a line. |
 
 ## Session Complete
 
 `focus.session.complete.v1`
 
-Manage your private focus blocks.
+Ends the running or paused focus block as done, and counts it.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -206,13 +279,28 @@ const out = await ctx.invoke("focus.session.complete.v1", {});
 | `expectedWorkspace` | string |  |
 | `expectedTimer` | object | The timer as you last saw it; the action refuses if it has changed since. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call focus.session.complete.v1`.
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `session` | object | The finished block. |
+| `session.title` | string |  |
+| `session.status` | "active", "paused", "completed", "cancelled" |  |
+| `session.startedAt` | string | ISO 8601, in UTC. |
+| `session.endsAt` | string | ISO 8601, in UTC. |
+| `session.durationMin` | number | minutes it was planned for. |
+| `session.remainingMs` | number | what is left while it is paused. |
+| `session.completedAt` | string | ISO 8601, in UTC. |
+| `session.category` | string |  |
+| `session.linkedTaskId` | string | the Board task it is for. |
+| `session.linkedNoteId` | string | the note it is about. |
+| `session.linkedHourId` | string | the Capital hour it is for. |
 
 ## Session Cancel
 
 `focus.session.cancel.v1`
 
-Manage your private focus blocks.
+Stops the running or paused focus block without counting it. focus.session.restore.v1 brings it back for 10 minutes.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -227,7 +315,23 @@ const out = await ctx.invoke("focus.session.cancel.v1", {});
 | `expectedWorkspace` | string |  |
 | `expectedTimer` | object | The timer as you last saw it; the action refuses if it has changed since. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call focus.session.cancel.v1`.
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `session` | object | The block as it is now. |
+| `session.title` | string |  |
+| `session.status` | "active", "paused", "completed", "cancelled" |  |
+| `session.startedAt` | string | ISO 8601, in UTC. |
+| `session.endsAt` | string | ISO 8601, in UTC. |
+| `session.durationMin` | number | minutes it was planned for. |
+| `session.remainingMs` | number | what is left while it is paused. |
+| `session.completedAt` | string | ISO 8601, in UTC. |
+| `session.category` | string |  |
+| `session.linkedTaskId` | string | the Board task it is for. |
+| `session.linkedNoteId` | string | the note it is about. |
+| `session.linkedHourId` | string | the Capital hour it is for. |
+| `undo` | object | How to take this change back: one of Focus' own actions and its input, with what it does in a line. |
 
 ## Bring back a cancelled block
 
@@ -249,7 +353,23 @@ const out = await ctx.invoke("focus.session.restore.v1", {});
 | `expectedTimer` | object | The timer as you last saw it; the action refuses if it has changed since. |
 | `status` | "active", "paused" | Whether the block was running or paused when it was cancelled. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call focus.session.restore.v1`.
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `session` | object | The block as it is now. |
+| `session.title` | string |  |
+| `session.status` | "active", "paused", "completed", "cancelled" |  |
+| `session.startedAt` | string | ISO 8601, in UTC. |
+| `session.endsAt` | string | ISO 8601, in UTC. |
+| `session.durationMin` | number | minutes it was planned for. |
+| `session.remainingMs` | number | what is left while it is paused. |
+| `session.completedAt` | string | ISO 8601, in UTC. |
+| `session.category` | string |  |
+| `session.linkedTaskId` | string | the Board task it is for. |
+| `session.linkedNoteId` | string | the note it is about. |
+| `session.linkedHourId` | string | the Capital hour it is for. |
+| `undo` | object | How to take this change back: one of Focus' own actions and its input, with what it does in a line. |
 
 ## Add time to a focus block, or end it sooner
 
@@ -272,7 +392,23 @@ const out = await ctx.invoke("focus.session.extend.v1", {});
 | `expectedWorkspace` | string |  |
 | `expectedTimer` | object | The timer as you last saw it; the action refuses if it has changed since. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call focus.session.extend.v1`.
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `session` | object | The block with its new end. |
+| `session.title` | string |  |
+| `session.status` | "active", "paused", "completed", "cancelled" |  |
+| `session.startedAt` | string | ISO 8601, in UTC. |
+| `session.endsAt` | string | ISO 8601, in UTC. |
+| `session.durationMin` | number | minutes it was planned for. |
+| `session.remainingMs` | number | what is left while it is paused. |
+| `session.completedAt` | string | ISO 8601, in UTC. |
+| `session.category` | string |  |
+| `session.linkedTaskId` | string | the Board task it is for. |
+| `session.linkedNoteId` | string | the note it is about. |
+| `session.linkedHourId` | string | the Capital hour it is for. |
+| `undo` | object | How to take this change back: one of Focus' own actions and its input, with what it does in a line. |
 
 ## Say what a focus block is about
 
@@ -294,7 +430,23 @@ const out = await ctx.invoke("focus.session.rename.v1", { title: "Call the plumb
 | `expectedWorkspace` | string |  |
 | `expectedTimer` | object | The timer as you last saw it; the action refuses if it has changed since. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call focus.session.rename.v1`.
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `session` | object | The block with its new name. |
+| `session.title` | string |  |
+| `session.status` | "active", "paused", "completed", "cancelled" |  |
+| `session.startedAt` | string | ISO 8601, in UTC. |
+| `session.endsAt` | string | ISO 8601, in UTC. |
+| `session.durationMin` | number | minutes it was planned for. |
+| `session.remainingMs` | number | what is left while it is paused. |
+| `session.completedAt` | string | ISO 8601, in UTC. |
+| `session.category` | string |  |
+| `session.linkedTaskId` | string | the Board task it is for. |
+| `session.linkedNoteId` | string | the note it is about. |
+| `session.linkedHourId` | string | the Capital hour it is for. |
+| `undo` | object | How to take this change back: one of Focus' own actions and its input, with what it does in a line. |
 
 ## Keep my times to focus together
 
@@ -355,7 +507,7 @@ const out = await ctx.invoke("focus.together.start.v1", { start: 1 });
 
 `focus.presets.save.v1`
 
-Manage your private focus blocks.
+Replaces the lengths offered when a focus block begins.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 

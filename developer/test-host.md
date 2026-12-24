@@ -82,6 +82,17 @@ await expect(host.run(worker, "standup.today.v1")).resolves.toMatchObject({ meet
 
 `storage.kv`, `storage.docs`, `notify` and `shell.sidebar` need no grant once they are declared, here and in Mini.
 
+## What your actions answer
+
+Other apps, Mini's agent and Builder read the `output` schema of your action to know what they will get, and Mini does not check it. `answerProblems(schema, answer)` does, in your test: it names a needed field that is missing and a value of another type.
+
+```ts
+import { answerProblems } from "@mini/sdk/testing";
+
+const def = manifest.actions.find((a) => a.id === "water.log.v1");
+expect(answerProblems(def.output, await host.run(worker, "water.log.v1", { ml: 250 }))).toEqual([]);
+```
+
 ## Time
 
 The clock starts at 1 January 2026 and only moves when you move it. `host.calls` and `host.invoked` are stamped with it. Your worker's `Date.now()` reads the real time until you install the clock:

@@ -329,11 +329,27 @@ const out = await ctx.invoke("recipes.run.v1", { id: "<its id>" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `status` | string |  |
-| `summary` | string |  |
-| `steps` | list |  |
-| `prompt` | string |  |
-| `text` | string |  |
+| `id` | string | the run's id. |
+| `recipeId` | string |  |
+| `status` | "ok", "partial", "error", "handoff", "skipped" | handoff: the Agent part waits in handoff. |
+| `summary` | string | what happened, in a line. |
+| `steps` | list of objects |  |
+| `steps[].action` | string |  |
+| `steps[].label` | string | the step in words. |
+| `steps[].status` | "ok", "error", "skipped", "denied" |  |
+| `steps[].output` | any | what the action answered. |
+| `steps[].error` | string | why it failed. |
+| `steps[].note` | string | what happened, when status does not say. |
+| `at` | number | ms time. |
+| `durationMs` | number |  |
+| `via` | "schedule", "manual", "agent" |  |
+| `text` | string | the agent's answer, with headless. |
+| `prompt` | string | what the agent is asked. |
+| `error` | string |  |
+| `handoff` | object | The view that takes the Agent part over: mini.ui.openView takes it. |
+| `handoff.app` | string |  |
+| `handoff.view` | string |  |
+| `handoff.params` | object |  |
 
 ## Save a recipe
 

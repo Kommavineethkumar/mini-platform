@@ -68,9 +68,9 @@ const out = await ctx.invoke("notes.list.v1", {});
 | --- | --- | --- |
 | `notes` | list of objects |  |
 | `notes[].id` | string |  |
-| `notes[].title` | string |  |
-| `notes[].text` | string |  |
-| `notes[].kind` | string |  |
+| `notes[].title` | string | its first line. |
+| `notes[].text` | string | all of it, as Markdown. |
+| `notes[].kind` | "note", "clip", "bookmark", "transcript", "recipe", "notebook" |  |
 | `notes[].pinned` | boolean |  |
 | `notes[].createdAt` | number | ms time. |
 | `notes[].updatedAt` | number | ms time. |
@@ -102,9 +102,9 @@ const out = await ctx.invoke("notes.search.v1", { query: "invoice" });
 | --- | --- | --- |
 | `notes` | list of objects |  |
 | `notes[].id` | string |  |
-| `notes[].title` | string |  |
-| `notes[].text` | string |  |
-| `notes[].kind` | string |  |
+| `notes[].title` | string | its first line. |
+| `notes[].text` | string | all of it, as Markdown. |
+| `notes[].kind` | "note", "clip", "bookmark", "transcript", "recipe", "notebook" |  |
 | `notes[].pinned` | boolean |  |
 | `notes[].createdAt` | number | ms time. |
 | `notes[].updatedAt` | number | ms time. |
@@ -133,14 +133,15 @@ const out = await ctx.invoke("notes.get.v1", { id: "<its id>" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `note` | object |  |
+| `note` | object | The note as it is now. |
 | `note.id` | string |  |
-| `note.title` | string |  |
-| `note.text` | string |  |
-| `note.kind` | string |  |
+| `note.title` | string | its first line. |
+| `note.text` | string | all of it, as Markdown. |
+| `note.kind` | "note", "clip", "bookmark", "transcript", "recipe", "notebook" |  |
 | `note.pinned` | boolean |  |
 | `note.createdAt` | number | ms time. |
 | `note.updatedAt` | number | ms time. |
+| `note.agentAccess` | string | read when agents and apps may not change it. Left out otherwise. |
 
 ## List to-dos with a date
 
@@ -362,6 +363,14 @@ const out = await ctx.invoke("notes.trash.list.v1", {});
 | Field | Type | What it is |
 | --- | --- | --- |
 | `notes` | list of objects |  |
+| `notes[].id` | string |  |
+| `notes[].title` | string | its first line. |
+| `notes[].text` | string | all of it, as Markdown. |
+| `notes[].kind` | "note", "clip", "bookmark", "transcript", "recipe", "notebook" |  |
+| `notes[].pinned` | boolean |  |
+| `notes[].createdAt` | number | ms time. |
+| `notes[].updatedAt` | number | ms time. |
+| `notes[].trashedAt` | number | ms time. |
 
 ## List a note's earlier versions
 
@@ -551,9 +560,17 @@ const out = await ctx.invoke("notes.create.v1", { text: "Call the plumber" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `id` | string |  |
-| `note` | object |  |
-| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. |
+| `id` | string | the new note's id. |
+| `note` | object | The note as it is now. |
+| `note.id` | string |  |
+| `note.title` | string | its first line. |
+| `note.text` | string | all of it, as Markdown. |
+| `note.kind` | "note", "clip", "bookmark", "transcript", "recipe", "notebook" |  |
+| `note.pinned` | boolean |  |
+| `note.createdAt` | number | ms time. |
+| `note.updatedAt` | number | ms time. |
+| `note.agentAccess` | string | read when agents and apps may not change it. Left out otherwise. |
+| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. |
 
 ## Change the words of a to-do in a note
 
@@ -581,8 +598,16 @@ const out = await ctx.invoke("notes.todo.reword.v1", { id: "<its id>", line: 1, 
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `note` | object |  |
-| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. |
+| `note` | object | The note as it is now. |
+| `note.id` | string |  |
+| `note.title` | string | its first line. |
+| `note.text` | string | all of it, as Markdown. |
+| `note.kind` | "note", "clip", "bookmark", "transcript", "recipe", "notebook" |  |
+| `note.pinned` | boolean |  |
+| `note.createdAt` | number | ms time. |
+| `note.updatedAt` | number | ms time. |
+| `note.agentAccess` | string | read when agents and apps may not change it. Left out otherwise. |
+| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. |
 
 ## Tick a to-do in a note
 
@@ -610,8 +635,16 @@ const out = await ctx.invoke("notes.todo.set.v1", { id: "<its id>", line: 1, tex
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `note` | object |  |
-| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. |
+| `note` | object | The note as it is now. |
+| `note.id` | string |  |
+| `note.title` | string | its first line. |
+| `note.text` | string | all of it, as Markdown. |
+| `note.kind` | "note", "clip", "bookmark", "transcript", "recipe", "notebook" |  |
+| `note.pinned` | boolean |  |
+| `note.createdAt` | number | ms time. |
+| `note.updatedAt` | number | ms time. |
+| `note.agentAccess` | string | read when agents and apps may not change it. Left out otherwise. |
+| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. |
 
 ## Add a to-do to your To-dos note
 
@@ -636,8 +669,16 @@ const out = await ctx.invoke("notes.todo.add.v1", { text: "Call the plumber" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `note` | object |  |
-| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. |
+| `note` | object | The note as it is now. |
+| `note.id` | string |  |
+| `note.title` | string | its first line. |
+| `note.text` | string | all of it, as Markdown. |
+| `note.kind` | "note", "clip", "bookmark", "transcript", "recipe", "notebook" |  |
+| `note.pinned` | boolean |  |
+| `note.createdAt` | number | ms time. |
+| `note.updatedAt` | number | ms time. |
+| `note.agentAccess` | string | read when agents and apps may not change it. Left out otherwise. |
+| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. |
 
 ## Take notes for a meeting
 
@@ -742,9 +783,17 @@ const out = await ctx.invoke("notes.append.v1", { text: "Call the plumber" });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `id` | string | The note's id. |
-| `created` | boolean | true when there was no such note and one was made. |
-| `note` | object |  |
-| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. Left out when no earlier version was kept, as after another change to the note in the same minute. |
+| `created` | boolean | true when the note was not there and was made. |
+| `note` | object | The note as it is now. |
+| `note.id` | string |  |
+| `note.title` | string | its first line. |
+| `note.text` | string | all of it, as Markdown. |
+| `note.kind` | "note", "clip", "bookmark", "transcript", "recipe", "notebook" |  |
+| `note.pinned` | boolean |  |
+| `note.createdAt` | number | ms time. |
+| `note.updatedAt` | number | ms time. |
+| `note.agentAccess` | string | read when agents and apps may not change it. Left out otherwise. |
+| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. |
 
 ## Copy a note
 
@@ -772,8 +821,16 @@ const out = await ctx.invoke("notes.copy.v1", { id: "<its id>" });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `id` | string | The new note's id. |
-| `note` | object |  |
-| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. |
+| `note` | object | The note as it is now. |
+| `note.id` | string |  |
+| `note.title` | string | its first line. |
+| `note.text` | string | all of it, as Markdown. |
+| `note.kind` | "note", "clip", "bookmark", "transcript", "recipe", "notebook" |  |
+| `note.pinned` | boolean |  |
+| `note.createdAt` | number | ms time. |
+| `note.updatedAt` | number | ms time. |
+| `note.agentAccess` | string | read when agents and apps may not change it. Left out otherwise. |
+| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. |
 
 ## Update a note
 
@@ -802,8 +859,16 @@ const out = await ctx.invoke("notes.update.v1", { id: "<its id>" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `note` | object |  |
-| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. |
+| `note` | object | The note as it is now. |
+| `note.id` | string |  |
+| `note.title` | string | its first line. |
+| `note.text` | string | all of it, as Markdown. |
+| `note.kind` | "note", "clip", "bookmark", "transcript", "recipe", "notebook" |  |
+| `note.pinned` | boolean |  |
+| `note.createdAt` | number | ms time. |
+| `note.updatedAt` | number | ms time. |
+| `note.agentAccess` | string | read when agents and apps may not change it. Left out otherwise. |
+| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. |
 
 ## Restore a note from Trash
 
@@ -829,8 +894,17 @@ const out = await ctx.invoke("notes.restore.v1", { id: "<its id>" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `note` | object |  |
-| `restored` | boolean |  |
+| `note` | object | The note as it is now. |
+| `note.id` | string |  |
+| `note.title` | string | its first line. |
+| `note.text` | string | all of it, as Markdown. |
+| `note.kind` | "note", "clip", "bookmark", "transcript", "recipe", "notebook" |  |
+| `note.pinned` | boolean |  |
+| `note.createdAt` | number | ms time. |
+| `note.updatedAt` | number | ms time. |
+| `note.agentAccess` | string | read when agents and apps may not change it. Left out otherwise. |
+| `restored` | boolean | false when it was not in Trash. |
+| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. |
 
 ## Restore an earlier version of a note
 

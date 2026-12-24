@@ -16,7 +16,6 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync,
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import preact from "@preact/preset-vite";
 import { mergeConfig, type Plugin, type UserConfig } from "vite";
 // Explicit .ts, and no import of the SDK's other files but themeLook.ts (which imports nothing, for the boot script's names): Node loads this file itself when it reads a vite.config.ts, and does not guess extensions.
 // (The version-range grammar of extends[].range is left to `mini app check` and the host.)
@@ -47,6 +46,21 @@ export interface MiniAppOptions {
    * (a page served by something other than a Mini host).
    */
   sharedKitCss?: boolean;
+}
+
+/**
+ * JSX for Preact, and the names a React library asks for. Vite's own compiler does it; Preact's preset brought six more packages
+ * into every app's build (a page prerenderer and an HTML parser among them) for a hot reload that an app inside Mini does not have.
+ */
+function preactJsx(): Plugin {
+  return {
+    name: "mini-preact-jsx",
+    config: () => ({
+      esbuild: { jsx: "automatic", jsxImportSource: "preact" },
+      resolve: { alias: { "react-dom/test-utils": "preact/test-utils", "react-dom": "preact/compat", "react/jsx-runtime": "preact/jsx-runtime", react: "preact/compat" } },
+      optimizeDeps: { include: ["preact", "preact/jsx-runtime", "preact/jsx-dev-runtime"] },
+    }),
+  };
 }
 
 const SHARED_FONT_RE = /(?:\.\/)?fonts\/(GoogleSans(?:Code)?-Variable-Latin\.woff2)/g;
@@ -397,7 +411,7 @@ export function defineMiniApp(opts: MiniAppOptions): UserConfig {
   const base: UserConfig = {
     root,
     base: "./",
-    plugins: [miniBootScript(), ...(opts.sharedKitCss !== false ? [miniSharedKitCss()] : []), ...(opts.sharedFonts !== false ? [miniSharedFonts()] : []), preact({ prefreshEnabled: !process.env.VITEST, devToolsEnabled: process.env.VITEST ? false : undefined }), pack],
+    plugins: [miniBootScript(), ...(opts.sharedKitCss !== false ? [miniSharedKitCss()] : []), ...(opts.sharedFonts !== false ? [miniSharedFonts()] : []), preactJsx(), pack],
     resolve: { dedupe: ["preact", "preact/hooks", "@preact/signals"] },
     build: { outDir, emptyOutDir: true, target: "es2022", sourcemap: false, reportCompressedSize: false, chunkSizeWarningLimit: 1600, assetsInlineLimit: 8192 },
     server: { host: "127.0.0.1" },

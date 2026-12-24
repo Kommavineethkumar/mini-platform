@@ -61,7 +61,20 @@ const out = await ctx.invoke("reader.open.v1", {});
 | `path` | string | Workspace-relative PDF path. Omit to use the PDF that is open in the Reader. |
 | `page` | integer | 1-based page to show. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.open.v1`.
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` | string or null | where the PDF is in the workspace. |
+| `title` | string |  |
+| `name` | string | the file's name. |
+| `pageCount` | integer | how many pages it has. |
+| `page` | integer | the page it opened at. |
+| `author` | string or null |  |
+| `hasText` | boolean | false for a scanned PDF. |
+| `textChars` | integer | how long its text is. |
+| `minutes` | integer or null | how long it takes to read. |
+| `outlineEntries` | integer | how many headings it has. |
 
 ## About the open PDF
 
@@ -81,7 +94,23 @@ const out = await ctx.invoke("reader.info.v1", {});
 | --- | --- | --- |
 | `path` | string | Workspace-relative PDF path. Omit to use the PDF that is open in the Reader. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.info.v1`.
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` | string or null | where the PDF is in the workspace. |
+| `title` | string |  |
+| `name` | string | the file's name. |
+| `pageCount` | integer | how many pages it has. |
+| `page` | integer | the page in front. |
+| `author` | string or null |  |
+| `hasText` | boolean | false for a scanned PDF. |
+| `textChars` | integer | how long its text is. |
+| `minutes` | integer or null | how long it takes to read. |
+| `chapter` | string or null | the heading the page is under. |
+| `view` | string |  |
+| `mode` | string |  |
+| `textlessReason` | "extraction-failed", "scanned-or-image-only", "still-reading" or null | why there is no text. |
 
 ## PDF outline
 

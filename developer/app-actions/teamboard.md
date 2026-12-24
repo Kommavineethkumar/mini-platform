@@ -435,7 +435,19 @@ const out = await ctx.invoke("teamboard.task.create.v1", { title: "Call the plum
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `task` | object |  |
+| `task` | object | The task as it is now. |
+| `task.id` | string |  |
+| `task.title` | string |  |
+| `task.notes` | string | at most 600 characters. Left out when there are none. |
+| `task.column` | string | the column's name. |
+| `task.columnId` | string |  |
+| `task.assignee` | string or null | a name, or null. |
+| `task.due` | string or null | YYYY-MM-DD, or null. |
+| `task.labels` | list of strings |  |
+| `task.fields` | object | custom fields by name, in words. |
+| `task.comments` | number | how many. |
+| `task.createdBy` | string | a name. |
+| `task.updatedAt` | number | ms time. |
 | `linked` | boolean | Only when work was given: whether the task keeps the link. The task is made either way. |
 
 ## Update a team board task
@@ -467,7 +479,19 @@ const out = await ctx.invoke("teamboard.task.update.v1", { id: "<its id>" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `task` | object |  |
+| `task` | object | The task as it is now. |
+| `task.id` | string |  |
+| `task.title` | string |  |
+| `task.notes` | string | at most 600 characters. Left out when there are none. |
+| `task.column` | string | the column's name. |
+| `task.columnId` | string |  |
+| `task.assignee` | string or null | a name, or null. |
+| `task.due` | string or null | YYYY-MM-DD, or null. |
+| `task.labels` | list of strings |  |
+| `task.fields` | object | custom fields by name, in words. |
+| `task.comments` | number | how many. |
+| `task.createdBy` | string | a name. |
+| `task.updatedAt` | number | ms time. |
 
 ## Comment on a team board task
 
@@ -493,6 +517,14 @@ const out = await ctx.invoke("teamboard.task.comment.v1", { id: "<its id>", body
 | Field | Type | What it is |
 | --- | --- | --- |
 | `comment` | object |  |
+| `comment.id` | string |  |
+| `comment.taskId` | string |  |
+| `comment.body` | string |  |
+| `comment.createdAt` | number | ms time. |
+| `comment.author` | object |  |
+| `comment.author.id` | string |  |
+| `comment.author.name` | string |  |
+| `comment.via` | string or null | the agent it was written through, or null. |
 
 ## Delete a personal board task
 
