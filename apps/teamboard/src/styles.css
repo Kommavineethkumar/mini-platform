@@ -112,6 +112,13 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .lbl-add svg { flex: none; }
 .notes-field { display: flex; flex-direction: column; gap: var(--sp-15); }
 .notes-field > .lbl { margin: var(--sp-1) 0 0; }
+.note-links { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.note-links > li { min-width: 0; max-width: 100%; display: flex; }
+.note-link { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); font: inherit; font-size: var(--fs-sm); text-decoration: none; cursor: pointer; }
+.note-link:hover { background: var(--hover); color: var(--ink); }
+.note-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.note-link > svg { flex: none; }
+.note-link b { color: var(--ink); font-weight: var(--fw-medium); }
 /* A sheet's "nothing here" lines start where their section's caption starts. */
 .mini-empty-panel.tb-flush[data-size="inline"] { padding-inline: 0; }
 .kv { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--sp-25) var(--sp-3); align-items: center; font-size: calc(12.5px * var(--text-scale)); }
@@ -132,6 +139,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .cm-main { min-width: 0; flex: 1; }
 .cm-head { display: flex; align-items: center; gap: 7px; font-size: var(--fs-sm); flex-wrap: wrap; }
 .cm-body { font-size: var(--fs-body); margin-top: var(--sp-05); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cm-body a { color: var(--link); text-underline-offset: var(--sp-05); }
 .cm-new { display: flex; gap: var(--sp-15); align-items: center; position: sticky; bottom: 0; }
 
 /* ---------------------------------------------------------------- sidebar panel */
@@ -562,6 +570,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 @media (forced-colors: active) {
   .col, .task, .col-count { border: 1px solid CanvasText; }
   .task.sel { outline: 2px solid Highlight; }
+  .note-link { border: 1px solid CanvasText; }
   /* The open task in the table and the timeline, and the chosen template, type and option, were a tint or a ring of shadow. */
   .tv tr.sel td { border-top: 2px solid Highlight; border-bottom: 2px solid Highlight; }
   .tl-pill, .tl-chip, .tl-ag, .tpl, .ty, .opt { border: 1px solid CanvasText; }
