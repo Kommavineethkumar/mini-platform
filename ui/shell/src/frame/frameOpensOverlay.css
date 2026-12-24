@@ -1,5 +1,5 @@
 /* The ?perf=1 app-open table (frame/FrameOpensOverlay.tsx). A diagnostic: small, out of the way, never over the title bar. */
-.fo-overlay { position: fixed; inset-block-end: var(--sp-3); inset-inline-start: var(--sp-3); z-index: var(--z-lightbox); max-width: min(480px, calc(100vw - 32px)); padding: var(--sp-25); border-radius: var(--r-md); border: 1px solid var(--hair); background: var(--raised); color: var(--ink); box-shadow: var(--card-shadow); font-size: var(--fs-meta); }
+.fo-overlay { position: fixed; inset-block-end: var(--sp-3); inset-inline-start: var(--sp-3); z-index: var(--z-lightbox); max-width: min(480px, calc(100vw - 32px)); padding: var(--sp-25); border-radius: var(--r-md); border: 1px solid transparent; background: var(--raised); color: var(--ink); box-shadow: var(--card-shadow); font-size: var(--fs-meta); }
 .fo-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin-block-end: var(--sp-15); }
 .fo-empty { margin: 0; color: var(--muted); }
 .fo-table { border-collapse: collapse; font-variant-numeric: tabular-nums; }

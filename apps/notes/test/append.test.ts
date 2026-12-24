@@ -1,5 +1,6 @@
 // "Add to a note" (`notes.append.v1`): where the text goes (append.ts) and the action through the worker.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LINES_CHANGED } from "../src/appendUndo";
 import { appendAsk, appendText, newRunningNote, NOTE_FULL } from "../src/append";
 import { AGENTS_ONLY_READ, CHANGED_SINCE, MAX_TEXT, REVISION_GAP_MS, type Note, type UndoHint } from "../src/core";
 import worker from "../src/worker";
@@ -78,21 +79,21 @@ describe("notes.append.v1", () => {
     const { id } = await make("# Log\n\n- a", ctx);
     later();
     const got = await worker["notes.append.v1"]({ id, text: "- b" }, ctx);
-    expect(got).toMatchObject({ id, created: false, note: { text: "# Log\n\n- a\n- b", title: "Log", updatedAt: now }, undo: { action: "notes.revisions.restore.v1", input: { id, expectedUpdatedAt: now } } });
+    expect(got).toMatchObject({ id, created: false, note: { text: "# Log\n\n- a\n- b", title: "Log", updatedAt: now }, undo: { action: "notes.append.undo.v1", input: { id, updatedAt: now, lines: 1 } } });
     expect((await worker["notes.revisions.list.v1"]({ id }, ctx)).revisions.map((r) => r.text)).toEqual(["# Log\n\n- a"]);
     later();
     await press(got.undo, ctx);
     expect(text(store, id)).toBe("# Log\n\n- a");
   });
 
-  it("its undo leaves the note alone once it was edited after", async () => {
+  it("its undo leaves the note alone once the line is no longer there", async () => {
     const { ctx, store } = fakeCtx();
     const { id } = await make("# Log", ctx);
     later();
     const got = await worker["notes.append.v1"]({ id, text: "- b" }, ctx);
     later();
     await worker["notes.update.v1"]({ id, text: "# Log\n\nmine" }, ctx);
-    await expect(press(got.undo, ctx)).rejects.toThrow(CHANGED_SINCE);
+    await expect(press(got.undo, ctx)).rejects.toThrow(LINES_CHANGED);
     expect(text(store, id)).toBe("# Log\n\nmine");
   });
 

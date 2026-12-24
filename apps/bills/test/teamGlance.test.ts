@@ -27,6 +27,15 @@ beforeEach(async () => {
 });
 afterEach(() => restore());
 
+it("say that one needs somebody else to look after it", async () => {
+  kept("o:1", { kind: "offer", ...ben, on: "2026-12-23", of: "u2" }, "u2");
+  const out = JSON.stringify(await ask());
+  expect(out.match(/needsSomeoneToLookAfterIt/g)).toHaveLength(1);
+  expect(JSON.stringify(await screen())).toContain("until someone else does");
+  // Asha looks after it since: nobody is wanted any more.
+  sub("1", { owner: asha });
+  expect(JSON.stringify(await ask())).not.toContain("needsSomeoneToLookAfterIt");
+});
 it("stand beside my own bills in the launcher, the running ones only", async () => {
   await run("bills.add.v1", HERE, { name: "Music", amount: 5, howOften: "1 month", next: "2026-12-27" });
   const all = await screen(), team = all.at(-1);

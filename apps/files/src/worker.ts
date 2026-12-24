@@ -4,7 +4,7 @@ import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL,
 import { MAX_PDF_BYTES, isPdfHead, pdfName } from "./keepPdf";
 import { MAX_PICTURE_BYTES, PICTURES_FOLDER, type PictureType, bytesOf, firstBytes, isPictureType, kindWord, pictureName, pictureSource, pictureTypeOf } from "./pictures/keep";
 import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WORKSPACE } from "./policy";
-import { type FilesWidget, type RecentFile, checkpointable, checkpointsWidget, needsCheckpoint, recentFilesWidget } from "./widgets";
+import { type FilesWidget, type RecentFile, ROOT_CHOICE, checkpointable, checkpointsWidget, folderChoices, folderFilesWidget, needsCheckpoint, recentFilesWidget } from "./widgets";
 import { LAUNCHER_FILES, filesScreen, type FoundFile } from "./launcherScreen";
 import type { LauncherAnswer } from "@mini/types";
 import { isKeptDir, KEPT_PREFIX } from "./keepfolder/keep";
@@ -14,7 +14,7 @@ import { KEPT_PREFIX as SAVED_COPY_PREFIX, MINE_PREFIX } from "./shelf/shelf";
 import { tidyActions, type TidyActions } from "./tidyActions";
 import { dropTrashed, followMark, followMarks } from "./flags/follow";
 import { sharedHere, sharedSection } from "./shelf/teamHere";
-import { type FilesUndo, undoBookmark, undoCopy, undoMove, undoNewFile, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
+import { type FilesUndo, undoBookmark, undoCopy, undoFolder, undoMove, undoNewFile, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
 import { type PageFileActions, pageFileActions } from "./pageFiles";
 import { pruneMany, writeManyActions, type WriteManyActions } from "./writeMany";
 
@@ -24,7 +24,7 @@ export type FilesActions = TidyActions & WriteManyActions & KeepActions & PageFi
   "files.read.v1": { input: { path: string; maxBytes?: number; trackRecent?: boolean }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
   "files.write.v1": { input: { path: string; content: string; checkpoint?: boolean; createDirs?: boolean; expectedRevision?: string }; output: { path: string; bytes: number; checkpointId?: string; revision?: string; undo?: FilesUndo } };
   "files.create.v1": { input: { path: string; content?: string }; output: { path: string; bytes: number; undo?: FilesUndo } };
-  "files.folder.create.v1": { input: { path: string }; output: { path: string } };
+  "files.folder.create.v1": { input: { path: string; ifTaken?: "number" }; output: { path: string; undo?: FilesUndo } };
   "files.rename.v1": { input: { path: string; name: string }; output: { path: string; from: string; trackingIncomplete?: true; undo?: FilesUndo } };
   "files.trash.v1": { input: { path: string; expectedRevision?: string; expectedState?: string }; output: { item: TrashItem; undo?: FilesUndo } };
   "files.trash.list.v1": { input: undefined; output: { items: TrashItem[] } };
@@ -40,7 +40,8 @@ export type FilesActions = TidyActions & WriteManyActions & KeepActions & PageFi
   "files.checkpoint.list.v1": { input: { path?: string; limit?: number } | undefined; output: { checkpoints: Checkpoint[] } };
   "files.checkpoint.diff.v1": { input: { id: string }; output: { checkpoint: Checkpoint; diff: string; currentExists: boolean; review: RestoreReview } };
   "files.checkpoint.restore.v1": { input: { id: string; review?: RestoreReview }; output: { restored: boolean; path: string; checkpointId: string; safetyCheckpointId?: string; undo?: FilesUndo } };
-  "files.widget.recent.v1": { input: { limit?: number } | undefined; output: FilesWidget };
+  "files.widget.recent.v1": { input: { limit?: number; folder?: string } | undefined; output: FilesWidget };
+  "files.widget.folders.v1": { input: { folder?: string } | undefined; output: { choices: { value: string; label: string; hint?: string }[] } };
   "files.widget.checkpoints.v1": { input: { limit?: number } | undefined; output: FilesWidget };
   "files.bookmark.add.v1": { input: { path: string }; output: { bookmarks: string[]; undo?: FilesUndo } };
   "files.bookmark.remove.v1": { input: { path: string }; output: { bookmarks: string[]; undo?: FilesUndo } };
@@ -313,6 +314,13 @@ function requireOutsideTrash(input: unknown): string {
   const path = requireSafePath(input);
   if (inTrash(path)) throw managed(path);
   return path;
+}
+
+/** The folder a widget was set to: undefined for none, "" for the workspace folder, null for one Files does not open. */
+function chosenFolder(v: unknown): string | null | undefined {
+  if (typeof v !== "string" || !v) return undefined;
+  if (v === ROOT_CHOICE) return "";
+  try { return requireOutsideTrash(v); } catch { return null; }
 }
 
 /** A path a person or an agent may copy, move or trash: inside the workspace, not blocked, not the workspace folder, not Trash. */
@@ -620,12 +628,18 @@ export default defineWorker<FilesActions>({
       const parent = await stat(ctx, folder);
       if (!parent.exists || parent.kind !== "dir") throw coded("not_found", `The folder ${folder} does not exist.`);
     }
+    if (input.ifTaken !== undefined && input.ifTaken !== null && input.ifTaken !== "number") throw coded("invalid_input", '"ifTaken" must be number.');
     const taken = () => coded("invalid_input", `"${name}" already exists in this folder.`);
-    if ((await stat(ctx, path)).exists) throw taken();
-    // One made by someone else since the look above is answered with created: false, and is not this one.
-    const made = await ctx.cap<{ created?: boolean }>("host.fs", "mkdir", { path: hostPath(path), recursive: false });
-    if (made?.created !== true) throw taken();
-    return { path };
+    for (let attempt = 0; ; attempt++) {
+      const at = input.ifTaken === "number" ? joinPath(folder, nextFreeName(name, (await listWire(ctx, folder)).map((e) => e.name), "dir")) : path;
+      if ((await stat(ctx, at)).exists) throw taken();
+      // One made by someone else since the look above is answered with created: false, and is not this one.
+      const made = await ctx.cap<{ created?: boolean }>("host.fs", "mkdir", { path: hostPath(at), recursive: false });
+      if (made?.created !== true) { if (input.ifTaken === "number" && attempt < 4) continue; throw taken(); }
+      // Its undo moves it to Trash only while it is as empty as it was made.
+      const state = await stateOf(ctx, at).catch(() => undefined);
+      return { path: at, ...(state ? { undo: undoFolder(at, state) } : {}) };
+    }
   },
 
   async "files.rename.v1"(input, ctx) {
@@ -933,7 +947,24 @@ export default defineWorker<FilesActions>({
   },
 
   async "files.widget.recent.v1"(input, ctx) {
-    return recentFilesWidget(await kv.get<RecentFile[]>(ctx, RECENT_KEY) ?? [], limitNumber(input?.limit, 5, 20));
+    const limit = limitNumber(input?.limit, 5, 20), asked = chosenFolder(input?.folder);
+    const folder = asked ? await stat(ctx, asked) : null;
+    // The workspace folder is not asked for: without one the list says why, as everywhere in Files.
+    if (asked === "" || (asked && folder?.exists && folder.kind === "dir")) {
+      const files = (await listWire(ctx, asked)).filter((e) => e.kind === "file" && !e.name.startsWith(".") && !e.name.includes("\\"))
+        .map((e) => ({ path: asked ? `${asked}/${e.name}` : e.name, size: e.size, mtime: e.mtime ?? 0 })).filter((f) => !pathSafety(f.path).blocked);
+      return folderFilesWidget(asked, files, limit);
+    }
+    const w = recentFilesWidget(await kv.get<RecentFile[]>(ctx, RECENT_KEY) ?? [], limit);
+    return asked === undefined ? w : { ...w, chosen: { gone: "folder" } };
+  },
+
+  /** What "Choose what it shows…" offers for that widget: folders inside the workspace folder, which is all Files may read. */
+  async "files.widget.folders.v1"(input, ctx) {
+    const [bookmarks, recent, entries] = await Promise.all([kv.get<string[]>(ctx, BOOKMARK_KEY), kv.get<RecentFile[]>(ctx, RECENT_KEY), listWire(ctx, "")]);
+    const top = entries.filter((e) => e.kind === "dir" && !e.name.startsWith(".")).map((e) => e.name).sort((a, b) => a.localeCompare(b));
+    const may = (p: string) => chosenFolder(p) === p;
+    return { choices: folderChoices({ bookmarks: (bookmarks ?? []).filter(may), recent: (recent ?? []).filter((r) => may(r.path)), top: top.filter(may), chosen: chosenFolder(input?.folder) || undefined }).slice(0, 100) };
   },
 
   async "files.widget.checkpoints.v1"(input, ctx) {
