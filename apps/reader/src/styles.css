@@ -500,6 +500,12 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .rev-line { margin: 0; color: var(--muted); }
 .rev-newer { margin: 0; padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); background: var(--fill2); }
 .note-form, .share { display: flex; flex-direction: column; gap: var(--sp-15); }
+/* The buttons are as wide as their words, side by side, and keeping a draft is offered once there are words to keep. */
+.note-form { flex-flow: row wrap; align-items: center; gap: var(--sp-15) var(--sp-3); }
+.note-form > * { flex: 1 0 100%; min-width: 0; }
+.note-form > :is(.btn, .mini-linkbtn) { flex: none; }
+.note-form > .btn ~ .mini-linkbtn:disabled { display: none; }
+.share > .btn { align-self: flex-start; }
 .notes-h { margin: var(--sp-15) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .note { padding: calc(var(--sp-2) + 1px); border-radius: var(--c-card-r, var(--r-md)); border: 0; background: var(--raised); box-shadow: var(--card-shadow); }
