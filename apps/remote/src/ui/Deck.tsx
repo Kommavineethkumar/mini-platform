@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Badge, Chip, EmptyPanel, Field, Icon, IconButton, MenuItem, Popover, Toggle, ago } from "@mini/kit";
 import type { RemoteAppDescriptor, RemoteSettingField } from "../protocol";
 import { AGENT_APP_ID, activeRuns, isFeedAction, isObj, runsAtOnce, plural } from "../model";
-import { AppGlyph, FeedbackIcon } from "./bits";
+import { AppGlyph, FeedbackIcon, useHoldFocus } from "./bits";
 import { NeedsList } from "./Requests";
 import type { RemoteCtl } from "./state";
 import { TopbarList } from "./Topbar";
@@ -412,8 +412,10 @@ export function Deck({ ctl }: { ctl: RemoteCtl }) {
   const needs = ctl.snapshot.requests.length;
   // The bar's app pill picks the app, so the deck shows only the open views, and only when there are some.
   const hasViews = railViews(ctl).views.length > 0;
+  const deck = useRef<HTMLDivElement>(null);
+  useHoldFocus(deck);
   return (
-    <div class="deck">
+    <div class="deck" ref={deck}>
       {needs > 0 && <Section id="needs" title="Needs you" icon="bell" right={<Badge kind="warn">{needs}</Badge>}><NeedsList ctl={ctl} /></Section>}
       <Section id="focused" title={app ? app.name : "Focused app"} icon="cursor"><FocusedApp ctl={ctl} /></Section>
       {app && <Section id="actions" title="Actions" icon="zap"><ActionsList ctl={ctl} /></Section>}
