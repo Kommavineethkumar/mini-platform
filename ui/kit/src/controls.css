@@ -22,6 +22,14 @@ select.inp {
     linear-gradient(135deg, transparent 38%, var(--select-chev) 38% 62%, transparent 62%);
   --select-chev: var(--muted); transition: box-shadow var(--dur-fast) var(--ease), --select-chev var(--dur-fast) var(--ease);
 }
+/* The strokes are as fine as the themed list's chevron (Listbox, a 13 px icon) and sit where it sits, so the two kinds of select look
+   alike side by side: a one pixel line with a soft edge, 8 px wide. With hard stops it was a heavy, stepped mark. */
+select.inp {
+  background-size: 5px 5px, 5px 5px; background-position: calc(100% - 16px) 50%, calc(100% - 12px) 50%;
+  background-image:
+    linear-gradient(45deg, transparent calc(50% - 1.1px), var(--select-chev) calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px)),
+    linear-gradient(135deg, transparent calc(50% - 1.1px), var(--select-chev) calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px));
+}
 select.inp:hover:not(:disabled) { --select-chev: var(--ink); }
 select.inp[multiple], select.inp[size]:not([size="1"]) { height: auto; padding-right: var(--sp-25); background-image: none; }
 
