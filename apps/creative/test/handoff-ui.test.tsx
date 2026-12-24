@@ -482,7 +482,7 @@ describe("into Creative", () => {
     await send(arrival({ id: "bld000001", from: "builder", title: "Review: Tally", kind: "review", cards: [], back: { project: "1b9d6bcd-bbfd-4b2d" } }));
     expect(dialog()?.textContent).toContain("From Builder: Review: Tally");
     expect(dialog()?.textContent).toContain("The session starts with no cards.");
-    expect(dialog()?.querySelector('[aria-selected="true"]')?.textContent).toBe("Review");
+    expect(dialog()?.querySelector('[aria-checked="true"]')?.textContent).toBe("Review");
     await act(async () => { button("Cancel", dialog())?.click(); });
     await send(arrival({ id: "old000001", at: Date.now() - 3_600_000 }));
     expect(dialog()).toBeNull();

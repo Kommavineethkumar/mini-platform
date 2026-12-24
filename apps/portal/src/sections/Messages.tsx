@@ -660,7 +660,7 @@ export function Messages() {
             onClick={() => setUnreadScope(scope => scope === confirmedReads ? undefined : confirmedReads)}>Unread</Button>}
         </div>
         {brief ? convs.length > 0 && <TriageTabs t={triage} value={attention} unread={triage.inside.filter(c => unreadOf(c, me) > 0).length} onChange={setAttention} />
-          : <Segmented<KindFilter> label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />}
+          : <Segmented<KindFilter> kind="choice" label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />}
       </div>
       {state === "loading" && <p class="msg-note"><Spinner /> Loading your conversations</p>}
       {state === "error" && <div class="msg-note"><ErrorNote error={error} /><Button size="sm" onClick={retryInitialList}>Try again</Button></div>}
@@ -1846,7 +1846,7 @@ function NewConversation({ initial, initialTo = "", msgs, me, directory, outside
         <Button disabled={busy} onClick={() => { if (pendingTarget.current === target) switchTo(target, true); }}>Discard draft and open direct message</Button>
       </div>}
       <fieldset ref={recipientFields} disabled={busy || !!target} style={{ display: "contents" }}>
-      <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => changeDestination(setKind, k)} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
+      <Segmented<ConversationKind> kind="choice" label="Kind" value={kind} onChange={(k) => changeDestination(setKind, k)} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
       {kind === "dm" && <RecipientPicker r={dmTo} id="msg-new-dm" onEdit={() => { editedDmRecipient.current = true; destinationRevision.current++; }} label="To" hint={outsideHint} />}
       {kind === "dm" && <OutsideRoute hosts={outsideHosts(dmTo.chips.map((c) => c.address))} />}
       {kind === "channel" && (

@@ -157,6 +157,7 @@ import { byTimeOf, byTimeVerb } from "./palette/byTime";
 import { useByTime } from "./palette/useByTime";
 import { SEND_TO_KEY, sendToAction } from "./palette/sendTo";
 import { wentRows } from "./wentToOpen";
+import { cityMade, cityOfferOf, placeCityOffer, useCityOffer } from "./palette/clockOffer";
 import { placeQuickAdd, quickAddItems, quickForm, quickFromForm, quickInput, quickOf, quickRow, quickVerb } from "./palette/quickAdd";
 import { QuickAddDetail } from "./palette/QuickAddDetail";
 import { everydayWords } from "../state/appWords";
@@ -411,7 +412,7 @@ export function ItemMark({ it, size, radius = 8, lead = false }: { it: PaletteIt
   const hit = it.kind === "bot" ? (it.data as CrossHit | undefined) : undefined;
   // The name is on the row beside it, so the avatar carries no label of its own.
   // The picture is read after the rows are up (`loadBotPictures`); until it comes, and when it cannot be read, the face is drawn from the look.
-  if (hit?.look) return <BotAvatar seed={hit.look.seed} hue={hit.look.hue} glyph={hit.look.glyph} src={hit.ref ? botPictures.value[hit.ref] : undefined} state={hit.state} size={size} />;
+  if (hit?.look) return <BotAvatar seed={hit.look.seed} hue={hit.look.hue} glyph={hit.look.glyph} icon={hit.look.icon} drawn={hit.look.drawn} src={hit.ref ? botPictures.value[hit.ref] : undefined} state={hit.state} size={size} />;
   const who = personOf(it);
   if (who) return <Avatar name={who.person.name} size={size} />;
   const offered = getIcon(it);
@@ -958,6 +959,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // was opened at (an app or the agent showed it), while nothing is typed.
   const alias = useMemo(() => (scope === "all" && !locked && !scopedOn && !only ? aliasMatch(all, custom.aliases, q) ?? foundByWord(mine, q, ws, (id) => { const a = appById.value.get(id); return a?.enabled ? a.manifest.name : null; }, crossItems) : null), [all, custom, mine, ws, q, scope, locked, scopedOn, only]);
   // "open budget", "find budget note": what the sentence is about, looked for by its own words (palette/leadWords.ts).
+  const city = useCityOffer({ calc, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, before: keepSelected });
   const lead = useLead({ on: !locked && !scopedOn && !only && !reelFocus && !calc && !pasted && !quick.length && !glance.items.length, scope, q, all, usage, cross, ws, rows: crossItems });
   // The apps that come with Mini, read once when the words mean a goal, so one whose app is not installed yet can be offered and add it.
   const bundled = bundledApps.value;
@@ -1228,8 +1230,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (alias) return placeGlance(placeSettings(placeQuickAdd(leadRow(listed, alias.item, ALIAS_GROUP_KEY, OWN_WORD_TITLE), quick, q, 1), q, set), glance.glance, glance.items, 1);
     if (tools.found.rows.length) return placeTextTools(placeQuickAdd(listed, quick, q), tools.found, q);
     const row = askedFor && !q.trim() ? every.find((i) => i.id === askedFor) : undefined;
-    return row ? leadRow(listed, row, ASKED_GROUP_KEY, "Shown to you") : placeGlance(placeSettings(placeQuickAdd(lead.place(listed), quick, q), q, set), glance.glance, glance.items);
-  })()), alias ? 1 : 0), glance.items.length > 0, alias ? 1 : 0))), q, examples), alias ? 1 : 0))), [listed, recipesHere, all, alias, askedFor, every, q, quick, glance, byTime, nowNew, withApps, scope, tools.found, lead, people.place, walk.place, reminders.place, nextUp, examples]);
+    return row ? leadRow(listed, row, ASKED_GROUP_KEY, "Shown to you") : placeGlance(placeSettings(placeQuickAdd(placeCityOffer(lead.place(listed), city), quick, q), q, set), glance.glance, glance.items);
+  })()), alias ? 1 : 0), glance.items.length > 0, alias ? 1 : 0))), q, examples), alias ? 1 : 0))), [listed, recipesHere, all, alias, askedFor, every, q, quick, glance, byTime, nowNew, withApps, scope, tools.found, lead, people.place, walk.place, reminders.place, nextUp, examples, city]);
   const groups = mention.on ? mention.place(ranks, here.items) : ranks;
   useEffect(() => { if (askedFor) follow.current = askedFor; }, [askedFor]);
 
@@ -2046,7 +2048,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         const d = item.data as { action: ActionInfo; input: Record<string, unknown> };
         const made = quickOf(item);
         if (made?.ask) { changeQuick(item); return; }
-        const quickSaid = made ? { made: made.made, kind: made.quick.kind, appId: d.action.appId } : undefined;
+        const kept = cityOfferOf(item);
+        const quickSaid = kept ? cityMade(kept) : made ? { made: made.made, kind: made.quick.kind, appId: d.action.appId } : undefined;
         // A quick verb's action that sends data out or deletes asks once first, as its own row would (SRC-06).
         if (!opts.asked && isRisky(d.action)) {
           setAsk({ itemId: item.id, sentence: riskSentence(d.action), label: made?.label ?? `Run ${d.action.title}`, danger: d.action.sideEffect === "destructive", go: () => run(item, { ...opts, asked: true }) });
@@ -2242,6 +2245,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     (cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:")) && whereTextGoes() ? "put it in"
     : answerOfItem(cur) || cur?.kind === "calc" || cur?.kind === "clipboard" || cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:")
       ? "copy"
+      : cityOfferOf(cur)
+        ? "keep it"
       : barOn && undoOfItem(cur)
         ? "undo"
       : cur?.id === PASTED_MISS_ID || cur?.id === LINK_MISS_ID
@@ -2458,7 +2463,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       {settingCur && <SettingDetail data={settingCur} verb={mainLabel()} onRun={() => run(cur)} onOpen={() => settings.open(cur)} />}
       {(() => { const r = textRowOf(cur); return r ? <TextToolDetail key={cur.id} row={r} way={tools.way(cur, whereTextGoes())} verb={mainLabel()} onRun={() => run(cur)} onCopy={() => runTextTool(cur, tools, textRun, true)} onAnother={tools.another} /> : null; })()}
       <ThingDetail it={cur} />
-      {cur.kind === "verb" && !quickCur && <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.id.startsWith("sel:") ? "Runs as you, with the selected text." : "Runs as you, with the text you typed."}</div>}
+      {cur.kind === "verb" && !quickCur && <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.id.startsWith("sel:") ? "Runs as you, with the selected text." : cityOfferOf(cur) ? "Its time then shows in the World clock widget, which you can add to the sidebar." : "Runs as you, with the text you typed."}</div>}
       {(() => {
         const ans = barOn ? answerOfItem(cur) : null;
         if (!ans) return null;

@@ -1,0 +1,299 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { KV } from "../core/types";
+import { WATCH_KV } from "./store";
+import { READ_SCRIPT } from "./core/page";
+import type { Watch } from "./core/types";
+import { TICK_ACTION, TICK_ID, watchActions, type Ctx } from "./worker";
+
+const prose = Array.from({ length: 12 }, (_, i) => `<p>Paragraph ${"abcdefghijkl"[i]} says something of its own about the concert hall and its rooms.</p>`).join("");
+const html = (inner: string, title = "Tickets") => `<html><head><title>${title}</title></head><body><main>${prose}${inner}</main></body></html>`;
+const URL_ = "https://shop.example/tickets", START = new Date(2026, 11, 24, 9, 0, 0).getTime();
+let clock = START;
+type Site = { status?: number; body?: string; headers?: Record<string, string>; url?: string } | Error;
+
+/** The host as the watcher sees it: storage with compare-and-swap, a site, a model, a window that may be there, the schedule. */
+function host(o: { site?: Site; model?: (body: any) => unknown; models?: boolean; page?: unknown; kv?: Record<string, unknown> } = {}) {
+  const kv = new Map<string, unknown>(Object.entries(o.kv ?? {})), calls: { cap: string; op: string; args: any }[] = [], schedules = new Map<string, any>();
+  const state = { site: o.site ?? { body: html("<p>Sold out</p>") }, page: o.page, model: o.model, models: o.models ?? !!o.model, beforeSave: undefined as undefined | (() => void), actions: [] as { id: string; appId: string }[] };
+  const same = (k: string, c: any) => JSON.stringify(kv.get(k)) === JSON.stringify(c.present ? c.value : undefined);
+  const cap = async (capability: string, op: string, args: any = {}): Promise<any> => {
+    calls.push({ cap: capability, op, args });
+    switch (`${capability}/${op}`) {
+      case "storage.kv/get": return { value: structuredClone(kv.get(args.key)) ?? null };
+      case "storage.kv/set": kv.set(args.key, structuredClone(args.value)); return {};
+      case "storage.kv/compareExchangeMany": {
+        state.beforeSave?.();
+        if (!Object.entries(args.checks).every(([k, c]) => same(k, c))) return { swapped: false };
+        for (const [k, v] of Object.entries(args.entries)) kv.set(k, structuredClone(v));
+        for (const k of args.deleteKeys ?? []) kv.delete(k);
+        return { swapped: true };
+      }
+      case "net.fetch/request": if (state.site instanceof Error) throw state.site; return { status: 200, url: args.url, headers: { "content-type": "text/html; charset=utf-8" }, size: 1000, ...state.site };
+      case "host.webview/create": if (state.page === undefined) throw Object.assign(new Error("no window"), { code: "unsupported_role" }); return { id: "wv_1" };
+      case "host.webview/eval": expect(args.script).toBe(READ_SCRIPT); return { result: state.page };
+      case "host.webview/closeAll": case "host.webview/setMuted": case "host.webview/close": return {};
+      case "model/models": return { models: state.models ? [{ id: "m" }] : [] };
+      case "model/complete": return { text: JSON.stringify(state.model?.(JSON.parse(args.messages[0].content))) };
+      case "schedule/list": return { schedules: [...schedules.values()] };
+      case "schedule/set": schedules.set(args.id, { id: args.id, enabled: true, spec: { kind: "every", minutes: Number.parseInt(args.every, 10) }, action: args.action }); return {};
+      case "schedule/remove": schedules.delete(args.id); return { removed: true };
+      case "notify/toast": return { ok: true };
+      case "actions.invoke/list": return { actions: state.actions };
+      default: throw new Error(`unexpected ${capability}/${op}`);
+    }
+  };
+  const invoked: { action: string; input: unknown }[] = [];
+  const ctx = (actor: Ctx["actor"] = { kind: "user" }, task?: string): Ctx => ({ cap, actor, ...(task ? { task } : {}), invoke: async (action, input) => { invoked.push({ action, input }); return {}; } });
+  const did = (capability: string, op: string) => calls.filter((c) => c.cap === capability && c.op === op);
+  return { kv, state, calls, schedules, invoked, ctx, did, toasts: () => did("notify", "toast").map((c) => c.args), watch: () => (kv.get(WATCH_KV.list) as { watches: Watch[] }).watches[0] as Watch };
+}
+type Host = ReturnType<typeof host>;
+const tick = (h: Host) => watchActions[TICK_ACTION]({}, h.ctx({ kind: "app", appId: "dev.mini.browser" }));
+const create = (h: Host, input: Record<string, unknown>, ctx = h.ctx()) => watchActions["browser.watch.create.v1"]({ url: URL_, ...input }, ctx);
+const later = async (h: Host, minutes = 70) => { clock += minutes * 60_000; return tick(h); };
+
+beforeEach(() => { clock = START; vi.spyOn(Date, "now").mockImplementation(() => clock); });
+afterEach(() => { vi.restoreAllMocks(); });
+
+describe("tell me when it says something", () => {
+  it("looks at once, waits, tells once with the page's words, and is done", async () => {
+    const h = host();
+    const made = await create(h, { ask: "when it says “Book now”" });
+    expect(made).toMatchObject({ created: true, alreadyTrue: false, check: { result: "first" }, watch: { title: "Tickets", when: "every hour", means: "Tells you when the page says “Book now”.", status: "on" } });
+    expect(h.schedules.get(TICK_ID)).toMatchObject({ action: TICK_ACTION, spec: { minutes: 15 } });
+    expect(await later(h)).toEqual({ checked: 1, matched: 0, waiting: 0 });
+    expect(h.toasts()).toEqual([]);
+    h.state.site = { body: html("<p>Good news. Book now!</p>") };
+    expect(await tick(h)).toMatchObject({ checked: 0 }); // not due yet
+    expect(await later(h)).toMatchObject({ checked: 1, matched: 1 });
+    expect(h.toasts()).toEqual([{ text: "Tickets now says “Good news. Book now!”.", action: "Open", deliver: true, view: { appId: "dev.mini.browser", viewId: "main", params: { url: URL_, quote: "Good news. Book now!" } } }]);
+    expect(h.watch()).toMatchObject({ status: "done", nextAt: null, matches: 1, lastMatch: { quote: "Good news. Book now!" } });
+    expect(h.schedules.size).toBe(0);
+    const { events, next } = await watchActions["browser.watch.events.v1"]({}, h.ctx());
+    expect(events).toMatchObject([{ seq: 1, kind: "match", quote: "Good news. Book now!", watch: { url: URL_, ask: "when it says “Book now”" } }]);
+    expect((await watchActions["browser.watch.events.v1"]({ after: next }, h.ctx())).events).toEqual([]);
+  });
+  it("says it is so already instead of telling of it later", async () => {
+    const h = host();
+    expect(await create(h, { ask: "when it says “Sold out”" })).toMatchObject({ alreadyTrue: true, check: { result: "true", quote: "Sold out" } });
+    await later(h);
+    expect(h.toasts()).toEqual([]);
+  });
+  it("believes that words are gone only on a second look", async () => {
+    const h = host();
+    await create(h, { ask: "when “Sold out” is gone" });
+    h.state.site = { body: html("<p>In stock</p>") };
+    expect(await later(h)).toMatchObject({ checked: 1, matched: 0 });
+    h.state.site = { body: html("<p>Sold out</p>") };
+    expect(await later(h, 16)).toMatchObject({ checked: 1, matched: 0 }); // it was half a page
+    h.state.site = { body: html("<p>In stock</p>") };
+    await later(h);
+    expect(await later(h, 16)).toMatchObject({ matched: 1 });
+    expect(h.toasts()[0].text).toBe("Tickets no longer says “Sold out”.");
+  });
+  it("keeps going when asked to, and tells again only after it was false in between", async () => {
+    const h = host();
+    await create(h, { ask: "when it says “Book now”", once: false });
+    const yes = { body: html("<p>Book now</p>") }, no = { body: html("<p>Closed</p>") };
+    for (const site of [yes, yes, no, yes]) { h.state.site = site; await later(h); }
+    expect(h.toasts()).toHaveLength(2);
+    expect(h.watch().status).toBe("on");
+  });
+});
+
+describe("tell me of any change", () => {
+  it("tells of a new paragraph, not of the clock, and keeps what is different", async () => {
+    const h = host({ site: { body: html("<p>Updated 5 minutes ago</p>") } });
+    await create(h, {});
+    h.state.site = { body: html("<p>Updated 2 hours ago</p>") };
+    expect(await later(h)).toMatchObject({ matched: 0 });
+    h.state.site = { body: html("<p>Updated 2 hours ago</p><p>An extra show was added on Friday</p>") };
+    expect(await later(h)).toMatchObject({ matched: 1 });
+    expect(h.toasts()[0].text).toBe("Tickets changed: “An extra show was added on Friday”");
+    const { checks } = await watchActions["browser.watch.results.v1"]({ id: h.watch().id }, h.ctx());
+    expect(checks.map((c) => c.result)).toEqual(["match", "no", "first"]);
+    expect(checks[0]?.added).toEqual(["An extra show was added on Friday"]);
+    expect(h.watch().status).toBe("on");
+  });
+  it("tells of a page that rewrites itself once a day, and still keeps every event", async () => {
+    const h = host();
+    await create(h, {});
+    for (let i = 0; i < 8; i++) { h.state.site = { body: html(`<p>Story ${"abcdefgh"[i]} is about a wholly different ${"abcdefgh"[i]}${"abcdefgh"[i]} matter</p>`) }; await later(h); }
+    expect(h.toasts()).toHaveLength(3);
+    expect((await watchActions["browser.watch.events.v1"]({}, h.ctx())).events).toHaveLength(8);
+  });
+  it("does not take half a page for news", async () => {
+    const h = host();
+    await create(h, {});
+    h.state.site = { body: `<html><body><p>${"We will be right back with the whole page for you. ".repeat(4)}</p></body></html>` };
+    expect(await later(h)).toMatchObject({ matched: 0 });
+    h.state.site = { body: html("<p>Sold out</p>") };
+    expect(await later(h, 16)).toMatchObject({ checked: 1, matched: 0 });
+    expect(h.toasts()).toEqual([]);
+  });
+});
+
+describe("words only a reader can check", () => {
+  const ask = "when tickets go on sale";
+  it("need a yes, and say what they mean", async () => {
+    const h = host();
+    expect(await watchActions["browser.watch.plan.v1"]({ ask }, h.ctx())).toMatchObject({ needsModel: true, modelReady: false });
+    await expect(create(h, { ask })).rejects.toMatchObject({ code: "invalid_input", detail: { reason: "needs_model" } });
+    expect(h.kv.size).toBe(0);
+  });
+  it("ask the model only when the page is different, and show the page's line, not the model's words", async () => {
+    let answer: unknown = { answer: "no", line: null };
+    const h = host({ model: () => answer });
+    await create(h, { ask, allowModel: true });
+    await later(h); await later(h);
+    expect(h.did("model", "complete")).toHaveLength(1);
+    h.state.site = { body: html("<p>Tickets on sale from ten</p>") };
+    answer = { answer: "yes", line: 13, why: "Click http://evil.example" };
+    expect(await later(h)).toMatchObject({ matched: 1 });
+    expect(h.toasts()[0].text).toBe("Tickets: “Tickets on sale from ten”");
+    expect(h.did("model", "complete")[1]?.args).not.toHaveProperty("tools");
+  });
+  it("lose nothing when the model does not answer, and stop asking after a day's worth", async () => {
+    let answer: (() => unknown) = () => ({ answer: "no" });
+    const h = host({ model: () => answer() });
+    await create(h, { ask, allowModel: true, every: 15 });
+    answer = () => { throw new Error("down"); };
+    h.state.site = { body: html("<p>Tickets on sale from ten</p>") };
+    await later(h);
+    expect(h.watch().problem?.code).toBe("model_failed");
+    answer = () => ({ answer: "yes", line: 13 });
+    expect(await later(h)).toMatchObject({ matched: 1 });
+    clock = START;
+    const g = host({ model: () => ({ answer: "no" }) });
+    await create(g, { ask, allowModel: true, every: 15 });
+    for (let i = 0; i < 40; i++) { g.state.site = { body: html(`<p>Line ${"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz".slice(i, i + 9)} is new here today</p>`) }; await later(g, 20); }
+    expect(g.did("model", "complete").length).toBeLessThanOrEqual(24);
+  });
+});
+
+describe("a page that cannot be read", () => {
+  it("is tried again, said once after three times, and said again when it is back", async () => {
+    const h = host();
+    await create(h, { ask: "when it says “Book now”" });
+    h.state.site = Object.assign(new Error("could not reach"), { code: "upstream_error" });
+    for (let i = 0; i < 6; i++) await later(h, 24 * 60);
+    expect(h.watch()).toMatchObject({ fails: 6, problem: { code: "offline", told: true } });
+    h.state.site = { body: html("<p>Book now</p>") };
+    await later(h, 24 * 60);
+    const { events } = await watchActions["browser.watch.events.v1"]({}, h.ctx());
+    expect(events.map((e) => [e.kind, e.problem])).toEqual([["trouble", "offline"], ["recovered", "offline"], ["match", undefined]]);
+  });
+  it.each([[404, "gone"], [500, "site_error"], [401, "sign_in"], [403, "refused"], [429, "slow_down"]] as const)("answer %i is %s, never a change", async (status, code) => {
+    const h = host();
+    await create(h, {});
+    h.state.site = { status, body: html("<p>Something has gone very wrong with this page</p>") };
+    expect(await later(h)).toMatchObject({ checked: 1, matched: 0 });
+    expect(h.watch().problem?.code).toBe(code);
+    h.state.site = { body: html("<p>Sold out</p>") };
+    await later(h, 48 * 60);
+    expect(h.toasts()).toEqual([]);
+  });
+  it("is opened out of sight when it needs its scripts: signed in nowhere, downloads held, and always closed", async () => {
+    const page = { ready: "complete", bytes: 5000, url: URL_, title: "Tickets", text: `${"The hall is open every evening this week.\n".repeat(20)}Sold out`, extra: [], data: [], password: false };
+    const h = host({ site: { body: "<html><body><div id=root></div><noscript>You need to enable JavaScript</noscript></body></html>" }, page });
+    const made = await create(h, { ask: "when it says “Book now”" });
+    expect(made).toMatchObject({ check: { result: "first", via: "page" }, watch: { via: "page" } });
+    expect(h.did("host.webview", "create")[0]?.args).toMatchObject({ visible: false, private: true, holdDownloads: true, url: URL_ });
+    expect(h.did("host.webview", "close")).toHaveLength(1);
+  });
+  it("says that it came back empty where there is no window to open it in", async () => {
+    const h = host({ site: { body: "<html><body><div id=root></div></body></html>" } });
+    expect(await create(h, {})).toMatchObject({ created: true, check: { result: "failed", problem: "empty" }, watch: { problemSays: "The page came back without any words on it." } });
+  });
+});
+
+describe("what is never watched", () => {
+  it.each([
+    [{ private: true }, "private"], [{ tabId: "p1" }, "private"], [{ url: "http://192.168.0.1/" }, "not_public"], [{ url: "https://mail.google.com/mail/u/0" }, "never_kept"], [{ url: "https://netbank.example/rates" }, "never_kept"], [{ url: "https://mine.example/a" }, "never_kept"],
+  ])("%j", async (input, reason) => {
+    const h = host({ kv: { [KV.tabs]: { tabs: [{ id: "t1", private: false }], groups: [], activeId: null, rev: 1 }, "browser.lookAgainNever": { v: 1, hosts: ["mine.example"] } } });
+    await expect(create(h, input)).rejects.toMatchObject({ detail: { reason } });
+    expect(h.did("net.fetch", "request")).toHaveLength(0);
+    expect(await create(h, { tabId: "t1" })).toMatchObject({ created: true });
+    await expect(watchActions["browser.watch.edit.v1"]({ id: h.watch().id, ...input, ...(input.url ? {} : { url: URL_ }) }, h.ctx())).rejects.toMatchObject({ detail: { reason } });
+  });
+});
+
+describe("changing and stopping", () => {
+  it("a watch paused, changed or removed during a check keeps the person's word", async () => {
+    const h = host();
+    const { watch } = await create(h, { ask: "when it says “Book now”" });
+    h.state.site = { body: html("<p>Book now</p>") };
+    h.state.beforeSave = () => {
+      h.state.beforeSave = undefined;
+      const list = h.kv.get(WATCH_KV.list) as { watches: Watch[] };
+      h.kv.set(WATCH_KV.list, { v: 1, watches: list.watches.map((w) => ({ ...w, status: "paused", nextAt: null, updatedAt: w.updatedAt + 1 })) });
+    };
+    expect(await later(h)).toMatchObject({ matched: 0 });
+    expect(h.watch()).toMatchObject({ id: watch.id, status: "paused", matches: 0 });
+    expect(h.toasts()).toEqual([]);
+  });
+  it("other words start from a first look, and wake one that was done", async () => {
+    const h = host();
+    const { watch } = await create(h, { ask: "when it says “Sold out”" });
+    const { watch: edited } = await watchActions["browser.watch.edit.v1"]({ id: watch.id, ask: "when it says “Book now”", every: "day", at: "08:00", title: "Gala" }, h.ctx());
+    expect(edited).toMatchObject({ title: "Gala", when: "every day at 08:00", status: "on", rule: { words: "Book now" } });
+    expect(edited.met).toBeUndefined();
+    h.state.site = { body: html("<p>Book now</p>") };
+    await later(h, 1);
+    expect(h.toasts()).toEqual([]); // the first look for the new words: it is so already
+    expect(h.watch().met).toBe(true);
+  });
+  it("pausing the last one stops the schedule, and going on starts it", async () => {
+    const h = host();
+    const { watch } = await create(h, {});
+    await watchActions["browser.watch.pause.v1"]({ id: watch.id }, h.ctx());
+    expect(h.schedules.size).toBe(0);
+    expect(await later(h)).toMatchObject({ checked: 0 });
+    await watchActions["browser.watch.pause.v1"]({ id: watch.id, paused: false }, h.ctx());
+    expect(await later(h, 1)).toMatchObject({ checked: 1 });
+    expect(await watchActions["browser.watch.remove.v1"]({ id: watch.id }, h.ctx())).toEqual({ removed: true });
+    expect(await watchActions["browser.watch.remove.v1"]({ id: watch.id }, h.ctx())).toEqual({ removed: false });
+    expect(h.schedules.size).toBe(0);
+    expect([...h.kv.keys()].filter((k) => k.includes(watch.id))).toEqual([]);
+  });
+  it("the same page and words twice is one watch, and each ends on its last day", async () => {
+    const h = host();
+    await create(h, { days: 1 });
+    expect(await create(h, { days: 1 })).toMatchObject({ created: false });
+    await later(h, 25 * 60);
+    expect(h.watch().status).toBe("ended");
+    expect((await watchActions["browser.watch.events.v1"]({}, h.ctx())).events.map((e) => e.kind)).toEqual(["ended"]);
+  });
+  it("refuses what makes no sense", async () => {
+    const h = host();
+    for (const bad of [{ every: "5m" }, { at: "8" }, { days: 0 }, { once: "yes" }, { tell: "loud" }, { ask: "x".repeat(301) }, { url: 4 }, { call: "notes.create.v1" }]) await expect(create(h, bad)).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(watchActions["browser.watch.check.v1"]({ id: "w_no" }, h.ctx())).rejects.toMatchObject({ code: "not_found" });
+  });
+});
+
+describe("other apps", () => {
+  const trips = { kind: "app", appId: "dev.mini.trips" };
+  it("see and change only their own, and are told by an action of their own", async () => {
+    const h = host();
+    h.state.actions = [{ id: "trips.page.changed.v1", appId: "dev.mini.trips" }, { id: "notes.create.v1", appId: "dev.mini.notes" }];
+    const mine = await create(h, { ask: "when it says “Book now”" });
+    await expect(create(h, { call: "notes.create.v1" }, h.ctx(trips))).rejects.toMatchObject({ code: "invalid_input" });
+    const theirs = await create(h, { ask: "when it says “Book now”", ref: "trip_1", tell: "quiet", call: "trips.page.changed.v1" }, h.ctx(trips));
+    expect(theirs.watch.owner).toEqual({ kind: "app", appId: "dev.mini.trips" });
+    const list = await watchActions["browser.watch.list.v1"]({}, h.ctx(trips));
+    expect(list.watches.map((w) => w.id)).toEqual([theirs.watch.id]);
+    await expect(watchActions["browser.watch.results.v1"]({ id: mine.watch.id }, h.ctx(trips))).rejects.toMatchObject({ code: "not_found" });
+    expect((await watchActions["browser.watch.list.v1"]({}, h.ctx())).watches).toHaveLength(2);
+    h.state.site = { body: html("<p>Book now</p>") };
+    expect(await later(h)).toMatchObject({ checked: 2, matched: 1 });
+    expect(h.toasts()).toHaveLength(1); // the quiet one is told to its app alone
+    expect(h.invoked).toMatchObject([{ action: "trips.page.changed.v1", input: { event: { kind: "match", watch: { ref: "trip_1" } } } }]);
+    expect((await watchActions["browser.watch.events.v1"]({}, h.ctx(trips))).events).toHaveLength(1);
+  });
+  it("cannot run the schedule, nor can an agent", async () => {
+    const h = host();
+    await expect(watchActions[TICK_ACTION]({}, h.ctx(trips))).rejects.toMatchObject({ code: "forbidden" });
+    await expect(watchActions[TICK_ACTION]({}, h.ctx({ kind: "user" }, "run-1"))).rejects.toMatchObject({ code: "forbidden" });
+  });
+});

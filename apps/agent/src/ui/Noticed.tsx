@@ -58,6 +58,8 @@ export function Noticed({ run, c }: { run: Run; c: Controller | undefined }) {
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [run.id]);
   const asks = typeof c?.openDiagnose === "function";
+  // The card above already says the run stopped at a limit the person set, so it is not said again as something that went wrong.
+  if (notice?.bad.every((b) => b.id === "stopped_by_limit") && (notice.limit === "cost_budget" || notice.limit === "budget")) return null;
   if (!notice) {
     const failed = asks && run.status === "error" && c.healthOn?.() && !run.parentRunId && !run.dryRun && !run.ephemeral;
     return failed ? <div class="noticed" role="note"><AskWhy c={c} runId={run.id} /></div> : null;
