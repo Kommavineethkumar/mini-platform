@@ -28,7 +28,7 @@ function clear(a: Findable, q: string): boolean {
 /** A question or a request in a sentence is for the agent, not a search for an app: "what can I cook with eggs". */
 export const isAsked = (query: string): boolean => {
   const q = query.trim().toLowerCase();
-  return q.endsWith("?") || queryWords(q).length > 6 || /^(what|why|how|when|who|which|can|could|should|would|is|are|do|does|did|tell|explain|summari[sz]e)\s/.test(q);
+  return q.endsWith("?") || q.split(/\s+/).length > 6 || /^(what|why|how|when|who|which|can|could|should|would|is|are|do|does|did|tell|explain|summari[sz]e)\s/.test(q);
 };
 
 /** The apps of `from` that the words clearly name or describe, best first. */
