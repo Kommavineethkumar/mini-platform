@@ -366,6 +366,10 @@ describe("the menu bar popover", () => {
     expect(named("Copy the answer")).toBeNull();
     await press("Try again");
     expect(send).toHaveBeenLastCalledWith({ kind: "ask", to: "agent", text: "Hi" });
+    // The picture that went with it is not kept here: the words alone would ask something else.
+    await open({ at: Date.now(), turns: [{ id: "q", who: "you", text: "What is this?", files: [{ name: "Copied picture", kind: "image" }] }, { id: "a", who: "mini", text: "No model is set up", state: "error" }] });
+    expect(root.querySelector(".mb-you-files")?.textContent).toBe("Copied picture");
+    expect(button("Try again")).toBeUndefined();
     if (own) Object.defineProperty(navigator, "clipboard", own); else Reflect.deleteProperty(navigator, "clipboard");
   });
 
