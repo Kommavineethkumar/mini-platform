@@ -2266,7 +2266,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
               </MenuGroup>
             </>}
             {!standalone && <MenuGroup {...MENU_GROUPS.share} groups={menuGroups}>
-              {canAskTeamPage(tab) && <MenuItem icon="users" onClick={() => { setMenu(null); if (tab) sendPage(tab); }}>Send to a teammate…</MenuItem>}
+              {canAskTeamPage(tab) && <MenuItem icon="send" onClick={() => { setMenu(null); if (tab) sendPage(tab); }}>Send to a teammate…</MenuItem>}
               {canAskTeamPage(tab) && <MenuItem icon="share" onClick={() => { setMenu(null); if (tab) askTeamPage(tab); }}>Add to team reading list…</MenuItem>}
               {canAskTeamPage(tab) && <MenuItem icon="eye" onClick={() => { setMenu(null); if (tab) askTeamWatch(tab); }}>Watch with the team…</MenuItem>}
               {canAskTeamPage(tab) && <MenuItem icon="link" onClick={() => { setMenu(null); if (tab) askTeamLink(tab); }}>Short link for this page…</MenuItem>}
@@ -2329,7 +2329,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
               {settings.value.labsPageChecks && <LazyPageCheckItems tab={tab} onDone={() => setMenu(null)} />}
               {settings.value.labsPageCalls && web && <LazyPageCallsItem onDone={() => setMenu(null)} />}
             </MenuGroup>}
-            {snoozed.length > 0 && <MenuGroup id="g:snoozed" label={`Snoozed (${snoozed.length})`} icon="history" groups={menuGroups}><SnoozedMenuItems rows={snoozed} isCurrent={() => menuNow.current === menu} onChoose={() => setMenu(null)} /></MenuGroup>}
+            {snoozed.length > 0 && <MenuGroup id="g:snoozed" label={`Snoozed (${snoozed.length})`} icon="clock" groups={menuGroups}><SnoozedMenuItems rows={snoozed} isCurrent={() => menuNow.current === menu} onChoose={() => setMenu(null)} /></MenuGroup>}
           </>}
           {/* It cannot be undone, so it never waits inside a group. */}
           {summary.hasPrivate && <MenuSep />}

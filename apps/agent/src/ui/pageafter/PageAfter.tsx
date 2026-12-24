@@ -47,7 +47,7 @@ export function PageAfter({ run }: { run: string }) {
         {!open && picture && <button type="button" class="ag-page-thumb" title="See it before and now" aria-label="See it before and now" onClick={() => setOpen(true)}><img src={picture.after} alt="" draggable={false} /></button>}
         <div class="ag-page-title" role="status">
           <h4 id={id}>{words}</h4>
-          <span class="ag-page-at">{bad ? <span class="ag-page-bad"><Icon name="danger" size={12} /> {errorsOn(look.errors)}</span> : <><Icon name="globe" size={11} /><span>{look.address}</span></>}</span>
+          <span class="ag-page-at">{bad ? <span class="ag-page-bad"><Icon name="danger" size={12} /> {errorsOn(look.errors)}</span> : <><Icon name="globe" size={12} /><span>{look.address}</span></>}</span>
         </div>
         {open && picture
           ? <><Segmented kind="choice" label="Which picture" value={side} onChange={(v: PageShotSide) => setSide(v)} items={[{ value: "was", label: "Before" }, { value: "now", label: "Now" }]} /><IconButton icon="x" size={14} label="Make it small" onClick={() => setOpen(false)} /></>

@@ -5459,7 +5459,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const menuRows = (): MenuRow[] => {
     const others = peers.some((p) => p.id !== me.id);
     return rowsOf([
-      bring.can && { key: "bring-in", rank: 1, row: <MenuItem icon="download" shortcut={KEYS.bring.toUpperCase()} onClick={menuDo(() => { setTimeout(bring.open, 0); })}>{BRING_LABEL}</MenuItem> },
+      bring.can && { key: "bring-in", rank: 1, row: <MenuItem icon="upload" shortcut={KEYS.bring.toUpperCase()} onClick={menuDo(() => { setTimeout(bring.open, 0); })}>{BRING_LABEL}</MenuItem> },
       copyable && { key: "copy", rank: 1, row: <MenuItem icon="copy" onClick={menuDo(() => { void copy(); })}>Copy summary</MenuItem> },
       canRun && rules.hidden && { key: "show-votes", rank: 1, row: <MenuItem icon="eye" onClick={menuDo(showVotes)}>{SHOW_VOTES}</MenuItem> },
       // What is running now, and its way out.

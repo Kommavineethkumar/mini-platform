@@ -121,7 +121,7 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
           {paused.length > 1 && <MenuItem icon="play" onClick={pick(() => void pauseAll(paused, false))}>{`Resume all ${paused.length}`}</MenuItem>}
           {over.length > 0 && <MenuItem icon="trash" onClick={pick(() => void removeWatches(over))}>{over.length === 1 ? "Remove the finished one" : `Remove ${over.length} finished`}</MenuItem>}
           {pageActs && <MenuSep />}
-          <MenuItem check={offers} sub="When you keep coming back to one" onClick={pick(() => void offer())}>Offer to watch pages</MenuItem>
+          <MenuItem icon="eye" check={offers} sub="When you keep coming back to one" onClick={pick(() => void offer())}>Offer to watch pages</MenuItem>
         </Popup>
       )}
       {menu && menuRow && (
