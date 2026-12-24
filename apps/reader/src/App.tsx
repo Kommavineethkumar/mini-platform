@@ -1085,7 +1085,8 @@ export function App() {
   const reflowMatchCount = found.truncated ? `${found.hits.length} shown` : String(found.total);
   const [cursor, setCursor] = useState(0);
   const liveCursor = useRef(0);
-  useEffect(() => { liveCursor.current = 0; setCursor(0); }, [model, query]);
+  // Before the new count shows: an Enter pressed as soon as it does must not be set back to the first match.
+  useLayoutEffect(() => { liveCursor.current = 0; setCursor(0); }, [model, query]);
   const jumpHit = useCallback((h: SearchHit) => { jump.leave(h.page, "find"); blockTarget.current = h.blockId; session.goto(h.page); }, []);
   const chooseReflowHit = (index: number) => {
     const hit = found.hits[index];
