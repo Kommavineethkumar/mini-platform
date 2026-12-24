@@ -37,6 +37,7 @@ import { inWords, lastRunWords, startWords } from "../routineWords";
 import { fixStep, plainWhy } from "../whyFailed";
 import { canUndo } from "../runDid";
 import { RoutineOffers } from "./RoutineOffers";
+import { Away, useAway } from "./Away";
 import { SkipRuns } from "./SkipRuns";
 import { type RoutineStart, readInputs, readRoutineStart } from "../offer";
 import { withIntentThing } from "./intentThing";
@@ -114,6 +115,7 @@ export function App() {
   // Labs, "Your week of routines": the Routines tab as a list or as a week.
   const week = useRoutineWeek(open, setOpen, tabPanel);
   const runDetail = useLab("labsRunDetail");
+  const away = useAway(d.routines, tab === "routines");
   // Labs, "Share a recipe as a file": opening one, from More or by a drop on the gallery.
   const files = useRecipeFiles({
     ready: tab === "recipes" && panel.kind === "none", recipes: d.recipes ?? [],
@@ -363,9 +365,10 @@ export function App() {
             </>
           ) : (<>
             {week.on && !!d.routines?.length && <RoutineViewSwitch week={week} />}
-            {week.view === "week" && d.routines?.length ? (
+            {week.view === "week" && d.routines?.length ? (<>
+              <Away away={away} actions={d.actions} refresh={d.refresh} button={(r) => ({ label: "Show in list", icon: "right", press: () => week.openInList(r.id) })} />
               <Week rows={d.routines} onOpen={week.openInList} onList={() => week.setView("list")} onRecipes={() => setTab("recipes")} />
-            ) : <Routines rows={d.routines} error={d.routineError} recipes={d.recipes ?? []} open={open} setOpen={setOpen} historyVersion={historyVersion} tz={tz} refresh={d.refresh} dry={dryRoutine} runDetail={runDetail} actions={d.actions} shownRun={shownRun} onShowRun={setShownRun}
+            </>) : <Routines away={away} rows={d.routines} error={d.routineError} recipes={d.recipes ?? []} open={open} setOpen={setOpen} historyVersion={historyVersion} tz={tz} refresh={d.refresh} dry={dryRoutine} runDetail={runDetail} actions={d.actions} shownRun={shownRun} onShowRun={setShownRun}
               onEdit={(r) => {
                 // A note's schedule is changed where the note is: its copy, inputs and time are set from the note's run block.
                 if (r.note) mini.ui.openView({ app: NOTES_APP, view: "main", params: { noteId: r.note.noteId } });
@@ -449,8 +452,8 @@ const MENU_WIDTH = 220;
 const ATTENTION: ReadonlySet<string> = new Set(["error", "denied", "pending", "partial"]);
 const HEAD_MENU_WIDTH = 240;
 
-function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, refresh, dry, runDetail, actions, shownRun, onShowRun, onEdit, onNew, onOffer, onDeleted }: {
-  rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; historyVersion: { current: number }; tz: number; refresh: () => Promise<void>; dry: string | null; runDetail: boolean; actions: ActionInfo[]; shownRun: string | null; onShowRun: (id: string) => void; onEdit: (r: RoutineRow) => void; onNew: () => void; /** Set up the routine of one of the recipes offered to somebody with none. */ onOffer: (r: Recipe) => void; onDeleted: (d: DeletedRoutine) => void;
+function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, tz, refresh, dry, runDetail, actions, shownRun, onShowRun, onEdit, onNew, onOffer, onDeleted }: {
+  away: ReturnType<typeof useAway>; rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; historyVersion: { current: number }; tz: number; refresh: () => Promise<void>; dry: string | null; runDetail: boolean; actions: ActionInfo[]; shownRun: string | null; onShowRun: (id: string) => void; onEdit: (r: RoutineRow) => void; onNew: () => void; /** Set up the routine of one of the recipes offered to somebody with none. */ onOffer: (r: Recipe) => void; onDeleted: (d: DeletedRoutine) => void;
 }) {
   const running = useRef(new Set<string>());
   const [runningRows, setRunningRows] = useState<ReadonlySet<string>>(() => new Set());
@@ -525,17 +528,36 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
   /** The history, with what this run did unfolded: "Undo this run" is there, beside what it will do. */
   const showLast = (id: string, run: string) => { onShowRun(""); setOpen(id); setTimeout(() => onShowRun(run), 0); };
 
+  /** Can it be edited, can it be run by hand, and what puts its last run right. */
+  const aboutRow = (r: RoutineRow) => {
+    const recipe = isHeartbeat(r) || r.note ? undefined : recipes.find((x) => x.id === r.recipeId);
+    const editable = isHeartbeat(r) || !!recipe || !!r.note;
+    const failed = runFailure(r.history[0]);
+    const fix = failed && editable ? fixStep(failed, recipe) : null;
+    // it takes an answer from what happens, so there is nothing to run it with by hand
+    const waits = !!recipe && needsEvent(r.triggerOnEvent, recipe.inputs, r.inputs, fillFor(r.triggerOnEvent, recipe.inputs, r.eventInputs)) !== null;
+    const doFix = () => { if (fix?.kind === "open") mini.ui.openView({ app: fix.app, view: "main" }); else if (fix?.kind === "library") openLibrary(fix.q); else if (fix) onEdit(r); };
+    return { recipe, editable, failed, fix, waits, doFix };
+  };
+  /** The same one step as in the routine's own row, which leaves it out while the section on top has it. */
+  const putRight = (r: RoutineRow) => {
+    const { fix, waits, doFix } = aboutRow(r), going = runningRows.has(r.id);
+    if (fix) return { label: fix.label, icon: FIX_ICON[fix.kind], press: doFix };
+    return waits ? null : { label: going ? "Running…" : "Run again", icon: "refresh", busy: going, press: () => void runNow(r) };
+  };
+  const told = new Set(away.news?.rows.flatMap((x) => (x.failed ? [x.routine.id] : [])));
+
   const otherBusy = busy;
   return (
     <div ref={list} class="rc-list" data-mini-region="routine-list" data-mini-region-label="Routines">
+      <Away away={away} actions={actions} refresh={refresh} button={putRight} />
       {err && <ErrorNote error={err} />}
       {rows.map((r) => {
         const busy = runningRows.has(r.id) ? r.id : otherBusy;
         const mutating = togglePending.has(r.id) || otherBusy === r.id;
         const hb = isHeartbeat(r);
         const note = r.note;
-        const recipe = hb || note ? undefined : recipes.find((x) => x.id === r.recipeId);
-        const editable = hb || !!recipe || !!note;
+        const { recipe, editable, failed, fix, waits, doFix } = aboutRow(r);
         const paused = !r.enabled ? (r.pausedReason ?? r.host?.pausedReason ?? null) : null;
         const skipped = skipping(r, Date.now());
         const next = nextRunOf(r, Date.now());
@@ -544,15 +566,10 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
         const lastStatus = last?.status ?? r.host?.lastStatus;
         const runs = r.host?.runs ?? r.history.length;
         const createdBy = r.createdBy === "agent" ? "Created by the agent" : r.createdBy?.startsWith("app:") ? `Created by ${appInfo(r.createdBy.slice(4)).name}` : "";
-        const failed = runFailure(last);
         // it ran by itself with nobody there, so its row says why it stopped and offers the one step that puts it right
         const why = failed && plainWhy(failed.reason);
-        const fix = failed && editable ? fixStep(failed, recipe) : null;
-        const doFix = () => { if (fix?.kind === "open") mini.ui.openView({ app: fix.app, view: "main" }); else if (fix?.kind === "library") openLibrary(fix.q); else if (fix) onEdit(r); };
         const runLabel = failed ? "Run again" : "Run now";
         const did = menu?.id === r.id && last ? changedOf(last, actions) : null;
-        // it takes an answer from what happens, so there is nothing to run it with by hand
-        const waits = !!recipe && needsEvent(r.triggerOnEvent, recipe.inputs, r.inputs, fillFor(r.triggerOnEvent, recipe.inputs, r.eventInputs)) !== null;
         return (
           <Card key={r.id} style={{ padding: 0 }}>
             <div class={`rc-row${dry === r.id ? " dry-mark" : ""}${runningRows.has(r.id) ? " busy" : ""}${menu?.id === r.id ? " menu-open" : ""}${expanded ? " open" : ""}`}>
@@ -594,7 +611,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
                 <MenuItem icon="trash" danger disabled={busy === r.id || mutating} onClick={() => { if (running.current.has(r.id) || toggling.current.has(r.id)) return; setMenu(null); setAsking(r); }}>Delete…</MenuItem>
               </Popover>
             )}
-            {failed && !expanded && (
+            {failed && !expanded && !told.has(r.id) && (
               <div class="rc-row-fix">
                 <span>{why}</span>
                 {fix ? <Button size="sm" icon={FIX_ICON[fix.kind]} label={`${fix.label}, for ${r.label}`} onClick={doFix}>{fix.label}</Button>

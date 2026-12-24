@@ -999,8 +999,10 @@
             "enum": [
               "none",
               "toast",
-              "island"
-            ]
+              "island",
+              "when-needed"
+            ],
+            "description": "What a run tells the person: toast (a pop-up after every run), island (that and the island), when-needed (only a run that did not finish or that found what it was to tell) or none (nothing but a failure). If you leave it out: when-needed for a routine that runs only when something happens, else the person's setting."
           },
           "mode": {
             "type": "string",
@@ -1939,10 +1941,11 @@
       "key": "notify",
       "type": "enum",
       "title": "When a routine finishes",
-      "description": "Show a short pop-up, show a pop-up and add it to the island, or show no message.",
+      "description": "Show a short pop-up, show a pop-up and add it to the island, show one only when the routine needs you, or show no message. A new routine that runs when something happens starts with a message only when it needs you.",
       "options": [
         "toast",
         "island",
+        "when-needed",
         "none"
       ],
       "default": "toast"
