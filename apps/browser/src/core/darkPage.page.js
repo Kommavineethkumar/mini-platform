@@ -196,11 +196,9 @@
   /** A colour given as bare numbers, to be used inside `rgb()`, `hsl()` or `oklch()`: written back in the same form. */
   function turnNumbers(value, role) {
     const n = "-?(?:\\d+\\.?\\d*|\\.\\d+)", v = value.trim();
-    let m, form;
-    if ((m = new RegExp(`^(${n})(?:deg)?[\\s,]+(${n})%[\\s,]+(${n})%$`).exec(v))) form = "hsl";
-    else if ((m = new RegExp(`^(${n}%)\\s+(${n})\\s+(${n})(?:deg)?$`).exec(v))) form = "oklch";
-    else if ((m = new RegExp(`^(${n})[\\s,]+(${n})[\\s,]+(${n})$`).exec(v))) form = "rgb";
-    else return null;
+    const forms = { hsl: `^(${n})(?:deg)?[\\s,]+(${n})%[\\s,]+(${n})%$`, oklch: `^(${n}%)\\s+(${n})\\s+(${n})(?:deg)?$`, rgb: `^(${n})[\\s,]+(${n})[\\s,]+(${n})$` };
+    const form = Object.keys(forms).find((f) => new RegExp(forms[f]).test(v)), m = form && new RegExp(forms[form]).exec(v);
+    if (!m) return null;
     const c = parse(form === "hsl" ? `hsl(${m[1]} ${m[2]}% ${m[3]}%)` : `${form}(${m[1]} ${m[2]} ${m[3]})`);
     if (!c) return null;
     const s = turned(write(c), role), out = s && parse(s);
@@ -213,10 +211,14 @@
     return [`${(h * 60).toFixed(1)}`, `${(d ? (100 * d) / (1 - Math.abs(2 * l - 1)) : 0).toFixed(1)}%`, `${(l * 100).toFixed(1)}%`].join(by);
   }
 
+  function entry(name) {
+    const had = names.get(name), n = had ?? { uses: new Set(), given: [] };
+    if (!had) names.set(name, n);
+    return n;
+  }
   /** A name is used for a role: everywhere it is given, its turned twin is given too. */
   function wanted(name, role) {
-    let n = names.get(name);
-    if (!n) names.set(name, (n = { uses: new Set(), given: [] }));
+    const n = entry(name);
     if (n.uses.has(role)) return;
     n.uses.add(role);
     for (const g of n.given) twin(name, role, g);
@@ -227,8 +229,7 @@
   }
   function given(name, style, value, rank) {
     if (name.startsWith(OURS) || !value || value.length > 5000) return;
-    let n = names.get(name);
-    if (!n) names.set(name, (n = { uses: new Set(), given: [] }));
+    const n = entry(name);
     const g = { style, value, rank };
     if (n.given.length < 2000) n.given.push(g);
     for (const role of n.uses) twin(name, role, g);
@@ -284,7 +285,7 @@
     }
     if (short) for (const [p, role, covers] of SHORT) {
       const v = style.getPropertyValue(p);
-      if (!v || !v.includes("var(")) continue;
+      if (!v?.includes("var(")) continue;
       const next = turnText(v, p === "background" && clip() ? "t" : role);
       if (next !== v) plan.push([style, p, next, style.getPropertyPriority(p), v, covers]);
     }
@@ -463,10 +464,11 @@
   let marks = [], markRules = [];
   function token(kind, value) {
     const id = `${kind}${value}`;
-    let t = tokens.get(id);
-    if (t) return t;
+    const had = tokens.get(id);
+    if (had) return had;
     if (tokens.size > 800) return null;
-    tokens.set(id, (t = `${kind}${tokens.size}`));
+    const t = `${kind}${tokens.size}`;
+    tokens.set(id, t);
     markRules.push(`[${MARK}~="${t}"]{${kind === "b" ? "background-color" : "color"}:${value}!important}`);
     return t;
   }
@@ -479,7 +481,7 @@
     markRules.forEach(add);
     for (const [el, t] of marks) {
       const now = el.getAttribute(MARK);
-      if (now && now.split(" ").includes(t)) continue;
+      if (now?.split(" ").includes(t)) continue;
       el.setAttribute(MARK, now ? `${now} ${t}` : t);
       fixes++;
     }
@@ -510,7 +512,8 @@
   function look(el) {
     const tag = el.localName;
     if (SKIP.test(tag)) return false;
-    const under = back.get(el.parentElement || el.getRootNode?.().host) || (floor ??= root0());
+    floor ??= root0();
+    const under = back.get(el.parentElement || el.getRootNode?.().host) || floor;
     const s = styleOf(el), bg = parse(s.backgroundColor), img = s.backgroundImage;
     let here = under;
     looked++;
@@ -611,8 +614,8 @@
   function drawing(el, here, s) {
     if (here.kind !== "turned" || /fixed|absolute/.test(s.position) || s.pointerEvents === "none") return;
     const d = el.width && el.height ? dots(el) : null;
-    if (d && d.ink && d.clear > 0.06 && d.dark > 0.02) mark(el, "plate");
-    else if ((!d || !d.ink) && !later.has(el)) later.set(el, 0);
+    if (d?.ink && d.clear > 0.06 && d.dark > 0.02) mark(el, "plate");
+    else if (!d?.ink && !later.has(el)) later.set(el, 0);
   }
   function drawn(el, here) {
     if (here.kind === "picture") return;
@@ -773,7 +776,7 @@
   // ------------------------------------------------------------------ start, and what the Browser asks
 
   const began = clock();
-  let since = 0, checks = 0, shown = 0;
+  let since = 0, checks = 0, shown = 0, waiting = null;
   /** Enough of the page to judge: a body with something in it, and its style sheets. Until they are in, nothing it says about colour holds. */
   function readable() {
     if (!document.body) return false;
@@ -802,7 +805,9 @@
     const bare = !solid(document.documentElement) && !solid(document.body);
     mode = "colours";
     lastCount = document.styleSheets.length;
-    job((function* () { yield* walkAll(); yield* walkInline(document); })(), () => {
+    const turn = () => {
+      if (mode !== "colours") return;
+      if (paused) { waiting = turn; return; }
       const t0 = clock();
       commit();
       note("commit", t0);
@@ -823,7 +828,9 @@
       note("turn", t0);
       if (!r.done) job(it);
       listen();
-    });
+    };
+    // The change itself has a turn of its own, so the page's one long breath is as short as it can be.
+    job((function* () { yield* walkAll(); yield* walkInline(document); })(), () => { setTimeout(turn, 0); });
   }
   function drop(rule) {
     const i = own.indexOf(rule);
@@ -893,7 +900,7 @@
     const asWritten = (p, v) => {
       const id = `${p}:${v}`;
       let w = own.get(id);
-      if (w === undefined) { spare.setProperty(p, v); own.set(id, (w = spare.getPropertyValue(p))); spare.removeProperty(p); }
+      if (w === undefined) { spare.setProperty(p, v); w = spare.getPropertyValue(p); own.set(id, w); spare.removeProperty(p); }
       return w;
     };
     writing = true;
@@ -921,6 +928,9 @@
     paused = false;
     own.forEach(put);
     if (mode === "colours") redo();
+    const go = waiting;
+    waiting = null;
+    go?.();
     run();
   }
 

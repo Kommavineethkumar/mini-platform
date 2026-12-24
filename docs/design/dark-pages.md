@@ -46,9 +46,13 @@ The Browser hears of a new page a moment after it has started, and a small page 
 
 Nothing moves or fades. A site's own colour fades are finished at once when the page is turned.
 
+## What it costs
+
+Measured in WebKitGTK on a busy four-core machine. A page of 5,400 elements that keeps growing: slices of at most 30 ms, and two longer breaths of 32 to 71 ms, which are the engine working out the page's styles and places (its own style pass alone took 36 ms there). A page with 8,000 rules: 0.8 to 1 s behind the ground, with one change of 126 to 142 ms at its end. After that, new rows cost under 10 ms a batch.
+
 ## With other features
 
-Highlights use a thinner wash on a dark page, so words under them keep 4.5 to 1. Mini's bar takes the page's colour after it was turned; under the filter it keeps its own. A live card copies a turned page dark.
+Highlights use a thinner wash on a dark page, so a page's main words keep 4.5 to 1 under them. Mini's bar takes the page's colour after it was turned; under the filter it keeps its own. A live card copies a turned page dark.
 
 ## What is kept
 

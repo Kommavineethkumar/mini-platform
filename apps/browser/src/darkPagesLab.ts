@@ -20,7 +20,7 @@ export const plainSites = signal<Record<string, true>>({});
 export const mayDarken = (t: Tab | null | undefined): t is Tab => !!t && !t.private && !t.agent && isWebUrl(t.url);
 
 /** Mini's dark ground, for a page that has not drawn anything yet (core/darkPage.ts `GROUND`). */
-const START_GROUND = "#18181b";
+const START_GROUND = "#18181b"; // style-ok: laid over a website by the engine, where Mini's tokens do not reach
 /** What a new page of this tab opens with, so a white site does not flash before it is turned. */
 export const darkStart = (t: Tab): { startGround?: string } =>
   (darkPagesOn.peek() && miniIsDark.peek() && mayDarken(t) && !siteMutedFor(plainSites.peek(), t.url) ? { startGround: START_GROUND } : {});

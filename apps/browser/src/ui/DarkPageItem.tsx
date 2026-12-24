@@ -36,7 +36,7 @@ export function DarkPageSection({ tabId }: { tabId: string }) {
   return (
     <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-1) 0 var(--sp-2)" }}>
       <DarkPageItem tab={tab} onDone={() => {}} />
-      <div class="muted" style={{ padding: `${own ? "var(--sp-15)" : "0"} var(--sp-2) 0`, fontSize: "var(--fs-sm)" }}>
+      <div class="muted" style={{ padding: `${own ? "var(--sp-15)" : "var(--sp-1)"} var(--sp-2) 0`, fontSize: "var(--fs-sm)" }}>
         {own ? "This page has a dark look of its own." : dark ? `Mini shows ${host} dark while Mini is dark. Press to always see it as its site made it.` : `${host} always shows as its site made it. Press to show it dark.`}
       </div>
     </div>

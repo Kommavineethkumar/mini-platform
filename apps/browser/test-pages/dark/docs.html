@@ -12,7 +12,7 @@ table{border-collapse:collapse;width:100%;margin:16px 0}th,td{border:1px solid #
 kbd{border:1px solid #bbb;border-bottom-width:2px;border-radius:4px;padding:1px 6px;background:#fff;font:12px system-ui}
 .btn{display:inline-block;background:rgb(var(--primary-rgb));color:#fff;border-radius:7px;padding:8px 14px}
 input,textarea{font:inherit}mark{padding:0 3px}
-</style></head><body><nav><b>Queue</b><a href="#">Start here</a><a href="#" class="on">Reference</a><a href="#">Recipes</a><a href="#">Questions</a></nav><main><h1>Queue.push</h1><p style="color:#57606a">Adds a job and returns its id. Added in 2.0.</p>
+</style></head><body><nav><b>Queue</b><a href="#here">Start here</a><a href="#here" class="on">Reference</a><a href="#here">Recipes</a><a href="#here">Questions</a></nav><main><h1>Queue.push</h1><p style="color:#57606a">Adds a job and returns its id. Added in 2.0.</p>
 <pre><code><span class="k">import</span> { Queue } <span class="k">from</span> <span class="s">"queue"</span>;
 <span class="c">// one queue for each kind of work</span>
 <span class="k">const</span> q = <span class="k">new</span> <span class="f">Queue</span>(<span class="s">"mail"</span>, { retries: <span class="n">3</span> });
@@ -20,4 +20,4 @@ input,textarea{font:inherit}mark{padding:0 3px}
 <p>Call <code>push</code> as often as you like. Press <kbd>Ctrl</kbd> <kbd>Enter</kbd> to run the example, or look for <mark>marked words</mark>.</p>
 <table><tr><th>Option</th><th>Type</th><th>Default</th></tr><tr><td><code>retries</code></td><td>number</td><td>0</td></tr><tr><td><code>delay</code></td><td>milliseconds</td><td>250</td></tr><tr><td><code>keep</code></td><td>boolean</td><td>false</td></tr></table>
 <div class="tip">A job that fails is kept for a day.</div>
-<p><span class="btn">Run example</span> <input value="A field"> <input placeholder="Empty field"> <input type="checkbox" checked> <select><option>System menu</option></select> <button>Plain button</button></p></main></body></html>
+<p><span class="btn">Run example</span> <input value="A field"> <input placeholder="Empty field"> <input type="checkbox" checked> <select><option>System menu</option></select> <button type="button">Plain button</button></p></main></body></html>

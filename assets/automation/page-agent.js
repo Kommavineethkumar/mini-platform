@@ -1956,7 +1956,7 @@
   var MARK_EDGE = 40;
   var MARK_GLOW_MS = 1600;
   var MARK_COLORS = { yellow: 'rgba(255,212,0,.42)', blue: 'rgba(64,156,255,.36)', pink: 'rgba(255,92,170,.34)', green: 'rgba(52,199,89,.36)' };
-  // On a page drawn dark the words are light: a thinner wash keeps them at 4.5 to 1.
+  // On a page drawn dark the words are light: a thinner wash keeps the main ones at 4.5 to 1.
   var MARK_COLORS_DARK = { yellow: 'rgba(255,212,0,.28)', blue: 'rgba(64,156,255,.36)', pink: 'rgba(255,92,170,.34)', green: 'rgba(52,199,89,.3)' };
   var pageIsDark = () => /dark/.test(safe(() => getComputedStyle(document.documentElement).colorScheme, '') || '') && !safe(() => matchMedia('(prefers-color-scheme: light)').matches, true);
   var MARK_SKIP = { script: 1, style: 1, noscript: 1, template: 1, textarea: 1, select: 1, option: 1 };
