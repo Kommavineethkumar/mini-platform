@@ -89,6 +89,11 @@ afterEach(async () => {
 const named = (name: string) => [...document.querySelectorAll<HTMLElement>("button")]
   .find(b => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === name);
 const click = (el: Element | null | undefined) => act(async () => { expect(el, "element to click").toBeTruthy(); (el as HTMLElement).click(); });
+/** Something in a row's own menu: "Rename", "Remove from this list". */
+const inRowMenu = async (title: string, item: string) => {
+  await act(async () => { [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.getAttribute("aria-label") === `More for ${title}`)?.click(); });
+  await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.startsWith(item))?.click(); });
+};
 const undoNotice = () => root.querySelector(".creative-undo");
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
@@ -112,7 +117,7 @@ describe("a session taken off the list", () => {
   it("says so with Undo, and Undo puts the same session back", async () => {
     await show();
     const value = rows[0].value;
-    await click(named("Remove Planning from this list"));
+    await inRowMenu("Planning", "Remove");
     expect(room.remove).toHaveBeenCalledWith("s1");
     expect(undoNotice()?.textContent).toContain("Session removed from the list");
     const undo = named("Undo");
@@ -127,7 +132,7 @@ describe("a session taken off the list", () => {
   it("goes away by itself after six seconds", async () => {
     vi.useFakeTimers();
     await show();
-    await click(named("Remove Planning from this list"));
+    await inRowMenu("Planning", "Remove");
     expect(undoNotice()).not.toBeNull();
     await act(() => { vi.advanceTimersByTime(UNDO_MS - 100); });
     expect(undoNotice()).not.toBeNull();
@@ -139,9 +144,9 @@ describe("a session taken off the list", () => {
   it("offers back only the latest removal", async () => {
     vi.useFakeTimers();
     await show();
-    await click(named("Remove Planning from this list"));
+    await inRowMenu("Planning", "Remove");
     await act(() => { vi.advanceTimersByTime(4000); });
-    await click(named("Remove Retro from this list"));
+    await inRowMenu("Retro", "Remove");
     expect(root.querySelectorAll(".creative-undo")).toHaveLength(1);
     // The second removal has its own six seconds.
     await act(() => { vi.advanceTimersByTime(4000); });
@@ -161,7 +166,7 @@ describe("a session taken off the list", () => {
     try {
       await show();
       const original = rows[0].value;
-      await click(named("Remove Planning from this list"));
+      await inRowMenu("Planning", "Remove");
       const restore = named("Undo");
       const titleDraft = root.querySelector<HTMLInputElement>("form.new input");
       if (!restore || !titleDraft) throw new Error("Missing Undo or title draft");
@@ -204,7 +209,7 @@ describe("a session taken off the list", () => {
 
   it("does not restore over a session that is back already", async () => {
     await show();
-    await click(named("Remove Planning from this list"));
+    await inRowMenu("Planning", "Remove");
     rows.push(session("s1", "Planning again"));
     await click(named("Undo"));
     expect(room.update).not.toHaveBeenCalled();
@@ -213,7 +218,7 @@ describe("a session taken off the list", () => {
 
   it("drops the offer when the room closes", async () => {
     await show();
-    await click(named("Remove Planning from this list"));
+    await inRowMenu("Planning", "Remove");
     room.status = "closed";
     await act(() => room.emit("status", { status: "closed" }));
     expect(undoNotice()).toBeNull();
@@ -221,7 +226,7 @@ describe("a session taken off the list", () => {
 
   it("shows nothing to someone who can only read", async () => {
     await show(true);
-    expect(named("Remove Planning from this list")).toBeUndefined();
+    expect(named("More for Planning")).toBeUndefined();
     expect(undoNotice()).toBeNull();
   });
 });
@@ -512,7 +517,7 @@ describe("an edited card and a renamed session", () => {
     const show = () => act(() => render(<Home room={room as unknown as Room<SessionInfo>} state={{ entries: [...rows], peers: [], status: "live", readOnly: false } as unknown as CollabRoomState<SessionInfo, unknown>} error={null} now={Date.now()} onOpen={() => {}} />, root));
     room.changed = () => { void show(); };
     const title = () => root.querySelector('[data-session="s1"] .t')?.textContent;
-    const renameTo = async (v: string) => { await click(named(`Rename ${title()}`)); await type(root.querySelector<HTMLInputElement>(".title-input"), v); };
+    const renameTo = async (v: string) => { await inRowMenu(title() ?? "", "Rename"); await type(root.querySelector<HTMLInputElement>(".title-input"), v); };
     await show();
     await renameTo("Spring planning");
     expect(title()).toBe("Spring planning");

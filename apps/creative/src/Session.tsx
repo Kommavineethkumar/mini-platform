@@ -44,6 +44,8 @@ import { cardsText, NO_PICKS, pickedCards, pickedSaid, pickedStay, pickedText, p
 import { PickedBar } from "./PickedBar";
 import { unsentKey, type CardDraft } from "./unfinished";
 import { onDevice } from "./kept";
+import { keepOrder, keptOrder, type Order } from "./cardOrder";
+export { orderKey } from "./cardOrder";
 import { appCardTimes, onSessionTold, refreshedAppCards } from "./sessionInStep";
 import { focusLost, useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
@@ -95,7 +97,6 @@ const NO_OCCASION_MOMENTS: readonly Moment[] = [];
 // Waves and notes being typed change many times a minute in a crowd; only the play layer shows them (calmPresence.ts).
 keepOffBoard(PLAY_KEY, SAY_KEY);
 
-type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
 export const START_FAILED = "Could not start the session. Try again.";
 const VOTE_FAILED = "Your vote was not counted";
@@ -143,14 +144,6 @@ export const EDIT_MOVED = "This card moved to";
 /** The lines over the words of a card edit made offline that did not survive reconnecting: someone else's change, or a delete, came first. */
 export const EDIT_OVERTAKEN = "Someone changed this card while you were offline, so your edit was not saved. Copy your words if you still need them.";
 export const EDIT_GONE_OFFLINE = "This card was deleted while you were offline, so your edit was not saved. Copy your words if you still need them.";
-/** Where this device keeps that a session's cards are shown with the most votes first; nothing is kept for the usual order. */
-export const orderKey = (session: string): string => `creative.order.${session}`;
-function keptOrder(session: string): Order {
-  return onDevice.getItem(orderKey(session)) === "votes" ? "votes" : "written";
-}
-function keepOrder(session: string, order: Order) {
-  if (order === "votes") onDevice.setItem(orderKey(session), order); else onDevice.removeItem(orderKey(session));
-}
 const ORDERS: { value: Order; label: string }[] = [{ value: "written", label: "Oldest first" }, { value: "votes", label: "Most votes first" }];
 
 /** Where a ⋯ menu opens: under its button, right edges lined up. */

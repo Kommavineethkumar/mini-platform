@@ -169,9 +169,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .kind-guide:nth-child(3) { animation-delay: calc(var(--dur-enter) / 2); }
 .creative-app .kind-guide:nth-child(4) { animation-delay: calc(var(--dur-enter) * .75); }
 .creative-app .kind-hint { color: var(--muted); font-size: var(--fs-sm); }
-/* A row at rest: its Rename and Remove buttons show when the row is pointed at or holds focus. */
+/* A row at rest: its menu button shows when the row is pointed at or holds focus. */
 .creative-app .row-tools { display: inline-flex; opacity: 0; transition: opacity var(--dur-fast, 120ms) var(--ease, ease); }
-.creative-app .session-row:hover .row-tools, .creative-app .session-row:focus-within .row-tools { opacity: 1; }
+.creative-app .session-row:hover .row-tools, .creative-app .session-row:focus-within .row-tools, .creative-app .session-row.menu-open .row-tools { opacity: 1; }
 @media (hover: none) { .creative-app .row-tools { opacity: 1; } }
 .creative-app .sessions .more-rows { margin-top: var(--sp-15); }
 /* A long list's search: one quiet field above the sections, and a plain state when nothing matches. */

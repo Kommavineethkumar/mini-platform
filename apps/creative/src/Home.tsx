@@ -1,9 +1,10 @@
 // The sessions of this workspace or project, and the form that starts a new one.
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, frameHidden, Icon, IconButton, inProjectFirst, inProjectLabel, motionLevel, rovingNext, Spinner, useFieldId, useProjectHere, type CollabRoomState } from "@mini/kit";
+import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, frameHidden, Icon, IconButton, inProjectFirst, inProjectLabel, MenuItem, MenuSep, motionLevel, Popover, rovingNext, Spinner, useFieldId, useProjectHere, type CollabRoomState } from "@mini/kit";
 import { hopFrom } from "./hop";
-import { MiniApiError } from "@mini/sdk";
+import { mini, MiniApiError, type MiniCollab } from "@mini/sdk";
+import { copySettings, copyTitle } from "./duplicate";
 import { dateText, defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type SessionList, type Opening, type SessionInfo } from "./model";
 import { useFlipSettled } from "./flipSettled";
 import { onDevice } from "./kept";
@@ -84,6 +85,7 @@ function KindChoice({ value, onChange, back }: { value: Kind; onChange: (k: Kind
   );
 }
 const RENAME_FAILED = "The title was not changed";
+const ROW_MENU_WIDTH = 220;
 /** A long list shows this many rows a section until the person asks for the rest. */
 const ROW_CAP = 8;
 /** A search that leaves at most this many rows shows them all, whatever the cap. */
@@ -170,7 +172,7 @@ function revealRow(el: HTMLElement) {
 
 /** One session in the list. When the session leaves the list (it was removed, here or by someone else), a still
  *  picture of the row fades where it was; the rows below move up into its place (useFlip in Home). */
-function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, unfinished, waiting, gone, onOpen, onForget, onRename }: {
+function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, unfinished, waiting, gone, onOpen, onForget, onRename, onDuplicate }: {
   row: Listed; flip: string; on: boolean; now: number; arrive: boolean; readOnly: boolean;
   /** Session marks (Labs): the row leads with the session's mark, as full as it was when this person last looked. */
   marks: boolean;
@@ -185,6 +187,8 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, u
   onOpen: (row: Listed) => void; onForget: (row: Listed) => void;
   /** Gives the session a new title, against the one the edit started from. Settles false when it was not changed (Home says why). */
   onRename: (row: Listed, title: string, base: string) => Promise<boolean>;
+  /** Starts a new session like this one, without its cards. */
+  onDuplicate: (row: Listed) => void;
 }) {
   const el = useRef<HTMLLIElement>(null);
   const session = row.session;
@@ -217,6 +221,13 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, u
       setDraft((d) => d ?? { base, text });
     });
   };
+  // What else can be done with the session waits behind one button, so a row shows its title and little more.
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const pick = (run: () => void) => () => { setMenu(null); run(); };
+  const openMenu = (e: MouseEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setMenu(menu ? null : { x: r.right - ROW_MENU_WIDTH, y: r.bottom + 4 });
+  };
   const seen = useMemo(() => (marks ? rememberedCards(session) : undefined), [marks, session, remembered]);
   const mark = marks && <SessionMark session={session} kind={row.kind} cards={seen} when={markWhen(row, now, on)} />;
   const meta = (
@@ -231,7 +242,7 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, u
     </span>
   );
   return (
-    <li ref={el} data-session={session} data-flip-key={flip} class={`session-row ${row.kind}${arrive ? " arrive" : ""}${marks ? " marked" : ""}`}>
+    <li ref={el} data-session={session} data-flip-key={flip} class={`session-row ${row.kind}${arrive ? " arrive" : ""}${marks ? " marked" : ""}${menu ? " menu-open" : ""}`}>
       {draft && renaming ? (
         <div class="session-editing">
           {mark}
@@ -253,9 +264,16 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, u
         {waiting && <span class="session-waiting">{waiting.text}</span>}
       </button>
       {!readOnly && <span class="row-tools">
-        <IconButton icon="edit" label={`Rename ${row.title}`} onClick={begin} />
-        <IconButton icon="x" label={`Remove ${row.title} from this list`} onClick={() => onForget(row)} />
+        <IconButton icon="more" label={`More for ${row.title}`} haspopup="menu" expanded={menu !== null} onClick={openMenu} />
       </span>}
+      {menu && !readOnly && (
+        <Popover x={menu.x} y={menu.y} width={ROW_MENU_WIDTH} label="Session options" onClose={() => setMenu(null)}>
+          <MenuItem icon="edit" shortcut="F2" onClick={pick(begin)}>Rename</MenuItem>
+          <MenuItem icon="copy" onClick={pick(() => onDuplicate(row))}>Duplicate without cards</MenuItem>
+          <MenuSep />
+          <MenuItem icon="x" onClick={pick(() => onForget(row))}>Remove from this list</MenuItem>
+        </Popover>
+      )}
       </>}
     </li>
   );
@@ -526,6 +544,25 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
     } });
     return true;
   };
+  // A new session of the same kind, with the same voting rules and no cards; its times stay with the one it came from.
+  const duplicating = useRef(false);
+  const duplicate = (row: Listed) => {
+    if (!room || rs.readOnly || duplicating.current) return;
+    duplicating.current = true;
+    setNotice(null);
+    const session = newSessionId(Date.now(), Math.random()), by = room.scope.self ?? ME;
+    const collab = (() => { try { return (mini as { collab?: MiniCollab }).collab; } catch { return undefined; } })();
+    void copySettings(collab, row.session, session, by).then(async (copied) => {
+      await room.update(session, { title: copyTitle(row.title), kind: row.kind, by, at: Date.now() });
+      reveal.current = session;
+      offerUndo(room, { text: "Session duplicated, without its cards", items: [], failed: "The new session could not be removed from the list", restore: async () => {
+        if (room.get(session) === undefined) return false;
+        await room.remove(session);
+        return true;
+      } });
+      if (!copied) setNotice("The session was duplicated, but its voting rules could not be read. Set them in the new session under More, Voting.");
+    }).catch((e: unknown) => setNotice(`The session could not be duplicated: ${explain(e)}`)).finally(() => { duplicating.current = false; });
+  };
   type UndoFocus = { from: HTMLButtonElement; fallback: HTMLElement | null; release(): void };
   const undoFocus = useRef<UndoFocus>();
   useLayoutEffect(() => () => undoFocus.current?.release(), [room]);
@@ -618,7 +655,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
         <ul>
           {shown.map((row) => (
             <SessionRow key={row.session} row={row} flip={flipFor(row.session)} on={on} now={now} arrive={arriving(row.session)} readOnly={rs.readOnly}
-              marks={marks} remembered={remembered} unfinished={!rs.readOnly && !!unfinished?.has(row.session)} waiting={waiting.get(row.session)} gone={gone} onOpen={onOpen} onForget={forget} onRename={renameRow} />
+              marks={marks} remembered={remembered} unfinished={!rs.readOnly && !!unfinished?.has(row.session)} waiting={waiting.get(row.session)} gone={gone} onOpen={onOpen} onForget={forget} onRename={renameRow} onDuplicate={duplicate} />
           ))}
         </ul>
         {hidden > 0 && <Button kind="ghost" size="sm" class="more-rows" onClick={(e) => showAll(label, e.currentTarget as HTMLElement, rows[shown.length])}>Show {hidden} more</Button>}
