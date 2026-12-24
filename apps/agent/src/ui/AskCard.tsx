@@ -403,7 +403,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
     : sameAsTitle(stepTitle, title) ? about || stepTitle : hint ? { text: stepTitle, sub: hint } : stepTitle;
   // The box under the card: every field the call carries, unless the title or the What line already shows the only one whole.
   const only = fields.length === 1 ? fields[0]?.text ?? "" : "";
-  const inTitle = only.length > 0 && !only.includes("\n") && (title.includes(`“${only}”`) || title.endsWith(` ${only}`));
+  const inTitle = only.length > 0 && !only.includes("\n") && (title.includes(`“${only}”`) || title.includes(`'${only}'`) || title.endsWith(` ${only}`));
   const whole = fields.length === 1 && !fields[0]?.text.includes("\n") && (onlyId || inTitle || (!!words && !words.endsWith("…”") && whatCell === about));
   // A row that only starts what the box under the card shows in full is left out: the words are read there.
   // So is one whose words the title already has.
