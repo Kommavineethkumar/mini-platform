@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// "What do you want to do first?": the first card of a new Dashboard, from its goals to stepping back and going away.
+// "What do you want to do?": the first card of a new Dashboard, from its goals to stepping back and going away.
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { START_GOALS } from "@mini/types";
 import { render } from "preact";
@@ -65,7 +65,7 @@ describe("what it offers", () => {
 describe("on the Dashboard", () => {
   it("shows four goals, the rest behind More, and opens the app ready to work", async () => {
     const { openView, m } = await mount();
-    expect(card()?.textContent).toContain("What do you want to do first?");
+    expect(card()?.textContent).toContain("What do you want to do?");
     expect(goals()).toEqual(["write", "week", "project", "read"]);
     await press(button("More to do"));
     expect(goals().length).toBe(START_GOALS.length);

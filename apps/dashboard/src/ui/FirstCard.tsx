@@ -1,4 +1,4 @@
-// "What do you want to do first?": the first card on a new Dashboard. Four things to get done, each one press that opens the
+// "What do you want to do?": the first card on a new Dashboard. Four things to get done, each one press that opens the
 // right apps ready to work; the rest behind More; and under them one quiet line with the setup steps. After two of them it steps
 // back to one line, once setup is done too it is gone, and dismissing it hides it for good in this workspace.
 import { Button, Disclosure, Icon, IconButton, useUnfold } from "@mini/kit";
@@ -82,7 +82,7 @@ export function FirstCard({ store }: { store: Store }) {
       <section class="fc" ref={root} aria-labelledby={open ? `${id}-h` : undefined} aria-label={open ? undefined : "First steps"} data-quiet={quiet ? "" : undefined}>
         {open && (
           <>
-            <h2 class="fc-h" id={`${id}-h`}>{quiet ? "What do you want to do next?" : "What do you want to do first?"}</h2>
+            <h2 class="fc-h" id={`${id}-h`}>{quiet ? "What do you want to do next?" : "What do you want to do?"}</h2>
             <ul class="fc-goals">{goals.slice(0, FIRST_GOALS).map(tile)}</ul>
             {more && cardGroups(goals.slice(FIRST_GOALS)).map((x) => (
               <div class="fc-group" key={x.title ?? "all"}>
