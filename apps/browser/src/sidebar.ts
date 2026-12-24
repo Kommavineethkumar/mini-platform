@@ -30,6 +30,7 @@ import { closableGroups, closedList, closeGroupTabs, closeTab, copyAndToast, dup
 import { CLOSED_CAP, closedGroups, closedToday, isClosedId } from "./core/closed";
 import { closedTabsOn } from "./closedTabsLab";
 import { EDIT_CARD_ACTION, SITE_CARD_ACTION, type CardAnswer } from "./core/siteCards";
+import { noteCardInSight } from "./cardInSight";
 import { cardEditAsked, mayHaveCard, siteCardAnswer, siteCardsOn } from "./siteCards";
 import { thumbs } from "./thumbs";
 import { accentHex } from "./core/pinAccent";
@@ -535,7 +536,12 @@ async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: tru
   const a = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
   // Live cards (Labs): the sidebar asks what the card of the tab under the pointer says. Reads only, and first, so that resting
   // on a row costs no read of the stored tabs.
-  if (name === "sidebar.action" && a.action === SITE_CARD_ACTION) return { ok: true, card: typeof a.id === "string" ? await siteCardAnswer(a.id) : null };
+  if (name === "sidebar.action" && a.action === SITE_CARD_ACTION) {
+    const card = typeof a.id === "string" ? await siteCardAnswer(a.id) : null;
+    // A card in a window of its own: its page stays awake for as long as the shell asks.
+    if (card && a.inSight === true) noteCardInSight(a.id as string);
+    return { ok: true, card };
+  }
   // Dispatch activates optimistically. Even a locally known tab may have closed in another view.
   if (name === "sidebar.activate" && !isClosedId(a.id)) await refreshTabs();
   else await refreshTabs().catch(() => {});
