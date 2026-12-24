@@ -9,7 +9,7 @@ import type { PageProps } from "../common/shell";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import { labEngineSites } from "../../state/labSignals";
 import { appById } from "../../state/store";
-import { recentUpdates, refreshUpdates, startUpdate, updateFailureFor, updateOffers, updatingApps } from "../../state/updates";
+import { offerFor, recentUpdates, refreshUpdates, startUpdate, updateFailureFor, updateOffers, updatingApps } from "../../state/updates";
 import { UPDATED_FOR_MS, parseOffers, type UpdateOffer } from "../../state/updatesModel";
 import { useCoreSettings } from "./core";
 import { engineBus, switchWatcher } from "./engineLive";
@@ -105,7 +105,8 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
   };
   /** What the row and the card say and do about updating `e`. */
   const updateView = (e: EngineInfo): EngineUpdateView => {
-    const offer = engineOffer(e, updateOffers.value);
+    const listed = engineOffer(e, updateOffers.value);
+    const offer = listed && offerFor(e.id, listed);
     const working = updating === e.id || updatingApps.value.has(e.id);
     const recent = recentUpdates.value[e.id];
     // A check's answer ("nothing yet", "offline") is about the moment it was made: an offer that has arrived since replaces it.

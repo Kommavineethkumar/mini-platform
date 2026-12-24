@@ -12,7 +12,7 @@ import { numberedTiles, tileDigit, type LauncherApp } from "../state/launcherMod
 import { arrangeApp, arrangeFor, arrangeOptionsFor, launcher, launcherApps, launcherDrag, launcherGroups, movePin, openApp, reorderPin, wireLauncher, type LauncherGroupId } from "../state/launcher";
 import { DRAG_THRESHOLD, pinIndexAt, zoneAt, type ArrangeOption } from "../state/launcherArrange";
 import { openCore, winH, winW } from "../state/store";
-import { wireUpdates } from "../state/updates";
+import { updateReview, wireUpdates } from "../state/updates";
 import { Tile, type TileProps } from "./launcher/Tile";
 import { DropTargets } from "./launcher/DropTargets";
 import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
@@ -101,6 +101,9 @@ export function Launcher() {
     return () => { if (!wentOn.current) returnFocus(opener.current); };
   }, []);
   useEffect(() => { wireLauncher(); wireUpdates(); }, []);
+  // An update that asks for more opens its review as a dialog of the window, which sits under this panel: make way for it.
+  const asking = !!updateReview.value;
+  useEffect(() => { if (asking) { wentOn.current = true; close(); } }, [asking]);
   useEffect(() => () => { cancelDrag.current?.(); arrangeFor.value = null; launcherDrag.value = null; }, []);
   // A reordered tile's node is moved in the document, which drops its focus: give it back.
   useLayoutEffect(() => {
