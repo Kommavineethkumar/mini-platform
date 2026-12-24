@@ -2464,7 +2464,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     // An IANA zone wins over an offset: the one asked for, else (when no offset was given) the device's the Recipes view recorded.
     // A name that is not a zone is ignored: the offset behaviour applies, nothing throws.
     const device = input.tzOffsetMinutes === undefined || input.tzOffsetMinutes === null ? await kv.get<{ timeZone?: string }>(ctx, KEY.device).catch(() => null) : null;
-    const ianaZone = validZone(input.timeZone) ? input.timeZone : validZone(device?.timeZone) ? device!.timeZone : undefined;
+    const ianaZone = validZone(input.timeZone) ? input.timeZone : validZone(device?.timeZone) ? device.timeZone : undefined;
     const calendar = hasTimeOfDay(form);
     if (ianaZone && calendar) form.timeZone = ianaZone;
     const tz = ianaZone && calendar ? zoneOffsetAt(ianaZone, now) : zone.tz;

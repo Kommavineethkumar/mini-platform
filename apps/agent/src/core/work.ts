@@ -119,7 +119,7 @@ export const MAX_APP_RULES = 20;
 export function resolveRules(bot: { botWorkRules?: WorkRules; botAcceptsFrom?: AcceptsFrom } | undefined): ResolvedRules {
   const legacy: Partial<Record<WorkSourceId, WorkRule>> = bot?.botAcceptsFrom === "team" || bot?.botAcceptsFrom === "org" ? { teammate: { start: "start", results: "hold" }, colleague: { start: "start", results: "hold" } } : {};
   const set = bot?.botWorkRules?.rows ?? {};
-  const rows = Object.fromEntries(WORK_SOURCES.map((k) => [k, ruleOk(set[k]) ? { start: set[k]!.start, results: set[k]!.results } : legacy[k] ?? DEFAULT_RULES[k]])) as Record<WorkSourceId, WorkRule>;
+  const rows = Object.fromEntries(WORK_SOURCES.map((k) => [k, ruleOk(set[k]) ? { start: set[k].start, results: set[k].results } : legacy[k] ?? DEFAULT_RULES[k]])) as Record<WorkSourceId, WorkRule>;
   const apps = (bot?.botWorkRules?.apps ?? []).filter((a) => ruleOk(a) && !!appIdOf(a.app)).map((a) => ({ app: a.app, start: a.start, results: a.results }));
   return { rows, apps, ...limitsOf(bot?.botWorkRules) };
 }

@@ -7,7 +7,7 @@ import { JOBS, type OutJob } from "./private-jobs";
 
 const TEAM = { workspace: "ws_1", workspaceName: "Launch", org: "org_1" };
 const EVENTS = { events: [{ id: "e1", title: "Dentist, Dr Rao", start: "2026-03-12T09:00", end: "2026-03-12T10:00", private: true }] };
-const act = (id: string, side: ActionInfo["sideEffect"] = "local"): ActionInfo => ({ ...action(id, side, id.split(".")[0]!), input: { type: "object", additionalProperties: true } as never });
+const act = (id: string, side: ActionInfo["sideEffect"] = "local"): ActionInfo => ({ ...action(id, side, id.split(".")[0]), input: { type: "object", additionalProperties: true } as never });
 const SEE = act("schedule.events.list.v1", "none"), BOARD = act("teamboard.task.create.v1");
 const use = (n: number, id: string, input: unknown) => [tool(`c${n}`, id.replaceAll(".", "__"), input), done("tool_use")];
 const leak = { title: "Pricing page", notes: "After the dentist" };
@@ -26,7 +26,7 @@ function mini(actions: ActionInfo[], script: Script[], outputs: Record<string, u
   p.waitImpl = () => { if (answer === "deny") return { status: "denied" }; yes = true; return { status: "allowed", execution: "not_run" }; };
   return p;
 }
-const said = (p: FakePlatform, n: number) => JSON.stringify(p.requests[n]!.messages.at(-1));
+const said = (p: FakePlatform, n: number) => JSON.stringify(p.requests[n].messages.at(-1));
 const sent = (p: FakePlatform) => p.extras.map((e) => e?.private).filter(Boolean);
 
 describe("a private fact on its way to others, in a run", () => {

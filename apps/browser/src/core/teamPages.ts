@@ -134,7 +134,7 @@ export function teamRows(entries: readonly CollabEntry<TeamEntry>[], me: string 
 
 /** Waiting for me: someone else added it and I have not said I read it. */
 export const isNew = (r: TeamRow): boolean => !r.mine && !r.read;
-export const findTeamPage = (rows: readonly TeamRow[], url: string): TeamRow | undefined => {
+export const findTeamPage = <T extends { url: string }>(rows: readonly T[], url: string): T | undefined => {
   const clean = rows.length ? teamUrl(url) : null;
   return clean ? rows.find((r) => laterKey(r.url) === laterKey(clean)) : undefined;
 };

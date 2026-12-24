@@ -22,6 +22,6 @@ export function SearchField({ label, placeholder = label, value, onInput, width 
   // The button goes with the words, so the keyboard goes back to the box first.
   const clear = () => { field()?.focus(); onInput(""); };
   useEscapeClears(field, value, clear);
-  return <div ref={box} style={{ display: "contents" }}><Field icon="search" ariaLabel={label} placeholder={placeholder} value={value} onInput={onInput} width={width}
+  return <div ref={box} style={{ width, maxWidth: "100%" }}><Field icon="search" ariaLabel={label} placeholder={placeholder} value={value} onInput={onInput}
     trailing={value ? <IconButton icon="x" size={13} label="Clear search" onClick={clear} /> : undefined} /></div>;
 }

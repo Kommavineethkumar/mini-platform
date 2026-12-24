@@ -13,15 +13,15 @@ describe("manifest", () => {
   it("declares exactly the worker's actions, with the right side effects, and the portal capability", () => {
     const declared = Object.fromEntries(manifest.actions.map((a) => [a.id, a]));
     expect(Object.keys(declared).sort()).toEqual(Object.keys(worker).sort());
-    expect(declared["teamboard.tasks.list.v1"]!.sideEffect).toBe("none");
-    for (const id of ["teamboard.task.create.v1", "teamboard.task.update.v1", "teamboard.task.comment.v1"]) expect(declared[id]!.sideEffect).toBe("external");
-    expect(declared["teamboard.fields.list.v1"]!.sideEffect).toBe("none");
-    for (const id of ["teamboard.tasks.list.v1", "teamboard.task.create.v1", "teamboard.task.update.v1"]) expect(Object.keys((declared[id]!.input as any).properties)).toContain("fields");
+    expect(declared["teamboard.tasks.list.v1"].sideEffect).toBe("none");
+    for (const id of ["teamboard.task.create.v1", "teamboard.task.update.v1", "teamboard.task.comment.v1"]) expect(declared[id].sideEffect).toBe("external");
+    expect(declared["teamboard.fields.list.v1"].sideEffect).toBe("none");
+    for (const id of ["teamboard.tasks.list.v1", "teamboard.task.create.v1", "teamboard.task.update.v1"]) expect(Object.keys((declared[id].input as any).properties)).toContain("fields");
     for (const a of manifest.actions) expect(a.handler).toBe("worker");
     // the personal board's driver, which the host starts headless: long enough for an Agent run
     expect(declared["teamboard.personal.work.v1"]).toMatchObject({ sideEffect: "local", timeoutMs: 600000 });
     expect(manifest.capabilities.map((c) => c.id)).toEqual(["actions.invoke", "portal.api", "shell.sidebar", "storage.kv", "storage.person", "shell.views", "collab.messages"]);
-    expect(declared["teamboard.task.delete.v1"]!.sideEffect).toBe("destructive");
+    expect(declared["teamboard.task.delete.v1"].sideEffect).toBe("destructive");
     expect(manifest.views.find((v) => v.id === "mine")!.slots).toEqual(["sidebar-panel"]);
   });
 });
@@ -44,14 +44,14 @@ describe("teamboard.task.create.v1", () => {
   it("falls back to the workspace board when the context has no project", async () => {
     const p = fakePortal();
     await create({ title: "x" }, p.ctxFor({ kind: "user" }, { account: "acct_1", org: "org_1", workspace: "acct_1/ws_1" }));
-    expect(p.calls[0]!.path).toBe("workspaces/ws_1/tasks");
+    expect(p.calls[0].path).toBe("workspaces/ws_1/tasks");
   });
 
   it("resolves column names, assignees by name, email, 'me' and agent:<name>, and passes due and labels", async () => {
     const p = fakePortal();
     const a = await create({ title: "A", column: "doing", assignee: "priya", due: "2026-12-01", labels: ["Docs"] }, p.ctxFor());
     expect(a.task).toMatchObject({ column: "Doing", assignee: PRIYA.name, due: "2026-12-01", labels: ["Docs"] });
-    expect([p.tasks[0]!.assignee, p.tasks[0]!.assigneeLabel]).toEqual([`user:${PRIYA.id}`, PRIYA.name]);
+    expect([p.tasks[0].assignee, p.tasks[0].assigneeLabel]).toEqual([`user:${PRIYA.id}`, PRIYA.name]);
     expect(p.calls.find((c) => c.method === "POST")!.body.assignee).toBe(`user:${PRIYA.id}`);
     const b = await create({ title: "B", assignee: "rahul@acme.test", column: "Review" }, p.ctxFor());
     expect(b.task.assignee).toBe("Rahul Mehta");
@@ -59,7 +59,7 @@ describe("teamboard.task.create.v1", () => {
     expect(c.task.assignee).toBe("Vinny Kumar");
     const d = await create({ title: "D", assignee: "agent:Release agent" }, p.ctxFor());
     expect(d.task.assignee).toBe("agent:Release agent");
-    expect([p.tasks[3]!.assignee, p.tasks[3]!.assigneeLabel]).toEqual([null, "Release agent"]);
+    expect([p.tasks[3].assignee, p.tasks[3].assigneeLabel]).toEqual([null, "Release agent"]);
     const e = await create({ title: "E", assignee: `bot:${ME.id}/scout` }, p.ctxFor());
     expect(e.task.assignee).toBe(`bot:${ME.id}/scout`);
   });
@@ -193,8 +193,8 @@ describe("teamboard.tasks.list.v1", () => {
     const r = await list({}, ctx);
     expect(r.board).toEqual({ workspace: "Engineering", project: "Mini 1.4", projectId: "prj_1", columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "review", name: "Review" }, { id: "done", name: "Done" }] });
     expect(r.tasks.map((t) => t.title)).toEqual(["Port reader mode", "Release notes", "Triage parity rows", "Tab sleeping"]);
-    expect(r.tasks[1]!.notes!.endsWith("…")).toBe(true);
-    expect(r.tasks[2]!.assignee).toBe("agent:Parity agent");
+    expect(r.tasks[1].notes!.endsWith("…")).toBe(true);
+    expect(r.tasks[2].assignee).toBe("agent:Parity agent");
   });
 
   it("says what is held up and by what where the portal knows, and nothing where it does not", async () => {
@@ -292,7 +292,7 @@ describe("teamboard.task.comment.v1", () => {
     const { task } = await create({ title: "x" }, p.ctxFor());
     const r = await comment({ id: task.id, body: "  Done on my side  " }, p.ctxFor({ kind: "external", agentId: "a", name: "Claude Code" }));
     expect(r.comment).toMatchObject({ body: "Done on my side", via: "Claude Code" });
-    expect(p.tasks[0]!.commentCount).toBe(1);
+    expect(p.tasks[0].commentCount).toBe(1);
     await expect(comment({ id: task.id, body: "" }, p.ctxFor())).rejects.toThrow(/"body" is required/);
     await expect(comment({ id: "tsk_404", body: "hi" }, p.ctxFor())).rejects.toMatchObject({ code: "not_found" });
   });

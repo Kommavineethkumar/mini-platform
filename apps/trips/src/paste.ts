@@ -189,7 +189,9 @@ function titleOf(text: string, type: BookingType | undefined): string | undefine
   if (type === "flight" || type === "train" || type === "bus") {
     const name = { flight: "Flight", train: "Train", bus: "Bus" }[type];
     const number = type === "flight" ? /\bflight(?:\s+(?:number|no\.?))?[ :]*([A-Z][A-Z0-9]|\d[A-Z])\s?(\d{1,4})\b/i.exec(text) : null;
-    const route = new RegExp(`(${PLACE})\\s*(?:→|➔|➝|->)\\s*(${PLACE})(?=\\s*(?:[,;|\\n]|\\d|$))`, "u").exec(text) ?? new RegExp(`\\b[Ff]rom:?\\s+(${PLACE})\\s+to:?\\s+(${PLACE})(?=\\s*(?:[,;|\\n]|\\.\\s|\\.$|\\d|$)|\\s+(?:on|at|is|departs?|arrives?|leaves?)\\b)`, "u").exec(text);
+    const route = new RegExp(`(${PLACE})\\s*(?:→|➔|➝|->)\\s*(${PLACE})(?=\\s*(?:[,;|\\n]|\\d|$))`, "u").exec(text) ?? new RegExp(`\\b[Ff]rom:?\\s+(${PLACE})\\s+to:?\\s+(${PLACE})(?=\\s*(?:[,;|\\n]|\\.\\s|\\.$|\\d|$)|\\s+(?:on|at|is|departs?|arrives?|leaves?)\\b)`, "u").exec(text)
+      // "Chennai (MAA) to Goa (GOX)": the airports' letters say that these are two places.
+      ?? new RegExp(`^(${PLACE}) \\([A-Z]{3}\\)\\s*(?:to|-|–)\\s*(${PLACE}) \\([A-Z]{3}\\)`, "mu").exec(text);
     const way = route && `${tidy(route[1])} to ${tidy(route[2])}`;
     const what = number ? `${name} ${number[1]?.toUpperCase()} ${number[2]}` : name;
     return way ? `${what}, ${way}` : number ? what : undefined;
@@ -198,6 +200,13 @@ function titleOf(text: string, type: BookingType | undefined): string | undefine
   if (named) return named;
   const at = new RegExp(`\\b(?:booking|reservation|stay|tickets?|visit)\\s+(?:at|with|for|to)\\s+(?:the\\s+)?(${TITLE})(?=\\s+(?:is|are|has|have|on|from|was|were|for)\\b|\\s*[,;!|\\n]|\\.\\s|\\.?$)`, "um").exec(text);
   return tidy(at?.[1]) ?? tidy(/^((?:Hotel|Hostel|Residence|Villa|Pension|Casa|Albergo)\s.{2,60})$/m.exec(text)?.[1]);
+}
+
+/** An address that stands without a word for it, right under the name of the place: "Calangute Road, Baga, Goa 403516, India". */
+function addressUnder(text: string, title: string | undefined): string | undefined {
+  const lines = text.split("\n"), next = lines[lines.findIndex((l) => l === title) + 1];
+  if (!title || !lines.includes(title) || !next || next.length > 120) return undefined;
+  return (next.match(/,/g) ?? []).length >= 2 && /\d/.test(next) && !/[:@]|https?|\b20\d\d\b(?!\d)|\b\d{1,2}[:.]\d\d\b/.test(next) ? tidy(next) : undefined;
 }
 
 /** What the text of a confirmation says about a booking. Nothing found is an empty suggestion. */
@@ -214,9 +223,10 @@ export function readBooking(pasted: string, near: Near = {}): Suggestion {
   if (from && !to && start.time && toTime && toTime < start.time) notes.push("The end is earlier than the start. If it ends on another day, fill in that day.");
   if (more) notes.push("There may be more than one journey in the text. This is the first one; add the others on their own.");
   if (codes.length > 1) notes.push("There is more than one code in the text. Check that this is the one you need.");
+  const title = titleOf(text, type);
   const phone = /\b(?:phone|telephone|tel|call us|mobile)\b[^+\d\n]{0,16}(\+?\d[\d ()./-]{6,20}\d)/i.exec(text)?.[1];
   const all = {
-    type, title: titleOf(text, type), from, to, code: codes[0], phone, place: labelled(text, "address|location|pick[- ]?up location|where"),
+    type, title, from, to, code: codes[0], phone, place: labelled(text, "address|location|pick[- ]?up location|where") ?? (type === "stay" ? addressUnder(text, title) : undefined),
     ...(from ? { fromTime: start.time ?? undefined, toTime } : {}),
   };
   if (!from && (start.time || end.time)) notes.push(`The text gives ${[start.time, end.time].filter(Boolean).join(" and ")} as the time, but no day that is sure.`);

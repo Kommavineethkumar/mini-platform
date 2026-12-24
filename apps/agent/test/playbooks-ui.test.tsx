@@ -1651,7 +1651,7 @@ describe("Prompt 42 screens: the author captures and publishes", () => {
 
       await click(r, "Preview");
       expect(el<HTMLInputElement>(r, "What changed (optional)").value).toBe("Keep this newer revision note");
-      await choose(r, "Save as", first!.id);
+      await choose(r, "Save as", first.id);
       await click(r, "Save locally");
       expect(await c.playbooks.list()).toMatchObject([{ id: first?.id, title: "Second method title", latest: 2 }]);
       expect(save.mock.calls[1]?.[1]).toMatchObject({ id: first?.id, note: "Keep this newer revision note" });

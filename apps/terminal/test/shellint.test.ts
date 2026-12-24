@@ -66,7 +66,7 @@ describe("file links", () => {
   it("gives columns that cover the link text", () => {
     const line = "x src/a.ts:1:2 y";
     const [l] = findFileLinks(line);
-    expect(line.slice(l!.start, l!.end)).toBe("src/a.ts:1:2");
+    expect(line.slice(l.start, l.end)).toBe("src/a.ts:1:2");
   });
   it("resolves against the shell's folder", () => {
     expect(resolvePath("src/a.ts", "/w/proj")).toBe("/w/proj/src/a.ts");
