@@ -180,8 +180,9 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
   "collab.messages": {
     id: "collab.messages", title: "Shared messages", does: "Messages and rooms shared with teammates through the portal.",
     when: "Work with teammates' boards and tasks. Agents reach it through Team board, Canvas and Portal.",
-    tools: ["teamboard.*", "canvas.*"],
+    tools: ["teamboard.*", "canvas.board.*"],
     build: '{"id":"collab.messages","reason":"…"}; see developer/capabilities.md § collab.messages.',
+    agentNote: "To draw for the person on Canvas, Mini's own agent uses its board tools (board_open, then board_draw), which its chat has while Live board is on in Settings › Labs. An agent from outside Mini uses canvas.board.draw.v1.",
   },
   "channels.read": {
     id: "channels.read", title: "Read channels", does: "Reads messages from connected chat channels.",
