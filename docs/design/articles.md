@@ -85,6 +85,14 @@ A video channel and a podcast offer their posts like any site. What comes is a d
 * **Follow this site** opens Add with the feed the page names. Nothing is followed until the person presses Follow there.
 * Private tabs are never handed over.
 
+## From Notes
+
+"Keep copies" in a note's sources saves the words of the pages it quotes here (`core/copies.ts`), so that a quote can still be checked when its
+page has changed or gone ([sources.md](sources.md), "In Notes"). It is a saved page like any other, without pictures: Saved says "Kept for a
+note" on it, and it is opened and removed there. The worker reads the page with the same extractor as the view, over a small document of its
+own (`core/pageDom.ts`). A quote from beside the article, or from far down a very long page, is put after it. A copy that is there is never replaced
+unasked. Notes hears ids, dates and which quotes were found, never a text.
+
 ## Moving in and out
 
 * **Bring sites from another reader** (the "..." menu, the first screen, and Mini's launcher) reads the file other readers write (OPML;

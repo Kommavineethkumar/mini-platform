@@ -258,6 +258,10 @@
       "types": "./src/portalRefresh.ts",
       "default": "./src/portalRefresh.ts"
     },
+    "./readingTable": {
+      "types": "./src/readingTable.ts",
+      "default": "./src/readingTable.ts"
+    },
     "./readingNote": {
       "types": "./src/readingNote.ts",
       "default": "./src/readingNote.ts"
