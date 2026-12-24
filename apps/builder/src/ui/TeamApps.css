@@ -28,6 +28,13 @@
 .bd-team-say > .mini-chip { align-self: flex-start; max-width: 100%; }
 .bd-team-say-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
 
+.bd-team-side > p { margin: 0; }
+.bd-team-how { display: flex; flex-direction: column; gap: var(--sp-2); }
+.bd-team-answer { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.bd-answers { display: flex; flex-direction: column; gap: var(--sp-1); }
+.bd-answers > li { display: flex; align-items: flex-start; gap: var(--sp-15); overflow-wrap: anywhere; }
+.bd-answers > li > svg { flex: none; margin-top: var(--sp-05); }
+
 /* The comments, here and in the maker's dialog. */
 .bd-says { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
 .bd-say { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; }
@@ -39,6 +46,8 @@
 button.bd-say-part { cursor: pointer; }
 button.bd-say-part:hover { background: var(--hover); color: var(--ink); }
 button.bd-say-part:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
+.bd-say-replies { align-self: stretch; display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-1) 0 0; padding: 0 0 0 var(--sp-25); border-inline-start: 1px solid var(--hair); list-style: none; }
+.bd-say-reply { align-self: stretch; margin-top: var(--sp-1); }
 .bd-say-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-05); }
 .bd-team-dialog { display: flex; flex-direction: column; gap: var(--sp-3); }
 .bd-team-dialog > p { margin: 0; }

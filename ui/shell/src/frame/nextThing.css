@@ -8,6 +8,8 @@
 .next-thing-because { margin: 0; font-size: var(--fs-body); color: var(--ink2); line-height: 1.4; overflow-wrap: anywhere; }
 .next-thing-opens { margin: 0; font-size: var(--fs-meta); color: var(--muted); line-height: 1.4; }
 .next-thing-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); }
+/* Starting an empty place with a set (frame/StarterCard.tsx) waits for its turn: one suggestion at a time. */
+:is(.season-card, .mise, .next-thing) ~ .starter-offer { display: none; }
 @keyframes next-thing-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .next-thing { animation: none; } }
 :root[data-motion="reduced"] .next-thing { animation: none; }
