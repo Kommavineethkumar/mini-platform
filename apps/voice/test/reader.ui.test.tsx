@@ -154,6 +154,7 @@ describe("a page", () => {
     await arrive({ intent: "share.url", from: "dev.mini.browser", data: { url: "https://www.example.com/fares", title: "Fares", excerpt: "Fares go up in May." } });
     expect(root.querySelector(".rd-given")?.textContent).toBe("From example.com. Voice was given the title and a passage of this page, not the whole page.");
     expect(root.querySelector(".rd-from button")).toBeNull();
+    await click("Close");
     await arrive({ intent: "share.url", from: "dev.mini.browser", data: { url: "https://example.com/b", title: "Only a title" } });
     expect(root.querySelector(".rd-given")?.textContent).toContain("only the title");
     await arrive({ intent: "share.url", from: "dev.mini.browser", data: { url: "https://example.com/b" } });
@@ -194,6 +195,109 @@ describe("a talk with Mini", () => {
     h.answer = { ok: false, reason: "busy" };
     await click("Play");
     expect(voice.now).toBe("");
+  });
+});
+
+describe("up next", () => {
+  const NEXT = (n: number, more = "") => ({ intent: "share.text", from: "dev.mini.browser", data: { title: `Text ${n}`, text: `Words of ${n}.${more}` } });
+  const rows = () => [...root.querySelectorAll(".un-row")].map((r) => r.querySelector(".un-t > span")?.textContent);
+  const kept = () => (h.kv.get("voice.read.next") as { title: string }[] | undefined)?.map((x) => x.title) ?? [];
+  const texts = () => [...h.kv.keys()].filter((k) => k.startsWith("voice.read.text."));
+  const finish = async () => { await act(async () => { await voice.end(); }); await flush(); };
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); });
+  afterEach(() => { vi.useRealTimers(); });
+  const wait = async (ms: number) => { await act(async () => { vi.advanceTimersByTime(ms); }); await flush(); };
+
+  it("adds what arrives while something is read, and goes on to it by itself, saying what it is", async () => {
+    await mount(); await arrive(NOTE); await click("Play");
+    await arrive(NEXT(1)); await arrive(NEXT(2)); await arrive(NEXT(1));
+    expect(voice.now).toBe("Launch plan");
+    expect(root.querySelector(".rd-title")?.textContent?.trim()).toBe("Launch plan");
+    expect(root.querySelector(".un-next")?.textContent).toBe("Next: Text 1");
+    expect(root.querySelector(".un-said")?.textContent).toContain("“Text 1” is already up next.");
+    expect(kept()).toEqual(["Text 1", "Text 2"]);
+    const id = must(readingCalls()[0]).id;
+    for (let i = 0; i < 4; i++) await finish();
+    // The next one is on screen and quiet for a breath, and the session still knows the same stretch of reading.
+    expect(root.querySelector(".rd-title")?.textContent?.trim()).toBe("Text 1");
+    expect(status()).toBe("Up next: Text 1");
+    expect(voice.now).toBe("");
+    expect(button("Pause")).toBeTruthy();
+    expect(readingCalls().some((c) => !c.on)).toBe(false);
+    await wait(1200);
+    expect(voice.now).toBe("Next: Text 1");
+    expect(readingCalls().at(-1)).toMatchObject({ id, on: true });
+    await finish(); expect(voice.now).toBe("Words of 1.");
+    await finish(); await wait(1200);
+    expect(voice.now).toBe("Next: Text 2");
+    await finish(); await finish();
+    expect(status()).toBe("Finished reading.");
+    expect(readingCalls().at(-1)).toEqual({ id, on: false });
+    expect([...h.kv.keys()].filter((k) => k.startsWith("voice.read."))).toEqual([]);
+  });
+
+  it("waits when the person pauses in the breath between two, and when a talk begins", async () => {
+    await mount(); await arrive(NEXT(1)); await click("Play"); await arrive(NEXT(2)); await arrive(NEXT(3));
+    await finish(); await finish(); await click("Pause");
+    await wait(5000);
+    expect(voice.now).toBe("");
+    expect(readingCalls().at(-1)?.on).toBe(false);
+    await click("Play"); expect(voice.now).toBe("Next: Text 2");
+    await finish(); await finish();
+    await session({ phase: "listening", face: "listening" }); await wait(5000);
+    expect(voice.now).toBe("");
+    expect(root.querySelector(".rd-title")?.textContent?.trim()).toBe("Text 3");
+  });
+
+  it("does not take away a text that waits for its Play, and reads another one now on request, keeping the place in the first", async () => {
+    await mount(); await arrive(NOTE); await arrive(NEXT(1));
+    expect(root.querySelector(".rd-title")?.textContent?.trim()).toBe("Launch plan");
+    await click("Play"); await finish(); await click("Read it now");
+    expect(voice.now).toBe("Text 1");
+    expect(kept()).toEqual([]);
+    expect((h.kv.get("voice.read.list") as { title: string; at: number }[]).map((p) => [p.title, p.at])).toEqual([["Text 1", 0], ["Launch plan", 1]]);
+  });
+
+  it("is put in another order with the keys and with the pointer, and the handle keeps the keyboard", async () => {
+    await mount(); await arrive(NOTE); for (const n of [1, 2, 3]) await arrive(NEXT(n));
+    await click("Show all 3");
+    expect(rows()).toEqual(["Text 1", "Text 2", "Text 3"]);
+    const grip = () => must(button("Move “Text 1”, 1 of 3"));
+    grip().focus(); await key("ArrowDown", grip());
+    expect(rows()).toEqual(["Text 2", "Text 1", "Text 3"]);
+    expect(kept()).toEqual(["Text 2", "Text 1", "Text 3"]);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Move “Text 1”, 2 of 3");
+    [...root.querySelectorAll<HTMLElement>(".un-row")].forEach((r, i) => { Object.defineProperties(r, { offsetTop: { value: i * 40, configurable: true }, offsetHeight: { value: 40, configurable: true } }); });
+    const from = must(button("Move “Text 2”, 1 of 3"));
+    await act(async () => { from.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 })); });
+    await act(async () => { window.dispatchEvent(new PointerEvent("pointermove", { clientY: 100 })); });
+    expect(rows()).toEqual(["Text 1", "Text 3", "Text 2"]);
+    expect(kept()).toEqual(["Text 2", "Text 1", "Text 3"]);
+    await act(async () => { window.dispatchEvent(new PointerEvent("pointerup", { clientY: 100 })); }); await flush();
+    expect(kept()).toEqual(["Text 1", "Text 3", "Text 2"]);
+    await click("Remove “Text 3”");
+    expect(kept()).toEqual(["Text 1", "Text 2"]);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Remove “Text 2”");
+    expect(texts()).toHaveLength(2);
+  });
+
+  it("takes a typed text too, holds ten, and is still there after Close and a restart", async () => {
+    await mount(); await arrive(NOTE); await click("More");
+    await act(async () => { must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes("Read another text next"))).click(); }); await flush();
+    const box = must(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Text to read next"]'));
+    expect(document.activeElement).toBe(box);
+    await act(async () => { box.value = "Milk and eggs. Then home."; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click("Add to up next");
+    for (let n = 1; n <= 10; n++) await arrive(NEXT(n));
+    expect(kept()).toHaveLength(10);
+    expect(root.querySelector(".un-said")?.textContent).toContain("10 texts are waiting already.");
+    await click("Close");
+    expect(root.textContent).toContain("Up next · 10 texts, 10 min");
+    await act(() => render(null, root)); h.on.clear(); voice = fakeVoice(); await mount();
+    await act(async () => { must(root.querySelectorAll<HTMLElement>('[role="tab"]')[1]).click(); }); await flush();
+    expect(rows()[0]).toBe("Milk and eggs.");
+    await click("Read them");
+    expect(voice.now).toBe("Milk and eggs.");
   });
 });
 

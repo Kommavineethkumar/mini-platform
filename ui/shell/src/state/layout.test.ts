@@ -56,6 +56,15 @@ describe("openView", () => {
     expect(ids(r.layout)).toEqual(["c"]);
     expect(r.closed).toHaveLength(2);
   });
+  it("full-page keeps the frame of a view that is on screen, and hands it the new params", () => {
+    const first = open(open(emptyLayout(2), "a").layout, "b");
+    const r = open(first.layout, "b", { slot: "full-page", params: { x: 1 }, id: "another" });
+    expect(r.id).toBe(first.id);
+    expect(ids(r.layout)).toEqual(["b"]);
+    expect(columns(r.layout)[0]?.params).toEqual({ x: 1 });
+    expect(r.closed.map((i) => i.appId)).toEqual(["a"]);
+    expect(open(first.layout, "b", { slot: "full-page", newInstance: true, id: "another" }).id).toBe("another");
+  });
   it("window slot is left to the caller", () => {
     const l = emptyLayout(1);
     expect(openView(l, { appId: "a", viewId: "m", slot: "window" }).id).toBeNull();
