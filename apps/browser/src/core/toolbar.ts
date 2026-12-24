@@ -40,6 +40,9 @@ export const COLLECT_ITEM = "menu:addToCollection";
 export const COLLECTIONS_ITEM = "menu:collections";
 export const COLLECT_LABEL = "Add to collection…";
 export const TABLES_LABEL = "Get a table from this page…";
+/** Add dates from this page (pageDates.ts), to look at in Schedule: the same row in both menus. */
+export const DATES_ITEM = "menu:dates";
+export const DATES_LABEL = "Add dates from this page…";
 /** Save files from this page (pageFiles.ts), in both menus as well. */
 export const FILES_ITEM = "menu:files";
 export const FILES_LABEL = "Save files from this page…";
@@ -128,6 +131,8 @@ export interface ToolbarInput {
   collect?: boolean;
   /** The tab's page can be read for its tables (pageTables.ts `canTakeTables`): the menu offers Get a table from this page. */
   tables?: boolean;
+  /** The tab's page can be read for its dates and Schedule is here (pageDates.ts `canTakeDates`): the menu offers Add dates from this page. */
+  dates?: boolean;
   /** The page may go on a collection (collectCard.ts `canAddCard`): never a private tab's or an agent's. */
   addCard?: boolean;
   /** Its files can be listed and saved together (pageFiles.ts `canTakeFiles`). */
@@ -203,6 +208,7 @@ const MENU_MARK_PAGE: ToolbarMenuEntry = { id: "menu:markPage", label: "Take a p
 const MENU_MAKE_GUIDE: ToolbarMenuEntry = { id: "menu:makeGuide", label: "Make a how-to guide…", icon: "list" };
 const MENU_COLLECT: ToolbarMenuEntry = { id: "menu:collect", label: "Save what’s on this page…", icon: "folder" };
 const MENU_TABLES: ToolbarMenuEntry = { id: TABLES_ITEM, label: TABLES_LABEL, icon: "grid" };
+const MENU_DATES: ToolbarMenuEntry = { id: DATES_ITEM, label: DATES_LABEL, icon: "cal" };
 const MENU_ADD_CARD: ToolbarMenuEntry = { id: COLLECT_ITEM, label: COLLECT_LABEL, icon: "layers" };
 const MENU_COLLECTIONS: ToolbarMenuEntry = { id: COLLECTIONS_ITEM, label: "Collections", icon: "layers" };
 const MENU_FILES: ToolbarMenuEntry = { id: FILES_ITEM, label: FILES_LABEL, icon: "download" };
@@ -377,6 +383,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web && !i.standalone && i.makeGuide) m.push(MENU_MAKE_GUIDE);
   if (i.web && !i.standalone && i.collect) m.push(MENU_COLLECT);
   if (i.web && i.tables) m.push(MENU_TABLES);
+  if (i.web && i.dates) m.push(MENU_DATES);
   if (i.web && i.files) m.push(MENU_FILES);
   if (i.web && i.siteSearch) m.push({ id: SITE_SEARCH_ITEM, label: i.siteSearch, icon: "search" });
   if (i.web) {

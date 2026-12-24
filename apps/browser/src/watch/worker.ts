@@ -13,6 +13,7 @@ import { ended, failed, look, settle, type Settled } from "./core/step";
 import { ASK_MAX, ASKS_A_DAY, DAY, DAYS_MAX, DEFAULT_DAYS, REF_MAX, TITLE_MAX, WATCHES_MAX, type Check, type Watch, type WatchEvent, type Reading, type WatchOwner } from "./core/types";
 import { plansOn } from "../shop/core/plans";
 import { loadPage } from "./load";
+import { forgetLog, logCheck } from "./log/log";
 import { changeWatches, get, readChecks, readEvents, readMemory, readWatches, saveCheck, WATCH_KV } from "./store";
 import { isActionOf, tellSinks, type TellCtx } from "./tell";
 import { readUpdates, setSeen, tellPerson, UPDATES_ACTION } from "./updates";
@@ -305,7 +306,7 @@ export const watchActions = {
       const w = typeof input?.id === "string" ? watches.find((x) => x.id === input.id && visible(x, who)) : undefined;
       return w ? { watches: watches.filter((x) => x.id !== w.id), result: true, drop: [w.id] } : null;
     });
-    if (removed) { await syncSchedule(ctx, await readWatches(ctx)); await follow(ctx); }
+    if (removed) { await forgetLog(ctx, String(input?.id)); await syncSchedule(ctx, await readWatches(ctx)); await follow(ctx); }
     return { removed: removed === true };
   },
 
@@ -323,6 +324,7 @@ export const watchActions = {
     if (!r.ran) throw fail("conflict", "This watch was changed while Mini looked. Try again.", { reason: "changed" });
     await follow(ctx);
     await tellSinks(ctx, r.ran.events, r.ran.watch);
+    await logCheck(ctx, r.ran.watch, r.ran.check);
     if (r.ran.watch.status !== w.status) await syncSchedule(ctx, await readWatches(ctx));
     return { watch: shown(r.ran.watch), check: r.ran.check };
   },
@@ -376,6 +378,7 @@ export const watchActions = {
         if (!r.ran) continue;
         if (r.ran.check.result === "match") matched++;
         await tellSinks(ctx, r.ran.events, r.ran.watch);
+        await logCheck(ctx, r.ran.watch, r.ran.check);
       }
     } finally {
       // After all of them, so what matched in one go is one notice.

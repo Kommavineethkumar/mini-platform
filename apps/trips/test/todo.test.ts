@@ -10,6 +10,7 @@ import { tripMarkdown } from "../src/files";
 import { planText } from "../src/plan";
 import { changesFrom, fromRoom, goingRow, leftWith, rowsFor, shownOf, toOwn, toShare, tripProblem, votesRow, type Whole } from "../src/team";
 import { byDue, dayRead, dueNear, dueText, isMine, leftToDo, parseTodoLine, toDoLine, todoOut, toDoText, withDoer, withDone, withTodo } from "../src/todo";
+import { movesText } from "../src/dialogs";
 import worker, { type Actions, type Undo } from "../src/worker";
 import { misfit, type Schema } from "./schema";
 
@@ -120,6 +121,7 @@ describe("a day typed with it", () => {
     for (const typed of [
       "Get a visa", "by 9 May", "Get a visa 9 May", "Get a visa by May", "Get a visa by 9", "Get a visa by 9/5/2027", "Get a visa by 31 June", "Get a visa by 9 May 10:00", "Get a visa by Wednesday", "Get a visa by next Friday", "Dry it by sun",
       "Get a visa by Mon 9 May", "Get a visa by 4 May 2027", "Get a visa before today", "Go by train", "Stand-by 9 May", "Tell Mia before we go", "Finish by May 40",
+      "Drop by Friday", "Come by 9 May", "Stop by Fri", "Swing by 9 May", "Pop by tomorrow",
     ]) expect(read(typed), typed).toEqual({ text: typed });
     // The next one there is would be after the trip.
     expect(read("Get a visa by 3 May", "2027-05-17")).toEqual({ text: "Get a visa by 3 May" });
@@ -128,6 +130,15 @@ describe("a day typed with it", () => {
   });
   it("is shown before it is added", () => {
     expect([dayRead("2027-05-09", TODAY), dayRead("2028-05-09", TODAY), dayRead(undefined, TODAY)]).toEqual(["By Sun 9 May", "By Tue 9 May 2028", ""]);
+  });
+});
+
+describe("moving the trip", () => {
+  it("says what goes along before it does", () => {
+    expect(movesText(3, 0, 2)).toBe("3 things on the plan go 2 days later. Bookings keep their dates.");
+    expect(movesText(1, 1, -1)).toBe("1 thing on the plan goes 1 day earlier, and so does the day for 1 thing to do before. Bookings keep their dates.");
+    expect(movesText(2, 2, 7)).toBe("2 things on the plan go 7 days later, and so do the days for 2 things to do before. Bookings keep their dates.");
+    expect(movesText(0, 1, 7)).toBe("The day for 1 thing to do before goes 7 days later. Bookings keep their dates.");
   });
 });
 

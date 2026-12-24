@@ -1,7 +1,7 @@
 import { cardWish, openTabOfSite } from "./core/cardWish";
 import { cardEditAsked, siteCardsOn } from "./siteCards";
 import { owners, pages, takePageCommitted } from "./pages";
-import { activate, isClosing, openTab, reopenClosedTab, switchableTabs } from "./tabActions";
+import { activate, isClosing, openTab, openToolTab, reopenClosedTab, switchableTabs } from "./tabActions";
 import { recentTabs } from "./core/recentTabs";
 import { dispatch, refreshTabs, tabs } from "./state";
 import { isWebUrl } from "./core/url";
@@ -57,6 +57,7 @@ let queue: Promise<void> = Promise.resolve();
 // ---------------------------------------------------------------- applied hand-offs (idempotency)
 
 /** How many applied hand-off ids a view remembers (the shell keeps at most 64 unsettled). */
+const READ_LATER = "mini://readlater";
 const LEDGER_MAX = 128;
 const ledgerKey = () => `browser.handoffs.${typeof viewInstance === "function" ? viewInstance() : "main"}`;
 
@@ -198,6 +199,14 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
     if (opts.resume) return;
     const open = tabs.value.tabs.find((t) => t.url === "mini://updates" && !t.private && !t.snoozedUntil);
     await (open ? activate(open.id) : openTab("mini://updates"));
+    return;
+  }
+  // The Team pages widget: the team's side of Read later.
+  if (params.team === "pages" && params.tabId === undefined && params.url === undefined) {
+    if (opts.resume) return;
+    (await import("./teamPages")).laterSide.value = "team";
+    const has = tabs.value.tabs.find((t) => t.url === READ_LATER && !t.private && !t.snoozedUntil);
+    if (has) await activate(has.id); else await openToolTab(READ_LATER);
     return;
   }
   // Open beside requests an independent start page even when another pane owns the active tab.
