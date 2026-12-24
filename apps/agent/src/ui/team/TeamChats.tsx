@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { isAskKey } from "../../core/team/asks";
 import { shareWords } from "../../core/team/jobs";
 import type { Hit } from "../../core/team/search";
-import { filterChats, messages, type SharedChat, type SharedCopy, type SharedTurn } from "../../core/team/shared";
+import { filterChats, isOver, messages, type SharedChat, type SharedCopy, type SharedTurn } from "../../core/team/shared";
 import type { Tip } from "../../core/team/tips";
 import type { Controller } from "../controller";
 import { copyText } from "../copy";
@@ -21,7 +21,7 @@ import { CatchUp } from "./CatchUp";
 import type { Door, DoorState } from "./door";
 import { useInside } from "./inside";
 import { PartLine } from "./Parts";
-import { ShareChat } from "./ShareChat";
+import { endDay, ShareChat } from "./ShareChat";
 import { Stands } from "./Stands";
 import { SuggestDialog, TipList } from "./Tips";
 import { type OwnState, type TeamHost, useTeamChats } from "./useTeamChats";
@@ -93,12 +93,13 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
   const ask = asks.find((a) => a.id === pick), asked = pick !== undefined && isAskKey(pick);
   const chat = rows.find((r) => r.id === pick);
   // What was picked, kept so its going away can be said instead of the pane just emptying.
-  const was = useRef<{ id: string; title: string }>();
+  const was = useRef<{ id: string; title: string; until?: number }>();
   if (chat) was.current = chat;
   else if (ask) was.current = { id: ask.id, title: askTitle(ask) };
   const busy = rows.filter((r) => host.doing(r)?.is === "working").length;
   const known = state === "live" || state === "offline";
   const some = rows.length + asks.length > 0, asksKnown = desk.state === "live" || desk.state === "offline" || desk.state === "failed";
+  const over = !chat && was.current?.id === pick && isOver(was.current ?? {}, Date.now());
   const gone = known && pick !== undefined && (asked ? asksKnown && !ask : !chat);
   const list = useRef<HTMLUListElement>(null);
   const pane = useRef<HTMLElement>(null);
@@ -190,7 +191,7 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
                   {chat ? <Reader key={chat.id} c={c} host={host} chat={chat} found={inside.hits.get(chat.id)?.at} now={now} back={back} onUpdate={onUpdate} onOpenChat={onOpenChat} onTold={onTold} onPick={(id) => { jump.current = "pane"; onPick(id); }} />
                     : ask ? <AskPane key={ask.id} c={c} door={door} desk={desk} ask={ask} when={(at) => when(at, now)} back={back} onOpenChat={onOpenChat} />
                     : gone && asked ? <EmptyPanel fill icon="chat" announce title="This question is no longer there" body={was.current?.id === pick ? "It was taken off the list." : "It was taken off the list, or it was asked somewhere else."} action={back ? { label: "Back to the list", icon: "left", onClick: back } : undefined} />
-                    : gone ? <EmptyPanel fill icon="chat" announce title="This chat is no longer shared" body={was.current?.id === pick ? `${was.current?.title} was taken off the list.` : "The person who shared it took it off the list, or it was shared somewhere else."} action={back ? { label: "Back to the list", icon: "left", onClick: back } : undefined} />
+                    : gone ? <EmptyPanel fill icon="chat" announce title="This chat is no longer shared" body={over ? `${was.current?.title} was shared for a while, and that time is over.` : was.current?.id === pick ? `${was.current?.title} was taken off the list.` : "The person who shared it took it off the list, or it was shared somewhere else."} action={back ? { label: "Back to the list", icon: "left", onClick: back } : undefined} />
                       : asked ? <EmptyPanel fill kind="loading" title="Opening the question" /> : <EmptyPanel fill icon="chat" title={asks.length ? "Choose something to read" : "Choose a chat to read"} body={asks.length ? "Pick any question or chat in the list." : "Pick any chat in the list."} />}
                 </section>}
               </div>}
@@ -318,7 +319,7 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
       {back && <IconButton icon="left" label="Back to the list" onClick={back} />}
       <div>
         <h2>{chat.title}</h2>
-        <p>{mine ? "You shared this" : `Shared by ${chat.by.name}`} {when(chat.at, now)}{chat.version > 1 ? ` · updated ${when(chat.updatedAt, now)}` : ""} · {messages(chat.turns)}{top ? ` · kept at the top by ${top.by.id === host.me?.id ? "you" : top.by.name}` : ""}</p>
+        <p>{mine ? "You shared this" : `Shared by ${chat.by.name}`} {when(chat.at, now)}{chat.version > 1 ? ` · updated ${when(chat.updatedAt, now)}` : ""} · {messages(chat.turns)}{chat.until ? ` · until ${endDay(chat.until, now)}` : ""}{top ? ` · kept at the top by ${top.by.id === host.me?.id ? "you" : top.by.name}` : ""}</p>
       </div>
       {may && <IconButton icon="pin" pressed={!!top} active={!!top} label={`Keep at the top for ${host.team}`} title={top ? "Take it off the top" : `Keep at the top for everyone in ${host.team}`} disabled={!host.topLive} onClick={() => void keep()} />}
     </header>

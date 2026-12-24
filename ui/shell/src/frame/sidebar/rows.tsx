@@ -20,7 +20,8 @@ import { sidebarCommand } from "./commands";
 import { useNearRow } from "./nearRows";
 import { runRowAction } from "./placeUndo";
 import { canCloseRow, closeRow } from "./closeUndo";
-import { actOnRows, closeRows, compareRows, pickedWith, sharedActs, snoozeRows } from "./pickedActs";
+import { repeatSaid } from "@mini/types/snoozeRepeat";
+import { actOnRows, closeRows, compareRows, mayRepeat, pickedWith, sharedActs, SNOOZE_STOP, snoozeRows } from "./pickedActs";
 import { Spark } from "./Spark";
 import { handPages, pageOfRow, takersFor } from "../../state/pageTakers";
 import { askAgentAbout, askSource, askWords, canOpenBeside, openRowBeside } from "./tabActions";
@@ -53,6 +54,12 @@ import { useRevealFocus } from "./revealFocus";
 export function Moon({ size = 13 }: { size?: number }) {
   return <Icon name="moon" size={size} />;
 }
+
+/** What a row under Later says on its right: when it comes back, with a mark when it does so again and again. */
+export const laterMeta = ({ entry, label }: { entry: SbEntry; label: string }): { metaLabel: string; meta: ComponentChildren } => ({
+  metaLabel: `Snoozed until ${label}${entry.snoozeRepeat ? `, comes back ${repeatSaid(entry.snoozeRepeat)}` : ""}`,
+  meta: <span class="sb-meta hx" title={entry.snoozeRepeat ? `Comes back ${repeatSaid(entry.snoozeRepeat)}` : undefined}>{entry.snoozeRepeat && <><Icon name="refresh" size={10} />{" "}</>}{label}</span>,
+});
 
 /** What the glyph on a row that is on screen says, for assistive technology and the row's own label. */
 export const PANE_LABEL: Record<PaneName, string> = { left: "In left pane", middle: "In middle pane", right: "In right pane", dock: "In dock" };
@@ -384,7 +391,7 @@ export function onListKey(ev: KeyboardEvent): void {
   focusStop(rows[to]);
 }
 
-/** The snooze menu (direction 06), and "Pick a time…" (flow TAB-08), which opens the picker in its place. */
+/** The snooze menu (direction 06), and "Pick a time…" (flow TAB-08), which opens the picker in its place. A page that repeats can stop here. */
 export function SnoozeMenu({ e, many, x, y, onClose, onPick }: { e: SbEntry; many?: readonly SbEntry[]; x: number; y: number; onClose: () => void; onPick?: () => void }) {
   const choices = snoozeChoices(now.value);
   return (
@@ -393,7 +400,8 @@ export function SnoozeMenu({ e, many, x, y, onClose, onPick }: { e: SbEntry; man
       {choices.map((c) => (
         <MenuItem key={c.id} icon={c.icon} shortcut={c.hint} onClick={() => { onClose(); void snoozeRows(many ?? [e], c.until); }}>{c.label}</MenuItem>
       ))}
-      {onPick && <><MenuSep /><MenuItem icon="cal" onClick={() => { onClose(); onPick(); }}>Pick a time…</MenuItem></>}
+      {onPick && <><MenuSep /><MenuItem icon="cal" onClick={() => { onClose(); onPick(); }}>{(many ?? [e]).every(mayRepeat) ? "Pick a time or repeat…" : "Pick a time…"}</MenuItem></>}
+      {!many && e.snoozeRepeat && mayRepeat(e) && <MenuItem icon="refresh" sub={`Comes back ${repeatSaid(e.snoozeRepeat)}`} onClick={() => { onClose(); void sidebarCommand(e, "action", { action: SNOOZE_STOP }); }}>Stop repeating</MenuItem>}
     </Popover>
   );
 }
