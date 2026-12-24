@@ -38,7 +38,7 @@ describe("inbox rows", () => {
     expect(g[1].items.map((v) => v.item.note.id)).toEqual(["read"]);
     const v = g[0].items[0];
     expect(v).toMatchObject({ who: "Asha", what: "mentioned you in", title: "Ship v1", where: "Launch in Design", unread: true, openLabel: "Open in Board" });
-    expect(v.label).toContain("Unread. Asha mentioned you in Ship v1. Launch in Design.");
+    expect(v.label).toContain("Unread. Asha mentioned you in Ship v1. hi. Launch in Design.");
     expect(flatten(g)).toHaveLength(4);
     expect(group(tree, [], 0)).toEqual([]);
   });

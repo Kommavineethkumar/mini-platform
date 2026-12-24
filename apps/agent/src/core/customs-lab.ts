@@ -65,5 +65,5 @@ export async function backgroundRoomFields(kv: Pick<KvStore, "get">): Promise<Pi
   return roomFields(await backgroundRoom(kv));
 }
 
-/** The words a stop on a background run shows under its chip, where a run in the hallway says "The hallway reads…". */
+/** The words a stop on a background run shows under its chip, where a run in the hallway says "A run outside your rooms reads…". */
 export const BACKGROUND_WALL = "A run started outside the Agent window reads only what belongs to no room.";
