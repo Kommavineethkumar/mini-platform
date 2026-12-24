@@ -5,7 +5,7 @@ import { PAGE, say, START, time, useWorldTime, world } from "../world.fixture";
 import { watchActions } from "../worker";
 import type { Check, Watch } from "../core/types";
 import { cellsOf, emptyState, held, heldWords, lineOf, logName, logWords, noteStart, plainWords, stamp, rowValue, withCheck, WAITING_MAX, wrote, type LogState, type PageLog } from "./core";
-import { keepLog, setWhen, stopLog, tablesToChoose, notesToChoose } from "./log";
+import { keepLog, LOG_KV, setWhen, stopLog, tablesToChoose, notesToChoose } from "./log";
 
 const ZONE = "Asia/Kolkata";
 const rule = (kind: "change" | "details" | "meaning") => ({ rule: { kind } }) as Pick<Watch, "rule">;

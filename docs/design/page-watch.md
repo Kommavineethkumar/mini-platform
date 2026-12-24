@@ -345,6 +345,7 @@ that it can tell the person only inside its own window, with the way to turn the
 | One summary a day, or at once | "When Mini tells you" in More options, in the line under that heading before it is opened, and "Tell me right away" in the row's menu. Certain words, a price or stock are one moment the person waits for, so the form starts with right away; "anything new" starts with the summary |
 | A log in Tables or Notes | The row's own menu, after Edit: Keep a log, which opens `ui/WatchLog.tsx` in a dialog. Undo of a removal brings the log back too |
 | A table kept up to date | Its row opens `ui/WatchTable.tsx` where another opens the form |
+| A page behind a sign-in | "Use my sign-in…", where the form says that the page needs one, and in More options for a page in a tab. It opens a form of its own, and its rows stand last in the list, under "With your sign-in" ([watch-signed-in.md](watch-signed-in.md)) |
 | Offers to watch, on or off | The menu for all pages, beside "Watch a page": Offer to watch pages ([watch-offers.md](watch-offers.md)) |
 | Another way into the form | `askWatch({url, title, tabId, ask})`, filled in as far as is known. Nothing is watched until the person presses the button |
 
@@ -386,8 +387,8 @@ once before it takes this version.
 
 ## Not done, and known
 
-* A page behind a sign-in cannot be watched: it is read as a visitor sees it. Reading it in the person's own tab while they have it open
-  would be a way.
+* A page behind a sign-in cannot be watched this way: it is read as a visitor sees it. Reading it in the person's own open tab, after a yes
+  for the site, is a feature apart from this one: [watch-signed-in.md](watch-signed-in.md). Nothing in this file applies to it.
 * Sentences are read in English and in the languages of [watch-languages.md](watch-languages.md), whose words no native speaker has checked yet.
 * The built-in engine on macOS and Windows does not hold downloads, so a page that starts one by itself while it is opened out of sight
   would put a file in Downloads.
@@ -397,8 +398,9 @@ From a review of every way Mini opens or passes on a page by itself:
 * **What keeps the hidden page from a blocked site and the person's own network** is the engine: `host.webview create {stayOut}` (CONTRACT
   § 3.1), which only this page asks for. The address is refused before it is asked for, in the page and in a frame of it, and `list` says why
   (`stayedOut`). It was tried on Linux in the built-in engine and in the Chromium pack; macOS and Windows share that code and were not tried. CEF never opens this
-  page, which is private, and refuses a `create` with `stayOut`. Still open: a public name that resolves to a private address, a page's own
-  pictures and requests (as in any browser), and an agent's list of allowed sites, which is asked only of the address it ends up at.
+  page, which is private, and refuses a `create` with `stayOut`. A page of a watch
+  that an agent set up is also held to the sites where the organisation lets an agent act, frames in it included. Still open: a public name
+  that resolves to a private address, and what a page loads into itself.
 * The same review found nothing to change in these: a recipe that a page started may not put the page's words into a command, and a Bot gets
   them marked as somebody else's; a notice's words are kept nowhere; `web.pdf` asks the organisation's rules again at each redirect; saving
   a page's files and page checks ask them of every address they open.

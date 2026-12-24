@@ -22,7 +22,7 @@ import { shopPage, shopScript } from "../shop/core/shopScript";
 export interface LoadCtx { cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any> }
 export type Loaded = { ok: true; reading: Reading; bytes: number; /** The page as text, for finding a part of it. */ html?: string; /** The table that was asked for. */ table?: PageTable } | { ok: false; problem: ProblemCode; retryAfter?: number; bytes: number };
 
-const HTML_MAX = 1_500_000, FETCH_MS = 20_000, POLL_MS = 500, HOPS_MAX = 5, SITES_MAX = 2000;
+const HTML_MAX = 1_500_000, FETCH_MS = 20_000, POLL_MS = 500, HOPS_MAX = 5;
 /** The view instance of pages opened out of sight: no Browser view has this name, so none ever shows or closes them. */
 export const HIDDEN_VIEW = "mini-page-watch";
 const ACCEPT = "text/html, application/xhtml+xml;q=0.9, text/plain;q=0.6, application/json;q=0.4";
@@ -44,8 +44,10 @@ const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 interface Answer { status: number; headers?: Record<string, string>; url?: string; body?: string; bodyBase64?: string; size?: number }
 
-/** Whether the organisation keeps Mini from an address. `sites`: the list it is judged by, for the engine to hold a page to. */
-export type Blocked = ((url: string) => boolean) & { sites?: readonly string[] };
+/** What an engine holds a page to by itself (`host.webview create {stayOut}`): the lists the organisation's rules are judged by. */
+export interface Held { sites?: readonly string[]; /** An agent's page goes nowhere else. */ only?: readonly string[]; httpsOnly?: true }
+/** Whether the organisation keeps Mini from an address, and the same as lists. */
+export type Blocked = ((url: string) => boolean) & { held?: Held };
 /** What Mini asks of every address a page leads to: may it be asked for at all, and may anything of it be read. */
 export interface Rules { blocked: Blocked; /** On the list of sites whose pages Mini never keeps. */ never: (url: string) => ProblemCode | undefined }
 
@@ -106,7 +108,7 @@ export async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: numbe
   await wv("closeAll", {}).catch(() => {});
   let id: string;
   try {
-    id = String((await wv("create", { url, bounds: { x: 0, y: 0, w: 1280, h: 1600 }, visible: false, private: true, holdDownloads: true, stayOut: { ownNetwork: true, sites: (want.rules.blocked.sites ?? []).slice(0, SITES_MAX) } }))?.id ?? "");
+    id = String((await wv("create", { url, bounds: { x: 0, y: 0, w: 1280, h: 1600 }, visible: false, private: true, holdDownloads: true, stayOut: { ownNetwork: true, ...want.rules.blocked.held } }))?.id ?? "");
   } catch { return null; }
   if (!id) return null;
   let last: ReturnType<typeof readAnswer> = null, bytes = 0, cut: ReturnType<typeof overLimit>, sold: ReturnType<typeof shopPage> = null, html: unknown, only: Reading | null = null, grid: PageTable | undefined, no: ProblemCode | undefined;

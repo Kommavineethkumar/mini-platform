@@ -275,11 +275,15 @@ impl KvCache {
 
     /// Forget everything once the writer's `data_version` moved: another connection committed, and no hook saw what
     /// it changed. The clear comes before the store, so nobody can match the new version against old entries.
+    /// Returns `true` when `version` moved since the last observation.
     #[inline]
-    pub(crate) fn observe_external(&self, version: i64) {
+    pub(crate) fn observe_external(&self, version: i64) -> bool {
         if self.external.load(Ordering::Acquire) != version {
             self.clear_all();
             self.external.store(version, Ordering::Release);
+            true
+        } else {
+            false
         }
     }
 

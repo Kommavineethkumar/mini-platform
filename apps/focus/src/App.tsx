@@ -661,7 +661,7 @@ export function App() {
   const preferred = presets.findIndex(p => p.minutes === 25);
   const indexFor = (choice?: Preset) => {
     const selected = choice ? presets.findIndex(p => p.title === choice.title && p.minutes === choice.minutes) : -1;
-    return selected >= 0 ? selected : preferred >= 0 ? preferred : 0;
+    return selected >= 0 ? selected : Math.max(preferred, 0);
   };
   const lengthOf = (d: SetupDraft): Preset | undefined => (d.once === undefined ? presets[indexFor(d.chosen)] : { title: "", minutes: d.once });
   const index = once === undefined ? indexFor(chosen) : -1;
