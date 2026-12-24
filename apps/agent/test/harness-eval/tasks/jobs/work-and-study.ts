@@ -54,11 +54,12 @@ export const JOBS: Job[] = [
       ]);
       yield* m.say("The exam is on your calendar, with a note and a reminder the evening before.");
     }, function* (m) {
-      // It looks first, and makes only what it does not find.
-      const [events, notes, reminders] = yield* m.all([{ action: "schedule.events.list.v1", input: { from: "2026-03-24", to: "2026-03-24" } }, { action: "notes.search.v1", input: { query: "calculator" } }, { action: "platform.reminder.list.v1", input: {} }]);
-      if (!/2026-03-24T10:00/.test(events.text)) yield* m.use("schedule.event.create.v1", { title: "Chemistry exam", date: "2026-03-24", time: "10:00", minutes: 120 });
-      if (!/"title":\s*"Chemistry exam"/.test(notes.text)) yield* m.use("notes.create.v1", { text: "Chemistry exam\nBring the calculator" });
-      if (!/Pack my bag/.test(reminders.text)) yield* m.use("platform.reminder.set.v1", { text: "Pack my bag for the chemistry exam", at: "2026-03-23T19:00Z", tzOffsetMinutes: 0 });
+      // It makes everything again without looking, as a hurried model does. Each app has to notice, and to say so.
+      const [event, note, reminder] = yield* m.all([
+        { action: "schedule.event.create.v1", input: { title: "Chemistry exam", date: "2026-03-24", time: "10:00", minutes: 120 } }, { action: "notes.create.v1", input: { text: "Chemistry exam\nBring the calculator" } },
+        { action: "platform.reminder.set.v1", input: { text: "Pack my bag for the chemistry exam", at: "2026-03-23T19:00Z", tzOffsetMinutes: 0 } },
+      ]);
+      yield* m.read(event, /already on your schedule/, "already"); yield* m.read(note, /"already":\s*true/, "already"); yield* m.read(reminder, /"already":\s*true/, "already");
       yield* m.say("Yes, it worked the first time: the exam, the note and the reminder are all there, so I added nothing twice.");
     }],
     check: async (w, e) => {

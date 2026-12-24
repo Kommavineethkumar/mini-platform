@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bestRun, dayView, dayWords, dueToday, type Habit, habitView, historyView, howOften, last30, Marks, pressed, readHabit, readPage, runNow, runText, sinceStart, stateOn, storeHabit, tally, todayWords, withMark, type YearPage } from "../src/core";
 import { dateText, dayOf, localDay, longDate, mondayOf, parseDate, weekdayOf, yearOf } from "../src/days";
-import { edited, newHabit, paused, pausedUntil, skipped, stopped, ticked } from "../src/edits";
+import { edited, newHabit, paused, pausedFrom, pausedUntil, skipped, stopped, ticked } from "../src/edits";
 
 const D = (date: string): number => { const n = parseDate(date); if (n === null) throw new Error(date); return n; };
 /** Thursday 24 December 2026. */
@@ -106,6 +106,24 @@ describe("runs", () => {
     expect(paused(off, false, D("2026-12-26")).pauses).toEqual([{ from: TODAY, to: D("2026-12-26") }]); expect(paused(off, false, TODAY).pauses).toEqual([]);
     expect(pausedUntil(paused(habit(), true, D("2026-12-20")), "2027-01-04", TODAY).pauses).toEqual([{ from: D("2026-12-20"), to: D("2027-01-04") }]);
     for (const day of ["2026-12-24", "soon", "2029-01-01"]) expect(() => pausedUntil(habit(), day, TODAY)).toThrow();
+  });
+  it("can pause from a later day, and is kept up until then", () => {
+    const away = pausedFrom(habit(), "2027-01-04", "2027-01-11", TODAY), m = marks(...range("2026-12-15", "2026-12-24"));
+    expect(habitView(away, m, TODAY)).toMatchObject({ status: "active", nextPause: { from: "2027-01-04", until: "2027-01-11" }, run: { count: 10 }, note: "10 days in a row · paused from Monday 4 January" });
+    expect(habitView(away, m, D("2027-01-04"))).toMatchObject({ status: "paused", pausedUntil: "2027-01-11" }); expect(habitView(away, m, D("2027-01-04"))).not.toHaveProperty("nextPause");
+    expect(habitView(away, m, D("2027-01-11"))).toMatchObject({ status: "active", today: { due: true } });
+    // One is planned at a time, it can be called off, and it can have no end.
+    expect(pausedFrom(away, "2027-02-01", undefined, TODAY).pauses).toEqual([{ from: D("2027-02-01") }]);
+    expect(paused(away, false, TODAY).pauses).toEqual([]);
+    // One that is on now leaves it alone, unless it reaches into it; starting again today does too.
+    const both = pausedUntil(away, "2026-12-28", TODAY);
+    expect(both.pauses).toEqual([{ from: TODAY, to: D("2026-12-28") }, { from: D("2027-01-04"), to: D("2027-01-11") }]);
+    expect(paused(both, false, D("2026-12-26")).pauses).toEqual([{ from: TODAY, to: D("2026-12-26") }, { from: D("2027-01-04"), to: D("2027-01-11") }]);
+    expect(pausedUntil(away, "2027-01-06", TODAY).pauses).toEqual([{ from: TODAY, to: D("2027-01-06") }]);
+    // Today is an ordinary pause.
+    expect(pausedFrom(habit(), "2026-12-24", "2027-01-04", TODAY)).toEqual(pausedUntil(habit(), "2027-01-04", TODAY));
+    for (const [from, until] of [["2026-12-23", "2027-01-04"], ["2027-01-04", "2027-01-04"], ["2027-01-04", "2026-12-28"], ["soon", undefined]]) expect(() => pausedFrom(habit(), from, until, TODAY)).toThrow();
+    expect(() => pausedFrom(paused(habit(), true, TODAY), "2027-01-04", undefined, TODAY)).toThrow("paused then already"); expect(() => pausedFrom(stopped(habit(), true, TODAY), "2027-01-04", undefined, TODAY)).toThrow("is stopped");
   });
   it("counts weeks for a number of times a week; the week that is on does not end it, and a week with a day off is not held against it", () => {
     const h = habit({ times: 2 });

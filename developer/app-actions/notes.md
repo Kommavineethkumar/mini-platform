@@ -745,7 +745,8 @@ const out = await ctx.invoke("notes.create.v1", { text: "Call the plumber" });
 | `note.createdAt` | number | ms time. |
 | `note.updatedAt` | number | ms time. |
 | `note.agentAccess` | string | read when agents and apps may not change it. Left out otherwise. |
-| `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. |
+| `already` | boolean | It was there already, so nothing was added. undo is null then. |
+| `undo` | object or null | How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. |
 
 ## Take a to-do out of a note
 

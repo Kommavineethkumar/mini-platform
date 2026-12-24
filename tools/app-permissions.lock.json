@@ -333,7 +333,7 @@
     }
   },
   "dev.mini.habits": {
-    "version": "0.17.0",
+    "version": "0.18.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -387,7 +387,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.68.0",
+    "version": "1.69.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -453,7 +453,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.43.0",
+    "version": "1.44.0",
     "permissions": {
       "actions.invoke": {
         "actions": [

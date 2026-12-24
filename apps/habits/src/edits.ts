@@ -1,6 +1,6 @@
 // What a person or the Agent may ask for, checked, and what it does to a habit. Every refusal is a plain sentence that says what
 // to do. Pure: the worker reads and writes.
-import { AMOUNT_MAX, type Every, type Habit, type Mark, NAME_MAX, oneLine, type Plan, planOn, pausedOn, pauseOn, type Ticker, TICKERS, type TicksWith, UNIT_MAX } from "./core";
+import { AMOUNT_MAX, type Every, type Habit, type Mark, NAME_MAX, oneLine, type Plan, planOn, pausedOn, pauseOn, plannedPause, type Ticker, TICKERS, type TicksWith, UNIT_MAX } from "./core";
 import { DAY_IDS, longDate, parseDate, wordList } from "./days";
 
 const problem = (code: string, message: string): Error => Object.assign(new Error(message), { code });
@@ -91,20 +91,37 @@ export function edited(h: Habit, input: Details, today: number): Habit {
 
 /** Off from today until it is taken up again. */
 export function paused(h: Habit, on: boolean, today: number): Habit {
-  if (on === pausedOn(h, today)) return h;
+  // Started again before a planned pause began: the pause is called off.
+  if (!on && !pausedOn(h, today)) return plannedPause(h, today) ? { ...h, pauses: h.pauses.filter((p) => p.from <= today) } : h;
+  if (on && pausedOn(h, today)) return h;
   if (on) return { ...h, pauses: [...h.pauses.filter((p) => p.from < today), { from: today }] };
   // A pause that began today leaves nothing behind.
-  return { ...h, pauses: h.pauses.flatMap((p) => (p.to !== undefined && p.to <= today ? [p] : p.from >= today ? [] : [{ from: p.from, to: today }])) };
+  return { ...h, pauses: h.pauses.flatMap((p) => (p.to !== undefined && p.to <= today ? [p] : p.from > today ? [p] : p.from === today ? [] : [{ from: p.from, to: today }])) };
 }
 
-/** Off from today, or from when it was paused already, up to `until`, the first day it counts again. */
+/** A day a pause begins or ends on, which is still to come. */
+function dayToCome(v: unknown, today: number): number {
+  const day = parseDate(v);
+  if (day === null) throw invalid("Give the day as year, month and day, such as 2026-01-31.");
+  if (day <= today) throw invalid("Choose a day that is still to come.");
+  if (day > today + 366) throw invalid("Choose a day within a year.");
+  return day;
+}
+
+/** Off from today, or from when it was paused already, up to `until`, the first day it counts again. A planned pause that begins after that stays. */
 export function pausedUntil(h: Habit, until: unknown, today: number): Habit {
-  const to = parseDate(until);
-  if (to === null) throw invalid("Give the day as year, month and day, such as 2026-01-31.");
-  if (to <= today) throw invalid("Choose a day that is still to come.");
-  if (to > today + 366) throw invalid("Choose a day within a year.");
-  const now = pauseOn(h, today);
-  return { ...h, pauses: [...h.pauses.filter((p) => p !== now && p.from < today), { from: now?.from ?? today, to }] };
+  const to = dayToCome(until, today), now = pauseOn(h, today);
+  return { ...h, pauses: [...h.pauses.filter((p) => p !== now && (p.from < today || p.from >= to)), { from: now?.from ?? today, to }].sort((a, b) => a.from - b.from) };
+}
+
+/** Off from a later day, up to `until` or until it is started again. One pause is planned at a time: a new one takes its place. */
+export function pausedFrom(h: Habit, first: unknown, until: unknown, today: number): Habit {
+  if (parseDate(first) === today) return until === undefined ? paused(h, true, today) : pausedUntil(h, until, today);
+  const from = dayToCome(first, today), to = until === undefined ? undefined : dayToCome(until, today);
+  if (to !== undefined && to <= from) throw invalid("The day it counts again comes after the first day off.");
+  if (h.stopped !== undefined) throw invalid(`“${h.name}” is stopped, so there is nothing to pause.`);
+  if (pauseOn(h, from) && pausedOn(h, today)) throw invalid(`“${h.name}” is paused then already. Start it again first, or give only the day it counts again.`);
+  return { ...h, pauses: [...h.pauses.filter((p) => p.from <= today), { from, ...(to === undefined ? {} : { to }) }] };
 }
 
 /** No longer tracked, with everything kept; taken up again, the time between counts as a pause, so a run is still there. */

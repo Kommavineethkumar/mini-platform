@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.68.0",
+  "version": "1.69.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -182,8 +182,15 @@
               "updatedAt"
             ]
           },
+          "already": {
+            "type": "boolean",
+            "description": "It was there already, so nothing was added. undo is null then."
+          },
           "undo": {
-            "type": "object",
+            "type": [
+              "object",
+              "null"
+            ],
             "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
             "properties": {
               "action": {

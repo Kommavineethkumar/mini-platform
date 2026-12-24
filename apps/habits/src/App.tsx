@@ -192,7 +192,7 @@ export function App() {
     skip: async (h) => { if (await change("habits.skip.v1", { id: h.id, date: lists?.date })) setSaid(`${h.name} skipped today. Its run stays as it is.`); },
     unskip: async (h) => { if (await change("habits.skip.v1", { id: h.id, date: lists?.date, skip: false })) setSaid(`${h.name} is back on today's list.`); },
     pause: async (h) => { if (await update(h, { paused: true })) { await load(); toast(`${h.name} paused. Its run stays as it is.`, () => update(h, { paused: false })); } },
-    resume: async (h) => { if (await update(h, { paused: false })) { await load(); setSaid(`${h.name} started again.`); } },
+    resume: async (h) => { if (await update(h, { paused: false })) { await load(); setSaid(h.status === "active" ? `The pause of ${h.name} is called off.` : `${h.name} started again.`); } },
     stop: async (h) => { if (await update(h, { stopped: true })) { if (page.at === "habit") go({ at: "today" }); await load(); toast(`Stopped tracking ${h.name}. Its history is kept.`, () => update(h, { stopped: false })); } },
     restart: async (h) => {
       const out = await update(h, { stopped: false });

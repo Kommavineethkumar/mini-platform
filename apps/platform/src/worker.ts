@@ -70,7 +70,7 @@ export type Actions = {
   "platform.launcher.update.v1": { input: { changes: LauncherChange[] }; output: { settings: LauncherSettings } };
   "platform.launcher.open.v1": { input: { row?: string; query?: string }; output: { shown: boolean } };
   "platform.launcher.show.v1": { input: LauncherShownList; output: { shown: boolean } };
-  "platform.reminder.set.v1": { input: { id?: string; text: string; at?: string; inMinutes?: number; every?: string; daily?: string; days?: number[]; tzOffsetMinutes?: number; repeats?: "month" | "year"; day?: number; timeZone?: string; skip?: boolean; about?: ReminderAbout }; output: Reminder & { undo?: Undo } };
+  "platform.reminder.set.v1": { input: { id?: string; text: string; at?: string; inMinutes?: number; every?: string; daily?: string; days?: number[]; tzOffsetMinutes?: number; repeats?: "month" | "year"; day?: number; timeZone?: string; skip?: boolean; about?: ReminderAbout }; output: Reminder & { /** It was there already, so nothing was added. */ already?: true; undo?: Undo | null } };
   "platform.reminder.list.v1": { input: Empty; output: { reminders: Reminder[] } };
   "platform.widget.reminders.v1": { input: Empty; output: ReturnType<typeof remindersWidget> };
   "platform.reminder.remove.v1": { input: { id: string }; output: { removed: boolean; undo?: Undo } };
@@ -169,6 +169,17 @@ async function remindersOf(ctx: WorkerCtx): Promise<Reminder[]> {
     reminders.push(at ? forMoment(id, kept.value?.text ?? "", at, kept.value?.again, readAbout(kept.value?.about)) : { id, text: kept.value?.text ?? "", when: s.describe ?? "", nextAt: s.nextAt ?? null, ...left, ...repeats(kept.value), ...(readAbout(kept.value?.about) ? { about: readAbout(kept.value?.about) } : {}) });
   }
   return reminders;
+}
+
+/** The reminder that is there with these words for this time. `slack`: how far apart two moments counted from now may be. */
+async function alreadySet(ctx: WorkerCtx, asked: Kept, slack: number): Promise<Reminder | undefined> {
+  const how = (k: Kept) => JSON.stringify([k.text, k.every, k.daily, k.days, k.tzOffsetMinutes, k.again && [k.again.repeats, k.again.day, k.again.zone], readAbout(k.about)]);
+  for (const r of await remindersOf(ctx)) {
+    if (r.text !== asked.text) continue;
+    const { value } = await ctx.cap<{ value: Kept | null }>("storage.kv", "get", { key: REMINDER_PREFIX + r.id });
+    if (value && how(value) === how(asked) && (asked.at === undefined ? value.at === undefined : value.at !== undefined && Math.abs(value.at - asked.at) <= slack)) return r;
+  }
+  return undefined;
 }
 
 const citiesOf = async (ctx: WorkerCtx): Promise<City[]> => readCities((await ctx.cap<{ value: unknown }>("storage.kv", "get", { key: CLOCK_KEY })).value);
@@ -332,11 +343,14 @@ export default defineWorker<Actions>(notForOtherApps({
     const when = at === null ? reminderWhen(input) : null;
     const about = readAbout(input.about);
     if (input.about != null && !about) throw coded("invalid_input", "about is what the reminder opens: the app, and its params or a web address.");
+    const value: Kept = { text: words, ...(about ? { about } : {}), ...(at === null ? { ...repeats(when), ...(when?.tzOffsetMinutes === undefined ? {} : { tzOffsetMinutes: when.tzOffsetMinutes }) } : { at, ...(again ? { again } : {}) }) };
+    // Asked for again with the same words for the same time: one is enough, and the answer is the one that is there.
+    const same = input.id || input.skip === true ? undefined : await alreadySet(ctx, value, input.inMinutes === undefined ? 0 : 60_000);
+    if (same) return { ...same, already: true, undo: null };
     const id = reminderId(input.id, Date.now());
     const was = input.id ? (await ctx.cap<{ value?: Kept | null }>("storage.kv", "get", { key: REMINDER_PREFIX + id })).value : null;
     const back = was?.text ? asItWas(id, was) : { action: "platform.reminder.remove.v1", input: { id }, title: `Take off “${nameOf(words)}”` };
     const undo = back ? { undo: back } : {};
-    const value: Kept = { text: words, ...(about ? { about } : {}), ...(at === null ? { ...repeats(when), ...(when?.tzOffsetMinutes === undefined ? {} : { tzOffsetMinutes: when.tzOffsetMinutes }) } : { at, ...(again ? { again } : {}) }) };
     await ctx.cap("storage.kv", "set", { key: REMINDER_PREFIX + id, value });
     if (at !== null) {
       await waitFor(ctx, id, words, at);
