@@ -16,6 +16,19 @@
 // it again with their own press. Its own storage is automatic (the map cannot take it back) and opening other apps' views is
 // a press the person makes, so neither is followed.
 
+import {
+  capBack,
+  capLost,
+  dayStart,
+  hhmm,
+  libraryTargetFor,
+  refusedAccess,
+  whenWords,
+  type AccessWord,
+} from "@mini/sdk/access-taken";
+
+export { capBack, capLost, refusedAccess, whenWords, type AccessWord };
+
 /** Other apps' actions: app widgets, built widgets, the agent's runs, pinned actions. */
 export const INVOKE_CAP = "actions.invoke";
 /** The activity log: Recent activity and the counts read from it. */
@@ -24,17 +37,9 @@ export const ACTIVITY_CAP = "activity.read";
 export const FOLLOWED = [INVOKE_CAP, ACTIVITY_CAP] as const;
 export type FollowedCap = (typeof FOLLOWED)[number];
 
-export interface AccessWord { lost: readonly string[]; back: readonly string[] }
-
 /** One area the person took back: when, the workspace it was heard in, and when the person last looked again and was refused. */
 export interface Taken { at: number; workspace: string; lookedAt?: number }
 export type TakenRecord = Readonly<Partial<Record<FollowedCap, Taken>>>;
-
-/** True when `change` takes `cap` away (and does not give it back in the same word). */
-export const capLost = (change: AccessWord, cap: string): boolean => change.lost.includes(cap) && !change.back.includes(cap);
-
-/** True when `change` gives `cap` back (and does not take it away in the same word). */
-export const capBack = (change: AccessWord, cap: string): boolean => change.back.includes(cap) && !change.lost.includes(cap);
 
 /**
  * What the word makes of the record: a lost area is kept (from now, in this workspace), an area given back ends. An area the
@@ -55,12 +60,6 @@ export const takenIn = (record: TakenRecord, cap: FollowedCap | null, workspace:
   return t && t.workspace === workspace ? t : undefined;
 };
 
-/**
- * True when the host refused a call because the grant is gone. `capability_not_declared` is left out: that is an older copy of
- * the app, which only an update fixes.
- */
-export const refusedAccess = (e: unknown): boolean => (e as { code?: unknown } | null)?.code === "capability_not_granted";
-
 /** What a tile needs of the Dashboard's own areas as a whole, or null when it reads nothing taken back with it. */
 export function tileNeeds(ref: { t: string; id?: string }): FollowedCap | null {
   if (ref.t === "app" || ref.t === "custom") return INVOKE_CAP;
@@ -72,17 +71,6 @@ export function tileNeeds(ref: { t: string; id?: string }): FollowedCap | null {
 
 /** The area's name in a sentence, as the map names its tile ("Other apps' actions", "Activity log"). */
 export const AREA_WORDS: Readonly<Record<FollowedCap, string>> = { [INVOKE_CAP]: "other apps' actions", [ACTIVITY_CAP]: "the activity log" };
-
-const pad = (n: number) => String(n).padStart(2, "0");
-const hhmm = (ms: number) => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-const dayStart = (ms: number) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
-
-/** "today at 15:32", "yesterday at 09:05" or "on 11 Nov at 15:32". */
-export function whenWords(at: number, now: number): string {
-  const days = Math.round((dayStart(now) - dayStart(at)) / 86_400_000);
-  const on = days === 0 ? "today" : days === 1 ? "yesterday" : `on ${new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`;
-  return `${on} at ${hhmm(at)}`;
-}
 
 /**
  * The one line a stopped tile shows in place of Couldn't refresh and Retry: "You took back other apps' actions from the
@@ -104,7 +92,4 @@ export const pressRefused = (): string =>
   "Nothing was run: you took back other apps' actions from the Dashboard. You can allow it again on the Dashboard's page in the Library.";
 
 /** Where "Open in Library" goes: the Dashboard's own page in the Library, at what it can reach. It only opens the page. */
-export function libraryTarget(now = Date.now()) {
-  // `n` makes each press a new opening, so pressing again after closing the page opens it again.
-  return { app: "core", view: "library", params: { appId: "dev.mini.dashboard", section: "granted", n: now } };
-}
+export const libraryTarget = (now = Date.now()) => libraryTargetFor("dev.mini.dashboard", now);

@@ -827,7 +827,22 @@ export type HostEvent<K extends keyof HostEventMap = keyof HostEventMap> = MiniE
 // Contexts tree (GET /api/v1/contexts)
 export interface ProjectNode { id: string; name: string; role: string }
 export interface WorkspaceNode { id: string; /** Raw Portal ID from the Host; never inferred from a display name or slug. */ portalId?: string; name: string; slug?: string; role: string; projects: ProjectNode[] }
-export interface OrgNode { id: string; name: string; slug?: string; role: string; workspaces: WorkspaceNode[] }
+export interface OrgNode {
+  id: string; name: string; slug?: string; role: string; workspaces: WorkspaceNode[];
+  /** The organisation's own look, when it chose one: `#rrggbb`, and an SVG to show as a picture only (never put into a page as markup). */
+  color?: string; logoSvg?: string;
+}
+/**
+ * The organisation a team workspace belongs to, as an app may show it (CONTRACT § 5 `team`): on a report, a slide, a page it
+ * shares. It marks what is the team's; the person's accent stays the colour of buttons and selections (DECISIONS D150).
+ */
+export interface TeamLook {
+  name: string;
+  /** `#rrggbb`. */
+  color?: string;
+  /** An SVG. Show it as a picture (`<img>` with a `data:` address), never as markup. */
+  logoSvg?: string;
+}
 export interface AccountNode { id: string; portalUrl: string; user: { id: string; email: string; name: string }; orgs: OrgNode[]; status?: string }
 export interface ContextsTree { local: { id: string; name: string; folder?: string }[]; accounts: AccountNode[]; active: Context }
 
@@ -893,7 +908,7 @@ export type BridgeMessage =
   | { mini: 1; type: "hello"; id?: string; doc?: string; handoff?: 1 }
   // `view.resume`: the params were already applied by an earlier document of this view; `view.handoff`: the id of a
   // pop-out handoff in `params` that no document has completed yet (answer it with `handoff.done` once applied).
-  | { mini: 1; type: "init"; hostUrl: string; token: string; app: { id: string; version: string }; view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string }; context: Context; theme: "light" | "dark"; settings: Record<string, unknown>; eventMux?: boolean; liveOverlays?: boolean; re?: string }
+  | { mini: 1; type: "init"; hostUrl: string; token: string; app: { id: string; version: string }; view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string }; context: Context; team?: TeamLook; theme: "light" | "dark"; settings: Record<string, unknown>; eventMux?: boolean; liveOverlays?: boolean; re?: string }
   // Shell-multiplexed host events (100+ apps sharing the shell's single `/api/v1/events` WebSocket).
   | { mini: 1; type: "events.sub"; types: string[] }
   | { mini: 1; type: "host.event"; event: MiniEvent }
@@ -997,6 +1012,9 @@ export type BridgeMessage =
   // keeps only known names with safe values.
   | { mini: 1; type: "pack"; tokens: Record<string, string> | null; layout?: { field?: "top" | "bottom" | "island" } | null; frame?: string | null; look?: { c: Record<string, string>; m: string[] } }
   | { mini: 1; type: "context"; context: Context }
+  // The organisation of this team workspace changed its name, colour or logo, or the frame moved to another workspace: `null` in a
+  // personal one. `init` carries `team` when there is one. `mini.team` and `mini.on("team")`.
+  | { mini: 1; type: "team"; team: TeamLook | null }
   | { mini: 1; type: "visibility"; visible: boolean }
   | { mini: 1; type: "rect"; x: number; y: number; w: number; h: number; re?: string }
   | { mini: 1; type: "settings"; settings: Record<string, unknown> }

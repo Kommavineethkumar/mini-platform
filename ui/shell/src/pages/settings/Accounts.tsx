@@ -15,6 +15,7 @@ import { MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { DOOR_CONTINUE, DoorButtons, DoorPanel, LobbyPanel, doorApplies, useDoorGate, useLobby } from "./Door";
 import type { InvitePreview } from "../../state/door";
 import { labDoor } from "../../state/labSignals";
+import { TeamMark } from "../../frame/sidebar/TeamMark";
 import { inviteCard } from "../../state/orgJoin";
 
 export function Accounts(props: PageProps) {
@@ -83,7 +84,7 @@ function AccountCard({ first, acct, tree, orgRules, onLeave, onOpen, onToast }: 
       {acct.orgs.map((o) => (
         <div style={{ padding: "var(--sp-1) 0 var(--sp-2)" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", marginBottom: "var(--sp-15)" }}>
-            <Avatar name={o.name} size={22} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{o.name}</b><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{o.role} · {plural(o.workspaces.length, "workspace")}</span>
+            {o.logoSvg || o.color ? <TeamMark org={o} size={22} /> : <Avatar name={o.name} size={22} />}<b style={{ fontWeight: "var(--fw-semibold)" }}>{o.name}</b><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{o.role} · {plural(o.workspaces.length, "workspace")}</span>
           </div>
           {o.workspaces.map((w) => (
             <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "var(--sp-15) 0 var(--sp-15) 30px", borderTop: "1px solid var(--hair)", fontSize: "var(--fs-body)" }}>

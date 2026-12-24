@@ -21,11 +21,24 @@
 // (`looksLikeSecret`, the rule the Portal app never shows such text by) is left out.
 //
 // Pure apart from the reads passed in as `KeptReads`; no `URL` (the worker runs in QuickJS).
+import {
+  isNotesActor,
+  keptHashId as hashId,
+  keptInvalid as invalid,
+  keptLimit as limitOf,
+  keptPlain as plain,
+  keptUtf8Length as utf8Length,
+  NOTES_APP_ID as NOTES_APP,
+  type KeptItem,
+  type KeptSection,
+  type KeptSource,
+} from "@mini/sdk/kept";
 import { looksLikeSecret } from "./approvalCard";
+
+export { NOTES_APP, plain, type KeptItem, type KeptSection, type KeptSource };
 
 export const KEPT_LIST = "portal.kept.list.v1";
 export const KEPT_ABOUT = "portal.kept.about.v1";
-export const NOTES_APP = "dev.mini.notes";
 
 /** The spec's limits (`kept.items` v1). */
 export const KEPT_LIMITS = { id: 128, title: 200, snippet: 300, badge: 24, scope: 60, list: 100, about: 50, params: 1024 } as const;
@@ -39,13 +52,7 @@ export const MAX_READS = 40;
 const MAX_ENTRIES = 1000;
 const MAX_PATH = 900;
 
-export interface KeptSource { id: string; label: string; icon?: string; count?: number; private?: boolean }
-export interface KeptItem {
-  id: string; source: string; title: string; snippet?: string; badge?: string; scope?: string; updatedAt?: number; pinned?: boolean;
-  open: { view: string; params?: Record<string, unknown> };
-}
 export interface KeptList { sources: KeptSource[]; items: KeptItem[]; total: number; nextCursor?: string }
-export interface KeptSection { id: string; label: string; total: number; items: KeptItem[] }
 
 export type ScopeId = "org" | "team" | "project";
 const SOURCE: Record<ScopeId, KeptSource> = {
@@ -58,9 +65,7 @@ const KIND_BADGE: Record<string, string> = { note: "Note", link: "Link", runbook
 type Actor = { kind?: string; appId?: string } | undefined;
 
 /** May this caller read documents? Only the Notes app itself, as the host verified its token, with no run behind the call. */
-export function readsDocuments(actor: Actor, task: unknown): boolean {
-  return actor?.kind === "app" && actor.appId === NOTES_APP && !(typeof task === "string" && task);
-}
+export const readsDocuments = (actor: Actor, task: unknown): boolean => isNotesActor(actor, task);
 
 /** Where Notes is, as bare portal ids: the organisation, and the workspace and project when the context has them. */
 export interface KeptWhere { org: string; workspace?: string; project?: string }
@@ -72,42 +77,6 @@ export interface KeptReads {
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const invalid = (message: string) => Object.assign(new Error(message), { code: "invalid_input" });
-
-/** One line of plain text within `max`: control and direction characters out, white space folded, a cut ends in "…". */
-export function plain(v: unknown, max: number): string {
-  if (typeof v !== "string") return "";
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
-  const t = v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, " ").replace(/\s+/g, " ").trim();
-  if (t.length <= max) return t;
-  let cut = t.slice(0, max - 1);
-  if (/[\ud800-\udbff]$/.test(cut)) cut = cut.slice(0, -1);
-  return `${cut.trimEnd()}…`;
-}
-
-/** How many bytes `s` takes as UTF-8 (QuickJS has no TextEncoder). */
-function utf8Length(s: string): number {
-  let n = 0;
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    if (c < 0x80) n += 1;
-    else if (c < 0x800) n += 2;
-    else if (c >= 0xd800 && c <= 0xdbff) { n += 4; i++; }
-    else n += 3;
-  }
-  return n;
-}
-
-/** A stable id from text (two FNV-1a passes, 16 hex digits). */
-function hashId(s: string): string {
-  let a = 0x811c9dc5, b = 0x01000193 ^ s.length;
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    a = Math.imul(a ^ c, 0x01000193) >>> 0;
-    b = Math.imul(b ^ c ^ (i & 0xff), 0x01000193) >>> 0;
-  }
-  return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0");
-}
 
 /**
  * An entry path the Knowledge section may open: relative, `/`-separated, no empty, `.` or `..` step, no backslash or
@@ -276,12 +245,6 @@ export function keptOrder(a: KeptItem, b: KeptItem): number {
 // ---------------------------------------------------------------- list
 
 export interface KeptListInput { source?: unknown; query?: unknown; limit?: unknown; cursor?: unknown }
-
-function limitOf(v: unknown, max: number, dflt: number): number {
-  if (v === undefined || v === null) return dflt;
-  if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > max) throw invalid(`limit must be a whole number from 1 to ${max}.`);
-  return v;
-}
 
 const CURSOR = /^[1-9][0-9]{0,5}$/;
 export const EMPTY_LIST: KeptList = { sources: [], items: [], total: 0 };

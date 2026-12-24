@@ -15,7 +15,7 @@ export function tellPracticeOutcome(outcome: "open" | "unavailable" | "empty"): 
 }
 
 const LIST = { display: "grid", gap: "var(--sp-2)", margin: 0, padding: 0, listStyle: "none" } as const;
-const PAGE = { ...LIST, maxHeight: 280, overflow: "auto", padding: "var(--sp-3)", border: "1px solid var(--border)", borderRadius: "var(--r-md)" } as const;
+const PAGE = { ...LIST, maxHeight: 280, overflow: "auto", padding: "var(--sp-3)", border: "1px solid var(--hair2)", borderRadius: "var(--r-md)" } as const;
 const REPLIES = (Object.keys(REPLY_LABEL) as ReplyKind[]).map((value) => ({ value, label: REPLY_LABEL[value] }));
 
 function PartRow({ part, text, onUse }: { part: Part; text: string; onUse: (text?: string) => void }) {

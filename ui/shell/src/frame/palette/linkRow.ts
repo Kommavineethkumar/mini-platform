@@ -2,7 +2,7 @@
 // the link names, or, for a link Mini cannot use, one row that says why and opens nothing. Nothing opens until the
 // person presses the row: the text came from outside Mini.
 import type { PaletteItem } from "../../state/rank";
-import { looksLikeMiniLink, parseOpenLink, type LinkApp } from "../../state/openLink";
+import { AGENT_LINK_APP, looksLikeMiniLink, parseOpenLink, type LinkApp } from "../../state/openLink";
 
 export const LINK_ROW_ID = "link:open";
 export const LINK_MISS_ID = "link:miss";
@@ -14,6 +14,6 @@ export function linkRow(text: string, installed: ReadonlyMap<string, LinkApp>): 
   if (!looksLikeMiniLink(text)) return null;
   const link = parseOpenLink(text, installed);
   if (!link.ok) return { id: LINK_MISS_ID, kind: "view", title: link.reason, sub: "From a link. Nothing opens.", icon: "link", data: {} };
-  const place = Object.keys(link.params).length ? `Open ${link.appName} at the linked place` : `Open ${link.appName}`;
-  return { id: LINK_ROW_ID, kind: "view", title: place, sub: `From a link · ${link.appId}`, icon: "link", data: { url: text.trim() } };
+  const place = link.appId === AGENT_LINK_APP && link.params.conversationId ? `Open the linked chat in ${link.appName}` : Object.keys(link.params).length ? `Open ${link.appName} at the linked place` : `Open ${link.appName}`;
+  return { id: LINK_ROW_ID, kind: "view", title: place, sub: link.appId === "core" ? "From a link" : `From a link · ${link.appId}`, icon: "link", data: { url: text.trim() } };
 }
