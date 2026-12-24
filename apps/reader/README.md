@@ -77,6 +77,10 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   and an HTML table) or a CSV file, with formulas made inert. Known limits: names set over several columns go to the first of
   them, and cells closer together than about half a letter's height are read as one. A page of tens of thousands
   of words, such as a drawing, is given up on rather than hold the window.
+* **See what a reference points to** (`labsReferences`, `references.ts`). `Table 3`, `Section 4.2`, `Appendix B`, `footnote 7`, `[12]`
+  and their like, matched to the one caption, heading, note or reference entry that carries the label. Nothing is offered for a
+  label that is missing or found twice, or that names another document (`section 12 of the Act`). It has no panel and no More
+  row: it shares the card, the marks and the way back of Terms explained, so the two never open two cards. English words only.
 
 ## Agent and cross-app surface
 

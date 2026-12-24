@@ -14,7 +14,8 @@ questions in the order a person asks them: what do I want to do, what needs me, 
 | Pick up where you left off | Up to six tabs, chats, notes and sessions, most recent first, then views closed lately | The sidebar's rows and `recents` | There is nothing to go back to |
 | Apps | The first eight apps and Library, opened in this pane | The installed apps | Never |
 
-The cards other labs put on the start page (Seasons, Mise en place, The next thing) sit under the question.
+The cards other labs put on the start page (Seasons, Mise en place, The next thing) sit under the question. A suggestion (Mise en
+place, The next thing) lies along the page, words on the left and answers on the right, so the apps stay in sight below it.
 
 ## Rules
 

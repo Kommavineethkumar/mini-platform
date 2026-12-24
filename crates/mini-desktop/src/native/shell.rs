@@ -25,6 +25,8 @@ impl Native {
         vbox.pack_start(&overlay, true, true, 0);
         overlay.show();
         let view = builder.build_gtk(&overlay)?;
+        crate::gtk_compositing::guard(&view);
+        crate::gtk_window::enable_spell_checking(&view);
         // Diagnostics: MINI_WEBVIEW_CONSOLE=1 prints the shell's and app frames' console to stdout.
         if std::env::var("MINI_WEBVIEW_CONSOLE").is_ok_and(|v| v == "1") {
             use webkit2gtk::SettingsExt as _;
@@ -49,9 +51,12 @@ pub(super) fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellS
     let remote = env.is_some();
     setup.engine_clipboard_off |= !desktop_services;
     let steps = setup.build_steps();
+    // Linux: the palette and the tray popover draw their own rounded card, so nothing is painted behind its corners.
+    #[cfg(target_os = "linux")]
+    let vibrant = vibrant || ([PALETTE_WINDOW, MENUBAR_WINDOW].contains(&window_id.as_str()) && crate::gtk_window::see_through());
     #[cfg(not(target_os = "macos"))]
     let _ = env;
-    let size = window.inner_size().to_logical::<f64>(window.scale_factor());
+    let size = Current::content_size(window);
     let full = Bounds { x: 0.0, y: 0.0, w: size.width, h: size.height };
 
     let nav_host = host_url.clone();

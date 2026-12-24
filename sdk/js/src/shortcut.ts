@@ -63,7 +63,7 @@ export function judge(p: Parsed | null, platform: Platform = detectPlatform()): 
   if (platform === "windows" && p.ctrl && p.alt && p.shift && p.meta && OFFICE.has(p.code)) return { ok: false, reason: "Windows uses that combination to open Microsoft 365. Choose another key." };
   if (platform === "windows" && p.meta) return { ok: true, warn: "Windows reserves many shortcuts with the Windows key; if this one does nothing, choose another." };
   if (!p.ctrl && !p.meta && !FKEY.test(p.code) && !NOT_TYPING(p.code) && (platform === "mac" ? true : !p.alt)) {
-    return { ok: true, warn: "With only Shift or Option held this key can type a character. Add Ctrl or the system key." };
+    return { ok: true, warn: `With only ${platform === "mac" ? "Shift or Option" : "Shift"} held this key can type a character. Add Ctrl or the system key.` };
   }
   return { ok: true };
 }
@@ -109,7 +109,7 @@ export function recordKey(e: KeyLike): Parsed | null {
 const KEYNAME: Record<string, string> = { Space: "Space", Enter: "Return", Escape: "Esc", Backspace: "Delete", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Minus: "-", Equal: "=", Comma: ",", Period: ".", Slash: "/", Backslash: "\\", Semicolon: ";", Quote: "'", Backquote: "`", BracketLeft: "[", BracketRight: "]" };
 // macOS prints "delete" on the Backspace key, so there the forward Delete key is ⌦; elsewhere Backspace keeps its own name.
 // Either way the two keys never read the same.
-const keyName = (code: string, mac = false) => (code === "Backspace" && !mac ? "Backspace" : code === "Delete" && mac ? "⌦" : KEYNAME[code] ?? code.replace(/^Key/, "").replace(/^Digit/, ""));
+const keyName = (code: string, mac = false) => (code === "Backspace" && !mac ? "Backspace" : code === "Delete" && mac ? "⌦" : code === "Enter" && !mac ? "Enter" : KEYNAME[code] ?? code.replace(/^Key/, "").replace(/^Digit/, ""));
 
 /** How to show it: `⇧⌘Space` on macOS, `Ctrl+Shift+Space` elsewhere, and `✦M` when all four modifiers are held. */
 export function shortcutLabel(s: Shortcut, platform: Platform | boolean = detectPlatform()): string {

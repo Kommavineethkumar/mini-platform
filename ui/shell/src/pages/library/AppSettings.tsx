@@ -1,7 +1,7 @@
 // App settings page (L3): grants with revoke, settings form from the manifest, exported actions, data, uninstall.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree, Grant, Manifest, SettingDef, TrustLine as HostTrustLine } from "@mini/types";
-import { Banner, Button, ErrorNote, Field, Icon, Locked, Pill, Radio, reducedMotion, Section, SettingRow, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
+import { Banner, Button, ErrorNote, Field, Icon, localKeys, Locked, Pill, Radio, reducedMotion, Section, SettingRow, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { CapabilityMap, useMapRevoke } from "../common/CapabilityMap";
@@ -40,6 +40,7 @@ import { isJsonDef, jsonError, rangeHint, typedBuildSettings, typedInitialValues
 import { appPartCount, appPartDefs, appPartMarksStatus, appPartSays, type AppPartFilter } from "./appPartFilter";
 import { partMarksSay } from "../settings/partMarks";
 import { MoreOptions } from "../settings/SettingsUi";
+import { OWN_FOCUS, focusIsLost } from "../common/keepPlace";
 import { labCountFor } from "../settings/labsGroups";
 import { isAppLabKey, isFoldedKey, libraryFormDefs } from "./labKeys";
 import "../settings/partFilter.css";
@@ -389,7 +390,7 @@ export function AppSettings(props: {
             <div class="card" style={{ padding: "var(--sp-3) var(--sp-35)" }}>
               {trialNote && <UpdateTrialNote note={trialNote} />}
               {undrawnSays && (
-                <div class="app-areas-note" data-areas-note="" data-testid="areas-note">
+                <div {...OWN_FOCUS} class="app-areas-note" data-areas-note="" data-testid="areas-note">
                   <p>{undrawnSays}</p>
                   {props.openLedger && <UndrawnLedger appId={a.id} appName={m.name} areas={undrawn} opened={props.focus?.at} open={props.openLedger} toast={props.toast} onRestored={(back) => { setRestored({ areas: back }); void app.reload(); }} />}
                 </div>
@@ -548,12 +549,14 @@ export function SettingField({ def, value, error, first, typed, marked, onChange
   /** One of the rows of the part this page was opened from (Change it by pointing): a small dot before its title. Only a mark. */
   marked?: boolean; onChange: (v: string | boolean) => void }) {
   const title = marked ? <><span class="set-part-dot app-part-mark" aria-hidden="true" />{def.title}</> : def.title;
+  // An app writes its keys for every computer ("⇧⌘Space by default"): show the ones this computer has.
+  const about = def.description === undefined ? undefined : localKeys(def.description);
   if (typed && isJsonDef(def)) {
     // Save checks this same parse error; the warning always follows the current draft.
     const shown = jsonError(String(value));
     return (
       <div>
-        <SettingRow first={first} title={title} sub={def.description ?? "JSON"} control={
+        <SettingRow first={first} title={title} sub={about ?? "JSON"} control={
           <div style={{ width: 260 }}><TextArea ariaLabel={def.title} mono rows={4} value={String(value)} onInput={onChange} invalid={!!shown} /></div>} />
         {shown && <div role="alert" data-testid="json-error" class="hint" style={{ color: "var(--danger-ink)", marginTop: "calc(-1 * var(--sp-2))", paddingBottom: "var(--sp-2)" }}>{shown}</div>}
       </div>
@@ -566,7 +569,7 @@ export function SettingField({ def, value, error, first, typed, marked, onChange
   }
   const range = typed ? rangeHint(def) : undefined;
   if (def.type === "boolean") {
-    return <SettingRow first={first} title={title} sub={def.description} control={<Toggle label={def.title} on={Boolean(value)} onChange={onChange} />} />;
+    return <SettingRow first={first} title={title} sub={about} control={<Toggle label={def.title} on={Boolean(value)} onChange={onChange} />} />;
   }
   const control = def.type === "enum"
     ? <Select width={220} value={String(value)} onChange={onChange} options={(def.options ?? []).map((o) => ({ value: o, label: optionLabel(o) }))} />
@@ -574,7 +577,7 @@ export function SettingField({ def, value, error, first, typed, marked, onChange
         placeholder={def.type === "secret" ? "Stored in the vault" : undefined} />;
   return (
     <div>
-      <SettingRow first={first} title={title} sub={range ? [def.description, range].filter(Boolean).join(" · ") : def.description ?? (def.type === "secret" ? "Stored in the vault. Leave empty to keep the current value." : undefined)} control={control} />
+      <SettingRow first={first} title={title} sub={range ? [about, range].filter(Boolean).join(" · ") : about ?? (def.type === "secret" ? "Stored in the vault. Leave empty to keep the current value." : undefined)} control={control} />
       {error && def.type === "enum" && <div class="hint" style={{ color: "var(--danger-ink)", marginTop: -8, paddingBottom: "var(--sp-2)" }}>{error}</div>}
     </div>
   );
@@ -651,7 +654,7 @@ export function lightAppAreas(root: ParentNode, areas: readonly string[], ms = 1
  */
 export function landAfterRestore(doc: Document, areas: readonly string[]): HTMLElement | null {
   const active = doc.activeElement;
-  if (active && active !== doc.body && active.isConnected) return null;
+  if (active && !focusIsLost(doc)) return null;
   const sec = doc.querySelector<HTMLElement>('[data-app-section="granted"]');
   if (!sec) return null;
   const clean = (s: string) => s.replace(/["\\]/g, "");

@@ -1,6 +1,6 @@
 // Skills in the command bar, in a real browser: the real Palette and CSS through the harness's Vite server, and a real child frame
 // registered as the Agent that answers the bar's commands the way the Agent app does. The bar lists the skills of an open Agent
-// view while another app's pane is in front; a typed skill name says "Press Return to run it" and Return sends `palette.skill`
+// view while another app's pane is in front; a typed skill name says "Press Return to run it" ("Press Enter" off a Mac) and Return sends `palette.skill`
 // with `run: true` and closes the bar; a partial name sends no `run`; "Browse skills" asks the Agent for its Skills sheet.
 // Run through the shared harness: `pnpm --filter @mini/shell test:browser` (needs Chrome, CHROME_PATH).
 import assert from "node:assert/strict";
@@ -59,12 +59,12 @@ try {
   await type("tri");
   await page.waitForSelector("[role='option']:has-text('/triage')", { timeout: 5000 });
   const partial = await page.$eval("[role='option']:has-text('/triage')", (el) => el.textContent);
-  assert.ok(partial.includes("Sort the inbox") && !partial.includes("Press Return"), `a partial name only fills the box: ${partial}`);
+  assert.ok(partial.includes("Sort the inbox") && !partial.includes("to run it"), `a partial name only fills the box: ${partial}`);
   assert.ok((await seen("palette.skills")).length >= 1, "the bar asked the open Agent for its skills");
 
   // (2) triage: the row says it runs, and Return sends run: true and closes the bar.
   await type("triage");
-  await page.waitForSelector("[role='option']:has-text('Press Return to run it')", { timeout: 5000 });
+  await page.waitForSelector("[role='option']:has-text('to run it')", { timeout: 5000 });
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => window.__lab.paletteOpen.value === false, null, { timeout: 5000 });
   await page.waitForFunction(() => window.__seen.some((s) => s.name === "palette.skill"), null, { timeout: 5000 });

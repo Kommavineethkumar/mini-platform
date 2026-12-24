@@ -3,11 +3,15 @@
 // ⌘R, through reloadOrLookAgain) reloads and then shows what changed since the person last looked, or says nothing changed.
 // Option-click only reloads. With the switch off, on a page with nothing kept or in a private tab it is plain Reload, as always.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isApplePlatform } from "@mini/kit";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import { DEFAULT_SETTINGS, type Settings, type Tab, type TabsState } from "../core/types";
 import type { SnapshotKv } from "../core/lookAgain";
+
+// The keys a tooltip names, as this platform calls them.
+const ALT = isApplePlatform() ? "Option" : "Alt";
 
 // A missing element should fail the test with a clear message.
 function must<T>(value: T | null | undefined, what = "value"): T {
@@ -121,7 +125,7 @@ describe("with the switch on", () => {
     await visit(P("Alpha"), P("Bravo"));
     const b = must(reloadButton(), "reload button");
     expect(b.getAttribute("aria-label")).toBe(LOOK_AGAIN_LABEL);
-    expect(b.title).toContain("Option-click to only reload");
+    expect(b.title).toContain(`${ALT}-click to only reload`);
     expect(root.querySelector(".la-rl-dot")?.getAttribute("aria-hidden")).toBe("true");
   });
 
