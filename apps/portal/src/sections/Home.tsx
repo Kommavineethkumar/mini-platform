@@ -5,7 +5,7 @@ import { isForbidden, toPortalError } from "../host";
 import { Async, EmptyState, Page, Who, useResource } from "../kitx";
 import { useSession } from "../session";
 import { ROLE_LABEL, canOpenSection } from "../perms";
-import { readWaiting, waitingTotal } from "../waitingApprovals";
+import { readWaiting, waitingLines, waitingTotal } from "../waitingApprovals";
 import { bare, firstName, greeting, plural } from "../util";
 import { PackageIcon } from "../PackageIcon";
 import { ago } from "@mini/kit";
@@ -221,7 +221,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
       {needs({
         tasks: tasks.data, dueTaskCheck: tasks.error ? "unavailable" : tasks.loading ? "checking" : undefined,
         today, approvals: canApprove && waiting.data ? waitingTotal(waiting.data) : undefined,
-        onApprovals: canApprove ? () => s.go("approvals") : undefined,
+        approvalLines: canApprove && waiting.data ? waitingLines(waiting.data, s.nameOf) : undefined, onApprovals: canApprove ? () => s.go("approvals") : undefined,
       })}
 
       <Section title="Your work" sub={visibleWork.data && work.open > 0 ? `${work.open} open` : undefined} right={<Button size="sm" icon="kanban" onClick={() => s.go("projects")}>All projects</Button>}>

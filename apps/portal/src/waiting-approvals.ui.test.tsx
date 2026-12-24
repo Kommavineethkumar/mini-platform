@@ -3,6 +3,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { WaitingApprovals } from "./waitingApprovals";
 
 const fx = vi.hoisted(() => ({ island: vi.fn(), devices: vi.fn(), failJoint: false }));
 const now = 1_700_000_000_000;
@@ -22,7 +23,8 @@ vi.mock("./host", async (orig) => {
 });
 
 const { useBoot } = await import("./session");
-const { readWaiting, waitingTotal } = await import("./waitingApprovals");
+const { readWaiting, waitingLines, waitingTotal } = await import("./waitingApprovals");
+const { ApprovalsRow } = await import("./sections/WhatNeedsMe");
 
 const root = document.createElement("div");
 beforeEach(() => { document.body.append(root); fx.failJoint = false; fx.devices.mockReset().mockResolvedValue([{ id: "d1", userId: "u3", ownerName: "Ada", name: "MacBook", status: "pending", createdAt: now - 5 }, { id: "d2", status: "approved" }]); });
@@ -42,4 +44,20 @@ it("leaves out a kind that cannot be read and names it, and never reads devices 
   expect(waitingTotal(w)).toBe(4);
   expect(w.failed).toEqual(["joint"]);
   expect(fx.devices).not.toHaveBeenCalled();
+});
+
+it("says who and what for the two that waited longest, then how many more", async () => {
+  const w = await readWaiting("acme", "acct", "admin");
+  act(() => render(<ul><ApprovalsRow count={waitingTotal(w)} lines={waitingLines(w, () => "Someone")} /></ul>, root));
+  expect([...root.querySelectorAll(".pt-need-body > *")].map((e) => e.textContent)).toEqual([
+    "5 approvals are waiting", "Kofi wants back into Launch", "Ada wants to use a new device, MacBook", "and 3 more",
+  ]);
+});
+
+it("with one or two waiting there is no more to count, and with no words only the count shows", () => {
+  const one: WaitingApprovals = { agent: [{ id: "a", userId: "u1", summary: "Send the invoice", createdAt: 1 } as never], listings: [], devices: [], joint: [], project: [], failed: [] };
+  act(() => render(<ul><ApprovalsRow count={1} lines={waitingLines(one, () => "Mina")} /></ul>, root));
+  expect([...root.querySelectorAll(".pt-need-body > *")].map((e) => e.textContent)).toEqual(["1 approval is waiting", "Mina's agent: Send the invoice"]);
+  act(() => render(<ul><ApprovalsRow count={7} /></ul>, root));
+  expect(root.querySelector(".pt-need-body")?.textContent).toBe("7 approvals are waiting");
 });
