@@ -1037,4 +1037,33 @@ describe("Comments to the Agent, switched on", () => {
     await tick();
     expect(host.querySelector(".annot-composer")?.getAttribute("aria-label")).toBe("Comment for the Agent on Rectangle");
   });
+
+  it("closing the composer, the queue or an answer keeps the keyboard on the board", async () => {
+    const escape = async () => { await act(async () => { must(document.activeElement).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await tick(); };
+    await mount(true);
+    await clickAt(450, 150);
+    await act(async () => { canvas().focus(); canvas().dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true })); });
+    await tick();
+    expect(document.activeElement).toBe(composer());
+    await escape();
+    expect(composer()).toBeNull();
+    expect(document.activeElement).toBe(canvas());
+
+    await enterComments();
+    await comment(450, 150, "Darker fill", { metaKey: true });
+    await click(pill());
+    await act(() => { must(host.querySelector<HTMLInputElement>(".annot-tray input"), "the comment's box").focus(); });
+    await escape();
+    expect(host.querySelector(".annot-tray")).toBeNull();
+    expect(document.activeElement).toBe(pill());
+
+    await comment(150, 120, "Shorter", {});
+    const mark = must(host.querySelector<HTMLButtonElement>(".annot-sent"), "the sent mark");
+    await click(mark);
+    const x = must(button("Close the Agent's answers"), "close");
+    await act(() => { x.focus(); });
+    await click(x);
+    expect(host.querySelector(".annot-answer")).toBeNull();
+    expect(document.activeElement).toBe(mark);
+  });
 });

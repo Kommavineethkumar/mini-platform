@@ -129,7 +129,7 @@ async function round(): Promise<void> {
     if (!scope || (scope.self?.id ?? "") !== w.by) continue;
     if (onItsWay(w)) { stuck.add(w.ref); again = true; continue; }
     const item = itemOf(w, scope);
-    if (!scope.capabilities.canRead || !scope.capabilities.canWrite) { refused(w, item, scope.capabilities.canRead ? "You can read this discussion but not write in it." : `You are no longer in ${scope.label.project ?? scope.label.workspace}.`); continue; }
+    if (!scope.capabilities.canRead || !scope.capabilities.canWrite) { refused(w, item, scope.capabilities.canRead ? "You can read this discussion but not write in it." : `You are no longer in this ${scope.kind}.`); continue; }
     put(id, { trying: Date.now() });
     if (untracked(() => indexOf(scope))?.status !== "ready") await loadIndex(scope).catch(() => {});
     // The first comment names the item to everyone. It may have been made private since, so that waits until the item is open and
