@@ -22,7 +22,7 @@
     { "id": "shell.sidebar", "create": "New app", "reason": "List your apps in Mini's sidebar, so you can go from one to another and see which one is building." }
   ],
   "launcher": {
-    "search": { "action": "builder.launcher.apps.v1", "title": "Apps to make and change" },
+    "search": { "action": "builder.launcher.apps.v1" },
     "commands": [
       {
         "id": "make", "title": "Make an app", "subtitle": "Start from a ready-made one, or describe your own", "icon": "plus",
