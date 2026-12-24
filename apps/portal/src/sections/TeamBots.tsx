@@ -114,7 +114,7 @@ export function BotCard({ bot, scope, access, onAdd, onEdit, onDelete }: { bot: 
       <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)" }}>
         <BotAvatar {...botDrawn(bot)} size="lg" />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <h3 style={{ margin: 0, fontSize: "var(--pt-fs-lead)", fontWeight: 650, overflowWrap: "anywhere" }}>{bot.name}</h3>
+          <h3 style={{ margin: 0, fontSize: "var(--fs-title)", fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{bot.name}</h3>
           <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{bot.role}</div>
           {bot.tagline && <div class="portal-tagline" style={{ fontSize: "var(--pt-fs-sm)", overflowWrap: "anywhere" }}>{bot.tagline}</div>}
           {access && <div class="muted" data-testid="bot-access" style={{ fontSize: "var(--fs-meta)", marginTop: "var(--sp-05)", overflowWrap: "anywhere" }}>{access}</div>}
@@ -137,7 +137,7 @@ export function BotCard({ bot, scope, access, onAdd, onEdit, onDelete }: { bot: 
         label={`${open ? "Hide details for" : "Show details for"} ${bot.name}`} onClick={() => setOpen(!open)}>
         {open ? "Hide details" : "Show details"}
       </Button>
-      <div class="muted" style={{ fontSize: "var(--pt-fs-sm)", lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere",
+      <div class="muted" style={{ fontSize: "var(--pt-fs-sm)", lineHeight: "var(--lh)", whiteSpace: "pre-wrap", overflowWrap: "anywhere",
         ...(open ? {} : { display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 3, overflow: "hidden" }) }}>
         <span class="sr-only">Instructions: </span>{bot.instructions}
       </div>

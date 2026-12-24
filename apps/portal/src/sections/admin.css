@@ -61,7 +61,7 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 .adm-queue-notes { padding: var(--pt-page-y) var(--pt-page-x) 0; }
 .adm-queue-notes:empty { display: none; }
 /* A long name takes a second line: a cut one ("Mini's resource u…") is the thing being decided on. */
-.adm-queue-main .pt-touch-name { white-space: normal; line-height: 1.25; }
+.adm-queue-main .pt-touch-name { white-space: normal; line-height: var(--lh-tight); }
 
 /* Devices: one that waits for an answer. Its two buttons go under its name when both do not fit beside it. */
 .adm-wait { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-25); padding: var(--sp-3); }
@@ -77,7 +77,7 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 .adm-table-note { padding: var(--sp-25) var(--sp-3) 0; font-size: var(--fs-sm); }
 /* A heading for each day. The columns stay in line from one day's table to the next. */
 .adm-day + .adm-day { border-top: 1px solid var(--hair); }
-.adm-day-head { margin: 0; padding: var(--sp-3) var(--sp-3) var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.adm-day-head { margin: 0; padding: var(--sp-3) var(--sp-3) var(--sp-1); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .adm-day-head > .num { margin-left: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .portal-audit .adm-day-more .tbl th { position: static; height: 0; padding-block: 0; border: 0; font-size: 0; line-height: 0; }
 .portal-audit .tbl { table-layout: fixed; }
@@ -112,6 +112,6 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 
 /* Server, Advanced: each tool's heading, with its button on the same line. */
 .adm-sub-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
-.adm-sub-title { font-size: var(--pt-fs-lead); font-weight: var(--fw-semibold); }
+.adm-sub-title { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .adm-block-fields { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .adm-block-fields > * { flex: 1 1 180px; min-width: 0; }

@@ -59,6 +59,17 @@ it("keeps it through an edit, and a press opens the task on Board", async () => 
   expect(lab.mine.update).toHaveBeenCalledExactlyOnceWith("p1", expect.objectContaining({ title: "Launch post, draft", about }), { ifSeq: 1 });
 });
 
+it("opens the task on the board of its own project when another one is open, and an older block as before", async () => {
+  const own = (id: string, title: string, more: object) => row(id, { title, kind: "build", start: on(8, 14), end: on(8, 15), about: { ...about, title, ...more } });
+  lab.mine.rows = [own("p1", "In the other project", { project: "prj_2" }), own("p2", "On the workspace board", { project: "" }), own("p3", "Odd one", { project: "a b/c" })];
+  await start();
+  const opened = async (title: string) => { lab.openView.mockClear(); await click(body(title), "the event"); await click(line()?.querySelector("button"), "the task"); await press("Cancel"); return lab.openView.mock.calls[0]?.[0]; };
+  const plain = { app: "dev.mini.teamboard", view: "main", params: { task: "t1" } };
+  expect(await opened("In the other project")).toEqual({ ...plain, context: { account: "fixture", workspace: "team:first", project: "prj_2" } });
+  expect(await opened("On the workspace board")).toEqual(plain); // the workspace's own board is the one open here
+  expect(await opened("Odd one")).toEqual(plain);
+});
+
 it("says an event is for words in Reader, and a press opens Reader at them", async () => {
   const words = { app: "dev.mini.reader", task: "pass:p0123456789", title: "Send the report" };
   lab.mine.rows = [row("p1", { title: "Send the report", kind: "build", start: on(8, 14), end: on(8, 15), about: words })];

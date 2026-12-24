@@ -84,7 +84,7 @@ function AppEditor({ app, onChanged }: { app: AppWithSettings; onChanged: () => 
     <div style={{ display: "flex", flexDirection: "column", gap: 18, minWidth: 0 }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", flexWrap: "wrap" }}>
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: "var(--fs-lg)", fontWeight: 650 }}>{app.name}</div>
+          <div style={{ fontSize: "var(--pt-fs-title)", fontWeight: "var(--fw-semibold)", letterSpacing: "var(--track-title)" }}>{app.name}</div>
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Version {app.version}</div>
         </div>
         <span style={{ flex: 1 }} />
@@ -411,7 +411,7 @@ function TemplatesCard({ cfg, writable, scopeName, targetId, openByDefault, onAp
     <section aria-label="Choose a template for your boards" style={{ borderRadius: "var(--r-xl)", padding: "var(--sp-35) var(--sp-4)", background: "var(--raised)", boxShadow: "0 0 0 1px var(--hair2), 0 1px 2px rgba(0,0,0,.04)", display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <div class="adm-tpl-head">
         <div>
-          <div style={{ fontWeight: 650, fontSize: "var(--fs-title)" }}>{cfg.values.onboarded === false ? "Choose a template for your boards" : "Board templates"}</div>
+          <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-title)" }}>{cfg.values.onboarded === false ? "Choose a template for your boards" : "Board templates"}</div>
           <div class="muted" style={{ fontSize: "var(--pt-fs-sm)", marginTop: "var(--sp-05)" }}>
             {cfg.values.onboarded === false
               ? "Pick the columns and fields your teams work with. Everything stays editable in the Board's settings."
