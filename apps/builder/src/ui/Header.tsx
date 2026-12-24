@@ -23,6 +23,8 @@ export interface MoreScope {
    * panes did for it, so those are not listed; the panes stay reachable from Code.
    */
   app?: boolean;
+  /** Builder is open where there are teammates to show the app to (ui/TeamDialog.tsx); "shown" when they have it already. */
+  team?: "show" | "shown";
   /** There is nothing made yet (the first version is being made, or it failed): only the rows that need no app are shown. */
   empty?: boolean;
 }
@@ -34,7 +36,7 @@ export const SEND_ROWS: readonly { label: string; to: "creative" | "canvas"; ico
 ];
 
 /** Where a More row goes: a Builder pane, or the Start screen for another app. */
-export type MoreTarget = Pane | "start" | "keys" | "send" | "about";
+export type MoreTarget = Pane | "start" | "keys" | "send" | "about" | "team";
 export interface MoreRow { label: string; to: MoreTarget; icon?: string; dev?: true }
 
 /**
@@ -46,6 +48,7 @@ export function moreRows(scope: MoreScope): MoreRow[] {
   if (scope.app) {
     const rows: (MoreRow | false)[] = [
       { label: "About this app", to: "about", icon: "info" },
+      scope.team !== undefined && { label: scope.team === "shown" ? "What the team says" : "Show to the team…", to: "team", icon: "chat" },
       scope.org && { label: "Project reviews", to: "workshop", icon: "users" },
       scope.send === true && { label: "Send to…", to: "send", icon: "send" },
       { label: "Keyboard shortcuts", to: "keys", icon: "keyboard" },
@@ -81,6 +84,8 @@ export interface HeaderProps {
   middle?: (el: HTMLElement | null) => void;
   /** Which version is on screen, in words ("Version 3"). Absent before there is one. */
   version?: string;
+  /** Said beside it when people have another one: "version 3 is published". */
+  live?: string;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
@@ -117,7 +122,7 @@ export function Header(p: HeaderProps) {
       <Button kind="ghost" size="sm" class="bd-work-apps" label="Apps" title="Your apps, and a new one" onClick={pick("start")}><Icon name="left" size={14} /><span class="bd-work-apps-word">Apps</span></Button>
       <span class="bd-work-id">
         <AppName name={p.name} {...(p.face ? { face: p.face } : {})} onName={p.onName} />
-        {p.version && <span class="bd-work-version muted num">{p.version}</span>}
+        {p.version && <span class="bd-work-version muted num" {...(p.live ? { title: `People go on using theirs until you publish. ${p.live.charAt(0).toUpperCase()}${p.live.slice(1)}.` } : {})}>{p.version}{p.live && <span class="bd-work-live">{`, ${p.live}`}</span>}</span>}
       </span>
       {p.middle ? <><span class="grow" /><span class="bd-work-mode" ref={p.middle} /><span class="grow" /></> : <span class="grow" />}
       {!p.scope.empty && (

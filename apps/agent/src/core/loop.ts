@@ -56,7 +56,8 @@ import { UNKNOWN_STORES_ROOM, isStoreAction, readStoresRooms, recordStoreWrite, 
 import { botMemCustomsNote, botMemStop, botMemWords, botMemoryFor, type BotMemWall } from "./customs-botmem";
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
 import { holdForStops, keepSkillPlan, planWithStop, skillPlan, skillWithStop, untouched } from "./skillSteps";
-import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt, tabByline } from "./prompt";
+import { botSkillsBlock, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt, tabByline } from "./prompt";
+import { addSources, attachmentSources, extractSources } from "./sources";
 import { setupOf, withSetup } from "./setups";
 import { refuseOutsideAgent, rehearsalPlatform } from "./rehearsal";
 import { NoProgressDetector, classifyError, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
@@ -82,6 +83,7 @@ import { repairToolName } from "./tool-repair";
 import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, matchesAllowedAction, parseModelKey, progressiveCatalog, refreshTools, resolveTool, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { openWorkNote, outcomeUnknown, promiseNote, promisesAction, STOP_APPROVED_NOT_RUN, STOP_APPROVED_UNKNOWN, STOP_WAITING, stepLimitNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
+import { askedProject, lookSummary, lookText, lookTitle } from "./project-names";
 import { actedResult, buildSurface, parseShowUi, pressedLabel, surfaceErrorText, surfaceStep, type SurfaceShown } from "./surface";
 import { MAX_SUBTASK_DEPTH } from "./work";
 import { assertWorkLease, withWorkLease } from "./work-lease";
@@ -110,6 +112,7 @@ import {
   REPORT_ISSUE,
   SELF_NOTE_TOOLS,
   SHOW_UI_TOOL,
+  PROJECTS_LOOK,
   SUBMIT_PLAN,
   SUBMIT_REVIEW,
   SUBMIT_TASK_GRAPH,
@@ -257,7 +260,7 @@ export class InitialAdmissionError extends Error {
   readonly detail: { reason: "initial_admission_unconfirmed"; runId: string };
 
   constructor(runId: string, cause: unknown) {
-    super("This firing's start could not be confirmed. Check the chat and recover the bot in Bot Studio.", { cause });
+    super("This firing's start could not be confirmed. Check the chat and recover the bot in the bot's settings.", { cause });
     this.detail = { reason: "initial_admission_unconfirmed", runId };
   }
 }
@@ -843,7 +846,7 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     // The circuit is checked again under the claim: a failed run that opened it after the caller's own check (made
     // before the claim) must stop this automatic run before it reaches the model. An operator's retry passes `circuitBypass`.
     if (o.origin === "worker" && o.triggerSource && o.dryRun !== true && !o.circuitBypass && claimed.botHealth?.circuitOpen) {
-      throw Object.assign(new Error("This bot stopped running by itself after repeated failures. Reset its circuit in Bot Studio first."), { code: "conflict", detail: { reason: "circuit_open", conversation: input.conversationId } });
+      throw Object.assign(new Error("This bot stopped running by itself after repeated failures. Reset its circuit in the bot's settings first."), { code: "conflict", detail: { reason: "circuit_open", conversation: input.conversationId } });
     }
     // ponytail: the claim serializes discard and dispatch; a discarded entry must never run.
     const journal = await p.store.get<unknown>(K.outbox(input.conversationId!));
@@ -1146,9 +1149,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const image = a.kind === "image" ? imageAttachment(a) : undefined;
     // A hand-off's source and excerpt stay on the item as provenance (shown again when a proposed change goes to Editor).
     const source = a.url ? { url: a.url, ...(a.excerpt ? { excerpt: a.excerpt.slice(0, MAX_PROVENANCE_EXCERPT) } : {}) } : {};
-    return { kind: a.kind, label: a.label, ...(image ? { mediaType: image.mediaType, data: image.data } : {}), ...source };
+    return { kind: a.kind, label: a.label, ...(image ? { mediaType: image.mediaType, data: image.data } : {}), ...source, ...(a.from ? { from: a.from } : {}), ...(a.kind === "terminal" && a.ran ? { ran: a.ran } : {}) };
   }) });
   if (!input.resume) {
+    addSources(run.sources, attachmentSources(attachments));
     conv.items.push({ kind: "run", id: newId("item"), runId, at: startedAt });
     repairHistory(conv.history);
     // Files the person put back or wrote again since the agent last ran: said once, ahead of what they typed.
@@ -1558,6 +1562,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const mailFrom = conv.bot && !isSub && p.mail ? p.mail.address(mailBot) : undefined;
   // Labs (generative UI, off by default): only a run a person started in a view has someone to look at a surface.
   const surfaceUi = opts.labsGenUi === true && !!p.surfaceAction && !isSub && !conv.bot && !workRun && !opts.triggerSource && !dryRun && !ephemeral;
+  // Labs (Projects, off by default): the names of the person's projects, only for a chat they started in a view (core/project-names.ts).
+  const lookNames = !isSub && !conv.bot && !workRun && !opts.triggerSource && !dryRun && !ephemeral && p.projectNames?.offered() ? p.projectNames : undefined;
   // Who may call `report_issue`, asked once, time-limited and never throwing: a throw, a timeout, an abort or an unknown value is "off".
   const readScope = async (): Promise<"off" | "bots" | "all"> => {
     const room = p.deadlineAt === undefined ? SELF_REPORT_BUDGET_MS : Math.min(SELF_REPORT_BUDGET_MS, p.deadlineAt - Date.now());
@@ -1571,7 +1577,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
   const reportScope = isSub || dryRun || ephemeral ? "off" : await readScope();
   const reportOffered = reportScope === "all" || (reportScope === "bots" && !!conv.bot);
-  const virtualBase = { surface: surfaceUi, report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: !opts.restrictedRecipient && !limitedHandoff && (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
+  const virtualBase = { surface: surfaceUi, projects: !!lookNames, report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: !opts.restrictedRecipient && !limitedHandoff && (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
   const permissionRules = opts.permissionRules ?? conv.permissionRules;
   let escalationAvailable = canEscalate;
   // Spilled outputs the model may read back: this run's, the ones earlier turns of the chat showed it, and
@@ -1916,7 +1922,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     // or a sandbox changed nothing, so it leaves memory as it was too.
     if (memoryActive && !dryRun && !ephemeral) {
       if (status === "done" && opts.rememberTasks !== false && toolSteps() > 0) {
-        const web = webHostsSeen(run.sources.map((s) => hostOf(s.url)));
+        const web = webHostsSeen(run.sources.flatMap((s) => (s.url ? [hostOf(s.url)] : [])));
         // Labs (Stain): the episode keeps the agent's last words; a page's value in them goes into memory with its mark.
         if (carry && !parent) carry.noteEpisode(text);
         await memory.recordTask({ prompt: input.text, outcome: text, runId, chatId: conv!.id, flagged: !!run.guard?.flagged, web, private: runWasPrivate(run) }, memCtx).catch(() => undefined);
@@ -2369,6 +2375,19 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const built = buildSurface(parsed, prior?.surface.surfaceId ?? newId("ui"), prior?.surface);
       return "errors" in built ? res(surfaceErrorText(built.errors), true) : showSurface(tu, built.shown, prior);
     }
+    if (tu.name === PROJECTS_LOOK) {
+      if (!lookNames) return res("Projects can't be looked up in this run.", true);
+      const project = askedProject(tu.input), startedAt = now();
+      const answer = await lookNames.look(project, signal, runContext?.workspace).catch(() => null);
+      const failed = !answer;
+      const step: Step = { id: newId("step"), kind: "tool", action: virtualActionId(PROJECTS_LOOK), toolUseId: tu.id, risk: "read", title: lookTitle(project).slice(0, 120), summary: answer ? lookSummary(answer) : "Mini's window did not answer", output: storable(answer ?? {}, 16_000), status: failed ? "error" : "ok", startedAt, endedAt: now() };
+      run.steps.push(step);
+      run.segments.push({ type: "step", stepId: step.id });
+      textSeg = undefined;
+      thinkSeg = undefined;
+      await saveRun();
+      return res(answer ? lookText(answer) : "Mini's window did not answer. Go on without the projects.", failed);
+    }
     if (tu.name === SUBMIT_PLAN) {
       if (!virtualBase.plan) return res("submit_plan is only available in plan mode.", true);
       const parsed = parsePlan(tu.input, { now: now(), newId });
@@ -2455,7 +2474,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const absorbChild = (child: Run) => {
     run.cost = addCost(run.cost, child.cost);
     run.tokens = addUsage(run.tokens, child.tokens);
-    for (const src of child.sources) if (!run.sources.some((x) => x.url === src.url)) run.sources.push(src);
+    addSources(run.sources, child.sources);
     // Customs (labs), round sixty-seven: a helper ran in this run's Room, so what it read joins this run's record and its
     // stops at the border show here as this run's own chips (core/customs-helpers.ts). Counts only; no Room, no record.
     if (run.carrying) {
@@ -3481,10 +3500,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         if (st === "saved") run.memory.saved++;
         else if (st === "proposed") run.memory.proposed++;
       }
-      const src = extractSources(action.id, res.output);
+      const src = extractSources(action.id, res.output, input);
       if (src.length) {
         step.sources = src;
-        for (const s of src) if (!run.sources.some((x) => x.url === s.url)) run.sources.push(s);
+        addSources(run.sources, src);
       }
       guard.observe(action.id, res.output);
       if (guard.tabId && run.tabId !== guard.tabId) run.tabId = guard.tabId;
@@ -3890,6 +3909,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (!run.heldBySkill) holdFor(skillWithStop(st.attachments));
       textSeg = undefined;
       thinkSeg = undefined;
+      addSources(run.sources, attachmentSources(st.attachments));
       appendUser(conv!.history, tagMessage(userContent(st.text, st.attachments), runRoom));
     }
     await saveRun();

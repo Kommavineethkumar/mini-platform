@@ -1,7 +1,6 @@
 //! Package manager: parse/verify `.minipkg`, install review, unpack, scopes, settings, local catalog.
 
 use crate::state::{sha256_hex, HostState, PendingReview};
-use include_dir::Dir;
 use mini_contract::{
     new_id, now_ms, Actor, Context, ErrorCode, Event, Grant, InstalledApp, Manifest, MiniError, MiniResult, RuleDecision,
     Scope, ScopeKind, AUTO_GRANTED,
@@ -24,10 +23,6 @@ pub const MAX_PACKAGE_BYTES: usize = 50 * 1024 * 1024;
 const MAX_UNPACKED_BYTES: u64 = 200 * 1024 * 1024;
 const MAX_ENTRIES: usize = 10_000;
 const REVIEW_TTL_MS: i64 = 60 * 60 * 1000;
-
-pub fn local_packages() -> &'static Dir<'static> {
-    crate::bundled::bundled().local_packages
-}
 
 pub struct ParsedPackage {
     pub manifest: Manifest,
@@ -760,7 +755,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
             let roots = c.constraints.get("roots").map(|v| v.to_string()).unwrap_or_else(|| "[]".into());
             // The same words as the shell's install review (ui/shell/src/pages/common/capabilities.ts).
             if mode == "rw" {
-                format!("See and change (stage, commit, worktrees) git repositories in {roots}")
+                format!("See and change (stage, commit, worktrees, fetch and push) git repositories in {roots}")
             } else {
                 format!("See (status, diffs, history) git repositories in {roots}")
             }
@@ -787,7 +782,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "host.desktop" => crate::desktop_gate::review_label(&c.constraints),
         "vault" => "Ask you each time before it fills or lists your saved passwords and keys, or generates verification codes".into(),
         "model" => "Use your AI models".into(),
-        "condense" => "Shorten text it shows you with your AI model, for display only (it cannot ask the model anything else)".into(),
+        "condense" => "Shorten or translate text it shows you with your AI model, for display only (it cannot ask the model anything else)".into(),
         "notify" => "Show notifications".into(),
         "speech" => "Download speech models to this computer when you ask, and remove them".into(),
         "portal.api" => "Act on your organization's portal".into(),
@@ -991,7 +986,8 @@ fn namespace_refusal(manifest: &Manifest, source: &str, what: &str) -> MiniError
 fn bundled_hashes() -> &'static std::collections::HashSet<String> {
     static HASHES: std::sync::OnceLock<std::collections::HashSet<String>> = std::sync::OnceLock::new();
     HASHES.get_or_init(|| {
-        local_packages().files().filter(|f| f.path().extension().is_some_and(|e| e == "minipkg")).map(|f| sha256_hex(f.contents())).collect()
+        let bundled = crate::bundled::bundled();
+        (bundled.local_package_ids)().into_iter().filter_map(bundled.local_package).map(|bytes| sha256_hex(&bytes)).collect()
     })
 }
 
@@ -1106,15 +1102,15 @@ pub fn refresh_bundled_installs(state: &HostState) -> Vec<String> {
                 }
             }
         }
-        let Ok(slice) = local_package_slice(&prev.id) else { continue };
-        let bundled_sha = sha256_hex(slice);
+        let Ok(bytes) = local_package_bytes(&prev.id) else { continue };
+        let bundled_sha = sha256_hex(&bytes);
         let marker_ok = std::fs::read_to_string(prev.dir.join(".sha256"))
             .map(|s| s.trim().eq_ignore_ascii_case(&bundled_sha))
             .unwrap_or(false);
         if prev.sha256.eq_ignore_ascii_case(&bundled_sha) && marker_ok {
             continue;
         }
-        if let Some(id) = refresh_one_with_sha(state, prev, slice.to_vec(), Some(bundled_sha)) {
+        if let Some(id) = refresh_one_with_sha(state, prev, bytes, Some(bundled_sha)) {
             refreshed.push(id);
         }
     }
@@ -2130,8 +2126,8 @@ pub(crate) fn parse_local_catalog() -> Vec<LocalParsed> {
     {
         let mut rows = parse_catalog_rows(crate::bundled::bundled().local_catalog);
         for row in &mut rows {
-            if let Ok(bytes) = local_package_slice(&row.listing.package_id) {
-                row.listing.sha256 = Some(sha256_hex(bytes));
+            if let Ok(bytes) = local_package_bytes(&row.listing.package_id) {
+                row.listing.sha256 = Some(sha256_hex(&bytes));
             }
         }
         rows
@@ -2216,18 +2212,13 @@ pub fn local_catalog() -> Vec<LocalListing> {
     CACHED.get_or_init(|| parse_local_catalog().into_iter().map(|p| p.listing).collect()).clone()
 }
 
-pub fn local_package_slice(package_id: &str) -> MiniResult<&'static [u8]> {
+/// A bundled package's bytes, exactly as it was packed.
+pub fn local_package_bytes(package_id: &str) -> MiniResult<Vec<u8>> {
     if !package_id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-') {
         return Err(bad("Invalid package id."));
     }
-    let f = local_packages()
-        .get_file(format!("{package_id}.minipkg"))
-        .ok_or_else(|| MiniError::not_found(format!("{package_id} is not in the local catalog.")))?;
-    Ok(f.contents())
-}
-
-pub fn local_package_bytes(package_id: &str) -> MiniResult<Vec<u8>> {
-    Ok(local_package_slice(package_id)?.to_vec())
+    (crate::bundled::bundled().local_package)(package_id)
+        .ok_or_else(|| MiniError::not_found(format!("{package_id} is not in the local catalog.")))
 }
 
 /// One file under `listing/` of a package in the bundled catalogue (a screenshot), for the Library's cards and pages.
@@ -2242,7 +2233,7 @@ pub fn local_listing_file(package_id: &str, file: &str) -> Option<Vec<u8>> {
         }
     }
     let res = (|| {
-        let bytes = local_package_slice(package_id).ok()?;
+        let bytes = local_package_bytes(package_id).ok()?;
         let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
         let mut f = zip.by_name(&format!("listing/{file}")).ok()?;
         if f.size() > crate::listing::MAX_SCREENSHOT_BYTES {
@@ -2304,7 +2295,7 @@ pub fn local_icon_layer(package_id: &str, n: usize) -> Option<String> {
         }
     }
     let svg = (|| {
-        let bytes = local_package_slice(package_id).ok()?;
+        let bytes = local_package_bytes(package_id).ok()?;
         let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
         let name = {
             let m = zip.by_name("manifest.json").ok()?;
@@ -2336,7 +2327,7 @@ pub fn local_icon(package_id: &str) -> Option<String> {
         }
     }
     let svg = (|| {
-        let bytes = local_package_slice(package_id).ok()?;
+        let bytes = local_package_bytes(package_id).ok()?;
         let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
         let name = {
             let m = zip.by_name("manifest.json").ok()?;

@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.checkin",
   "name": "Check-ins",
-  "version": "0.9.0",
+  "version": "0.12.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Share project check-ins, reply to them, turn a blocker into a task, and sign off a release together.",
+  "description": "Share project check-ins, reply to them, see what is in the way and who is helping, turn a blocker into a task, go round them together, and sign off a release.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": {
@@ -30,7 +30,7 @@
     {
       "id": "checkin.draft.v1",
       "title": "Draft a check-in",
-      "description": "Drafts a check-in from your tasks.",
+      "description": "Drafts a check-in from your tasks: what was finished since your last check-in (or in the last 7 days), what is likely next, at most 7, and what is blocked. summary says what it went by, and more lists the other open tasks.",
       "input": {
         "type": "object",
         "properties": {},
@@ -310,8 +310,8 @@
   "widgets": [
     {
       "id": "latest",
-      "title": "Team check-ins",
-      "description": "Recent check-ins and release readiness",
+      "title": "Check-ins",
+      "description": "What waits for you, the newest check-ins and how far the next release is. Your own check-in takes one line",
       "action": "checkin.widget.latest.v1",
       "sizes": [
         "s",
@@ -326,17 +326,43 @@
       ],
       "preview": {
         "kind": "list",
-        "title": "Team check-ins",
+        "title": "Check-ins",
+        "value": 4,
+        "subtitle": "this week",
+        "glance": {
+          "text": "Checked in today",
+          "icon": "check"
+        },
         "items": [
           {
-            "title": "Project check-in",
-            "subtitle": "On track"
+            "id": "one",
+            "title": "Sent the invoice, and 2 more",
+            "subtitle": "On track",
+            "tint": "ok"
           },
           {
-            "title": "Release readiness",
-            "subtitle": "Review release gates"
+            "id": "two",
+            "title": "Waiting for the new logo",
+            "subtitle": "At risk",
+            "icon": "warn",
+            "tint": "warn"
+          },
+          {
+            "id": "release",
+            "title": "Autumn release",
+            "subtitle": "8 of 12 tasks complete",
+            "icon": "flag"
           }
-        ]
+        ],
+        "add": {
+          "id": "checkin.post.v1",
+          "label": "What got done today?",
+          "field": "done",
+          "input": {
+            "health": "on_track"
+          },
+          "done": "Checked in"
+        }
       }
     }
   ],
@@ -352,7 +378,7 @@
       "key": "labsBlockersStay",
       "type": "boolean",
       "title": "Labs: Blockers that stay",
-      "description": "Above Recent check-ins, a small section gathers the blockers in each person's latest check-in, with who wrote it, since when, and in how many of their check-ins in a row it has been there, oldest first. The same blocker is matched by its words, so a reworded one counts as new, and only the check-ins the app loads are counted. Press one to go to its check-in, or copy the list as text. Nothing shows when there are none. Off by default; also in Settings › Labs.",
+      "description": "Above Recent check-ins, a small section gathers the blockers in each person's latest check-in, with who wrote it, since when, and in how many of their check-ins in a row it has been there, oldest first. The same blocker is matched by its words, so a reworded one counts as new, and only the check-ins the app loads are counted. One that its writer marked cleared in What is in the way is left out. Press one to go to its check-in, or copy the list as text. Nothing shows when there are none. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -389,6 +415,20 @@
       "title": "Labs: What is holding the release",
       "description": "In Release gates, under the readiness counts, lists the tasks and sign-offs that stand in the way of the chosen milestone: blocked tasks and what they wait on when the board says so, overdue tasks with how late they are, high-risk tasks without approval, and sign-offs still open (in a shared project, from the checklist everyone in it shares). Each shows once, with every reason it has and who has the task. Unfinished tasks with nothing else against them are folded to a count. Press a task to open it on the Board, or copy the list as text. It uses the same tasks, sign-offs and rules as the counts, and shows no list until both are read. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsSaidAndDone",
+      "type": "boolean",
+      "title": "Labs: What you said, what happened",
+      "description": "Above the check-in form, one folded line says what became of the Up next lines of your own last check-in. Open it to see each line with its state on the Board (done, under way, blocked or not started), press one to open its task, and carry what is not done into this check-in's Up next, which can be taken back. A line is matched to a task by its words, and one without a clear match says Not on the board. In a shared project it shows only when the portal confirms which check-in is yours. When Pick up where you left off is on too, only one of them shows: this one when the Board knows any of the lines. Hidden after you post, and when the Board cannot be read. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsNextToTasks",
+      "type": "boolean",
+      "title": "Labs: Up next into tasks",
+      "description": "After you post a check-in, one quiet line under the form offers to put its Up next lines on the Board, when some match no open task. Choose which, with a due date if you like: each becomes a task assigned to you, made the way a blocker becomes one, and never twice for the same line, even when an answer is lost and you try again. What was made is listed, to open, and on your own board one Undo takes it back. Not shown when everything is on the Board already or Board is not installed. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "capabilities": [
@@ -402,7 +442,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Read tasks, your meetings, Agent runs, Focus sessions, notes and their to-dos to draft check-ins, and add a blocker to the Board, or take it back, only when you press"
+      "reason": "Read tasks, your meetings, Agent runs, Focus sessions, notes and their to-dos to draft check-ins, and add a blocker or an Up next line to the Board, or take it back, only when you press"
     },
     {
       "id": "shell.views",

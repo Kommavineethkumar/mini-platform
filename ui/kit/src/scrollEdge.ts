@@ -2,6 +2,7 @@
 // edge looks finished. `useScrollEdges` marks the box with `data-more` = `below`, `above` or `both` while content is
 // hidden past that edge (`data-more-x` = `start`, `end` or `both` for a box that scrolls sideways), and `.mini-scroll-fade` (tokens.css) fades the row at that edge instead of cutting it.
 import { useLayoutEffect } from "preact/hooks";
+import { onRest, underWay } from "./flight";
 
 export type ScrollMore = "" | "above" | "below" | "both";
 
@@ -32,6 +33,7 @@ export function markScrollEdgesX(el: HTMLElement): ScrollMoreX {
 /**
  * Keeps `data-more` on the scroll box in `ref` current: on scroll, when the box or its children resize, and whenever
  * `key` changes (pass what the content depends on, e.g. the row count). `axis: "x"` keeps `data-more-x` instead.
+ * While rows in it are on their way (listMotion.ts) its size says where they are drawn, so it waits until they came to rest.
  */
 export function useScrollEdges(ref: { current: HTMLElement | null }, key?: unknown, axis: "x" | "y" = "y"): void {
   useLayoutEffect(() => {
@@ -41,17 +43,21 @@ export function useScrollEdges(ref: { current: HTMLElement | null }, key?: unkno
       if (axis === "x") markScrollEdgesX(el);
       else markScrollEdges(el);
     };
-    let raf = 0;
+    let raf = 0, scrolled = false;
     const schedule = () => {
       if (raf) return;
       if (typeof requestAnimationFrame === "function") {
-        raf = requestAnimationFrame(() => { raf = 0; markNow(); });
+        raf = requestAnimationFrame(() => { raf = 0; look(); });
       } else {
-        markNow();
+        look();
       }
     };
-    markNow();
-    el.addEventListener("scroll", schedule, { passive: true });
+    // The person's own scrolling is answered at once.
+    const look = () => { if (scrolled || !underWay(el)) markNow(); scrolled = false; };
+    const onScroll = () => { scrolled = true; schedule(); };
+    look();
+    el.addEventListener("scroll", onScroll, { passive: true });
+    const still = onRest(schedule);
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(schedule) : null;
     const observed = new Set<Element>();
     const syncChildren = () => {
@@ -78,7 +84,8 @@ export function useScrollEdges(ref: { current: HTMLElement | null }, key?: unkno
     mo?.observe(el, { childList: true });
     return () => {
       if (raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf);
-      el.removeEventListener("scroll", schedule);
+      el.removeEventListener("scroll", onScroll);
+      still();
       ro?.disconnect();
       mo?.disconnect();
     };

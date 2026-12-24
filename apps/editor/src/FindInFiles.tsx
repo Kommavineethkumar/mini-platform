@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChild } from "preact";
-import { Button, EmptyPanel, Icon, Kbd, Spinner, useFocusScope, formatShortcut } from "@mini/kit";
+import { Button, EmptyPanel, Icon, Kbd, Spinner, useFocusScope, formatShortcut, useExit } from "@mini/kit";
 import { fileIcon } from "./fileIcon";
 import { useGiveBack } from "./keyboard";
 import { basename, dirname } from "./paths";
@@ -58,6 +58,7 @@ export function FindInFiles({ initial = "", memory, run, replace, held, onLibrar
   const listId = useId();
   // Tab goes round the field, Match case and Retry, never on into the page behind the panel.
   const root = useRef<HTMLDivElement>(null);
+  useExit(root);
   useFocusScope(root, { trap: true, autofocus: false, restore: false });
   useGiveBack(root);
   const retired = useRef(false);

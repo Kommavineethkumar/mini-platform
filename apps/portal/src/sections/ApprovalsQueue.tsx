@@ -3,7 +3,7 @@
 // through the endpoint its own page already uses; joint runs open on the Runs with partners page, which holds the money check.
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, Field, ListRow, Tile, ago, useGrantReady } from "@mini/kit";
+import { Button, Chip, ChipGroup, Field, Kbd, ListRow, Tile, ago, useGrantReady } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
 import { EmptyState, Note, confirmDialog, run, toast, useBusy } from "../kitx";
@@ -17,6 +17,7 @@ import { CapabilitiesCard, ChangesCard, ScanCard } from "./ListingFacts";
 import { ownSubmissionNote } from "../listingChanges";
 import type { Device, Listing } from "../types";
 import { answered, Rows } from "../moves";
+import { useDecline, usePageKeys } from "../approvalKeys";
 
 export function QueueChips({ counts, kind, onPick, projectCountKnown = true }: { counts: QueueCounts; kind: QueueKind; onPick: (k: QueueKind) => void; projectCountKnown?: boolean }) {
   // A kind with nothing waiting is not a choice, except agent requests (their Decided list is behind that chip) and a
@@ -54,6 +55,11 @@ export function ListingRows({ list, selected, onSelect, now }: { /** Now, so a r
   );
 }
 
+/** The keys that work on the queue, said once under its count. Hidden where there is no keyboard to press them on. */
+export function QueueKeys({ yes, no }: { yes: string; no: string }) {
+  return <p class="muted pt-queue-keys"><span class="pt-queue-key"><Kbd>↑</Kbd><Kbd>↓</Kbd> Choose</span><span class="pt-queue-key"><Kbd>A</Kbd> {yes}</span><span class="pt-queue-key"><Kbd>D</Kbd> {no}</span></p>;
+}
+
 /** Scan and permissions side by side, then a reason that sending back requires. No Block here: blocking keeps no reason. */
 export function ListingDecision({ listing, onDecided, isCurrent = () => true, box }: {
   /** The panel's own element: it settles when another listing is shown. */
@@ -66,7 +72,10 @@ export function ListingDecision({ listing, onDecided, isCurrent = () => true, bo
   const composingReason = useRef(false);
   const deciding = useRef(false);
   const live = useRef(true);
-  useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const asking = useRef<AbortController>();
+  useLayoutEffect(() => { live.current = true; return () => { live.current = false; asking.current?.abort(); }; }, []);
+  const ownPanel = useRef<HTMLDivElement>(null);
+  const panel = box ?? ownPanel;
   const [err, setErr] = useState<string | null>(null);
   const [busy, wrap] = useBusy();
   const title = listingTitle(listing);
@@ -76,7 +85,7 @@ export function ListingDecision({ listing, onDecided, isCurrent = () => true, bo
   const editReason = (value: string) => {
     if (!deciding.current) { currentReason.current = value; setReason(value); if (err) setErr(null); }
   };
-  const decide = async (d: "approve" | "sendBack") => {
+  const decide = async (d: "approve" | "sendBack", byKey = false) => {
     if (!live.current || !isCurrent() || deciding.current || composingReason.current) return;
     const text = currentReason.current;
     const e = reasonError(d, text);
@@ -85,12 +94,18 @@ export function ListingDecision({ listing, onDecided, isCurrent = () => true, bo
     const note = text.trim() || undefined;
     deciding.current = true;
     try {
+      if (byKey && d === "approve") {
+        asking.current = new AbortController();
+        if (!(await confirmDialog({ title: `Approve ${title}?`, body: "People it is meant for can install it at once.", confirmLabel: "Approve", danger: false, signal: asking.current.signal })) || !live.current || !isCurrent()) return;
+      }
       await wrap(() => run({ done: d === "approve" ? `${title} approved` : `${title} sent back` },
         () => api.decideListing(listing.id, { decision: d === "approve" ? "approve" : "reject", note }), onDecided));
     } finally { deciding.current = false; }
   };
+  const decline = useDecline();
+  usePageKeys(panel, { a: !busy && ready ? () => void decide("approve", true) : undefined, d: busy ? undefined : decline.start });
   return (
-    <div ref={box} class="pt-queue-detail">
+    <div ref={panel} class="pt-queue-detail">
       <ListRow lead={<Tile icon="box" size={32} svg={listing.icon ?? undefined} />} title={title} sub={`${listingSub(listing, s.nameOf)} · asked ${ago(listing.requestedAt)}`} />
       <div class="pt-queue-split">
         <ScanCard listing={listing} />
@@ -98,10 +113,10 @@ export function ListingDecision({ listing, onDecided, isCurrent = () => true, bo
       </div>
       <ChangesCard listing={listing} />
       {own && <Note icon="user">{own}</Note>}
-      <Field label="Reason" value={reason} disabled={busy} onInput={editReason}
+      <div ref={decline.reason}><Field label="Reason" value={reason} disabled={busy} onInput={editReason} onEnter={decline.declining ? () => void decide("sendBack") : undefined}
         onCompositionStart={() => { if (!deciding.current) composingReason.current = true; }}
         onCompositionEnd={value => { editReason(value); composingReason.current = false; }}
-        placeholder="Required when sending back" error={err ?? undefined} />
+        placeholder="Required when sending back" error={err ?? undefined} hint={decline.declining ? "Press Enter to send it back with this reason, or Esc to go back." : undefined} /></div>
       <div class="pt-queue-acts">
         <span class="muted pt-queue-hint">They see your reason when you send it back</span>
         <Button disabled={busy} onClick={() => void decide("sendBack")}>Send back</Button>

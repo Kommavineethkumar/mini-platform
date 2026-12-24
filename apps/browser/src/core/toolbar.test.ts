@@ -104,6 +104,8 @@ describe("toolbarMenu, Lasso a region (BRW-22)", () => {
   it("offers Lasso a region only for a page the person may picture", () => {
     expect(toolbarMenu({ ...base, lassoRegion: true }).some((m) => m.id === "menu:lassoRegion")).toBe(true);
     expect(toolbarMenu(base).some((m) => m.id === "menu:lassoRegion")).toBe(false);
+    expect(toolbarMenu({ ...base, markPage: true }).find((m) => m.id === "menu:markPage")).toMatchObject({ label: "Take a picture of this page…" });
+    expect(toolbarMenu(base).some((m) => m.id === "menu:markPage")).toBe(false);
     expect(toolbarMenu({ ...base, lassoRegion: true, web: false }).some((m) => m.id === "menu:lassoRegion")).toBe(false);
   });
 });
@@ -235,6 +237,12 @@ describe("toolbarMenu", () => {
     expect(toolbarMenu({ ...base, practice: true }).find((m) => m.id === "menu:practice")).toEqual({ id: "menu:practice", label: "Practice copy of this page…", icon: "wand" });
     expect(ids({ ...base, practice: true, web: false })).not.toContain("menu:practice");
     expect(ids({ ...base, practice: true, standalone: true })).not.toContain("menu:practice");
+  });
+  it("offers Translate page only with its Labs switch on, on a web page, beside Find", () => {
+    expect(ids(base)).not.toContain("menu:translate");
+    expect(ids({ ...base, translate: true, web: false })).not.toContain("menu:translate");
+    const on = ids({ ...base, translate: true });
+    expect(on.indexOf("menu:translate")).toBe(on.indexOf("menu:find") + 1);
   });
   it("Reopen is disabled with nothing closed; snoozed tabs list with their wake time; private tabs offer a close-all", () => {
     expect(toolbarMenu({ ...base, closedCount: 0 }).find((m) => m.id === "menu:reopen")?.disabled).toBe(true);

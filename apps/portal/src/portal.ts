@@ -17,6 +17,7 @@ import { isAccessRemoved } from "./projectaccess";
 import { normList, normOpened, normPreview, normRecord } from "./partnerShare";
 import { activityDays, bare } from "./util";
 import { impactApi } from "./policyImpact";
+import { answersApi } from "./answerHere";
 import { savedRequiredTemplates } from "./templatepreview";
 import type { LinkData, LinkListing } from "./portfolioLinks";
 import type { ConnectedSource, LinkedReview, ReviewItemKind, ReviewSource } from "./externalReview";
@@ -1535,6 +1536,8 @@ export async function policies(o: string): Promise<PolicyRowDto[]> {
 export const saveDraftPolicy = (o: string, area: string, json: unknown) => req("PUT", `/orgs/${enc(o)}/policies/${enc(area)}`, { json });
 export const publishPolicy = (o: string, area: string, note?: string) => req("POST", `/orgs/${enc(o)}/policies/${enc(area)}/publish`, note ? { note } : {});
 /** Impact preview of the Agent policy draft (Prompt 57): simulation only, nothing is dispatched. */
+/** Reading, answering and deciding one task, for the answers in Home's "Needs you" (answerHere.ts). */
+export const answersFor = (targetAccount: string) => answersApi((method, path, body) => req(method, path, body, targetAccount), normTask);
 export const policyImpactFor = (targetAccount: string) => impactApi((method, path, body) => req(method, path, body, targetAccount));
 
 // ---------------------------------------------------------------- agent requests, audit, devices
@@ -1669,6 +1672,10 @@ export async function adminOrgs(targetAccount: string): Promise<ServerOrganisati
 export { bare };
 
 // ---------------------------------------------------------------- app settings
+
+/** The items discussed in a workspace or project, as Mini's shell keeps them (docs/design/collaboration-framework.md, "Discussions"). Teammates write them: itemDiscussions.ts checks each. */
+export const discussedItems = (targetAccount: string, o: string, scope: { kind: "workspace" | "project"; id: string }) =>
+  mini.portal.request<unknown>(targetAccount, "GET", `/orgs/${enc(o)}/collab/${scope.kind}/${enc(scope.id)}/core/items`);
 
 export const orgApps = async (o: string) => asList<AppWithSettings>(await req("GET", `/orgs/${enc(o)}/apps`), "apps");
 /** Effective settings of an app at an organisation, a workspace (`workspace`) or a project (`project`). */

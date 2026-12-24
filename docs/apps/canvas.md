@@ -28,7 +28,7 @@ After the tools, the toolbar holds the following controls, left to right. It sta
 
 On a pane up to 1080 pixels wide the tool tabs show only their drawings (the name stays in the tooltip and for screen readers), so selecting a shape does not fold the bar onto a second row. On a narrow pane (560 pixels wide or less) the bar keeps one row: `Comments` moves into `More` (with the number of open threads beside it), `Zoom to fit`, `Zoom in` and `Zoom out` move into `More…`, and `Delete`, `Arrange`, `Comment` and `Copy link` float in a small bar at the foot of the board while something is selected. Every one of them is still in the command menu and keeps its key.
 
-The side panels (`Layers`, `Comments`, `Chat`) share one header: the title and a close button. A row in Layers shows the shape's drawing and its own words; a shape with no words is named by its kind, and a connector with none by what it joins (`Start to First step`). Double-click a row, or press `F2` on it, to type its name in place: a frame's name, or the words of a shape or a connector. `Enter` or a press elsewhere keeps it, `Escape` leaves it as it was, and it is one undo step. A text box left empty keeps its words, and words over several lines, like the cards of a session board, open on the board instead. A right-click on a row (or `Shift+F10`) opens the same menu as on the board. A frame stands above what it holds, and at each level the front shape is first. The arrow at the end of a frame's row folds what is inside away and leaves how many rows that is (`Show 3 layers inside`); this device remembers which frames are folded on each board. A folded frame opens by itself when you pick something in it, and a search looks inside every frame. Pointing at a row, or moving to it with `Tab`, outlines its shape on the board, so you can see which one it is before you pick it. A panel with nothing in it yet says so in one line with what to do next: `No shapes yet` in Layers, `No comments yet` (or `No comments on this frame yet`) in Comments and `No messages yet` in Chat. On a narrow pane Layers and Comments open as a sheet from the bottom and Chat covers the board.
+The side panels (`Layers`, `Comments`, `Chat`) share one header: the title and a close button. A row in Layers shows the shape's drawing and its own words; a shape with no words is named by its kind, and a connector with none by what it joins (`Start to First step`). Double-click a row, or press `F2` on it, to type its name in place: a frame's name, or the words of a shape or a connector. `Enter` or a press elsewhere keeps it, `Escape` leaves it as it was, and it is one undo step. A text box left empty keeps its words, and words over several lines, like the cards of a session board, open on the board instead. A right-click on a row (or `Shift+F10`) opens the same menu as on the board. A frame stands above what it holds, and at each level the front shape is first. The arrow at the end of a frame's row folds what is inside away and leaves how many rows that is (`Show 3 layers inside`); this device remembers which frames are folded on each board. A folded frame opens by itself when you pick something in it, and a search looks inside every frame. The menu beside the search has `Fold all` and `Open all`, once a frame on the board holds something. Drag a row to put its shape in front of or behind another, or into or out of a frame: a line shows where it will land, and a frame it goes into is ringed. `Alt+Up` and `Alt+Down` do the same one place at a time. The shape keeps its place on the board, and each move is one undo step. Pointing at a row, or moving to it with the keyboard, outlines its shape on the board, so you can see which one it is before you pick it. A panel with nothing in it yet says so in one line with what to do next: `No shapes yet` in Layers, `No comments yet` (or `No comments on this frame yet`) in Comments and `No messages yet` in Chat. On a narrow pane Layers and Comments open as a sheet from the bottom and Chat covers the board.
 
 ### Starting a board
 
@@ -95,7 +95,7 @@ A right-click on empty ground lets go of the selection and opens a menu for that
 
 Drag a selected shape, or drag any unselected shape, to move it together with the rest of the selection. A press that moves less than 3 screen pixels counts as a click. The arrow keys nudge the selection by 1 canvas unit, and `Shift`+arrow by 10. Pressing `Escape` during a drag puts the shapes back where they were. Teammates see a drag as it happens, and the whole drag is one undo step. Hold `Shift` while dragging to go straight across or straight down, whichever way the pointer has gone further; let go of `Shift` and the shapes come back to the pointer. It works for a copy left with `Alt` too. Dragging snaps to neighbouring shapes and to a grid (see Snapping, guides, align and distribute below).
 
-With several shapes selected each has a thin outline, inside one dashed box round them all. With exactly one shape (not a connector) selected, eight handles appear: one at each corner and one in the middle of each edge. Drag a handle to resize, and drag it past the opposite edge to flip the shape over. Dragging a handle on a multiple selection is not possible: there are no handles then. Hold `Shift` to keep the proportions. A resize is one undo step, and `Escape` during one restores the old size.
+With several shapes selected each has a thin outline, inside one dashed box round them all. With exactly one shape (not a connector) selected, eight handles appear: one at each corner and one in the middle of each edge. When a shape is small on the screen, the ones there is no room for are left out, so there is always a part of it to drag. Drag a handle to resize, and drag it past the opposite edge to flip the shape over. Dragging a handle on a multiple selection is not possible: there are no handles then. Hold `Shift` to keep the proportions, and `Alt` (Option on a Mac) to resize from the middle, both ways at once; the two work together. The size shows beside the pointer while you drag. A resize is one undo step, and `Escape` during one restores the old size.
 
 On a rotated shape the handles are on the shape's own corners and sides, turned with it, and the selection outline is the shape's own box. A side handle moves that side along the shape's own axis and a corner handle moves the two sides that meet there; the opposite side or corner stays where it is on the board. The same holds for a shape inside a rotated frame, rotated itself or not, and at any zoom. Width and height are whole canvas units and never less than 1. Over a handle the pointer is the resize cursor nearest to the way that handle pulls: there are four such cursors (left-right, up-down and the two diagonals), so the cursor can be up to a sixteenth of a turn off the true direction.
 
@@ -119,8 +119,25 @@ New shapes go in front. `Bring to front` (`]`) and `Send to back` (`[`) move the
 - A paste goes under the pointer while it is over the board, and otherwise in the middle of the view. Each shape goes into the frame under its middle, as if you had dropped it there. Pasting again at the same place steps 24 canvas units aside, so no copy hides another. The new shapes are selected, and one `Undo` takes them all off.
 - The words of the shapes go on the clipboard too, top to bottom, so the same copy can be pasted into a note or a message.
 - Words copied anywhere else become a `Text` box, as wide as their longest line (up to 480 canvas units, then they wrap). Mermaid text, an outline and, with its Labs setting on, a list are still read as a diagram, a mind map and sticky notes. More than 4000 characters is refused with `Text is at most 4000 characters. Paste it in parts.`
+- A copy, a duplicate and a paste keep where a shape came from (see Where a shape came from).
 - A cut takes the shapes off the board with the same notice as a delete, so `Undo` is one press away.
 - `Mod+C` with words picked in a panel copies those words, and in a text field all three keys act on the text.
+
+### Links as cards, and dropping things on the board
+
+Paste a web address and it becomes a card: a plain sticky with the page's title and its site under it, which opens the page again. Several addresses, one to a line and nothing else, make a card each, in rows. The title is what the copy says (a link copied from a page brings its words); without one it is read from the address, so `/wiki/Cell_biology` is `Cell biology`, and an address with no readable name shows its site and path. Canvas fetches nothing. The address is cleaned: no user name, password, part after `#`, sign-in or advert fields. At most 100 links at a time.
+
+- One address pasted while one shape with words is selected, and that shape came from nowhere yet, becomes where that shape came from. A notice says `This now opens en.wikipedia.org. Undo takes the link off.` `Paste here` in the right-click menu always makes a card.
+- An address pasted while you are typing in a shape is text, as before, and so is an address among other words.
+- Drop a link from a page, or a Mini Browser tab where the drag reaches the board, and it becomes a card where you let go. Drop selected words and they become a sticky note, with the page they came from when the drag names it. Files are not taken, and a private tab's drag names no address, so it is never taken.
+- While an agent runs on a session board, a drop there is for the agent (see Running the agent from its board).
+- Each of these is one step of `Undo`. A view-only board, Board history and a presentation take none of them.
+
+### Where a shape came from
+
+A shape can remember the page, PDF, note or chat its words came from. Select it by itself and one quiet button shows under it, `Open en.wikipedia.org`, `Open in Reader · p. 12`, `Open the note` or `Open the chat`; it opens the place, at the passage when the words are known. The command menu has the same as `Open where this came from`, and `Forget where this came from` takes it off. It works on a board you can only view.
+
+Link cards, `Quote into Canvas`, and what the Browser, the Reader, Notes and the Agent put on a board have one. On your own board it is kept on the shape. On a board other people can open, only a page's address goes on the shape; a PDF, a note or a chat is about your computer, so its place is kept on this device and nobody else sees a button (`src/shapeSource.ts`, `mini.canvas.sources.v1`, the newest 500).
 
 ### Frames and what they hold
 
@@ -143,7 +160,9 @@ A frame can clip what it holds. Select one or more frames and run `Clip frame co
 
 ### Sticky notes
 
-A `Sticky note` is an ordinary 160 × 160 shape with a blue fill and no outline.
+A `Sticky note` is an ordinary 160 × 160 shape with a blue fill and no outline. The next one you place takes the colour you last gave a sticky note on this device.
+
+To write several in a row, press `Tab` while typing: what you typed is kept, and a new note in the same colour opens for typing to the right. A spot that is taken is passed over, and at the edge of a frame the notes go on in a new row. In an empty note `Tab` leaves the note instead. `Add a sticky note beside this one` in the command menu does the same for a selected note.
 
 ## Connectors
 
@@ -239,10 +258,11 @@ A guide is a thin line drawn on the board while a drag or resize is snapped to a
 
 ### Align and distribute
 
-With two or more shapes selected, align and distribute are in the toolbar's `Arrange` menu, after `Undo` and `Redo`. Align needs two shapes. Distribute needs three, and its buttons stay greyed out until then. Each button has the name in its label and its shortcut in its tooltip.
+With two or more shapes selected, align and distribute are in the toolbar's `Arrange` menu, after `Undo` and `Redo`. Tidy up and align need two shapes. Distribute needs three, and is behind `More…`. Each button has the name in its label and its shortcut in its tooltip.
 
 | Button | Shortcut | What it does |
 | --- | --- | --- |
+| `Tidy up` | `Alt+G` | Puts the shapes in even rows with equal gaps, in the order you read them, from the selection's top-left corner. A row stays a row and a column stays a column. The gap is the one they already use, between 12 and 64 units. It is also in the right-click menu. |
 | `Align left` | `Alt+A` | Moves the selected shapes so their left edges line up with the leftmost edge of the selection. |
 | `Align horizontal centres` | `Alt+H` | Lines up their horizontal centres on the middle of the selection's width. |
 | `Align right` | `Alt+D` | Lines up their right edges with the rightmost edge. |
@@ -252,7 +272,7 @@ With two or more shapes selected, align and distribute are in the toolbar's `Arr
 | `Distribute horizontally` | `Alt+Shift+H` | Evens out the gaps between shapes from left to right. |
 | `Distribute vertically` | `Alt+Shift+V` | Evens out the gaps between shapes from top to bottom. |
 
-These work on the bounding box of each shape as drawn (a rotated shape by its rotated outline), and on shapes in different frames by where they are seen on the board. A frame in the selection moves with its contents, and shapes inside a selected frame are not moved on their own. Connectors in the selection are not aligned: they follow their shapes. Distribute keeps the first and last shape (by centre) where they are and spaces the rest so every gap is equal. Each align or distribute is one undo step. The shortcuts use `Alt`, which is `Option` on a Mac, and are matched by physical key, so they work whatever character `Option` types.
+These work on the bounding box of each shape as drawn (a rotated shape by its rotated outline), and on shapes in different frames by where they are seen on the board. A frame in the selection moves with its contents, and shapes inside a selected frame are not moved on their own. Connectors in the selection are not aligned: they follow their shapes. Distribute keeps the first and last shape (by centre) where they are and spaces the rest so every gap is equal. Each tidy up, align or distribute is one undo step. The shortcuts use `Alt`, which is `Option` on a Mac, and are matched by physical key, so they work whatever character `Option` types.
 
 ### Limits
 
@@ -287,6 +307,8 @@ Below the scope is `Transparent background`, a check item. Off (the default), th
 | `Download SVG` | Saves an SVG file. |
 | `Copy as PNG` | Puts the PNG on the clipboard so it can be pasted into another app. |
 | `Download PowerPoint` | Saves the frames as a PowerPoint file (`.pptx`) that PowerPoint, Keynote, Google Slides and LibreOffice open. It is listed only when what you chose holds a frame, and says how many slides you get. |
+
+`Save to Notes` opens Notes' sheet with the words of what you chose as one Markdown note, and nothing is saved until you press Save there. Frames are headings, stickies and shapes are bullets, text boxes are paragraphs, and a passage with a source is a quote. Under anything that came from somewhere is one line that says where (`> — Source: [Title](address) · via Browser`), as Notes writes it. The note is named for the frame, for the text that heads the selection, or for the board. Shapes with no words are left out, and a board too long for one note says how many notes did not fit. Without a selection the command menu's `Save to Notes` takes the whole board. (`Put in Notes`, a Labs button, is something else: the same sticky living in both apps.)
 
 The three picture items are greyed out when the chosen scope holds nothing to draw. While a PNG is being made, the item you pressed reads `Exporting…` with a small spinner (it stands still when the system asks for less motion), every export item is greyed out so one press makes one file, and the menu keeps its size; the menu closes when the picture is ready. An SVG is written at once, so the menu simply closes. Then a notice at the bottom of the board says how it went, without taking the focus: `Saved as canvas-board.png` (the real file name, see below) or `Copied as PNG.`. It is read out once, politely, and leaves by itself after 5 seconds or with its `Dismiss` button; a problem or the note after a delete takes its place. When nothing could be exported the warning says `Nothing to export. Choose what to export and try again.` (`Nothing to copy. Choose what to copy and try again.` for the clipboard), `Could not export. Try again.`, or for the clipboard `Could not copy the picture here. Download the PNG instead.`
 
@@ -346,7 +368,10 @@ There are no section headings. The menu is one list. When the search box is empt
 | `Select all` (`Mod+A`) | The board has shapes. |
 | `Start from a layout…`, `Add layout: Brainstorm`, `Add layout: Retro`, `Add layout: Flow`, `Add layout: User journey` | You can edit the board. |
 | `Zoom to fit`, `Zoom in`, `Zoom out` | Always (except while presenting). |
-| `Make an app from this`, `Start a session about this` | Something is selected (not while presenting). See [Hand-offs](#hand-offs-to-builder-and-creative-and-from-them). |
+| `Make an app from this`, `Start a session about this`, `Ask the Agent about this` | Something is selected (not while presenting). See [Hand-offs](#hand-offs-to-builder-and-creative-and-from-them). |
+| `Save to Notes` | The board has shapes (not while presenting). |
+| `Open where this came from` | One shape is selected and it came from somewhere. |
+| `Forget where this came from` | The same, and you can edit. |
 | `Open Layers`, `Open Comments`, `Open Inspect`, `Open Workshop`, `Open Chat` | The panel exists for this board and is not already open. `Inspect`, `Workshop` and `Chat` are offered only where those features are on. |
 | `Present frames as slides` | The board has at least one top-level frame. |
 | `Clip frame contents` | You can edit and the selection has a frame that does not clip. |
@@ -389,6 +414,11 @@ same words and icons those apps use ([cross-app flow](../design/cross-app-flow.m
   with them in its prompt box and Creative offers a new Brainstorm with them as starting cards; neither makes anything until the
   person presses the button there. A selection with no words says `Select a frame or shapes with words on them, then try
   again.`; an app that is not installed or is turned off is said in words.
+- `Ask the Agent about this`, under those two, opens the Agent beside the board with the selection attached: its words as an
+  outline, and up to five of the places they came from, each with its source, so the Agent can open and cite them. Nothing is
+  asked until you write your question.
+- The Browser, the Reader, Notes and the Agent put notes on a board the same way Creative and Builder do (next), and each note
+  keeps where it came from. The heading's line reads `From Browser · 24 December 2026`.
 - `Put on a board` in Creative (a session's lanes and cards) or Builder (an app's name, first ask, headings, buttons and fields)
   opens the Canvas and puts it on the open board as one step of Undo: a heading (the title on a line of its own, then one text
   box with `From Creative · 16 December 2026` and, under it, what it is), and a frame per lane or group that has items, side by
@@ -1054,17 +1084,16 @@ When it is on, every frame's name on the board is followed by a small count of t
 - When the count changes, by you or by someone else on the board, it gives one small pulse in the accent colour, so a change made far away is still noticed. With reduced motion it does not pulse.
 - It changes only how the frame's name is drawn. Nothing is written to the board, and it is never printed or exported.
 
-## Even gaps
+## Distances while moving
 
-Even gaps is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Even gaps`; the Canvas also lists it under its own settings as `Labs: Even gaps`.
+While you move a shape, a quiet line on each side shows how far it is from the nearest shape there. Among others in a row or a column it also settles where the space beside it matches a space already there, so you can lay out a row of cards evenly by hand, without opening Distribute.
 
-When it is on, a shape you move among others in a row or a column also snaps to where the space beside it matches a space already there. You can lay out a row of cards evenly by hand, without opening Distribute.
-
-- It snaps halfway between two neighbours, or one more step along a row whose shapes are already evenly spaced, before or after them.
-- While you hold the shape, each equal space is marked end to end in the accent colour with its size, so two spaces read as the same at a glance.
-- Only shapes level with the one you move count: those that overlap it across the row or column.
+- It settles halfway between two neighbours, or one more step along a row whose shapes are already evenly spaced, before or after them.
+- Equal spaces are marked end to end in the accent colour with their size, all along the row, so they read as the same at a glance.
+- Only shapes level with the one you move count: those that overlap it across the row or column, and are near it on the screen.
 - A neighbour's edge or centre that is nearer still wins, and holding the keys that turn snapping off or to the grid turns this off too.
 - It works when the shapes you move are in one frame, or all on the board itself.
+- To turn it off, use `Distances while moving` in the Canvas's own settings, or `Even gaps` in Settings › Labs.
 
 ## Sprout
 
@@ -1262,9 +1291,9 @@ Dot vote is a Labs feature and is off by default. Turn it on in Settings › Lab
 
 Line up is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Line up`; the Canvas also lists it under its own settings as `Labs: Line up`.
 
-When it is on, a loose pile of notes and shapes becomes a neat wall in one step.
+When it is on, `Tidy up` (above) offers other ways to order a loose pile of notes once it has put them in rows.
 
-- Select two or more shapes and choose `Line up in a grid` in `Arrange`, press `Alt+G`, or choose it in the command menu. The shapes glide into a grid in the order you read them, rows top to bottom and each row left to right, from the selection's top-left corner. A row stays a row and a column stays a column; anything else gets at least as many columns as a square would.
+- Select two or more shapes and choose `Tidy up` in `Arrange`, press `Alt+G`, or choose it in the command menu. The shapes glide into a grid in the order you read them, rows top to bottom and each row left to right, from the selection's top-left corner. A row stays a row and a column stays a column; anything else gets at least as many columns as a square would.
 - The spacing is the one the shapes already use (the middle of the gaps between neighbours), kept between 12 and 64 points. Each column is as wide as its widest shape and each row as tall as its tallest.
 - A note at the foot of the board says what moved and offers the other ways: `By colour` puts each colour in its own column, in the order the colours are first read, and `By votes`, while a dot vote's votes are shown, puts the shapes with the most dots first. A way that does not apply is left out. `Put back` returns every shape to where it was before the first line-up.
 - Switching keeps the order read at the start, so `Grid`, `By colour` and `Grid` again lands where it began. Each way is one undo step, and everyone on the board sees the shapes move.
@@ -1386,7 +1415,7 @@ These apply while a text box is open over a shape or connector. Clicking the boa
 | `Escape` | Finish editing and keep the text. It does not cancel the edit. |
 | `Mod+Z`, `Mod+Shift+Z` | Undo or redo typing inside the text box, using the browser's own text history. The board's undo is not used while the text box has focus. |
 
-Other behaviour of editing: a new `Text` shape opens for typing immediately; any other shape opens when you double-click it, and a connector when you double-click the line. Leaving a `Text` shape empty deletes it. Text that is unchanged writes nothing, so it adds no undo step. In a mind map node `Enter` and `Tab` also finish the edit and add a sibling or a child; see the mind map section.
+Other behaviour of editing: a new `Text` shape opens for typing immediately; any other shape opens when you double-click it, and a connector when you double-click the line. Leaving a `Text` shape empty deletes it. Text that is unchanged writes nothing, so it adds no undo step. In a sticky note `Tab` keeps the text and opens the next note beside it. In a mind map node `Enter` and `Tab` also finish the edit and add a sibling or a child; see the mind map section.
 
 
 ### Pointer
@@ -1534,8 +1563,16 @@ These keys apply while the focus is in the text box of the panel or dialog. In e
 | `Enter` in the comment box of `Inspect` | Send the comment. |
 | `Shift+Enter` in the comment box of `Inspect` | New line. |
 | Click or `Shift`+click a name in `Layers` | Select that shape, or add it to or remove it from the selection. |
+| `Up` / `Down` on a row of `Layers` | Go to the row above or below. With `Shift`, select the rows on the way. |
+| `Home` / `End` on a row of `Layers` | Go to the first or the last row. |
+| `Right` on a row of `Layers` | Open a folded frame, or go to the first row in an open one. |
+| `Left` on a row of `Layers` | Fold an open frame, or go to the frame the row is in. |
+| `Enter` or `Space` on a row of `Layers` | Select that shape. |
+| `F2` on a row of `Layers` | Type its name. |
+| `Alt+Up` / `Alt+Down` on a row of `Layers` | Move the shape one place, into a frame it comes to and out at its end. With several selected, all of them. |
+| Drag a row of `Layers` | Move the shape there. `Escape` leaves it where it was. |
 
-The board keys in the Board table above also work while the focus is in the `Layers` list. `Inspect` is behind the Labs setting `Labs: Review round`.
+`Tab` stops once in the `Layers` list, on the row you were last on. The other board keys in the Board table above also work while the focus is there; its arrow keys go from row to row and move no shape. `Inspect` is behind the Labs setting `Labs: Review round`.
 
 
 #### Comment for the Agent (the composer)
@@ -1638,6 +1675,9 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 |---|---|
 | Shapes, tools, connectors, snapping, align and distribute | `apps/canvas/src/App.tsx`, `tools.ts`, `model.ts`, `connector.ts`, `connectorOps.ts`, `snap.ts`, `align.ts`, `Tidy.tsx` |
 | Copy, cut and paste of shapes | `apps/canvas/src/boardClipboard.ts`, `useBoardClipboard.ts` |
+| Links as cards, and drops | `apps/canvas/src/linkCards.ts`, `useBoardDrops.tsx` |
+| Where a shape came from | `apps/canvas/src/shapeSource.ts`, `useShapeSources.tsx`, `edits.ts` (`prepare`) |
+| Save to Notes, Ask the Agent about this | `apps/canvas/src/boardWords.ts` |
 | The right-click menu | `apps/canvas/src/BoardContextMenu.tsx`, `BoardView.tsx` |
 | Changing a shape's kind | `apps/canvas/src/reshape.ts` |
 | A frame round shapes, and off again | `apps/canvas/src/framing.ts`, `edits.ts` (`mixedStages`) |

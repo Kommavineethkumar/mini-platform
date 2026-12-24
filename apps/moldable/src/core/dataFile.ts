@@ -1,0 +1,75 @@
+// A data file the person opens in Play, as a value a script can use: a CSV becomes a list of records, JSON what it holds.
+
+export const DATA_ACCEPT = ".csv,.tsv,.json,.jsonl,.ndjson,.txt,text/csv,application/json";
+export const DATA_MAX_BYTES = 20 * 1024 * 1024;
+
+/** The fields of every line. A quoted field may hold the separator, line breaks and doubled quotes. */
+export function csvFields(text: string, separator: string): string[][] {
+  const out: string[][] = [];
+  let row: string[] = [], field = "", quoted = false, i = 0;
+  const endRow = () => { row.push(field); field = ""; if (row.length > 1 || row[0]) out.push(row); row = []; };
+  for (; i < text.length; i++) {
+    const c = text[i]!;
+    if (quoted) {
+      if (c !== '"') field += c;
+      else if (text[i + 1] === '"') { field += '"'; i++; }
+      else quoted = false;
+    } else if (c === '"' && field === "") quoted = true;
+    else if (c === separator) { row.push(field); field = ""; }
+    else if (c === "\n") endRow();
+    else if (c !== "\r" || text[i + 1] !== "\n") field += c;
+  }
+  if (field || row.length) endRow();
+  return out;
+}
+
+/** The separator the first line uses most, outside quotes: a comma, a semicolon or a tab. */
+export function separatorOf(text: string): string {
+  const line = (text.split(/\r?\n/, 1)[0] ?? "").replace(/"[^"]*"/g, "");
+  const count = (s: string) => line.split(s).length;
+  return [",", ";", "\t"].reduce((best, s) => (count(s) > count(best) ? s : best));
+}
+
+// "007", "+44 20" and "1e5" stay text: they are codes and phone numbers far more often than amounts. So does what a number can't hold.
+const NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
+const cellValue = (s: string): unknown => (NUMBER.test(s) && Math.abs(Number(s)) <= Number.MAX_SAFE_INTEGER ? Number(s) : s);
+
+/** Records named by the first line. A column without a name is "Column 3", and a name used twice gets a number. */
+export function parseCsv(source: string): Record<string, unknown>[] {
+  const text = source.replace(/^\uFEFF/, "");
+  const [head = [], ...lines] = csvFields(text, separatorOf(text));
+  const names: string[] = [];
+  for (let i = 0; i < Math.max(head.length, ...lines.slice(0, 50).map((l) => l.length)); i++) {
+    const base = head[i]?.trim() || `Column ${i + 1}`;
+    let name = base;
+    for (let n = 2; names.includes(name); n++) name = `${base} ${n}`;
+    names.push(name);
+  }
+  return lines.map((l) => Object.fromEntries(names.map((name, i) => [name, cellValue(l[i]?.trim() ?? "")])));
+}
+
+/** What the file holds. Throws in plain words when it can't be read as what its name says it is. */
+export function readData(name: string, text: string): unknown {
+  const kind = /\.([a-z]+)$/i.exec(name)?.[1]?.toLowerCase();
+  const body = text.replace(/^\uFEFF/, "");
+  if (!body.trim()) throw new Error("The file is empty.");
+  if (kind === "json") { try { return JSON.parse(body); } catch { throw new Error("The file is not valid JSON."); } }
+  if (kind === "jsonl" || kind === "ndjson") {
+    return body.split(/\r?\n/).flatMap((line, i) => {
+      if (!line.trim()) return [];
+      try { return [JSON.parse(line) as unknown]; } catch { throw new Error(`Line ${i + 1} is not valid JSON.`); }
+    });
+  }
+  if (kind === "txt") return body;
+  return parseCsv(body);
+}
+
+const RESERVED = new Set("break case catch class const continue default delete do else export extends false finally for function if import in instanceof let new null of return static super switch this throw true try typeof undefined var void while with yield async await".split(" "));
+
+/** A script's name for the file: "Orders 2026.csv" is `orders2026`. */
+export function variableFor(name: string, taken: (n: string) => boolean = () => false): string {
+  const words = name.replace(/\.[a-z]+$/i, "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").split(/[^a-zA-Z0-9]+/).filter(Boolean);
+  const joined = words.map((w, i) => (i ? w[0]!.toUpperCase() + w.slice(1) : /^[A-Z]+$/.test(w) ? w.toLowerCase() : w[0]!.toLowerCase() + w.slice(1))).join("");
+  const id = !joined ? "data" : /^\d/.test(joined) ? `data${joined}` : joined;
+  return RESERVED.has(id) || taken(id) ? `${id}Data` : id;
+}

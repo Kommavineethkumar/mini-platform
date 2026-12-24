@@ -4,6 +4,8 @@ export type Category = typeof categories[number];
 export type Row = Record<string, unknown> & { id: string };
 /** Run one of Capital's actions and read the lists again: whether it worked. With `note`, a change that can be taken back says so with Undo. */
 export type Act = (action: string, input: object, note?: string) => Promise<boolean>;
+/** Run several in order, stopping at the first that fails, and answer how many were saved. They share one note and one Undo. */
+export type ActAll = (steps: { action: string; input: object }[], note: string) => Promise<number>;
 export function filterBacklog(rows: Row[], duration: string, energy: string): Row[] {
   return rows.filter(row => row.status === "open" && (duration === "All" || Number(row.minutes) <= Number(duration)) && (energy === "All" || row.energy === energy));
 }

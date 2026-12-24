@@ -98,7 +98,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
     <SettingGroup id="relay-kind" title="How devices reach this computer" sub="Start Relay to connect devices. Pair with a code or sign in through your own address.">
       {/* Arrow keys choose between the cards, as in any radio group, skipping one the host cannot run; the choice is a
           draft until Save or Start, so moving through them costs nothing. */}
-      <ChoiceGroup label="Tunnel mode" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "var(--sp-25)", padding: "var(--sp-2) 0 var(--sp-3)" }}>
+      <ChoiceGroup label="Tunnel mode" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: "var(--sp-25)", padding: "var(--sp-2) 0 var(--sp-3)" }}>
         {CONNECTION_KINDS.map((k) => (
           <Choice name={k.value} selected={config.mode === k.value} title={k.title} sub={k.value === "named" && namedUnavailable ? NAMED_UNSUPPORTED : k.sub} disabled={blocked || (k.value === "named" && namedUnavailable)}
             onClick={() => { if (config.mode !== k.value) { change({ mode: k.value }); setToken(""); } }} />

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Card, DateTimeField, Icon, KV, Pill, Select, Sheet, Table, Who, textPx } from "@mini/kit";
+import { Button, Card, DateTimeField, Icon, KV, Pill, Select, Sheet, Table, Who } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, Page, confirmDialog, run, useBusy, useResource, PageHead } from "../kitx";
 import { ROLE_LABEL, can, type OrgRole } from "../perms";
@@ -30,7 +30,7 @@ export function Offboarding() {
           <>
             <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
               <div class="cap">Scheduled</div>
-              {scheduled.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Nobody is being offboarded.</div> : (
+              {scheduled.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Nobody is being offboarded.</div> : (
                 <TableRows keys={scheduled.map((m) => m.userId)}><Table label="Scheduled offboarding" rows={scheduled} columns={[
                   { key: "who", title: "Person", render: (m) => <Who name={m.name} sub={m.email} /> },
                   { key: "at", title: "Access ends", width: 160, render: (m) => m.offboardAt ? fmtTime(m.offboardAt) : <span class="muted">Not set</span> },

@@ -27,7 +27,19 @@ export class FakeRoom {
     return row;
   });
   remove = vi.fn(async (id: string) => { this.rows = this.rows.filter((r) => r.id !== id); this.tell(); });
-  batch = vi.fn(async () => {});
+  /** As the room does it on this device: in order, each against the version it was read at, and told of as it lands. */
+  batch = vi.fn(async (ops: { op: "set" | "del"; id: string; value?: unknown; ifSeq?: number }[], o?: { onApplied?: (i: number, seq: number) => void }): Promise<void> => {
+    let refused = false;
+    for (const [i, op] of ops.entries()) {
+      if (op.ifSeq !== undefined && op.ifSeq !== (this.get(op.id)?.seq ?? 0)) { refused = true; continue; }
+      const seq = ++this.seq;
+      const rest = this.rows.filter((r) => r.id !== op.id);
+      this.rows = op.op === "del" ? rest : [...rest, { id: op.id, value: op.value, seq }];
+      o?.onApplied?.(i, seq);
+    }
+    this.tell();
+    if (refused) throw new Error("Someone else changed it.");
+  });
   subscribe = () => () => {};
   close = () => {};
 }
@@ -65,6 +77,8 @@ export const lab = {
   /** What the installed apps can do. */
   actions: [] as { id: string }[],
   openView: vi.fn(),
+  /** What an intent answers. */
+  sendIntent: vi.fn(async (_req: unknown): Promise<unknown> => ({ ok: true, handler: null })),
   /** The shell's toast. Left out, the host has none, and what it would say is spoken in the page. */
   toast: undefined as ((text: string, action?: string) => void) | undefined,
   onCommand: undefined as ((c: { name: string; args?: unknown }) => void) | undefined,
@@ -75,6 +89,13 @@ export const lab = {
   mine: new FakeRoom({}),
   replies: new RepliesFake({}),
   busy: new RepliesFake({}),
+  which: new RepliesFake({}),
+  talk: new RepliesFake({}),
+  /** Set to refuse the room of what to talk about, or to keep it from opening. */
+  talkError: undefined as Error | undefined,
+  talkOpens: undefined as Promise<void> | undefined,
+  /** Set to refuse the room of the times people ask about. */
+  whichError: undefined as Error | undefined,
   /** Set to refuse the busy times' room. */
   busyError: undefined as Error | undefined,
   /** Set to refuse the answers' room. */
@@ -120,6 +141,7 @@ export const sdkMock = (real: object) => ({
       lab.onViewParams.add(cb);
       return () => { lab.onViewParams.delete(cb); };
     },
+    intents: { send: (req: unknown) => lab.sendIntent(req) },
     collab: {
       room: async (name: string) => {
         lab.opened.push(name);
@@ -131,6 +153,15 @@ export const sdkMock = (real: object) => ({
         if (name === "schedule-busy") {
           if (lab.busyError) throw lab.busyError;
           return lab.busy;
+        }
+        if (name === "schedule-talk") {
+          await lab.talkOpens;
+          if (lab.talkError) throw lab.talkError;
+          return lab.talk;
+        }
+        if (name === "schedule-which-time") {
+          if (lab.whichError) throw lab.whichError;
+          return lab.which;
         }
         if (lab.privateError) throw lab.privateError;
         return lab.mine;
@@ -180,7 +211,12 @@ export function setUp(now: number, width = 1200) {
   lab.mine = new FakeRoom({ key: "private", kind: "personal", label: { workspace: "Me" }, self: me });
   lab.replies = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
   lab.busy = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
+  lab.which = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
+  lab.talk = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
+  lab.talkError = undefined;
+  lab.talkOpens = undefined;
   lab.repliesError = undefined;
+  lab.whichError = undefined;
   lab.busyError = undefined;
   lab.opened = [];
   lab.privateError = undefined;
@@ -191,6 +227,7 @@ export function setUp(now: number, width = 1200) {
   lab.apps = [];
   lab.actions = [];
   lab.openView.mockReset();
+  lab.sendIntent.mockReset().mockResolvedValue({ ok: true, handler: null });
   lab.toast = undefined;
   root = document.createElement("div");
   document.body.append(root);

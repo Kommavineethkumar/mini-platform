@@ -54,6 +54,20 @@ describe("whatNeedsMe", () => {
     expect(whatNeedsMe({ meId: ME, today, tasks: [], notifications: [], approvals: 0 }).items).toEqual([]);
   });
 
+  it("lists a hand-over once: its note joins the assignment, and is marked read with it", () => {
+    const body = "Handed over to @{u1}.\nWhere it stands: Half done";
+    const both = [
+      note("gave", { kind: "task", taskId: "a", commentId: "k1", body, createdAt: 6 }),
+      note("as", { kind: "task_assigned", taskId: "a", assignee: `user:${ME}`, createdAt: 5 }),
+      note("ask", { kind: "task", taskId: "a", commentId: "k2", body: "@{u1} is it blue?", createdAt: 7 }),
+    ];
+    const r = whatNeedsMe({ meId: ME, today, tasks: [], notifications: both });
+    expect(keys(r)).toEqual(["n:ask", "n:as"]);
+    expect(r.items[1]).toMatchObject({ also: ["gave"] });
+    const read = both.map((n) => (n.id === "as" ? { ...n, readAt: 9 } : n));
+    expect(keys(whatNeedsMe({ meId: ME, today, tasks: [], notifications: read }))).toEqual(["n:ask", "n:gave", "n:as"]);
+  });
+
   it("lists a due task that a notice points at once: the notice, with the due date on it", () => {
     const r = whatNeedsMe({ meId: ME, today, tasks: [task("a", "2026-12-09"), task("z", "2026-12-12")], notifications: [
       note("as", { kind: "task_assigned", taskId: "a", assignee: `user:${ME}` }),
@@ -97,6 +111,18 @@ describe("whatNeedsMe", () => {
     expect(keys(r)).toEqual(["n:p1", "n:p2", "n:m1b", "n:m2", "n:k1", "n:k2", "n:a2"]);
     expect(r.items.find((x) => x.key === "n:m1b")).toMatchObject({ also: ["m1"] });
     expect(r.items.find((x) => x.key === "n:a2")).toMatchObject({ also: [] });
+  });
+
+  it("adds one line for unread messages, without the conversations a mention already names", () => {
+    const chat = (id: string, unread: number, who = ME) => ({ id, mine: [{ address: `user:${who}` as const, unread, readSeq: 0 }] }) as never;
+    const r = whatNeedsMe({ meId: ME, today, tasks: [task("late", "2026-12-01")], conversations: [chat("c1", 4), chat("c2", 2), chat("c3", 1), chat("c4", 0), chat("c5", 9, "u2")],
+      notifications: [note("m1", { kind: "message", conversationId: "c1", messageId: "x1", createdAt: 5 })] });
+    expect(keys(r)).toEqual(["t:late", "n:m1", "unread"]);
+    expect(r.waiting).toBe(3);
+    expect(r.items.at(-1)).toMatchObject({ unread: { count: 3, conversations: 2 } });
+    // With one conversation, the button goes straight to it. With nothing unread there is no line.
+    expect(whatNeedsMe({ meId: ME, today, tasks: [], notifications: [], conversations: [chat("c2", 2)] }).items).toEqual([{ type: "unread", key: "unread", unread: { count: 2, conversations: 1, conversation: "c2" } }]);
+    expect(whatNeedsMe({ meId: ME, today, tasks: [], notifications: [], conversations: [chat("c4", 0)] }).items).toEqual([]);
   });
 
   it("offers chips only when there is more than one kind, counts what still waits, and filters", () => {

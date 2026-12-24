@@ -9,6 +9,9 @@
 .kin-loose > li { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm, 24px); padding: 0 0 0 var(--sp-2); color: var(--sb-label3); font-size: var(--fs-meta); }
 .kin-loose .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0; border: 0; background: none; color: var(--sb-label2); font-size: inherit; text-align: left; }
 
+/* The Cue sheet, the phone's home and Rooms on a tablet draw it outside the sidebar, where the sidebar's colours are not set. */
+.cs-mini, .ph-card, .tr-card { --sb-label: var(--ink); --sb-label2: var(--ink2); --sb-label3: var(--muted); --sb-fill: var(--hover); --sb-fill2: color-mix(in srgb, var(--ink) 7.5%, transparent); --sb-fill3: color-mix(in srgb, var(--ink) 11%, transparent); --sb-sep: var(--hair); --sb-accent: var(--accent); }
+
 /* ---- the miniature ------------------------------------------------------------------------------------------------------- */
 .rm-mini { position: relative; display: grid; gap: 1.5px; grid-template-rows: 1fr; padding: 3px; border-radius: 11px; /* style-ok: the miniature draws panes at about a tenth of their size, below the token scale */
   background: color-mix(in srgb, var(--rm-color, var(--sb-accent)) 10%, var(--sb-fill)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rm-color, var(--sb-accent)) 26%, transparent); }
@@ -55,11 +58,13 @@
 .rm-rename { flex: 1; min-width: 0; font: inherit; color: var(--sb-label); background: var(--sb-fill2); border: 0; border-radius: var(--r-sm); padding: 1px var(--sp-1); box-shadow: inset 0 0 0 1px var(--sb-accent); }
 
 .rm-save, .rm-ghost, .rm-add, .rm-all, .rm-link { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 22px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); font-size: var(--fs-meta); }
-.rm-save { background: var(--sb-accent); color: var(--sb-on-accent, #fff); }
+.rm-save { background: var(--accent-fill); color: var(--on-accent); }
+.rm-save:hover { filter: brightness(1.07); }
 .rm-ghost, .rm-add, .rm-all { background: transparent; color: var(--sb-label2); }
 .rm-ghost:hover, .rm-add:hover, .rm-all:hover { background: var(--sb-fill2); color: var(--sb-label); }
 .rm-add, .rm-all { margin: 0 var(--sp-2); justify-content: flex-start; }
-.rm-link { padding: 0; min-height: 0; background: none; color: var(--sb-accent); }
+.rm-link { padding: 0; min-height: 0; background: none; color: var(--accent-text); }
+.rm-link:hover { text-decoration: underline; text-underline-offset: 2px; }
 
 .rm-suggest { margin: 0 var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-lg); background: color-mix(in srgb, var(--sb-accent) 10%, var(--sb-fill)); color: var(--sb-label); display: flex; flex-direction: column; gap: var(--sp-15); }
 .rm-suggest .acts { display: flex; gap: var(--sp-15); }
@@ -111,7 +116,7 @@
 
 /* ---- Kin (lab; ROOMS-SPEC.md 3.8): a quiet mark on rows that have kin, and a tab's thread listed under its row ---------- */
 .rm-kin-mark { display: inline-flex; align-items: center; color: var(--sb-label3); }
-.rm-kin-rel { color: var(--sb-accent); font-size: var(--fs-meta); white-space: nowrap; }
+.rm-kin-rel { color: var(--accent-text); font-size: var(--fs-meta); white-space: nowrap; }
 /* While a thread is shown, the rows that are not part of it step back; nothing is hidden or moved. */
 .rm-body[data-kin] .sb-item.dim { opacity: .5; transition: opacity var(--dur-fast) var(--ease); }
 .rm-kin { margin: var(--sp-05) var(--sp-2) var(--sp-1) var(--sp-4); padding: var(--sp-1); border-radius: var(--r-md); background: var(--sb-fill); box-shadow: inset 0 0 0 1px var(--sb-sep); }
@@ -132,7 +137,7 @@
 .rm-kin-list[data-long] > .rm-kin-here { padding-left: calc(var(--sp-1) + var(--sp-2) * var(--rm-kin-d, 0)); }
 .rm-kin-here .w { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .rm-kin-here .t { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: var(--fw-semibold); }
-.rm-kin-here .sb-meta { color: var(--sb-accent); font-size: var(--fs-meta); }
+.rm-kin-here .sb-meta { color: var(--accent-text); font-size: var(--fs-meta); }
 /* A thread longer than what is listed: a quiet line under the list says how many are left out. Not an item, not focusable. */
 .rm-kin-more { margin: var(--sp-05) 0 0; padding: 0 var(--sp-1); color: var(--sb-label3); font-size: var(--fs-meta); }
 /* Under the list: that line, and "Show all 15" / "Show fewer" beside it (a ghost button reached by Tab, not by the arrows). */

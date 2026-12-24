@@ -1,0 +1,335 @@
+import { checkWidgetData } from "@mini/sdk";
+import { parseKeptList } from "@mini/sdk/kept";
+import { createTestHost } from "@mini/sdk/testing";
+import { checkActionPreview } from "@mini/types/actionPreview";
+import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherAction, type LauncherItem } from "@mini/types/launcher";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import manifest from "../manifest.json";
+import { addDays } from "../src/days";
+import type { Cover, Photo } from "../src/photos";
+import worker, { type Actions, type Undo } from "../src/worker";
+import { misfit, type Schema } from "./schema";
+
+const NOW = new Date(2026, 11, 24, 10, 0), TODAY = "2026-12-24";
+let host: ReturnType<typeof createTestHost>, restore: () => void;
+let muted = false;
+const notify = () => { if (muted) throw new Error("not now"); return {}; };
+beforeEach(() => { muted = false; host = createTestHost({ manifest, now: NOW, kv: { money: { v: 1, currency: "EUR" } }, caps: { notify } }); restore = host.clock.install(); });
+afterEach(() => restore());
+
+/** Runs an action as the host does and holds its answer to the manifest. No answer may hold a picture. */
+async function run<K extends keyof Actions>(action: K, input: Actions[K]["input"]): Promise<Actions[K]["output"]> {
+  const out = await host.run<Actions[K]["output"]>(worker, action, input);
+  const schema = manifest.actions.find((a) => a.id === action)?.output;
+  if (!action.includes("widget") && !action.includes("launcher")) expect(misfit(out, (schema ?? {}) as Schema), action).toBeNull();
+  expect(JSON.stringify(out)).not.toContain("data:image");
+  return out;
+}
+const undo = (u: Undo | undefined) => host.run(worker, u?.action ?? "", u?.input);
+const add = async (name: string, x: Partial<Actions["belongings.add.v1"]["input"]> = {}) => (await run("belongings.add.v1", { name, ...x })).thing;
+const list = () => run("belongings.list.v1", {});
+const names = async () => (await list()).things.map((t) => t.name);
+const get = async (id: string) => (await run("belongings.get.v1", { id })).thing;
+const keys = (prefix: string) => [...host.kv.keys()].filter((k) => k.startsWith(prefix));
+const picture = (mark: string) => ({ photo: `data:image/jpeg;base64,/9j/${mark}`, thumb: `data:image/jpeg;base64,/9j/${mark}s` });
+const addPhoto = (id: string, mark: string) => run("belongings.photo.add.v1", { id, ...picture(mark) });
+const cover = (id: string) => (host.kv.get(`cover:${id}`) as Cover | undefined)?.url.slice(-2);
+
+describe("the manifest", () => {
+  it("describes exactly the actions the worker has, with previews that hold", () => {
+    expect(manifest.actions.map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
+    for (const a of manifest.actions) {
+      if (a.sideEffect === "none") continue;
+      expect(checkActionPreview((a as { preview?: unknown }).preview, a.input), a.id).toMatchObject({ ok: true });
+    }
+    expect(launcherCommandsOf(manifest).map((c) => c.id)).toEqual(["find", "add"]);
+  });
+});
+
+describe("writing down and changing", () => {
+  it("adds with a name alone, or with everything, and takes it back", async () => {
+    await add("Ring");
+    const r = await run("belongings.add.v1", { name: "Washing machine", place: "Kitchen", maker: "Bosch", model: "WAN", serial: "FD 1", bought: "2026-03-10", from: "Currys", price: 449.5, returnDays: 30, warrantyMonths: 24, notes: "x" });
+    expect(r.thing).toMatchObject({ line: "Warranty until Mar 2028 · Kitchen", price: 449.5, returnUntil: "2026-04-09", warrantyUntil: "2028-03-10", underWarranty: true, canReturn: false, photos: 0 });
+    expect(await list()).toMatchObject({ summary: "2 things", currency: "EUR", decided: true, places: ["Kitchen"], deleted: 0, counts: { have: 2, warranty: 1 } });
+    await undo(r.undo);
+    expect(await names()).toEqual(["Ring"]);
+  });
+  it("refuses with a sentence", async () => {
+    await expect(host.run(worker, "belongings.add.v1", {})).rejects.toThrow("Give it a name");
+    await expect(host.run(worker, "belongings.add.v1", undefined)).rejects.toThrow("Give it a name");
+    await expect(add("Laptop", { warrantyMonths: 24 })).rejects.toThrow("Say when it was bought");
+    await expect(run("belongings.update.v1", { id: "nope", name: "x" })).rejects.toThrow("not in the list any more");
+    expect(keys("thing:")).toEqual([]);
+  });
+  it("changes only what is given, and changes it back exactly", async () => {
+    const { id } = await add("Laptop", { place: "Study", bought: "2025-01-10", price: 100, warrantyMonths: 24, returnUntil: "2025-02-01", serial: "A" });
+    const before = host.kv.get(`thing:${id}`);
+    const r = await run("belongings.update.v1", { id, name: "Work laptop", place: "", price: 0, bought: "2025-02-10", warrantyUntil: "2028-01-01", returnDays: 14, serial: "B" });
+    expect(r.thing).toMatchObject({ name: "Work laptop", warrantyUntil: "2028-01-01", returnUntil: "2025-02-24", serial: "B" });
+    expect(r.thing).not.toHaveProperty("place");
+    await undo(r.undo);
+    expect(host.kv.get(`thing:${id}`)).toEqual(before);
+  });
+  it("keeps both changes when two are made at the same moment", async () => {
+    const { id } = await add("Drill");
+    await Promise.all([run("belongings.update.v1", { id, place: "Garage" }), run("belongings.update.v1", { id, serial: "9" }), run("belongings.lend.v1", { id, to: "Ana" })]);
+    expect(await get(id)).toMatchObject({ place: "Garage", serial: "9", lent: { to: "Ana" } });
+  });
+  it("holds up to 1000 things, and stays quick with them", async () => {
+    for (let i = 0; i < 1000; i++) host.kv.set(`thing:x${i}`, { v: 1, id: `x${i}`, name: `Thing ${i}`, place: `Room ${i % 12}`, notes: "n".repeat(300), photos: [], past: [], ...(i % 5 ? {} : { warranty: { on: "2027-01-10" } }) });
+    await expect(add("One more")).rejects.toThrow("holds up to 1000 things");
+    const at = performance.now();
+    await host.run(worker, "belongings.widget.coming.v1", {});
+    expect(performance.now() - at).toBeLessThan(500);
+    expect(checkLauncherScreen(await run("belongings.launcher.find.v1", {}))).toBeNull();
+  });
+  it("leaves junk in storage alone", async () => {
+    for (const [i, v] of [null, 5, "x", [], { id: "a" }].entries()) { host.kv.set(`thing:${i}`, v); host.kv.set(`bin:${i}`, v); host.kv.set(`cut:${i}`, v); }
+    host.kv.set("money", "gold");
+    expect(await list()).toMatchObject({ things: [], decided: false });
+    expect(await run("belongings.deleted.v1", {})).toEqual({ deleted: [] });
+    expect(checkWidgetData(await run("belongings.widget.coming.v1", {}))).toBeNull();
+  });
+});
+
+describe("answering", () => {
+  beforeEach(async () => {
+    await add("Washing machine", { maker: "Bosch", place: "Kitchen", bought: "2026-03-10", from: "Currys", price: 449, warrantyMonths: 24, serial: "FD 9907" });
+    await add("Drill", { place: "Garage", warrantyUntil: "2025-01-01" });
+    await run("belongings.lend.v1", { name: "drill", to: "Ana", since: "2026-11-03" });
+  });
+  it("says everything about one thing", async () => {
+    expect((await run("belongings.get.v1", { name: "bosch wash" })).answer)
+      .toBe("Washing machine (Bosch). Place: Kitchen. Under warranty until 10 March 2028. Bought on 10 March 2026 from Currys for €449. Serial number: FD 9907.");
+    expect((await run("belongings.get.v1", { name: "drill" })).answer).toBe("Drill. Lent to Ana since 3 November 2026. Place: Garage. The warranty ended on 1 January 2025.");
+    await run("belongings.returned.v1", { name: "drill" });
+    const back = await run("belongings.get.v1", { name: "drill" });
+    expect(back.answer).toContain("Not lent out; Ana gave it back on 24 December 2026.");
+    expect(back.pastLoans).toEqual([{ to: "Ana", since: "2026-11-03", returned: TODAY }]);
+    await expect(run("belongings.get.v1", { name: "piano" })).rejects.toThrow("There is nothing called “piano”.");
+  });
+  it("searches, filters and limits", async () => {
+    expect(await run("belongings.search.v1", { query: "9907" })).toMatchObject({ count: 1, things: [{ name: "Washing machine" }] });
+    expect(await run("belongings.search.v1", { filter: "lent" })).toMatchObject({ count: 1, things: [{ name: "Drill" }], summary: "2 things, 1 lent out" });
+    expect(await run("belongings.search.v1", { limit: 1 })).toMatchObject({ count: 2, things: [{ name: "Drill" }], places: ["Garage", "Kitchen"] });
+    await expect(host.run(worker, "belongings.search.v1", { filter: "blue" })).rejects.toThrow("warranty, lent, returnable or gone");
+  });
+  it("lists what is coming up, and goes on to the next day by itself", async () => {
+    await add("Boots", { returnUntil: "2026-12-24" });
+    expect((await run("belongings.coming.v1", {})).coming).toMatchObject([{ name: "Boots", kind: "return", text: "Return by today" }]);
+    host.clock.set(new Date(2026, 11, 25, 0, 1));
+    expect(await run("belongings.coming.v1", {})).toEqual({ today: "2026-12-25", coming: [] });
+  });
+  it("adds up for the insurance, in the person's currency", async () => {
+    await run("belongings.gone.v1", { name: "Drill" });
+    expect(await run("belongings.insurance.v1", {})).toMatchObject({ currency: "EUR", total: 449, count: 1, unpriced: 0, places: [{ place: "Kitchen", total: 449 }] });
+    const r = await run("belongings.currency.set.v1", { currency: "jpy" });
+    expect((await run("belongings.insurance.v1", {})).text).toContain("Total: ¥449");
+    await undo(r.undo);
+    expect((await list()).currency).toBe("EUR");
+    await expect(run("belongings.currency.set.v1", { currency: "XYZ" })).rejects.toThrow("three letters");
+  });
+});
+
+describe("lending", () => {
+  it("lends, corrects, gives back, and undoes each of them", async () => {
+    const { id } = await add("Drill");
+    const before = host.kv.get(`thing:${id}`);
+    const lent = await run("belongings.lend.v1", { id, to: "Ana", since: "2026-12-01", back: "2026-12-20" });
+    const after = host.kv.get(`thing:${id}`);
+    const changed = await run("belongings.lend.v1", { id, to: "Tom", since: "2026-12-02", back: "", change: true });
+    expect(changed.thing.lent).toEqual({ to: "Tom", since: "2026-12-02" });
+    await undo(changed.undo);
+    expect(host.kv.get(`thing:${id}`)).toEqual(after);
+    const back = await run("belongings.returned.v1", { id, on: "2026-12-22" });
+    const returned = host.kv.get(`thing:${id}`);
+    await undo(back.undo);
+    expect(host.kv.get(`thing:${id}`)).toEqual(after);
+    // Going on with a loan can itself be taken back.
+    await run("belongings.returned.v1", { id, on: "2026-12-22" });
+    await undo((await run("belongings.lend.v1", { id, to: "Ana", since: "2026-12-01" })).undo);
+    expect(host.kv.get(`thing:${id}`)).toEqual(returned);
+    await undo(back.undo);
+    await undo(lent.undo);
+    expect(host.kv.get(`thing:${id}`)).toEqual(before);
+    await expect(run("belongings.lend.v1", { to: "Ana" })).rejects.toThrow("Say which thing");
+  });
+});
+
+describe("photos", () => {
+  it("keeps each under its own key, up to 4, and only counts them in answers", async () => {
+    const { id } = await add("Fridge");
+    for (const m of ["A1", "B2", "C3", "D4"]) await addPhoto(id, m);
+    expect((await get(id)).photos).toBe(4);
+    expect(keys(`photo:${id}/`)).toHaveLength(4);
+    expect(cover(id)).toBe("1s");
+    expect(JSON.stringify(host.kv.get(`thing:${id}`))).not.toContain("data:");
+    await expect(addPhoto(id, "E5")).rejects.toThrow("has 4 photos, the most it can hold");
+    expect(keys("photo:")).toHaveLength(4);
+  });
+  it("refuses what is not a small JPEG", async () => {
+    const { id } = await add("Fridge"), p = picture("A1");
+    for (const photo of ["https://example.com/a.jpg", "data:image/svg+xml,<svg/>", `${p.photo}${"A".repeat(500_000)}`, undefined]) await expect(host.run(worker, "belongings.photo.add.v1", { id, ...p, photo })).rejects.toThrow("JPEG picture under 350 KB");
+    await expect(host.run(worker, "belongings.photo.add.v1", { id, ...p, thumb: `${p.thumb}${"A".repeat(9000)}` })).rejects.toThrow("under 8 KB");
+    await expect(addPhoto("nope", "A1")).rejects.toThrow("not in the list");
+    expect(keys("photo:")).toEqual([]);
+  });
+  it("shows another one in the list, removes and brings back", async () => {
+    const { id } = await add("Fridge");
+    const a = await addPhoto(id, "A1"), b = await addPhoto(id, "B2");
+    const first = await run("belongings.photo.first.v1", { id, photo: b.photo });
+    expect(cover(id)).toBe("2s");
+    await undo(first.undo);
+    expect(cover(id)).toBe("1s");
+    const gone = await run("belongings.photo.remove.v1", { id, photo: a.photo });
+    expect([gone.thing.photos, cover(id)]).toEqual([1, "2s"]);
+    expect(await run("belongings.deleted.v1", {})).toEqual({ deleted: [{ id: a.photo, kind: "photo", name: "Fridge", when: "Deleted today" }] });
+    await undo(gone.undo);
+    expect([(await get(id)).photos, cover(id), (host.kv.get(`photo:${id}/${a.photo}`) as Photo).url.slice(-2)]).toEqual([2, "1s", "A1"]);
+    await undo(a.undo); await undo(b.undo);
+    expect([(await get(id)).photos, cover(id)]).toEqual([0, undefined]);
+    await expect(run("belongings.photo.remove.v1", { id, photo: a.photo })).rejects.toThrow("not there any more");
+  });
+});
+
+describe("deleting", () => {
+  it("brings a thing back with its photos and loans", async () => {
+    const { id } = await add("Drill", { place: "Garage" });
+    await addPhoto(id, "A1");
+    await run("belongings.lend.v1", { id, to: "Ana" });
+    const before = host.kv.get(`thing:${id}`);
+    const r = await run("belongings.delete.v1", { name: "drill" });
+    expect(await list()).toMatchObject({ things: [], deleted: 1 });
+    await undo(r.undo);
+    expect(host.kv.get(`thing:${id}`)).toEqual(before);
+    expect([keys("bin:"), keys("photo:").length, cover(id)]).toEqual([[], 1, "1s"]);
+    await expect(run("belongings.restore.v1", { id })).rejects.toThrow("already back");
+  });
+  it("deletes for good after 30 days, or when asked, and leaves nothing behind", async () => {
+    const old = await add("Old"), kept = await add("Kept"), cut = await addPhoto(kept.id, "K1");
+    await addPhoto(old.id, "A1"); const second = await addPhoto(old.id, "B2");
+    await run("belongings.photo.remove.v1", { id: old.id, photo: second.photo });
+    await run("belongings.delete.v1", { id: old.id });
+    await expect(run("belongings.restore.v1", { id: second.photo })).rejects.toThrow("Bring back “Old” first");
+    host.clock.set(new Date(2027, 0, 23, 10));
+    await add("Something"); // 30 days: still there
+    expect(keys(`photo:${old.id}/`)).toHaveLength(2);
+    host.clock.set(new Date(2027, 0, 24, 10));
+    await add("Something else");
+    expect([...host.kv.keys()].filter((k) => k.includes(old.id) || k.includes(second.photo))).toEqual([]);
+    await run("belongings.photo.remove.v1", { id: kept.id, photo: cut.photo });
+    expect(await run("belongings.deleted.clear.v1", {})).toEqual({ cleared: 1 });
+    expect([keys("photo:"), keys("cut:"), keys("bin:"), keys("cover:")]).toEqual([[], [], [], []]);
+    expect(await names()).toEqual(["Kept", "Something", "Something else"]);
+  });
+  it("keeps what is sold or gone apart, and takes that back", async () => {
+    await add("TV", { price: 100, warrantyUntil: "2027-01-01" });
+    const r = await run("belongings.gone.v1", { name: "TV" });
+    expect(r.thing).toMatchObject({ gone: TODAY, underWarranty: false });
+    expect((await list()).counts).toEqual({ have: 0, warranty: 0, lent: 0, returnable: 0, gone: 1 });
+    expect(await run("belongings.gone.v1", { name: "TV" })).not.toHaveProperty("undo");
+    await undo(r.undo);
+    expect((await list()).counts).toMatchObject({ have: 1, warranty: 1, gone: 0 });
+  });
+});
+
+describe("the widget and the launcher", () => {
+  const widget = async () => { const w = await run("belongings.widget.coming.v1", {}); expect(checkWidgetData(w)).toBeNull(); return w; };
+  it("shows what ends soon and what is lent, and says so when there is nothing", async () => {
+    expect(checkWidgetData(manifest.widgets[0]?.preview)).toBeNull();
+    expect(await widget()).toMatchObject({ kind: "empty", empty: { text: "Nothing written down yet. Open Belongings to add the first thing." } });
+    const drill = await add("Drill");
+    expect(await widget()).toMatchObject({ kind: "empty", empty: { text: "Nothing to return, no warranty ending soon and nothing lent out." }, glance: { text: "Nothing coming up" } });
+    await run("belongings.lend.v1", { id: drill.id, to: "Ana", since: "2026-11-03" });
+    await add("Boots", { returnUntil: "2026-12-30" });
+    const w = await widget();
+    expect(w).toMatchObject({ subtitle: "1 coming up, 1 lent out", items: [{ title: "Boots", subtitle: "Return by 30 Dec" }, { title: "Drill", subtitle: "Lent to Ana since 3 Nov", action: { label: "It's back" } }] });
+    const action = w.items?.[1]?.action;
+    await host.run(worker, action?.id ?? "", action?.input);
+    expect((await get(drill.id)).lent).toBeUndefined();
+  });
+  it("says one thing once, and how many more there are", async () => {
+    const drill = await add("Drill");
+    await run("belongings.lend.v1", { id: drill.id, to: "Ana", since: "2026-11-03", back: "2026-12-20" });
+    expect((await widget()).items).toHaveLength(1);
+    for (let i = 0; i < 20; i++) await add(`Thing ${i}`, { returnUntil: addDays(TODAY, i % 14) });
+    expect(await widget()).toMatchObject({ footer: { text: "9 more" }, glance: { text: "21 coming up" } });
+  });
+  it("finds a thing in the launcher and copies its serial number", async () => {
+    expect(checkLauncherScreen(await run("belongings.launcher.find.v1", {}))).toBeNull();
+    await add("Washing machine", { serial: "FD 9907", bought: "2026-03-10", warrantyMonths: 24, notes: "Manual\nin the drawer", price: 449 });
+    const drill = await add("Drill");
+    await run("belongings.lend.v1", { id: drill.id, to: "Ana" });
+    const all = await run("belongings.launcher.find.v1", {}) as { items: LauncherItem[] };
+    expect(checkLauncherScreen(all)).toBeNull();
+    const actions = all.items.flatMap((i) => i.actions as LauncherAction[]);
+    for (const a of actions) expect(launcherActionAllowed(manifest, a), a.title).toBe(true);
+    const found = await run("belongings.launcher.find.v1", { query: "9907" }) as { items: LauncherItem[] };
+    expect(found.items).toMatchObject([{ title: "Washing machine", subtitle: "Warranty until Mar 2028", actions: [{ do: "open" }, { do: "copy", text: "FD 9907" }] }]);
+    expect(found.items[0]?.detail?.facts).toEqual(expect.arrayContaining([{ label: "Warranty", value: "Until 10 March 2028" }, { label: "Serial number", value: "FD 9907" }, { label: "Price", value: "€449" }]));
+  });
+});
+
+describe("on Notes' shelf", () => {
+  const NOTES = { actor: { kind: "app" as const, appId: "dev.mini.notes" } };
+  const shelf = async (input = {}) => {
+    const r = await host.run<Actions["belongings.kept.list.v1"]["output"]>(worker, "belongings.kept.list.v1", input, NOTES);
+    expect(misfit(r, (manifest.actions.find((a) => a.id === "belongings.kept.list.v1")?.output ?? {}) as Schema)).toBeNull();
+    expect(parseKeptList(JSON.parse(JSON.stringify(r)))).toEqual(r);
+    return r;
+  };
+  it("lists the name, place and warranty, and never a serial number, a price or who has it", async () => {
+    const w = await add("Washing machine", { place: "Kitchen", serial: "FD 9907", price: 449, bought: "2026-03-10", warrantyMonths: 24 });
+    const drill = await add("Drill"); await run("belongings.lend.v1", { id: drill.id, to: "Ana" });
+    const ring = await add("Ring"); await run("belongings.gone.v1", { id: ring.id });
+    const r = await shelf();
+    expect(r).toEqual({ sources: [{ id: "belongings", label: "Belongings", icon: "box", count: 2, private: true }], total: 2, items: [
+      { id: drill.id, source: "belongings", title: "Drill", open: { view: "main", params: { thing: drill.id } } },
+      { id: w.id, source: "belongings", title: "Washing machine", snippet: "Kitchen · Warranty until Mar 2028", open: { view: "main", params: { thing: w.id } } },
+    ] });
+    expect(JSON.stringify(r)).not.toMatch(/9907|449|Ana/);
+    expect((await shelf({ query: "kitchen" })).items.map((i) => i.title)).toEqual(["Washing machine"]);
+    expect(await shelf({ limit: 1 })).toMatchObject({ total: 2, nextCursor: "1" });
+    await expect(shelf({ limit: "x" })).rejects.toThrow("limit must be");
+  });
+  it("answers nobody but Notes acting for the person", async () => {
+    await add("Ring");
+    const others: Parameters<typeof host.run>[3][] = [{ actor: { kind: "user" } }, { actor: { kind: "agent", runId: "r", appId: "dev.mini.agent" } }, { actor: { kind: "app", appId: "dev.other" } }, { ...NOTES, task: "run_1" }];
+    for (const caller of others) {
+      expect(await host.run(worker, "belongings.kept.list.v1", {}, caller)).toEqual({ sources: [], items: [], total: 0 });
+    }
+  });
+});
+
+describe("the morning reminder", () => {
+  const SELF = { actor: { kind: "app" as const, appId: "dev.mini.belongings" }, settings: { remind: true, remindAt: "09:00" } };
+  type Caller = Parameters<typeof host.run>[3];
+  const remind = (caller: Caller = SELF) => host.run<{ sent: boolean; text?: string }>(worker, "belongings.remind.v1", {}, caller);
+  const said = () => host.calls.filter((c) => c.capability === "notify").map((c) => c.args);
+  it("says one thing a day, opens the app when pressed, and says nothing on a day with nothing due", async () => {
+    expect(await remind()).toEqual({ sent: false });
+    const boots = await add("Boots", { returnUntil: "2026-12-26" });
+    expect(await remind()).toEqual({ sent: true, text: "Something can be returned until Saturday" });
+    expect(await remind()).toEqual({ sent: false });
+    expect(said()).toEqual([{ text: "Something can be returned until Saturday", deliver: true, view: { viewId: "main" } }]);
+    host.clock.advance(86_400_000);
+    expect(await remind()).toMatchObject({ text: "Something can be returned until tomorrow" });
+    await run("belongings.gone.v1", { id: boots.id }); host.clock.advance(86_400_000);
+    expect(await remind()).toEqual({ sent: false });
+  });
+  it("runs only for the app itself, and only while it is on", async () => {
+    await add("Boots", { returnUntil: "2026-12-26" });
+    const others: Caller[] = [{ ...SELF, actor: { kind: "user" } }, { ...SELF, actor: { kind: "agent", runId: "r", appId: "dev.mini.agent" } }, { ...SELF, actor: { kind: "app", appId: "dev.other" } }, { ...SELF, task: "run_1" }];
+    for (const caller of others) await expect(remind(caller)).rejects.toThrow("Only Belongings itself");
+    expect(await remind({ ...SELF, settings: {} })).toEqual({ sent: false });
+    expect(said()).toEqual([]);
+  });
+  it("may be said again when it could not be shown", async () => {
+    await add("Boots", { returnUntil: "2026-12-26" });
+    muted = true;
+    await expect(remind()).rejects.toThrow("not now");
+    muted = false;
+    expect(await remind()).toMatchObject({ sent: true });
+  });
+});
