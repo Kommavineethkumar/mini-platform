@@ -5,7 +5,7 @@ import type { Context } from "@mini/types";
 import { DashError, asDashError, type ActivityRow, type HostApi, type PressOptions, type RequestsResult } from "./client";
 import { ACTIVITY_CAP, INVOKE_CAP, heard, libraryTarget, pressRefused, refusedAccess, stoppedPart, takenIn, takenLine, tileNeeds, type AccessWord, type FollowedCap, type Taken, type TakenRecord } from "./core/accessTaken";
 import { applyMap } from "./core/mapping";
-import { normalizeWidgetData, emptyData, undoAnswer } from "./core/data";
+import { normalizeWidgetData, emptyData, nothingChanged, undoAnswer } from "./core/data";
 import { DOC_KEY, MAX_ITEMS, addInstance, appKey, defaultDoc, dropUnusedCustoms, newCustom, placeFromCatalog, reconcilePristine, removeInstance, sanitizeDoc, setInput, setOrder, setSize, setTileStyle, uid, upsertCustom, toTop } from "./core/doc";
 import { NotYet, firstAnswer, stillComing } from "./core/firstAnswer";
 import type { Cols } from "./core/grid";
@@ -881,7 +881,7 @@ export class Store {
       const output = await this.host.invokePerson(a.id, a.input ?? {});
       this.refresh(instId);
       this.refreshBeside(instId);
-      const back = a.undo ?? (a.done ? await this.undoOf(a.id, output) : undefined);
+      const back = a.done && !nothingChanged(output) ? (await this.undoOf(a.id, output)) ?? a.undo : undefined;
       if (a.done) this.say(a.done, "check", undefined, back ? () => { void this.runAction(instId, { id: back.id, input: back.input, label: "Undo" }); } : undefined);
       return true;
     } catch (e) { this.say(asDashError(e).message, "warn"); return false; }

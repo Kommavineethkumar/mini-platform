@@ -80,7 +80,7 @@ What `add` made is only known once it is made, so there the action itself says h
 },
 ```
 
-Mini offers Undo beside `done` when `action` is one of your own app's actions and is not `external`. This works for buttons and tick boxes too; an `undo` on the button itself comes first. Without a `done` nothing is said, so there is no Undo either.
+Mini offers Undo beside `done` when `action` is one of your own app's actions and is not `external`. This works for buttons and tick boxes too, and there the answer's `undo` comes before the one on the button, since your action knows what was there. When the press changed nothing (it was done already), answer `undo: null`, so that Undo does not take away what was there before. Without a `done` nothing is said, so there is no Undo either.
 
 An action may take its time (asking a model, fetching a page). After about two seconds the box clears by itself, says that it was sent, and takes the next line while yours goes on. If it fails later, Mini says why and gives the words back.
 
