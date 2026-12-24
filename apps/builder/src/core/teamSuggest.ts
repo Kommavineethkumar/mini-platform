@@ -5,6 +5,7 @@ import { asksSentence } from "./capabilities";
 import { appCapabilities } from "./generate";
 import { MAX_CHANGED, MAX_QUESTION, type TeamApp, type TeamPage } from "./teamApps";
 import { MAX_BEFORE, type TeamBase, type TeamOrigin } from "./teamBase";
+import { askLineOf } from "./teamTodo";
 import type { AppDraft, CapDraft, Draft } from "./types";
 
 /** The app that this copy can be suggested for: one that a teammate shows, here and now. */
@@ -40,7 +41,7 @@ const TAKEN = /^(?:Use|Add what is new in) version \d+ from /;
  *  starts with version 1, so what comes after that is what they changed in it. */
 export function whatChanged(app: AppDraft | undefined, since = 1, most = MAX_QUESTION): string {
   const after = app?.turns.slice(since, app.head + 1) ?? [], whole = after.map((t) => TAKEN.test(t.ask) && t.ask.startsWith("Use")).lastIndexOf(true);
-  const asks = after.slice(whole + 1).filter((t) => t.status === "done" && !TAKEN.test(t.ask)).map((t) => t.ask.replace(/\s+/g, " ").trim().replace(/[.!]+$/, "")).filter(Boolean);
+  const asks = after.slice(whole + 1).filter((t) => t.status === "done" && !TAKEN.test(t.ask)).map((t) => askLineOf(t.ask)).filter(Boolean);
   let note = "";
   // Whole asks only, the newest of them when there are more than fit.
   for (const ask of asks.reverse()) {

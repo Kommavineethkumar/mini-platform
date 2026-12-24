@@ -34,7 +34,7 @@ it("shares, reads, updates and stops, and leaves no words in a room or on a read
   expect(amy.kv.keys().filter((k) => k.includes("chat-copy-"))).toEqual([]);
   // The person's own chat stays a note on her device.
   expect(await mine.device.read("mine")).toEqual({ [first.id]: { chat: "c1", sent: ["t0", "t1"], kept: [] } });
-  expect(team.everything()).not.toContain("c1\"");
+  expect(team.everything()).not.toContain('"c1"');
 
   const next = await updateChat(mine, first.id, parcel(says("Is Tuesday right?", "No, Wednesday.")));
   await calm();

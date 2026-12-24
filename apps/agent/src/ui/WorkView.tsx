@@ -3,7 +3,8 @@
 // or Turn down for what waits for the owner.
 import { Button, Empty, Icon, Pill, Skeleton, ago } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { firstControl, useKeepFocusRef } from "./keyFocus";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ACCEPTS_FROM, MAX_AT_ONCE_LIMIT, REMOTE_SOURCES, RESULTS_RULES, START_RULES, WORK_SOURCES, appIdOf, normTag, resolveRules, taskHasTag, type AcceptsFrom, type ResolvedRules, type ResultsRule, type StartRule, type WorkRule, type WorkSourceId, type WorkTask } from "../core/work";
 import { MAX_REPORT, workLine } from "../core/work-run";
 import type { Conversation } from "../core/types";
@@ -433,7 +434,8 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
     <section class="ag-mail-bot" aria-label="Scheduled runs waiting for you">
       <header>
         <h3><Icon name="clock" size={14} /> Scheduled runs waiting for you</h3>
-        {!loadFailed && !checking && <Pill kind="agent">{runs.length}</Pill>}
+        {!loadFailed && !checking && <Pill kind={runs.length ? "agent" : "neutral"}>{runs.length}</Pill>}
+        <span style={{ flex: 1 }} />
         {!loadFailed && <Button size="sm" disabled={busy || checking} onClick={check}>Check scheduled runs</Button>}
       </header>
       {checking && <p role="status">Checking scheduled runs…</p>}
@@ -467,6 +469,8 @@ function untagged(tag: string | undefined, t: WorkTask): string | null {
   return tag && !taskHasTag(t, tag) ? tag : null;
 }
 
+const WORK_ROW = ".ag-mail-list > li";
+
 export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewBot?: () => void }) {
   const roster = s.convs.filter(x => x.bot);
   const botIds = roster.map(x => x.id).sort();
@@ -490,6 +494,15 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
     void load();
     return () => { live = false; checkWork.current = () => {}; };
   }, [c, rosterKey]);
+  // Start, Dismiss, Post and Turn down take their row or their own buttons with them: the keyboard goes on to the row that
+  // follows, else the one before, else to the page's own Check.
+  const kept = useRef<HTMLElement | null>(null);
+  const keep = useKeepFocusRef<HTMLDivElement>(({ row, at }) => {
+    const page = kept.current;
+    const rows = [...page?.querySelectorAll<HTMLElement>(WORK_ROW) ?? []];
+    return firstControl([row, ...rows.slice(Math.max(0, at)), rows[at - 1], page]);
+  }, { rows: WORK_ROW, only: WORK_ROW });
+  const page = useCallback((el: HTMLDivElement | null) => { kept.current = el; keep(el); }, [keep]);
   const work = s.work;
   const freshWork = useRef<UiState["work"]>();
   const fresh = !!work && !work.loading && !work.error && !opening.failed;
@@ -504,17 +517,17 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
   // Making a bot is offered wherever the page is empty for want of one.
   const make = onNewBot && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onNewBot}>New bot</Button>;
   const noBots = !s.convs.some((x) => x.bot);
-  if (opening.failed) return <div class="ag-scroll"><div class="ag-mail">
+  if (opening.failed) return <div ref={page} class="ag-scroll"><div class="ag-mail">
     {scheduled}
     <p role="alert">Could not open Agent Work. Checking again will not move any assignment.</p>
     <Button size="sm" disabled={opening.checking} onClick={() => checkWork.current()}>Check again</Button>
   </div></div>;
-  if (!work || (work.loading && !rows.length)) return <div class="ag-scroll"><div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /></div></div>;
-  if (!work.team) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="Team work only" sub="Bots take tasks on team boards in a team workspace. On a personal board, assign a task to a bot from Board." action={noBots ? make : undefined} /></div>;
-  if (!rows.length && !work.error) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="No bots yet" sub="This is where the tasks bots took from team boards show. Make a bot and turn on Can take work." action={make} /></div>;
+  if (!work || (work.loading && !rows.length)) return <div ref={page} class="ag-scroll"><div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /></div></div>;
+  if (!work.team) return <div ref={page} class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="Team work only" sub="Bots take tasks on team boards in a team workspace. On a personal board, assign a task to a bot from Board." action={noBots ? make : undefined} /></div>;
+  if (!rows.length && !work.error) return <div ref={page} class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="No bots yet" sub="This is where the tasks bots took from team boards show. Make a bot and turn on Can take work." action={make} /></div>;
   const lastConfirmed = work.loading || !!work.error;
   return (
-    <div class="ag-scroll mini-settle-sm">
+    <div ref={page} class="ag-scroll mini-settle-sm">
       <div class="ag-mail">
         {scheduled}
         <div class="ag-mail-bar">

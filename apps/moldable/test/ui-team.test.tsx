@@ -8,9 +8,12 @@ import { Session } from "../src/core/session";
 import { listPages, savePage } from "../src/pages";
 import type { TeamAccess } from "../src/services";
 import { openTeamBook, type TeamBook } from "../src/teamBook";
+import { openTeamPins } from "../src/teamPins";
+import { openTeamViews } from "../src/teamViews";
+import { App } from "../src/ui/App";
 import { Notebook } from "../src/ui/Notebook";
 import { makeProps } from "./surface-fixtures";
-import { device, portal, teamScope } from "./teamNet";
+import { device, miniItems, portal, teamScope } from "./teamNet";
 import { click, menuItem, mount, must, settle } from "./ui-helpers";
 
 let net: ReturnType<typeof portal>, kim: TeamBook, current: ReturnType<typeof mount> | undefined;
@@ -25,7 +28,7 @@ async function open({ role = "member" as CollabRole, workspace = "Design", mine 
   const dev = device(teamScope(role, "Sam", workspace), net), ran = vi.fn(async () => "file");
   const team: TeamAccess = {
     where: () => ({ key: dev.scope().key, name: dev.scope().label.workspace }), onWhere: (f) => dev.onScope(f),
-    open: () => openTeamBook(dev), session: () => new Session({ readFile: ran }), ...over,
+    open: () => openTeamBook(dev), openViews: () => openTeamViews(dev), openPins: () => openTeamPins(dev), session: () => new Session({ readFile: ran }), ...over,
   };
   const t = makeProps({ team });
   for (const p of mine) await savePage(t.store, p);
@@ -193,13 +196,13 @@ describe("a notebook in a team", () => {
     expect(said(".mo-peek")).not.toContain("my own view");
   });
 
-  it("shows who is here and where they write", async () => {
+  it("shows where a teammate writes, and leaves who is here to Mini", async () => {
     const { ui, id, parts } = await plan();
     await act(async () => { kim.at(id, parts[1]); await new Promise((r) => setTimeout(r, 100)); });
-    expect(said(".presence-stack")).toContain("K");
+    expect(ui.q(".presence-stack")).toBeNull();
     expect(said(`[data-part="${parts[1]}"]`)).toContain("Kim is writing here");
     expect(said(`[data-part="${parts[0]}"]`)).not.toContain("writing here");
-    expect(said('[role="option"][aria-selected="true"] .sf-opt-sub')).toBe("Kim is here");
+    expect(said("nav")).not.toContain("Kim");
     await act(() => must(ui.q(`[data-part="${parts[1]}"] textarea`)).focus());
     await saved();
     expect(kim.writer(id, parts[1])?.name).toBe("Sam");
@@ -504,5 +507,112 @@ describe("a notebook in a team", () => {
     await act(async () => dev.setScope(other));
     await settle();
     expect(said("nav")).toContain("Shared with Research");
+  });
+});
+
+describe("the page on show, named to Mini", () => {
+  /** Moldable whole, so that a link finds its own way to the notebook. */
+  async function app({ role = "member" as CollabRole, over = {} as Partial<TeamAccess>, link = "" } = {}) {
+    const dev = device(teamScope(role, "Sam"), net), items = miniItems();
+    if (link) items.link(link);
+    const team: TeamAccess = { where: () => ({ key: dev.scope().key, name: "Design" }), onWhere: (f) => dev.onScope(f), open: () => openTeamBook(dev), openViews: () => openTeamViews(dev), openPins: () => openTeamPins(dev), session: () => new Session(), items, ...over };
+    const t = makeProps({ team });
+    await savePage(t.store, own("Diary", "Dear diary"));
+    current = mount(<App services={t.services} />);
+    await settle();
+    return { ...t, ui: current, dev, items };
+  }
+  const shown = async (what: () => unknown) => { for (let i = 0; i < 200 && !what(); i++) await settle(); expect(what()).toBeTruthy(); await settle(); };
+
+  it("names only a shared page, by its title, while it is on screen", async () => {
+    const id = await kim.share({ title: "Plan", snippets: [newSnippet("text", "one")] }), items = miniItems();
+    const { ui, services } = await open({ over: { items } });
+    expect(heading()).toBe("Diary");
+    expect(items.named).toBeNull();
+    await click(ui.byText('[role="option"]', "Plan"));
+    await settle();
+    expect(items.named).toEqual({ key: id, title: "Plan" });
+    type(ui.q(".sf-toolbar input"), "Plan B");
+    await saved();
+    expect(items.named).toEqual({ key: id, title: "Plan B" });
+    await act(async () => items.look(false));
+    expect(items.named).toBeNull();
+    await act(async () => items.look(true));
+    expect(items.named).toEqual({ key: id, title: "Plan B" });
+    await click(ui.byText('[role="option"]', "Diary"));
+    await settle();
+    expect(items.named).toBeNull();
+    await click(ui.byText('[role="option"]', "Plan B"));
+    await settle();
+    ui.unmount();
+    expect(items.named).toBeNull();
+    // Nothing of the person's own was ever said.
+    expect(JSON.stringify(items.said)).not.toMatch(/Diary|p_/);
+    expect(services.team).toBeDefined();
+  });
+
+  it("offers Mini's discussion once there is one to open", async () => {
+    const items = miniItems();
+    await plan(undefined, { over: { items } });
+    expect(button("Discuss")).toBeUndefined();
+    await act(async () => items.inform({ available: true, comments: 2, unread: 1, resolved: false }));
+    const talk = must(must(current).q('[aria-label="Discuss, 2 messages"]'));
+    await click(talk);
+    expect(items.discuss).toHaveBeenCalledTimes(1);
+    await click(must(current).byText('[role="option"]', "Diary"));
+    await settle();
+    expect(must(current).q('[aria-label^="Discuss"]')).toBeNull();
+  });
+
+  it("opens a teammate's link that came before the app and its room were ready", async () => {
+    const id = await kim.share({ title: "Plan", snippets: [newSnippet("text", "one")] });
+    let ready = () => {};
+    const wait = new Promise<void>((done) => { ready = done; }), dev = device(teamScope("member", "Sam"), net);
+    await app({ link: id, over: { open: async () => { await wait; return openTeamBook(dev); } } });
+    await shown(() => must(current).q(".sf-nb"));
+    expect(must(current).q("main main")?.textContent).not.toContain("no longer shared");
+    ready();
+    await shown(() => heading() === "Plan");
+  });
+
+  it("keeps what was being typed when a link opens another page", async () => {
+    const id = await kim.share({ title: "Plan", snippets: [newSnippet("text", "one")] });
+    const { ui, items, store, services } = await app();
+    await act(async () => { await services.session.saveTool({ id: "mine", title: "Mine", source: "1", enabled: false }); });
+    await click(ui.byText('[role="tab"]', "Tools"));
+    await shown(() => ui.q(".sf-tool-edit textarea"));
+    type(ui.q(".sf-tool-edit textarea"), "half a view");
+    await act(async () => items.link(id));
+    await shown(() => heading() === "Plan");
+    await click(ui.byText('[role="option"]', "Diary"));
+    await click(ui.q(".sf-prose"));
+    type(ui.q("textarea.sf-edit"), "half a sentence");
+    await act(async () => items.link(id));
+    await shown(() => heading() === "Plan");
+    await click(ui.byText('[role="tab"]', "Tools"));
+    await shown(() => ui.q(".sf-tool-edit textarea"));
+    expect((ui.q(".sf-tool-edit textarea") as HTMLTextAreaElement).value).toBe("half a view");
+    await saved();
+    expect((await listPages(store))[0].snippets[0].source).toBe("half a sentence");
+  });
+
+  it("says so when a link leads to nothing here, and never to a page of the person's own", async () => {
+    const { ui, items, store } = await app();
+    const diary = (await listPages(store))[0].id;
+    for (const key of ["w_gone", diary, "../../x"]) {
+      await act(async () => items.link(key));
+      await shown(() => ui.host.textContent?.includes("That page is no longer shared"));
+      expect(heading()).toBeUndefined();
+      expect(items.named).toBeNull();
+    }
+    await click(ui.byText('[role="option"]', "Diary"));
+    expect(heading()).toBe("Diary");
+    await act(async () => { net.status("offline"); items.link("w_gone"); });
+    await shown(() => ui.host.textContent?.includes("That page is not on this device yet"));
+  });
+
+  it("says where to go when a link is opened in a personal workspace", async () => {
+    const { ui } = await app({ link: "w_abc", over: { where: () => null } });
+    await shown(() => ui.host.textContent?.includes("That page is shared with a team"));
   });
 });

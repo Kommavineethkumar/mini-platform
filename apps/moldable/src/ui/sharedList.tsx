@@ -1,14 +1,7 @@
 // What the page list says about the pages a team shares.
 import { Button, Spinner } from "@mini/kit";
-import type { TeamBook } from "../teamBook";
 import type { SharedPages } from "./PageList";
 import type { Team } from "./useTeam";
-
-function here(book: TeamBook, id: string): string | undefined {
-  if (book.waiting(id)) return "Waiting for a connection";
-  const people = book.people(id);
-  return !people.length ? undefined : people.length === 1 ? `${people[0].name} is here` : `${people[0].name} and ${people.length - 1} more are here`;
-}
 
 export function sharedList(team: Team, onNew: () => void): SharedPages {
   const { book } = team, status = book?.status;
@@ -24,7 +17,7 @@ export function sharedList(team: Team, onNew: () => void): SharedPages {
   }
   const offline = status === "offline", look = !book.canWrite;
   return {
-    team: team.name, pages: book.pages, about: (id) => here(book, id), onNew: look ? undefined : onNew,
+    team: team.name, pages: book.pages, about: (id) => (book.waiting(id) ? "Waiting for a connection" : undefined), onNew: look ? undefined : onNew,
     status: (offline || look) && (
       <p class="sf-muted" role="status">{!look ? "You are offline. Your changes are kept on this device." : offline ? "You are offline. You can still read these pages." : "You can read these pages. Your access is view only."}</p>
     ),

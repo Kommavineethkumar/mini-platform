@@ -2,7 +2,7 @@ import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, sourceView } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
-import { readFraction, readPercent, timeLeft, wordsLeftByPage } from "./readingProgress";
+import { progressLine, readFraction, timeLeft, wordsLeftByPage } from "./readingProgress";
 import { Button, Dialog, EmptyState, Icon, inProjectFirst, inProjectLabel, inShell, Kbd, LinkButton, Sheet, Spinner, Toggle, useProjectHere } from "@mini/kit";
 import { activeContext, api, explain, sameWorkspace } from "./api";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
@@ -14,7 +14,7 @@ import { isPdfPath, openTarget, placeTarget, requirePdfPath } from "./policy";
 import { citeWithWeb, documentCapture, keptAboutView, passageSource, shareText, textWithWeb } from "./notesHandoff";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
 import { RecentList, useRemoveRecent } from "./RecentList";
-import { Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
+import { markCurrent, Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
 import { ariaKeys, matchKey, shownKeys, type CommandId } from "./keys";
 import { CopySourceError, ReaderSession, type DocState } from "./session";
 import { copyHeld, libraryTarget } from "./accessTaken";
@@ -25,6 +25,8 @@ import { usePlaces } from "./usePlaces";
 import { pagesWords, selectedPages, selectionOn } from "./selectionPages";
 import { arrivalQuote, useArrival } from "./useArrival";
 import { dropLeftRow, useOpenPdfs } from "./useOpenPdfs";
+import { bookmarkWords } from "./bookmarks";
+import { BookmarkList, useBookmarks } from "./useBookmarks";
 import { openRowId } from "./openPdfs";
 import { gravityLab } from "./placeLight";
 import { useGravityPlace } from "./placePane";
@@ -108,6 +110,8 @@ function useSession() {
 const selectionText = () => { try { return String(window.getSelection() ?? ""); } catch { return ""; } };
 /** The Reader's setting "Copy text as paragraphs": on unless the person turned it off. */
 const paragraphsOn = () => { try { return (mini.settings as { copyParagraphs?: unknown } | undefined)?.copyParagraphs !== false; } catch { return true; } };
+/** Read to the end and no text found: pictures of pages. A text that failed to read is not one. */
+const isScan = (st: DocState) => st.textless && !st.textFailed;
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
 /** The Portal as the signed-in person, when this workspace has an account; null keeps Reader a plain PDF reader. */
@@ -135,6 +139,8 @@ export function App() {
   const [sidebar, setSidebar] = useState(false);
   const [tab, setTab] = useState<"outline" | "pages" | "results">("outline");
   const [findOpen, setFindOpen] = useState(false);
+  /** Find opened the side panel for its results: closing Find closes it again. */
+  const findBroughtSide = useRef(false);
   // Presentation belongs to this document and this opening, even if the person exits and immediately tries again.
   const [presented, setPresented] = useState<{ generation: number; visit: number } | null>(null);
   const presentVisit = useRef(0);
@@ -160,6 +166,7 @@ export function App() {
   const recent = currentRecent() ? recentRead?.documents ?? [] : [];
   /** Taking a PDF off Continue reading, and its Undo (set below, every render). */
   const recentNow = useRef<ReturnType<typeof useRemoveRecent> | null>(null);
+  const marksNow = useRef<ReturnType<typeof useBookmarks> | null>(null);
   const loadRecent = useCallback((context: ReturnType<typeof activeContext>) => {
     const request = { context };
     recentRequest.current = request;
@@ -245,13 +252,14 @@ export function App() {
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
 
-  const view = effectiveView(prefs.view, width);
+  const view = effectiveView(prefs.view, width, isScan(s));
   const reading = effectiveMode(prefs.mode, miniTheme);
   const model = s.model;
   /** The reading view may show a preview while a long book is still being read; search and the agent wait for the full model. */
   const reflowModel = model ?? s.preview;
   // Words still to read from each page on, once the whole text is in (a preview would undercount).
   const wordsLeft = useMemo(() => (model && !model.partial && model.pages.length === s.pages ? wordsLeftByPage(model.pages, s.pages) : null), [model, s.pages]);
+  const readLine = progressLine(s.page, s.pages, timeLeft(wordsLeft?.[s.page - 1] ?? 0));
   const pageLabels = useMemo(() => reflowModel?.pages.map((page) => page.label) ?? null, [reflowModel]);
   const ready = s.status === "ready";
   const presenting = ready && presented?.generation === s.generation && view === "page";
@@ -515,6 +523,7 @@ export function App() {
     const offCmd = mini.on("command", ({ name, args }) => {
       if (live && name === "toast.action") {
         const action = (args as { action?: unknown } | undefined)?.action;
+        marksNow.current?.pressed(action);
         if (!homeRef.current?.pressed(action)) recentNow.current?.pressed(action);
         return;
       }
@@ -544,7 +553,7 @@ export function App() {
       const doc = rootRef.current?.ownerDocument, focused = doc?.activeElement;
       const generation = session.state.generation;
       L.findOpen = true; setFindOpen(true);
-      if (widthRef.current >= 760) { setTab("results"); L.sidebar = true; setSidebar(true); }
+      if (widthRef.current >= 760) { if (!L.sidebar) findBroughtSide.current = true; setTab("results"); L.sidebar = true; setSidebar(true); }
       setTimeout(() => {
         const field = findRef.current;
         if (!field || session.state.generation !== generation || doc?.activeElement !== focused) return;
@@ -552,11 +561,11 @@ export function App() {
         field.select();
       }, 0);
     },
-    toggleReflow: () => change({ view: effectiveView(prefsRef.current.view, widthRef.current) === "reflow" ? "page" : "reflow" }),
+    toggleReflow: () => change({ view: effectiveView(prefsRef.current.view, widthRef.current, isScan(session.state)) === "reflow" ? "page" : "reflow" }),
     selectionText,
     gotoBlock: (id: string) => { blockTarget.current = id; return true; },
     leaving: (page: number) => jump.leave(page),
-    view: () => effectiveView(prefsRef.current.view, widthRef.current),
+    view: () => effectiveView(prefsRef.current.view, widthRef.current, isScan(session.state)),
     mode: () => effectiveMode(prefsRef.current.mode, miniThemeRef.current),
   });
   const widthRef = useRef(width); widthRef.current = width;
@@ -1121,7 +1130,10 @@ export function App() {
     layers.current.findOpen = false;
     setFindOpen(false);
     setFindText("");
+    // The results panel came with Find and goes with it; one the person opened, or turned to another tab, stays.
+    if (findBroughtSide.current && tab === "results") { layers.current.sidebar = false; setSidebar(false); }
   };
+  useEffect(() => { if (!sidebar) findBroughtSide.current = false; }, [sidebar]);
   const [findComposing, setFindComposing] = useState(false);
   const findComposition = useRef(false);
   const markFindComposition = (on: boolean) => { findComposition.current = on; setFindComposing(on); };
@@ -1146,6 +1158,11 @@ export function App() {
   // Before the new count shows: an Enter pressed as soon as it does must not be set back to the first match.
   useLayoutEffect(() => { liveCursor.current = 0; setCursor(0); }, [model, query]);
   const jumpHit = useCallback((h: SearchHit) => { jump.leave(h.page, "find"); blockTarget.current = h.blockId; session.goto(h.page); }, []);
+  // The match Find is at stands out from the others in the reading view, as it does on the pages.
+  useLayoutEffect(() => {
+    const pane = scroller.current, hit = reflowOn ? found.hits[cursor] : undefined;
+    if (pane && reflowOn) markCurrent(pane, hit ? { blockId: hit.blockId, nth: found.hits.slice(0, cursor).filter((h) => h.blockId === hit.blockId).length } : null);
+  }, [found, cursor, reflowOn]);
   const chooseReflowHit = (index: number) => {
     const hit = found.hits[index];
     if (!hit) return false;
@@ -1262,6 +1279,9 @@ export function App() {
     take: (path) => { home.endUndo(); setRecent((r) => (r?.documents ? { ...r, documents: r.documents.filter((d) => d.path !== path) } : r)); },
   });
   recentNow.current = removal;
+  const bookmarks = useBookmarks({ session, label: (page) => pageLabels?.[page - 1] || String(page), say, problem: setNotice, moves: home.moves });
+  marksNow.current = bookmarks;
+  const bookmarked = bookmarks.pages.includes(s.page);
   const openRecent = (path: string) => { if (currentRecent()) void openByPath(path); };
   const pathVisitCurrent = (path: TypedPdfPath) => path.visit === commentsContextVisit.current && sameWorkspace(path.context, activeContext());
   const retryOpening = (generation: number) => {
@@ -1433,6 +1453,7 @@ export function App() {
     toggleSidebar: () => { const L = layers.current; L.sidebar = !L.sidebar; setSidebar(L.sidebar); },
     find: () => ui.current.focusFind(),
     present: () => present("key"),
+    bookmark: () => void bookmarks.toggle(),
     print: openPrint,
     properties: openProperties,
     saveCopy: saveACopy,
@@ -1558,6 +1579,8 @@ export function App() {
     tab, onTab: setTab, outline: s.outline, outlineRead: s.outlineRead, textFailed: s.textFailed,
     chapter, query, textReady: !!model || s.textless, progress: progress || "Reading the text…",
     onPage: onSidePage, onClose: () => setSidebar(false), onFind: () => ui.current.focusFind(), pagesPanel,
+    bookmarks: <BookmarkList current={s.page} onPage={onSidePage} onRemove={(n) => void bookmarks.remove(n)}
+      rows={bookmarks.pages.map((page) => ({ page, label: pageLabels?.[page - 1] || String(page), words: bookmarkWords(page, s.outline, model) }))} />,
   };
   const barHidden = !chrome && ready && !popover && !sidebar && !findOpen;
 
@@ -1590,7 +1613,7 @@ export function App() {
         <Reflow model={reflowModel} title={s.title} query={query} fontPx={prefs.fontPx} lineHeight={prefs.lineHeight} incomplete={s.textFailed} lit={labs.lit} terms={termIndex} onTable={labs.on.tables ? labs.tables.showBlock : undefined} notes={marks} team={teamReading} />
       </>;
       if (s.textFailed) return <div class="center"><Icon name="doc" size={22} /><p role="status">Reader couldn't prepare the text for this PDF.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
-      if (s.textless) return <div class="center"><Icon name="doc" size={22} /><p><b>No selectable text.</b> This PDF looks like a scan, and the Reader does not run OCR, so there is nothing to reflow.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
+      if (s.textless) return <div class="center"><Icon name="doc" size={22} /><p><b>No text to show.</b> This PDF looks like a scan: each page is a picture.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
       return <div class="center" role="status"><Spinner size={18} /><p>{progress || "Preparing readable text…"}</p></div>;
     }
     if (s.status !== "ready" || !session.doc) return null;
@@ -1635,7 +1658,7 @@ export function App() {
         <div class="lg findbar" role="search" data-mini-region="find-bar" data-mini-region-label="Find bar"><span class="lg-filter" aria-hidden="true" /><span class="lg-overlay" aria-hidden="true" /><span class="lg-specular" aria-hidden="true" />
           <div class="lg-body">
             <Icon name="search" size={14} />
-            <input ref={findRef} value={findText} placeholder={model || view === "page" ? "Find in PDF" : progress || "Preparing text…"} aria-label="Find in PDF" disabled={view !== "page" && !model && !s.textless}
+            <input ref={findRef} spellcheck={false} value={findText} placeholder={model || view === "page" ? "Find in PDF" : progress || "Preparing text…"} aria-label="Find in PDF" disabled={view !== "page" && !model && !s.textless}
               onCompositionStart={() => markFindComposition(true)}
               onCompositionEnd={(e) => {
                 if (!findComposition.current) return;
@@ -1681,6 +1704,7 @@ export function App() {
           <button type="button" role="menuitem" onClick={() => { setPopover(""); fileInput.current?.click(); }}><Icon name="folder" size={14} />Open file…</button>
           <button type="button" role="menuitem" disabled={!model || sendingToAgent} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
           <button type="button" role="menuitem" disabled={!model || savingToNotes} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {notesHasSelection ? "selection" : "page"} to Notes</button>
+          {bookmarks.can && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("bookmark")} onClick={() => { setPopover(""); void bookmarks.toggle(); }}><Icon name="bookmark" size={14} />{bookmarked ? "Remove bookmark" : "Bookmark this page"}</button>}
           <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
           {study.lab && <button type="button" role="menuitem" onClick={() => {
             setPopover("");
@@ -1836,9 +1860,9 @@ export function App() {
       {ready && !presenting && jump.page !== null && !labs.back && !recall.round && (
         <JumpBackButton api={jump} label={pageLabels?.[jump.page - 1] || String(jump.page)} after={() => scroller.current?.focus({ preventScroll: true })} />
       )}
-      {ready && !presenting && s.pages > 1 && (
+      {ready && !presenting && (bookmarked || (s.pages > 1 && readLine)) && (
         <p class="readleft" data-mini-region="reading-progress" data-mini-region-label="Reading progress">
-          {readPercent(s.page, s.pages)} read{wordsLeft && timeLeft(wordsLeft[s.page - 1] ?? 0) ? ` · ${timeLeft(wordsLeft[s.page - 1] ?? 0)}` : ""}
+          {bookmarked && <span class="kept"><Icon name="bookmark" size={12} />Bookmarked</span>}{s.pages > 1 && readLine}
         </p>
       )}
       {/* After the stage, so it paints over the pages without a layer of its own. */}

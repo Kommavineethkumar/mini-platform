@@ -49,8 +49,8 @@ export function makeSpace() {
         windows.add(heard);
         const batch = async (ops: Op[]) => {
           await Promise.resolve();
-          if (!at.capabilities.canWrite) throw Object.assign(new Error("read only"), { code: "collab_forbidden" });
-          if (refuse) throw Object.assign(new Error("refused"), { code: refuse });
+          if (!at.capabilities.canWrite) throw Object.assign(new Error("read only"), { code: "x", collabCode: "collab_forbidden" });
+          if (refuse) throw Object.assign(new Error("refused"), { code: "x", collabCode: refuse });
           batches.push({ by: me, ops });
           write(key, me, ops);
         };

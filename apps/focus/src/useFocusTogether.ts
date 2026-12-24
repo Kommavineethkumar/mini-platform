@@ -1,16 +1,30 @@
 // The team room behind "Focus together at a time" (focusTogether.ts, repeatPlans.ts), followed while Focus is open. It follows events,
 // and one timer for the next moment a line changes by itself. In a personal workspace nothing is opened.
+//
+// What is done to a plan that repeats, for everyone, is written against the entry it was read from, at once or not at all (`care`): it
+// never waits on this computer to be sent when somebody else may have the plan. When somebody was first, it is looked at again.
 import { mini } from "@mini/sdk";
-import type { CollabScope } from "@mini/sdk";
+import type { CollabEntry, CollabScope } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { cleanWords, comingRows, entryId, inValue, nextPlanChange, noMorePlans, overOf, planRows, PLANS_ROOM, type PlanRow } from "./focusTogether";
-import { answered, answerId, orphansOf, plansProblem, renewOf, repeatRows, seriesId, sorted, spentOf, type AnswerValue, type PlansValue, type Say, type SeriesValue } from "./repeatPlans";
-import { skipping, SKIPS_MAX, wallAt, type Repeat } from "./repeating";
+import { cleanName } from "./inFocus";
+import { changedPlan, handedPlan, isItsDay, type PlanForm } from "./planCare";
+import { acknowledged, answered, answerId, keeperOf, mayTake, orphansOf, plansProblem, renewOf, repeatRows, seriesId, sorted, spentOf, type AnswerValue, type PlansValue, type Say, type SeriesValue } from "./repeatPlans";
+import { skipping, SKIPS_MAX, wallAt, zoneHere, type Repeat } from "./repeating";
 import { newTag, useTeamRoom } from "./useTeamRoom";
 
 /** How long Undo brings a stopped plan back, and how long everyone's own answers to it are kept for that. */
 export const UNDO_MS = 5 * 60_000;
 const ORPHAN_MS = 2 * UNDO_MS;
+
+/**
+ * What came of something done to a plan for everyone. `gone`: it has stopped. `theirs`: `name` plans it, and the person may not do
+ * this. `changed`: it is not the plan they were looking at any more.
+ */
+export type Care = { did: "done" | "failed" | "offline" | "gone" | "changed" } | { did: "theirs"; name: string };
+type PlanEntry = CollabEntry<PlansValue> & { value: SeriesValue };
+/** How often something is tried again because somebody else wrote first. */
+const TRIES = 4;
 
 export interface FocusTogether {
   /** Every plan that is not over yet, soonest first. One that repeats has a line for the time that is on and one for the next. */
@@ -33,10 +47,18 @@ export interface FocusTogether {
   say: (row: PlanRow, say: Say) => Promise<boolean>;
   /** Out of the time whose moment has come, whichever kind of plan it is. */
   notThisTime: (row: PlanRow) => Promise<boolean>;
+  /** The person has read what changed. */
+  ok: (row: PlanRow) => Promise<boolean>;
   /** Its planner leaves a day of it out for everyone, or puts it back. */
-  skip: (row: PlanRow, date: string, out: boolean) => Promise<boolean>;
-  /** Its planner stops it for everyone. The answer brings it back; null when it was not stopped. */
-  stop: (row: PlanRow) => Promise<(() => Promise<boolean>) | null>;
+  skip: (row: PlanRow, date: string, out: boolean) => Promise<Care>;
+  /** Its planner stops it for everyone. `undo` brings it back. */
+  stop: (row: PlanRow) => Promise<Care & { undo?: () => Promise<boolean> }>;
+  /** When its next time would be with what the form says, and whether that is what it is already. Null while it has no time or no day. */
+  changing: (row: PlanRow, form: PlanForm) => { start: number; same: boolean } | null;
+  /** Its planner changes it from its next time on, and may hand it to somebody who is in. `turn`: the change of it that they were looking at. */
+  change: (row: PlanRow, turn: number, form: PlanForm, to?: { id: string; name: string }) => Promise<Care>;
+  /** The person plans it from now on. */
+  take: (row: PlanRow) => Promise<Care>;
   /** Look at the clock again. */
   look: () => void;
 }
@@ -88,13 +110,52 @@ export function useFocusTogether(team: CollabScope | undefined): FocusTogether |
   /** The plan as it is in the room now, which another window may have changed since the line was drawn. */
   const planOf = (row: PlanRow) => (row.series ? room?.get(row.series.id)?.value as SeriesValue | undefined : undefined);
   const leave = (row: PlanRow) => done(room?.batch([{ op: "del", id: entryId(row.tag, me) }]));
+  const answerTo = (row: PlanRow) => {
+    const was = room?.get(answerId(row.tag, me))?.value as AnswerValue | undefined;
+    return was && was.of === row.series?.of ? was : undefined;
+  };
+  const answer = (row: PlanRow, value: AnswerValue | null) => {
+    const id = answerId(row.tag, me);
+    return value || room?.get(id) ? done(room?.batch([value ? { op: "set", id, value } : { op: "del", id }])) : Promise.resolve(true);
+  };
   const say = async (row: PlanRow, what: Say) => {
     const { series } = row, plan = planOf(row);
     if (!room || !series || !plan) return false;
-    const id = answerId(row.tag, me), was = room.get(id)?.value as AnswerValue | undefined;
-    const next = answered(was?.of === series.of ? was : undefined, what, { of: series.of, date: series.date, name, today: wallAt(Date.now(), plan.zone).date });
-    return next || was ? done(room.batch([next ? { op: "set", id, value: next } : { op: "del", id }])) : true;
+    // `saw` is what the line said that they pressed on, which may be behind the plan by now: then they still read what changed.
+    return answer(row, answered(answerTo(row), what, { of: series.of, date: series.date, name, today: wallAt(Date.now(), plan.zone).date, saw: series.turn, fits: (d) => isItsDay(plan, d) }));
   };
+  const ok = async (row: PlanRow) => {
+    const plan = planOf(row), was = answerTo(row);
+    return !plan || !was || answer(row, acknowledged(was, plan, wallAt(Date.now(), plan.zone).date));
+  };
+  /**
+   * One write to a plan's entry, on top of exactly the entry that `next` was given. It answers what the plan becomes, null for no
+   * plan, or why it cannot be done. The Portal refuses the later of two such writes, and then `next` is asked again with the other.
+   */
+  const care = async (row: PlanRow, next: (plan: PlanEntry) => SeriesValue | null | Care): Promise<Care> => {
+    const id = row.series?.id;
+    if (!room || !id) return { did: "failed" };
+    let sent: SeriesValue | undefined;
+    for (let i = 0; i < TRIES; i++) {
+      if (room.status !== "live") return { did: "offline" };
+      const at = room.get(id) as PlanEntry | undefined;
+      if (!at) return { did: "gone" };
+      // It was written, and only the answer to that was lost.
+      if (sent && at.by === me && JSON.stringify(at.value) === JSON.stringify(sent)) return { did: "done" };
+      const to = next(at);
+      if (to && "did" in to) return to;
+      sent = to ?? undefined;
+      try {
+        // A write of one's own that is still on its way: the room sends this one on top of it.
+        if (at.pending || !room.writeNow) await (to ? room.update(id, to) : room.remove(id));
+        else await room.writeNow(to ? { op: "set", id, value: to, ifSeq: at.seq } : { op: "del", id, ifSeq: at.seq }, () => true);
+        return { did: "done" };
+      } catch { if (room.get(id)?.seq === at.seq) return { did: room.status === "live" ? "failed" : "offline" }; }
+    }
+    return { did: "failed" };
+  };
+  /** Only for its planner. */
+  const own = (at: PlanEntry): Care | undefined => (keeperOf(at) === me ? undefined : { did: "theirs", name: cleanName(at.value.name) });
   return {
     rows, coming,
     mayWrite: !!room && !rs.readOnly && rs.status !== "access-removed",
@@ -112,19 +173,41 @@ export function useFocusTogether(team: CollabScope | undefined): FocusTogether |
     },
     // The words as they stand in the plan: said otherwise, it would be another plan.
     join: (row) => done(room?.batch([{ op: "set", id: entryId(row.tag, me), value: inValue(row, name) }])),
-    leave, say,
+    leave, say, ok,
     notThisTime: (row) => (row.series ? say(row, "skip") : leave(row)),
-    skip: async (row, date, out) => {
-      const plan = planOf(row);
-      if (!room || !row.series || row.series.of !== me || !plan) return false;
-      const skip = skipping(plan.skip, date, out, wallAt(Date.now(), plan.zone).date);
-      return skip.length <= SKIPS_MAX && done(room.batch([{ op: "set", id: row.series.id, value: { ...plan, skip } }]));
-    },
+    skip: (row, date, out) => care(row, (at) => {
+      const skip = skipping(at.value.skip, date, out, wallAt(Date.now(), at.value.zone).date);
+      return own(at) ?? (skip.length <= SKIPS_MAX ? { ...at.value, skip } : { did: "failed" });
+    }),
     stop: async (row) => {
-      const plan = planOf(row), id = row.series?.id, mine = answerId(row.tag, me), answer = room?.get(mine)?.value;
-      if (!room || !id || row.series?.of !== me || !plan) return null;
-      if (!await done(room.batch([{ op: "del", id }, ...(answer ? [{ op: "del" as const, id: mine }] : [])]))) return null;
-      return () => done(room.batch([{ op: "set", id, value: plan }, ...(answer ? [{ op: "set" as const, id: mine, value: answer }] : [])]));
+      let plan: SeriesValue | undefined;
+      const mine = answerTo(row), came = await care(row, (at) => { plan = at.value; return own(at) ?? null; });
+      if (came.did !== "done" || !room || !row.series || !plan) return came;
+      const id = row.series.id, value = plan;
+      if (mine) void answer(row, null);
+      return { ...came, undo: () => done(room.batch([{ op: "set", id, value }, ...(mine ? [{ op: "set" as const, id: answerId(row.tag, me), value: mine }] : [])])) };
+    },
+    changing: (row, form) => {
+      const plan = planOf(row), to = plan && changedPlan(plan, form, { keeper: me, name, now: Date.now(), here: zoneHere() });
+      return to ? { start: to.start, same: to.same } : null;
+    },
+    change: async (row, turn, form, to) => {
+      const came = await care(row, (at) => {
+        // In another window of theirs, or by somebody who had it for a while: they have not seen the plan that this would change.
+        if (own(at) || (at.value.turn ?? 0) !== turn) return own(at) ?? { did: "changed" };
+        const next = changedPlan(at.value, { ...form, words: cleanWords(form.words) }, { keeper: me, name: inValue(row, name).name, now: Date.now(), here: zoneHere() });
+        return next ? (to ? handedPlan(next.value, me, { id: to.id, name: inValue(row, to.name).name }) : next.same ? { did: "done" } : next.value) : { did: "failed" };
+      });
+      if (came.did === "done") await ok(row);
+      return came;
+    },
+    take: async (row) => {
+      const came = await care(row, (at) => {
+        if (keeperOf(at) === me) return { did: "done" };
+        return mayTake(room?.entries() ?? [], at.id, me, Date.now()) ? handedPlan(at.value, keeperOf(at), { id: me, name: inValue(row, name).name }) : { did: "theirs", name: cleanName(at.value.name) };
+      });
+      if (came.did === "done") await ok(row);
+      return came;
     },
     look,
   };

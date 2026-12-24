@@ -8,7 +8,7 @@ import { formatShortcut, isApplePlatform, platformKind, type PlatformKind } from
 export type CommandId =
   | "next" | "prev" | "first" | "last" | "gotoPage" | "goBack" | "toggleView" | "cycleMode" | "toggleHdr"
   | "sizeUp" | "sizeDown" | "zoomReset" | "rotateRight" | "rotateLeft" | "toggleHand" | "lineHeight" | "toggleSidebar" | "find" | "escape"
-  | "present" | "properties" | "print" | "saveCopy" | "shortcuts";
+  | "present" | "bookmark" | "properties" | "print" | "saveCopy" | "shortcuts";
 export type KeyGroup = "Navigate" | "View" | "Find" | "Tools";
 export interface KeyBinding {
   id: CommandId;
@@ -46,6 +46,7 @@ export const BINDINGS: readonly KeyBinding[] = [
   // Line spacing only shapes the reading view, so the key does nothing, and changes nothing, in page view.
   { id: "lineHeight", keys: ["l"], label: "Line spacing", group: "View", view: "reflow" },
   { id: "toggleSidebar", keys: ["s"], label: "Contents and search results", group: "Tools" },
+  { id: "bookmark", keys: ["b"], label: "Bookmark this page, or remove its bookmark", group: "Tools" },
   { id: "find", keys: ["Mod+f", "/"], label: "Find in PDF", group: "Find", noDocument: true },
   { id: "properties", keys: ["Mod+i"], label: "Properties", group: "Tools" },
   { id: "print", keys: ["Mod+p"], label: "Print", group: "Tools" },

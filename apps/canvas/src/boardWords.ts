@@ -51,7 +51,12 @@ export function sourceLine(s: SourceRef): string {
 export function ownWords(text: string, source: SourceRef | null): string {
   const words = text.replace(/\r\n?/g, "\n").trim();
   if (!source) return words;
-  if (source.kind === "page" && (words === linkText(source.url, source.title) || words === siteOf(source.url))) return "";
+  if (source.kind === "page") {
+    const card = linkText(source.url, source.title);
+    if (words === card || words === siteOf(source.url)) return "";
+    // A page sent here with an excerpt (sentBoard.ts): the excerpt is what it says.
+    if (words.startsWith(`${card}\n\n`)) return words.slice(card.length + 2);
+  }
   const rows = words.split("\n"), last = rows.at(-1)?.trim() ?? "";
   const named = [sourceLabel(source), source.title, source.kind === "document" ? file(source.path) : ""].some((n) => !!n && line(n) === line(last));
   return rows.length > 1 && named ? rows.slice(0, -1).join("\n").trim() : words;
@@ -67,15 +72,21 @@ export interface BoardWords {
   sources: { source: SourceRef; words: string }[];
 }
 
+/** A link's card as a line of its own, for words that go without their source lines. */
+export const pageLine = (s: Extract<SourceRef, { kind: "page" }>): string => `- [${label(s.title ?? "") || siteOf(s.url)}](${s.url.replace(/\(/g, "%28").replace(/\)/g, "%29")})`;
+const isCard = (text: string, s: SourceRef | null): s is Extract<SourceRef, { kind: "page" }> =>
+  s?.kind === "page" && [linkText(s.url, s.title), siteOf(s.url)].some((card) => text === card || text.startsWith(`${card}\n\n`));
+
 const quoted = (words: string): string => words.split("\n").map((l) => `> ${l}`.trimEnd()).join("\n");
 const bullet = (words: string): string => `- ${words.split("\n").map((l) => l.trimEnd()).filter(Boolean).join("\n  ")}`;
 
 /**
  * The words of `ids` (with what frames hold), or null when none has any. The name: `title` when the caller has one (the whole board's),
  * else the one selected frame's, else the first line of a text box that comes first, else "Ideas from the board"; what became the
- * name is not said again under it.
+ * name is not said again under it. Shapes next to each other from one place share one source line. `plain` is the words alone, for an
+ * app that makes something of each line (Send to…): no source lines, and a link's card is its link.
  */
-export function boardWords(b: WordsBoard, ids: readonly ShapeId[], o: { title?: string; max: number }): BoardWords | null {
+export function boardWords(b: WordsBoard, ids: readonly ShapeId[], o: { title?: string; max: number; plain?: boolean }): BoardWords | null {
   const keep = new Set<ShapeId>();
   const take = (id: ShapeId) => { if (keep.has(id) || !b.doc.has(id)) return; keep.add(id); for (const c of b.tree.children.get(id) ?? []) take(c); };
   for (const id of ids) take(id);
@@ -97,7 +108,7 @@ export function boardWords(b: WordsBoard, ids: readonly ShapeId[], o: { title?: 
     if (size + block.length + 2 > o.max) return false;
     size += block.length + 2;
     // Bullets one after another are one list.
-    if (tight && blocks.at(-1)?.startsWith("- ")) blocks[blocks.length - 1] += `\n${block}`; else blocks.push(block);
+    if (tight && blocks.at(-1)?.startsWith("- ") && !blocks.at(-1)?.includes("\n\n> — Source: ")) blocks[blocks.length - 1] += `\n${block}`; else blocks.push(block);
     return true;
   };
   const shape = (id: ShapeId) => {
@@ -107,11 +118,16 @@ export function boardWords(b: WordsBoard, ids: readonly ShapeId[], o: { title?: 
     if (!text && !source) return;
     const words = ownWords(text, source);
     if (left) { left++; return; }
-    const body = !words ? "" : source?.quote ? quoted(words) : s.kind === "text" ? words : bullet(words);
-    if (!say([body, source ? sourceLine(source) : ""].filter(Boolean).join("\n\n"), !source && body.startsWith("- "))) { left++; return; }
+    const page = o.plain && isCard(text, source) ? pageLine(source) : "";
+    const body = page ? `${page}${words ? `\n  ${words.replace(/\n+/g, "\n  ")}` : ""}` : !words ? "" : source?.quote ? quoted(words) : s.kind === "text" ? words : bullet(words);
+    const key = source ? sourceKey(source) : "", under = source && !o.plain ? sourceLine(source) : "", list = body.startsWith("- "), last = blocks.at(-1);
+    if (under && list && !source?.quote && last?.startsWith("- ") && last.endsWith(`\n\n${under}`) && size + body.length + 1 <= o.max) {
+      blocks[blocks.length - 1] = `${last.slice(0, -under.length - 2)}\n${body}\n\n${under}`;
+      size += body.length + 1;
+    } else if (!say([body, under].filter(Boolean).join("\n\n"), !under && list)) { left++; return; }
     shapes++;
     if (!source) return;
-    const key = sourceKey(source), was = from.get(key), said = source.quote ?? words;
+    const was = from.get(key), said = source.quote ?? words;
     from.set(key, was ? { source: was.source, words: [was.words, said].filter(Boolean).join("\n\n") } : { source, words: said });
   };
   const walk = (list: readonly ShapeId[], depth: number) => {
