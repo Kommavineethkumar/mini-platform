@@ -16,13 +16,14 @@ import {
   type Mode, type Recipe, type Routine, type SideEffect,
   BOT_TRIGGER, MODE_INFO, allowed, describeSchedule, formatWhen, gateReason, isHeartbeat, mayRun, nextRuns, stepName,
 } from "./core";
+import { nextRunOf } from "./skip";
 
 /** A request as the SDK hands it over (`mini.bar.onPreview`). */
 export interface DryAsk { action: string; input: Readonly<Record<string, string | number | boolean>> }
 
 /** A routine as the view lists it: the stored routine, with the host's next run when known. */
 export type DryRoutine = Pick<Routine, "id" | "label" | "recipeId" | "enabled" | "schedule" | "tzOffsetMinutes" | "inputs" | "allow">
-  & Partial<Pick<Routine, "kind" | "heartbeat" | "pausedReason" | "createdBy" | "botTrigger" | "mode">>
+  & Partial<Pick<Routine, "kind" | "heartbeat" | "pausedReason" | "createdBy" | "botTrigger" | "mode" | "skipUntil">>
   & { host?: { nextAt?: number | null; pausedReason?: string | null } };
 
 /** What the view holds when the shell asks. */
@@ -238,7 +239,7 @@ function pauseOrResume(op: "pause" | "resume", ask: DryAsk, ctx: RecipesDryConte
   const when = (ms: number) => formatWhen(ms, ctx.tz, ctx.now, zone).replace(/^(Today|Tomorrow)\b/, (w) => w.toLowerCase());
   if (op === "pause") {
     const already = !r.enabled;
-    const nextAt = already ? null : (r.host?.nextAt ?? nextOf(r, ctx));
+    const nextAt = already ? null : (nextRunOf(r, ctx.now) ?? nextOf(r, ctx));
     const run: RecipesDryRun = { kind: "pause", label: r.label, already, next: nextAt === null ? null : when(nextAt), schedule };
     const label = already ? fitLabel(`${q(r.label)} is already paused, so nothing would change`)
       : nextAt !== null ? fitLabel(`${q(r.label)} would stop running on its schedule, so the run due ${when(nextAt)} would not happen`, `The routine would stop running on its schedule`)
@@ -246,7 +247,7 @@ function pauseOrResume(op: "pause" | "resume", ask: DryAsk, ctx: RecipesDryConte
     return { run, label };
   }
   const already = r.enabled;
-  const nextAt = already ? (r.host?.nextAt ?? nextOf(r, ctx)) : nextOf(r, ctx);
+  const nextAt = already ? (nextRunOf(r, ctx.now) ?? nextOf(r, ctx)) : nextOf(r, ctx);
   const reason = already ? null : (r.pausedReason ?? r.host?.pausedReason ?? null);
   const run: RecipesDryRun = { kind: "resume", label: r.label, already, next: nextAt === null ? null : when(nextAt), schedule, reason };
   const label = already ? fitLabel(`${q(r.label)} is already on, so nothing would change`)

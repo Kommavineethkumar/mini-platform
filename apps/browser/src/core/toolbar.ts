@@ -5,6 +5,7 @@ import type { ToolbarItem, ToolbarMenuEntry, ToolbarState, ToolbarSuggestion } f
 import type { Suggestion } from "./suggest";
 import { completion } from "./suggest";
 import { fieldText, securityOf } from "./url";
+import { SAVE_LATER_KEY } from "./tabMenuKeys";
 import { LOOK_AGAIN_LABEL, lookAgainTitle } from "./lookAgain";
 
 /** The `toolbar.item` id the band sends when its Reload is Look again (the same as the Browser's own button: reload, then show changes). */
@@ -19,6 +20,9 @@ export const LOGIN_OFFER_ITEM = "vaultLogin";
 export const LOGIN_SAVE_ITEM = "vaultSave";
 /** The `toolbar.item` id of Kept About This Page in the band's menu: opens Notes' panel about the tab in front (keptAbout.ts). */
 export const KEPT_ABOUT_ITEM = "menu:keptAbout";
+/** Get a table from this page (pageTables.ts): the same row in the band's menu and the Browser's own. */
+export const TABLES_ITEM = "menu:tables";
+export const TABLES_LABEL = "Get a table from this page…";
 /** The `toolbar.item` id of Pin this place (Gravity, Labs; core/pagePlace.ts `toolbarPlaceStep`): a press runs the page menu's own step. */
 export const PLACE_ITEM = "pinPlace";
 
@@ -41,6 +45,8 @@ export interface ToolbarInput {
   engineName: string;
   tabCount: number;
   bookmarked: boolean;
+  /** The page is on the Read later list and not read yet: the item offers "Mark as read" in place of saving it. */
+  waitsToBeRead?: boolean;
   reader: "off" | "loading" | "ready";
   zoom: number;
   downloadsBusy: number;
@@ -61,6 +67,8 @@ export interface ToolbarInput {
   practice?: boolean;
   /** Flow BRW-22: this tab's page may be pictured for the person (core/regionLasso.ts `canLassoRegion`): the menu offers Lasso a region. */
   lassoRegion?: boolean;
+  /** The tab's page can be read for its tables (pageTables.ts `canTakeTables`): the menu offers Get a table from this page. */
+  tables?: boolean;
   /** Snooze: offered for a tab the person owns. */
   canSnooze: boolean;
   snoozed: { id: string; title: string; until: string }[];
@@ -99,6 +107,7 @@ const MENU_REOPEN_ENABLED: ToolbarMenuEntry = { id: "menu:reopen", label: "Reope
 const MENU_REOPEN_DISABLED: ToolbarMenuEntry = { id: "menu:reopen", label: "Reopen closed tab", icon: "history", shortcut: "Mod+Shift+T", disabled: true };
 const MENU_HISTORY: ToolbarMenuEntry = { id: "menu:history", label: "History", icon: "history" };
 const MENU_BOOKMARKS: ToolbarMenuEntry = { id: "menu:bookmarks", label: "Bookmarks", icon: "bookmark" };
+const MENU_READ_LATER: ToolbarMenuEntry = { id: "menu:readLater", label: "Read later", icon: "book" };
 const MENU_SEP_2: ToolbarMenuEntry = { id: "s2", kind: "sep" };
 const MENU_COPY_LINK: ToolbarMenuEntry = { id: "menu:copyLink", label: "Copy link", icon: "link" };
 const MENU_SHARE_ON: ToolbarMenuEntry = { id: "menu:share", label: "Share page…", icon: "send" };
@@ -111,7 +120,9 @@ const MENU_LIVE_CARD: ToolbarMenuEntry = { id: "menu:liveCard", label: "Live car
 const MENU_PRACTICE: ToolbarMenuEntry = { id: "menu:practice", label: "Practice copy of this page…", icon: "wand" };
 const MENU_DESIGN_PICK: ToolbarMenuEntry = { id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "hand" };
 const MENU_LASSO_REGION: ToolbarMenuEntry = { id: "menu:lassoRegion", label: "Select part of the page…", icon: "window" };
+const MENU_TABLES: ToolbarMenuEntry = { id: TABLES_ITEM, label: TABLES_LABEL, icon: "grid" };
 const MENU_FIND: ToolbarMenuEntry = { id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" };
+const MENU_FIND_TABS: ToolbarMenuEntry = { id: "menu:findInTabs", label: "Find in all tabs…", icon: "search", shortcut: "Mod+Alt+F" };
 const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "page:askPage", label: "Ask the agent about this page", icon: "agent" },
   { id: "page:notePage", label: "Save page to Notes", icon: "file" },
@@ -168,6 +179,11 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   if (i.bookmarked) bookmark.active = true;
   if (!i.web) bookmark.disabled = true;
   list.push(bookmark);
+  // A page item, so it is in More at rest and can be put in the bar with Customize toolbar. Its place never holds a private tab's page.
+  const later: ToolbarItem = { id: "readLater", name: "Read later", title: i.waitsToBeRead ? "Mark as read" : "Read page later", icon: i.waitsToBeRead ? "check" : "book", default: "menu", shortcut: SAVE_LATER_KEY };
+  if (i.waitsToBeRead) delete later.shortcut;
+  if (!i.web || i.isPrivate) later.disabled = true;
+  list.push(later);
   const downloads: ToolbarItem = { id: "downloads", name: "Downloads", title: i.downloadsBusy ? `Downloads, ${i.downloadsBusy} in progress` : "Downloads", icon: "download", default: i.downloadsBusy || i.downloadsUnseen ? "band" : "menu" };
   if (i.downloadsBusy) downloads.dot = "busy"; else if (i.downloadsUnseen) downloads.dot = "new";
   list.push(downloads);
@@ -200,6 +216,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
     MENU_NEW_PRIVATE,
     MENU_HISTORY,
     MENU_BOOKMARKS,
+    MENU_READ_LATER,
     MENU_SEP_2,
   ];
   if (i.web) m.push({ id: "zoom", kind: "zoom", label: "Zoom", sub: `${Math.round(i.zoom * 100)}%` });
@@ -207,6 +224,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   // A blank tab or a built-in page has no address to copy, and nothing another browser could open.
   if (i.web) m.push(MENU_COPY_LINK);
   m.push(MENU_SEP_7);
+  m.push(MENU_FIND_TABS);
   m.push(i.closedCount === 0 ? MENU_REOPEN_DISABLED : MENU_REOPEN_ENABLED);
   if (!i.standalone) {
     m.push(i.canShare ? MENU_SHARE_ON : MENU_SHARE_OFF, i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON);
@@ -218,6 +236,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web && !i.standalone && i.liveCard) m.push(MENU_LIVE_CARD);
   if (i.web && !i.standalone && i.practice) m.push(MENU_PRACTICE);
   if (i.web && i.lassoRegion) m.push(MENU_LASSO_REGION);
+  if (i.web && i.tables) m.push(MENU_TABLES);
   if (i.web) {
     for (const entry of MENU_PAGE_ENTRIES) m.push(entry);
   }

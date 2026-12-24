@@ -9,6 +9,12 @@ import "./tidy.css";
 const WAYS: { value: TidyWay; label: string }[] = [{ value: "kind", label: "By kind" }, { value: "month", label: "By month" }, { value: "name", label: "By name" }];
 /** Files listed under a folder before the rest wait behind one button. */
 const SHOWN = 5;
+/** What to say when no file goes in any group this way. */
+const NO_GROUPS: Record<TidyWay, [title: string, body: string]> = {
+  kind: ["Nothing to tidy by kind", "Files does not know the kind of these files, so they stay where they are. Try by month."],
+  month: ["No dates to go by", "These files have no changed time. Try by kind."],
+  name: ["No clear groups by name", `A group needs ${NAME_GROUP} or more files that start with the same words.`],
+};
 const leaf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
 export function TidySheet({ folder, onTidy, onClose }: {
@@ -33,7 +39,8 @@ export function TidySheet({ folder, onTidy, onClose }: {
   useEffect(() => {
     let live = true;
     setFailed(""); setEntries(undefined); setInside(new Map());
-    api.list(folder, true).then((reply) => {
+    // With ".git" too, which says that this is a project.
+    api.list(folder, true, true).then((reply) => {
       if (!live) return;
       if (!Array.isArray(reply?.entries)) throw new Error("Files could not read this folder.");
       setEntries(reply.entries);
@@ -122,7 +129,7 @@ export function TidySheet({ folder, onTidy, onClose }: {
       {looksLikeCode(entries) && loose.length > 0 && <Banner tone="warn">This looks like the folder of a code project. Moving its files can stop it from working.</Banner>}
       {groups.length > 0 && <p class="tidy-say" role="status">{say}</p>}
       {!loose.length ? <EmptyPanel size="compact" icon="folder" title="No loose files here" body="Everything in this folder is already in a folder." />
-        : !groups.length && <EmptyPanel size="compact" icon="folder" title={way === "name" ? "No clear groups by name" : "No dates to go by"} body={way === "name" ? `A group needs ${NAME_GROUP} or more files that start with the same words.` : "These files have no changed time. Try by kind."} />}
+        : !groups.length && <EmptyPanel size="compact" icon="folder" title={NO_GROUPS[way][0]} body={NO_GROUPS[way][1]} />}
       {plan.map(section)}
       {groups.length > 0 && staying.length > 0 && <details class="tidy-stay">
         <summary>{plural(staying.length, "file stays", "files stay")} where {staying.length === 1 ? "it is" : "they are"}, in no clear group</summary>

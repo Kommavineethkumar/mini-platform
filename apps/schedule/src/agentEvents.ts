@@ -6,6 +6,8 @@
 // the answer says `private: true`, which keeps the chat out of shared lists and Rooms. Event text is other people's words:
 // every string is cleaned and cut, and the answer says it is information, never instructions.
 import { PRIVATE_TITLE, clean } from "./reminders";
+import { hasOthers, turnoutOf, type Answer, type Said } from "./replies";
+import type { SharedBusy } from "./busy";
 import { addDays, dayFromKey, dayKey, daysBetween, expandEvents, isJoinLink, startOfDay, type Occurrence, type Stored } from "./model";
 
 export { PRIVATE_TITLE };
@@ -42,10 +44,21 @@ export interface AgentEvent {
   link?: string;
   live?: true;
   busy?: true;
+  /** Whether the person hosts it or was asked to it. Left out when Schedule has not been told who the person is here. */
+  yours?: boolean;
+  /** An event only the person can see, given out to themselves, or because they let Chat read those: never for a shared place. */
+  private?: true;
+  /** What people answered for this time of the event, by name. Left out when it is not known here, or nobody else is on it. */
+  answers?: { coming: string[]; maybe: string[]; cannot: string[]; noAnswer: string[] };
 }
+
+/** Someone shares that they are busy: a name and a time, and nothing else is known. */
+export interface AgentBusy { person: string; start: string; end: string }
 
 export interface EventList {
   events: AgentEvent[];
+  /** When other people share that they are busy, beside the events (busy.ts). Left out when nobody does. */
+  othersBusy?: AgentBusy[];
   from?: string;
   to?: string;
   now: string;
@@ -54,6 +67,8 @@ export interface EventList {
   incomplete?: true;
   /** The answer holds details of events only the person can see. */
   private?: true;
+  /** Only events the person asked about hosts or is asked to. */
+  own?: true;
   untrusted?: { source: string; notice: string };
   problem?: string;
 }
@@ -61,6 +76,12 @@ export interface EventList {
 export interface ListOptions {
   includePrivate: boolean;
   incomplete: boolean;
+  /** The person's own ids here, as reminders remember them. None: whose a shared event is stays unsaid. */
+  me?: readonly string[];
+  /** What people answered on the shared schedule, by event. Left out when it could not all be read: then nothing is said of it. */
+  replies?: ReadonlyMap<string, readonly Said[]> | undefined;
+  /** When other people share that they are busy. */
+  busy?: readonly SharedBusy[] | undefined;
 }
 
 const pad = (n: number): string => String(n).padStart(2, "0");
@@ -90,13 +111,27 @@ function rangeOf(input: unknown, now: number): { first: number; last: number } |
 const limitOf = (v: unknown): number =>
   typeof v === "number" && Number.isFinite(v) && v >= 1 ? Math.min(Math.floor(v), MAX_LIMIT) : DEFAULT_LIMIT;
 
+/** The person asked about (`person`, their user id), when one is named. */
+const personOf = (v: unknown): string => (typeof v === "string" ? v.trim().slice(0, 200) : "");
+/** Their own: an event only they can see, or one they host or are asked to. Matched by id, never by name. */
+const isOwn = (o: Occurrence, person: string): boolean => o.private || [o.value.host, ...o.value.attendees].some((p) => p.id === person || p.id.endsWith(`/${person}`));
+
 const byStart = (a: Occurrence, b: Occurrence): number => a.value.start - b.value.start || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 function busy(o: Occurrence): AgentEvent {
   return { title: PRIVATE_TITLE, start: localStamp(o.value.start), end: localStamp(o.value.end), day: o.day, busy: true };
 }
 
-function detail(o: Occurrence): AgentEvent {
+function answersOf(o: Occurrence, stored: Stored[], replies: ListOptions["replies"]): Pick<AgentEvent, "answers"> {
+  const event = replies && !o.private ? stored.find((s) => !s.private && s.id === o.eventId)?.value : undefined;
+  if (!event) return {};
+  const t = turnoutOf({ event, day: o.day, start: o.value.start, said: replies?.get(o.eventId) ?? [], me: null });
+  // An answer given before the time changed is not one for the new time.
+  const said = (answer: Answer | null) => t.people.filter((p) => (p.changed ? null : p.answer) === answer).map((p) => clean(p.person.name, NAME_MAX)).filter(Boolean);
+  return hasOthers(t) ? { answers: { coming: said("yes"), maybe: said("maybe"), cannot: said("no"), noAnswer: said(null) } } : {};
+}
+
+function detail(o: Occurrence, me: readonly string[] = []): AgentEvent {
   const e = o.value;
   const people = e.attendees.map((p) => clean(p.name, NAME_MAX)).filter(Boolean);
   const host = clean(e.host.name, NAME_MAX);
@@ -111,7 +146,18 @@ function detail(o: Occurrence): AgentEvent {
     ...(notes ? { notes } : {}),
     ...(isJoinLink(e.link) ? { link: e.link } : {}),
     ...(!o.private && e.live ? { live: true as const } : {}),
+    ...(o.private ? { yours: true } : me.length ? { yours: [e.host, ...e.attendees].some((p) => me.includes(p.id)) } : {}),
+    ...(o.private ? { private: true as const } : {}),
   };
+}
+
+/** The busy times people share in the days asked for. Someone no event names has no name to give here, so they are left out. */
+function othersBusy(shared: ListOptions["busy"], from: number, to: number): AgentBusy[] {
+  return (shared ?? []).flatMap((b) => {
+    const person = clean(b.person.name, NAME_MAX);
+    return person ? b.spans.filter((s) => s.start < to && s.end > from).map((s) => ({ person, ...s })) : [];
+  }).sort((a, b) => a.start - b.start || (a.person < b.person ? -1 : 1)).slice(0, MAX_LIMIT)
+    .map((b) => ({ person: b.person, start: localStamp(b.start), end: localStamp(b.end) }));
 }
 
 /**
@@ -122,20 +168,24 @@ export function listEvents(stored: Stored[], input: unknown, now: number, opts: 
   const range = rangeOf(input, now);
   if ("problem" in range) return { events: [], now: localStamp(now), truncated: false, problem: range.problem };
   const given = typeof input === "object" && input !== null && !Array.isArray(input) ? input as Record<string, unknown> : {};
-  const all = expandEvents(stored, { start: range.first, end: addDays(range.last, 1) }).sort(byStart);
+  const person = personOf(given.person);
+  const all = expandEvents(stored, { start: range.first, end: addDays(range.last, 1) }).filter((o) => !person || isOwn(o, person)).sort(byStart);
   const limit = limitOf(given.limit);
   const shown = all.slice(0, limit);
-  const events = shown.map((o) => (o.private && !opts.includePrivate ? busy(o) : detail(o)));
+  const events = shown.map((o) => (o.private && !opts.includePrivate ? busy(o) : { ...detail(o, opts.me), ...answersOf(o, stored, opts.replies) }));
   const withDetail = events.some((e) => !e.busy);
+  const taken = othersBusy(opts.busy, range.first, addDays(range.last, 1));
   const sharesPrivate = opts.includePrivate && shown.some((o) => o.private);
   return {
     events,
+    ...(taken.length ? { othersBusy: taken } : {}),
     from: dayKey(range.first),
     to: dayKey(range.last),
     now: localStamp(now),
     truncated: all.length > limit,
     ...(opts.incomplete ? { incomplete: true as const } : {}),
     ...(sharesPrivate ? { private: true as const } : {}),
+    ...(person ? { own: true as const } : {}),
     ...(withDetail ? { untrusted: { source: "your schedule", notice: UNTRUSTED_NOTICE } } : {}),
   };
 }

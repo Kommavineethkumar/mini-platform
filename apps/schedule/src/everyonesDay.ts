@@ -1,9 +1,11 @@
 // "Everyone's day" (Labs, `labsEveryonesDay`, off by default): one day with a column for each person, and the times when nobody
 // shown is busy. Pure: DayTogether.tsx draws it in place of the Day view's single column.
 //
-// A person is busy when they host or are on an event of this schedule. An Only me event takes only this person's time, stands
-// only in their own column, and is called "Busy" there. Someone no event here names has no column: nothing is known of their time.
-import { openStretches, quarterFrom, samePerson, takesTimeOf } from "./freeTime";
+// A person is busy when they host or are on an event of this schedule, or share that they are (busy.ts): that stands in their
+// column as "Busy", with a time and nothing more. An Only me event takes only this person's time, stands only in their own
+// column, and is called "Busy" there. Someone no event here names has no column.
+import { busyCaveats, busyOf, sharersSaid, type SharedBusy } from "./busy";
+import { openStretches, overlaps, quarterFrom, samePerson, takesTimeOf } from "./freeTime";
 import { workDay } from "./lengths";
 import { MINUTE, addDays, clock, isWeekend, startOfDay, type Occurrence, type Person, type Span, type Stored } from "./model";
 import type { OnlyMeRead } from "./shareFree";
@@ -17,9 +19,9 @@ const STEP = 15;
 
 /**
  * Everyone this schedule names apart from this person: those with something on that day first, then the others, each by name.
- * `day` is what happens on the day. Someone typed by name on one event and picked by id on another is one person.
+ * `day` is what happens on the day, `busy` who shares that they are busy on it. Someone typed by name on one event and picked by id on another is one person.
  */
-export function peopleHere(stored: Stored[], day: Occurrence[], me: Person): Person[] {
+export function peopleHere(stored: Stored[], day: Occurrence[], me: Person, busy: readonly SharedBusy[] = []): Person[] {
   const byId = new Map<string, Person>();
   for (const s of stored) {
     if (s.private) continue;
@@ -28,23 +30,29 @@ export function peopleHere(stored: Stored[], day: Occurrence[], me: Person): Per
   const known: Person[] = [];
   const typed = (p: Person) => p.id.startsWith("name:");
   for (const p of [...byId.values()].sort((a, b) => Number(typed(a)) - Number(typed(b)))) if (!known.some((k) => samePerson(k, p))) known.push(p);
-  const on = new Set(known.filter((p) => day.some((o) => takesTimeOf(o, p, me))));
+  const on = new Set(known.filter((p) => busyOf(busy, [p]).length > 0 || day.some((o) => takesTimeOf(o, p, me))));
   return known.sort((a, b) => Number(on.has(b)) - Number(on.has(a)) || a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
 }
 
-/** One column. `me`: this person's own, with their Only me events. */
-export interface Column { person: Person; me: boolean; events: Occurrence[] }
+/** What people share of one day. */
+export function busyOn(shared: readonly SharedBusy[], day: number): SharedBusy[] {
+  const whole = { start: day, end: addDays(day, 1) };
+  return shared.map((b) => ({ ...b, spans: b.spans.filter((s) => overlaps(s, whole)) })).filter((b) => b.spans.length > 0);
+}
+
+/** One column. `me`: this person's own, with their Only me events. `busy`: when the person shares that they are busy (for `me`, from another computer of theirs). */
+export interface Column { person: Person; me: boolean; events: Occurrence[]; busy: Span[] }
 
 /** `allMine`: a local schedule, where every event is this person's whatever name its host has. */
-export function columnsOf(day: Occurrence[], me: Person, others: Person[], allMine: boolean): Column[] {
+export function columnsOf(day: Occurrence[], me: Person, others: Person[], allMine: boolean, shared: readonly SharedBusy[] = []): Column[] {
   const soonest = (a: Occurrence, b: Occurrence) => a.value.start - b.value.start || (a.id < b.id ? -1 : 1);
-  const of = (p: Person, own: boolean): Column => ({ person: p, me: own, events: day.filter((o) => (own && allMine) || takesTimeOf(o, p, me)).sort(soonest) });
+  const of = (p: Person, own: boolean): Column => ({ person: p, me: own, busy: busyOf(shared, [p]).flatMap((b) => b.spans), events: day.filter((o) => (own && allMine) || takesTimeOf(o, p, me)).sort(soonest) });
   return [of(me, true), ...others.map((p) => of(p, false))];
 }
 
 /** When nobody in these columns is busy: in a weekday's working hours, from now on, `OPEN_MIN` minutes or longer. */
 export function openTogether(columns: Column[], day: number, now: number): Span[] {
-  const busy = columns.flatMap((c) => c.events.map((o) => o.value));
+  const busy = columns.flatMap((c) => [...c.events.map((o): Span => o.value), ...c.busy]);
   return openStretches(busy, day, Math.max(day, now))
     .map((s) => ({ start: quarterFrom(s.start), end: s.end }))
     .filter((s) => s.end - s.start >= OPEN_MIN * MINUTE);
@@ -70,10 +78,14 @@ export function openSaid(o: { open: number; day: number; now: number; hour12: bo
   return `No time of ${OPEN_MIN} min or more is open for everyone shown in the working hours${o.day === startOfDay(o.now) ? " left today" : ` (${clock(hours.from, o.hour12)} to ${clock(hours.to, o.hour12)})`}.`;
 }
 
-/** What the columns go by, so that an empty one is never read as more than it is. */
-export function togetherGoesBy(o: { onlyMe: OnlyMeRead; offline: boolean }): string {
+/** What the columns go by, so that an empty one is never read as more than it is. `day`: the one shown. */
+export function togetherGoesBy(o: { onlyMe: OnlyMeRead; offline: boolean; busy?: { shared: readonly SharedBusy[]; missing: boolean; people: Person[]; me: Person; now: number; day: number } }): string {
+  const { busy } = o;
+  const shares = busy ? sharersSaid(busy.shared, busy.people, busy.me) : "";
   return [
-    "Only events on this schedule count. Other calendars are not visible here.",
+    `Only events on this schedule${shares ? ` and ${shares}` : ""} count. Other calendars are not visible here.`,
+    busy ? busyCaveats(busy.shared, busy.people, busy.me, busy.now, addDays(busy.day, 1)) : "",
+    busy?.missing ? "The busy times people share could not be loaded." : "",
     o.onlyMe === "missing" ? "Your Only me events could not be opened, so they are not counted." : "",
     o.offline ? "You are offline, so the latest changes may be missing." : "",
   ].filter(Boolean).join(" ");

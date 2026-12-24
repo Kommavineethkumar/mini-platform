@@ -1,7 +1,7 @@
 // The sessions of this workspace or project, and the form that starts a new one.
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, frameHidden, Icon, IconButton, motionLevel, rovingNext, Spinner, useFieldId, type CollabRoomState } from "@mini/kit";
+import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, frameHidden, Icon, IconButton, inProjectFirst, inProjectLabel, motionLevel, rovingNext, Spinner, useFieldId, useProjectHere, type CollabRoomState } from "@mini/kit";
 import { hopFrom } from "./hop";
 import { MiniApiError } from "@mini/sdk";
 import { dateText, defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type SessionList, type Opening, type SessionInfo } from "./model";
@@ -171,10 +171,12 @@ function revealRow(el: HTMLElement) {
 
 /** One session in the list. When the session leaves the list (it was removed, here or by someone else), a still
  *  picture of the row fades where it was; the rows below move up into its place (useFlip in Home). */
-function SessionRow({ row, flip, on, now, arrive, readOnly, marks, gone, onOpen, onForget }: {
+function SessionRow({ row, flip, on, now, arrive, readOnly, marks, unfinished, gone, onOpen, onForget }: {
   row: Listed; flip: string; on: boolean; now: number; arrive: boolean; readOnly: boolean;
   /** Session marks (Labs): the row leads with the session's mark, as full as it was when this person last looked. */
   marks: boolean;
+  /** A card this person was writing in the session is not finished: new words, or an edit. */
+  unfinished: boolean;
   /** The sessions that have just left the list, as Home last rendered it. */
   gone: { current: ReadonlySet<string> };
   onOpen: (row: Listed) => void; onForget: (row: Listed) => void;
@@ -201,6 +203,7 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, gone, onOpen,
           {on && row.ends !== undefined && timeLeft(row.ends, now)
             ? <span class="when" title={exactText(row)}>{timeLeft(row.ends, now)}</span>
             : <span class={`when${row.starts !== undefined && startsSoon(row.starts, now) ? " soon" : ""}`} title={exactText(row)}>{whenText(row, now)}</span>}
+          {unfinished && <span class="unfinished" title="What you were writing here is kept until you close Creative"><Icon name="edit" size={12} /><span class="ell">Unfinished card</span></span>}
         </span>
       </button>
       {!readOnly && <span class="row-tools"><IconButton icon="x" label={`Remove ${row.title} from this list`} onClick={() => onForget(row)} /></span>}
@@ -230,9 +233,11 @@ export interface HomeProps {
   ahead?: ComponentChildren;
   /** Sessions a ticket already shows, left out of "Coming up" so one session is not shown twice. */
   aheadSessions?: ReadonlySet<string>;
+  /** The sessions where this person left a card unfinished. */
+  unfinished?: ReadonlySet<string>;
 }
 
-export function Home({ room, state: rs, error, now, onOpen, refused, problem, onDismissProblem, back, backTo, revealCappedReturn, ahead, aheadSessions }: HomeProps) {
+export function Home({ room, state: rs, error, now, onOpen, refused, problem, onDismissProblem, back, backTo, revealCappedReturn, ahead, aheadSessions, unfinished }: HomeProps) {
   const [title, setTitle] = useState("");
   const marks = useMarksLab();
   const [kind, setKind] = useState<Kind>(rememberedKind);
@@ -529,17 +534,22 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
     setOpened((prev) => new Set(prev).add(label));
   };
 
-  const section = (label: string, rows: Listed[], on = false) => {
+  // In a project (labs): its sessions come right after what is on now, and not again below. A search looks through all of them.
+  const project = useProjectHere();
+  const next = inProjectFirst(aheadSessions ? list.next.filter((r) => !aheadSessions.has(r.session)) : list.next, searching ? null : project, (r) => r.session);
+  const earlier = inProjectFirst(list.earlier, searching ? null : project, (r) => r.session);
+
+  const section = (label: string, rows: Listed[], on = false, color?: string) => {
     if (rows.length === 0) return null;
     const shown = opened.has(label) || (searching && found <= SEARCH_ALL) ? rows : rows.slice(0, ROW_CAP);
     const hidden = rows.length - shown.length;
     return (
       <section class="sessions" aria-label={label}>
-        <h2>{label}<span class="section-count" aria-hidden="true">{rows.length}</span></h2>
+        <h2>{color && <i class="mini-project-dot" style={{ background: color }} aria-hidden="true" />}{label}<span class="section-count" aria-hidden="true">{rows.length}</span></h2>
         <ul>
           {shown.map((row) => (
             <SessionRow key={row.session} row={row} flip={flipFor(row.session)} on={on} now={now} arrive={arriving(row.session)} readOnly={rs.readOnly}
-              marks={marks} gone={gone} onOpen={onOpen} onForget={forget} />
+              marks={marks} unfinished={!rs.readOnly && !!unfinished?.has(row.session)} gone={gone} onOpen={onOpen} onForget={forget} />
           ))}
         </ul>
         {hidden > 0 && <Button kind="ghost" size="sm" class="more-rows" onClick={(e) => showAll(label, e.currentTarget as HTMLElement, rows[shown.length])}>Show {hidden} more</Button>}
@@ -619,8 +629,9 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
       )}
       <div ref={lists} class="session-lists">
         {section("On now", list.now, true)}
-        {section("Coming up", aheadSessions ? list.next.filter((r) => !aheadSessions.has(r.session)) : list.next)}
-        {section("Earlier", list.earlier)}
+        {project && section(inProjectLabel(project), next.inside.concat(earlier.inside), false, project.color)}
+        {section("Coming up", next.rest)}
+        {section("Earlier", earlier.rest)}
       </div>
       {count > 0 && searching && found === 0 && (
         <div class="no-match">

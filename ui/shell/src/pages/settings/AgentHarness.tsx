@@ -39,7 +39,7 @@ export function AgentHarness({ providers, registrations, onChanged, onSetUp, toa
   registrations: readonly AcpRegistration[] | undefined;
   /** A registration was turned on: the page reads the registrations again. */
   onChanged: () => void;
-  /** Open the Register agent provider dialog with this preset filled in. */
+  /** Open the Add an assistant dialog with this preset filled in. */
   onSetUp: (preset: RuntimePreset) => void;
 }) {
   const settings = useLoad(() => api.settings(AGENT_APP), []);

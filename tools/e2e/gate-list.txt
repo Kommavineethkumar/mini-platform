@@ -198,6 +198,7 @@ canvas.e2e.mjs
 checkin.e2e.mjs
 dashboard.e2e.mjs
 files.e2e.mjs
+files-tidy.e2e.mjs
 island.e2e.mjs
 portal-members.e2e.mjs
 recipes.e2e.mjs
