@@ -164,7 +164,7 @@ it("starts a chat and a tab, and a terminal in place of the note where the proje
 });
 
 it("a team's project nothing was put in yet takes what is made from its page", () => {
-  contexts.value = { active: { account: "a1", org: "a1/o1", workspace: "a1/w2" }, local: [], accounts: [{ id: "a1", user: { id: "u", name: "V" }, orgs: [{ id: "a1/o1", name: "Acme", workspaces: [{ id: "a1/w2", name: "Design", projects: [{ id: "a1/p1", name: "Launch" }] }] }] }] } as never;
+  contexts.value = { active: { account: "a1", org: "a1/o1", workspace: "a1/w2" }, local: [], accounts: [{ id: "a1", user: { id: "u", name: "V" }, orgs: [{ id: "a1/o1", name: "Acme", role: "member", workspaces: [{ id: "a1/w2", name: "Design", projects: [{ id: "a1/p1", name: "Launch" }] }] }] }] } as never;
   enterProject(must(projects.value[0]).id);
   show();
   expect(root.querySelector("h2")?.textContent).toBe("Launch");

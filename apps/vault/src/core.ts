@@ -59,6 +59,12 @@ export function siteLabel(site: string): string {
     return host ? host.replace(/^www\./, "") : site;
   } catch { return site; }
 }
+/** The line under a name in the list: the site, or for a login named after its site the username, which the name does not say. */
+export function itemLine(item: Pick<Item, "name" | "site" | "username" | "kind">): string {
+  const site = item.site ? siteLabel(item.site) : "";
+  if (item.kind === "login" && site && item.name.toLowerCase() === site.toLowerCase()) return item.username || kindLabel(item.kind);
+  return site || item.username || (item.kind === "login" ? kindLabel(item.kind) : "");
+}
 /** The address Open site goes to: a web page only, "github.com" as https. Null for anything else a site field can hold. */
 export function siteUrl(site: string | undefined): string | null {
   const text = site?.trim() ?? "";
