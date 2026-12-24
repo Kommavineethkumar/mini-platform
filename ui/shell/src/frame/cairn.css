@@ -10,7 +10,12 @@
 .cn-meta { color: var(--muted); font-size: var(--fs-meta); }
 .cn-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-1); }
 .cn-acts .sl-btn { min-height: 26px; padding: 0 var(--sp-25); }
-.cn-time { appearance: auto; }
+/* The kit's select chevron (controls.css), on this row's own button: the browser's grey box and black triangle stood out from the rest. */
+.cn-acts .cn-time { appearance: none; -webkit-appearance: none; max-width: 100%; padding-right: calc(var(--sp-25) + var(--sp-4)); text-overflow: ellipsis;
+  background-repeat: no-repeat; background-size: 4px 4px, 4px 4px; background-position: calc(100% - 14px) 50%, calc(100% - 11px) 50%;
+  background-image: linear-gradient(45deg, transparent calc(50% - 1.1px), var(--muted) calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px)),
+    linear-gradient(135deg, transparent calc(50% - 1.1px), var(--muted) calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px)); }
+.cn-acts .cn-time:hover { background-color: var(--hover); }
 .cn-stone { transition: border-color var(--t-swap, 0ms), background-color var(--t-swap, 0ms); }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .cn-stone { transition: none; } }
 :root[data-motion="reduced"] .cn-stone { transition: none; }
