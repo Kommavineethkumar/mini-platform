@@ -13,5 +13,5 @@
   .pu-now { white-space: normal; }
   /* The words keep the row's width and the times go under them. */
   .pu-times .mini-disc-body > div { flex-wrap: wrap; row-gap: var(--sp-2); }
-  .pu-times .mini-disc-body > div > :first-child { flex-basis: 100% !important; }
+  .pu-times .pu-ctl { flex: 1 0 100%; justify-content: flex-start; }
 }

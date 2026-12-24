@@ -17,12 +17,13 @@ function host(settings: Record<string, unknown> = {}, ...watches: [id: string, o
     id, url: `https://${id}.example/`, title: `Page ${id}`, ask: "", rule: { kind: "change" }, every: 60, once: false, tell: "summary", allowModel: false, owner: { kind: "person" },
     status: "on", createdAt: clock - MIN, updatedAt: clock - MIN, until: clock + 90 * 1440 * MIN, nextAt: null, fails: 0, matches: 0, ...o })) });
   kv.set(WATCH_KV.events, { v: 1, next: 1, events: [] });
-  const cap = async (c: string, op: string, args: any = {}): Promise<any> => {
+  const cap = async (c: string, op: string, given: Record<string, unknown> = {}): Promise<unknown> => {
+    const args = given as unknown as { key: string; checks: Record<string, { present: boolean; value?: unknown }>; entries: Record<string, unknown>; id: string; action: string; cron: string } & (typeof toasts)[number];
     switch (`${c}/${op}`) {
       case "storage.kv/get": return { value: structuredClone(kv.get(args.key)) ?? null };
       case "storage.kv/compareExchangeMany": {
         beforeSwap?.();
-        for (const [k, v] of Object.entries<any>(args.checks)) if (JSON.stringify(kv.get(k)) !== JSON.stringify(v.present ? v.value : undefined)) return { swapped: false };
+        for (const [k, v] of Object.entries(args.checks)) if (JSON.stringify(kv.get(k)) !== JSON.stringify(v.present ? v.value : undefined)) return { swapped: false };
         for (const [k, v] of Object.entries(args.entries)) kv.set(k, structuredClone(v));
         return { swapped: true };
       }

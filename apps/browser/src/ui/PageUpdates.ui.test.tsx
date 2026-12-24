@@ -9,7 +9,7 @@ import { PageUpdatesPage, timesWords } from "./PageUpdates";
 const wait = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 const need = <T,>(v: T | null | undefined, what = "it"): T => { if (v == null) throw new Error(`Expected ${what}.`); return v; };
 const update = (id: string, o: Partial<PageUpdate> = {}): PageUpdate => ({ id, url: `https://${id}.example/`, title: `Page ${id}`, ask: "", at: Date.now(), seenAt: 0, times: 1, rightAway: false, goesOn: true, quote: "€22", added: ["€22"], gone: ["€24"], ...o });
-let list: PageUpdate[], calls: [string, any][], settings: Record<string, unknown>[], root: HTMLElement, broken = "";
+let list: PageUpdate[], calls: [string, unknown][], settings: Record<string, unknown>[], root: HTMLElement, broken = "";
 const onOpen = vi.fn();
 /** The page reads the news once it is there: `act` runs that only when its own work is over, so there is a second one to wait in. */
 const show = async () => { await act(async () => { render(h(PageUpdatesPage, { onOpen }), root); }); await act(async () => { await wait(); }); };
@@ -22,14 +22,14 @@ beforeEach(async () => {
   await init();
   list = [update("a"), update("b", { times: 3 })]; calls = []; settings = []; broken = ""; onOpen.mockClear();
   const gone = new Map<string, PageUpdate>();
-  vi.spyOn(mini, "call").mockImplementation((async (action: string, input: any) => {
+  vi.spyOn(mini, "call").mockImplementation((async (action: string, input: { id: string; ids: string[]; seen?: boolean; tell?: string }) => {
     calls.push([action, input]);
     if (action === broken) throw new Error("no");
     if (action === "browser.watch.updates.v1") return { updates: list };
     if (action === "browser.watch.list.v1") return { watches: [{}] };
     if (action === "browser.watch.seen.v1") {
       if (input.seen) { for (const u of list) if (input.ids.includes(u.id)) gone.set(u.id, u); list = list.filter((u) => !input.ids.includes(u.id)); }
-      else list = [...input.ids.map((id: string) => gone.get(id)), ...list];
+      else list = [...input.ids.flatMap((id) => gone.get(id) ?? []), ...list];
     }
     if (action === "browser.watch.edit.v1") list = list.map((u) => (u.id === input.id ? { ...u, rightAway: input.tell === "notice" } : u));
     return {};
