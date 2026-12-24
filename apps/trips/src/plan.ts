@@ -1,5 +1,5 @@
 // The plan of a trip, day by day: its own items and, on their days, the bookings. Pure.
-import { capital, type Booking, type BookingType, type Contents, type PlanItem, type Trip, type TripRow } from "./core";
+import { capital, sitsOut, type Booking, type BookingType, type Contents, type PlanItem, type Trip, type TripRow } from "./core";
 import { addDays, dayTitle, isTime } from "./days";
 import { names } from "./people";
 
@@ -27,6 +27,8 @@ export interface Entry {
   addedBy?: string;
   /** On a shared trip, for an idea: whether the person wants to do it, and the names of the others who do. */
   iWant?: true; wants?: string[];
+  /** On a shared trip, for something on a day: whether the person sits it out, and the names of the others who do. */
+  iSitOut?: true; sitOut?: string[];
 }
 export interface Day { day: string; title: string; number: number; today: boolean; past: boolean; entries: Entry[] }
 export interface Layout { days: Day[]; /** With a day that is not one of the trip's. */ outside: Entry[]; ideas: Entry[] }
@@ -64,11 +66,22 @@ function wantedBy({ day, wants = [] }: PlanItem, self: string | undefined): Pick
   const others = wants.filter((w) => w.id !== self).map((w) => w.name);
   return { ...(others.length < wants.length ? { iWant: true as const } : {}), ...(others.length ? { wants: others } : {}) };
 }
+/** Who sits something out, as `self` reads it. */
+function satOutBy(item: PlanItem, self: string | undefined): Pick<Entry, "iSitOut" | "sitOut"> {
+  if (!item.day || !self) return {};
+  const others = (item.out ?? []).filter((w) => w.id !== self).map((w) => w.name);
+  return { ...(sitsOut(item, self) ? { iSitOut: true as const } : {}), ...(others.length ? { sitOut: others } : {}) };
+}
+/** "Asha sits this out", "You and Ben sit this out", or nothing when nobody does. */
+export function sitText({ iSitOut, sitOut = [] }: Pick<Entry, "iSitOut" | "sitOut">): string {
+  const all = [...(iSitOut ? ["you"] : []), ...sitOut];
+  return all.length ? `${capital(names(all))} ${all.length === 1 && !iSitOut ? "sits" : "sit"} this out` : "";
+}
 export const wanting = (e: Pick<Entry, "iWant" | "wants">): number => (e.wants?.length ?? 0) + (e.iWant ? 1 : 0);
 
 /** `self`: who the person is on a shared trip. The ideas that most of them want come first. */
 export function layOut(trip: Pick<Trip, "from" | "to">, c: Pick<Contents, "plan" | "bookings">, today: string, self?: string): Layout {
-  const all: Entry[] = [...c.bookings.flatMap((b) => bookingEntries(b, self)), ...c.plan.map((item): Entry => { const { by, wants: _wants, ...p } = item; return { kind: "item", ...p, ...(by ? { addedBy: by.name } : {}), ...wantedBy(item, self) }; })];
+  const all: Entry[] = [...c.bookings.flatMap((b) => bookingEntries(b, self)), ...c.plan.map((item): Entry => { const { by, wants: _wants, out: _out, ...p } = item; return { kind: "item", ...p, ...(by ? { addedBy: by.name } : {}), ...wantedBy(item, self), ...satOutBy(item, self) }; })];
   const on = new Map<string, Entry[]>();
   const outside: Entry[] = [], ideas: Entry[] = [];
   const { from, to } = trip;

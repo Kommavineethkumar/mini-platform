@@ -43,6 +43,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   pagecalls: "Find the call that failed, and see what one press on a page sends.",
   player: "Pause, move and mute what plays in another tab, from the top bar of any app.",
   comparepages: "See what several open pages say side by side, like price or weight.",
+  pagelinks: "See which of your notes, tasks and events link to the page you are on.",
   cookienotices: "Presses a site's own \"Reject all\" for you, and never says yes.",
   darkpages: "While Mini is dark, websites with no dark look are shown dark too.",
   filldetails: "Fill in a form with your name, address, phone and email in one press.",
@@ -83,7 +84,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   listnotes: "Paste a list and each line becomes a sticky note.",
   speakernotes: "Write notes for each slide and read them while you present.",
   boardthings: "Tasks, notes, events and files on a board, as they are now.",
-  boardtime: "Set time aside for a sticky note, and open a board for a meeting from its event.",
+  boardtime: "Plan time or a team event from a sticky note, and open a board for a meeting.",
   pour: "An Add button at the top of the board keeps the shapes you use most.",
   doorway: "See people arrive on a board and leave it.",
   typeset: "Sets an article like a book page, with notes in the margin.",
@@ -108,6 +109,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   askabout: "Ask a question about your app without changing it.",
   appsends: "Apps you make can add a task or a note to your other apps. Mini asks you each time.",
   appopens: "Press a note, task, event or file in an app you made, and it opens in its own app.",
+  appsources: "Choose what an app you made may read from your notes, tasks, files and events.",
   allsizes: "See your app on a phone, a tablet and a wide screen at once.",
   lineup: "Type your next changes while one is being made. They run in order.",
   wherechanged: "Points out each part of your app that just changed.",
@@ -249,6 +251,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   addonperf: "Tells you when an app's add-ons may slow Mini down.",
   librollback: "Go back to an app's earlier version while the new one is on trial.",
   wentto: "Mini remembers which app you sent a note, task or event to.",
+  sendplace: "Send a text, a link or an event to an app in another project.",
   typedfields: "App settings check number ranges and structured text before you save.",
   molt: "An open app updates in place, with no blank screen.",
   // Privacy and what apps can reach
@@ -385,7 +388,6 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   // Files
   comparefiles: "See which of two files is newer and what differs between them.",
   foldernote: "Shows a folder's README beside its files, or offers to start one.",
-  tidyfolder: "Sorts loose files into folders by kind, month or name, after you have looked.",
   filenames: "Finds a clear name for files like scan0012 by looking inside them.",
   filetree: "Opens folders in place, so you see the whole tree at once.",
   filesgit: "The list says which files changed since your last commit, and shows what.",
@@ -419,6 +421,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   findnames: "Press a name in code to go to where it is defined, or see everywhere it is used.",
   // Widgets
   widgetglance: "One key shows all your widgets over what you are doing, with their buttons working.",
+  keepwidget: "Keeps one widget, like a shopping list, in sight over the app you are in.",
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
   fittasks: "Finds time in your week for the Board tasks and dated to-dos you tick, before they are due.",
@@ -428,6 +431,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   otherschedules: "Your own events from every workspace in one schedule, and what clashes. Only you see them.",
   datedone: "Mark a chore or a bill done from Schedule, and undo it there.",
   weekwent: "Says how the week's hours went on your events, beside the week before.",
+  workhours: "Offers you time only in the hours and on the days you work, without your lunch.",
+  catchUp: "What your meetings of the last two weeks decided, with what is new to you marked.",
   findSaid: "Search in Schedule also finds decisions and next steps written down in meetings.",
   nextSteps: "What you said you would do, over all of your meetings, in one list to tick off.",
   during: "Says which point your meeting is at, and takes a line on what came of it.",

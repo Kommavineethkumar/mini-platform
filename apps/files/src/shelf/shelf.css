@@ -3,8 +3,8 @@
 .shelf-link { padding: 0; border: 0; border-radius: var(--r-xs); background: none; color: var(--link); font: inherit; text-align: start; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .shelf-link:disabled { color: var(--muted); cursor: default; }
 .shelf-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.shelf-says { margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: 1.5; }
-.shelf-note { display: flex; align-items: flex-start; gap: var(--sp-15); margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: 1.45; overflow-wrap: anywhere; }
+.shelf-says { margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); }
+.shelf-note { display: flex; align-items: flex-start; gap: var(--sp-15); margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; }
 .shelf-note > svg { flex: none; margin-top: var(--sp-05); }
 .shelf-quiet { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .shelf-found { margin: 0; padding: var(--sp-15) var(--sp-3); font-size: var(--fs-sm); }
@@ -37,7 +37,7 @@
 .shelf-choice { height: auto; }
 .shelf-choice-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .shelf-choice-text > .file-name { flex: none; }
-.shelf-choice-text > small { color: var(--ink2); font-size: var(--fs-meta); line-height: 1.35; white-space: normal; }
+.shelf-choice-text > small { color: var(--ink2); font-size: var(--fs-meta); line-height: var(--lh); white-space: normal; }
 .shelf-choice.refused { padding-block: var(--sp-1); cursor: default; }
 
 /* The list, and what is picked beside it. Each side scrolls by itself. */
@@ -87,7 +87,7 @@
 .shelf-pane > * { flex: none; }
 .shelf-head { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .shelf-title { min-width: 0; }
-.shelf-title h3 { max-height: 5.4em; margin: 0; overflow: auto; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: 1.35; overflow-wrap: anywhere; }
+.shelf-title h3 { max-height: 5em; margin: 0; overflow: auto; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .shelf-title p { margin: var(--sp-05) 0 0; color: var(--muted); font-size: var(--fs-sm); }
 .shelf-whyline { margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--fill); overflow-wrap: anywhere; }
 .shelf-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
@@ -118,7 +118,7 @@
 .shelf-who > strong { min-width: 0; overflow: hidden; color: var(--ink); font-weight: var(--fw-medium); text-overflow: ellipsis; white-space: nowrap; }
 .shelf-who > span { flex: none; }
 .shelf-who > button { margin-inline-start: auto; }
-.shelf-words { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.shelf-words { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: var(--lh); }
 .shelf-add { display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-2); }
 .shelf-add > div { width: 100%; }
 

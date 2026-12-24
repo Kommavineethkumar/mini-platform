@@ -226,3 +226,13 @@ it("says in the recap and in its copies what came of the cards", async () => {
   expect(await copy("Copy Decided")).toBe("## Decided\n\n- [x] Book the boat For twelve\n- [ ] Ask Lisbon (Ben, In progress)\n");
   expect(await copy("Copy summary")).toContain("## Ideas\n\n- Hack week\n\n## Decided\n\n- [x] Book the boat For twelve\n- [ ] Ask Lisbon (Ben, In progress)\n");
 });
+
+it("counts a card made from a Board task as on the Board: not offered again, and in what came of them", async () => {
+  await shared.write([{ op: "set", id: "c1", value: { ...card("Book the boat", "decided", 1), source: { app: "dev.mini.teamboard", title: "Book the boat", back: { view: "main", params: { task: "tsk_9" } } } } as Item }]);
+  tasks = [{ id: "tsk_9", title: "Book the boat", columnId: "done", assignee: "Ben" }];
+  await open();
+  await fromRecap();
+  expect(buttons()).toEqual(["Cancel", "Send to…", "Make 1 task"]);
+  expect(sheet()?.querySelector(".offer-there")?.textContent).toBe("Already on the BoardBook the boatDone");
+  expect(root.querySelector(".recap")?.textContent).toContain("On the Board: 1 task, done");
+});
