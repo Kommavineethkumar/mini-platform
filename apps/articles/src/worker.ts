@@ -12,6 +12,7 @@ import { findFeeds } from "./core/find";
 import { fail } from "./core/net";
 import { refresh } from "./core/refresh";
 import { dropAuto, fetchMissing, waits, finishPage, getPage, putPage, putPicture, readTo, removePage, restorePage, searchPages } from "./core/saved";
+import { keptLines, writeLine } from "./core/short";
 import { follow, restoreSite, syncSchedule, unfollow, updateSite } from "./core/sites";
 import { change, eachPosts, followedBy, FRESH, get, postsOf, publicPage, publicPost, publicSite, siteList, sweep, syncFresh, type FreshSite, type StoredPost } from "./core/store";
 import { ARTICLES_APP, BROWSER_APP, KEYS, type Actions, type Post, type PostBody } from "./core/types";
@@ -164,6 +165,17 @@ export default defineWorker<All>({
       await pushWidget(ctx);
     }
     return { changed };
+  },
+
+  async "articles.lines.list.v1"(input, ctx) {
+    allowed(ctx);
+    if (!Array.isArray(input?.items)) throw fail("invalid_input", "items is a list of posts.");
+    return { lines: await keptLines(ctx, input.items.slice(0, 1000).map((it) => ({ siteId: idOf(it?.siteId, "siteId"), id: idOf(it?.id) }))) };
+  },
+
+  async "articles.line.write.v1"(input, ctx) {
+    allowed(ctx);
+    return writeLine(ctx, idOf(input?.siteId, "siteId"), idOf(input?.id));
   },
 
   async "articles.page.fetch.v1"(input, ctx) {

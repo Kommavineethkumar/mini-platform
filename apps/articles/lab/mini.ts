@@ -1,6 +1,7 @@
-// What `@mini/sdk` is in the preview: the stand-in host, with the scene the address names (#scene=first|offline|quiet).
+// What `@mini/sdk` is in the preview: the stand-in host, with the scene the address names (#scene=first|offline|quiet|short|shortnone|shortwait).
 import { sample } from "./data";
 import { makeFake } from "./fake";
+import { withStories } from "./short";
 
 export const query = new URLSearchParams(location.hash.slice(1));
 /** The host hands pictures over as bitmaps, so the drawn ones are turned into them here. */
@@ -15,8 +16,19 @@ function start(scene: string) {
   const data = sample();
   if (scene === "first") Object.assign(data, { sites: [], posts: [], saved: [] });
   if (scene === "quiet") data.posts = data.posts.map((p) => ({ ...p, readAt: p.readAt ?? 1 }));
-  const made = makeFake(data, { wait: 40, picture: bitmap, ...(params ? { params: JSON.parse(params) } : {}) });
+  const short = scene.startsWith("short");
+  if (short) withStories(data);
+  const made = makeFake(data, { wait: 40, picture: bitmap, settings: { labsShort: short }, ...(params ? { params: JSON.parse(params) } : {}) });
   if (scene === "offline") for (const a of ["articles.refresh.v1", "articles.picture.fetch.v1", "articles.page.fetch.v1"]) made.fail.set(a, Object.assign(new Error("There is no connection."), { code: "network_error" }));
+  // #scene=shortnone: no model is set up. #scene=shortwait: the lines take their time.
+  if (scene === "shortnone" || scene === "shortwait") {
+    const call = made.mini.call;
+    made.mini.call = async (action, input) => {
+      if (action !== "articles.line.write.v1") return call(action, input);
+      if (scene === "shortwait") { if (made.calls.filter(([a]) => a === action).length >= 4) return new Promise(() => {}); return call(action, input); }
+      return { line: input, stop: "none" };
+    };
+  }
   return made;
 }
 export let fake = start(query.get("scene") ?? "");

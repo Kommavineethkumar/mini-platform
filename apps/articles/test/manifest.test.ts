@@ -20,11 +20,11 @@ describe("the manifest", () => {
   it("is valid, and names just what the worker does", () => {
     expect(checkManifest(manifest)).toEqual([]);
     expect(Object.keys(worker).sort()).toEqual(manifest.actions.map((a) => a.id).sort());
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["storage.kv", "net.fetch", "schedule"]);
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["storage.kv", "net.fetch", "schedule", "condense"]);
     expect(manifest.capabilities[1]).toMatchObject({ hosts: ["*"], publicOnly: true });
   });
   it("is honest about what an action does", () => {
-    for (const id of ["articles.site.find.v1", "articles.site.follow.v1", "articles.refresh.v1", "articles.page.fetch.v1", "articles.picture.fetch.v1"]) expect(sideOf(id), id).toBe("external");
+    for (const id of ["articles.site.find.v1", "articles.site.follow.v1", "articles.refresh.v1", "articles.page.fetch.v1", "articles.picture.fetch.v1", "articles.line.write.v1"]) expect(sideOf(id), id).toBe("external");
     for (const id of ["articles.site.unfollow.v1", "articles.saved.remove.v1"]) expect(sideOf(id), id).toBe("destructive");
     // Undo runs its action from Mini's bar, which never offers one that reaches out of Mini.
     for (const id of ["articles.site.restore.v1", "articles.saved.restore.v1"]) expect(sideOf(id), id).toBe("local");
@@ -36,7 +36,7 @@ describe("the manifest", () => {
       const post = (await f.worker["articles.posts.list.v1"]({ scope: "new" }, f.ctx)).posts[0];
       const saved = (await f.worker["articles.saved.put.v1"]({ url: "https://a.example/", title: "x", blocks: [{ t: "p", spans: [{ text: "x" }] }] }, f.ctx)).page;
       const before = JSON.stringify([...f.store]), asked = f.asked.length;
-      await run[a.id]?.({ scope: "new", siteId: site.id, id: a.id.includes("saved") ? saved.id : post?.id }, f.ctx);
+      await run[a.id]?.({ scope: "new", items: [{ siteId: site.id, id: post?.id }], siteId: site.id, id: a.id.includes("saved") ? saved.id : post?.id }, f.ctx);
       expect([a.id, JSON.stringify([...f.store]) === before, f.asked.length]).toEqual([a.id, true, asked]);
     }
   });

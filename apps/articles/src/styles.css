@@ -119,6 +119,31 @@ body { overflow: hidden; }
 .site-set { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); padding-top: var(--sp-4); font-size: var(--fs-body); }
 .site-set .muted { font-size: var(--fs-sm); }
 
+/* ------------------------------------------------------------------ the short version: one column of single lines, flush, a rule over each site */
+.edition-more { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: var(--sp-3); }
+.to-short { margin-inline: calc(-1 * var(--sp-2)); color: var(--ink2); }
+.brief { display: flex; flex-direction: column; flex: 1; }
+.brief-bar { padding-inline: var(--sp-05); }
+.brief-head { padding: var(--sp-3) var(--sp-25) var(--sp-5); }
+.brief-head p { font-size: var(--fs-body); color: var(--muted); font-variant-numeric: tabular-nums; }
+.brief-title { font-family: var(--read); font-size: calc(var(--fs-head) * 1.35); font-weight: var(--fw-regular); line-height: var(--lh-tight); letter-spacing: 0; padding-bottom: var(--sp-05); }
+.brief-title:focus { outline: none; }
+.brief-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25) var(--sp-4); padding: 0 var(--sp-25) var(--sp-5); font-size: var(--fs-body); line-height: 1.5; color: var(--muted); }
+.brief-note p { flex: 1 1 36ch; min-width: 0; text-wrap: pretty; }
+.brief .rows { gap: var(--sp-3); }
+.brief .group::before { content: ""; position: absolute; inset: 0 var(--sp-25) auto; height: 1px; background: var(--hair-0); }
+.brief-site { padding: var(--sp-3) var(--sp-25) var(--sp-05); font-size: var(--fs-sm); font-weight: var(--fw-semibold); letter-spacing: 0; color: var(--ink2); overflow-wrap: anywhere; }
+.brief .row { grid-template-columns: minmax(0, 1fr); padding-block: var(--sp-15); }
+.brief .row-main { gap: var(--sp-05); }
+.brief-line { font-size: var(--fs-lead); font-weight: var(--fw-regular); line-height: var(--lh); text-wrap: wrap; animation: mini-fade var(--dur-settle) var(--ease) backwards; }
+/* The room of two lines, so little moves when the line comes. */
+.brief-wait { display: flex; flex-direction: column; justify-content: center; gap: var(--sp-25); height: calc(var(--fs-lead) * var(--lh) * 2); }
+.brief-also { font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
+.brief-also > span:not(.brief-other) + span::before { content: "·"; padding-inline: var(--sp-15); color: var(--faint); }
+.brief-other { display: inline-block; white-space: pre-wrap; }
+.brief-other > [data-row] { position: relative; padding: 0; border: 0; background: none; color: inherit; white-space: normal; text-align: start; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 38%, transparent); text-underline-offset: .18em; border-radius: var(--r-2xs); }
+.brief-other > [data-row]:hover, .brief-other > [data-row][aria-current] { color: var(--ink); text-decoration-color: currentColor; }
+
 /* ------------------------------------------------------------------ the front, and the first visit */
 .front { align-items: center; justify-content: center; text-align: center; padding: var(--sp-8) var(--sp-8) calc(var(--sp-12) * 2); gap: var(--sp-2); }
 .front .sun, .welcome .sun { margin-bottom: var(--sp-5); }
