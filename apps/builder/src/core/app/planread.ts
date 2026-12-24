@@ -55,7 +55,7 @@ export function doneWhen(plan: string): string[] {
   const all = sections(plan)
     .filter((s) => s.heading === "DONE WHEN")
     .flatMap((s) => items(s.text))
-    .map((s) => clip(s, 300));
+    .map((s) => clip(s, 700));
   return [...new Set(all)].slice(-MAX_DONE_WHEN);
 }
 
@@ -165,7 +165,7 @@ export type TryStep =
   | { kind: "absent"; text: string };
 
 /** The most TRY steps the smoke run takes. */
-export const MAX_TRY_STEPS = 10;
+export const MAX_TRY_STEPS = 16;
 const QUOTED = `"([^"]{1,80})"`;
 const TRY_LINE: ReadonlyArray<[RegExp, (m: RegExpExecArray) => TryStep]> = [
   [new RegExp(`^press\\s+${QUOTED}$`, "i"), (m) => ({ kind: "press", name: m[1] })],
