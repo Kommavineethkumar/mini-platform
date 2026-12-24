@@ -55,6 +55,9 @@ body { overflow: hidden; background: var(--ground); }
 .w > .wg { flex: 1; }
 /* the built-ins' container queries measure the card's body, as they measured the old .wb */
 .w .wg-body { container-type: size; }
+/* A row's hover wash and focus ring reach 6px past its words. The tile's scrolling parts are that much wider on both sides, so
+   they no longer cut the wash square and take the sides off the ring; the words stay where they were. */
+.w .wg-body, .w .wv-main, .w .td { margin-inline: calc(-1 * var(--sp-15)); padding-inline: var(--sp-15); }
 .w[data-size="l"], .w[data-size="xl"] { border-radius: 24px; }
 .w.bare > .wg { background-color: transparent; background-image: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; overflow: visible; }
 .w.bare > .wg::after { display: none; }
