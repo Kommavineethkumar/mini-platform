@@ -4,6 +4,8 @@
 .look-lists:focus { outline: none; }
 .look-line { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
 .look-about { display: flex; flex-direction: column; gap: var(--sp-2); }
+/* Always there, so that it is read out when it fills; empty it takes no room. */
+.look-there:empty { margin-top: calc(-1 * var(--sp-2)); }
 .look-ideas { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .look-ideas .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .look-aside { margin-inline-end: auto; }

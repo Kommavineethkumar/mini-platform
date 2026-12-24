@@ -20,6 +20,6 @@ describe("Labs: Add from a page setting", () => {
   });
   it("adds no way for an agent or another app to read a page: the one action answers with nothing about it", () => {
     const action = (manifest as { actions: { id: string; output: { properties?: object } }[] }).actions.find((a) => a.id === "browser.page.use.v1");
-    expect(action?.output.properties).toEqual({ ok: { type: "boolean" } });
+    expect(action?.output.properties).toEqual({ ok: { type: "boolean" }, message: { type: "string", maxLength: 0 } });
   });
 });
