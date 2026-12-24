@@ -115,6 +115,7 @@ import { ActionsMenu, type RowAction } from "./picker/Actions";
 import { LayersContext, keyIs, type Layers } from "./picker/keys";
 import { kindWord } from "./picker/kind";
 import { launcher } from "./picker/launch";
+import { hitMenu } from "./palette/hitMenu";
 import { Places, type Place, type PlaceHost } from "./picker/Place";
 import { liftNamed } from "./picker/named";
 import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY, aliasMatch, appCommandRows, launchOf, leadRow, ownCommandRows, screenActions, shownRows, withScreenUse } from "./picker/rows";
@@ -525,7 +526,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const escape = useRef<() => void>(close);
   // Where a row was stepped into (frame/picker/Place.tsx), the Actions menu of the selected row, and what Escape closes first.
   const [places, setPlaces] = useState<Place[]>([]);
-  const [rowActions, setRowActions] = useState<{ title: string; actions: RowAction[] } | null>(null);
+  const [rowActions, setRowActions] = useState<{ title: string; find?: string; actions: RowAction[] } | null>(null);
+  const copying = useRef(false);
   const launching = useRef(false);
   const layers = useRef<Layers>([]);
   const push = (p: Place) => { if (!locked) setPlaces((l) => [...l, p]); };
@@ -1292,7 +1294,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     focusFrontView();
   };
   /** Run a hit's own action (a recipe, a bot) from its detail panel: the person pressed the button, so it is theirs. */
-  const runHit = async (actionId: string, inputFn: (a: ActionInfo) => Record<string, unknown>) => {
+  const runHit = async (actionId: string, inputFn: (a: ActionInfo) => Record<string, unknown>, said?: (out: unknown) => string) => {
     let a = actions.find((x) => x.id === actionId);
     if (!a) return;
     // A slim row has no input schema, and `inputFn` may read it (botTriggerInput): wait for the host's full row first.
@@ -1308,7 +1310,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       if (tooLong({ kind: "action", actionId: a.id, title: a.title, input: payload, ...(asked ? { asked: true } : {}) })) return;
       close();
       if (standalone) { dispatchPalettePayload({ kind: "action", actionId: a.id, title: a.title, input: payload, ...(asked ? { asked: true } : {}) }); return; }
-      void runAction(a, payload, asked ? { asked: true, viaBar: true } : { viaBar: true });
+      void runAction(a, payload, { viaBar: true, ...(asked ? { asked: true } : {}), ...(said ? { said } : {}) });
     };
     // An action that sends data out or deletes asks once first, as it does from its own row (SRC-06).
     if (isRisky(a) && cur) { const act = a; setAsk({ itemId: cur.id, sentence: riskSentence(act), label: `Run ${act.title}`, danger: act.sideEffect === "destructive", go: () => go(true) }); return; }
@@ -1487,13 +1489,25 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     },
     notice: (text) => toast(text, { icon: "warn" }), change: changeLauncherSettings, used: recordAction,
   });
+  // What can be done with a found thing (a note, a task, an open tab) without opening it (palette/hitActions.ts).
+  const hits = hitMenu({
+    standalone, actions, installed, push, close, busy: copying, live: () => mounted.current, fail: failToast, notice: (text) => toast(text, { icon: "warn" }),
+    menu: (m) => { if (!locked) setRowActions(m); },
+    send: (p) => { if (tooLong(p)) return false; dispatchPalettePayload(p); return true; },
+    open: (appId, params) => { if (standalone) dispatchPalettePayload({ kind: "view", appId, params }); else { openView({ appId, params }); focusFrontView(); } },
+    trigger: (id, h, said) => void runHit(id, (a) => (id === BOT_TRIGGER ? botTriggerInput(a, h.ref ?? "") : { id: h.ref }), said),
+    copied: (text) => { if (!standalone) toast(text, { icon: "copy" }); },
+  });
   /** Everything that can be done with a row: what Return does first, then what the person may set on it. */
   const actionsFor = (it: PaletteItem): RowAction[] => {
-    const out: RowAction[] = [{ id: "main", title: mainLabel(), icon: it.icon ?? "zap", run: () => run(it, { fromList: true }) }];
+    const out: RowAction[] = [{ id: "main", title: hits.openTitle(it) ?? mainLabel(), icon: it.icon ?? "zap", run: () => run(it, { fromList: true }) }];
+    const found = locked ? [] : hits.rows(it);
+    out.push(...found.filter((a) => !a.danger));
     const app = it.kind === "app" && !standalone ? appById.value.get((it.data as { appId: string }).appId) : undefined;
     if (app) out.push({ id: "sidebar", title: isPinned(app.id) ? "Unpin from the sidebar" : "Pin to the sidebar", icon: "pin", run: () => togglePin(app) });
     if (callOn && it.kind === "action") out.push({ id: "call", title: "Copy as a command line", icon: "term", run: () => copyCall(it) });
     if (q.trim() && agent) out.push({ id: "ask", title: "Ask the agent instead", icon: "agent", key: "Mod+Enter", run: askTyped });
+    out.push(...found.filter((a) => a.danger)); // What takes the thing away is last.
     return locked ? out : [...out, ...commands.rowActions(it, {
       pinned: custom.pins.includes(it.id) || pinIds.includes(it.id), flipPin: () => flipPin(it),
       hidden: () => toast(`Hid “${it.title}” from the launcher.`, { icon: "check", action: "Undo", onAction: () => void changeLauncherSettings({ do: "show", row: it.id }) }),
@@ -1827,6 +1841,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       setRowMenu({ item: cur, x: r ? r.left + 40 : 0, y: r ? r.bottom : 0 });
       return;
     }
+    // A found thing's own keys (⌘⇧C copies, ⌘⇧D is done), as its Actions menu shows them.
+    const own = locked ? undefined : hits.byKey(cur, e);
+    if (own) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) own.run(); return; }
     // Reel: ⌥↑ / ⌥↓ roll where to look.
     if (reelOn && e.altKey && !e.metaKey && !e.ctrlKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); roll(e.key === "ArrowUp" ? -1 : 1); return; }
     // ⌘1 to ⌘9 (lab on) pick a row; kept from the window's ⌘1 to ⌘3, which set the number of panes.
@@ -2272,7 +2289,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         {!clue && recallOn && !scopedOn && <RecallNotItOffer query={q} onOpen={() => setClue(true)} />}
         {!clue && recallOn && !scopedOn && <RecallThingNotItOffer query={q} onOpen={() => setClue(true)} />}
         <div class="pal-body">
-          {rowActions && <LayersContext.Provider value={layers}><ActionsMenu title={rowActions.title} actions={rowActions.actions} onClose={() => setRowActions(null)} /></LayersContext.Provider>}
+          {rowActions && <LayersContext.Provider value={layers}><ActionsMenu key={rowActions.title} title={rowActions.title} find={rowActions.find} actions={rowActions.actions} onClose={() => setRowActions(null)} /></LayersContext.Provider>}
           {filling ? <SnippetFill key={filling.snippet.id} snippet={filling.snippet} fields={filling.fields} clipboard={latestClipboard(clipEntries) ?? ""}
             target={whereTextGoes() ? "insert" : "copy"} onBack={() => { setFilling(null); input.current?.focus(); }}
             onDone={(values) => finishSnippet(filling.snippet, values)} />
