@@ -91,7 +91,7 @@ export function AgentHarness({ providers, registrations, onChanged, onSetUp, nav
       // and Space or Return chooses, so moving through them never saves or asks along the way.
       <ChoiceGroup label="Which assistant runs your chats" selectOnMove={false} style={{ display: "grid", gap: "var(--sp-2)", padding: "var(--sp-1) 0 var(--sp-3)" }}>
         <Choice name={BUILTIN} selected={chosen === BUILTIN} disabled={action.busy || !builtin} onClick={() => pick(BUILTIN)}
-          title="Mini's own assistant" sub={builtin ? HARNESS_LINES.builtin : `${HARNESS_LINES.builtin} Add a provider above first.`} />
+          title="Mini's own assistant" sub={builtin ? HARNESS_LINES.builtin : `${HARNESS_LINES.builtin} Connect an AI service above first.`} />
         {regs.map((row) => {
           const ready = harnessReady(row);
           const why = inOrg ? "Runs only in personal workspaces."

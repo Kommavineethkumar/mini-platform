@@ -131,7 +131,7 @@ describe("AgentHarness", () => {
     vi.mocked(api.settings).mockResolvedValue({ defaultModel: "acp_1::opus" });
     await mount([]);
     expect(radio("builtin").disabled).toBe(true);
-    expect(radio("builtin").textContent).toContain("Add a provider above first.");
+    expect(radio("builtin").textContent).toContain("Connect an AI service above first.");
   });
 
   it("opens the Add an assistant dialog with a preset from Set up another", async () => {

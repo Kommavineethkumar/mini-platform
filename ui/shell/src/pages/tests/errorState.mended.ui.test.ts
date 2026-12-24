@@ -115,7 +115,7 @@ describe("a task routed to a provider with no key, on the Models page", () => {
     await settle();
 
     const card = one('[data-fix^="models.key:"]');
-    expect(one(".mini-fail-title", card).textContent).toContain("A task uses a provider with no key");
+    expect(one(".mini-fail-title", card).textContent).toContain("A task uses an AI service with no key");
     expect(one(".mini-fail-fact dd", card).textContent).toBe("Routing sends Agent tasks to Anthropic, which has no API key, so they fail when they run.");
     expect([...card.querySelectorAll(".mini-fail-diff li")].map((li) => li.textContent))
       .toEqual(["− Agent tasks: claude-sonnet-4-5 (Anthropic)", "+ Agent tasks: gpt-5 (OpenAI)"]);
