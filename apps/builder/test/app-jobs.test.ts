@@ -9,6 +9,7 @@ import { usedActions } from "../src/core/app/crossApp";
 import { JOB_LIMITS, JOB_OFF_PREFIX, JOB_PREFIX, jobKit, jobNotes, jobWords, jobsOf, readJobs } from "../src/core/app/jobs";
 import { deriveCaps } from "../src/core/app/permissions";
 import { sanitize } from "../src/core/app/sanitize";
+import { smokeDoc } from "../src/core/app/smoke";
 import { appWorkerSource, surfaceManifest, surfacesOf } from "../src/core/app/surfaces";
 import { draftToManifest } from "../src/core/generate";
 import { installPackage } from "../src/core/package";
@@ -381,6 +382,12 @@ describe("the page", () => {
     expect(win.document.getElementById("n").textContent).toBe("0 open, 0,1 open, 5");
     expect(win.__mb.errors).toEqual([]);
     win.close();
+  });
+
+  it("is run once by the smoke run, which leaves Mini's own panel alone", () => {
+    const doc = smokeDoc(sanitize(page(block())).html, {}, "c");
+    expect(doc).toContain('el.closest("[data-mini-jobs]")');
+    expect(doc).toContain("__mbRunJobs");
   });
 
   it("switches a job off and on", async () => {

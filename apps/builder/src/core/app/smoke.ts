@@ -507,6 +507,8 @@ function smokeInFrame(
     else win.addEventListener("load", () => resolve(), { once: true });
   });
   const shown = (el: Element) => {
+    // The panel Mini draws for scheduled jobs (jobs.ts) is not the app's own: the jobs are run on their own, below.
+    if (el.closest("[data-mini-jobs]")) return false;
     for (let n: Element | null = el; n; n = n.parentElement) {
       if ((n as HTMLElement).hidden || win.getComputedStyle(n).display === "none") return false;
     }
