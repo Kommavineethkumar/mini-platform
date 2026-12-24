@@ -8,11 +8,16 @@ import { viewsOnShow, type SharedView } from "./sharedItems";
 
 /**
  * Apps that draw the faces of everyone at the item in a header of their own, and do not say so yet. The word of an app counts over
- * this list, so an app that says `ownPresence` in `shared.show` needs no entry, and the list is to go once these do.
+ * this list, so an app that says `ownPresence` in `shared.show` needs no entry, and the list is to go once these do. By app, how the
+ * keys of those items begin ("" for all of them).
  *  - Creative: the header of an open session has a row of the people in it for as long as it is open.
+ *  - Editor: the bar over a file edited together has the people in it. A file with comments alone has no such bar.
  */
-const OWN_FACES: ReadonlySet<string> = new Set(["dev.mini.creative"]);
-export const drawsOwn = (v: Pick<SharedView, "appId" | "ownPresence">): boolean => v.ownPresence ?? OWN_FACES.has(v.appId);
+const OWN_FACES: ReadonlyMap<string, string> = new Map([["dev.mini.creative", ""], ["dev.mini.editor", "live:"]]);
+export function drawsOwn(v: Pick<SharedView, "appId" | "key" | "ownPresence">): boolean {
+  const start = OWN_FACES.get(v.appId);
+  return v.ownPresence ?? (start !== undefined && v.key.startsWith(start));
+}
 
 let was: ReadonlyMap<string, readonly Person[]> = new Map();
 /**

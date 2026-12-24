@@ -17,7 +17,7 @@ import { ItemPeople } from "./ItemPeople";
 
 vi.mock("../state/coreRooms", async (orig) => ({ ...(await orig<typeof import("../state/coreRooms")>()), beatCoreRoom: vi.fn(async () => {}) }));
 
-const CANVAS = "dev.mini.canvas", CREATIVE = "dev.mini.creative";
+const CANVAS = "dev.mini.canvas", CREATIVE = "dev.mini.creative", EDITOR = "dev.mini.editor";
 const team = { account: "acc", org: "org", workspace: "acc/ws" };
 const tree = (role = "member") => ({ active: team, local: [], accounts: [{ id: "acc", user: { id: "me", name: "Ana" }, orgs: [{ id: "org", name: "Org", role, workspaces: [{ id: "acc/ws", name: "Design", role, projects: [] }] }] }] }) as never;
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { id, name, capabilities: [], views: [{ id: "main", title: name, slots: ["pane"] }] } });
@@ -45,7 +45,7 @@ beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   vi.spyOn(api, "coreSettings").mockResolvedValue({} as never);
   contexts.value = tree();
-  apps.value = [app(CANVAS, "Canvas"), app(CREATIVE, "Creative")] as never;
+  apps.value = [app(CANVAS, "Canvas"), app(CREATIVE, "Creative"), app(EDITOR, "Editor")] as never;
   layout.value = { mode: 1, items: [pane("p")] } as never; focusedId.value = "p";
   wirePeopleHere();
   share("p");
@@ -94,6 +94,14 @@ describe("the faces", () => {
     share("p", { appId: CREATIVE });
     expect(faces()).toBeNull();
     share("p", { appId: CREATIVE, ownPresence: false });
+    expect(must(faces()).getAttribute("aria-label")).toBe("Leo has this open");
+  });
+  it("stay out of a file Editor has open together, and are on one that only has comments", () => {
+    beat("priya", "Priya", at("live:plan", { app: EDITOR })); beat("leo", "Leo", at("file:plan", { app: EDITOR }));
+    share("p", { appId: EDITOR, key: "live:plan" });
+    draw();
+    expect(faces()).toBeNull();
+    share("p", { appId: EDITOR, key: "file:plan" });
     expect(must(faces()).getAttribute("aria-label")).toBe("Leo has this open");
   });
   it("are not looked up for a view out of sight, a personal copy or a personal workspace", () => {
