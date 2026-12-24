@@ -213,6 +213,7 @@ b, strong { font-weight: var(--fw-semibold); }
 .find-msg { font-size: var(--fs-sm); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .prompt-bar { flex: none; min-height: 38px; display: flex; align-items: center; gap: var(--sp-25); margin: 0; padding: 5px var(--sp-25) 5px var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--side); font-size: var(--fs-body); }
+.prompt-bar:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .prompt-ic { display: flex; color: var(--muted); }
 .prompt-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 /* How long the answer lasts, on its own line under the question. */

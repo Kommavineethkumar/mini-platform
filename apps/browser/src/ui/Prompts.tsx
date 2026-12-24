@@ -7,7 +7,7 @@ import { MiniApiError } from "@mini/sdk";
 import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, permissionsPhrase, siteOfAddress, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt, type TaskTab } from "../core/prompts";
 import { agentNoesOf, askWhereOn, downloadFroms, dropAgentNoes, dropOnceAnswer, forgetTaskAnswer, noteOnceAnswer, noteTaskAnswer, onceAnswersOf, popupFromOf, popupFroms, taskAnswersOf } from "../askWhere";
 import { agentNoNote } from "../core/agentNo";
-import { answeredLine, askTitle, askedInside, lastsLine } from "../core/askAnswer";
+import { type Lasting, answeredLine, askTitle, askedInside, lastsLine } from "../core/askAnswer";
 import { popupFromLine, popupOpenedLine, popupsOpenedFrom, popupViaLine } from "../core/askPopup";
 import { downloadFromLine, downloadsStartedFrom } from "../core/askDownload";
 import { ASK_ANCHOR_FRESH_MS, ASK_HELD_LINE, anchorLine, holdsPage, ringKeyOf, askFromOf, askedFromLine, anchorTip, cardAt, engineAnswered, locateScript, measureScript, permissionsOfKey, readAnchor, readMeasured, readRenewed, type AskAnchor, type AskFrom } from "../core/askAnchor";
@@ -65,24 +65,30 @@ function PermissionBarClassic({ prompt, extra, privateTab, profile, canRemember 
   // A permission an agent run handed over is the person's yes for that task only: it is never remembered for the site.
   const forRun = !!prompt.waiting;
   if (forRun) canRemember = false;
+  const ref = useRef<HTMLDivElement>(null);
+  const done = useRef(false);
   const lasting = { run: forRun, remember: remember && canRemember };
-  const answer = async (allow: boolean) => {
+  const answer = async (allow: boolean, lasting: Lasting) => {
+    if (done.current) return;
+    done.current = true;
     settlePrompt(prompt.requestId, allow ? "allowed" : "blocked");
     // The Browser keeps the answers itself (site info lists them and can take them back), so the engine is not asked to remember.
     // A request for several permissions at once (camera and microphone) is answered for all of them, so each is remembered.
-    if (remember && canRemember) for (const p of permissionsOfKey(permissionKey(prompt))) rememberAnswer(prompt.origin, p, allow ? "allow" : "deny", profile);
+    if (lasting.remember) for (const p of permissionsOfKey(permissionKey(prompt))) rememberAnswer(prompt.origin, p, allow ? "allow" : "deny", profile);
     // If the engine has already given up on the question (its time limit), the yes still holds for the task when the page asks again.
     if (forRun && allow) grantFor(prompt.tabId, prompt.origin, prompt.permission);
     // What was answered is said only once the page has it.
     await wv.answerPermission(prompt.wvId, prompt.requestId, allow).then(() => { quietToast(answeredLine(prompt, allow, lasting, tab?.url), undefined, ANSWERED_MS); }, failed("The page didn't get your answer."));
   };
+  // Escape says no to this request and keeps nothing, whatever the box says: the same as leaving it until the page stops waiting.
+  useAskKeys(ref, done, () => void answer(false, { run: forRun, remember: false }));
   return (
-    <div class="prompt-bar" role="alertdialog" aria-label={askTitle(prompt, tab?.url)}>
+    <div ref={ref} class="prompt-bar" role="alertdialog" aria-label={askTitle(prompt, tab?.url)} tabIndex={-1}>
       <span class="prompt-ic"><Icon name="shield" size={15} /></span>
       <span class="prompt-t"><b>{originLabel(prompt.origin)}</b>{inside && <>, a part of this page on <b>{inside}</b>,</>} wants to {permissionsPhrase(prompt)}{waitingLine(prompt)}{extra > 0 && <span class="muted"> · {extra} more waiting</span>}<span class="prompt-lasts muted">{lastsLine(prompt, lasting, tab?.url)}</span></span>
       {canRemember && <div class="prompt-rem"><Checkbox checked={remember} onChange={setRemember} label="Remember for this site" /></div>}
-      <Button size="sm" onClick={() => void answer(false)}>Block</Button>
-      <Button size="sm" kind="primary" onClick={() => void answer(true)}>Allow</Button>
+      <Button size="sm" onClick={() => void answer(false, lasting)}>Block</Button>
+      <Button size="sm" kind="primary" onClick={() => void answer(true, lasting)}>Allow</Button>
     </div>
   );
 }
@@ -97,6 +103,32 @@ export function cardMayTakeFocus(doc: Pick<Document, "activeElement" | "body"> &
   const focused = doc.activeElement;
   if (focused && focused !== doc.body) return false;
   return typeof doc.hasFocus !== "function" || doc.hasFocus();
+}
+
+/**
+ * The keyboard on a request over the page, card or bar. It takes focus itself, not a button, so a stray Enter allows nothing and Tab
+ * goes to its controls. Only from nothing (the page or the body), never from a field the person is typing in; and only while the
+ * Browser's own window has focus (cardMayTakeFocus), so a request in a pane the person is not in never pulls focus out of the pane
+ * they are in: it takes focus when they come back to this one. Escape is the safe answer, unless focus is in something else.
+ */
+function useAskKeys(ref: { current: HTMLElement | null }, done: { current: boolean }, onNo: () => void) {
+  const no = useRef(onNo);
+  no.current = onNo;
+  useEffect(() => {
+    const el = ref.current;
+    const take = () => { if (el && !done.current && cardMayTakeFocus(document)) el.focus({ preventScroll: true }); };
+    take();
+    window.addEventListener("focus", take);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const at = document.activeElement;
+      if (at && at !== document.body && !el?.contains(at)) return;
+      e.preventDefault();
+      no.current();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("keydown", onKey); window.removeEventListener("focus", take); };
+  }, []);
 }
 
 export type AskAnswer = "once" | "task" | "deny";
@@ -283,24 +315,7 @@ export function AskWhere({ prompt, extra, tab, privateTab = false, profile, eval
     settlePrompt(prompt.requestId, ASK_OUTCOME[a]);
     await wv.answerPermission(prompt.wvId, prompt.requestId, allow).catch(failed("The page didn't get your answer."));
   };
-  useEffect(() => {
-    const el = ref.current;
-    // Take focus only from nothing (the page or the body): never from a field the person is typing in. Round twenty-six: and only
-    // while the Browser's own window has focus (cardMayTakeFocus), so a card in a pane the person is not in never pulls focus out
-    // of the pane they are in; the shell marks that pane's header instead. It takes focus when they come back to this pane.
-    const take = () => { if (el && !done.current && cardMayTakeFocus(document)) el.focus({ preventScroll: true }); };
-    take();
-    window.addEventListener("focus", take);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      const at = document.activeElement;
-      if (at && at !== document.body && !el?.contains(at)) return;
-      e.preventDefault();
-      void answer("deny");
-    };
-    document.addEventListener("keydown", onKey);
-    return () => { document.removeEventListener("keydown", onKey); window.removeEventListener("focus", take); };
-  }, []);
+  useAskKeys(ref, done, () => void answer("deny"));
   // The label names the full asking host (the bold part on screen is its registrable domain), and the page when a frame asked.
   const label = framed ? `${originLabel(prompt.origin)}, embedded in ${framed.page}, wants to ${what}` : `${originLabel(prompt.origin)} wants to ${what}`;
   // The Cost cell names the site that asked, an embedded frame's own when a frame asked: that is who gets it.
@@ -589,12 +604,20 @@ const answerFile = async (prompt: FilePrompt, pick: boolean) => {
 
 function FileBarClassic({ prompt, host }: { prompt: FilePrompt; host: string }) {
   const kinds = fileKinds(prompt.accept);
+  const ref = useRef<HTMLDivElement>(null);
+  const done = useRef(false);
+  const answer = (pick: boolean) => {
+    if (done.current) return;
+    done.current = true;
+    void answerFile(prompt, pick);
+  };
+  useAskKeys(ref, done, () => answer(false));
   return (
-    <div class="prompt-bar" role="alertdialog" aria-label="File request">
+    <div ref={ref} class="prompt-bar" role="alertdialog" aria-label={`${host || "This page"} wants ${prompt.multiple ? "files" : "a file"}`} tabIndex={-1}>
       <span class="prompt-ic"><Icon name="upload" size={15} /></span>
       <span class="prompt-t"><b>{host || "This page"}</b> wants {prompt.multiple ? "files" : "a file"}{kinds}{waitingLine(prompt)}</span>
-      <Button size="sm" onClick={() => void answerFile(prompt, false)}>Cancel</Button>
-      <Button size="sm" kind="primary" onClick={() => void answerFile(prompt, true)}>{prompt.multiple ? "Choose files" : "Choose file"}</Button>
+      <Button size="sm" onClick={() => answer(false)}>Cancel</Button>
+      <Button size="sm" kind="primary" onClick={() => answer(true)}>{prompt.multiple ? "Choose files" : "Choose file"}</Button>
     </div>
   );
 }
@@ -629,21 +652,7 @@ function AskFile({ prompt, host, tab, evalPage, anchorPage }: { prompt: FileProm
     done.current = true;
     await answerFile(prompt, pick);
   };
-  useEffect(() => {
-    const el = ref.current;
-    const take = () => { if (el && !done.current && cardMayTakeFocus(document)) el.focus({ preventScroll: true }); };
-    take();
-    window.addEventListener("focus", take);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      const a = document.activeElement;
-      if (a && a !== document.body && !el?.contains(a)) return;
-      e.preventDefault();
-      void answer(false);
-    };
-    document.addEventListener("keydown", onKey);
-    return () => { document.removeEventListener("keydown", onKey); window.removeEventListener("focus", take); };
-  }, []);
+  useAskKeys(ref, done, () => void answer(false));
   const site = host || "This page";
   const wants = prompt.multiple ? "files" : "a file";
   return (

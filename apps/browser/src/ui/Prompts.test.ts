@@ -43,6 +43,7 @@ const mount = async (vnode: any) => { await act(() => { render(vnode, root); });
 const btn = (label: string | RegExp) => [...document.body.querySelectorAll("button")].find((b) => (typeof label === "string" ? b.textContent?.trim() === label : label.test(b.textContent ?? "")))!;
 const click = async (label: string | RegExp) => { await act(async () => { btn(label).click(); await new Promise((r) => setTimeout(r, 0)); }); };
 const type = async (input: HTMLInputElement, value: string) => { await act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); }); };
+const press = async (key: string) => { await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 0)); }); };
 const queue = (p: any) => { Live.queuePrompt(p); return p; };
 
 describe("permission", () => {
@@ -112,6 +113,25 @@ describe("permission", () => {
     render(null, root);
     await mount(h(PermissionBar, { prompt: prompt(), extra: 0, privateTab: false, tab: { id: "t1", url: "https://news.test/" } }));
     expect(lasts()).toBe("Kept until you change it in Site information on maps.example.");
+  });
+  it("has the keyboard on the request itself, not on an answer; Escape says no this time and keeps nothing", async () => {
+    await mount(h(PermissionBar, { prompt: prompt(), extra: 0, privateTab: false }));
+    expect(document.activeElement).toBe(root.querySelector(".prompt-bar"));
+    await press("Enter");
+    expect(wv.answerPermission).not.toHaveBeenCalled();
+    expect((root.querySelector('input[type="checkbox"]') as HTMLInputElement).checked).toBe(true);
+    await press("Escape");
+    expect(wv.answerPermission.mock.calls).toEqual([["wv1", "r1", false]]);
+    expect(Live.sitePerms.value).toEqual({});
+    expect(said()).toEqual(["Blocked: maps.example can’t know your location. This time only. The site can ask again."]);
+  });
+  it("leaves the keyboard with a field the person is typing in, and that field's Escape answers nothing", async () => {
+    const field = document.createElement("input"); document.body.appendChild(field); field.focus();
+    await mount(h(PermissionBar, { prompt: prompt(), extra: 0, privateTab: false }));
+    expect(document.activeElement).toBe(field);
+    await press("Escape");
+    expect(wv.answerPermission).not.toHaveBeenCalled();
+    expect(Live.prompts.value).toHaveLength(1);
   });
   it("when the engine cannot take the answer, the person is told", async () => {
     wv.answerPermission.mockRejectedValueOnce(new Error("The question expired."));
@@ -283,6 +303,15 @@ describe("file chooser", () => {
     expect(root.textContent).toContain("a.example wants a file (.pdf, image/*)");
     await click("Choose file");
     expect(wv.answerFileChooser).toHaveBeenCalledWith("wv1", "f1", { pick: true });
+    expect(Live.prompts.value).toEqual([]);
+  });
+  it("has the keyboard, says who wants what, and Escape cancels", async () => {
+    await mount(h(FileBar, { prompt: f(), host: "a.example" }));
+    const bar = root.querySelector('[role="alertdialog"]');
+    expect(document.activeElement).toBe(bar);
+    expect(bar?.getAttribute("aria-label")).toBe("a.example wants a file");
+    await press("Escape");
+    expect(wv.answerFileChooser.mock.calls).toEqual([["wv1", "f1", { cancel: true }]]);
     expect(Live.prompts.value).toEqual([]);
   });
   it("Cancel cancels; several files are asked for in the plural", async () => {
