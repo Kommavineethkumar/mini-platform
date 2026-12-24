@@ -13,11 +13,11 @@ export const ADD_CHOICES: readonly AddChoice[] = [
   { id: "numbers", label: "Numbered list", glyph: "1.", hint: "1.", words: "ordered steps" },
   { id: "table", label: "Table", icon: "grid", hint: "| |", words: "columns rows cells" },
   { id: "quote", label: "Quote", glyph: "“", hint: ">", words: "blockquote citation" },
+  { id: "source", label: "Quote from a source", icon: "bookmark", words: "cite highlight excerpt pdf bookmark kept" },
   { id: "code", label: "Code", icon: "code", hint: "```", words: "snippet block" },
   { id: "divider", label: "Divider", icon: "minus", hint: "---", words: "line rule separator" },
   { id: "date", label: "Today's date", icon: "cal", words: "date day calendar" },
   { id: "note", label: "Link to a note", icon: "link", hint: "[[", words: "wiki page reference" },
-  { id: "source", label: "Quote from a source", icon: "bookmark", words: "cite highlight excerpt pdf bookmark kept" },
 ];
 
 /** `at`: where the "/" or "[[" starts. The token runs from there to the caret. */
