@@ -1261,12 +1261,15 @@ export interface PopoverProps { children?: ComponentChildren; x: number; y: numb
   /** A dialog-like panel (the Inbox): Tab and Shift+Tab stay inside it until it is closed. Without it, a menu closes on Tab and focus moves on from its opener. */
   modal?: boolean;
   /** The control that opened it, for one opened from inside another pop-up: that one then stays open under it (popup.ts, `from`). */
-  from?: HTMLElement | null }
+  from?: HTMLElement | null;
+  /** What is in it says itself where the focus goes when a row leaves. Without it, the kit takes the same button of the next row, which is no place to land where that button removes things. */
+  ownPlace?: boolean }
+const NOWHERE = { current: null };
 export function Popover(props: PopoverProps) {
   return <Portal><PopoverBody {...props} /></Portal>;
 }
 
-function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up, role = "menu", modal, from }: PopoverProps) {
+function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up, role = "menu", modal, from, ownPlace }: PopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
   const rows = useRef<HTMLDivElement>(null);
   useScrollEdges(rows);
@@ -1282,7 +1285,7 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     : role === "dialog" ? { first: ["[autofocus]", "input,select,textarea"], restore: false, trap: modal }
     : { menu: true, restore: false, trap: modal });
   // A menu that shows other rows in place ("Move to another day…" and then the days) keeps the keyboard.
-  useKeepFocus(ref);
+  useKeepFocus(ownPlace ? NOWHERE : ref);
   // A menu is left with Tab: it closes, focus goes back to its opener, and the keypress carries on from there (never to a
   // control hidden behind the menu, never to nothing). A modal panel traps Tab instead (above).
   useEffect(() => {
