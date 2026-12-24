@@ -72,7 +72,7 @@ export function plural(n: number, one: string, many = one + "s"): string {
 
 export function greeting(now = new Date()): string {
   const h = now.getHours();
-  return h < 5 ? "Good evening" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+  return h < 5 ? "Hello" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 }
 
 export function firstName(name: string | undefined, email?: string): string {
