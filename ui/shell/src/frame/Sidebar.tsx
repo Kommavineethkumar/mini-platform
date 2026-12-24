@@ -528,7 +528,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         </div>
       )}
 
-      {project && <ProjectHead key={project.id} p={project} />}
+      {project && <ProjectHead key={project.team ?? project.id} p={project} />}
       {loose && <LooseHead />}
       {!placed && !rail && !locked && !strip && !detached && <ProjectsShelf compact={!!tabScope} />}
       {!placed && !rail && !tabScope && <PinnedLayouts />}
@@ -569,7 +569,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           {(tab) => <>
             {row.shown.map((a, i) => <AppButton key={a.id} a={a} tab={tab(i)} />)}
             {pending.map((a, i) => <PendingAppButton key={`pending/${a.id}`} a={a} tab={tab(row.shown.length + i)} />)}
-            <AllAppsButton label={hiddenLabel(row.hidden.length)} onClick={openLauncher} tab={tab(row.shown.length + pending.length)}>{allBtn(row.hidden.length)}</AllAppsButton>
+            <AllAppsButton label={hiddenLabel(row.hidden.length)} onClick={openLauncher} tab={tab(row.shown.length + pending.length)}><Icon name="grid" size={15} /></AllAppsButton>
           </>}
         </RovingStrip>
       )}

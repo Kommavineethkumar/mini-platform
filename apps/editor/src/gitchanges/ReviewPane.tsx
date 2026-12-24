@@ -27,7 +27,7 @@ export function lineAtRow(rows: readonly DiffRow[], i: number): number | undefin
 const letter = (e: KeyboardEvent): string => (/^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : e.key.length === 1 && /^Key[A-Z]$/.test(e.code) ? (e.code[3] ?? "").toLowerCase() : e.key);
 
 /** `unsaved`: the open files with edits that are not saved, which the comparison leaves out. */
-export function ReviewPane({ git, unsaved, onEdit }: { git: GitChanges; unsaved: ReadonlySet<string>; onEdit(file: ChangedFile, line?: number): void }) {
+export function ReviewPane({ git, unsaved, onEdit, onCommit }: { git: GitChanges; unsaved: ReadonlySet<string>; onEdit(file: ChangedFile, line?: number): void; /** On to the commit; undefined where the Editor has no place for that. */ onCommit?: () => void }) {
   const { look } = git, { file, queue } = look, path = file?.path;
   const root = useRef<HTMLElement>(null), body = useRef<HTMLElement>(null), field = useRef<HTMLInputElement>(null), top = useRef<HTMLHeadingElement>(null);
   const [now, setNow] = useState<{ path: string; is: Compared } | null>(null);
@@ -136,7 +136,7 @@ export function ReviewPane({ git, unsaved, onEdit }: { git: GitChanges; unsaved:
           <Button size="sm" disabled={!writing.trim()} onClick={add}>Add note</Button>
           <IconButton icon="x" size={14} label="Do not write a note" onClick={() => { setWriting(null); body.current?.focus({ preventScroll: true }); }} />
         </div>}
-      </> : <End git={git} title={top} />}
+      </> : <End git={git} title={top} onCommit={onCommit} />}
       {file && <div class="rv-foot">
         <span class="rv-keys"><Kbd>J</Kbd><Kbd>K</Kbd> file <Kbd>N</Kbd><Kbd>P</Kbd> change <Kbd>↑↓</Kbd> line <Kbd>{formatShortcut("Enter")}</Kbd> looks fine <Kbd>esc</Kbd> list</span>
         {look.notes.length > 0 && <Button size="sm" kind="ghost" icon="agent" class="rv-notes" onClick={look.end}>{notesLabel(look.notes.length)} for the Agent</Button>}
@@ -146,7 +146,7 @@ export function ReviewPane({ git, unsaved, onEdit }: { git: GitChanges; unsaved:
 }
 
 /** The end of the review: what is left to look at, and the notes, which go to the Agent's box on a press. */
-function End({ git, title }: { git: GitChanges; title: { current: HTMLHeadingElement | null } }) {
+function End({ git, title, onCommit }: { git: GitChanges; title: { current: HTMLHeadingElement | null }; onCommit?: () => void }) {
   const { look } = git, { queue, left, notes, others } = look, [busy, setBusy] = useState(false);
   const none = git.listed && !queue.length;
   const send = async () => { setBusy(true); try { await look.sendNotes(); } finally { setBusy(false); } };
@@ -162,7 +162,8 @@ function End({ git, title }: { git: GitChanges; title: { current: HTMLHeadingEle
         {notes.length > 0 && <Button kind={left ? "" : "primary"} icon="agent" disabled={busy} title="Puts them in the Agent's box, for you to read and send" onClick={() => void send()}>Send {notesLabel(notes.length)} to the Agent</Button>}
         {left > 0 && <Button kind="primary" onClick={() => look.start()}>Go on reviewing</Button>}
         {!left && others > 0 && <Button onClick={look.widen}>Review the {others === 1 ? "other file" : "other files"}</Button>}
-        {!left && <Button kind={notes.length ? "ghost" : "primary"} onClick={look.leave}>Done</Button>}
+        {!left && !none && onCommit && <Button kind={notes.length ? "" : "primary"} onClick={onCommit}>Go on to commit</Button>}
+        {!left && <Button kind={notes.length || (onCommit && !none) ? "ghost" : "primary"} onClick={look.leave}>Done</Button>}
       </div>
     </div>
   );

@@ -22,6 +22,10 @@ import { lastOwn } from "./leftOff";
 import { EntryTalk } from "./Talk";
 import { useTalk } from "./useTalk";
 import { HoldingList } from "./HoldingList";
+import { OwnChecklist, SignoffList } from "./SignoffList";
+import { canShareSignoffs, useSignoffs } from "./useSignoffs";
+import { notShared } from "./signoffs";
+import { useOwnChoice } from "./ownChoice";
 import { checkReceipt, postReceipt, probeReceipt, receiptScope, type ReceiptScope } from "./checkinReceipt";
 import { checkinJournal, type PendingCheckin } from "./checkinJournal";
 import { addLocalMilestone, board, gather, guardedInvoke, isUnlistedAction, key, makeDraft, type Gathered, milestones, post, snapshot, updates, type Client } from "./service";
@@ -264,7 +268,6 @@ export function App() {
       .catch(e => { if (active) { setSignReadError(explain(e)); setLoadingSigns(false); } });
     return () => { active = false; };
   }, [client, mode, selected, ctx.org, ctx.workspace, ctx.project, signReadAttempt]);
-  useKeepFocus(view, busy || loadingSigns);
   const run = async (fn: () => Promise<void>) => { setBusy(true); setError(null); setNotice(""); try { await fn(); } catch (e) { setError(explain(e)); } finally { setBusy(false); } };
   /** Who is signed in to this shared project: their unposted check-in is theirs alone. */
   const [draftOwner, setDraftOwner] = useState<{ ctx: Context; author: string } | null>(null);
@@ -395,11 +398,41 @@ export function App() {
     return name;
   };
   const chosen = list.find(m => m.id === selected);
+  // In a shared project the checklist is everyone's (useSignoffs.ts). What this person kept here before is only offered to it.
+  const sharedSigns = !personal(ctx) && canShareSignoffs();
+  const openMilestones = useMemo(() => milestonesLoaded ? list.map(m => m.id) : null, [milestonesLoaded, list]);
+  const signs = useSignoffs({ on: sharedSigns && mode === "gates" && !!selected, ctx, client, feed, milestone: selected, milestones: openMilestones, giveBack: (milestone, title) => {
+    if (signoffDrafts.current.get(milestone)?.trim()) return;
+    signoffDrafts.current.set(milestone, title);
+    paintSignoffDrafts(n => n + 1);
+  } });
+  const ownTitles = sharedSigns && signsLoaded && signs.ready ? notShared(checklist, signs.lines) : [];
+  const ownChoice = useOwnChoice(sharedSigns && ownTitles.length > 0, client, ctx, selected);
+  const counted = sharedSigns ? signs.signoffs : checklist;
+  const writeShared = (go: () => Promise<string | null>, done: () => void) => {
+    if (busy || capturingRelease.current) return;
+    const isCurrent = () => signScope === contextRevision.current;
+    void run(async () => {
+      const failed = await go();
+      if (!isCurrent()) return;
+      if (failed) throw new Error(failed);
+      done();
+    });
+  };
+  const addSharedLine = (text: string) => writeShared(() => signs.add(text), () => {
+    if (signoffDrafts.current.get(selected) === text) { signoffDrafts.current.delete(selected); paintSignoffDrafts(n => n + 1); }
+  });
+  const shareOwn = () => writeShared(() => signs.share(ownTitles), () => {
+    ownChoice.choose("shared");
+    setNotice(`Shared. Everyone in ${signs.place} sees these lines now.`);
+  });
+  const signsKnown = sharedSigns ? signs.known : signsLoaded && !loadingSigns, checkingSigns = sharedSigns ? signs.opening : loadingSigns;
   const milestoneTasks = personal(ctx) ? tasks : tasks.filter(t => t.milestoneId === selected);
+  useKeepFocus(view, busy || checkingSigns);
   // One "today" for the counts and for the list of what is behind them.
   const today = new Date().toISOString().slice(0, 10);
-  const ready = readiness(milestoneTasks, checklist, doneColumn, today);
-  const gatesKnown = gatesLoaded && signsLoaded && !loadingSigns && loadedSigns.current?.key === key(ctx, `signoffs:${selected}`);
+  const ready = readiness(milestoneTasks, counted, doneColumn, today);
+  const gatesKnown = gatesLoaded && signsKnown && (sharedSigns || loadedSigns.current?.key === key(ctx, `signoffs:${selected}`));
   const reviewedGatesRead = confirmedGatesRead.current;
   const leftOff = useLeftOff({ on: labs.leftOff, ctx, client, feed, form, edit: change => {
     if (activeContext.current !== ctx || composingDraft.current.size > 0) return false;
@@ -725,37 +758,45 @@ export function App() {
         signView.current = { mode, selected: value };
         setSignsLoaded(false); setSelected(value);
       }} options={list.map(m => ({ value: m.id, label: m.title }))} /> : milestonesLoaded ? <p class="muted">No active milestones. {personal(ctx) ? "Add one below." : "Add one to this project or workspace first."}</p> : null}
-      {chosen && <><h2>Readiness</h2><Pill kind={gatesLoaded && signsLoaded && !loadingSigns && ready.ready ? "ok" : "warn"}>{loadingSigns ? "Checking sign-offs" : !gatesLoaded || !signsLoaded ? "Readiness not confirmed" : ready.ready ? "Ready for release" : "Not ready"}</Pill>
-        <ul class="checks"><li><span class="num">{ready.done} / {ready.total}</span> tasks complete</li>{ready.blocked > 0 && <li><span class="num">{ready.blocked}</span> blocked tasks</li>}{ready.overdue > 0 && <li><span class="num">{ready.overdue}</span> overdue tasks</li>}{ready.unapproved > 0 && <li><span class="num">{ready.unapproved}</span> unapproved high-risk tasks</li>}</ul>
+      {chosen && <><h2>Readiness</h2><Pill kind={gatesLoaded && signsKnown && ready.ready ? "ok" : "warn"}>{checkingSigns ? "Checking sign-offs" : !gatesLoaded || !signsKnown ? "Readiness not confirmed" : ready.ready ? "Ready for release" : "Not ready"}</Pill>
+        <ul class="checks"><li><span class="num">{ready.done} / {ready.total}</span> tasks complete</li>{ready.blocked > 0 && <li><span class="num">{ready.blocked}</span> blocked tasks</li>}{ready.overdue > 0 && <li><span class="num">{ready.overdue}</span> overdue tasks</li>}{ready.unapproved > 0 && <li><span class="num">{ready.unapproved}</span> unapproved high-risk tasks</li>}{sharedSigns && signs.ready && counted.length > 0 && <li><span class="num">{counted.length - ready.unsigned} / {counted.length}</span> lines signed</li>}</ul>
+        {!personal(ctx) && <p class="muted">{sharedSigns ? `This counts the checklist everyone in ${signs.place} shares.` : "This counts the sign-offs kept only on this computer."}</p>}
         {ready.unapproved > 0 && <p class="muted">High-risk tasks require human approval on the Board before release.</p>}
-        {labs.whatHolds && <HoldingList key={`${milestoneScope}:${selected}`} known={gatesKnown} checking={!gatesReadError && signReadError === null && (checkingGates || loadingSigns)}
-          tasks={milestoneTasks} signoffs={checklist} doneColumn={doneColumn} today={today} milestone={chosen.title} onNotice={setNotice} />}
+        {labs.whatHolds && <HoldingList key={`${milestoneScope}:${selected}`} known={gatesKnown} checking={!gatesReadError && (sharedSigns ? !signs.problem : signReadError === null) && (checkingGates || checkingSigns)}
+          tasks={milestoneTasks} signoffs={counted} doneColumn={doneColumn} today={today} milestone={chosen.title} onNotice={setNotice} />}
         <h2>Sign-offs</h2>
-        {signReadError !== null && <div class="actions"><ErrorNote error={signReadError} /><Button disabled={busy || loadingSigns} onClick={() => {
+        {sharedSigns && <>
+          {signs.problem && <div class="actions"><ErrorNote error={signs.problem} /><Button onClick={signs.retry}>Try the checklist again</Button></div>}
+          <SignoffList key={`${milestoneScope}:${selected}`} signs={signs} />
+        </>}
+        {!sharedSigns && signReadError !== null && <div class="actions"><ErrorNote error={signReadError} /><Button disabled={busy || loadingSigns} onClick={() => {
           setSignReadError(null);
           setLoadingSigns(true);
           setSignReadAttempt(attempt => attempt + 1);
         }}>Reload sign-offs</Button></div>}
-        {checklist.map(s => <div class="signoff" key={s.id}><Checkbox checked={!!s.reviewedAt} label={s.title} sub={s.reviewedAt ? `Reviewed by ${s.reviewer} · ${new Date(s.reviewedAt).toLocaleString()}` : undefined} disabled={busy || loadingSigns || !signsLoaded} onChange={v => runSigns(async () => { const reviewer = v ? await viewerName() : undefined; await saveSigns(checklist.map(x => x.id === s.id ? { ...x, reviewedAt: v ? Date.now() : null, reviewer } : x)); })} /><IconButton icon="trash" label={`Remove ${s.title}`} disabled={busy || loadingSigns || !signsLoaded} onClick={() => runSigns(() => saveSigns(checklist.filter(x => x.id !== s.id)))} /></div>)}
-        <div class="actions"><Field label="Sign-off item" value={newItem} onInput={setNewItem} placeholder="QA smoke pass"
+        {!sharedSigns && checklist.map(s => <div class="signoff" key={s.id}><Checkbox checked={!!s.reviewedAt} label={s.title} sub={s.reviewedAt ? `Reviewed by ${s.reviewer} · ${new Date(s.reviewedAt).toLocaleString()}` : undefined} disabled={busy || loadingSigns || !signsLoaded} onChange={v => runSigns(async () => { const reviewer = v ? await viewerName() : undefined; await saveSigns(checklist.map(x => x.id === s.id ? { ...x, reviewedAt: v ? Date.now() : null, reviewer } : x)); })} /><IconButton icon="trash" label={`Remove ${s.title}`} disabled={busy || loadingSigns || !signsLoaded} onClick={() => runSigns(() => saveSigns(checklist.filter(x => x.id !== s.id)))} /></div>)}
+        {(!sharedSigns || (signs.ready && signs.canWrite)) && <div class="actions"><Field label={sharedSigns ? "Something to sign off" : "Sign-off item"} value={newItem} onInput={setNewItem} placeholder="QA smoke pass"
           onCompositionStart={() => { composingSignoff.current = true; }}
           onCompositionEnd={text => {
             if (activeContext.current !== ctx || !composingSignoff.current) return;
             setNewItem(text);
             composingSignoff.current = false;
-          }} /><Button disabled={busy || loadingSigns || !signsLoaded || !newItem.trim()} onClick={() => {
+          }} /><Button disabled={busy || (!sharedSigns && (loadingSigns || !signsLoaded)) || !newItem.trim()} onClick={() => {
           const text = signoffDrafts.current.get(selected) ?? "";
           if (composingSignoff.current || !text.trim()) return;
+          if (sharedSigns) { addSharedLine(text); return; }
           runSigns(() => saveSigns([...checklist, { id: crypto.randomUUID(), title: text.trim(), reviewedAt: null }], () => {
             if (signoffDrafts.current.get(selected) === text) setNewItem("");
           }));
-        }}>Add sign-off</Button></div>
-        {!personal(ctx) && ctx.org && <Button kind="primary" disabled={busy || loadingSigns || !gatesLoaded || !signsLoaded} onClick={() => {
+        }}>{sharedSigns ? "Add to the checklist" : "Add sign-off"}</Button></div>}
+        {sharedSigns && ownChoice.known && <OwnChecklist titles={ownTitles} ticked={checklist.some(s => !!s.reviewedAt)} folded={ownChoice.folded} signs={signs}
+          onShare={shareOwn} onKeep={() => { ownChoice.choose("own"); setNotice("Your own checklist stays on this computer."); }} onOpen={ownChoice.open} />}
+        {!personal(ctx) && ctx.org && <Button kind="primary" disabled={busy || !gatesLoaded || !signsKnown || (sharedSigns && signs.saving)} onClick={() => {
           const signoffs = loadedSigns.current;
           if (capturingRelease.current || writingSigns.current || activeContext.current !== ctx
             || !gatesLoaded || reviewedGatesRead !== generation.current
             || signView.current.mode !== "gates" || signView.current.selected !== selected
-            || signoffs?.key !== key(ctx, `signoffs:${selected}`) || signoffs.entries !== checklist) return;
+            || (sharedSigns ? !signs.known || signs.saving : signoffs?.key !== key(ctx, `signoffs:${selected}`) || signoffs.entries !== checklist)) return;
           capturingRelease.current = true;
           const scope = contextRevision.current;
           const isCurrent = () => scope === contextRevision.current;
@@ -767,7 +808,7 @@ export function App() {
                 `${ready.done} / ${ready.total} tasks complete`,
                 `${ready.blocked} blocked tasks`, `${ready.overdue} overdue tasks`,
                 `${ready.unapproved} unapproved high-risk tasks`,
-                ...checklist.map(s => s.title + (s.reviewedAt && s.reviewer ? ` (reviewed by ${s.reviewer})` : " (not reviewed)")),
+                ...counted.map(s => s.title + (s.reviewedAt && s.reviewer ? ` (reviewed by ${s.reviewer})` : s.waits ? ` (not reviewed: ${s.waits})` : " (not reviewed)")),
               ].join("\n"));
               if (!isCurrent()) return;
               if (ctx.project) {

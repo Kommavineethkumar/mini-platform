@@ -142,3 +142,19 @@ it.each(["final text", "composition", "canceled form"] as const)("Deny & steer o
     root.remove();
   }
 });
+
+it.each([
+  ["its app by name, and no line that repeats the title", { id: "n_42" }, [["Where", "Notes"]]],
+  ["the words of the input in place of a repeated title", { id: "n_42", text: "Old shopping list" }, [["What", "“Old shopping list”"], ["Where", "Notes"]]],
+] as const)("a request without the host's card says %s", async (_name, input, lines) => {
+  const root = document.createElement("div");
+  const waiting: Step = { ...step, action: "notes.delete.v1", title: "Delete note", input };
+  const c = { state: { conv: { id: "origin" }, runs: {}, actions: [{ id: "notes.delete.v1", appName: "Notes" }] } };
+  try {
+    await act(() => render(<RequestCard c={c as unknown as Controller} step={waiting} />, root));
+    const cells = [...root.querySelectorAll(".mini-approval-cell:not([data-undo])")].map((x) => [x.querySelector("dt")?.textContent, x.querySelector("dd")?.textContent]);
+    expect(cells).toEqual(lines);
+  } finally {
+    await act(() => render(null, root));
+  }
+});

@@ -20,10 +20,12 @@ const MAX_ROWS = 500;
 const FOLD = "\0others";
 
 /** `unsaved`: an open file has edits that are not saved, which the list can't know of. */
-export function ChangedFiles({ git, front, unsaved, onOpen, onLibrary }: {
+export function ChangedFiles({ git, front, unsaved, onOpen, onLibrary, onCommit }: {
   git: GitChanges; front: string | null; unsaved: boolean;
   onOpen(file: ChangedFile): void;
   onLibrary(): void;
+  /** On to the commit; undefined where the Editor has no place for that. */
+  onCommit?: () => void;
 }) {
   const { why, look } = git, all = git.files, asked = git.asked?.paths.size ? git.asked.paths : null;
   const first = asked ? all.filter((f) => asked.has(f.path)) : [], split = first.length > 0 && first.length < all.length;
@@ -110,6 +112,7 @@ export function ChangedFiles({ git, front, unsaved, onOpen, onLibrary }: {
           {gone ? <><Kbd>esc</Kbd> back to the list</> : <>{has && <><Kbd>↑↓</Kbd> move <Kbd>{formatShortcut("Enter")}</Kbd> open </>}<Kbd>esc</Kbd> close</>}
           {!gone && reviewable(files).length > 0 && <Button size="sm" icon="agent" class="gitc-ask" disabled={git.handing} title="Puts the changes in the Agent's box, for you to read and send" onClick={() => void git.review()}>Review with the Agent</Button>}
           {!gone && look.queue.length > 0 && look.counted && <Button size="sm" kind={look.left ? "primary" : ""} class="gitc-ask" title="Look at one file after another, and tick what looks fine" onClick={() => git.startReview()}>{!look.left ? "Look again" : done ? "Go on reviewing" : "Review"}</Button>}
+          {!gone && look.queue.length > 0 && look.counted && !look.left && onCommit && <Button size="sm" kind="primary" class="gitc-ask" onClick={onCommit}>Go on to commit</Button>}
         </div>
       </div>
     </>

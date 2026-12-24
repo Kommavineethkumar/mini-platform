@@ -87,6 +87,7 @@ it("goes through the changed files one by one, ticks them, and a later edit take
   await fine();
   await soon(() => expect(pane()?.textContent).toContain("All looked at"));
   expect(kept()).toEqual(["a.txt", "b.txt", "gone.txt"]);
+  expect(named("Go on to commit")).toBeUndefined();
   await press(named("Done", pane() as HTMLElement));
   expect(pane()).toBeNull();
   // Another edit, from anywhere: that file says so, the others stay ticked.
@@ -154,6 +155,23 @@ it("collects notes on lines, and puts them in the Agent's box only on the press"
   expect(sent.data.prompt).toContain("1. a.txt:12: Why not a number?\n2. a.txt, a removed line (line 25 in the last commit): Bring this back");
   expect(sent.data.attachments[0]?.text).toContain("-line 12\n+line twelve\n line 13");
   await soon(() => expect(named("Send", pane() as HTMLElement)).toBeUndefined());
+});
+
+it("leads on to the commit once all is looked at, only where the Editor can commit", async () => {
+  mocks.host.put("a.txt", `${TEXT}more\n`);
+  await mount({ labsGitChanges: true, labsCommit: true }); await chord();
+  await review();
+  await showing("a.txt", "more");
+  await fine();
+  await soon(() => expect(pane()?.textContent).toContain("All looked at"));
+  await press(named("Go on to commit", pane() as HTMLElement));
+  expect(pane()).toBeNull();
+  await soon(() => expect(root.querySelector(".ed-commit")).not.toBeNull());
+  // The review takes its place again when it is asked for.
+  await chord();
+  await soon(() => expect(panel()?.textContent).toContain("All looked at"));
+  expect(root.querySelector(".ed-commit")).toBeNull();
+  expect(named("Go on to commit", panel() as HTMLElement)).toBeTruthy();
 });
 
 it("never offers a note on a file that may hold keys", async () => {

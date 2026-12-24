@@ -28,7 +28,7 @@ After the tools, the toolbar holds the following controls, left to right. It sta
 
 On a pane up to 1080 pixels wide the tool tabs show only their drawings (the name stays in the tooltip and for screen readers), so selecting a shape does not fold the bar onto a second row. On a narrow pane (560 pixels wide or less) the bar keeps one row: `Comments` moves into `More` (with the number of open threads beside it), `Zoom to fit`, `Zoom in` and `Zoom out` move into `More…`, and `Delete`, `Arrange`, `Comment` and `Copy link` float in a small bar at the foot of the board while something is selected. Every one of them is still in the command menu and keeps its key.
 
-The side panels (`Layers`, `Comments`, `Chat`) share one header: the title and a close button. A row in Layers shows the shape's drawing and its own words; a shape with no words is named by its kind, and a connector with none by what it joins (`Start to First step`). Double-click a row, or press `F2` on it, to type its name in place: a frame's name, or the words of a shape or a connector. `Enter` or a press elsewhere keeps it, `Escape` leaves it as it was, and it is one undo step. A text box left empty keeps its words, and words over several lines, like the cards of a session board, open on the board instead. A right-click on a row (or `Shift+F10`) opens the same menu as on the board. A panel with nothing in it yet says so in one line with what to do next: `No shapes yet` in Layers, `No comments yet` (or `No comments on this frame yet`) in Comments and `No messages yet` in Chat. On a narrow pane Layers and Comments open as a sheet from the bottom and Chat covers the board.
+The side panels (`Layers`, `Comments`, `Chat`) share one header: the title and a close button. A row in Layers shows the shape's drawing and its own words; a shape with no words is named by its kind, and a connector with none by what it joins (`Start to First step`). Double-click a row, or press `F2` on it, to type its name in place: a frame's name, or the words of a shape or a connector. `Enter` or a press elsewhere keeps it, `Escape` leaves it as it was, and it is one undo step. A text box left empty keeps its words, and words over several lines, like the cards of a session board, open on the board instead. A right-click on a row (or `Shift+F10`) opens the same menu as on the board. A frame stands above what it holds, and at each level the front shape is first. The arrow at the end of a frame's row folds what is inside away and leaves how many rows that is (`Show 3 layers inside`); this device remembers which frames are folded on each board. A folded frame opens by itself when you pick something in it, and a search looks inside every frame. Pointing at a row, or moving to it with `Tab`, outlines its shape on the board, so you can see which one it is before you pick it. A panel with nothing in it yet says so in one line with what to do next: `No shapes yet` in Layers, `No comments yet` (or `No comments on this frame yet`) in Comments and `No messages yet` in Chat. On a narrow pane Layers and Comments open as a sheet from the bottom and Chat covers the board.
 
 ### Starting a board
 
@@ -83,7 +83,7 @@ Select one or more shapes and choose `Change shape…` in the right-click menu (
 
 ### Selecting
 
-Click a shape to select it, or click empty ground to clear the selection. `Shift`+click adds a shape to the selection or takes it out again. Dragging on empty ground draws a selection rectangle (the marquee) with the `Select` tool: every shape that fits wholly inside it is selected, and holding `Shift` as you start keeps the shapes already selected. `Mod+A` selects everything. To pick everything of a kind, right-click one and choose `Select all sticky notes` (or whichever kind it is) behind `More…`; `Select all in this colour` picks every shape and connector in the same colour. Each row is there only while there is more to pick, and the command menu has them as `Select all of the same kind` and `Select all in the same colour`. `Escape` clears the selection when nothing else is in progress. A click inside a frame selects a shape on top of it if there is one, otherwise the frame itself.
+Click a shape to select it, or click empty ground to clear the selection. `Shift`+click adds a shape to the selection or takes it out again when you let go; dragging a selected shape with `Shift` moves the whole selection in a straight line instead. Dragging on empty ground draws a selection rectangle (the marquee) with the `Select` tool: every shape that fits wholly inside it is selected, and holding `Shift` as you start keeps the shapes already selected. `Mod+A` selects everything. To pick everything of a kind, right-click one and choose `Select all sticky notes` (or whichever kind it is) behind `More…`; `Select all in this colour` picks every shape and connector in the same colour. Each row is there only while there is more to pick, and the command menu has them as `Select all of the same kind` and `Select all in the same colour`. `Escape` clears the selection when nothing else is in progress. A click inside a frame selects a shape on top of it if there is one, otherwise the frame itself.
 
 ### The right-click menu
 
@@ -93,7 +93,7 @@ A right-click on empty ground lets go of the selection and opens a menu for that
 
 ### Moving, resizing and rotating
 
-Drag a selected shape, or drag any unselected shape, to move it together with the rest of the selection. A press that moves less than 3 screen pixels counts as a click. The arrow keys nudge the selection by 1 canvas unit, and `Shift`+arrow by 10. Pressing `Escape` during a drag puts the shapes back where they were. Teammates see a drag as it happens, and the whole drag is one undo step. Dragging snaps to neighbouring shapes and to a grid (see Snapping, guides, align and distribute below).
+Drag a selected shape, or drag any unselected shape, to move it together with the rest of the selection. A press that moves less than 3 screen pixels counts as a click. The arrow keys nudge the selection by 1 canvas unit, and `Shift`+arrow by 10. Pressing `Escape` during a drag puts the shapes back where they were. Teammates see a drag as it happens, and the whole drag is one undo step. Hold `Shift` while dragging to go straight across or straight down, whichever way the pointer has gone further; let go of `Shift` and the shapes come back to the pointer. It works for a copy left with `Alt` too. Dragging snaps to neighbouring shapes and to a grid (see Snapping, guides, align and distribute below).
 
 With several shapes selected each has a thin outline, inside one dashed box round them all. With exactly one shape (not a connector) selected, eight handles appear: one at each corner and one in the middle of each edge. Drag a handle to resize, and drag it past the opposite edge to flip the shape over. Dragging a handle on a multiple selection is not possible: there are no handles then. Hold `Shift` to keep the proportions. A resize is one undo step, and `Escape` during one restores the old size.
 
@@ -103,7 +103,7 @@ There is no rotate handle. A shape is rotated by typing an angle into the `Rotat
 
 ### Duplicating, deleting and ordering
 
-`Mod+D`, or `Duplicate selection` in the command menu, makes a copy of the selection 24 canvas units down and to the right of the original, and selects the copy. The copy of a frame includes everything the frame holds. Connectors between two copied shapes are copied too, and now join the copies, even if you did not select them. A connector that joins a copied shape to a shape that was not copied keeps its other end on the original shape. There is no duplicate button on the toolbar; it is a row of the right-click menu.
+`Mod+D`, or `Duplicate selection` in the command menu, makes a copy of the selection 24 canvas units down and to the right of the original, and selects the copy. The copy of a frame includes everything the frame holds. Connectors between two copied shapes are copied too, and now join the copies, even if you did not select them. A connector that joins a copied shape to a shape that was not copied keeps its other end on the original shape. Pressed again while the copy is still selected, it repeats the step: move the copy where the next one in a row belongs, or leave it there with an `Alt`-drag (below), and each further `Mod+D` puts another copy as far on again, in the frame under its middle. Selecting something else starts over. There is no duplicate button on the toolbar; it is a row of the right-click menu.
 
 Hold `Alt` (Option on a Mac) while dragging to leave a copy behind: the shapes stay where they are and the copy goes where you let go, selected, in the frame under its middle. `Alt` can go down or up at any point of the drag, and what counts is whether it is held when you let go. The copy takes along what `Duplicate` does, lines up with the shapes it came from as with any neighbour, and is one undo step. `Escape` leaves no copy. With `Labs: Borrow a look` on and something selected, `Alt` and a press on another shape still borrows its look: select a shape first, or press `Alt` once the drag has begun.
 
@@ -119,8 +119,25 @@ New shapes go in front. `Bring to front` (`]`) and `Send to back` (`[`) move the
 - A paste goes under the pointer while it is over the board, and otherwise in the middle of the view. Each shape goes into the frame under its middle, as if you had dropped it there. Pasting again at the same place steps 24 canvas units aside, so no copy hides another. The new shapes are selected, and one `Undo` takes them all off.
 - The words of the shapes go on the clipboard too, top to bottom, so the same copy can be pasted into a note or a message.
 - Words copied anywhere else become a `Text` box, as wide as their longest line (up to 480 canvas units, then they wrap). Mermaid text, an outline and, with its Labs setting on, a list are still read as a diagram, a mind map and sticky notes. More than 4000 characters is refused with `Text is at most 4000 characters. Paste it in parts.`
+- A copy, a duplicate and a paste keep where a shape came from (see Where a shape came from).
 - A cut takes the shapes off the board with the same notice as a delete, so `Undo` is one press away.
 - `Mod+C` with words picked in a panel copies those words, and in a text field all three keys act on the text.
+
+### Links as cards, and dropping things on the board
+
+Paste a web address and it becomes a card: a plain sticky with the page's title and its site under it, which opens the page again. Several addresses, one to a line and nothing else, make a card each, in rows. The title is what the copy says (a link copied from a page brings its words); without one it is read from the address, so `/wiki/Cell_biology` is `Cell biology`, and an address with no readable name shows its site and path. Canvas fetches nothing. The address is cleaned: no user name, password, part after `#`, sign-in or advert fields. At most 100 links at a time.
+
+- One address pasted while one shape with words is selected, and that shape came from nowhere yet, becomes where that shape came from. A notice says `This now opens en.wikipedia.org. Undo takes the link off.` `Paste here` in the right-click menu always makes a card.
+- An address pasted while you are typing in a shape is text, as before, and so is an address among other words.
+- Drop a link from a page, or a Mini Browser tab where the drag reaches the board, and it becomes a card where you let go. Drop selected words and they become a sticky note, with the page they came from when the drag names it. Files are not taken, and a private tab's drag names no address, so it is never taken.
+- While an agent runs on a session board, a drop there is for the agent (see Running the agent from its board).
+- Each of these is one step of `Undo`. A view-only board, Board history and a presentation take none of them.
+
+### Where a shape came from
+
+A shape can remember the page, PDF, note or chat its words came from. Select it by itself and one quiet button shows under it, `Open en.wikipedia.org`, `Open in Reader · p. 12`, `Open the note` or `Open the chat`; it opens the place, at the passage when the words are known. The command menu has the same as `Open where this came from`, and `Forget where this came from` takes it off. It works on a board you can only view.
+
+Link cards, `Quote into Canvas`, and what the Browser, the Reader, Notes and the Agent put on a board have one. On your own board it is kept on the shape. On a board other people can open, only a page's address goes on the shape; a PDF, a note or a chat is about your computer, so its place is kept on this device and nobody else sees a button (`src/shapeSource.ts`, `mini.canvas.sources.v1`, the newest 500).
 
 ### Frames and what they hold
 
@@ -288,6 +305,8 @@ Below the scope is `Transparent background`, a check item. Off (the default), th
 | `Copy as PNG` | Puts the PNG on the clipboard so it can be pasted into another app. |
 | `Download PowerPoint` | Saves the frames as a PowerPoint file (`.pptx`) that PowerPoint, Keynote, Google Slides and LibreOffice open. It is listed only when what you chose holds a frame, and says how many slides you get. |
 
+`Save to Notes` opens Notes' sheet with the words of what you chose as one Markdown note, and nothing is saved until you press Save there. Frames are headings, stickies and shapes are bullets, text boxes are paragraphs, and a passage with a source is a quote. Under anything that came from somewhere is one line that says where (`> — Source: [Title](address) · via Browser`), as Notes writes it. The note is named for the frame, for the text that heads the selection, or for the board. Shapes with no words are left out, and a board too long for one note says how many notes did not fit. Without a selection the command menu's `Save to Notes` takes the whole board. (`Put in Notes`, a Labs button, is something else: the same sticky living in both apps.)
+
 The three picture items are greyed out when the chosen scope holds nothing to draw. While a PNG is being made, the item you pressed reads `Exporting…` with a small spinner (it stands still when the system asks for less motion), every export item is greyed out so one press makes one file, and the menu keeps its size; the menu closes when the picture is ready. An SVG is written at once, so the menu simply closes. Then a notice at the bottom of the board says how it went, without taking the focus: `Saved as canvas-board.png` (the real file name, see below) or `Copied as PNG.`. It is read out once, politely, and leaves by itself after 5 seconds or with its `Dismiss` button; a problem or the note after a delete takes its place. When nothing could be exported the warning says `Nothing to export. Choose what to export and try again.` (`Nothing to copy. Choose what to copy and try again.` for the clipboard), `Could not export. Try again.`, or for the clipboard `Could not copy the picture here. Download the PNG instead.`
 
 ### Slides
@@ -346,7 +365,10 @@ There are no section headings. The menu is one list. When the search box is empt
 | `Select all` (`Mod+A`) | The board has shapes. |
 | `Start from a layout…`, `Add layout: Brainstorm`, `Add layout: Retro`, `Add layout: Flow`, `Add layout: User journey` | You can edit the board. |
 | `Zoom to fit`, `Zoom in`, `Zoom out` | Always (except while presenting). |
-| `Make an app from this`, `Start a session about this` | Something is selected (not while presenting). See [Hand-offs](#hand-offs-to-builder-and-creative-and-from-them). |
+| `Make an app from this`, `Start a session about this`, `Ask the Agent about this` | Something is selected (not while presenting). See [Hand-offs](#hand-offs-to-builder-and-creative-and-from-them). |
+| `Save to Notes` | The board has shapes (not while presenting). |
+| `Open where this came from` | One shape is selected and it came from somewhere. |
+| `Forget where this came from` | The same, and you can edit. |
 | `Open Layers`, `Open Comments`, `Open Inspect`, `Open Workshop`, `Open Chat` | The panel exists for this board and is not already open. `Inspect`, `Workshop` and `Chat` are offered only where those features are on. |
 | `Present frames as slides` | The board has at least one top-level frame. |
 | `Clip frame contents` | You can edit and the selection has a frame that does not clip. |
@@ -389,6 +411,11 @@ same words and icons those apps use ([cross-app flow](../design/cross-app-flow.m
   with them in its prompt box and Creative offers a new Brainstorm with them as starting cards; neither makes anything until the
   person presses the button there. A selection with no words says `Select a frame or shapes with words on them, then try
   again.`; an app that is not installed or is turned off is said in words.
+- `Ask the Agent about this`, under those two, opens the Agent beside the board with the selection attached: its words as an
+  outline, and up to five of the places they came from, each with its source, so the Agent can open and cite them. Nothing is
+  asked until you write your question.
+- The Browser, the Reader, Notes and the Agent put notes on a board the same way Creative and Builder do (next), and each note
+  keeps where it came from. The heading's line reads `From Browser · 24 December 2026`.
 - `Put on a board` in Creative (a session's lanes and cards) or Builder (an app's name, first ask, headings, buttons and fields)
   opens the Canvas and puts it on the open board as one step of Undo: a heading (the title on a line of its own, then one text
   box with `From Creative · 16 December 2026` and, under it, what it is), and a frame per lane or group that has items, side by
@@ -1344,7 +1371,7 @@ Board keys act when the focus is on the canvas, on the page background, or in th
 | `Mod+C` | Copy the selected shapes, and their words. Works on a view-only canvas. |
 | `Mod+X` | Cut the selected shapes. Does nothing on a view-only canvas. |
 | `Mod+V` | Paste shapes or words under the pointer, or in the middle of the view. Does nothing on a view-only canvas. |
-| `Mod+D` | Duplicate the selection. Does nothing on a view-only canvas. |
+| `Mod+D` | Duplicate the selection. Pressed again after the copy was moved, or after an `Alt`-drag, it repeats that step. Does nothing on a view-only canvas. |
 | `Mod+G` | Put a new frame round the selection and type its name. |
 | `Alt+Arrow` | With exactly one shape selected (not a frame or a connector): add a copy of it in that direction and join the two with a connector. |
 | `Arrow` | Move the selection by 1 canvas unit. Each press is one undo step. A nudge never moves a shape into or out of a frame. |
@@ -1411,12 +1438,13 @@ Other behaviour of editing: a new `Text` shape opens for typing immediately; any
 | Middle-button drag, or `Space` + left-drag | Pan. Works on a view-only canvas. |
 | Mouse wheel or two-finger scroll | Pan. |
 | `Mod` + wheel | Zoom around the pointer. A trackpad pinch arrives as this on a desktop browser. |
+| Hold `Shift` while dragging a shape | Move straight across or straight down. |
 | Hold `Alt` while dragging | Leave a copy behind: the shapes stay and the copy goes where you let go. |
 | Hold `Mod` while dragging | Snap to the 8-unit grid only (no neighbour snapping, no guides). |
 | Hold `` ` `` while dragging | No snapping. Wins over `Mod`. |
 | `Escape` while dragging | Cancel and restore the previous position or size. |
 
-Notes: a press that moves less than 3 screen pixels counts as a click. The zoom stays between 10% and 800%. There is no `Alt`-drag to duplicate. A finger held on the board starts a selection rectangle, so it opens no menu.
+Notes: a press that moves less than 3 screen pixels counts as a click. The zoom stays between 10% and 800%. A finger held on the board starts a selection rectangle, so it opens no menu.
 
 
 ### Mind map
@@ -1637,6 +1665,9 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 |---|---|
 | Shapes, tools, connectors, snapping, align and distribute | `apps/canvas/src/App.tsx`, `tools.ts`, `model.ts`, `connector.ts`, `connectorOps.ts`, `snap.ts`, `align.ts`, `Tidy.tsx` |
 | Copy, cut and paste of shapes | `apps/canvas/src/boardClipboard.ts`, `useBoardClipboard.ts` |
+| Links as cards, and drops | `apps/canvas/src/linkCards.ts`, `useBoardDrops.tsx` |
+| Where a shape came from | `apps/canvas/src/shapeSource.ts`, `useShapeSources.tsx`, `edits.ts` (`prepare`) |
+| Save to Notes, Ask the Agent about this | `apps/canvas/src/boardWords.ts` |
 | The right-click menu | `apps/canvas/src/BoardContextMenu.tsx`, `BoardView.tsx` |
 | Changing a shape's kind | `apps/canvas/src/reshape.ts` |
 | A frame round shapes, and off again | `apps/canvas/src/framing.ts`, `edits.ts` (`mixedStages`) |

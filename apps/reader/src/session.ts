@@ -608,6 +608,9 @@ export class ReaderSession {
     }
   }
 
+  /** Page `n`'s text items once they have been read, for looking for a quoted passage (passageSeek.ts). */
+  itemsOf(n: number): PageItems | undefined { return this.pageItems.get(n); }
+
   private flushModelWaiters(m: ReadingModel | null) { const w = this.modelWaiters; this.modelWaiters = []; for (const fn of w) fn(m); }
 
   goto(page: number) {
