@@ -41257,14 +41257,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.32.0",
-    "sha256": "e4ce8849795516ab0219534e4f998832e8dd1605d9ca7aac875c22d6fee6c8c0",
-    "size": 706643,
+    "version": "1.33.0",
+    "sha256": "e0396e6559ca13f9ae05072e95d02f639803f04020bc92dc7c172370bb608505",
+    "size": 707194,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.32.0",
+      "version": "1.33.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -43839,7 +43839,8 @@
                 "title": "Note",
                 "required": true
               }
-            ]
+            ],
+            "fallback": true
           },
           {
             "id": "ask",
@@ -50764,14 +50765,14 @@
   },
   {
     "packageId": "dev.mini.remote",
-    "version": "1.7.0",
+    "version": "1.8.0",
     "sha256": "74b42234f5c4f8a4521b1c87c80344f168587cfd92b815279ce2ebdf4a31aa5e",
     "size": 348341,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
       "name": "Remote",
-      "version": "1.7.0",
+      "version": "1.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
