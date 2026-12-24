@@ -175,7 +175,7 @@ export interface ToolbarInput {
   videoNotes?: { chip: string; open: boolean; framed?: true };
   /** Flow BRW-22: this tab's page may be pictured for the person (core/regionLasso.ts `canLassoRegion`): the menu offers Lasso a region. */
   lassoRegion?: boolean;
-  /** Articles is installed and on, and this tab's site seems to have posts to follow (src/articles.ts `canFollow`). */
+  /** This tab's site seems to have posts to follow, in Articles or as a watch (src/articles.ts `canFollow`). */
   followSite?: boolean;
   /** Labs, Make an app from this: Mini says it is on and Builder is here (@mini/kit makeApp.ts). */
   makeApp?: boolean;
