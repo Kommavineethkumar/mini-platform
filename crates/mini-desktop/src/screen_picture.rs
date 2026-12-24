@@ -258,6 +258,8 @@ mod tests {
         assert_eq!(Want::from_id(""), None);
     }
 
+    /// Linux has to be asked what display it has, which a test without one cannot.
+    #[cfg(not(target_os = "linux"))]
     #[test]
     fn only_windows_waits_for_the_switch_in_labs() {
         #[cfg(windows)]
@@ -265,7 +267,7 @@ mod tests {
             assert!(offered(false).is_empty(), "off, the box is as it was");
             assert_eq!(offered(true), [Want::Window, Want::Area, Want::Screen]);
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
         assert_eq!(offered(false), offered(true));
     }
 

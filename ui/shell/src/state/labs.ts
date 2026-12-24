@@ -2713,6 +2713,16 @@ export const LABS: readonly Lab[] = [
     where: "Builder, when a Creative session sends a build",
     switch: { kind: "app", app: BUILDER_APP, key: "labsTogether" },
   },
+  // Not from the hub's ranking: asking about what is on the screen, on Windows (D133; state/screenPictureLab.ts). A lab because it has
+  // only been run apart from Mini, under Wine: it comes out of Labs once it has been tried on a Windows computer.
+  {
+    id: "winpicture",
+    name: "Screen pictures on Windows",
+    sentence: "The small window of Mini's tray icon can add a picture of a window, a part of the screen or the whole screen to your message. It is taken only when you ask, and you see it before you send it. Only on Windows.",
+    where: "Mini's tray icon, Chat, the + under the box",
+    switch: { kind: "core", key: "labs.winpicture" },
+    place: "commands",
+  },
   // Fledge (state/fledge.ts, frame/fledge.css, frame/Standalone.tsx; docs/design/fledge.md): like Open in new window, but the
   // app leaves Mini as an app of its own, with its own process, window and icon, borrowing the Mini that is running.
   {
@@ -2754,16 +2764,6 @@ export const LABS: readonly Lab[] = [
     where: "Sidebar: tab rows",
     switch: { kind: "core", key: "labs.tabcards" },
     place: "sidebar",
-  },
-  // Not from the hub's ranking: asking about what is on the screen, on Windows (D133; state/screenPictureLab.ts). A lab because it has
-  // only been run apart from Mini, under Wine: it comes out of Labs once it has been tried on a Windows computer.
-  {
-    id: "winpicture",
-    name: "Screen pictures on Windows",
-    sentence: "The small window of Mini's tray icon can add a picture of a window, a part of the screen or the whole screen to your message. It is taken only when you ask, and you see it before you send it. Only on Windows.",
-    where: "Mini's tray icon, Chat, the + under the box",
-    switch: { kind: "core", key: "labs.winpicture" },
-    place: "commands",
   },
   // Trail (ui/kit/src/trail.tsx and each app's trail.ts; docs/design/trail.md): work handed between Canvas, Creative and
   // Builder remembers every app it passed through. Each app has its own switch; an app whose switch is off ignores a trail.
