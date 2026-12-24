@@ -90,17 +90,21 @@ export function App() {
 
   // Trips asks for the group that keeps a trip's costs. It is opened when there is one, and otherwise offered as a new one: nothing is
   // kept until the person says so. A teammate's group may only be known once the team's list has come.
+  const busyWith = useRef<Open | null>(null), WAITS = "What you sent comes once this is closed.";
+  busyWith.current = dialog;
   const [asked, setAsked] = useState<ForTrip | null>(() => tripAsked(mini.view?.params));
-  useEffect(() => mini.on("params", (p) => { const t = tripAsked(p); if (t) setAsked(t); }), []);
-  // "Add a shared cost", from text in another app. It fills in the form, and is kept only once the person adds the cost.
-  const [sent, setSent] = useState<Sent | null>(null);
-  useEffect(() => mini.on("intent", (i) => { const s = sentText(i); if (s) setSent(s); }), []);
+  useEffect(() => mini.on("params", (p) => { const t = tripAsked(p); if (t) { setAsked(t); if (busyWith.current && busyWith.current.kind !== "new") tell(WAITS); } }), []);
+  // "Add a shared cost", from text in another app. It fills in the form, and is kept only once the person adds the cost. Texts wait for
+  // each other, and for whatever is open: nothing the person typed goes away for them.
+  const [texts, setTexts] = useState<Sent[]>([]), sent = texts[0];
+  useEffect(() => mini.on("intent", (i) => { const s = sentText(i); if (!s) return; setTexts((all) => [...all, s]); if (busyWith.current) tell(WAITS); }), []);
   // The pane keeps what it was opened with, so the question or the text would come again with every start of Mini.
   useEffect(() => { if (asked || sent) mini.ui.openView({ view: mini.view.id, slot: mini.view.slot, params: {} }); }, [asked, sent]);
   /** The groups in use, once the team's list has come. */
   const known = async (): Promise<GroupRow[]> => { await team?.listRead; return (await costs.call("sharedcosts.groups.list.v1", {})).groups.filter((g) => !g.shared || (team && !team.personal)); };
+  const free = !dialog || (dialog.kind === "new" && !!dialog.trip);
   useEffect(() => {
-    if (!asked || !lists) return;
+    if (!asked || !lists || !free) return;
     let on = true;
     void (async () => {
       const its = groupOfTrip(await known(), asked.id);
@@ -109,21 +113,21 @@ export function App() {
       if (its) { setAsked(null); show(its.id); }
     })().catch(fail);
     return () => { on = false; };
-  }, [asked, !lists, team?.scope?.key]);
+  }, [asked, !lists, free, team?.scope?.key]);
   /** A cost can be added to it: not to one that can only be looked at. */
   const takes = (g: Pick<GroupRow, "shared">): boolean => !g.shared || !!team?.canWrite;
   useEffect(() => {
-    if (!sent || !lists) return;
+    if (!sent || !lists || dialog) return;
     let on = true;
     void (async () => {
       const its = (await known()).filter(takes), into = its.find((g) => g.id === openId) ?? its[0];
       if (!on) return;
-      setSent(null);
+      setTexts((all) => all.slice(1));
       setDialog(into ? { kind: "add", sent } : { kind: "new", sent });
       if (into) void open(into.id);
     })().catch(fail);
     return () => { on = false; };
-  }, [sent, !lists, team?.scope?.key]);
+  }, [sent, !lists, !dialog, team?.scope?.key]);
   /** The group of the trip is there now: on to the cost that was on its way. */
   const forTrip = (trip: ForTrip, id: string): void => { setAsked(null); setDialog(trip.cost ? { kind: "add", start: trip.cost } : null); show(id, ".mini-empty-panel .btn.primary"); };
 

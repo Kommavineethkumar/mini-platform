@@ -8,6 +8,7 @@ import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { Badge, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, markActed, Popover, Sheet, Skeleton, type StackToast, Tabs, ToastStack } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AmountsProvider, sayAmount } from "./amounts";
+import { asksFirst } from "./asking";
 import { BillForm, type FormValues } from "./BillForm";
 import { BillList, type Held } from "./BillList";
 import { BillPage, type MenuAt } from "./BillPage";
@@ -70,7 +71,7 @@ export function App() {
   const subs = useTeamSubs(workspace, today, () => failed(new Error("A change you made as the connection dropped could not be saved. The list shows what the team has.")));
   const { team, me } = subs, onTeam = !!team && tab === "team", openSub = onTeam && openSubKey ? subs.rowOf(openSubKey) : undefined;
   const wishAt = (key: string) => subs.wishes.find((w) => w.key === key), openWish = onTeam && openSubKey ? wishAt(openSubKey) : undefined, shownSub = openSub ? { key: openSub.key, title: openSub.sub.name } : openWish && { key: openWish.key, title: openWish.wish.name };
-  const forMe = subs.rows.filter((r) => needsMe(r, me)).length + subs.wishes.filter((w) => asksMe(w, me)).length;
+  const forMe = subs.rows.filter((r) => needsMe(r, me) || (subs.can && asksFirst(r, me, today))).length + subs.wishes.filter((w) => asksMe(w, me)).length;
 
   useEffect(() => mini.on("params", (p) => { const id = billIn(p), key = sharedOf(p); if (id) { setTab((t) => (t === "team" ? "list" : t)); setOpenId(id); } if (key) setSent(key); }), []);
   useEffect(() => mini.on("context", (c) => { setWorkspace(c.workspace); setTab("list"); setSubOpen(null); }), []);
@@ -236,13 +237,14 @@ export function App() {
     onPlan: (r: Row) => quick(() => subs.planCancel(r), `To be cancelled: ${r.sub.name}`, nobody),
     onCancelled: (r: Row) => quick(() => subs.cancelled(r), `Moved to Cancelled: ${r.sub.name}`, "The company is not told."),
     onWould: (w: WishRow) => void attempt(() => subs.use(w, true)),
+    onUse: (r: { key: string }, uses: boolean | undefined) => void attempt(() => subs.use(r, uses)),
   };
   const onSubPage = {
     onResume: (r: Row) => quick(() => subs.resume(r), `In use again: ${r.sub.name}`),
+    onAsk: (r: Row, on: boolean) => quick(() => subs.question(r, on), `${on ? "Asked everyone" : "No longer asked"}: ${r.sub.name}`, on ? "Those who said so lately are not asked again." : undefined),
     onLookAfter: (r: Row) => quick(() => subs.lookAfter(r), `You look after ${r.sub.name}`),
     onEdit: (r: Row) => setDialog({ kind: "retell", row: r }),
     onStop: (r: Row) => quick(async () => { const back = await subs.stop(r); setSubOpen(null); return back; }, `Off ${team}'s list: ${r.sub.name}`),
-    onUse: (r: { key: string }, uses: boolean | undefined) => void attempt(() => subs.use(r, uses)),
   };
   const onWish = {
     onStart: (row: WishRow) => setDialog({ kind: "wish", row, start: true }), onRewish: (row: WishRow) => setDialog({ kind: "wish", row }),
@@ -287,7 +289,7 @@ export function App() {
   const page = open && list && <BillPage key={open.id} bill={open} today={list.today} version={version} spending={spending} onPaid={paid} onEdit={(bill) => setDialog({ kind: "edit", bill })} onResume={resume} onMenu={setMenu} onPayment={(bill, payment) => setDialog({ kind: "payment", bill, payment })} />;
   const own = openSub && all.find((b) => subKey(b.id) === openSub.key);
   const subPage = openSub && <TeamPage key={openSub.key} row={openSub} today={today} subs={subs} {...onSub} {...onSubPage} {...(own ? { onOwn: () => { setTab("list"); setOpenId(own.id); } } : {})} />;
-  const wishPage = openWish && <WishPage key={openWish.key} row={openWish} today={today} subs={subs} {...onWish} onUse={onSubPage.onUse} />;
+  const wishPage = openWish && <WishPage key={openWish.key} row={openWish} today={today} subs={subs} {...onWish} onUse={onSub.onUse} />;
   const shown = page || subPage || wishPage, shownName = open?.name ?? shownSub?.title ?? "";
   const teamTab = { value: "team" as const, label: <span class="bi-tab">{team}{forMe > 0 && <><Badge>{forMe}</Badge><span class="sr-only"> for you</span></>}</span> };
   const tabs = (team || running) && <Tabs label="Ways to look at your bills" value={way} onChange={setTab} items={[...(running ? [{ value: "list" as const, label: "Coming up" }, { value: "months" as const, label: "By month" }, { value: "costs" as const, label: "Costs" }] : [{ value: "list" as const, label: "My bills" }]), ...(team ? [teamTab] : [])]} />;
@@ -337,7 +339,7 @@ export function App() {
       {!wide && shown && <Sheet title={shownName} width={420} scrim onClose={close}>{shown}</Sheet>}
       {menu && <Popover x={menu.x} y={menu.y} width={team ? 250 : 210} label={`More for ${menu.bill.name}`} onClose={() => setMenu(null)}>
         {team && (theirs(menu.bill) ? <MenuItem icon="users" onClick={pick(() => openTeams(subKey(menu.bill.id)))}>{`Open it on ${team}'s list`}</MenuItem>
-          : subs.can && menu.bill.group !== "over" && <MenuItem icon="users" onClick={pick(() => setDialog({ kind: "tell", bill: menu.bill }))}>{`Share with ${team}…`}</MenuItem>)}
+          : subs.can && menu.bill.group !== "over" && <MenuItem icon="share" onClick={pick(() => setDialog({ kind: "tell", bill: menu.bill }))}>{`Share with ${team}…`}</MenuItem>)}
         {menu.bill.group !== "over" && <><MenuItem icon="x" onClick={pick(() => cancel(menu.bill.id))}>I cancelled it</MenuItem><MenuSep /></>}
         <MenuItem icon="trash" danger onClick={pick(() => remove(menu.bill))}>Delete</MenuItem>
       </Popover>}

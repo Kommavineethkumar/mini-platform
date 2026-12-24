@@ -40,7 +40,8 @@ function Line({ l }: { l: PreviewLine }) {
 function Sent({ sent, whole, onCopy }: { sent: SentPreview; whole: string | null; onCopy?: () => void }) {
   const address = sent.address && <p class={whole ? "ic-url" : "ic-url short"} title={whole ? undefined : sent.address}>{whole ?? sent.address}</p>;
   return (
-    <div class="ic-sent">
+    <div class={`ic-sent${sent.picture ? " with-picture" : ""}`}>
+      {sent.picture && <img class="ic-picture" src={sent.picture} alt="" />}
       <div class={`ic-sent-text${onCopy ? " with-copy" : ""}`} id="ic-sent">
         {sent.title && <div class="ic-sent-title">{sent.title}</div>}
         {address}

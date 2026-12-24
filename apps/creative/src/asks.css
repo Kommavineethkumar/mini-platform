@@ -1,6 +1,8 @@
 /* Open asks (Labs: labsAsks; Asks.tsx). One quiet section on Creative's home. Each ask wears the colour of the kind of
    session it would become (--k from styles.css), so "A co-builder" already looks like a build session. */
-.creative-app .asks { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) var(--sp-3) 0; }
+.creative-app .asks { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) 0 0; }
+/* In line with everything else on Home. */
+.creative-app.home .asks { box-sizing: border-box; max-width: var(--home-measure); margin-inline: max(var(--sp-3), calc((100% - var(--home-measure)) / 2)); }
 .creative-app .asks-head { display: flex; align-items: center; gap: var(--sp-15); }
 .creative-app .asks-head h2 { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .creative-app .asks-hint { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); }

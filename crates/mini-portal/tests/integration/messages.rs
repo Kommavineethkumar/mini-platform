@@ -219,6 +219,25 @@ fn a_reply_and_a_direct_message_reach_the_inbox_and_reading_them_clears_it() {
 }
 
 #[test]
+fn the_inbox_says_which_message_has_answers_to_pick() {
+    let p = start();
+    let c = crew(&p);
+    let (id, priya) = channel(&p, &c);
+    let ask = |subject: Value, body: String| {
+        p.ok(send(&p, &c, &c.rahul, &id, json!({"subject": subject, "body": body})));
+        let all = p.ok(p.get(&format!("/orgs/{}/notifications", c.w.org), &c.priya));
+        all["notifications"].as_array().unwrap().iter().max_by_key(|n| n["createdAt"].as_i64()).unwrap().clone()
+    };
+    let words = format!("@{{user:{priya}}} Blue or green?\n1. Blue\n2. Green");
+    let got = ask(json!("question"), words.clone());
+    assert_eq!((got["question"].as_bool(), got["body"].as_str()), (Some(true), Some(words.as_str())));
+    assert_eq!(ask(Value::Null, words.replace("Blue or", "Red or")).get("question"), None, "the same words, sent as a message");
+    // A question too long for the row to have all of its answers is only text there.
+    let long = ask(json!("question"), format!("@{{user:{priya}}} {}\n1. Blue\n2. Green", "a".repeat(1200)));
+    assert_eq!(long.get("question"), None);
+}
+
+#[test]
 fn people_outside_a_conversation_are_refused() {
     let p = start();
     let c = crew(&p);
@@ -632,6 +651,68 @@ fn a_mark_answers_a_message_for_those_who_read_it_and_tells_nobody() {
 }
 
 #[test]
+fn a_message_is_kept_at_the_top_for_everyone_in_the_conversation() {
+    let p = start();
+    let c = crew(&p);
+    let (id, priya) = channel(&p, &c);
+    let say = |body: &str| p.ok(send(&p, &c, &c.rahul, &id, json!({"body": body})))["message"]["id"].as_str().unwrap().to_string();
+    let (first, second) = (say("The door code changes on Friday"), say(&"word ".repeat(100)));
+    let pins = |t: &str| p.get(&format!("{}/{id}/pins", convs(&c)), t);
+    let pin = |t: &str, m: &str, on: bool| p.post(&format!("{}/{id}/messages/{m}/pin", convs(&c)), t, json!({"on": on}));
+    let events = || p.ok(p.get(&format!("/orgs/{}/events?since=0", c.w.org), &c.rahul))["events"].as_array().unwrap().iter().filter(|e| e["type"] == "message.pinned").cloned().collect::<Vec<_>>();
+    assert_eq!(p.ok(pins(&c.priya)), json!({"conversation": id, "canPin": true, "pins": []}));
+
+    // Up, up again (the same answer, no second event), and a long one is cut at a word.
+    let one = p.ok(pin(&c.priya, &first, true));
+    let up = &one["pins"][0];
+    assert_eq!((up["message"].as_str(), up["text"].as_str(), up["by"].as_str(), up.get("cut")), (Some(first.as_str()), Some("The door code changes on Friday"), Some(priya.as_str()), None));
+    assert_eq!(p.ok(pin(&c.rahul, &first, true)), one);
+    std::thread::sleep(std::time::Duration::from_millis(3));
+    p.ok(pin(&c.rahul, &second, true));
+    let both = p.ok(pins(&c.priya))["pins"].clone();
+    assert_eq!((both[0]["message"].as_str(), both[1]["message"].as_str(), both[0]["cut"].as_bool()), (Some(second.as_str()), Some(first.as_str()), Some(true)));
+    assert!(both[0]["text"].as_str().unwrap().ends_with("word") && both[0]["text"].as_str().unwrap().len() <= 300);
+    assert_eq!(events().len(), 2);
+    assert_eq!(events()[0]["data"], json!({"conversation": id, "message": first, "seq": 1}));
+    // Nobody is told, and the conversation is as unread as it was.
+    assert_eq!(p.ok(p.get(&format!("/orgs/{}/notifications", c.w.org), &c.rahul))["notifications"], json!([]));
+    assert_eq!(p.ok(p.get(&convs(&c), &c.priya))["conversations"][0]["unread"], 2);
+    // Corrected words are the ones kept; taken back, it is gone from the top and cannot go up again. Anyone takes one down.
+    p.ok(p.patch(&format!("{}/{id}/messages/{first}", convs(&c)), &c.rahul, json!({"body": "The door code changes on Monday"})));
+    assert_eq!(p.ok(pins(&c.priya))["pins"][1]["text"], "The door code changes on Monday");
+    p.ok(p.delete(&format!("{}/{id}/messages/{first}", convs(&c)), &c.rahul));
+    assert_eq!(p.ok(pins(&c.priya))["pins"].as_array().unwrap().len(), 1);
+    assert_eq!(pin(&c.priya, &first, true).0, 400);
+    assert_eq!(p.ok(pin(&c.priya, &second, false))["pins"], json!([]));
+
+    // Ten at most; one that is there already is no eleventh.
+    let many: Vec<String> = (0..11).map(|n| say(&format!("Line {n}"))).collect();
+    for m in &many[..10] {
+        p.ok(pin(&c.priya, m, true));
+    }
+    assert_eq!(pin(&c.priya, &many[10], true).0, 400);
+    p.ok(pin(&c.priya, &many[0], true));
+
+    // Not a message of elsewhere, not from outside the conversation; a viewer reads the list and changes nothing.
+    assert_eq!(pin(&c.priya, "msg_nowhere", true).0, 404);
+    assert_eq!((code(&pin(&c.lena, &many[0], false)).0, pins(&c.lena).0), (403, 403));
+    let (vik, vik_id) = add_viewer(&p, &c, "vik@acme.test");
+    p.ok(p.post(&format!("{}/{id}/members", convs(&c)), &c.rahul, json!({"add": [format!("user:{vik_id}")]})));
+    let seen = p.ok(pins(&vik));
+    assert_eq!((seen["canPin"].as_bool(), seen["pins"].as_array().unwrap().len()), (Some(false), 10));
+    assert_eq!(code(&pin(&vik, &many[0], false)), (403, Some("read_only")));
+
+    // Someone added to a mail later neither sees what was kept from before nor keeps it.
+    let mail = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "mail", "members": [format!("user:{priya}")], "title": "Plans"})))["conversation"]["id"].as_str().unwrap().to_string();
+    let room = format!("{}/{mail}", convs(&c));
+    let old = p.ok(send(&p, &c, &c.rahul, &mail, json!({"body": "before", "subject": "Plans"})))["message"]["id"].as_str().unwrap().to_string();
+    p.ok(p.post(&format!("{room}/messages/{old}/pin"), &c.priya, json!({"on": true})));
+    p.ok(p.post(&format!("{room}/members"), &c.rahul, json!({"add": [format!("user:{vik_id}")]})));
+    assert_eq!(p.ok(p.get(&format!("{room}/pins"), &vik))["pins"], json!([]));
+    assert_eq!(p.post(&format!("{room}/messages/{old}/pin"), &vik, json!({"on": false})).0, 404);
+}
+
+#[test]
 fn a_person_corrects_or_takes_back_what_they_wrote_and_everyone_reads_the_same() {
     let p = start();
     let c = crew(&p);
@@ -703,6 +784,44 @@ fn a_person_corrects_or_takes_back_what_they_wrote_and_everyone_reads_the_same()
     let sent = p.ok(send(&p, &c, &c.rahul, &mail, json!({"body": "as agreed"})))["message"]["id"].as_str().unwrap().to_string();
     let letter = format!("{}/{mail}/messages/{sent}", convs(&c));
     assert_eq!((p.patch(&letter, &c.rahul, json!({"body": "as not agreed"})).0, p.delete(&letter, &c.rahul).0), (400, 400));
+}
+
+/// The questions somebody asked come back with who was asked and what people picked, and only to them.
+#[test]
+fn questions_you_asked_come_with_what_people_picked() {
+    let p = start();
+    let c = crew(&p);
+    let (priya, asked) = (me(&p, &c.priya), format!("{}/questions", convs(&c)));
+    let eng = json!({"kind": "workspace", "id": c.w.eng});
+    let id = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "channel", "title": "comments:notes:n1", "scope": eng, "open": true, "members": []})))["conversation"]["id"].as_str().unwrap().to_string();
+    p.ok(send(&p, &c, &c.rahul, &id, json!({"body": "hello"})));
+    let body = format!("@{{user:{priya}}} Which door?\n1. Front\n2. Back");
+    let question = p.ok(send(&p, &c, &c.rahul, &id, json!({"subject": "question", "body": body})))["message"]["id"].as_str().unwrap().to_string();
+    let theirs = p.ok(send(&p, &c, &c.priya, &id, json!({"subject": "question", "body": "Tea?\n1. Yes\n2. No"})))["message"]["id"].as_str().unwrap().to_string();
+
+    let ops = format!("/orgs/{}/collab/workspace/{}/core/picks/ops", c.w.org, c.w.eng);
+    let value = |picks: Value| json!({"v": 1, "conversation": id, "place": 2, "picks": picks});
+    p.ok(p.post(&ops, &c.priya, json!({"session": "s", "ops": [
+        {"op": "set", "id": format!("pick:{question}:{priya}"), "value": value(json!([1]))},
+        {"op": "set", "id": format!("pick:{theirs}:{priya}"), "value": value(json!([0]))},
+    ]})));
+
+    let got = p.ok(p.get(&asked, &c.rahul));
+    let all = got["questions"].as_array().unwrap();
+    assert_eq!(all.len(), 1, "only one's own, and only questions: {got}");
+    assert_eq!((&all[0]["message"]["id"], &all[0]["title"], &all[0]["workspaceId"], &all[0]["projectId"]), (&json!(question), &json!("comments:notes:n1"), &json!(c.w.eng), &Value::Null));
+    let entries = all[0]["entries"].as_object().unwrap();
+    assert_eq!(entries.len(), 1, "what is about another question is not in it");
+    let pick = &entries[&format!("pick:{question}:{priya}")];
+    assert_eq!((&pick["by"], &pick["value"]["picks"]), (&json!(priya), &json!([1])));
+    assert!(got["names"][&priya].is_string());
+    assert_eq!(p.ok(p.get(&asked, &c.priya))["questions"][0]["message"]["id"], json!(theirs));
+    assert_eq!(p.ok(p.get(&asked, &c.outsider))["questions"], json!([]));
+    let (stranger, _) = p.register("x@other.test", "X", None);
+    assert_eq!(p.get(&asked, &stranger).0, 404);
+    // Taken back, it is no question any more.
+    p.ok(p.delete(&format!("{}/{id}/messages/{question}", convs(&c)), &c.rahul));
+    assert_eq!(p.ok(p.get(&asked, &c.rahul))["questions"], json!([]));
 }
 
 /// Joins `email` to Engineering and makes them a workspace `viewer` (the member list is replaced as a whole).

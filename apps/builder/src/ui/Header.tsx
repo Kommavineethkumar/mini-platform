@@ -35,7 +35,7 @@ export interface MoreScope {
 /** Where "Send to…" sends the open app (core/handoff.ts), with the same words and icons Canvas and Creative use. */
 export const SEND_ROWS: readonly { label: string; to: "creative" | "canvas"; icon: string }[] = [
   { label: "Get feedback in a session", to: "creative", icon: "users" },
-  { label: "Put on a board", to: "canvas", icon: "note" },
+  { label: "Put on a board", to: "canvas", icon: "grid" },
 ];
 
 /** Where a More row goes: a Builder pane, or the Start screen for another app. */

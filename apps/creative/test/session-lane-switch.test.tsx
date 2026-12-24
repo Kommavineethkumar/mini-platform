@@ -123,7 +123,10 @@ describe("one lane at a time", () => {
     await open();
     expect(tabs().map(t => t.textContent)).toEqual(["Ideas2 cards", "Shortlist1 card", "Decided"]);
     expect(tabs()[0]?.getAttribute("aria-selected")).toBe("true");
-    expect(tabs()[0]?.querySelector("svg")).not.toBeNull();
+    // Each tab has its lane's own mark, the one beside the lane's heading.
+    const marks = tabs().map((t) => t.querySelector(":scope > svg")?.innerHTML);
+    expect(marks).toEqual([...root.querySelectorAll("section.lane h2 .lane-ic svg")].map((m) => m.innerHTML));
+    expect(new Set(marks).size).toBe(3);
     expect(shownLanes()).toEqual(["Ideas"]);
     const panel = tabs()[0]?.getAttribute("aria-controls");
     expect(panel && document.getElementById(panel)?.getAttribute("aria-label")).toBe("Ideas");

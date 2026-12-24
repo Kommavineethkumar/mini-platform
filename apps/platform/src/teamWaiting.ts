@@ -120,7 +120,7 @@ export async function teamWaiting(ctx: WorkerCtx, input: { person?: unknown; lim
 }
 
 /** Ask whoever has a task that the person gave them. The comment names them, as "Ask" in the inbox does, so they are told. */
-export async function askAbout(ctx: WorkerCtx, input: { task?: unknown; title?: unknown; to?: unknown; text?: unknown }): Promise<{ asked: true; to: string }> {
+export async function askAbout(ctx: WorkerCtx, input: { task?: unknown; title?: unknown; to?: unknown; text?: unknown }): Promise<{ asked: true; to: string; after: number }> {
   const text = saidBy(input.text, "The question", COMMENT_MAX, true), title = saidBy(input.title, "title", 500, true), id = str(input.task).trim();
   if (!/^[A-Za-z0-9_.-]{1,128}$/.test(id)) throw coded("invalid_input", "task must be the task's id, as platform.team.waiting.v1 gives it.");
   const at = await placeOf(ctx), [to, given] = await Promise.all([personNamed(ctx, at, input.to), givenTasks(ctx, at)]), t = given.find((x) => x.id === id);
@@ -128,6 +128,7 @@ export async function askAbout(ctx: WorkerCtx, input: { task?: unknown; title?: 
   // The person said yes to this task and this teammate, by name.
   if (flat(t.title) !== flat(title)) throw coded("invalid_input", `That task is called “${t.title}”. Ask again with that title.`);
   if (t.holder.id !== to.id) throw coded("conflict", `${t.holder.name} has this task now, not ${to.name}.`);
-  await portal(ctx, "POST", `tasks/${enc(id)}/comments`, { body: `@{${to.id}} ${text}` });
-  return { asked: true, to: to.name };
+  const { comment } = await portal<{ comment?: unknown }>(ctx, "POST", `tasks/${enc(id)}/comments`, { body: `@{${to.id}} ${text}` });
+  // From when to look for the answer, by the Portal's own clock.
+  return { asked: true, to: to.name, after: readComment(comment)?.createdAt || Date.now() };
 }

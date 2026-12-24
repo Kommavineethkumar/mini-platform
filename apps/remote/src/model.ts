@@ -679,7 +679,7 @@ export function shortcutsWidget(pins: Pins, summary: RemoteSummary | null, now =
       if (items.length >= 12) break;
       items.push({
         id: `${appId}/${id}`, title: clip(summary?.titles[`${appId}/${id}`] ?? prettyAction(id), 60), ...(summary?.appNames[appId] ? { subtitle: summary.appNames[appId] } : {}),
-        icon: "star", action: { id, label: "Run" },
+        icon: "pin", action: { id, label: "Run" },
       });
     }
   }
