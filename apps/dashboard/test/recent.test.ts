@@ -52,6 +52,12 @@ describe("the names", () => {
     expect(out[0]).toMatchObject({ title: "Order bunting, Print the map and 3 more", what: "Added 5 tasks to Board from Notes", app: BOARD, open: { app: BOARD, view: "main" } });
     expect(rows(log)).toEqual([["A task", "Added 5 tasks to Board from Notes"]]);
   });
+  it("a finished task is told by the column the board finishes in, also when that is not its last one", () => {
+    const cols = [{ id: "todo", name: "To do" }, { id: "done", name: "Shipped" }, { id: "later", name: "Someday" }];
+    const task = (id: string, columnId: string) => ({ id, title: id, columnId, createdAt: NOW - 600 * MIN, updatedAt: NOW - 5 * MIN });
+    const out = taskThings({ board: { columns: cols, doneColumn: "done" }, tasks: [task("a", "done"), task("b", "later")] });
+    expect(out.map((t) => [t.title, t.what])).toEqual([["a", "In Shipped on Board"], ["b", "Added to Board"]]);
+  });
   it("a thing an agent made is one row, and says who made it", () => {
     const things = noteThings({ items: [{ id: "n9", title: "Trip plan", time: NOW - 2 * MIN }] });
     expect(rows([invoke("Agent (r1): Create a note", agent, NOTES, "notes.create.v1", "local", 2)], things)).toEqual([["Trip plan", "Written in Notes by the Agent"]]);

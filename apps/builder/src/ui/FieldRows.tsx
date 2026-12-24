@@ -3,7 +3,7 @@
 // apps (core/fieldRows.ts). Alt with an arrow key moves the row or the word that has the keyboard.
 import { Button, formatShortcut, Icon, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { canBeOnly, canRequire, type FieldRow, type FieldWord, guessWork, kindLabel, KINDS, MAX_LABEL, MAX_WORD, moved, newRow, newWord, type RowKind, rowProblem, usedBy, withKind, workWords } from "../core/fieldRows";
+import { canBeOnly, canRequire, type FieldRow, type FieldWord, guessWork, kindLabel, KINDS, MAX_LABEL, MAX_WORD, moved, named, newRow, newWord, type RowKind, rowProblem, usedBy, withKind, workWords } from "../core/fieldRows";
 import { WorkedOut } from "./WorkedOut";
 import "./FieldRows.css";
 
@@ -29,6 +29,8 @@ export function FieldRows({ rows, onChange, label, removeWord = () => "Remove", 
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [said, setSaid] = useState("");
+  /** The lines whose kind was picked by hand: a new name no longer changes it. */
+  const picked = useRef(new Set<string>());
   /** What gets the keyboard once the next list is drawn, by its `data-at`. */
   const next = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -59,6 +61,7 @@ export function FieldRows({ rows, onChange, label, removeWord = () => "Remove", 
     onChange(rows.filter((x) => x !== r));
   };
   const kind = (r: FieldRow, type: RowKind) => {
+    picked.current.add(r.id);
     if (type === "worked") {
       setOpen(new Set([...open, r.id]));
       next.current = `side-a-${r.id}`;
@@ -96,7 +99,8 @@ export function FieldRows({ rows, onChange, label, removeWord = () => "Remove", 
               <div class="bd-row-line">
                 <input class="inp" data-at={`name-${r.id}`} value={r.label} maxLength={MAX_LABEL} placeholder="Name of the field" autocomplete="off"
                   aria-label={`Name of field ${i + 1}`} aria-invalid={wrong ? true : undefined} aria-describedby={wrong ? `bd-row-${r.id}` : undefined}
-                  onInput={(e) => { const label = e.currentTarget.value.replace(/[<>]/g, ""); put(r.id, (x) => ({ ...x, label })); }}
+                  onInput={(e) => { const label = e.currentTarget.value.replace(/[<>]/g, ""); // The first line is what each one is called by, so it stays as it is.
+                    put(r.id, (x) => (i > 0 && !picked.current.has(r.id) ? named(x, label) : { ...x, label })); }}
                   onKeyDown={(e) => {
                     if (e.key !== "Enter" || e.isComposing) return;
                     e.preventDefault();

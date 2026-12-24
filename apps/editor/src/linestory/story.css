@@ -1,0 +1,41 @@
+/* The story of a line (Labs, linestory/): the card beside it. Its rows are in a fixed order; one that is asked for keeps room for a
+   line, and closes when nothing came. */
+.ls { display: flex; flex-direction: column; box-sizing: border-box; }
+.ls-story { flex: 0 1 auto; min-height: 0; overflow: auto; padding: var(--sp-2) var(--sp-2) var(--sp-1); }
+.ls h2 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: 1.35; color: var(--ink); overflow-wrap: anywhere; outline: none; }
+.ls h2.ls-soon { color: var(--muted); font-weight: var(--fw-medium); }
+.ls-who { margin: var(--sp-05) 0 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ls-wait { display: flex; align-items: center; min-height: calc(26px * var(--text-scale)); }
+.ls-body { margin-top: var(--sp-15); font-size: var(--fs-sm); color: var(--ink2); }
+.ls-body p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; line-height: 1.45; }
+.ls-body p:not([data-all]) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+
+.ls-part { display: grid; grid-template-rows: 0fr; opacity: 0; }
+.ls-part[data-open] { grid-template-rows: 1fr; opacity: 1; }
+.ls-part > div { min-height: 0; overflow: hidden; }
+.ls-rows { padding-top: var(--sp-1); }
+.ls-row { display: flex; align-items: baseline; gap: var(--sp-2); box-sizing: border-box; width: calc(100% + 2 * var(--sp-15)); min-height: calc(26px * var(--text-scale)); margin: 0 calc(-1 * var(--sp-15)); padding: var(--sp-1) var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; }
+button.ls-row { cursor: pointer; }
+button.ls-row:hover { background: var(--hover); }
+button.ls-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ls-row > svg { flex: none; align-self: center; color: var(--muted); }
+.ls-row > .tk-dot { margin: 0 3px 0 2px; /* style-ok: the dot stands in the middle of the 13px an icon takes */ }
+.ls-t { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.ls-d { flex: none; margin-left: auto; color: var(--muted); }
+
+.ls-foot { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-15) var(--sp-15) var(--sp-15) 0; border-top: 1px solid var(--hair); }
+.ls-foot .grow { flex: 1; }
+.ls-foot .btn[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.ls-began { padding: 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+
+.ed .ls-file { position: sticky; left: 0; margin: 0; padding: var(--sp-2) var(--sp-3) var(--sp-1); color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.ed .ls-file-note { margin: 0; padding: 0 var(--sp-3) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+
+@keyframes ls-older { from { transform: translateX(calc(-1 * var(--sp-4))); opacity: 0; } }
+@keyframes ls-back { from { transform: translateX(var(--sp-4)); opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .ls-part { transition: grid-template-rows var(--dur-layout) var(--ease), opacity var(--dur-layout) var(--ease-linear); }
+  :root:not([data-motion="reduced"]) .ls h2[data-turned="older"] { animation: ls-older var(--dur-enter) var(--ease); }
+  :root:not([data-motion="reduced"]) .ls h2[data-turned="back"] { animation: ls-back var(--dur-enter) var(--ease); }
+}
+@media (pointer: coarse) { .ls-row { min-height: var(--hit-sm); align-items: center; } }

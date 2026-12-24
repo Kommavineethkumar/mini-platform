@@ -78,7 +78,7 @@ const NOT_AFTER = /[\p{L}\d_#*@/+.,'’−-]$|(?:^|[ \d])[x×*@] $|\b(?:no|nr|re
 /** "₹2 lakh": the word after a number that says how many times it. "Cr" could be crore or credit, so with it nothing is sure. */
 const TIMES_WORDS = /^ ?(lakhs?|lacs?|crores?|cr|thousand|million|mn|billion|bn)(?!\p{L})/iu;
 const HOW_MANY: Record<string, number> = { lakh: 1e5, lac: 1e5, crore: 1e7, thousand: 1e3, million: 1e6, mn: 1e6, billion: 1e9, bn: 1e9 };
-const NOT_BEFORE = /^(?:\p{L}|\p{No}|['’]\p{L}|[-−/:]\d| ?%| ?[x×*] ?\d)/iu;
+const NOT_BEFORE = /^(?: ?k(?!\p{L})|\p{L}|\p{No}|['’]\p{L}|[-−/:]\d| ?%| ?[x×*] ?\d)/iu;
 /** The price of one of them, not what was paid. What something costs a month is. */
 const EACH = /^ ?(?:each|apiece|per(?! (?:month|year))|p\.?p|a (?:head|person|night|day)|\/ ?(?!mo|ye|yr)\p{L}+)(?!\p{L})/iu;
 const UNIT = /^ ?(?:people|persons?|guests?|nights?|days?|weeks?|months?|hours?|hrs?|min(?:ute)?s?|km|miles?|kg|g|ml|cl|l|ft|pcs|items?|tickets?|stars?|x|×)(?!\p{L})/iu;

@@ -173,6 +173,11 @@ describe("actionable queue (Prompt 22)", () => {
   const mention = (id: string, at: number): OrgNotification => ({ ...base, id, createdAt: at, readAt: null, body: "see this", kind: "task", taskId: "t_ship", commentId: "c_" + id });
   const canvas = (id: string, at: number): OrgNotification => ({ ...base, id, createdAt: at, readAt: null, body: "@you", kind: "message", conversationId: "cv_room", messageId: "ms_" + id, title: "canvas:room_1", projectId: null });
 
+  it("says what gave a task on for somebody: they did not choose the reader themselves", () => {
+    const [row] = flatten(group(tree, items({ ...assigned("n1", 1), via: "Team rule" } as OrgNotification), 0)), [own] = flatten(group(tree, items(assigned("n1", 1)), 0));
+    expect([row.who, row.by, own.by]).toEqual(["Asha", "Asha via Team rule", "Asha"]);
+    expect(row.label).toContain("Asha via Team rule assigned you Ship v1.");
+  });
   it("brings an assignment, a review request and a Canvas mention together, one row per piece of work", () => {
     const all = items(assigned("n1", 1), mention("n2", 2), review("n3", 3), canvas("n4", 4), canvas("n5", 5));
     const rows = flatten(group(tree, all, 0));

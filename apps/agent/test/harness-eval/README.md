@@ -136,8 +136,10 @@ saved replies and results; nothing is sent, written or paid for. It names each s
 `--requests DIR` writes what the model would be sent at every turn. What a file leaves out:
 [`docs/design/agent-run-history.md`](../../../../docs/design/agent-run-history.md).
 
-`replay-run.test.ts` saves and replays the tasks and jobs of `pnpm eval:agent`, and allows a few to differ. When it fails, the
-file lacks something the loop now needs, and `core/run-recording.ts` has to keep it.
+Add `--keep NAME --why "…"` and it becomes a test in [`test/saved-runs/`](../saved-runs/runs) that runs with the others.
+
+`replay-run.test.ts` saves and replays every task and job of `pnpm eval:agent`. When one differs, the file lacks something the
+loop now needs, and `core/run-recording.ts` has to keep it.
 
 ## Host providers
 
