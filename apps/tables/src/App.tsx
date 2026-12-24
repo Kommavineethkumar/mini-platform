@@ -7,6 +7,7 @@ import { libraryPage, takenWords } from "./access";
 import { Ask, litRows, RowsLine } from "./Ask";
 import { capBack, capLost, everyPlace, listenToasts, placeOf, workspaceNow } from "./api";
 import { Bar, SheetTabs } from "./Bar";
+import { Bring, type Bringing } from "./Bring";
 import type { OpenFile } from "./desk";
 import { MAX_BYTES, Stopped, TooBig } from "./disk";
 import { MadeDialog, madeLine, PasteDialog, RefusedDialog } from "./Making";
@@ -60,6 +61,8 @@ export function App() {
   const [rowMenu, setRowMenu] = useState<{ rows: number[]; row: number; at: { x: number; y: number }; key: number } | null>(null);
   /** "Tidy up" is open, and which column it begins with. */
   const [tidying, setTidying] = useState<{ at?: number } | null>(null);
+  /** A second table is being chosen, or stands beside this one (Bring.tsx). */
+  const [bringing, setBringing] = useState<Bringing | null>(null);
   const [sourceSeen, setSourceSeen] = useState<string[]>([]);
   const [formulasSeen, setFormulasSeen] = useState<string[]>([]);
   const root = useRef<HTMLDivElement>(null), fileInput = useRef<HTMLInputElement>(null), findInput = useRef<HTMLInputElement>(null);
@@ -70,7 +73,7 @@ export function App() {
   const file = desk.front, view = desk.view(), ready = file?.status === "ready" && !!view;
   const unsaved = file ? desk.unsaved(file) : 0;
   const lit = useMemo(() => (view ? litRows(view) : undefined), [view, view?.answer, view?.chosen]);
-  useEffect(() => { setHeading(null); setRowMenu(null); setTidying(null); }, [file?.id, file?.sheet]);
+  useEffect(() => { setHeading(null); setRowMenu(null); setTidying(null); setBringing(null); }, [file?.id, file?.sheet]);
   // The rows behind a figure come with the column it was worked out from in sight. Where there is room for two or three columns
   // only, what the rows are matters more.
   const measured = view?.chosen && view.asked && view.asked.measure.of !== "rows" ? view.asked.measure.column : -1;
@@ -128,6 +131,8 @@ export function App() {
   const given = async (data: unknown) => { setFinding(false); try { await desk.make(readGiven(data, Date.now())); } catch (e) { problem(e); } };
   const addColumn = async () => { const c = await desk.addColumn(); if (c !== null) requestAnimationFrame(() => grid.current?.name(c)); };
   const insertRow = async (row: number, below: boolean) => { const r = await desk.insertRow(row, below); if (r !== null) requestAnimationFrame(() => { grid.current?.reveal(r, 0); grid.current?.focus(); }); };
+  /** Whether this file takes columns is asked before the person has chosen any. */
+  const bring = async (what: Bringing) => { if (what === "compare" || await desk.takesColumns()) setBringing(what); };
   const startAsk = () => { askInput.current?.focus(); askInput.current?.select(); };
   /** The answer goes, and the table is as it was. The field keeps the keyboard, for the next question. */
   const away = () => { asker.drop(); desk.putAway(); askInput.current?.focus(); };
@@ -256,7 +261,7 @@ export function App() {
       <input ref={fileInput} type="file" multiple accept=".csv,.tsv,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="sr-only" tabIndex={-1} aria-hidden="true"
         onChange={(e) => { const i = e.currentTarget, files = [...(i.files ?? [])]; i.value = ""; void openFiles(files); }} />
       {file && <Bar desk={desk} file={file} unsaved={unsaved} canSave={!gate.closed} words={view?.words ?? ""} onWords={(w) => desk.setWords(w)} finding={finding} onFinding={(on) => { if (on) startFind(); else { setFinding(false); desk.setWords(""); } }} findRef={findInput}
-        onLeaveFind={() => { if (!desk.view()?.words) setFinding(false); grid.current?.focus(); }} onSave={saveNow} onCopy={() => setCopying(file)} onHome={home} onNew={() => void begin()} onTidy={() => setTidying({})} onClose={close} onUndo={now.current.undo} onRedo={now.current.redo} />}
+        onLeaveFind={() => { if (!desk.view()?.words) setFinding(false); grid.current?.focus(); }} onSave={saveNow} onCopy={() => setCopying(file)} onHome={home} onNew={() => void begin()} onTidy={() => setTidying({})} onClose={close} onUndo={now.current.undo} onRedo={now.current.redo} onBring={(what) => void bring(what)} />}
       {ready && file && <SheetTabs file={file} onSheet={(i) => void desk.setSheet(i)} />}
       <div class="line">{line()}</div>
       {/* The work area: asking first, then the table, which gives way to an answer (beside it where there is room, below it where not). */}
@@ -285,6 +290,7 @@ export function App() {
       {tidying && ready && view && file && <TidyPanel key={`${file.id}\n${file.sheet}\n${tidying.at}`} desk={desk} file={file} view={view} at={tidying.at} onRow={(row, col) => { desk.bring(row); if (window.innerWidth <= NARROW) setTidying(null); go({ row, col }); }} onLeft={() => paint(0)} onClose={() => setTidying(null)} />}
       {ready && !!view?.base.notes.length && <footer class="foot">{view.base.notes.map((n) => <span key={n}>{n}</span>)}</footer>}
       {dropping && <div class="drop" aria-hidden="true">Drop a CSV or Excel file to open it</div>}
+      {bringing && ready && file && view && <Bring key={bringing} kind={bringing} place={place} file={file} view={view} taken={gate.closed} onClose={() => setBringing(null)} onDone={(c) => requestAnimationFrame(() => grid.current?.show(c))} />}
       {copying && <CopyDialog file={copying} onClose={() => setCopying(null)} save={(name) => desk.saveCopy(folderOf(copying.path), name, copying)} />}
       {naming && <MadeDialog file={naming} onClose={() => setNaming(null)} save={(name) => desk.saveMade(name, naming)} />}
       {pasting && <PasteDialog onClose={() => setPasting(false)} paste={paste} />}
