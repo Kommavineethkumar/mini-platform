@@ -7,6 +7,8 @@ export interface Steer {
   /** The id it was sent with from outside the chat, so that whoever sent it can see that it was taken. */
   id?: string;
   attachments?: ContextAttachment[];
+  /** The person sent it in the chat (session.ts `Queued.asked`). One from outside the chat never says so. */
+  asked?: boolean;
 }
 
 /** One run's remote control: the Tasks view pauses it, the composer steers it. */

@@ -223,7 +223,8 @@ action the host lends the store: see "What the host lends".
 - *For that question only* (`apps/agent/src/core/one-question.ts`): what was found goes to the model while the run that asked goes
   on. When it is over, and when a goal goes on by itself, the chat's history keeps "[Contact details were looked up here for an earlier
   question and are not repeated. Look them up again if they are needed.]" in its place, and the model's reasoning after it is left
-  out. So a later message, a branch or a copy of the chat does not have it, and a summary never takes it in.
+  out. So a later message, a branch or a copy of the chat does not have it, and a summary never takes it in. A long answer that
+  was kept aside is read back only by the run that found it, not by a helper or a later run.
 - *What stays:* **what the Agent wrote stays in the chat**, and goes to the model with each later message there, as every answer does.
   If it wrote a phone number, the number is in the chat. The step stays too, with what was found, on this device and for the person: the
   model is not shown it again. The name that was asked for stays in the call. The chat is not searched or brought into other chats,
@@ -238,13 +239,15 @@ It is true in a run nobody is in, false in the person's own chat, and left out i
 | Another app, a recipe or routine that Recipes runs, an app made in Builder | the caller, which the host names |
 | Another agent app; an outside agent (MCP, or `mini call --as-agent`) | the caller, which the host names |
 | A routine's or an app's "ask the Agent" step, digests, connected chats (WhatsApp and the like), a bot's triggers, mail and tasks run without a window | the Agent's word: `unattended: true` |
-| A message on a schedule, new mail, a task from the team, the night crew, a bot's chat (also when the person writes in it), a sub-agent, a goal the run goes on with by itself: all run in the window | the Agent's word: left out |
+| A message on a schedule, new mail, a task from the team, the night crew, a bot's chat (also when the person writes in it), a sub-agent, a goal the run goes on with by itself, a question another app opened the chat with, words from outside the chat that join the run: all run in the window | the Agent's word: left out. But for the last one and the goal, the lookup is not even offered |
 | A call that a recipe, another app or the Agent's own worker passes on while a run of the Agent is behind it, also when it writes `unattended: false` itself | the host, which lends the store only to a call the Agent's own window made |
 | Anything, once "Let the Agent look people up" is off | People |
 
 **What rests on the Agent's own word:** every row that says so, and that the person's message, not a page or a mail, is why it asks. The
 description and the notice say it, and nothing checks it. The person's own chat also counts as theirs when they are away by the
-time it answers, and when another app opened it with a question already sent (`send: true` from Recipes, Dashboard, Canvas, Voice, Remote).
+time it answers. A question that another app opened the chat with, already sent (`send: true` from Recipes, Dashboard, Canvas, Voice, Remote), does
+not count: the chat has to say that the person sent it (`Queued.asked` in `apps/agent/src/core/session.ts`), and the Agent answers that they can
+type the question in the chat.
 A program the Agent runs in the Terminal can use Mini's command line as the person, for this and every other action of People;
 that was so before, and is held only by what the run may do in the Terminal.
 

@@ -25,7 +25,7 @@ export type ContentBlock =
   | { type: "text"; text: string }
   | ImageContentBlock
   | { type: "tool_use"; id: string; name: string; input: unknown }
-  | { type: "tool_result"; toolUseId: string; content: string | ToolResultContentBlock[]; isError?: boolean; /** For the question under way only (one-question.ts); never sent. */ oneQuestion?: true }
+  | { type: "tool_result"; toolUseId: string; content: string | ToolResultContentBlock[]; isError?: boolean; /** For the question under way only (one-question.ts), and what it is: a contact, or something to read; never sent. */ oneQuestion?: true | "reading" }
   // Reasoning blocks go back to the provider unchanged (signature included) while thinking stays on (PAR15).
   | { type: "thinking"; thinking: string; signature: string }
   | { type: "redacted_thinking"; data: string };
@@ -187,6 +187,8 @@ export interface Step {
   outputRef?: string;
   /** Storage key holding what the model was shown of this step, once it gave way in the history (core/old-results.ts). */
   keptRef?: string;
+  /** Whose words `output` is, when it was found for one question of the person's (one-question.ts): it is no longer in the chat's history then. */
+  foundFrom?: string;
   /** Total character length of the untruncated tool output when shortened. */
   outputChars?: number;
   /** Set when a mutating tool call was simulated rather than executed (`dryRun` / Bot Test Bench). */
@@ -1395,6 +1397,8 @@ export interface RunOptions {
   rememberTasks?: boolean;
   /** The message that started this run was typed by the person in the composer and sent unchanged. Set per message, never for the whole session. */
   typed?: boolean;
+  /** The person sent the message that started this run, in a chat of their own. Set per message by the chat's session, never for a whole session or by anything that runs by itself (asked.ts). */
+  personAsked?: boolean;
   /** Count finished typed runs, to offer a skill for a task typed again and again (default true). */
   suggestSkills?: boolean;
   /** Summarise older messages when the context nears 75% of the window (default true). */
@@ -1531,7 +1535,7 @@ export interface RunControl {
   /** Called when the run starts or ends being paused at a checkpoint. */
   onPausedAt?: (waiting: boolean) => void;
   /** Take the messages the person sent to steer the run (oldest first). */
-  takeSteers(): { text: string; id?: string; attachments?: ContextAttachment[] }[];
+  takeSteers(): { text: string; id?: string; attachments?: ContextAttachment[]; asked?: boolean }[];
   hasSteers(): boolean;
   /** A listener fires when a steer message arrives (to stop the model reply at once). Returns the off function. */
   onSteer(fn: () => void): () => void;

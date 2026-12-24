@@ -537,7 +537,7 @@ export interface UiState {
   /** Text another view asked us to put in the composer; `n` changes on every hand-off so the composer notices. */
   /** When the person asked, from the palette or the key, to start or stop dictating (the message box acts on a fresh one only). */
   dictateAsk?: number;
-  prefill?: { text: string; n: number; /** A skill started from a palette (SRC-21): `/skill ` goes at the start of the box, as "/" puts it, not after the draft. */ skill?: string; /** Words Mini put there for the same command before: these take their place when nobody touched them. */ instead?: string; /** Handed over to be sent, but there was no model: it is held in the box and goes once there is one (NoModel.tsx). */ send?: boolean };
+  prefill?: { text: string; n: number; /** A skill started from a palette (SRC-21): `/skill ` goes at the start of the box, as "/" puts it, not after the draft. */ skill?: string; /** Words Mini put there for the same command before: these take their place when nobody touched them. */ instead?: string; /** Handed over to be sent, but there was no model: it is held in the box and goes once there is one (NoModel.tsx). */ send?: boolean; /** And they are not words the person typed or said (`RunOptions.personAsked`). */ handedOver?: boolean };
   /** Patch cables (labs): text a cable put in the composer that the person took back; the composer removes it if it is still there.
    *  Living seams (labs): with `put`, the composer swaps `text` for `put` only where `text` stands exactly once (`swapOnce`). */
   takeBack?: { text: string; n: number; put?: string; tidy?: boolean };

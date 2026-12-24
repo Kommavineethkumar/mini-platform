@@ -397,7 +397,7 @@ const tabCount = (n: number) => (n === 0 ? "no tabs" : `${n} tab${n === 1 ? "" :
 const wholeCount = (v: unknown): number | undefined => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : undefined);
 
 /**
- * The line under a Browser tab action's step: counts only ("Closed 2 tabs, kept 1", "Opened a tab", "Looked at 12 tabs",
+ * The line under the step of a Browser tab action, or of a look in Articles: counts only ("Closed 2 tabs, kept 1", "Opened a tab", "Looked at 12 tabs",
  * "Read a page", "Searched the web"). It reads integers, booleans and list lengths, never a title, address or id, so nothing a page said
  * reaches it. Undefined for any other action, or output it cannot read, so the caller falls back to `summarize`.
  */
@@ -423,6 +423,11 @@ export function tabByline(action: string, output: unknown): string | undefined {
       return typeof o.available === "boolean" ? (o.available ? "Read a video's captions" : "Looked for captions, found none") : undefined;
     case "browser.search.v1":
       return typeof o.ok === "boolean" ? (o.ok ? "Searched the web" : "Searched the web, no usable results") : undefined;
+    // The posts and pages a look in Articles found: a count too, never a site's words.
+    case "articles.look.v1":
+      return Array.isArray(o.items) ? (o.items.length ? `Found ${o.items.length} to read${o.more === true ? ", and more" : ""}` : "Found nothing") : undefined;
+    case "articles.look.read.v1":
+      return typeof o.text === "string" ? "Read it" : undefined;
     default:
       return undefined;
   }
@@ -454,6 +459,9 @@ const shortAddress = (s: string) => s.replace(/^\s*https?:\/\/(?:www\.)?(?=[^\s/
 export function stepTitle(a: { title?: string; id: string } | undefined, actionId: string, input: unknown): string {
   const base = a?.title || actionId;
   const i = input as Record<string, unknown> | undefined;
+  // In a sentence of its own, because it names what the person keeps to read.
+  if (actionId === "articles.look.v1") return typeof i?.query === "string" && i.query.trim() ? `Looked in Articles for “${oneLine(i.query, 60)}”` : "Looked in Articles";
+  if (actionId === "articles.look.read.v1") return "Read from Articles";
   const hint = i && typeof i === "object" ? (i.url ?? i.title ?? i.path ?? i.query ?? i.q ?? i.name ?? i.command) : undefined;
   return typeof hint === "string" && hint.trim() ? `${base} · ${oneLine(shortAddress(hint), 60)}` : base;
 }

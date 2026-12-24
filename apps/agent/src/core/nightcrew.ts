@@ -457,6 +457,8 @@ export function crewRunOptions(member: CrewMember, base: CrewBase, allowed: read
     rememberTasks: false,
     interactionMode: "act",
     origin: "ui",
+    // Nobody is there at night: what an app keeps for the person's own questions stays shut (core/asked.ts).
+    personAsked: false,
     hooks: crewHooks(member, allowed, onHeld, hooks, permissionRules),
   };
 }

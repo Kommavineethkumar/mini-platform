@@ -10,7 +10,8 @@
 // Everything is bounded: the table keeps the newest text and forgets the oldest. Pure, no I/O.
 import type { TrustStain } from "@mini/types";
 import { amountFields, amountOf, amountsIn, lookupKeys, recordKeys, sameAmount } from "./stain-amount";
-import type { ModelMessage, RiskClass } from "./types";
+import { forOneQuestion } from "./one-question";
+import type { ModelMessage, RiskClass, Run } from "./types";
 
 /** The shortest span that counts as a stained value: shorter text is too likely to appear anywhere. */
 export const MIN_SPAN = 12;
@@ -147,6 +148,9 @@ function originOf(source: string): string {
   return (isUrl(s) ? hostOf(s) : s.replace(/^www\./, "").toLowerCase()) || "a web page";
 }
 
+/** The source that Articles gives rows from several sites (apps/articles/src/core/look.ts `FROM_ARTICLES`). */
+const MANY_SITES = "Articles";
+
 export interface FindOptions {
   /**
    * A URL that is itself stained text is a link the page offered: following it carries nothing from anywhere else, so it
@@ -172,6 +176,11 @@ export class StainTable {
 
   /** Remember the text of a web result (any shape: a string, or an object whose strings are page content). Returns the spans added. */
   record(source: string, content: unknown): number {
+    // Rows from many sites in one answer: each row is its own site's words, so a value copied from one names that site.
+    if (source === MANY_SITES && isRecord(content) && Array.isArray(content.items)) {
+      const { items, ...rest } = content;
+      return items.reduce((n: number, row) => n + this.record((isRecord(row) && typeof row.url === "string" && hostOf(row.url)) || "a web page", row), this.record("a web page", rest));
+    }
     const origin = originOf(source);
     const strings: [string, string][] = [];
     stringsWithPaths(content, strings);
@@ -453,6 +462,16 @@ export function recordHistory(table: StainTable, history: readonly ModelMessage[
   }
   let added = 0;
   for (const t of picked) for (const b of untrustedBlocks(t)) added += table.record(b.source, b.content);
+  return added;
+}
+
+/**
+ * What runs found for one question only (one-question.ts) leaves the history when the run ends, and the Agent's answer stays. Its
+ * steps on this device still say what was found and whose words it was, so a value the answer took from there is still known.
+ */
+export function recordFound(table: StainTable, runs: Iterable<Pick<Run, "steps"> | undefined>): number {
+  let added = 0;
+  for (const r of runs) for (const s of r?.steps ?? []) if (s.foundFrom && forOneQuestion(s)) added += table.record(s.foundFrom, s.output);
   return added;
 }
 

@@ -17,7 +17,7 @@ const lookup = { ...action("people.lookup.v1", "none", "people"), input: { type:
 const asks = (id = "t1") => [tool(id, "people__lookup__v1", { name: "Asha" }), done("tool_use")];
 const sent = (r: CompleteRequest | undefined) => JSON.stringify(r?.messages);
 const platform = (script: FakePlatform["script"], output: unknown = card) => new FakePlatform({ actions: [lookup, action("notes.list.v1")], script, invoke: () => ({ status: "ok", output }) });
-const chat = (o: object = {}) => opts({ origin: "ui", rememberTasks: false, ...o });
+const chat = (o: object = {}) => opts({ origin: "ui", personAsked: true, rememberTasks: false, ...o });
 /** Every call has its result right after it, and nothing of Mini's own goes along. */
 function valid(messages: readonly ModelMessage[]) {
   messages.forEach((m, i) => {

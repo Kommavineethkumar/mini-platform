@@ -104,7 +104,7 @@ export function extractSources(action: string, output: unknown, input?: unknown)
     push(o.url ?? o.href ?? o.link, o.title ?? o.name ?? (how === "linked" ? o.text : undefined), how ?? metAt(action, o));
     for (const k of ["results", "items", "sources", "pages", "links"]) if (Array.isArray(o[k])) visit(o[k], depth + 1, k === "links" || how === "linked" ? "linked" : "found");
   };
-  if (/^(browser|web|search|net|research)\./.test(action) || (output && typeof output === "object" && "url" in (output as object))) visit(output, 0, undefined);
+  if (/^(browser|web|search|net|research|articles\.look)\./.test(action) || (output && typeof output === "object" && "url" in (output as object))) visit(output, 0, undefined);
   return out;
 }
 

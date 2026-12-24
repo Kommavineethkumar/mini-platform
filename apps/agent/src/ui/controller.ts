@@ -259,7 +259,7 @@ export type GoalModelReview = {
   chatId: string; goalId: string; revision?: string; scope: string; navigation: number;
   from: string; to: string; fromLabel: string; toLabel: string; limits: string;
 };
-type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview; /** Live board (labs): board choices for this message's run; absent, the composer's are used. */ board?: BoardChoice; /** What the person typed into the skill's card (`SkillAsk`): its `{{inputs}}`. */ skillValues?: Record<string, string>; /** The setup a new chat was on when this was sent. */ setup?: Setup };
+type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview; /** Live board (labs): board choices for this message's run; absent, the composer's are used. */ board?: BoardChoice; /** What the person typed into the skill's card (`SkillAsk`): its `{{inputs}}`. */ skillValues?: Record<string, string>; /** The setup a new chat was on when this was sent. */ setup?: Setup; /** Another app wrote it and had it sent: not the person's own question (`RunOptions.personAsked`). */ handedOver?: boolean };
 const sameSettings = (c: Conversation, edits: BotSettings) => (Object.keys(edits) as (keyof BotSettings)[]).every((k) => JSON.stringify(c[k] ?? null) === JSON.stringify(edits[k] ?? null));
 
 /** The name of the app's own host event (`app.event`) by which a pane tells the others a run started, ended or was steered. */
@@ -2338,15 +2338,17 @@ export class Controller {
     // RC4: a hand-off can make the run stricter (a read-only recipe), never looser than the person's own mode.
     if (l.mode) this.set({ mode: stricterMode(this.state.mode, l.mode) });
     // Stain (labs): another view's words are not the person's own, except what they typed in the palette or said aloud.
-    if (l.prefill && l.source !== "palette" && l.source !== "sayit") this.noteHandedIn(l.prefill);
+    // No other app can say these two: the shell takes them off whatever it did not make itself (ui/shell/src/state/agentHandoff.ts `givenParams`).
+    const own = l.source === "palette" || l.source === "sayit";
+    if (l.prefill && !own) this.noteHandedIn(l.prefill);
     if (l.send && l.prefill.trim() && this.state.models.length) {
       this.set({ attachments });
-      void this.send(l.prefill, { literal: true });
+      void this.send(l.prefill, { literal: true, ...(own ? {} : { handedOver: true }) });
       return;
     }
     // Asked to be sent, and there is no model yet: the box holds it, and it goes once there is one.
     const send = l.send && this.state.modelsLoaded && !this.state.models.length && !this.state.modelsError;
-    this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1, ...(send ? { send } : {}) } } : {}) });
+    this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1, ...(send ? { send, ...(own ? {} : { handedOver: true }) } : {}) } } : {}) });
   }
 
   /** The chat a hand-off names (`Launch.chat`), when it is on this device and still in use; else undefined, and it starts a new one. */
@@ -2576,6 +2578,7 @@ export class Controller {
   watchHandoffs(): () => void {
     return this.mini.on("command", (cmd) => {
       const args = (cmd.args ?? {}) as { text?: unknown; params?: unknown };
+      // Only the shell can send a view a command (sdk/js/src/bridge.ts takes messages from its own parent), and no app can have it send this one.
       if (cmd.name === "palette.ask") this.applyLaunch(parseLaunch({ prefill: args.text, source: "palette" }));
       // The palette's "Add what's beside this to Chat": the views beside this chat become chips on the message being written.
       else if (cmd.name === "beside.add") void this.attachAllBeside();
@@ -4490,7 +4493,7 @@ export class Controller {
     // person typed, sent unchanged: it may count toward a skill offer (`RunOptions.typed`). Not in a bot's chat: its runs
     // are the bot's work under its own role and limits, and are never counted.
     this.sentPermission.set(sess, sendPermission);
-    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(opts.setup ? { setup: opts.setup } : {}), ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) }, admit);
+    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(opts.setup ? { setup: opts.setup } : {}), ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(opts.handedOver ? {} : { asked: true }), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) }, admit);
     // The composer's board choice was for this message; the next one starts from the setting again.
     if (board && !opts.board && choice) this.set({ boardChoice: undefined });
     // Where this went: a new chat's session may have been given its chat while a skill was read (`bind` moved its draft,
@@ -5781,13 +5784,13 @@ export class Controller {
    */
   private stainClipFor(text: string): Promise<string | undefined> | undefined {
     if (!stainOn(this.mini.settings) || this.disposed) return undefined;
-    const history = this.state.conv?.history;
+    const history = this.state.conv?.history, runs = Object.values(this.state.runs).filter((r) => r.conversationId === this.state.conv?.id);
     if (!history?.length || !String(text ?? "").trim()) return undefined;
     const ws = this.mini.context?.workspace ?? "";
     const now = Date.now();
     return (async () => {
       const carried = cleanCarried(await this.platform.store.get<unknown>(STAIN_CARRY_KEY).catch(() => undefined), now);
-      return clipFlavour(clipValues(chatStainTable(history, carried, ws), text));
+      return clipFlavour(clipValues(chatStainTable(history, carried, ws, runs), text));
     })();
   }
 
@@ -7277,6 +7280,7 @@ export class Controller {
         if (!stillSelected()) throw new Error("This goal is still paused. Select its original model and provider before resuming.");
         this.session.send("Continue working toward the goal.", [], "queue", {
           reviewedGoalRoute: reviewed,
+          asked: true,
           admit: async () => {
             if (!current()) return false;
             const admittedRevision = globalThis.crypto.randomUUID();

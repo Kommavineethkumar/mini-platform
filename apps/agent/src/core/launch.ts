@@ -3,6 +3,7 @@
 //   B4  Browser:   { prompt, page?: { url, title, text } }
 //   SA8 Terminal:  { prefill, attachments: [{ kind: "terminal", label, text }], source: "terminal" }
 //   Palette:       { prompt, source: "palette" }  (and the live `palette.ask` command with { text })
+//   Launcher:      { prompt, send: true, source: "launcher" }  (a command kept in the launcher: its words may be an app's or an agent's)
 //   Cable:         { prefill, source: "cable" }  (a patch cable the person plugged in; never sent, whatever else it says)
 //   Customs:       { prefill, source: "customs", crossing, from?, fresh? }  (the shell, after the person's press on its
 //                  `room.ask` card; never sent, and a view already open starts a new chat for it so nothing from the chat
@@ -27,6 +28,8 @@
 // one page attachment) show as chips and go to the model as context with the next message. `send: true` sends right away,
 // and so does `source: "palette"`, where the person already pressed Enter. Everything here is untrusted input from another
 // app: strings are bounded, unknown kinds become "text", and anything malformed is dropped rather than thrown.
+// One word of it can be believed: `source` "palette" or "sayit", the person's own words. Mini's shell takes both off the params of any view
+// that it did not make itself from what the person just typed or said (ui/shell/src/state/agentHandoff.ts `givenParams`).
 import { parseSource } from "@mini/sdk";
 import { crossingOf, type Crossing } from "./customs-arrival";
 import { MAX_PROVENANCE_EXCERPT, type ContextAttachment, type Mode, type RanCommand } from "./types";

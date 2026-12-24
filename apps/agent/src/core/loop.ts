@@ -45,7 +45,7 @@ import { washedForHost } from "./stain-wash";
 import { carryBookFor, personTexts, type CarryBook } from "./stain-carry";
 import { writtenSpotOf } from "./stain-copies";
 import { leaveStainChatIfWalled, nameStainChat } from "./stain-chat";
-import { askedByPerson, sayAttended } from "./asked";
+import { askedByPerson, sayAttended, typeItHere } from "./asked";
 import { forOneQuestion, markOneQuestion, withoutMarks, withoutOneQuestion } from "./one-question";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
 import { carriedRead, carriedSet } from "./customs-carried";
@@ -291,6 +291,8 @@ const RESEARCH_MIN_STEPS = 50;
 const MAX_WAIT_ROUNDS = 1000;
 /** At most this many waits are kept on one step (a request asked again and again stays bounded). */
 const MAX_STEP_WAITS = 8;
+/** How many of a chat's last runs are looked at for what they found for one question (Stain, labs). */
+const MAX_FOUND_RUNS = 20;
 const MAX_THINKING_CHARS = 20_000;
 /** How often one run compacts at Mini's own mark, each time after it has really grown: enough for hundreds of steps. */
 const MAX_AUTO_COMPACTIONS = 20;
@@ -1039,8 +1041,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     assertReviewedEdit(edit, conv);
     conv = { ...conv, ...structuredCopy(edit.prefix) };
   }
-  // What was looked up for an earlier question: gone already, unless Mini stopped before that run could end.
-  if (!input.resume) conv.history = withoutOneQuestion(conv.history);
+  // What was looked up for an earlier question: gone already, unless Mini stopped before that run could end. A summary may then have
+  // taken the marked result away, and left the reasoning about it.
+  if (!input.resume) {
+    const left = conv.lastRunId && conv.lastStatus !== "done" ? await store.getRun(conv.lastRunId).catch(() => undefined) : undefined;
+    conv.history = withoutOneQuestion(conv.history, !!left?.steps.some(forOneQuestion));
+  }
   if (setup) conv.setup = setup;
   const opts = withSetup(asked, setup);
   const firstMax = effectiveMaxSteps(opts);
@@ -1080,7 +1086,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     guard.enableStain();
     // The model still sees the pages of earlier turns (and of a resumed run's first part): their text is marked too. A
     // sub-agent shares its lead run's table, which has read them already.
-    if (!parent) guard.seedStain(conv.history);
+    if (!parent) {
+      guard.seedStain(conv.history);
+      // What was found for one question is no longer in the history, but the answer that used it is: its values stay marked.
+      const runs = conv.items.flatMap((i) => (i.kind === "run" && i.runId !== runId ? [i.runId] : [])).slice(-MAX_FOUND_RUNS);
+      if (runs.length) guard.seedFound((await store.getRuns(runs).catch(() => new Map<string, Run>())).values());
+    }
   }
   // Labs (Stain): a page's value the agent wrote into Mini earlier (a note, a file) stays marked when a later run reads it
   // back from there (./stain-carry.ts); the values it writes into Mini now are remembered on this device.
@@ -1395,6 +1406,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     p.emit({ type: "island", state, text, progress: state === "working" || state === "needs" ? { done: toolSteps(), total: maxSteps } : undefined });
   island("working", `${run.title} · starting`);
 
+  /** Set once this run continued on its own toward the goal: from then on a pause or clear stops it. */
+  let goalDriven = conv.goal?.resumeFinals?.[runId]?.driven ?? input.resume?.resume?.goalState?.driven ?? false;
+
   // ---- tools
   let actions: ActionInfo[] = [];
   // A listing that failed is not the same as nothing installed: the model and the person are both told the tools did
@@ -1423,9 +1437,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const memoryOn = sameWorkspace && opts.memory !== false && !isSub && !conv.memoryOff && (await memoryEnabled(p.store, { project: reviewScope.project }));
   const allowedActions = intersectActions(actions, scopeAllowed(conv, opts), opts.allowedActions);
   // Earlier chats are the person's own: an unattended bot or mail chat does not get to read them, and neither does a run with memory off.
-  const toolFilter = { mode: readOnly ? stricterMode(opts.mode, "read") : opts.mode, memory: memoryOn, recall: !conv.bot && !conv.mailOf && !conv.workOf, allowedActions };
+  const toolFilter = { mode: readOnly ? stricterMode(opts.mode, "read") : opts.mode, memory: memoryOn, recall: !conv.bot && !conv.mailOf && !conv.workOf, personAsked: askedByPerson(run, conv, opts, { sub: isSub, driven: goalDriven }), allowedActions };
   const offered = filterActions(actions, toolFilter);
   const allTools = buildTools(offered, toolFilter);
+  const askHere = toolFilter.personAsked ? "" : typeItHere(filterActions(actions, { ...toolFilter, personAsked: true }), conv, opts, isSub);
   const progressive = offered.length > PROGRESSIVE_TOOL_THRESHOLD;
   const activatedNamespaces = new Set<string>();
   const { tools, activeActionIds } = initialActiveTools(offered, allTools, conv.history, progressive);
@@ -1717,8 +1732,6 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   let goalAccountedAt = sessionStartedAt;
   let goalAccountedTokens = conv.goal?.resumeTokens?.[runId] ?? 0;
   let previousGoalFinal: string | undefined = conv.goal?.resumeFinals?.[runId]?.text ?? input.resume?.resume?.goalState?.previousFinal;
-  /** Set once this run continued on its own toward the goal: from then on a pause or clear stops it. */
-  let goalDriven = conv.goal?.resumeFinals?.[runId]?.driven ?? input.resume?.resume?.goalState?.driven ?? false;
   /** The goal as last seen in storage (null: cleared or replaced), so a person's pause or clear is noticed mid-run. */
   let goalSeen: Goal | null | undefined;
   /** Goal changes the model made this run: bounded, since they take no step and would otherwise never hit maxSteps. */
@@ -2520,6 +2533,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (!knownOutputRefs.has(ref)) return res(`Unknown output ${ref}. Use a ref from a shortened result in this chat.`, true);
       const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
       const r = await readStepOutput(p.store, ref, { offset: num(i.offset), length: num(i.length), grep: typeof i.grep === "string" ? i.grep : undefined }).catch(() => undefined);
+      // What was found for one question is read in the run that found it, and in no helper or later run.
+      if (r?.once && !ref.startsWith(`out:${runId}:`)) return res(`The output ${ref} was for one question only and is no longer here.`, true);
       // Labs (Stain): a page's long output read back in parts is page text too (the first read kept only its first part).
       if (r?.untrusted && r.text) guard.recordStain(r.untrusted.source, r.text);
       if (!r) return res(`The output ${ref} is no longer kept.`, true);
@@ -3933,13 +3948,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       }
       if (web.web) {
         guard.recordStain(web.source, cleanOutput.output);
+        if (forOneQuestion(step)) step.foundFrom = web.source;
         content = wrapUntrusted(action.id, web, content);
         if (web.flagged) content += flagOrders(web);
       } else if (planted) {
         content = wrapUntrusted(action.id, planted, content) + flagOrders(planted);
       }
       // Too long to show in full: the whole output is kept out of band and the model can read it back.
-      const hint = await spillOutput(p.store, runId, step, extracted.output, web.web || planted ? { untrusted: { source: (planted ?? web).source, flagged: (planted ?? web).flagged } } : {});
+      const hint = await spillOutput(p.store, runId, step, extracted.output, { ...(web.web || planted ? { untrusted: { source: (planted ?? web).source, flagged: (planted ?? web).flagged } } : {}), once: forOneQuestion(step) });
       if (hint && step.outputRef) {
         const full = serializeForModel(extracted.output, { json: web.web });
         const shown = resultForModel(extracted.output, { json: web.web });
@@ -4470,6 +4486,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const applySteers = async (): Promise<boolean> => {
     if (!ownsSteers || lastWords || !control?.hasSteers()) return false;
     for (const st of control.takeSteers()) {
+      // Words the person did not send in the chat (an app, the command line, the phone): from here on the run is not only their question.
+      if (!st.asked && opts.personAsked) {
+        opts.personAsked = toolFilter.personAsked = false;
+        if (run.resume?.options) run.resume.options.personAsked = false;
+      }
       run.segments.push({ type: "steer", text: st.text, ...(st.id ? { id: st.id } : {}) });
       for (const a of st.attachments ?? []) if (a.kind === "skill" && a.skill) noteSkill(run, a.skill, "invoked");
       if (!run.heldBySkill) holdFor(skillWithStop(st.attachments));
@@ -4673,7 +4694,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const lookupNote = opts.restrictedRecipient && guard.mode === "read" && previous?.kind === "tool" && !previous.virtual && previous.status === "ok"
           ? "The lookup succeeded. If the result answers the question, return it now. Repeat only if a fresh reading is needed."
           : "";
-        const tail = [todo, botStateText, await jobsText(), broughtText, verifyBlock(), isSub ? "" : goalPrompt(conv.goal), progress.guidance ?? "", handoffNote, lookupNote, lastWords ? lastWordsNote(maxSteps) : roomToGoOn() === undefined ? stepsLeftNote(maxSteps - toolSteps(), maxSteps) : ""].filter(Boolean).join("\n\n");
+        const tail = [todo, botStateText, await jobsText(), broughtText, askHere, verifyBlock(), isSub ? "" : goalPrompt(conv.goal), progress.guidance ?? "", handoffNote, lookupNote, lastWords ? lastWordsNote(maxSteps) : roomToGoOn() === undefined ? stepsLeftNote(maxSteps - toolSteps(), maxSteps) : ""].filter(Boolean).join("\n\n");
         const req = {
           provider: activeProvider || undefined,
           model: activeModel || undefined,
