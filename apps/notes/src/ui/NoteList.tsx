@@ -17,6 +17,7 @@ import { NoteRow } from "../NoteRow";
 import { useMakesRoom } from "./motion";
 import { walkRows } from "../shelf/ShelfRail";
 import type { PurgeChoice, Ref, Sel } from "./types";
+import type { Picking } from "../picknotes/usePickNotes";
 
 type Hits = { query: string; kind: NoteKind | null; list: SearchHit[]; error?: string };
 type Shown = NoteView & { snippet?: string };
@@ -50,6 +51,8 @@ export interface NoteListProps {
   todayRow?: ComponentChildren;
   /** Ask your notes (labs): what the search box says while it is empty, and its Mod+Enter. */
   ask?: { placeholder: string; onKeyDown: (e: KeyboardEvent) => void };
+  /** Pick several notes (labs): each row's box and whether it is picked. */
+  pick?: Picking;
 }
 
 /** Inside the header of the notes: search, the sort (my own in a room) and New note. */
@@ -152,7 +155,7 @@ export function NoteListNotices({ todayRow, inTrash, railOn, kinds, kind, setKin
 }
 
 /** Inside the scrolling region: the rows, by section, or the skeleton or empty state that stands in for them. */
-export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, room, readOnly, compact, startNew, tag, setTag, kind, setKind, quick, setQuick, sections, sel, peerByNote, changedSince, pickRow, lastRow, sortBy }: NoteListProps) {
+export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, room, readOnly, compact, startNew, tag, setTag, kind, setKind, quick, setQuick, sections, sel, peerByNote, changedSince, pickRow, lastRow, sortBy, pick }: NoteListProps) {
   // Most recent first is what a list of notes is expected to be; the other order says so over the rows.
   const byTitle = !inTrash && !query.trim() && sortBy() === "title";
   // One Tab stop for the whole list: the row last on, else the row that took its place, else the open note's.
@@ -192,7 +195,7 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, 
             {(s.label || byTitle) && <h2 class="sec" data-flip-key={`sec:${s.label || "Notes"}`}>{s.color && <i class="mini-project-dot" style={{ background: s.color }} aria-hidden="true" />}<span class={s.color ? "sec-project" : undefined}>{s.label || "Notes"}</span>{byTitle && i === 0 && <span class="sec-order">Sorted by title</span>}</h2>}
             <ul class="rows" aria-label={s.label || (inTrash ? "Deleted notes" : "Notes")}>
               {s.items.map((n) => (
-                <li key={n.id}><NoteRow note={n} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} tabStop={n.id === ids[stopAt]} peer={!inTrash ? peerByNote.get(n.id) : undefined} changed={!inTrash && changedSince.has(n.id)} onPick={pickRow} /></li>
+                <li key={n.id} class={pick ? "pickable" : undefined} data-picked={pick?.has(n.id) ? "" : undefined}><NoteRow note={n} picked={pick?.has(n.id)} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} tabStop={n.id === ids[stopAt]} peer={!inTrash ? peerByNote.get(n.id) : undefined} changed={!inTrash && changedSince.has(n.id)} onPick={pickRow} />{pick?.box(n)}</li>
               ))}
             </ul>
           </div>
