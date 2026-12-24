@@ -7,7 +7,7 @@ import type { HabitView } from "./core";
 import { dateText, longDate, parseDate, shortWeekday, weekdayName, weekdayOf } from "./days";
 import { Counted } from "./motion";
 import { capital, type Meet, whenWords } from "./meet";
-import { awayNow, cheersFor, cleanWords, type DayCount, END_DAYS, endWords, GOAL_MAX, goalNow, goalWords, type Group, isOver, lastDays, meetsNow, meetWords, mostInWeek, names, newsOf, oftenOf, others, type Person, timesIn, untilWords, weekDays, wordsOf, WORDS_MAX } from "./together";
+import { awayNow, cheersFor, cleanWords, type DayCount, END_DAYS, endWords, GOAL_MAX, goalNow, goalWords, type Group, isOver, lastDays, meetsNow, meetWords, mostInWeek, names, newsOf, oftenOf, others, type Person, rowWords, timesIn, untilWords, weekDays, wordsOf, WORDS_MAX } from "./together";
 import type { Together } from "./useTogether";
 import { explain } from "./useHabits";
 
@@ -36,11 +36,11 @@ function Dots({ days, today }: { days: readonly DayCount[]; today: number }) {
 
 /** The last 7 days, or this week with how far they are together, once they set a goal for it. */
 function Days({ group, today }: { group: Group; today: number }) {
-  const goal = goalNow(group, today), days = goal ? weekDays(group, today) : lastDays(group, today), total = timesIn(days);
+  const goal = goalNow(group, today), days = goal ? weekDays(group, today) : lastDays(group, today), total = timesIn(days), row = rowWords(group, today);
   if (!goal && !total) return null;
   return (
     <div class="with-days">
-      <p class={goal ? "num" : "muted num"}>{goal ? <Counted text={goalWords(total, goal)} /> : `Done ${total === 1 ? "once" : `${total} times`} between you in the last 7 days`}</p>
+      <p class={goal ? "num" : "muted num"}>{goal ? <Counted text={goalWords(total, goal)} /> : `Done ${total === 1 ? "once" : `${total} times`} between you in the last 7 days`}{row && <span class="muted"> · {row}</span>}</p>
       {goal && <ProgressLine value={total / goal} color="var(--ok-fill)" label="This week, between you" />}
       {goal !== group.goal && <p class="muted">The goal is {goal} this week rather than {group.goal}, for the days somebody is away.</p>}
       {total > 0 && <Dots days={days} today={today} />}

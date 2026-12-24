@@ -71,7 +71,7 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
     if (!old) throw problem(`The shared week holds up to ${DINNERS_MAX} dinners. Take some off first.`, "conflict");
     for (const date of new Set(fresh.map((d) => d.date))) if (dayFull(have, date, fresh.filter((d) => d.date === date).length)) throw problem(`A day holds up to ${DAY_MAX} entries.`, "conflict");
     const made = fresh.map((d) => { const id = idOf(d); return { id: id ?? newId(), d, ...(id ? { only: true } : {}) }; });
-    await send([...lostOps(all(), today), ...removeOps(all(), old), ...made.flatMap(({ id, d, only }) => planOps(id, d).map((o) => (only && o.op === "set" && o.id === dinnerKey(id) ? { ...o, ifSeq: 0 } : o)))]);
+    await send([...lostOps(all(), today), ...removeOps(all(), old), ...made.flatMap(({ id, d, only }) => planOps(id, d).map((o) => (only ? { ...o, ifSeq: 0 } : o)))]);
     const put = new Map(made.map((m) => [m.id, valueAt(dinnerKey(m.id))]));
     return {
       ids: made.map((m) => m.id),
@@ -115,7 +115,13 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
       const used = new Set(all().map((e) => dinnerOf(e.id)?.dinner));
       return planned(fresh, (d) => { const id = `fill-${d.date}`; return used.has(id) ? undefined : id; });
     },
-    again: async (list) => planned(list.map(({ id, date }, i): NewDinner => { const { name, serves, dish, from } = now(id); return { date, at: Date.now() + i, name, ...(serves ? { serves } : {}), ...(dish ? { dish } : {}), ...(from ? { from } : {}) }; })),
+    async again(list) {
+      const fresh = list.map(({ id, date }, i) => { const { name, serves, dish, from } = now(id); return { id, d: { date, at: Date.now() + i, name, ...(serves ? { serves } : {}), ...(dish ? { dish } : {}), ...(from ? { from } : {}) } satisfies NewDinner }; });
+      // The same of two people who repeat a week at once. One that was itself planned again goes by the first, or its name would grow each week.
+      const used = new Set(all().map((e) => dinnerOf(e.id)?.dinner));
+      const ids = new Map(fresh.map(({ id, d }) => { const as = `again-${id.replace(/^again-(.+)-\d{4}-\d\d-\d\d$/, "$1")}-${d.date}`, free = !used.has(as); used.add(as); return [d, free ? as : undefined] as const; }));
+      return planned(fresh.map((x) => x.d), (d) => ids.get(d as (typeof fresh)[number]["d"]));
+    },
     async keep(id) {
       const { dish } = now(id);
       if (!dish) throw problem(GONE, "not_found");
