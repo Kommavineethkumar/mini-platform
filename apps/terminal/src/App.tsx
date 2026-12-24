@@ -13,8 +13,8 @@ import { fontsReady } from "./fonts";
 import { shortcutFor, shortcutLabel, type Shortcut } from "./keys";
 import { dividerKey, tabStep } from "./barKeys";
 import {
-  MAX_PANES, closePane, cycle, dividers, equalize, isFilled, keepPlaces, moveTab, neighbor, newTabKey, onScreen, pane, panes, readPlaces, readTabs, reconcile, rects, replace, restoreTabs, setRatio, split,
-  tabOf, type Divider, type Place, type SplitDir, type Tab,
+  MAX_CLOSED, MAX_PANES, closePane, cycle, dividers, equalize, isFilled, keepPlaces, moveTab, neighbor, newTabKey, onScreen, pane, panes, readPlaces, readTabs, reconcile, rects, reopenTab, replace, restoreTabs, setRatio, split,
+  tabOf, type ClosedTab, type Divider, type Place, type SplitDir, type Tab,
 } from "./layout";
 import { LiveSession, copyToClipboard, debounce, type LiveHooks } from "./live";
 import { lineCount, pastePreview } from "./paste";
@@ -711,12 +711,27 @@ export function App() {
   }, [setTabs]);
   const select = focusPane;
 
+  /** Tabs closed since Terminal opened, newest last, and the ones whose panes are being closed together. */
+  const closedTabs = useRef<ClosedTab[]>([]);
+  const closingTabs = useRef(new Set<string>());
+  /** The tab as it is now, with where each of its shells is. Asked before the shells stop. */
+  const keepTab = (t: Tab): ClosedTab => ({
+    tab: t, at: tabsRef.current.indexOf(t),
+    places: Object.fromEntries(panes(t.layout).flatMap((id) => {
+      const cwd = folderOf(id), name = sessionsRef.current.find((s) => s.id === id)?.customName || places.current[id]?.name;
+      return cwd ? [[id, { cwd, ...(name ? { name } : {}) }]] : [];
+    })),
+  });
+  const didClose = (c: ClosedTab) => { closedTabs.current = [...closedTabs.current, c].slice(-MAX_CLOSED); };
+
   const closing = useRef(new Map<string, Promise<boolean>>());
   const close = useCallback((id: string): Promise<boolean> => {
     const pending = closing.current.get(id);
     if (pending) return pending;
     if (closedIds.current.has(id)) return Promise.resolve(true);
     const completed = Promise.resolve().then(async () => {
+      const home = tabOf(tabsRef.current, id);
+      const kept = home && home.layout.kind === "pane" && !closingTabs.current.has(home.key) ? keepTab(home) : null;
       if (endedRef.current.has(id)) forgetEnded(id); // an ended pane has no host session to kill: only the pane goes
       else if (ptyTaken()) { setHeld("close"); return false; } // the shell can't be hung up, so its pane and scrollback stay
       else {
@@ -729,6 +744,7 @@ export function App() {
       const at = tabsBefore.findIndex((t) => panes(t.layout).includes(id));
       const next = closePane(tabsBefore, id);
       const gone = at >= 0 && !next.some((t) => t.key === tabsBefore[at]!.key);
+      if (gone && kept) didClose(kept);
       setTabs(next, gone && tabsBefore[at]!.key === activeTabRef.current ? (next[Math.min(at, next.length - 1)]?.key ?? null) : undefined);
       await refresh();
       return true;
@@ -740,7 +756,32 @@ export function App() {
   const closeTab = async (key: string) => {
     const t = tabsRef.current.find((x) => x.key === key);
     if (!t) return;
-    for (const id of panes(t.layout)) await close(id);
+    const kept = keepTab(t);
+    closingTabs.current.add(key);
+    try { for (const id of panes(t.layout)) await close(id); } finally { closingTabs.current.delete(key); }
+    if (!tabsRef.current.some((x) => x.key === key)) didClose(kept);
+  };
+  /** The tab closed last comes back where it stood, with new shells in the folders its panes were in. */
+  const reopenClosed = async () => {
+    if (ptyTaken()) { setHeld("start"); return; }
+    const last = closedTabs.current.at(-1);
+    if (!last) { mini.ui.toast("No closed tab to bring back"); return; }
+    closedTabs.current = closedTabs.current.slice(0, -1);
+    const back = reopenTab(last);
+    const ids = panes(back.tab.layout);
+    places.current = { ...places.current, ...back.places };
+    setEnded(new Set([...endedRef.current, ...ids]));
+    const at = Math.max(0, Math.min(last.at, tabsRef.current.length));
+    setTabs([...tabsRef.current.slice(0, at), back.tab, ...tabsRef.current.slice(at)], back.tab.key);
+    // The pane that had the keyboard is last, so it has it again. One that can't start stays, and says how to start it.
+    for (const id of [...ids.filter((x) => x !== back.tab.focus), back.tab.focus]) {
+      if (endedRef.current.has(id)) await newSession({ into: id, cwd: back.places[id]?.cwd, name: back.places[id]?.name });
+    }
+  };
+  const closedName = () => {
+    const c = closedTabs.current.at(-1);
+    const p = c?.places[c.tab.focus];
+    return c && (c.tab.name || p?.name || (p ? basename(p.cwd) : "") || "shell");
   };
 
   const askAgent = useCallback(() => {
@@ -1031,6 +1072,7 @@ export function App() {
       case "splitRight": void newSession({ split: "row" }); break;
       case "splitDown": void newSession({ split: "col" }); break;
       case "fillPane": fillPane(); break;
+      case "reopenTab": void reopenClosed(); break;
       case "closePane": if (activeRef.current) void close(activeRef.current); break;
       case "nextPane": case "prevPane": if (t) focusPane(cycle(t.layout, t.focus, sc === "nextPane" ? 1 : -1)); break;
       case "focusLeft": case "focusRight": case "focusUp": case "focusDown": {
@@ -1784,7 +1826,10 @@ export function App() {
               <div class="overlay" style={{ zIndex: 2 }}>
                 <EmptyPanel icon="term" level={2} title={error ? "Terminal can't start" : "No terminal sessions"}
                   body={error ? "No shell was started. The reason is above." : "Start a shell in your workspace folder; it keeps running when you close this view."}
-                  actions={<Button kind="primary" icon={error ? "refresh" : "plus"} disabled={noStart} onClick={() => void newSession()}>{error ? "Try again" : "New session"}</Button>} />
+                  actions={<>
+                    <Button kind="primary" icon={error ? "refresh" : "plus"} disabled={noStart} onClick={() => void newSession()}>{error ? "Try again" : "New session"}</Button>
+                    {!error && closedName() && <Button icon="undo" disabled={noStart} onClick={() => void reopenClosed()}>Reopen closed tab</Button>}
+                  </>} />
               </div>
             )}
           </div>
@@ -1871,7 +1916,8 @@ export function App() {
           </>}
           {broadcastable && tab && <MenuItem icon="speaker" onClick={() => { setMoreMenu(null); toggleBroadcast(tab.key); }} shortcut={sk("broadcast")}>{tab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>}
           {setupsLab.rows(() => setMoreMenu(null), noStart)}
-          {(activeId || broadcastable) && <MenuSep />}
+          {closedName() && <MenuItem icon="undo" disabled={noStart} onClick={() => { setMoreMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
+          {(activeId || broadcastable || closedName()) && <MenuSep />}
           <MenuItem icon="gear" onClick={() => { setMoreMenu(null); setProfilesOpen(true); }}
             sub={profilesState === "loading" ? "Loading saved Terminal profiles…" : profilesState === "unavailable" ? "Couldn’t load saved profiles. Open to retry." : undefined}>Terminal profiles…</MenuItem>
           <MenuItem icon="agent" onClick={() => { setMoreMenu(null); setAgentsOpen(true); }}>Agent commands…</MenuItem>
@@ -1894,6 +1940,7 @@ export function App() {
           <MenuItem icon="download" onClick={() => { setTabMenu(null); void exportSession(menuTab.focus); }} shortcut={sk("export")}>Export output…</MenuItem>
           <MenuSep />
           <MenuItem icon="x" onClick={() => { setTabMenu(null); void closeTab(menuTab.key); }}>{panes(menuTab.layout).length > 1 ? `Close tab (${panes(menuTab.layout).length} sessions)` : "Close tab"}</MenuItem>
+          {closedName() && <MenuItem icon="undo" disabled={noStart} onClick={() => { setTabMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
         </Popover>
       )}
 
