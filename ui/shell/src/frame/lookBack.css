@@ -43,7 +43,7 @@
 .look-by > .btn { flex: none; }
 .look-by > .btn:last-child { margin-inline-end: calc(var(--sp-15) * -1); }
 .look-too { font-variant-numeric: tabular-nums; }
-.look-too > :last-child { margin-inline-start: var(--sp-1); }
+.look-too > span:not(.sr-only) { margin-inline-start: var(--sp-1); }
 .look-too[aria-pressed="true"] { color: var(--ink); font-weight: var(--fw-semibold); background: var(--fill2); }
 :is(.look-note, .look-sec > h3):focus { outline: none; }
 :is(.look-note, .look-sec > h3):focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--sp-05); border-radius: var(--r-sm); }
