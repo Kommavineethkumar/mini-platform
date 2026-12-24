@@ -53,6 +53,8 @@ import { canUndo } from "../runDid";
 import { RoutineOffers, StartsFold } from "./RoutineOffers";
 import { Away, useAway } from "./Away";
 import { SkipRuns } from "./SkipRuns";
+import { SetUpRow, SetUpWeek } from "./SetUpWeek";
+import { typesForWeek } from "../setUpWeek";
 import { type RoutineStart, readInputs, readRoutineStart } from "../offer";
 import { withIntentThing } from "./intentThing";
 import { useOnlyOne } from "./onlyOne";
@@ -79,10 +81,12 @@ type Panel =
   | { kind: "routine"; recipeId: string; routineId?: string; inputs?: Record<string, string>; start?: RoutineStart; at?: number }
   /** A ready-made automation, not saved yet (../ready/starts.ts). */
   | { kind: "start"; start: Start }
+  /** "Set up my week": a few ready-made routines on one sheet (../setUpWeek.ts). */
+  | { kind: "week" }
   | { kind: "heartbeat"; routineId?: string; chat?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: Mode };
 
 /** What another app (Bot Studio, the Portal, the Agent's run view) hands over when it opens Recipes. */
-type Params = { inputs?: Record<string, string>; recipeId?: string; /** With `recipeId`: its new-routine sheet, filled in (../offer.ts). Nothing is saved until the person presses Save. */ routine?: unknown; tab?: Tab; routineId?: string; /** The run to show in that routine's history (a finished routine's message). */ runId?: string; conversationId?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: unknown; /** From this app's own views: a kept draft to go on with, or a new recipe. */ draft?: string; edit?: "new"; /** "Run a recipe on this" (../forThing.ts): the thing on screen in another app. */ forThing?: unknown; /** "Run a recipe on these" (../forThings.ts): what was picked in another app. */ forThings?: unknown };
+type Params = { inputs?: Record<string, string>; recipeId?: string; /** With `recipeId`: its new-routine sheet, filled in (../offer.ts). Nothing is saved until the person presses Save. */ routine?: unknown; tab?: Tab; routineId?: string; /** The run to show in that routine's history (a finished routine's message). */ runId?: string; conversationId?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: unknown; /** From this app's own views: a kept draft to go on with, or a new recipe. */ draft?: string; edit?: "new"; /** "Run a recipe on this" (../forThing.ts): the thing on screen in another app. */ forThing?: unknown; /** "Run a recipe on these" (../forThings.ts): what was picked in another app. */ forThings?: unknown; /** Open "Set up my week". Nothing is made until the person presses Turn on. */ setUp?: unknown };
 type BotPreset = { chat: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: Mode };
 const botPreset = (p: Params & { conversationId: string }): BotPreset => ({
   chat: p.conversationId, bot: p.bot, label: p.label, prompt: p.prompt, schedule: p.schedule,
@@ -102,7 +106,7 @@ export function App() {
   useSettle(tabPanel, tab, SETTLE_SM);
   const [q, setQ] = useState("");
   const [headMenu, setHeadMenu] = useState<{ x: number; y: number } | null>(null);
-  const [panel, setPanel] = useState<Panel>(() => params.recipeId ? opened(params.recipeId, params) : params.conversationId ? { kind: "heartbeat", ...botPreset({ ...params, conversationId: params.conversationId }) } : params.edit === "new" ? { kind: "edit", key: newDraftKey() } : pickFor(params) ?? { kind: "none" });
+  const [panel, setPanel] = useState<Panel>(() => params.recipeId ? opened(params.recipeId, params) : params.conversationId ? { kind: "heartbeat", ...botPreset({ ...params, conversationId: params.conversationId }) } : params.edit === "new" ? { kind: "edit", key: newDraftKey() } : params.setUp === true ? { kind: "week" } : pickFor(params) ?? { kind: "none" });
   // Another workspace, or access that ended: a shared recipe does not stay on screen.
   const teamGone = !team || team.phase === "failed";
   useEffect(() => { setPanel((p) => (p.kind === "shared" || p.kind === "result" ? { kind: "none" } : p)); }, [teamGone, team?.id]);
@@ -227,6 +231,7 @@ export function App() {
       if (c?.name === "view.params" && a.draft) { void drafts.open(a.draft).then((there) => { if (!there) draftGone(); }).catch(draftGone); return; }
       const picking = c?.name === "view.params" && !a.recipeId ? pickFor(a) : null;
       if (c?.name === "view.params" && held.current() && (picking || a.edit === "new" || (a.recipeId && (a.inputs || a.routine || !showsRecipe(panelNow.current, a.recipeId))))) { openAnother(a); return; }
+      if (c?.name === "view.params" && a.setUp === true) { if (held.current()) openAnother(a); else { void refresh.current(); setAsking(false); setPanel({ kind: "week" }); } return; }
       if (picking) { void refresh.current(); setAsking(false); setTab("recipes"); setPanel(picking); return; }
       if (c?.name === "view.params" && a.edit === "new") newRecipe();
       if (c?.name === "view.params" && a.conversationId) {
@@ -361,7 +366,7 @@ export function App() {
 
   const cards = (list: readonly Recipe[], title?: string) => (
     <Gallery recipes={list} q={q.trim()} searching={searching} title={title} actions={d.actions} routines={d.routines} routinesOf={routinesByRecipe} installed={d.installed} catalogue={d.catalogue} model={model} compact={compact} tz={tz} dry={dryRecipe} sharing={(r) => sharingNote(r, team)}
-      handle={gallery} onOpen={(r) => setPanel({ kind: "detail", id: r.id })} />
+      handle={gallery} onSetUp={() => setPanel({ kind: "week" })} onOpen={(r) => setPanel({ kind: "detail", id: r.id })} />
   );
 
   // What a search found, said once the typing rests.
@@ -394,6 +399,7 @@ export function App() {
           {headMenu && (
             <Popover x={headMenu.x} y={headMenu.y} width={HEAD_MENU_WIDTH} label="More" onClose={() => setHeadMenu(null)}>
               <MenuItem icon="agent" onClick={() => { setHeadMenu(null); setPanel({ kind: "heartbeat" }); }}>Continue a chat on a schedule…</MenuItem>
+              {tab === "routines" && <MenuItem icon="cal" onClick={() => { setHeadMenu(null); setPanel({ kind: "week" }); }}>Set up my week…</MenuItem>}
               {anyDeleted && <MenuItem icon="clock" onClick={() => { setHeadMenu(null); setShowDeleted(true); }}>Recently deleted…</MenuItem>}
               {files.on && <MenuItem icon="upload" onClick={() => { setHeadMenu(null); files.choose(); }}>Open a recipe file…</MenuItem>}
             </Popover>
@@ -409,6 +415,8 @@ export function App() {
                 onMake={(draft, idea) => setPanel({ kind: "edit", key: newDraftKey(), draft, idea })} />}
               {d.recipes === null ? (
                 <Waiting class="rc-grid" aria-busy="true" aria-label="Loading recipes">{[0, 1, 2, 3, 4, 5].map((i) => <Card key={i}><Skeleton width="40%" height={12} /><div style={{ height: 10 }} /><Skeleton width="80%" height={9} /></Card>)}</Waiting>
+              ) : searching && typesForWeek(q) ? (
+                <div class="sw-found"><SetUpRow onOpen={() => setPanel({ kind: "week" })} />{shown.length > 0 && cards(shown)}</div>
               ) : shown.length === 0 && !searching ? (
                 <Empty icon="wand" title="Nothing here" sub="Make one from a task you repeat: give it inputs, steps and a prompt." action={<Button icon="plus" onClick={newRecipe}>New recipe</Button>} />
               ) : shown.length === 0 ? (
@@ -493,6 +501,9 @@ export function App() {
       {panel.kind === "start" && (
         <RoutineSheet key={`start ${panel.start.id}`} recipe={find(panel.start.recipe.id) ?? panel.start.recipe} ready={panel.start} recipes={d.recipes ?? undefined} routines={d.routines ?? undefined} onKeep={find(panel.start.recipe.id) ? undefined : () => api.keepNew(panel.start.recipe)}
           actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
+      )}
+      {panel.kind === "week" && d.recipes && d.routines && d.catalogue !== "pending" && (
+        <SetUpWeek recipes={d.recipes} routines={d.routines} actions={d.actions} starts={starts} onHeld={onHeld} onChanged={() => void d.refresh()} onClose={close} onOther={() => setPanel({ kind: "choose" })} onDone={() => { close(); setTab("routines"); }} />
       )}
       {team && sharingNow && <ShareResultDialog key={sharingNow.run.id} team={team} recipe={sharingNow.recipe} run={sharingNow.run} onDone={() => setSharing(null)} />}
       {showDeleted && <RecentlyDeleted onClose={() => setShowDeleted(false)} onPutBack={() => void d.refresh()} />}
@@ -763,6 +774,7 @@ function activeContext(panel: Panel, tab: Tab, recipes: Recipe[], routines: Rout
     case "pick": return `Run a recipe on ${panel.thing.title}`;
     case "edit": return panel.id ? recipeTitle(panel.id) ?? "Edit recipe" : "New recipe";
     case "start": return panel.start.title;
+    case "week": return "Set up my week";
     case "routine": return routineLabel(panel.routineId) ?? recipeTitle(panel.recipeId) ?? "New routine";
     case "heartbeat": return routineLabel(panel.routineId) ?? panel.label ?? "Chat routine";
     case "shared": case "result": return shared ?? TAB_TITLE.shared;

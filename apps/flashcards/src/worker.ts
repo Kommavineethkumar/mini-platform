@@ -12,6 +12,7 @@ import { capital, counted, dateText } from "./days";
 import { addPart, cardsIn, imports, PART_MAX, takeBackImport } from "./importRun";
 import { findScreen } from "./glances";
 import { keptList } from "./kept";
+import { cardsFromNote, deckNameFrom, type NoteCards } from "./noteCards";
 import { type Answer, answered, ANSWERS, cleanPlan, comesBack, type Plan, samePlan } from "./schedule";
 import type { Item } from "./session";
 import { deleteDeck, editBooks, loadDecks, readBook, restoreDeck } from "./store";
@@ -31,6 +32,7 @@ export type Actions = {
   "flashcards.due.v1": { input: { deck?: string }; output: { ready: number; decks: (DeckName & { ready: number })[]; next: string | null; text: string } };
   "flashcards.answered.v1": { input: Record<string, never>; output: { days: { date: string; answers: number; decks: (DeckName & { answers: number })[] }[] } };
   "flashcards.cards.search.v1": { input: { query?: string; deck?: string; limit?: number }; output: { cards: FoundCard[]; total: number } };
+  "flashcards.cards.read.v1": { input: { text: string; title?: string }; output: NoteCards & { deck: string } };
   "flashcards.cards.add.v1": { input: { deck?: string; cards?: Pair[]; front?: string; back?: string; bothWays?: boolean }; output: { deck: DeckName & { created: boolean }; added: number; skipped: Pair[]; undo?: Undo } };
   "flashcards.cards.update.v1": { input: { deck: string; card: string; front?: string; back?: string; paused?: boolean }; output: { card: Card } };
   "flashcards.cards.move.v1": { input: { deck: string; cards: string[]; to: string }; output: { deck: DeckName; cards: string[] } };
@@ -159,6 +161,13 @@ export default defineWorker<Actions>({
       for (const c of found.slice(0, limit - cards.length)) cards.push({ id: c.id, deck: d.id, deckName: d.name, front: c.front, back: c.back, paused: !!c.paused, comesBack: comesBack(c.plan, t) });
     }
     return { cards, total };
+  },
+
+  /** The cards a note holds, and a deck name for them: never that of a deck shared with others, who would get the cards too. */
+  async "flashcards.cards.read.v1"(input, ctx) {
+    const title = text(input?.title), name = deckNameFrom(title) || FIRST_DECK;
+    const shared = (await loadDecks(ctx)).filter((d) => d.team).map((d) => d.name);
+    return { deck: freeName(name, "mine", shared), ...cardsFromNote(String(input?.text ?? ""), title, ADD_MAX) };
   },
 
   async "flashcards.cards.add.v1"(input, ctx) {

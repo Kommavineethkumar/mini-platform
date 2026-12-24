@@ -86,7 +86,7 @@
     {
       "id": "recipes.find.v1",
       "title": "Find a ready-made recipe",
-      "description": "The recipes that do what is asked for in plain words, best first, with what each needs filled in, a schedule that suits it and what it could start on. Say what should be done, not when: 'put my week in one note', 'tidy my downloads', 'add it to my log'. Look here before building something new or setting up a chore that repeats. match is all when the recipe holds every word that matters and some when only part fits: read its description before offering it. Reads and changes nothing.",
+      "description": "The recipes that do what is asked for in plain words, best first, with what each needs filled in, a schedule that suits it and what it could start on. Say what should be done, not when: 'put my week in one note', 'tidy my downloads', 'add it to my log'. Look here before building something new or setting up a chore that repeats. match is all when the recipe holds every word that matters and some when only part fits: read its description before offering it. Asked in general what Mini can do by itself ('what can you automate', 'set up my week'), it answers with setUp instead: one sheet that offers a few routines to choose from. Reads and changes nothing.",
       "input": {
         "type": "object",
         "properties": {
@@ -148,6 +148,24 @@
                   "type": "array",
                   "description": "What it could start on: triggerOnEvent, when (in words) and the eventInputs it can fill from what happened"
                 }
+              }
+            }
+          },
+          "setUp": {
+            "type": "object",
+            "description": "Only for a general question: Set up my week, with text to pass on, examples and open, the view that shows it",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "examples": {
+                "type": "array"
+              },
+              "open": {
+                "type": "object"
               }
             }
           }
@@ -1962,6 +1980,24 @@
         ],
         "mode": "screen",
         "action": "recipes.launcher.routines.v1"
+      },
+      {
+        "id": "set-up",
+        "title": "Set up my week",
+        "subtitle": "Choose a few things Mini does by itself",
+        "icon": "cal",
+        "keywords": [
+          "routine",
+          "automatic",
+          "automation",
+          "by itself",
+          "get started"
+        ],
+        "mode": "open",
+        "view": "main",
+        "input": {
+          "setUp": true
+        }
       }
     ]
   },
