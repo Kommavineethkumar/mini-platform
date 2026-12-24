@@ -290,6 +290,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   quietcards: "Marks the started cards that nobody has touched for a few days.",
   sinceyou: "Says what changed on a board since you last had it open.",
   tasksfromlist: "Turns pasted lines into tasks, after you check them.",
+  taskline: "Reads a date, a person and a time out of the line you type for a new task.",
   columnroom: "Shows when a column holds more cards than you want in it.",
   severaltasks: "Move, hand over or date a few tasks in one go, with an undo.",
   dueahead: "A strip of the next 14 days with how many tasks are due on each.",
@@ -337,6 +338,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   calmboard: "Softens the widgets that say the same as when you last looked.",
   dayparts: "Shows some widgets only in the morning, the daytime or the evening.",
   weekahead: "Says how full each day of your week is, what is due and what does not fit.",
+  weekreview: "Sums up your week, ready to write up in Notes.",
   // Terminal
   sessionnote: "Keep what you ran as a note, after you have looked it over.",
   termsetups: "Save your open tabs and folders, and open them again in one press.",
