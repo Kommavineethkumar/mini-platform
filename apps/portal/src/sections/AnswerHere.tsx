@@ -204,9 +204,10 @@ function HandedToMe({ it, n, s, mark, reading, keep, done, children }: RowProps 
   const answerable = !!giver && !yours?.taken;
   return <>{children({
     lines: <>
-      {yours && (yours.stands || yours.next) && <dl class="pt-answer-lines">
+      {yours && (yours.stands || yours.next || yours.know) && <dl class="pt-answer-lines">
         {yours.stands && <div><dt>Where it stands</dt><dd>{yours.stands}</dd></div>}
         {yours.next && <div><dt>What is next</dt><dd>{yours.next}</dd></div>}
+        {yours.know && <div><dt>Good to know</dt><dd>{yours.know}</dd></div>}
       </dl>}
       {said && (!n.readAt || answerable) && <span class="pt-need-due">{said}</span>}
       {a.notice && <span class="pt-answer-notice" role="alert">{a.notice}</span>}

@@ -24,28 +24,35 @@ export interface Handover {
   stands: string;
   /** What comes next, in the giver's words. */
   next: string;
+  /** What everyone who was handed something at the same time should know, in the giver's words. */
+  know?: string;
   at: number;
 }
 export type HandoverAnswer = "waiting" | "taken" | "returned";
 export interface HandoverState { handover?: Handover; answer: HandoverAnswer; answeredAt?: number; /** Why it came back. */ why?: string }
 
 const GAVE = /^Handed over to @\{(?:user:)?([^{}:\s]+)\}\.?$/;
-const STANDS = "Where it stands: ", NEXT = "What is next: ";
+const STANDS = "Where it stands: ", NEXT = "What is next: ", KNOW = "Good to know: ";
 const TOOK = /^I have this\.(?:\s|$)/;
 const BACK = /^Giving this back\.(?:\s|$)/;
 const FINISHED = /^Finished\.(?:\s|$)/;
+const WANTED = /^Can I have this back\?(?:\s|$)/;
 
 const mention = (id: string) => `@{${id}}`;
 /** One line of what a person typed: a line break would read as the next field. */
 const line = (text: string) => text.replace(/\s+/g, " ").trim();
 const rest = (body: string) => body.split("\n").slice(1).join("\n").trim();
 
-export function handoverBody(to: string, words: { stands?: string; next?: string }): string {
-  const stands = line(words.stands ?? ""), next = line(words.next ?? "");
-  return [`Handed over to ${mention(to)}.`, stands && STANDS + stands, next && NEXT + next].filter(Boolean).join("\n");
+export function handoverBody(to: string, words: { stands?: string; next?: string; know?: string }): string {
+  const stands = line(words.stands ?? ""), next = line(words.next ?? ""), know = line(words.know ?? "");
+  return [`Handed over to ${mention(to)}.`, stands && STANDS + stands, next && NEXT + next, know && KNOW + know].filter(Boolean).join("\n");
 }
 export const takeBody = (giver?: string) => giver ? `I have this. ${mention(giver)}` : "I have this.";
 export const giveBackBody = (giver: string, why = "") => [`Giving this back. ${mention(giver)}`, line(why)].filter(Boolean).join("\n");
+/** The giver asks whoever has the task to give it back. The task stays where it is until they do. */
+export const askBackBody = (holder: string) => `Can I have this back? ${mention(holder)}`;
+/** The giver took back a task that nobody had answered. */
+export const takeBackBody = (holder: string) => `Taking this back. ${mention(holder)}`;
 /** What was done, told to the people who wait on it. */
 export const finishedBody = (tell: readonly string[], what = "") =>
   [["Finished.", ...new Set(tell)].map((id, i) => i ? mention(id) : id).join(" "), what.trim()].filter(Boolean).join("\n");
@@ -56,10 +63,13 @@ export function handoverOf(c: HandoverComment): Handover | undefined {
   const to = GAVE.exec(first.trim())?.[1];
   if (!to || to === c.author.id) return undefined;
   const say = (label: string) => more.find(l => l.startsWith(label))?.slice(label.length).trim() ?? "";
-  return { id: c.id, by: c.author, to, stands: say(STANDS), next: say(NEXT), at: c.createdAt };
+  const know = say(KNOW);
+  return { id: c.id, by: c.author, to, stands: say(STANDS), next: say(NEXT), ...(know ? { know } : {}), at: c.createdAt };
 }
 /** Is this comment's text a hand-over note? For a list that has the text but not who wrote it. */
 export const isHandoverNote = (body: string): boolean => GAVE.test(body.split("\n")[0].trim());
+/** Does this comment ask for a task back? */
+export const wantsBack = (c: HandoverComment): boolean => !c.from && WANTED.test(c.body);
 /** The words of a "Finished" note, or undefined when the comment is not one. */
 export const finishedNote = (c: HandoverComment): string | undefined => !c.from && FINISHED.test(c.body) ? rest(c.body) : undefined;
 
