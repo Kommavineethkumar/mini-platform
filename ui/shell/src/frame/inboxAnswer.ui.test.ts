@@ -115,6 +115,7 @@ it("sends a reply once under that comment, says so, marks it read, and moves on 
   await settle();
   expect(rows()[0]).toBe(row("n2"));
   expect(document.activeElement).toBe(row("n2"));
+  expect(words(row("n1"))).toEqual(["Open"]);
   // Another answer to the same comment starts empty, and says what was already said.
   await act(async () => { row("n1").focus(); });
   await key("r");
@@ -136,7 +137,10 @@ it("keys: R opens and focuses the box, letters are typed, Escape closes the box 
   expect(document.activeElement).toBe(row("n1"));
   await key("r");
   expect(field().value).toBe("Thurs");
-  await key("Escape"); await key("Escape");
+  // Read with a reply half written: its button stays, so the words can be found again.
+  await press("Mark read");
+  expect(words(row("n1"))).toEqual(["Reply", "Open"]);
+  await key("Escape");
   expect(panel()).toBeNull();
 });
 

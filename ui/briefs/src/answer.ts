@@ -185,8 +185,9 @@ export const handedWords = (now: Handed): string =>
 
 /** Who reads a reply in this conversation, said before it goes. `sender`: who wrote the message it answers. */
 export function readersOf(conv: Pick<Conversation, "kind" | "title" | "members">, sender: string): string {
-  const hosts = outsideHosts(conv.members);
+  // A canvas keeps its chat in a channel named by the canvas's id, which is no name to read.
+  const hosts = outsideHosts(conv.members), title = conv.title?.trim(), channel = !title ? "this channel" : title.startsWith("canvas:") ? "the canvas chat" : title;
   const who = conv.kind === "dm" ? `${sender} reads it in your direct messages.`
-    : `Everyone in ${conv.kind === "mail" ? "this mail" : conv.title?.trim() || "this channel"} can read it.`;
+    : `Everyone in ${conv.kind === "mail" ? "this mail" : channel} can read it.`;
   return hosts.length ? `${who} It also goes to ${hosts.join(", ")}.` : who;
 }

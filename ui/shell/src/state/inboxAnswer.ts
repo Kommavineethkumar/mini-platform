@@ -11,7 +11,7 @@ import { canWrite } from "@mini/sdk/conversations";
 import { addressParts, MESSAGE_LIMITS, parseConversation, parseMessage, userAddress, type ContextsTree, type OrgNotification } from "@mini/types";
 import { api, explain, HostError } from "../api/client";
 import { announce } from "./announce";
-import { inboxItems, inboxOpen, markInboxRead, openInbox } from "./inbox";
+import { inboxItems, inboxOpen, inboxTeam, markInboxRead, openInbox } from "./inbox";
 import { sameWork, workKey, type InboxItem } from "./inboxLogic";
 import { contexts, toast } from "./store";
 
@@ -75,11 +75,12 @@ export function openAnswer(item: InboxItem): void {
 }
 export function closeAnswer(): void { answering.value = null; }
 
-/** The panel opened again, or closed: a row somebody was writing in stays open, with its newest read marks; any other closes. */
+/** The panel opened again, or closed: a row somebody was writing in stays open, with its newest read marks; any other, and one of another team, closes. */
 export function keepOpenRow(): void {
   const h = answering.peek();
   if (!h) return;
-  const key = answerKeyOf(h.item);
+  const key = answerKeyOf(h.item), team = inboxTeam.peek();
+  if (h.item.account !== team?.account || h.item.org !== team.org) { answering.value = null; return; }
   if (!answerAt(key).text && !isBusy(key) && !answerAt(key).notice) { answering.value = null; return; }
   const now = new Map(inboxItems.peek().map((i) => [i.key, i]));
   answering.value = { ...h, all: h.all.map((i) => now.get(i.key) ?? i) };

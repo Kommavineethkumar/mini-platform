@@ -14,7 +14,7 @@ import { agentInbox, denyRequest, dismissFinished, openAgent, requestedInboxTab,
 import { connectToTeam, inboxError, inboxItems, inboxLoading, inboxOpen, inboxTeam, inboxUnread, markInboxRead, openInboxItem, refreshInbox, teammatesOnline, wireInbox } from "../state/inbox";
 import { answering, closeAnswer, heldRows, keepOpenRow, withHeld } from "../state/inboxAnswer";
 import { contexts, reviewRequestId } from "../state/store";
-import { InboxAnswer, InboxAnswerButton, answerRow } from "./InboxAnswer";
+import { InboxAnswer, InboxAnswerButton, InboxSaid, answerRow } from "./InboxAnswer";
 import { focusOrigin, returnFocus } from "./focusReturn";
 import { BAND_ICON } from "./PaneCount";
 import "./inbox.css";
@@ -93,7 +93,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
   const items = inboxItems.value;
   // A row somebody answers, or just answered, stays where it is while the news comes in.
   const groups = group(contexts.value, withHeld(items, heldRows(), team), Date.now());
-  useEffect(() => { keepOpenRow(); return keepOpenRow; }, []);
+  useEffect(() => { keepOpenRow(); return keepOpenRow; }, [team?.org]);
   const agents = agentInbox.value;
   const agentRows = agents.flatMap((g) => g.rows);
   // With no team to show, an agent that wants something is the better thing to open on.
@@ -263,7 +263,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
                         <div class="inbox-text">
                           <div class="inbox-line" title={`${v.who} ${v.what} ${v.title}`}>{v.who} {v.what}</div>
                           <div class="inbox-title" title={v.title}>{v.title}</div>
-                          <div class="inbox-meta" title={`${v.where} · ${v.when}`}>{v.where} · {v.when}{v.count > 1 && <> · {v.count} updates</>}</div>
+                          {said ? <InboxSaid>{said}</InboxSaid> : <div class="inbox-meta" title={`${v.where} · ${v.when}`}>{v.where} · {v.when}{v.count > 1 && <> · {v.count} updates</>}</div>}
                         </div>
                         <div class="inbox-actions">
                           {/* A row that can be answered has Mark read in its open part, and on M. */}

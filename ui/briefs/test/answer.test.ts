@@ -39,6 +39,7 @@ describe("words", () => {
   it("says who reads a message, and where it goes outside", () => {
     expect(readersOf({ kind: "dm", members: ["user:ana", "user:ben"] }, "Ana")).toBe("Ana reads it in your direct messages.");
     expect(readersOf({ kind: "channel", title: "launch", members: ["user:ana", "user:cy@other.example"] }, "Ana")).toBe("Everyone in launch can read it. It also goes to other.example.");
+    expect(readersOf({ kind: "channel", title: "canvas:rm_01", members: ["user:ana"] }, "Ana")).toBe("Everyone in the canvas chat can read it.");
   });
 });
 

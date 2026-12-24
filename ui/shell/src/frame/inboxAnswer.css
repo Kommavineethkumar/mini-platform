@@ -10,5 +10,6 @@
 .inbox-says { font-size: var(--fs-meta); color: var(--muted); }
 .inbox-notice { font-size: var(--fs-sm); color: var(--warn-ink); }
 .inbox-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-1); }
-.inbox-foot > :first-child:not(:only-child) { margin-right: auto; }
-.inbox-said { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm); max-width: 150px; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ok-ink); }
+/* Its word lines up with the text above it. */
+.inbox-foot > :first-child:not(:nth-last-child(-n+2)) { margin-right: auto; margin-left: calc(-1 * var(--sp-15)); }
+.inbox-said { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--ok-ink); }

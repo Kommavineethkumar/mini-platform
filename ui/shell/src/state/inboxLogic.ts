@@ -154,11 +154,13 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   const title = isCanvasChat(n) ? "the canvas chat" : n.title?.trim() || (isAppNotification(n) ? "an app" : n.kind === "message" ? "a message" : "a task");
   const where = placeText(tree, item);
   const when = whenText(n.createdAt, now);
-  const unreadCount = all.filter((i) => i.note.readAt === null).length;
+  // A hand-over's note came with the task: one update, not two.
+  const news = n.kind === "task_assigned" ? all.filter((i) => i.note.kind !== "task" || !isHandoverNote(i.note.body ?? "")) : all;
+  const unreadCount = news.filter((i) => i.note.readAt === null).length;
   const unread = unreadCount > 0;
-  const more = all.length > 1 ? ` ${all.length} updates${unreadCount > 1 ? `, ${unreadCount} unread` : ""}.` : "";
+  const more = news.length > 1 ? ` ${news.length} updates${unreadCount > 1 ? `, ${unreadCount} unread` : ""}.` : "";
   return {
-    id: workKey(item), item, keys: all.map((i) => i.key), count: all.length, unreadCount,
+    id: workKey(item), item, keys: all.map((i) => i.key), count: news.length, unreadCount,
     who, what: action, title, where, when, unread,
     label: `${unread ? "Unread. " : ""}${who} ${action} ${title}. ${where}. ${when}.${more}`,
     openLabel: openLabelOf(n),

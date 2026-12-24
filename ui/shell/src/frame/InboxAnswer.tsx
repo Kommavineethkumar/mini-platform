@@ -7,7 +7,7 @@ import { explain } from "../api/client";
 import { inboxItems } from "../state/inbox";
 import type { InboxView } from "../state/inboxLogic";
 import { contexts } from "../state/store";
-import { answerFor, answerKeyOf, answerWord, checkSent, closeAnswer, isGone, lookAt, openAnswer, answering, saidRows, sayHave, sendReply, type Held, type Look } from "../state/inboxAnswer";
+import { answerFor, answerKeyOf, answerWord, checkSent, isGone, lookAt, openAnswer, answering, saidRows, sayHave, sendReply, type Held, type Look } from "../state/inboxAnswer";
 import "./inboxAnswer.css";
 
 /** What a row may do besides Open, and whether it does it now. */
@@ -17,11 +17,13 @@ export function answerRow(v: InboxView) {
   return { can, said, held, open: can && !held ? () => openAnswer(v.item) : undefined };
 }
 
-/** Beside Open: the word that says it is done, or the button that opens the answer. */
+/** In the place of where and when, for a moment after an answer: what happened. It is also announced (state/inboxAnswer.ts). */
+export const InboxSaid = ({ children }: { children: string }) => <div class="inbox-said"><Icon name="check" size={13} />{children}</div>;
+
+/** Beside Open: opens the answer. A row that was read needs none, unless a reply to it is half written; R still opens it. */
 export function InboxAnswerButton({ v }: { v: InboxView }) {
-  const { can, said, open } = answerRow(v);
-  if (said) return <span class="inbox-said"><Icon name="check" size={13} />{said}</span>;
-  if (!can || !open) return null;
+  const { can, said, open } = answerRow(v), a = useAnswer(answerKeyOf(v.item));
+  if (!can || !open || said || (!v.unread && !a.text)) return null;
   const word = answerWord(can);
   const label = !can.may ? `Read what ${v.who} wrote in ${v.title}` : can.kind === "task" ? `Answer ${v.who} about ${v.title}` : `Reply to ${v.who} in ${v.title}`;
   return <Button size="sm" kind="ghost" label={label} title={label} onClick={open}>{word}</Button>;
@@ -72,7 +74,7 @@ export function InboxAnswer({ held, onRead, onClose, onDone }: { held: Held; /**
       {field && <Field label={`Reply to ${n.sender}`} value={a.text} disabled={sending || a.phase === "unclear"} error={problem}
         onInput={(text) => setAnswer(key, { text, ...(a.attempt ? {} : { notice: "" }) })} onEnter={send} />}
       {a.notice && <p class="inbox-notice" role="alert">{a.notice}</p>}
-      <p class="inbox-says" id="inbox-says" role={look ? undefined : "status"}>{says}</p>
+      {a.phase !== "unclear" && <p class="inbox-says" id="inbox-says" role={look ? undefined : "status"}>{says}</p>}
       <div class="inbox-foot">
         {onRead && <Button size="sm" kind="ghost" onClick={onRead}>Mark read</Button>}
         <Button size="sm" kind="ghost" onClick={onClose}>Close</Button>

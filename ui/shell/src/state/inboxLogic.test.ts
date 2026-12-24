@@ -42,6 +42,15 @@ describe("inbox rows", () => {
     expect(flatten(g)).toHaveLength(4);
     expect(group(tree, [], 0)).toEqual([]);
   });
+  it("a hand-over's note joins the task it came with: the row says who gave it, until that part was read", () => {
+    const gave: OrgNotification = { ...base, id: "given", createdAt: 10, readAt: null, body: "Ship v1", kind: "task_assigned", taskId: "t_1", assignee: "user:u" };
+    const note = { ...task("note", 11), taskId: "t_1", body: "Handed over to @{u}.\nWhat is next: Read it" } as OrgNotification;
+    const lead = (...n: OrgNotification[]) => group(tree, items(...n), 20).flatMap((g) => g.items).map((v) => [v.item.note.id, v.count]);
+    expect(lead(gave, note)).toEqual([["given", 1]]);
+    expect(lead({ ...gave, readAt: 12 }, note)).toEqual([["note", 2]]);
+    expect(lead(gave, { ...task("late", 15), taskId: "t_1" } as OrgNotification, note)).toEqual([["late", 3]]);
+    expect(arrivalSentence(tree, items(note, gave), 20)).toBe("Asha assigned you Ship v1.");
+  });
   it("falls back to the organisation when the place is unknown", () => {
     const v = group(null, items(msg), 0)[0].items[0];
     expect(v.where).toBe("Acme");
