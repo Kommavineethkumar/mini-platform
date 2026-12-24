@@ -404,6 +404,7 @@ export function VisualStudio({
                       {i + 1} / {title}
                     </span>
                     <textarea
+                      class="inp"
                       aria-label={title}
                       placeholder={hint}
                       value={visual[key]}
