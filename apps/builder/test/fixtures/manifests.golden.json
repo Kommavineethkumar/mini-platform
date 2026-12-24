@@ -540,7 +540,7 @@
       "id": "acme",
       "name": "Acme"
     },
-    "description": "Save snippets, find one as you type and copy it. “Copy snippet” is also an action in the command palette.",
+    "description": "Save snippets, find one as you type and copy it. “Copy snippet” is also an action in the command bar.",
     "icon": "icon.svg",
     "category": "developer",
     "entry": {
@@ -672,7 +672,7 @@
       "id": "acme",
       "name": "Acme"
     },
-    "description": "Save snippets, find one as you type and copy it. “Copy snippet” is also an action in the command palette.",
+    "description": "Save snippets, find one as you type and copy it. “Copy snippet” is also an action in the command bar.",
     "icon": "icon.svg",
     "category": "developer",
     "entry": {
@@ -805,7 +805,7 @@
       "id": "acme",
       "name": "Acme"
     },
-    "description": "Save snippets, find one as you type and copy it. “Copy snippet” is also an action in the command palette.",
+    "description": "Save snippets, find one as you type and copy it. “Copy snippet” is also an action in the command bar.",
     "icon": "icon.svg",
     "category": "developer",
     "entry": {

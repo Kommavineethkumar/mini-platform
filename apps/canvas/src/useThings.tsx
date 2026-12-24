@@ -304,7 +304,7 @@ export function useThings(host: ThingsHost): Things {
     return live.current.put(thingCards(got.things, got.things.length > 4 ? 3 : 2), middle, addedWords(got.things)) ? { ok: true } : { ok: false, reason: NOT_ADDED };
   };
   const takeRows = async (rows: readonly TakenRow[], to: Pt | null): Promise<PagesAnswer> => {
-    if (!on || !here) return { ok: false, reason: "Turn on Cards from your other apps in Settings › Labs, then add it again." };
+    if (!on || !here) return { ok: false, reason: "Turn on Cards from your other apps in Settings › Advanced › Labs, then add it again." };
     // A pinned board of another place: Canvas would open this place's own in its name.
     const away = rows.some((r) => r.app === CANVAS && !r.id.startsWith("canvas.") && r.id !== host.scope?.key);
     if (away) return { ok: false, reason: "That board is in another project, so it was not added. Open Canvas there to see it." };

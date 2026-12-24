@@ -23,7 +23,7 @@ import { coreRoomPath, readCoreRoom, teamRoomPath } from "./coreRooms";
 import { activeTeamScope } from "./itemDiscussions";
 import { apps, connection, contexts, toasts } from "./store";
 import { fitHere, placesNear, rulesNear, takeRules } from "./ruleElsewhere";
-import { lookForLate } from "./teamRulesLate";
+import { lookForFree, lookForLate } from "./teamRulesLate";
 import { lookForDays } from "./teamRulesTime";
 import { happened, heard, resetRulesForTests, undoRun } from "./teamRulesRun";
 import { ruleMayStart } from "./teamRulesOpen";
@@ -128,6 +128,16 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one sets a rule, another's work sets it
     expect(await lookIn(4)).toHaveLength(1);
     await asha.call("POST", `/portal/${asha.account}/tasks/${stuck}/comments`, { body: "Waiting for the photos" });
     expect(await lookIn(3.1)).toHaveLength(2);
+    for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
+
+    // Two days nobody takes a task Asha added: Ben's Mini, which is open, gives it to her, once.
+    const open = await mine("Fix the printer", { assignee: null });
+    await keepRule(scope, { when: { on: "free", column: { id: its, name: "To do" }, days: 2 }, does: [{ do: "give", to: who("Asha") }] }, null);
+    await lookForFree();
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 2.1 * 864e5 });
+    try { await lookForFree(); await lookForFree(); } finally { vi.useRealTimers(); }
+    expect((await readRules(scope)).runs.filter((r) => r.day === "free" && r.item.title === "Fix the printer").map((r) => [r.who.id, r.steps[0]?.ok])).toEqual([[ben.id, true]]);
+    expect(((await asha.call("GET", `/portal/${asha.account}/tasks/${open}`)) as { task: { assignee: string } }).task.assignee).toBe(`user:${asha.id}`);
     for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
 
     // Every week on the day after tomorrow, whoever has Mini open then adds a task for Asha, once.

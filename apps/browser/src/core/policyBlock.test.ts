@@ -13,9 +13,9 @@ describe("the words", () => {
     const b = must(blockFor("https://www.social.example/feed", {}, P));
     const c = policyBlockCard({ ...b, before: true });
     expect(c.why).toBe("blocked_domain");
-    expect(c.happened).toBe("Your organization blocks social.example in the Browser. This is your organization’s policy for Browser, blocked sites.");
+    expect(c.happened).toBe("Your organisation blocks social.example in the Browser. This is your organisation’s policy for Browser, blocked sites.");
     expect(c.safe).toBe("Mini stopped before opening it, so nothing was sent to social.example.");
-    expect(c.todo).toBe("If you need social.example, ask your organization.");
+    expect(c.todo).toBe("If you need social.example, ask your organisation.");
     expect(c.action).toBeUndefined();
     expect(c.details).toContain(POLICY_KEY.blocked_domain);
     expect(c.details).toContain("https://www.social.example/feed");
@@ -35,21 +35,21 @@ describe("the words", () => {
     expect(c.action).toEqual({ fix: "https", label: "Open the https address", url: "https://docs.example/a?b=1" });
   });
 
-  it("https only with no https address to offer: no button, ask the organization", () => {
+  it("https only with no https address to offer: no button, ask the organisation", () => {
     const b = must(blockFor("http://docs.example/", {}, P));
     const c = policyBlockCard({ ...b, upgrade: undefined });
     expect(c.action).toBeUndefined();
-    expect(c.todo).toBe("If you need this site, ask your organization.");
+    expect(c.todo).toBe("If you need this site, ask your organisation.");
   });
 
   it("a site the agent may not work on: the agent was told, no button", () => {
     const b = must(blockFor("https://shop.example/cart", { agent: true }, P));
     const c = policyBlockCard(b, { agent: true });
     expect(c.why).toBe("agent_domain");
-    expect(c.happened).toBe("Your organization limits the sites the agent may work on, and shop.example is not on its list. This is your organization’s policy for Agent, sites the agent may work on.");
+    expect(c.happened).toBe("Your organisation limits the sites the agent may work on, and shop.example is not on its list. This is your organisation’s policy for Agent, sites the agent may work on.");
     expect(c.safe).toBe("Mini closed the page, so the agent can do nothing more on shop.example in this tab.");
     expect(policyBlockCard({ ...b, before: true }, { agent: true }).safe).toBe("The agent’s tab never opened shop.example, so the agent did nothing there.");
-    expect(c.todo).toBe("The agent was told. If the agent needs shop.example, ask your organization.");
+    expect(c.todo).toBe("The agent was told. If the agent needs shop.example, ask your organisation.");
     expect(c.action).toBeUndefined();
     expect(c.details).toContain("agent.domains");
   });

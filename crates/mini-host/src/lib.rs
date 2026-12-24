@@ -816,7 +816,7 @@ pub struct RunningHost {
     own_apps: Arc<own_apps::OwnApps>,
 }
 
-const REOPEN_SETTING: &str = "general.reopenWindowsAndTabs";
+pub(crate) const REOPEN_SETTING: &str = "general.reopenWindowsAndTabs";
 
 fn reopen_windows_and_tabs(state: &state::HostState) -> mini_contract::MiniResult<bool> {
     Ok(state.store.setting_get(REOPEN_SETTING)?.and_then(|v| v.as_bool()).unwrap_or(true))

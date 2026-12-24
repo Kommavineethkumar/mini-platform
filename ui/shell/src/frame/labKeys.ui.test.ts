@@ -124,7 +124,7 @@ describe("which keys a frame forwards", () => {
     expect(recorder(TERMINAL, "t-late").lists()).toEqual([]);
   });
 
-  it("a key moved away in Settings › Shortcuts is no longer forwarded", () => {
+  it("a key moved away in Settings › General › Shortcuts is no longer forwarded", () => {
     labCueSheet.value = true;
     const notes = recorder(NOTES);
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, CUE_GO, "key", "Mod+Shift+Y", { os: shortcutOs, hyper: false }) };

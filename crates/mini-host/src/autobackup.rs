@@ -16,7 +16,7 @@
 //! Who: Mini's own window on this computer. The command line may read the state; apps and external agents get nothing.
 
 use crate::auth::Caller;
-use crate::backup::{self, Secret, Vault};
+use crate::backup::{self, Contents, Secret, Vault};
 use crate::error::{forbidden, ApiError, ApiResult};
 use crate::protect::map;
 use crate::state::S;
@@ -314,7 +314,7 @@ impl AutoBackup {
             true => Vault::IfOpen,
         };
         // No app's data starts moving to a new version while it is read; one that is moving already is waited for.
-        let doc = match crate::apps::migrate::while_still(s, || backup::document(s, vault)) {
+        let doc = match crate::apps::migrate::while_still(s, || backup::document(s, Contents { vault, pictures: true })) {
             Some(Ok(doc)) => doc,
             None => return Ok(None),
             // Locked in the middle: like locked before it.
