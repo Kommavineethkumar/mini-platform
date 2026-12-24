@@ -851,18 +851,18 @@ export function App() {
     {breakUntil !== undefined
       ? <div class="done-row">
         <p class="done">On a break until {timeOfDay(breakUntil)}.</p>
-        <button type="button" class="sec-btn quiet" onClick={() => endBreak("Break ended.")}><Icon name="x" size={13} />End break</button>
+        <button type="button" class="sec-btn quiet" onClick={() => endBreak("Break ended.")}><Icon name="x" size={14} />End break</button>
       </div>
       : completed && <div class="done-row">
         <p class="done">{doneWords(celebration || state?.lastDigest?.summary || "Block complete")}. Take a breath.</p>
-        {breaks.includes(BREAK_MIN) && <button type="button" class="sec-btn" onClick={() => startBreak(BREAK_MIN)} disabled={starting}><Icon name="clock" size={13} />Take a {BREAK_MIN} min break</button>}
+        {breaks.includes(BREAK_MIN) && <button type="button" class="sec-btn" onClick={() => startBreak(BREAK_MIN)} disabled={starting}><Icon name="clock" size={14} />Take a {BREAK_MIN} min break</button>}
         {breaks.includes(LONG_BREAK_MIN) && <button type="button" class="sec-btn quiet" aria-label={`Take a ${LONG_BREAK_MIN} min break`} title="A longer break, for after a few blocks" onClick={() => startBreak(LONG_BREAK_MIN)} disabled={starting}>{LONG_BREAK_MIN} min</button>}
       </div>}
     {/* A Capital hour has its own way back above this list. */}
     {completed && blockFrom && !from && !(linkedHourId && blockFrom.app === "dev.mini.capital") && <FromLine origin={blockFrom} beside="" onProblem={setError} />}
     {completed && noteId && draftWorkspace && <LineToNote key={`${draftWorkspace} ${state.session?.startedAt}`} noteId={noteId} workspace={draftWorkspace} />}
     {nextLab && completed && <NextStepField key={`${draftWorkspace} ${state?.session?.startedAt}`} lab={nextStep} />}
-    {linkedHourId && <button type="button" class="sec-btn" onClick={closeOutHour} disabled={timerUnavailable || starting}><Icon name="chart" size={13} />Close out hour in Capital</button>}
+    {linkedHourId && <button type="button" class="sec-btn" onClick={closeOutHour} disabled={timerUnavailable || starting}><Icon name="chart" size={14} />Close out hour in Capital</button>}
     {taskLink.finished && <TaskAfterBlock key={`${taskLink.finished.startedAt} ${taskLink.finished.place.project ?? ""}`} link={taskLink.finished} disabled={starting} onMoved={() => { planned.answered(); setTasksMoved(n => n + 1); }} {...(keepGoing ? { onKeep: keepGoing } : {})} />}
     {blockTodos.finished && draftWorkspace && <BlockTodosView key={blockTodos.finished.startedAt} todos={blockTodos.finished.todos} workspace={draftWorkspace} disabled={starting} onTicked={(todo, at) => { blockTodos.ticked(todo, at); planned.answered(); }} />}
     {state && <KeptPages key={draftWorkspace} lab={sites} onSay={setAnnouncement} />}
@@ -917,9 +917,9 @@ export function App() {
       />
       <RunningEventLine events={events} deadline={paused ? undefined : deadline} cut={isCut} disabled={controlling || timerUnavailable} onEndAt={endAt} onUndo={uncut} />
       <div class="actions">
-        <button type="button" class="btn primary cta" title={paused ? "Resume the timer" : "Pause the timer"} onClick={toggle} disabled={controlling || timerUnavailable}><Icon name={paused ? "play" : "pause"} size={14} stroke={1.6} />{paused ? "Resume" : "Pause"}</button>
-        <button type="button" class="sec-btn" title="End now and count the time focused so far" onClick={() => controlTimer("complete")} disabled={controlling || timerUnavailable}><Icon name="check" size={13} />Finish early</button>
-        <button type="button" class="sec-btn quiet" title="Stop without saving this block" onClick={() => controlTimer("cancel")} disabled={controlling || timerUnavailable}><Icon name="x" size={13} />Cancel</button>
+        <button type="button" class="btn primary cta" title={paused ? "Resume the timer" : "Pause the timer"} onClick={toggle} disabled={controlling || timerUnavailable}><Icon name={paused ? "play" : "pause"} size={14} />{paused ? "Resume" : "Pause"}</button>
+        <button type="button" class="sec-btn" title="End now and count the time focused so far" onClick={() => controlTimer("complete")} disabled={controlling || timerUnavailable}><Icon name="check" size={14} />Finish early</button>
+        <button type="button" class="sec-btn quiet" title="Stop without saving this block" onClick={() => controlTimer("cancel")} disabled={controlling || timerUnavailable}><Icon name="x" size={14} />Cancel</button>
       </div>
       {handed && handed === title && <p class="handed">“{handed}” is ready for your next block.</p>}
       {blockTodos.running && draftWorkspace && <BlockTodosView key={blockTodos.running.startedAt} todos={blockTodos.running.todos} workspace={draftWorkspace} disabled={false} onTicked={blockTodos.ticked} />}
@@ -955,8 +955,8 @@ export function App() {
       {composing && presets.length > 0 && <Durations presets={presets} index={minutesPlanned === null ? index : -1} disabled={starting} onChoose={p => { presetChoiceRevision.current++; updateDraft({ chosen: p, once: undefined, until: undefined }); }}
         once={{ minutes: minutesPlanned === null ? once : undefined, onSet: n => { presetChoiceRevision.current++; updateDraft({ once: n, until: undefined }); }, onStart: () => card.current?.querySelector<HTMLElement>(".cta")?.focus() }} />}
       {planning
-        ? composing && !plan.full && <button type="button" class={plan.canStart ? "sec-btn" : "btn primary cta"} onClick={addToPlan} disabled={starting}><Icon name="plus" size={14} stroke={1.6} />Add to plan</button>
-        : <button type="button" class="btn primary cta" onClick={() => start()} disabled={starting || timerUnavailable}><Icon name="play" size={14} stroke={1.6} />{starting ? "Starting focus…" : minutesPlanned !== null && until ? `Focus until ${timeOfDay(until.at)}` : completed ? `Start another ${minutes}m` : `Start ${minutes}m focus`}</button>}
+        ? composing && !plan.full && <button type="button" class={plan.canStart ? "sec-btn" : "btn primary cta"} onClick={addToPlan} disabled={starting}><Icon name="plus" size={14} />Add to plan</button>
+        : <button type="button" class="btn primary cta" onClick={() => start()} disabled={starting || timerUnavailable}><Icon name="play" size={14} />{starting ? "Starting focus…" : minutesPlanned !== null && until ? `Focus until ${timeOfDay(until.at)}` : completed ? `Start another ${minutes}m` : `Start ${minutes}m focus`}</button>}
       <CancelledBlock key={`${draftWorkspace} ${state?.session?.startedAt}`} session={state?.session} disabled={controlling || starting || timerUnavailable} onBringBack={was => controlTimer("restore", { status: was })} />
       {/* One place speaks for the schedule: what was planned for now, with the next event in it, or that event alone. */}
       {now.event && planned.settled && <NextEventLine events={events} minutes={dialMinutes} soon={breakTime} disabled={starting || timerUnavailable} {...untilNext} />}

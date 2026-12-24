@@ -48,7 +48,7 @@ export function Catalog() {
   // The less used views are also one click away in "More actions"; the "Show" picker still lists every view.
   const more = [
     ...views.filter((v) => v.value === "templates" || v.value === "rollouts").map((v) => ({ label: v.label, icon: v.value === "templates" ? "layers" : "send", onClick: () => setTab(v.value) })),
-    ...(s.isOperator ? [{ label: "Import signed bundle", icon: "download", onClick: () => s.go("server", { open: "advanced" }) }] : []),
+    ...(s.isOperator ? [{ label: "Import signed bundle", icon: "upload", onClick: () => s.go("server", { open: "advanced" }) }] : []),
   ];
 
   return (
