@@ -1,0 +1,96 @@
+/* Start a folder the way you always do (Labs, labsFolderSetup). A tree is the subject of every step: small as a picture, with ticks
+   while it is kept, and as it will be made. */
+.lay-wait { display: flex; align-items: center; gap: var(--sp-2); margin: 0; color: var(--muted); }
+.lay-hint { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
+.lay-sum { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.35; text-align: start; }
+.lay-warn { color: var(--danger-ink); }
+.lay-part { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-2); }
+.lay-part > h3, .lay-choose h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.lay-part > h3 + .lay-hint { margin-top: calc(var(--sp-1) * -1); }
+.lay-part > span { align-self: flex-start; }
+
+/* A blank in a name: a quiet label among the words that stay. */
+.lay-name { min-width: 0; overflow-wrap: anywhere; }
+.lay-name > b { font-weight: var(--fw-semibold); }
+.lay-blank { display: inline-block; padding: 0 var(--sp-15); border-radius: var(--r-xs); background: color-mix(in srgb, var(--sys-accent) 12%, transparent); color: var(--accent-text); font-style: normal; line-height: 1.45; }
+
+/* Keep */
+.lay-top { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); align-items: start; }
+.lay-top > :only-child { grid-column: 1 / -1; }
+.lay-words { display: flex; flex-direction: column; margin: 0; padding: 0; border: 1px solid var(--hair); border-radius: var(--r-lg); list-style: none; }
+.lay-words > li { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 11em) minmax(0, 1.2fr); align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2) var(--sp-3); }
+.lay-words > li + li { border-top: 1px solid var(--hair); }
+.lay-words > li > svg { color: var(--faint); }
+.lay-words .mini-check > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.lay-words > li[data-off] .lay-said { color: var(--muted); }
+.lay-why { display: flex; flex-direction: column; min-width: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.35; overflow-wrap: anywhere; }
+.lay-mark { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); align-items: start; padding: var(--sp-3); border-radius: var(--r-lg); background: var(--fill2); }
+.lay-mark-acts { display: flex; grid-column: 1 / -1; gap: var(--sp-2); }
+
+/* The tree */
+.lay-box { padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-1); border: 1px solid var(--hair); border-radius: var(--r-lg); }
+.lay-tree { display: flex; flex-direction: column; min-width: 0; font-size: var(--fs-body); }
+.lay-tree { --step: var(--sp-5); }
+.lay-row { display: flex; align-items: center; gap: var(--sp-1); min-height: 28px; padding: var(--sp-05) 0; padding-inline-start: calc(var(--depth, 0) * var(--step)); }
+.lay-row > .mini-check { flex: 1 1 auto; min-width: 0; }
+.lay-row > .mini-check > span:last-child { flex: 1; min-width: 0; }
+.lay-item { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; }
+.lay-item > svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }
+.lay-row[data-off] .lay-item { color: var(--muted); }
+.lay-fold { display: grid; flex: none; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); }
+button.lay-fold:hover { background: var(--hover); color: var(--ink); }
+button.lay-fold:focus-visible, .lay-rest:focus-visible, .lay-pick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.lay-fold > svg { transition: transform var(--dur-base) var(--ease); }
+.lay-fold[aria-expanded="true"] > svg { transform: rotate(90deg); }
+.lay-still { display: flex; flex: 1 1 auto; align-items: center; gap: var(--sp-2); min-width: 0; }
+.lay-still > svg { flex: none; width: 16px; }
+.lay-row[data-tone="here"] { color: var(--muted); }
+.lay-note { display: flex; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; gap: 0 var(--sp-3); max-width: 55%; color: var(--muted); font-size: var(--fs-sm); line-height: 1.35; text-align: end; }
+.lay-row[data-tone="warn"] .lay-note { color: var(--danger-ink); }
+.lay-inside { padding-block-end: var(--sp-1); padding-inline-start: calc(var(--depth, 0) * var(--step) + var(--sp-6) * 2 + var(--sp-1)); color: var(--muted); }
+.lay-inside .lay-hint { display: inline-block; }
+.lay-rest { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 24px; margin-inline-start: calc(var(--sp-6) + var(--sp-1)); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); }
+.lay-rest:hover { background: var(--hover); color: var(--ink); }
+.lay-tree > .lay-hint { padding: var(--sp-1) 0; padding-inline-start: calc(var(--depth, 0) * var(--step) + var(--sp-6) + var(--sp-1)); }
+
+/* Choose */
+.lay-choose { display: flex; flex-direction: column; gap: var(--sp-4); }
+.lay-choose > section { display: flex; flex-direction: column; gap: var(--sp-3); }
+.lay-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--sp-4) var(--sp-3); margin: 0; padding: 0; list-style: none; }
+.lay-card { position: relative; min-width: 0; }
+.lay-pick, .lay-rename { display: flex; flex-direction: column; gap: var(--sp-05); width: 100%; padding: 0; border: 0; border-radius: var(--r-lg); background: transparent; color: var(--ink); font: inherit; text-align: start; }
+.lay-rename { gap: var(--sp-2); }
+.lay-rename > span:last-child { display: flex; gap: var(--sp-2); }
+.lay-pick > strong { margin-top: var(--sp-2); padding-inline-end: var(--sp-8); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.lay-about { color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; }
+.lay-card > .ib, .lay-card > button:not(.lay-pick) { position: absolute; right: 0; top: calc(164px + var(--sp-1)); }
+.lay-picture { position: relative; display: flex; flex-direction: column; gap: var(--sp-1); box-sizing: border-box; height: 164px; padding: var(--sp-3); overflow: hidden; border-radius: var(--r-lg); background: var(--fill2); color: var(--ink2); font-size: var(--fs-meta); }
+.lay-pick:hover .lay-picture { background: var(--press); }
+.lay-picture[data-more] { mask-image: linear-gradient(to bottom, currentColor 75%, transparent); }
+.lay-line { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; padding-inline-start: calc(var(--depth) * var(--sp-3)); line-height: 1.35; }
+.lay-line > svg { flex: none; color: var(--muted); }
+.lay-line > .lay-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lay-line .lay-blank { padding: 0 var(--sp-1); line-height: inherit; }
+
+/* Fill in, beside the tree that will be made */
+.lay-fill { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 2fr); gap: var(--sp-5); align-items: start; }
+.lay-fill[data-plain] { grid-template-columns: 1fr; }
+.lay-fields { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.lay-field { display: flex; flex-direction: column; gap: var(--sp-2); }
+.lay-field > .lbl { margin: 0; }
+.lay-dates { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+
+@media (max-width: 620px) {
+  .lay-top, .lay-fill, .lay-mark { grid-template-columns: 1fr; }
+  .lay-words > li { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+  .lay-why { grid-column: 1 / -1; padding-inline-start: var(--sp-6); }
+  /* A name keeps the whole width, and what is said about it goes under it. */
+  .lay-tree { --step: var(--sp-3); }
+  .lay-row { flex-wrap: wrap; row-gap: 0; }
+  .lay-row > .mini-check, .lay-still { flex-basis: calc(100% - var(--sp-8)); }
+  .lay-note { justify-content: flex-start; max-width: none; padding-inline-start: calc(var(--sp-10) + var(--sp-10)); padding-block-end: var(--sp-1); text-align: start; }
+  .df:has(> .lay-sum) { flex-wrap: wrap; }
+  .lay-sum { flex: 1 0 100%; order: -1; }
+  .lay-sum + .btn { margin-inline-start: auto; }
+  .lay-cards { grid-template-columns: 1fr; }
+}

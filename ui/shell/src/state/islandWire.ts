@@ -3,7 +3,8 @@
 import { effect, signal, untracked } from "@preact/signals";
 import type { BrokerApp, BrokerFrame } from "./islandLink";
 import { LinkBroker } from "./islandLink";
-import { activityState, forgetApp, receiveActivity, sweepNow } from "./islandActivities";
+import { api } from "../api/client";
+import { activityState, catchUp, forgetApp, receiveActivity, sweepNow } from "./islandActivities";
 import { ISLAND_ID } from "./island";
 import { ISLAND_HINT_KEY, islandSwitch, switchNotice } from "./islandChoice";
 import { apps, eventTaps, toast } from "./store";
@@ -63,8 +64,13 @@ export function wireIsland() {
   for (const t of ["link.hello", "link.bye", "link.ping", "link.publish", "link.call"] as const) handleCentrally(t, onLinkMessage);
   eventTaps.add((ev) => {
     if (ev.type === "island.activity") receiveActivity(ev as unknown as Record<string, unknown>);
+    // The stream is open (the first time, or again), or events were lost: what is up now comes from the host. `hello` is sent once the
+    // host listens for this window, so nothing falls between the two.
+    else if (ev.type === "hello" || ev.type === "events.lagged") void catchUp(api.liveActivities);
     else if (ev.type === "apps.changed" && ev.appId && ["stopped", "disabled", "uninstalled"].includes(String(ev.change))) forgetApp(String(ev.appId));
   });
+  // The stream may have said hello before anyone here listened.
+  void catchUp(api.liveActivities);
   // heartbeat and housekeeping: once a second, only while there is something to look after
   setInterval(() => {
     if (typeof document !== "undefined" && document.hidden) return;

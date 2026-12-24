@@ -20,6 +20,8 @@ import { hostHistoryReadScope } from "../core/hostHistory";
 import { OPEN_ALL_CAP, bookmarkUrlKey, fileBookmarks, fileBookmarksBack, findBookmark, folderUrls, putBookmarksBack, takeBookmarks, type FiledBookmark, type TakenBookmark, readBookmarkOrder, sortBookmarks, type BookmarkOrder, type FolderReceipt } from "../core/bookmarks";
 import { siteSearchUrl, type SiteSearch } from "../core/siteSearch";
 import { hostOf, parseInput } from "../core/url";
+import { linkFor } from "../core/teamLinks";
+import { teamLinks } from "../teamPages";
 import { START_KEPT_MAX, START_ROW, keepSite, keptOnStart, letGoSite, putSiteBack, startTiles, takeSiteOff } from "../core/startSites";
 import { changeStartSites, loadStartSites, startSites } from "../startSites";
 import { bookmarkPage } from "../bookmarkActions";
@@ -58,10 +60,12 @@ export type StartSearchDraft = { text: string; scope: SearchScope };
 const SCOPES_SHOWN = 7;
 
 /**
- * What to open for what was typed on the start page: an address opens as is (the omnibox's rules); anything else is a
+ * What to open for what was typed on the start page: an address, or one of the team's "go/name"s, opens as is (the omnibox's rules); anything else is a
  * search, with the person's engine for Web or on the chosen site. Null when there is nothing to open.
  */
 export function resolveStartInput(text: string, scope: SearchScope = "web", engine: SearchChoice = searchChoice.value, sites: readonly SiteSearch[] = siteSearches.value.items): string | null {
+  const link = linkFor(text, teamLinks.value);
+  if (link) return link.url;
   const p = parseInput(text, engine);
   if (p.kind === "empty") return null;
   if (p.kind !== "search") return p.url;
@@ -1623,8 +1627,10 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
       onCancel={() => { if (currentRename(draft)) setRenaming(null); }}
       onSave={(to) => rename({ kind: draft.kind, id: draft.id, from: draft.from, to }, false, draft)} />
   );
+  // Nothing saved yet, and known to be so: nothing to search.
+  const nothingSaved = !readStatus && b.items.length === 0 && !search;
   const nav = (id: string | "all" | "none", label: string, count: number) => (
-    <button type="button" class="row bm-nav" aria-current={folder === id ? "page" : undefined} onClick={() => setFolder(id)}>
+    <button type="button" class="row bm-nav" title={label} aria-current={folder === id ? "page" : undefined} onClick={() => setFolder(id)}>
       <Icon name={id === "all" ? "bookmark" : "folder"} size={14} /><span class="t">{label}</span>{showCounts && <RollingTally class="muted num bm-count" style={{ fontSize: textPx(11.5) }} value={count} />}
     </button>
   );
@@ -1835,7 +1841,8 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   return (
     <div class="int"><div class="int-in bm-manager" style={{ maxWidth: 960 }}>
       <PageHead icon="bookmark" title={<span ref={bookmarksHeading} tabIndex={-1}>Bookmarks</span>} count={showCounts ? b.items.length : undefined} right={<div class="bm-head">
-        <ImportBookmarksButton />
+        {/* With nothing saved, bringing bookmarks over is the thing to do here. The button stays in its place, so its Undo does too. */}
+        <ImportBookmarksButton kind={nothingSaved ? "primary" : undefined} />
         {b.items.length > 0 && !readStatus && <Button size="sm" icon="download" title="Save every bookmark in a file that other browsers can import" onClick={exportBookmarks}>Export bookmarks</Button>}
       </div>} />
       {readStatus === "loading" && <p role="status">Loading saved bookmarks…</p>}
@@ -1871,7 +1878,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
         <div ref={bookmarkList} style={{ flex: 1, minWidth: 0 }}>
           <ProjectOnlyRow project={project} noun={["bookmark", "bookmarks"]} />
           <div class="bm-tools">
-            <div ref={searchBox} data-page-search="" class="bm-search"><Field icon="search" value={search} onInput={setSearch} placeholder="Search bookmarks" trailing={slashHint(search)} /></div>
+            {!nothingSaved && <div ref={searchBox} data-page-search="" class="bm-search"><Field icon="search" value={search} onInput={setSearch} placeholder="Search bookmarks" trailing={slashHint(search)} /></div>}
             {b.items.length > 1 && <div style={{ width: 150 }}><Select ariaLabel="Sort bookmarks" value={order} onChange={(v) => setBookmarkOrder(readBookmarkOrder(v))} options={BOOKMARK_ORDER_OPTIONS} /></div>}
             {folderRecord && openAllUrls.length > 1 && (
               <Button size="sm" disabled={opening || !!openAllAsk} onClick={() => {

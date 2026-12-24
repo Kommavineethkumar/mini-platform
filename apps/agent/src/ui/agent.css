@@ -755,7 +755,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .bots-card[data-state="trouble"] .bots-card-status { color: var(--danger-ink); font-weight: var(--fw-semibold); }
 .bots-card:is([data-state="working"], [data-state="thinking"]) .bots-card-status { color: var(--agent-ink); }
 .bots-card-said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--fs-sm); line-height: 1.4; color: var(--ink2); }
-.bots-templates { display: flex; flex-direction: column; gap: var(--sp-1); }
+.bots-templates { display: flex; flex-direction: column; gap: var(--sp-2); }
 
 /* ---------------------------------------------------------------- Bot Studio: blueprints, fields, settings (kit sheets) */
 .bot-studio { display: flex; flex-direction: column; gap: var(--sp-35); font-size: calc(12.5px * var(--text-scale)); }
