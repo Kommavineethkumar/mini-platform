@@ -322,13 +322,14 @@ export function replyPieces(run: Pick<Run, "segments">, at: ReadonlySet<string>)
 
 /**
  * What the person answered, per step of the run it came up through: the step's own question or request, and those of the
- * sub-agents it started (their runs as loaded), so a card that went away leaves one quiet line where it was.
+ * sub-agents it started (their runs as loaded), so a card that went away leaves one quiet line where it was. The card of a list of
+ * changes stays, and says itself that they were made or that the person said no.
  */
 export function answeredBy(run: Pick<Run, "steps">, runs: Readonly<Record<string, Pick<Run, "steps"> | undefined>> | undefined): Map<string, string[]> {
   const out = new Map<string, string[]>();
   const sub = (id: string | undefined) => (id ? runs?.[id]?.steps ?? [] : []).flatMap((x) => answeredLine(x) ?? []);
   for (const st of run.steps) {
-    const lines = [answeredLine(st) ?? [], sub(st.subRunId), ...(st.children ?? []).map((ch) => sub(ch.subRunId))].flat();
+    const lines = [(st.together ? undefined : answeredLine(st)) ?? [], sub(st.subRunId), ...(st.children ?? []).map((ch) => sub(ch.subRunId))].flat();
     if (lines.length) out.set(st.id, lines);
   }
   return out;

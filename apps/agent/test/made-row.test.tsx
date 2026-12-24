@@ -119,6 +119,13 @@ describe("in the side panel", () => {
     expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.files", view: "main", slot: "pane", params: { path: "plan.md" } });
   });
 
+  it("has no chip for what the list of changes already has a line for", async () => {
+    const made = { action: "notes.create.v1", title: "Quotes", app: "Notes", state: "made", stepId: "n" };
+    const list = { ...step("tg", "", undefined), virtual: "together", together: { title: "Set up", status: "made", changes: [made] } } as unknown as Step;
+    await show(<ResultCards run={{ ...base, steps: [list, ...base.steps] }} c={ctl().c} />);
+    expect(chips().map((b) => b.textContent)).toEqual(["Call the plumber"]);
+  });
+
   it("shows them for a run that left nothing else, and none while it goes", async () => {
     await show(<ResultCards run={base} c={ctl().c} />);
     expect(chips()).toHaveLength(2);
