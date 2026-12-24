@@ -6,6 +6,7 @@ import type { SmokeResult } from "../core/app/smoke";
 import { asksSentence } from "../core/capabilities";
 import { appCapabilities, draftToManifest } from "../core/generate";
 import type { Draft } from "../core/types";
+import { MAX_SENT } from "../core/edit";
 import { isReservedId, suggestId } from "../core/validate";
 import type { FixtureRun } from "../core/workshop";
 import type { OrgShare } from "../core/workshopStore";
@@ -99,8 +100,9 @@ type Phase = { kind: "idle" } | { kind: "checking" } | { kind: "sending" } | { k
  * was installed by an older Builder or some other way, or the change it came from is no longer kept).
  */
 export function installedTurn(d: Pick<Draft, "app" | "sent">, have: InstalledApp): { n: number; same: boolean } | null {
-  if (!d.app || d.sent?.version !== have.version) return null;
-  const i = d.app.turns.findIndex((t) => t.id === d.sent?.turn);
+  const from = d.sent?.find((x) => x.version === have.version);
+  if (!d.app || !from) return null;
+  const i = d.app.turns.findIndex((t) => t.id === from.turn);
   return i < 0 ? null : { n: i + 1, same: i === d.app.head };
 }
 
@@ -131,6 +133,17 @@ export function PublishMenu(p: PublishMenuProps) {
 
   const say = (t: StackToast) => setToasts((all) => [...all.filter((x) => x.id !== t.id), t]);
   const close = () => { setAt(null); setPhase({ kind: "idle" }); };
+  // A check reads one version of one app. When that app changes, or another is opened, what it was going to send is no longer what
+  // is on screen: nothing is sent, and the person hears why unless they left for another app.
+  const checking = useRef<{ project?: string; html?: string } | null>(null);
+  useEffect(() => {
+    const c = checking.current;
+    if (!c || (c.project === p.draft.projectId && c.html === p.draft.app?.html)) return;
+    checking.current = null;
+    run.current?.abort();
+    close();
+    if (c.project === p.draft.projectId) say({ id: "publish", kind: "warn", icon: "warn", text: "The app changed while it was being checked.", sub: "Nothing was sent. Publish it again when you're ready." });
+  }, [p.draft.projectId, p.draft.app?.html]);
   const installable = Boolean(p.draft.app || p.draft.visual);
 
   const begin = () => {
@@ -143,6 +156,7 @@ export function PublishMenu(p: PublishMenuProps) {
   /** The smoke run of this html when it passed. Otherwise shows the problems (or was stopped) and returns null. */
   const passing = async (html: string, signal: AbortSignal): Promise<FixtureRun | null> => {
     setPhase({ kind: "checking" });
+    checking.current = { project: p.draft.projectId, html };
     let problems: string[];
     let result: SmokeResult | null = null;
     try {
@@ -153,6 +167,7 @@ export function PublishMenu(p: PublishMenuProps) {
       problems = [messageOf(e)];
     }
     if (signal.aborted) return null;
+    checking.current = null;
     if (problems.length > 0 || !result) { setPhase({ kind: "failed", problems, shown: false }); return null; }
     return result.run;
   };
@@ -174,7 +189,7 @@ export function PublishMenu(p: PublishMenuProps) {
     }
     if (ctl.signal.aborted) return;
     const turn = d.app?.turns[d.app.head]?.id;
-    p.keep(turn ? { ...next, sent: { version: next.version, turn } } : next);
+    p.keep(turn ? { ...next, sent: [{ version: next.version, turn }, ...(d.sent ?? [])].slice(0, MAX_SENT) } : next);
     p.install?.(next.name || "Your app", base64);
     close();
     say({ id: "publish", text: "Sent to Mini's install review.", sub: "Mini shows what it can use before anything is added." });

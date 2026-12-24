@@ -178,6 +178,8 @@ export type GlanceAct =
   | { kind: "ask"; to: GlanceAskTo; text: string; /** Chat only: the bot it is for. */ bot?: string }
   /** The conversation in the menu bar: stop its run, or put it away (it stays in the Agent's own list). */
   | { kind: "chat"; op: "stop" | "clear" }
+  /** Words for the run that is going: it takes them at its next step, without waiting for its answer. */
+  | { kind: "steer"; text: string }
   /** Bring a recent chat into the menu bar window and go on in it. */
   | { kind: "resume"; key: string }
   | { kind: "made"; op: "clear" }
@@ -390,6 +392,7 @@ export function glanceAllows(model: GlanceModel, act: GlanceAct): boolean {
     case "action": return model.actions.some((a) => a.appId === act.appId && a.id === act.id);
     // One question at a time: a new one waits for the answer on screen (or its Stop).
     case "ask": return !!model.ask?.includes(act.to) && (act.bot === undefined || (act.to === "agent" && (model.chat?.with?.id === act.bot || !!model.bots?.some((b) => b.id === act.bot)))) && !(act.to === "agent" ? model.chat?.busy : model.made?.busy);
+    case "steer": return model.chat?.busy === true;
     case "chat": return !!model.chat && (act.op === "stop" ? model.chat.busy === true : !model.chat.busy);
     case "made": return !!model.made && !model.made.busy;
     case "switch": return !!model.switches && (act.until === undefined || (act.until > Date.now() && act.until <= Date.now() + DND_MAX_MS));
@@ -431,6 +434,7 @@ export function parseGlanceAct(raw: unknown): GlanceAct | null {
       return text && (raw.to === "agent" || raw.to === "builder" || raw.to === "notes") && (raw.bot === undefined || (raw.to === "agent" && id(raw.bot)))
         ? { kind: "ask", to: raw.to, text, ...(raw.bot === undefined ? {} : { bot: raw.bot as string }) } : null;
     }
+    case "steer": { const text = parseAskText(raw.text); return text ? { kind: "steer", text } : null; }
     case "chat": return raw.op === "stop" || raw.op === "clear" ? { kind: "chat", op: raw.op } : null;
     case "made": return raw.op === "clear" ? { kind: "made", op: "clear" } : null;
     case "switch": return (raw.name === "dnd" || raw.name === "presenting") && typeof raw.on === "boolean" && (raw.until === undefined || (raw.name === "dnd" && raw.on && typeof raw.until === "number" && Number.isFinite(raw.until)))

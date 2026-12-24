@@ -136,6 +136,9 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   findtime: "Offers times when everyone on an event is free, and says who is busy.",
   holdfocus: "Shows the open stretches in your week, and holds one for you with a press.",
   secondclock: "Shows another city's time beside yours in the week and day.",
+  typeevent: "Turns one typed line into a filled event form for you to check.",
+  dayload: "Shows how much of each weekday is booked, in the Week view.",
+  endearly: "Starts new events a little shorter, to leave a gap before the next.",
   pond: "Shows how hard each part of Mini is working, as a living picture.",
   moldtalk: "Say how a table or chart should change, and it changes.",
   policyread: "Read your organisation's rules in plain sentences.",
@@ -263,6 +266,10 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   parts: "Jump to a heading, function or column from a short list.",
   bothviews: "Write Markdown on the left and see the finished page on the right.",
   filechanges: "Marks beside the lines you changed, with what they said before.",
+  // Dashboard
+  wrapup: "A late afternoon card with what got done, what is open and what is first tomorrow.",
+  lookcloser: "Opens a widget large, with every row and its numbers.",
+  calmboard: "Softens the widgets that say the same as when you last looked.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */

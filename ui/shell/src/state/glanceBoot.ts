@@ -170,6 +170,7 @@ export const glanceEnv: GlanceEnv = {
     asker.ask(to, text, who);
   },
   chat: (op) => (op === "stop" ? asker.stop() : asker.clearChat()),
+  steer: (text) => asker.steer(text),
   clearMade: () => asker.clearMade(),
   async resume(key) {
     const row = rowOf(key);
