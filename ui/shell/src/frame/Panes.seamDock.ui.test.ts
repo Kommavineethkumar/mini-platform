@@ -71,7 +71,7 @@ describe("the dock's top edge", () => {
     expect(root.querySelectorAll(".seam-mark")).toHaveLength(1); // the divider between the columns carries nothing
     const b = must(badge(), "badge");
     expect(b.textContent).toBe("2");
-    expect(b.getAttribute("aria-label")).toBe("Seam between Terminal (dock) and Browser: 2 crossed this session");
+    expect(b.getAttribute("aria-label")).toBe("Between Terminal (dock) and Browser: 2 moved this session");
     expect(b.getAttribute("aria-controls")).toBe("seam-ledger-dock");
     act(() => b.focus());
     expect(ledger().hidden).toBe(false);
@@ -89,7 +89,7 @@ describe("the dock's top edge", () => {
     act(() => { recordSeam({ from: { app: B, item: "a" }, to: { app: T, item: "t" }, kind: "paste", content: "text" }, at(2)); });
     const mark = must(dockMark(), "dock mark");
     expect(mark.style.gridColumn).toBe("1 / -1");
-    expect(must(badge(), "badge").getAttribute("aria-label")).toBe("Seam between Terminal (dock) and Browser and Notes: 2 crossed this session");
+    expect(must(badge(), "badge").getAttribute("aria-label")).toBe("Between Terminal (dock) and Browser and Notes: 2 moved this session");
     expect(must(ledger().querySelector(".lg-line"), ".lg-line").textContent).toMatch(/^Browser and Notes → Terminal \(dock\): 2 pieces of text, last at /);
   });
   it("does not draw a crossing with the pane beside a dock under the first column", () => {
