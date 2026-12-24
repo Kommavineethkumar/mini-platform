@@ -371,9 +371,10 @@ export async function sweepParts(desk: Desk, room: ListRoom): Promise<void> {
 const letGo = (tips: ListRoom, tip: Tip) => tips.batch([{ op: "del", id: tip.id }]).catch(() => {});
 /**
  * Say that an answer in a shared chat is right, or what is wrong with it. A correction also reaches the chat's owner as a suggestion for
- * their message box, while there is room for one more from this person. A person's newer word takes the place of their earlier one.
+ * their message box, while there is room for one more from this person: that suggestion, if it made one. A person's newer word takes the
+ * place of their earlier one.
  */
-export async function checkAnswer(desk: Desk, room: ListRoom, tips: ListRoom, chatId: string, answer: string, wrong?: string): Promise<void> {
+export async function checkAnswer(desk: Desk, room: ListRoom, tips: ListRoom, chatId: string, answer: string, wrong?: string): Promise<Tip | undefined> {
   must(desk);
   must(desk, room);
   const chat = listed(desk, chatId), text = wrong === undefined ? undefined : cleanText(wrong), on = answerMark(answer), me = desk.me.id;
@@ -394,6 +395,7 @@ export async function checkAnswer(desk: Desk, room: ListRoom, tips: ListRoom, ch
   }
   // An earlier correction that still waits would say the old words beside the new ones. The new word counts whether or not it goes.
   if (before) await uncheckAnswer(desk, room, tips, before).catch(() => {});
+  return tip;
 }
 /** Take back what this person said about an answer, and the suggestion that came of it unless the owner used it already. */
 export async function uncheckAnswer(desk: Desk, room: ListRoom, tips: ListRoom, check: Check): Promise<void> {
@@ -547,8 +549,8 @@ export async function askTeam(room: ListRoom, me: Person, q: { text: string; cho
   return value;
 }
 
-/** Answer a teammate's question, or change the answer given before. The asker decides what to tell their agent. */
-export async function answerAsk(room: ListRoom, me: Person, askId: string, a: { picks?: readonly number[]; text?: string }, signal: AbortSignal, at = Date.now()): Promise<void> {
+/** Answer a teammate's question, or change the answer given before: then false. The asker decides what to tell their agent. */
+export async function answerAsk(room: ListRoom, me: Person, askId: string, a: { picks?: readonly number[]; text?: string }, signal: AbortSignal, at = Date.now()): Promise<boolean> {
   ready(room);
   const { ask } = askAt(room, askId), text = cleanText(a.text ?? ""), picks = [...(a.picks ?? [])];
   if (ask.by.id === me.id) throw new ShareProblem("This is your own question.");
@@ -560,6 +562,7 @@ export async function answerAsk(room: ListRoom, me: Person, askId: string, a: { 
   const id = before?.id ?? `r${newToken()}`, value: Reply = { v: 1, id, ask: askId, by: { id: me.id, name: me.name }, at, ...(picks.length ? { picks } : {}), ...(text ? { text } : {}) };
   if (checkAsk(id, value) !== null) throw new ShareProblem("This answer can't be sent.");
   await (row ? changeNow(room, signal, { op: "set", id, value, ifSeq: row.seq ?? 0 }) : add(room, id, value)).catch((e) => { throw roomy(e); });
+  return !before;
 }
 
 /** The asker has what they needed. It stays for a day, closed, for those who answered. */

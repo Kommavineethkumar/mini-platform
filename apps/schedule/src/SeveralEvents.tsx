@@ -32,6 +32,12 @@ export interface SeveralEventsProps {
 }
 const VISIBILITY = [{ value: "everyone" as const, label: "Everyone here" }, { value: "me" as const, label: "Only me" }];
 const daysOn = (r: ManyRow): number => daysBetween(dayFromKey(r.date) ?? 0, dayFromKey(r.last) ?? 0) + 1;
+/** When a row is, in words: "Fri, Jan 15, 2027, 11:59 PM". For a row that is read; one that is ticked has the fields. */
+const whenIs = (r: ManyRow, now: number): string => {
+  const day = (key: string) => { const d = new Date(dayFromKey(key) ?? 0); return d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", ...(d.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) }); };
+  if (r.last) return `${day(r.date)} to ${day(r.last)}, ${daysOn(r)} days`;
+  return `${day(r.date)}, ${r.start ? new Date(2000, 0, 1, Number(r.start.slice(0, 2)), Number(r.start.slice(3))).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "whole day"}`;
+};
 const eventsWord = (n: number): string => `${n} ${n === 1 ? "event" : "events"}`;
 
 export function SeveralEvents(p: SeveralEventsProps) {
@@ -83,16 +89,20 @@ export function SeveralEvents(p: SeveralEventsProps) {
         <Button kind="primary" onClick={() => void add()} disabled={adding || chosen.length === 0}>{adding ? "Adding…" : chosen.length ? `Add ${eventsWord(chosen.length)}` : "Add"}</Button>
       </>}>
       <div class="event-form">
-        {p.from && <OriginLine origin={p.from} apps={p.apps} beside={p.title} onOpen={p.onOpenOrigin} />}
+        {/* A page's dates are read with the page still open behind them, and its name is the title. */}
+        {p.from && !p.page && <OriginLine origin={p.from} apps={p.apps} beside={p.title} onOpen={p.onOpenOrigin} />}
         <p class="when-said">{p.page ? pageSaid(p.many) : manySaid(p.many, p.pasted ? "what you pasted" : undefined)}</p>
         {p.chooseVisibility && <div class="kind-row"><span class="lbl">Who can see them</span><Segmented label="Who can see them" items={VISIBILITY} value={visibility} onChange={(v) => { if (!busy.current) setVisibility(v); }} /></div>}
         {p.page && offered.length > 3 && <Checkbox checked={offered.every((r) => r.include)} disabled={adding} label={`All ${offered.length}`}
           onChange={(include) => { if (!busy.current) { setSaid(""); setRows((list) => list.map((r) => (r.there ? r : { ...r, include }))); } }} />}
         <ul ref={list} class="sv-rows" aria-label={p.page ? "Dates on this page" : p.pasted ? "Events in what you pasted" : "Events in what was sent"}>{rows.map((r) => {
           const problem = tried && r.include ? rowProblem(r) : null, hint = `sv-${r.key}`, bad = !problem ? "" : !r.title.trim() ? "title" : dayFromKey(r.date) === null ? "date" : r.last ? "last" : "time";
+          // A row they don't want, or don't want yet, is a line to read. The fields to change it come with the tick.
+          const about = <>{r.there ? "On your schedule already. " : ""}{r.check && <strong>{r.check} </strong>}</>;
           return <li key={r.key} class="sv-row" data-off={r.include ? undefined : ""}>
-            <Checkbox checked={r.include} disabled={adding} label={<span class="sr-only">Add “{r.title}”</span>} onChange={(include) => edit(r.key, { include })} />
-            <div class="sv-main">
+            <Checkbox checked={r.include} disabled={adding} onChange={(include) => edit(r.key, { include })}
+              label={r.include ? <span class="sr-only">Add “{r.title}”</span> : <span class="sv-ti" dir="auto">{r.title}</span>} sub={!r.include && <>{about}{[whenIs(r, now), p.page && rowRepeats(r, now).replace(/\.$/, ""), r.said].filter(Boolean).join(". ")}</>} />
+            {r.include && <div class="sv-main">
               <div class="sv-fields">
                 <input class="inp sv-title" aria-label={`Title of event ${r.key}`} aria-describedby={hint} value={r.title} maxLength={LIMITS.title} readOnly={adding} aria-invalid={bad === "title" || undefined} onInput={(e) => edit(r.key, { title: e.currentTarget.value })} />
                 <input class="inp sv-date" type="date" aria-label={`Date of “${r.title}”`} aria-describedby={bad === "date" ? hint : undefined} aria-invalid={bad === "date" || undefined} value={r.date} readOnly={adding} onInput={(e) => edit(r.key, { date: e.currentTarget.value })} />
@@ -100,8 +110,8 @@ export function SeveralEvents(p: SeveralEventsProps) {
                 {r.last ? <><span class="sv-to" aria-hidden="true">to</span><input class="inp sv-date" type="date" aria-label={`Last day of “${r.title}”`} aria-describedby={bad === "last" ? hint : undefined} aria-invalid={bad === "last" || undefined} value={r.last} min={r.date} readOnly={adding} onInput={(e) => edit(r.key, { last: e.currentTarget.value })} /></>
                   : <input class="inp sv-time" type="time" aria-label={`Start of “${r.title}”, empty for the whole day`} aria-describedby={bad === "time" ? hint : undefined} aria-invalid={bad === "time" || undefined} value={r.start} readOnly={adding} onInput={(e) => edit(r.key, { start: e.currentTarget.value })} />}
               </div>
-              <p id={hint} class={`sv-line${problem ? " bad" : ""}`}>{problem ?? <>{r.there ? "On your schedule already. " : ""}{r.check && <strong>{r.check} </strong>}{r.last ? `${daysOn(r)} days. ` : r.start ? "" : "Whole day. "}{p.page && `${rowRepeats(r, now)} `}{r.said && `${r.said} `}{r.under && <><q>{r.under}</q>, </>}{r.line && <q>{r.line}</q>}</>}</p>
-            </div>
+              <p id={hint} class={`sv-line${problem ? " bad" : ""}`}>{problem ?? <>{about}{r.last ? `${daysOn(r)} days. ` : r.start ? "" : "Whole day. "}{p.page && `${rowRepeats(r, now)} `}{r.said && `${r.said} `}{r.under && <><q>{r.under}</q>, </>}{r.line && <q>{r.line}</q>}</>}</p>
+            </div>}
           </li>;
         })}</ul>
         <p class="when-said" role="status">{said}</p>
