@@ -3886,7 +3886,7 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
 
 ## Flow AGT-22: Go back in a chat, and undo what the agent changed (`agent.html#flow=AGT-22`; on by default, no Labs entry)
 
-One way for everyone since Agent 1.54.0. It replaces the "Checkpoints" panel, which was files only and spoke of rewinding,
+One way for everyone since Agent 1.55.0. It replaces the "Checkpoints" panel, which was files only and spoke of rewinding,
 turns and checkpoints; the Replay lab keeps its scrubber and world view, over the same path. Words people see: Undo, Redo, Go
 back, Saved point. Never rewind, turn, checkpoint or run.
 

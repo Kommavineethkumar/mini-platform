@@ -87,10 +87,10 @@ export function CheckAgain({ c, conv, change }: { c: Controller; conv: Conversat
   if (!ran || !here) return null;
   const command = shownMasked(ran.command), code = <code title={command}>{command}</code>, { last } = check ?? {};
   if (check?.running) return <div class="ag-check-again" role="status"><span class="ag-check-words">Running {code} in Terminal</span></div>;
-  if (last?.exit === 0) return <div class="ag-check-again" role="status"><span class="ag-check-words ok"><Icon name="check" size={13} /> {code} passed {passedWhen(last.endedAt)}</span></div>;
+  if (last?.exit === 0) return <div class="ag-check-again" role="status"><span class="ag-check-words ok"><Icon name="check" size={14} /> {code} passed {passedWhen(last.endedAt)}</span></div>;
   if (last) return (
     <div class="ag-check-again" role="status">
-      <span class="ag-check-words bad"><Icon name="danger" size={13} /> {code} still fails{last.errors ? `: ${last.errors} ${last.errors === 1 ? "error" : "errors"}` : ""}</span>
+      <span class="ag-check-words bad"><Icon name="danger" size={14} /> {code} still fails{last.errors ? `: ${last.errors} ${last.errors === 1 ? "error" : "errors"}` : ""}</span>
       <Button size="sm" icon="plus" title="Puts the errors and what it printed in the message box. Nothing is sent until you send it" onClick={() => void addCheckResult(c, conv.id)}>Add the result</Button>
     </div>
   );

@@ -144,10 +144,10 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
   );
   const markRow = (m: ChatMark, next: string | undefined) => (
     <li key={m.id} data-flip-key={m.id} class="ag-cp-mark">
-      <Icon name="flag" size={12} />
+      <Icon name="flag" size={14} />
       <span class="ag-cp-label" title={m.label}>{m.label}</span>
       {next ? back(next, "See what would change first", m.label) : <Pill kind="agent">You're here</Pill>}
-      <IconButton icon="x" size={12} label={`Remove the saved point “${m.label}”`} disabled={locked || busy} onClick={() => void forget(m)} />
+      <IconButton icon="x" size={14} label={`Remove the saved point “${m.label}”`} disabled={locked || busy} onClick={() => void forget(m)} />
     </li>
   );
   const newest = [...picker.turns].reverse();
@@ -182,7 +182,7 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
       )}
       {undo?.kind === "ready" && (
         <div class="ag-cp-undo" role="status">
-          <Icon name="history" size={13} />
+          <Icon name="history" size={14} />
           <span class="ag-cp-undo-text">{undo.u.text ? `You went back to before “${shownMasked(undo.u.text)}”.` : "You went back."} You can undo this until you send a message.</span>
           <Button size="sm" kind="ghost" disabled={busy} onClick={() => void undoIt()}>Undo</Button>
         </div>

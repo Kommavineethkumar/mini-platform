@@ -151,7 +151,7 @@ describe("the top bar widget chips", () => {
   });
 
   it("says a chip that is not fresh in words, and trades an error's icon for the warning glyph, not dimming alone", async () => {
-    const glyph = (name: string) => { const d = document.createElement("div"); render(h(Icon, { name, size: 15 }), d); return d.innerHTML; };
+    const glyph = (name: string) => { const d = document.createElement("div"); render(h(Icon, { name, size: 16 }), d); return d.innerHTML; };
     await mountBar();
     expect(chips()[0]?.title).toBe("System use: CPU 12%");
     for (const [status, word] of [["stale", "out of date"], ["paused", "paused"], ["error", "could not refresh"]] as const) {

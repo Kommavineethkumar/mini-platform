@@ -207,6 +207,8 @@ export interface Step {
   unsettled?: boolean;
   /** For an ask step: what it waits for (sign-in, MFA, captcha) and the question. `questions` carries several at once. */
   ask?: { prompt: string; choices?: { id: string; label: string }[]; allowText?: boolean; waitFor?: WaitFor; questions?: AskQuestionPart[] };
+  /** What the sub-agent of this step waits on the person for right now. Written only for a chat's own board (liveboard/now.ts). */
+  held?: HeldOnPerson;
   /** How risky the call is, as classified before it ran. */
   risk?: RiskClass;
   /** What a write changes (or changed), for the preview. */
@@ -233,7 +235,11 @@ export interface FanoutChild {
   startedAt: number;
   endedAt?: number;
   lastAction?: string;
+  held?: HeldOnPerson;
 }
+
+/** A request that a sub-agent's run holds on the person, as the run that started it passes it on: a question (`ask`) or an approval. */
+export interface HeldOnPerson { request: string; title: string; ask?: Step["ask"] }
 
 /** One question of a multi-question ask (`AskQuestion.questions`). */
 export interface AskQuestionPart {
@@ -1545,7 +1551,7 @@ export interface RunControl {
   /** Called when the run starts or ends being paused at a checkpoint. */
   onPausedAt?: (waiting: boolean) => void;
   /** Take the messages the person sent to steer the run (oldest first). */
-  takeSteers(): { text: string; id?: string; attachments?: ContextAttachment[] }[];
+  takeSteers(): { text: string; id?: string; attachments?: ContextAttachment[]; picture?: string }[];
   hasSteers(): boolean;
   /** A listener fires when a steer message arrives (to stop the model reply at once). Returns the off function. */
   onSteer(fn: () => void): () => void;

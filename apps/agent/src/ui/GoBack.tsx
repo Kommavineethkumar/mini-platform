@@ -203,7 +203,7 @@ export function GoBackDialog({ c, itemId, text, label, locked, onClose }: GoBack
           )}
           {stays.length > 0 && (
             <section class="ag-back-stays" role="note">
-              <h3><Icon name="warn" size={13} />This can't be undone</h3>
+              <h3><Icon name="warn" size={14} />This can't be undone</h3>
               <ul class="ag-back-list" aria-label="What can't be undone">
                 {stays.map((g) => <li key={g.kind}><span>{STAY_WORDS[g.kind]}:</span> <span class="ag-back-name">{named(g.titles)}</span></li>)}
               </ul>

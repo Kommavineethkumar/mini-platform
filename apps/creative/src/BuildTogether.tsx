@@ -859,7 +859,7 @@ function Finished({ app, credits, canReopen, onReopen }: { app: string | undefin
     <div class="tg-stage tg-finished" data-phase="finished">
       <div class="tg-stage-head">
         {app && <strong class="tg-stage-app">{app}</strong>}
-        <span class="tg-finished-mark"><Icon name="check" size={10} />Finished</span>
+        <span class="tg-finished-mark"><Icon name="check" size={12} />Finished</span>
         <span class="grow" />
         {canReopen && <Button size="sm" kind="ghost" icon="edit" title="Open the app again for more turns" onClick={onReopen}>Keep building</Button>}
       </div>
