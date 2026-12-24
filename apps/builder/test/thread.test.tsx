@@ -128,16 +128,18 @@ describe("Thread", () => {
     expect(said()).toEqual([]);
     show({ turns, head: 2 });
     expect(said()).toEqual(["Your next change starts from version 3. Version 4 goes when it is made."]);
+    show({ turns, head: 1 });
+    expect(said()).toEqual(["Your next change starts from version 2. Versions 3 and 4 go when it is made."]);
     show({ turns, head: 0 });
     expect(said()).toEqual(["Your next change starts from version 1. Versions 2 to 4 go when it is made."]);
-    // Under way, or with nothing made yet, there is nothing to say; under the app its own line has it.
+    // Under way, or with nothing made yet, there is nothing to say.
     show({ turns, head: 0, running: { ask: "A timer" } });
     expect(said()).toEqual([]);
     show({ turns: [], head: -1 });
     expect(said()).toEqual([]);
     show({ turns, head: 1, docked: true });
-    expect(said()).toEqual([]);
-    expect(root.querySelector(".bd-dock-meta")?.textContent).toContain("Version 2. Later ones are kept until your next change");
+    expect(root.querySelector(".bd-dock-meta .num")?.textContent).toBe("Version 2 of 4");
+    expect(said()).toEqual(["Your next change starts from version 2. Versions 3 and 4 go when it is made."]);
   });
 
   it("leaves Undo to the header, and offers \"Undo this\" only beside a change that did not come out right", async () => {
