@@ -660,6 +660,11 @@ body {
 .planned-row .mini-linkbtn { flex: none; }
 
 /* The fold's own edges stand out, so its arrow and its rows line up with the card's words. */
+/* What a block of to-dos is for, under the timer and once it has ended (BlockTodosView.tsx). */
+.block-todos { width: min(100%, 420px); text-align: start; }
+.block-todos .planned-t { white-space: normal; text-wrap: pretty; overflow-wrap: anywhere; }
+.block-todos .done .planned-t { color: var(--muted); }
+.block-todo-acts { flex: none; display: flex; gap: var(--sp-3); }
 .planned-later { margin-inline: calc(-1 * var(--sp-2)); }
 /* What can be done with a finished block's task stands on one line where the pane has room. */
 .task-after { max-width: 100%; }

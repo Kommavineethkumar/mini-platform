@@ -1477,7 +1477,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "fittasks",
     name: "Fit my tasks into the week",
-    sentence: "Tick your open Board tasks and get a time for each, in working hours, around your events and before it is due. Move a time or leave one out, then add them all as Only me blocks, with one Undo.",
+    sentence: "Tick your open Board tasks, and to-dos with a date in your notes, and get a time for each, in working hours, around your events and before it is due. Quick to-dos share a block. Move a time or leave one out, then add them all as Only me blocks, with one Undo.",
     where: "Schedule, Week and Day, More menu: Fit my tasks",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsFitTasks" },
   },
