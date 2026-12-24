@@ -461,7 +461,8 @@ textarea { resize: vertical; min-height: 64px; }
 .tb-btn.pp-step { height: 64px; /* style-ok: found by a thumb without looking */ justify-content: center; font-size: var(--fs-body); border-radius: var(--r-lg); }
 .tb-btn.pp-next { background: var(--accent-fill); color: var(--on-accent); }
 .pp-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
-.pp-said { margin: 0; min-height: 1.4em; font-size: var(--fs-sm); color: var(--muted); }
+.pp-said { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.pp-said:empty { margin-top: calc(-1 * var(--sp-15)); }
 
 /* The run on the phone (Labs: labs.runcard): a pinned card for each running Agent run on the Mac, with its plan, progress, Steer
    chips and a two-press Stop. The bar is the agent's own colour; Stop's second press is the only danger-filled control. */
