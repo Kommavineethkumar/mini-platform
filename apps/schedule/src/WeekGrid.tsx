@@ -14,11 +14,13 @@ import { overlayApp, overlayIcon, overlaysOnDay, type OverlayItem } from "./over
 import { barsOf, isWholeDays, movedDays, wholeSaid, type Bar } from "./wholeDays";
 import type { Visibility } from "./form";
 import type { SharedMilestone } from "./portfolioWeek";
+import { iconFor, kindSaid } from "./about";
 import { planColumn, spanIn } from "./secondClock";
 import { ClockHead, ZoneHours, type SecondClock } from "./SecondClockView";
 import { listWords } from "./river";
 import type { DayLoad } from "./dayLoad";
 import type { Ghost } from "./weekBlocks";
+import { restOf, usualOf, type WorkHours } from "./workHours";
 import { REPLACED, countedKeys, placeSig } from "./gridMotion";
 import type { TimeMark } from "./whichTime";
 import { AwayBlock, ClashMark, type OpenAway } from "./AwayEvents";
@@ -82,6 +84,8 @@ export interface WeekGridProps {
   secondClock?: SecondClock | undefined;
   /** "How full each day is" (Labs): what to say in the day heads, and one sentence under them. Left out while the lab is off. */
   loads?: { days: DayLoad[]; said: string | null } | undefined;
+  /** The person's own working hours (workHours.ts): the rest of each day is shaded, very quietly. Left out where none are set. */
+  hours?: WorkHours | undefined;
   /** Who is coming to an event of a shared schedule. Left out where nobody answers here. */
   turnout?: ((o: Occurrence) => Turnout | undefined) | undefined;
   /** Blocks being chosen and not added yet ("Block out my week"): drawn where they would be, and the first one brought into sight. */
@@ -120,7 +124,7 @@ function Load({ of: load }: { of: DayLoad | undefined }) {
   );
 }
 
-export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, away, onOpenAway, clash, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads, turnout, leads, rootRef, search = "", ghosts, planned, onLeaveOut, taskSaid }: WeekGridProps) {
+export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, away, onOpenAway, clash, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads, hours, turnout, leads, rootRef, search = "", ghosts, planned, onLeaveOut, taskSaid }: WeekGridProps) {
   const entries = useMemo(() => (ghosts?.length ? [...events, ...ghosts] : events), [events, ghosts]);
   const proposed = useMemo(() => new Set(ghosts?.map((g) => g.id)), [ghosts]);
   /** How many events a day's column holds: what is only proposed is not one. */
@@ -146,7 +150,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
     if (live.current) clearGesture();
     const el = scroller.current;
     if (!el) return;
-    const minute = days.includes(today) ? Math.max(0, minuteOfDay(now) - 90) : 8 * 60;
+    const minute = days.includes(today) ? Math.max(0, minuteOfDay(now) - 90) : hours ? Math.min(...days.map((d) => hours.days[new Date(d).getDay()]?.from ?? DAY_MINUTES), usualOf(hours).from) : 8 * 60;
     el.scrollTop = px(minute);
     // Only when the days shown change: scrolling back while someone reads would be rude.
   }, [firstDay, days.length]);
@@ -379,14 +383,14 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
         key={`${occ.id}@${day}`}
         data-flip-key={flipKey(occ.id)}
         class={`ev ${v.kind} ${status} ${size}${ghost ? " proposed" : ""}${cant ? " cant" : ""}${dragging ? " dragging" : ""}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}`}
-        style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%`, "--lines": titleLines(height, size !== "md" && !ghost && !task), "--lines-narrow": titleLines(height, false, true) }}
+        style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%`, "--lines": titleLines(height, size !== "md"), "--lines-narrow": titleLines(height, false, true) }}
       >
         <button
           type="button"
           class="ev-body"
           data-event={occ.eventId}
           {...stopProps(b.value, day)}
-          aria-label={ghost ? `Proposed time for ${v.title}, ${dayLabel(v.start)}, ${time}, not added yet. Delete leaves it out` : `${v.title}, ${KIND_LABEL[v.kind]}, ${dayLabel(v.start)}, ${time}${status === "live" ? ", happening now" : ""}${said.length ? `, ${said.join(", ")}` : ""}`}
+          aria-label={ghost ? `Proposed time for ${v.title}, ${dayLabel(v.start)}, ${time}, not added yet. Delete leaves it out` : `${v.title}, ${kindSaid(v)}, ${dayLabel(v.start)}, ${time}${status === "live" ? ", happening now" : ""}${said.length ? `, ${said.join(", ")}` : ""}`}
           aria-keyshortcuts={locked ? undefined : ghost ? `${MOVE_KEYS} Delete` : `${MOVE_KEYS} Alt+Shift+ArrowUp Alt+Shift+ArrowDown`}
           title={[clashes, locked ? "" : ghost ? moveHint() : `${moveHint()}. ${lengthHint()}`].filter(Boolean).join(". ") || undefined}
           onPointerDown={(e) => {
@@ -406,7 +410,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
           }}
         >
           <span class="ev-title">
-            <Icon name={ghost ? "kanban" : KIND_ICON[v.kind]} size={12} /><span class="t">{v.title}</span>
+            <Icon name={ghost ? "kanban" : iconFor(v)} size={12} /><span class="t">{v.title}</span>
             {!ghost && (occ.repeating || occ.private || v.live || task || clashes || (asks && size !== "md")) && (
               <span class="marks" aria-hidden="true">
                 {occ.repeating && <Icon name="sync" size={12} />}
@@ -596,6 +600,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
                   begin({ kind: "draw", pointerId: e.pointerId, day: d, anchor, x: e.clientX, y: e.clientY, live: false, from: anchor, to: anchor }, box);
                 }}
               >
+                {hours && restOf(hours, new Date(d).getDay()).map((r) => <div key={`rest/${r.from}`} class="rest" style={{ top: px(r.from), height: px(r.to - r.from) }} aria-hidden="true" />)}
                 {plan && <ZoneHours own labels={plan.own.find((o) => o.day === d)?.labels ?? []} hourPx={HOUR_PX} />}
                 {(layouts[i] ?? []).map((b) => block(b, d))}
                 {planned?.filter((g) => startOfDay(g.start) === d).map((g) => (

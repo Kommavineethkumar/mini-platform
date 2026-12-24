@@ -7,7 +7,7 @@ import { packetHistoryOf, packetLineageOf } from "./packetHistory";
 import type { BundleStatus } from "./catalogbundle";
 // One place that knows the portal API. Every endpoint the app uses is a function here;
 // every failure is a PortalError with words for people (see host.ts).
-import { botLookOf, parseAddress, parseMessage, type ExternalReview, type Message, type OrgNotification } from "@mini/types";
+import { botLookOf, parseAddress, parseMessage, type Address, type ExternalReview, type Message, type OrgNotification } from "@mini/types";
 import { mini, toPortalError, type PortalError } from "./host";
 import { normDelivery, type IdpMapping, type IdpPlan, type WebhookDelivery } from "./governance";
 import type { AccessApplied, AccessChange, AccessNotice, AccessPreview, AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput, EffectivePolicy, GatewayCapacity, GatewayReconcile, GatewayRequest, GatewayRequestLog, GatewayView, Milestone, OrgAccess, OrgTask, Person, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, TeamBot, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ProjectAccess, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
@@ -490,7 +490,7 @@ export const workOrderHistory = {
           !Array.isArray(r.artifact.checklist) || !r.artifact.checklist.every(c => typeof c?.item === "string" && typeof c.done === "boolean") ||
           (r.artifact.evidenceGrantIds !== undefined && (!Array.isArray(r.artifact.evidenceGrantIds) ||
             !r.artifact.evidenceGrantIds.every(id => typeof id === "string")))) {
-        throw new Error("Portal did not return the selected delivery revision.");
+        throw new Error("Portal did not return the selected delivery version.");
       }
       if (r.artifact.fixturePublicationId !== undefined
         ? !validDeliveryFixtureEvidence(result.fixtureEvidence) || result.fixtureEvidence.publicationId !== r.artifact.fixturePublicationId
@@ -635,7 +635,7 @@ export async function compareRecommendations(account: string, left: Recommendati
     || !Array.isArray(result.sections) || !result.sections.every(section => section && typeof section.heading === "string"
       && ["same_text", "different_text", "left_only", "right_only"].includes(section.relation)
       && [section.left, section.right].every(body => body === null || typeof body === "string"))) {
-    throw new Error("Portal did not confirm both selected report revisions.");
+    throw new Error("Portal did not confirm both selected report versions.");
   }
   return result;
 }
@@ -650,7 +650,7 @@ export async function checkRecommendationEvidence(account: string, left: Recomme
   const exact = (side: ComparisonEvidenceSide, expected: RecommendationRef) => side?.workOrderId === expected.order.id
     && side.revision === expected.revision && ["none_declared", "grant_scoped", "unavailable"].includes(side.status);
   if (!result || result.binding !== binding || !exact(result.left, left) || !exact(result.right, right)) {
-    throw new Error("Portal did not confirm evidence status for both selected revisions.");
+    throw new Error("Portal did not confirm evidence status for both selected versions.");
   }
   return result;
 }
@@ -702,7 +702,7 @@ export async function readPublishedRecommendationSummary(account: string, orderI
   if (summary === null) return null;
   if (summary?.workOrderId !== orderId || summary.revision !== revision || !Number.isFinite(summary.publishedAt)
     || !["preferred", "not_preferred", "combine", "defer"].includes(summary.outcome)) {
-    throw new Error("Portal did not confirm a published summary for this work order and revision.");
+    throw new Error("Portal did not confirm a published summary for this work order and version.");
   }
   return { workOrderId: orderId, revision, outcome: summary.outcome, publishedAt: summary.publishedAt };
 }
@@ -2244,6 +2244,20 @@ export const messageMarks = async (targetAccount: string, o: string, conversatio
 export const markMessage = async (targetAccount: string, o: string, conversation: string, message: string, emoji: string, on: boolean): Promise<Mark[]> =>
   marksOf((await req<any>("POST", `/orgs/${enc(o)}/conversations/${enc(conversation)}/messages/${enc(message)}/reactions`, { emoji, on }, targetAccount))?.marks);
 const messagePath = (o: string, conversation: string, message: string) => `/orgs/${enc(o)}/conversations/${enc(conversation)}/messages/${enc(message)}`;
+/** A pinned message as the list at the top carries it: the start of its words, and who pinned it. */
+export type Pin = Message & { by: Address; cut: boolean };
+const pinsOf = (r: any, conversation: string): Pin[] => asList(r, "pins").flatMap((p: any) => {
+  const m = parseMessage({ id: p?.message, conversation, seq: p?.seq, from: p?.from, at: p?.at, body: p?.text, subject: p?.subject, mentions: [], hops: 0 });
+  return m ? [{ ...m, by: `user:${String(p.by)}` as Address, cut: p.cut === true }] : [];
+});
+/** What is pinned at the top of a conversation, the newest first, asked now and never from the cache; `null` on a portal without it. */
+export const messagePins = async (targetAccount: string, o: string, conversation: string): Promise<{ canPin: boolean; pins: Pin[] } | null> => {
+  const r: any = await orMissing(readForExplicitCheck(targetAccount, `/orgs/${enc(o)}/conversations/${enc(conversation)}/pins`));
+  return r ? { canPin: r.canPin === true, pins: pinsOf(r, conversation) } : null;
+};
+/** Pins a message for everyone in the conversation, or unpins it; what is pinned then. */
+export const pinMessage = async (targetAccount: string, o: string, conversation: string, message: string, on: boolean): Promise<Pin[]> =>
+  pinsOf(await req<any>("POST", `${messagePath(o, conversation, message)}/pin`, { on }, targetAccount), conversation);
 /** Gives one's own message other words; the message as everyone reads it then. */
 export const correctMessage = async (targetAccount: string, o: string, conversation: string, message: string, body: string): Promise<Message | null> =>
   parseMessage((await req<any>("PATCH", messagePath(o, conversation, message), { body }, targetAccount))?.message);

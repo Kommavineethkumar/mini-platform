@@ -574,7 +574,7 @@ function StageTools({ data, onData, width, onWidth, sizes, comparing, onCompare,
   );
 }
 const WIDTH_WORD: Record<StageWidth | "all", string> = { wide: "Full width", tablet: "Tablet", phone: "Phone", all: "All sizes" };
-const WIDTH_ICON: Record<StageWidth | "all", string> = { wide: "laptop", tablet: "window", phone: "phone", all: "columns" };
+const WIDTH_ICON: Record<StageWidth | "all", string> = { wide: "laptop", tablet: "tablet", phone: "mobile", all: "columns" };
 
 /** Why a way to edit is not to be had right now. */
 const WAITS = "Wait for the change that is running.";
