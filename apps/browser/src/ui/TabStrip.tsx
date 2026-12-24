@@ -146,6 +146,7 @@ export const TabStrip = memo(function TabStrip() {
   const [focusRequest, setFocusRequest] = useState<{ id: string; from: HTMLElement } | null>(null);
   // Only the explored chip and its actions are sequential stops. Re-enter on the selected chip (or first visible).
   const curIndex = useMemo(() => (cur ? findTabIndex(shown, cur) : -1), [shown, cur]);
+  const curName = curIndex >= 0 ? titleOf(shown[curIndex]!) : "";
   const entryId = visibleFocusId ?? (curIndex >= 0 ? shown[curIndex] : shown[0])?.id;
   useLayoutEffect(() => {
     if (focusedId === null || visibleFocusId) return;
@@ -267,7 +268,8 @@ export const TabStrip = memo(function TabStrip() {
       }
     }
     el.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [cur, virtualized, curIndex, onStripScroll]);
+    // The tab in front grows when its page names itself: its end and close button stay in sight.
+  }, [cur, curName, virtualized, curIndex, onStripScroll]);
   // The strip has no scrollbar, so a side with more tabs past it fades out (styles.css, .br-strip[data-more-x]).
   useScrollEdges(stripRef, shown.length, "x");
   const waiting: Record<string, string> = {};

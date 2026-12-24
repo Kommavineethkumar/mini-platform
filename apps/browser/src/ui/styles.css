@@ -26,7 +26,7 @@ body { overflow: hidden; background: var(--ground); }
 .br:has(> .br-tabs-row) { padding-top: var(--strip-height); }
 .br-tabs-row { box-sizing: border-box; height: var(--strip-height, 32px); flex: none; display: flex; align-items: center; padding-right: var(--sp-15); background: var(--side); border-bottom: 1px solid var(--hair); }
 .br > .br-tabs-row { margin-top: calc(-1 * var(--strip-height)); }
-.br-strip { height: 100%; min-width: 0; display: flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-15); overflow-x: auto; scrollbar-width: none; scroll-padding-inline: var(--sp-15); }
+.br-strip { height: 100%; min-width: 0; display: flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-15); overflow-x: auto; scrollbar-width: none; scroll-padding-inline: var(--sp-6); }
 .br-strip::-webkit-scrollbar { display: none; }
 /* Off a Mac the kit gives every box a thin scrollbar with a stronger rule, and it was drawn across the bottom of the tabs. */
 :root:not([data-platform="mac"]) .br-tabs-row > .br-strip { scrollbar-width: none; }
@@ -637,7 +637,9 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
   .prompt-bar > .prompt-t { flex: 1 1 calc(100% - var(--sp-10)); }
   .prompt-bar > .prompt-rem { margin-right: auto; }
   .sug { position: fixed; left: 12px; right: 12px; top: 46px; }
-  .find-bar { gap: var(--sp-05); padding-inline: var(--sp-1); flex-wrap: wrap; }
+  /* The tab strip sits above the bar: without its height the list opened over the address being typed. */
+  .br:has(> .br-tabs-row) .sug { top: calc(46px + var(--strip-height)); }
+  .find-bar { gap: var(--sp-1); padding-inline: var(--sp-2) var(--sp-1); flex-wrap: wrap; }
   .find-inp { min-width: 60px; flex: 1; }
   .find-count { max-width: 74px; }
 }
