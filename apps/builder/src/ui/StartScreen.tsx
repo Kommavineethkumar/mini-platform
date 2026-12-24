@@ -82,6 +82,10 @@ export interface StartScreenProps {
   apps?: readonly ProjectInfo[] | null;
   /** Each app's own icon and colour, by app id. An app with neither shows its first letter. */
   marks?: Readonly<Record<string, AppMark>>;
+  /** The kept apps this Mini has installed. */
+  inMini?: ReadonlySet<string>;
+  /** Open an installed app itself, not in Builder. */
+  onOpenInMini?: (id: string) => void;
   /** App pictures (Labs): each app's own first screen, by app id. Absent: the lab is off. */
   pictures?: Readonly<Record<string, AppPicture>>;
   /** Other ways kept together (Labs): copies made with Try another way sit under the app they came from. */
@@ -340,7 +344,7 @@ function AppBadge({ name, mark }: { name: string; mark?: AppMark }) {
 }
 
 /** "Your apps": each kept app with its name and when it was last changed. Open it by pressing it; Rename and Delete are in its menu. */
-function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onRenameApp, onDuplicateApp, onDeleteApp, notice, marks, pictures, ways }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
+function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onRenameApp, onDuplicateApp, onDeleteApp, notice, marks, inMini, onOpenInMini, pictures, ways }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   // Other ways kept together (Labs): which app's copies are shown under it. One family at a time keeps the grid calm.
   // Until the person picks, the family that holds the open app is the one shown, so its card is in sight.
@@ -384,7 +388,8 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onR
               {pins.includes(a.id) && <span class="bd-app-pin" title="Pinned to top. Unpin it from More" aria-label="Pinned"><Icon name="pin" size={11} /></span>}
             </span>
             <span class="bd-app-meta muted small">
-              {a.id === openId ? <><span class="bd-app-now">Open now</span>{" "}</> : isNewApp(a) && <><span class="bd-app-new">New</span>{" "}</>}
+              {a.id === openId ? <><span class="bd-app-now">Open now</span>{" "}</> : !inMini?.has(a.id) && isNewApp(a) && <><span class="bd-app-new">New</span>{" "}</>}
+              {inMini?.has(a.id) && <><span class="bd-app-in" title="Installed. Open it from its menu.">In your Mini</span>{" "}</>}
               <span class="bd-app-when" title={editedOn(a.updatedAt)}>{editedAgo(a.updatedAt)}</span>
             </span>
           </span>
@@ -472,6 +477,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onR
       )}
       {menu && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="App" onClose={() => setMenu(null)}>
+          {onOpenInMini && inMini?.has(menu.id) && <MenuItem icon="popout" onClick={() => { const id = menu.id; setMenu(null); onOpenInMini(id); }}>Open the app</MenuItem>}
           {onRenameApp && <MenuItem icon="edit" onClick={() => { setRenaming(menu.id); setMenu(null); }}>Rename</MenuItem>}
           <MenuItem icon="doc" onClick={() => { const a = all?.find((x) => x.id === menu.id); setMenu(null); if (a) void copyText(appName(a)); }}>Copy name</MenuItem>
           <MenuItem icon="pin" onClick={() => { togglePin(menu.id); setMenu(null); }}>{pins.includes(menu.id) ? "Unpin" : "Pin to top"}</MenuItem>

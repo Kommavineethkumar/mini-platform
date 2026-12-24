@@ -4,6 +4,7 @@
 import { deriveCaps } from "./app/permissions";
 import { PREVIEW_ASK_MESSAGE, PREVIEW_ASK_WAIT_MS, PREVIEW_FETCH_MESSAGE, type PreviewReachConfig, previewReach, SMOKE_ASK_MESSAGE, SMOKE_FETCH_MESSAGE } from "./app/reach";
 import { jobPageScripts } from "./app/jobs";
+import { toolPageScripts } from "./app/tools";
 import { appBootSource } from "./app/runtime";
 import { runnableScript, sanitize } from "./app/sanitize";
 import { surfacesOf } from "./app/surfaces";
@@ -231,7 +232,8 @@ export function appPage(page: string, head: string): string {
   const script = runnableScript(page);
   const afterHead = open ? open.index + open[0].length : 0;
   const cut = script && script.start < afterHead ? script.start : afterHead;
-  // The app's scheduled jobs (app/jobs.ts), as functions the page can run too.
+  // The app's tools and scheduled jobs (app/tools.ts, app/jobs.ts), as functions the page can run too.
+  head += toolPageScripts(page, page.slice(0, cut) + head);
   head += jobPageScripts(page, page.slice(0, cut) + head);
   if (!script) return page.slice(0, cut) + head + page.slice(cut);
   const before = `${page.slice(0, cut)}${head}${page.slice(cut, script.start)}<script${script.module ? ' type="module"' : ""}>__mb.start(function(localStorage,sessionStorage,mini){\n`;

@@ -153,10 +153,10 @@ export function Appearance(props: PageProps) {
             hideSidebarOnCollapse.value = v === "hidden";
             if (sidebarCollapsed.value || sidebarHidden.value) setSidebarCollapsed(true);
           }} items={[{ value: "rail", label: "Show icons" }, { value: "hidden", label: "Hide completely" }]} />} />}
-        {can("collapse") && <Setting id="sidebar-motion" title="Sidebar toggle style" sub="Instant snaps the page in one frame; Overlay floats the sidebar without resizing the page; Slide glides both."
+        {can("collapse") && <Setting id="sidebar-motion" title="Sidebar toggle style" sub="Instant snaps the page in one frame; Overlay floats the sidebar without resizing the page, until you press Keep sidebar open; Slide glides both."
           control={<Segmented<SidebarToggleStyle> label="Sidebar toggle style" value={sidebarToggleStyle.value} onChange={(v) => {
             sidebarToggleStyle.value = v;
-            if (v === "overlay") { sidebarHidden.value = true; }
+            if (v === "overlay") setSidebarCollapsed(true);
           }} items={[{ value: "instant", label: "Instant" }, { value: "overlay", label: "Overlay" }, { value: "slide", label: "Slide" }]} />} />}
         <Setting id="side-panel" title="Side panel" sub="Where a view you keep beside your work sits. In a narrow window it moves into the sidebar."
           control={<Segmented<ToolsSide> label="Side panel" value={toolsSide.value} onChange={setToolsSide} items={[{ value: "right", label: "Right of the window" }, { value: "left", label: "Inside the sidebar" }]} />} />
