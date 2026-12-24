@@ -31,14 +31,20 @@ export function FolderPicker({ verb, target, start, pending, error, onPick, onCl
       setFolders(sortEntries(reply.entries.filter((e) => e.kind === "dir" && !e.blocked && !e.hidden && e.path !== target), "name").map((e) => ({ path: e.path, name: e.name })));
     }).catch((e) => { if (current()) { setFolders([]); setFailed(explain(e)); } });
   }, [folder, target]);
+  // The folder pressed goes away with the list it was in: the list holds focus while the next one is read, then its first row.
+  const list = useRef<HTMLElement>(null);
+  const enter = (next: string, leaves: boolean) => { if (leaves) list.current?.focus({ preventScroll: true }); setFolder(next); };
+  useEffect(() => {
+    if (folders && list.current && document.activeElement === list.current) list.current.querySelector("button")?.focus({ preventScroll: true });
+  }, [folders]);
   const here = folder ? leafOf(folder) : "Workspace";
   const samePlace = verb === "Move" && folder === parentOf(target);
   return <Dialog title={`${verb} ${leafOf(target)}`} sub={`Choose where it goes. Nothing is replaced: if the name is taken there, this one gets a number.`} onClose={() => { if (!pending) onClose(); }}
     footer={<><Button disabled={pending} onClick={onClose}>Cancel</Button><Button kind="primary" disabled={pending || samePlace || folders === undefined} onClick={() => onPick(folder)}>{verb === "Move" ? "Move here" : "Copy here"}</Button></>}>
-    <div class="picker-where">{folder && <Button size="sm" icon="up" disabled={pending} onClick={() => setFolder(parentOf(folder))}>Up</Button>}<strong aria-live="polite">In {here}</strong>{folder && <span class="muted">{folder}</span>}</div>
-    <section class="picker-list" aria-label={`Folders in ${here}`}>
+    <div class="picker-where">{folder && <Button size="sm" icon="up" disabled={pending} onClick={() => enter(parentOf(folder), !parentOf(folder))}>Up</Button>}<strong aria-live="polite">In {here}</strong>{folder && <span class="muted">{folder}</span>}</div>
+    <section ref={list} tabIndex={-1} class="picker-list" aria-label={`Folders in ${here}`}>
       {folders === undefined && <p class="muted" role="status">Reading folders…</p>}
-      {folders?.map((f) => <button key={f.path} type="button" class="file-row" disabled={pending} onClick={() => setFolder(f.path)}><span class="ficon tone-folder" aria-hidden="true"><Icon name="folder" size={14} /></span><span class="file-name">{f.name}</span></button>)}
+      {folders?.map((f) => <button key={f.path} type="button" class="file-row" disabled={pending} onClick={() => enter(f.path, true)}><span class="ficon tone-folder" aria-hidden="true"><Icon name="folder" size={14} /></span><span class="file-name">{f.name}</span></button>)}
       {folders?.length === 0 && !failed && <p class="muted">No folders inside {here}.</p>}
     </section>
     {samePlace && <p class="muted" role="status">It is already in this folder.</p>}
