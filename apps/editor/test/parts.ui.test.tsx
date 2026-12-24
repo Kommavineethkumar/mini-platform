@@ -20,7 +20,7 @@ let root: HTMLDivElement;
 const open = async (name: string) => {
   await vi.waitFor(() => expect(root.querySelector(`.trow[title="${name}"]`)).not.toBeNull());
   await act(async () => { must(root.querySelector<HTMLElement>(`.trow[title="${name}"]`)).click(); });
-  await vi.waitFor(() => expect(root.querySelector(`.tabs [aria-selected="true"][title="${name}"]`)).not.toBeNull());
+  await vi.waitFor(() => expect(root.querySelector(`.tabs .tab[data-on="true"][title="${name}"]`)).not.toBeNull());
 };
 const flip = async (on: boolean) => { mocks.settings = { labsParts: on }; await act(async () => { for (const fn of [...mocks.listeners]) fn(mocks.settings); }); };
 const editor = () => must(EditorView.findFromDOM(must(root.querySelector<HTMLElement>(".cm-editor"))));

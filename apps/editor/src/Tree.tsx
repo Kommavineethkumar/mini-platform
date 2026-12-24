@@ -35,13 +35,13 @@ function Level({ dir, depth, p }: { dir: string; depth: number; p: Props }) {
         <span role="status">{st.entries ? "Showing last loaded files. " : ""}{st.error}</span>
         {dir && p.onRetry && <Button size="sm" kind="ghost" label={`Retry reading ${dir}`} onClick={() => p.onRetry?.(dir)}>Retry</Button>}
       </div>}
-      {st.entries?.map((e) => {
+      {st.entries?.map((e, i, all) => {
         const path = join(dir, e.name);
         const isDir = e.kind === "dir";
         const open = isDir && p.expanded.has(path);
         return (
           <div key={path}>
-            <button type="button" class="trow" role="treeitem" data-path={path} aria-expanded={isDir ? open : undefined} aria-current={path === p.active || (isDir && path === p.selectedDir && !p.active) ? "true" : undefined}
+            <button type="button" class="trow" role="treeitem" aria-level={depth + 1} aria-posinset={i + 1} aria-setsize={all.length} data-path={path} aria-expanded={isDir ? open : undefined} aria-current={path === p.active || (isDir && path === p.selectedDir && !p.active) ? "true" : undefined}
               style={{ paddingLeft: 8 + inset(depth) }} onClick={() => (isDir ? (p.onToggle(path), p.onSelectDir(path)) : p.onOpen(path))} title={path}>
               <span class="chev">{isDir && <Icon name={open ? "down" : "right"} size={10} />}</span>
               <Icon name={isDir ? "folder" : fileIcon(e.name)} size={14} />

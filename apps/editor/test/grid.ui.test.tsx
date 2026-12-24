@@ -24,7 +24,7 @@ let root: HTMLDivElement, disk: string, mtime: number;
 const open = async (name: string) => {
   await vi.waitFor(() => expect(root.querySelector(`.trow[title="${name}"]`)).not.toBeNull());
   await act(async () => { must(root.querySelector<HTMLElement>(`.trow[title="${name}"]`)).click(); });
-  await vi.waitFor(() => expect(root.querySelector(`.tabs [aria-selected="true"][title="${name}"]`)).not.toBeNull());
+  await vi.waitFor(() => expect(root.querySelector(`.tabs .tab[data-on="true"][title="${name}"]`)).not.toBeNull());
 };
 const flip = async (on: boolean) => { mocks.settings = { labsGrid: on }; await act(async () => { for (const fn of [...mocks.listeners]) fn(mocks.settings); }); };
 const modeTab = (label: string) => [...root.querySelectorAll<HTMLElement>('[aria-label="View"] [role="tab"]')].find((b) => b.textContent === label);
@@ -154,6 +154,7 @@ it("sorts and filters as a view only, and an edit in the sorted view lands in it
   await act(async () => { filter.value = "ana"; filter.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(shown().map((r) => r[0])).toEqual(["Chair", "Desk, oak"]);
   expect(status()).toContain("2 of 3 rows");
+  expect(root.querySelector('.status [role="status"]')?.textContent).toContain("2 of 3 rows");
   await act(async () => { grid().focus(); });
   await key("Home", { ctrlKey: true });
   await type("Stool");

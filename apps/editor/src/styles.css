@@ -137,7 +137,11 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .review-more .review-ids { margin: 0; }
 
 /* Crisp tab strip: 34px, and taller with larger text */
+/* An empty marker, not `none`: WebKit stops calling it a list when there is none. */
 .ed .tabs {
+  list-style-type: "";
+  margin: 0;
+  padding: 0;
   min-height: calc(34px * var(--text-scale));
   flex: none;
   display: flex;
@@ -168,7 +172,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   max-width: calc(var(--sp-12) * 4);
 }
 .ed .tab:hover { color: var(--ink2); background: var(--c-row-hov-c, var(--hover)); }
-.ed .tab[aria-selected="true"] {
+.ed .tab[data-on="true"] {
   background: var(--ground);
   color: var(--ink);
   font-weight: var(--fw-medium);
@@ -191,7 +195,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* The folder, for open files that share a name. */
 .ed .tab button.name .td { flex: 0 4 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); }
 .ed .tab button.name svg { flex: none; color: var(--faint); }
-.ed .tab[aria-selected="true"] button.name svg { color: var(--ink2); }
+.ed .tab[data-on="true"] button.name svg { color: var(--ink2); }
 .ed .tab .x {
   flex: none;
   width: var(--hit-sm);
@@ -494,7 +498,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 
 @media (forced-colors: active) {
   .ed .qo { border: 1px solid CanvasText; }
-  .ed .trow[aria-current="true"], .ed .qo .res[aria-selected="true"], .ed .fif [aria-selected="true"], .ed .tab[aria-selected="true"] { outline: 1px solid Highlight; }
+  .ed .trow[aria-current="true"], .ed .qo .res[aria-selected="true"], .ed .fif [aria-selected="true"], .ed .tab[data-on="true"] { outline: 1px solid Highlight; }
   .ed .dirty { background: CanvasText; }
 }
 @media (pointer: coarse) { .ed .tab { height: 40px; } .ed .trow { height: 40px; } }

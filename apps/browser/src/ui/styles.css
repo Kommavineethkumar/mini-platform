@@ -331,6 +331,8 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .int-in { max-width: 820px; margin: 0 auto; padding: var(--sp-5) var(--sp-6) var(--sp-8); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-3); }
 .int-in > p, .int-in > div > p[role] { margin: 0; }
 .int-in > div:has(> p[role="alert"]) { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; }
+/* An empty marker, not `none`: WebKit stops calling it a list when there is none. */
+.hist-rows { list-style-type: ""; margin: 0; padding: 0; }
 .hist-row { display: flex; align-items: center; gap: var(--sp-25); height: 34px; padding: 0 var(--sp-2); border-radius: var(--c-row-r, 7px); }
 .hist-row:hover { background: var(--c-row-hov-c, var(--hover)); }
 .hist-row .time { width: 58px; /* style-ok: "12:38 PM" */ flex: none; text-align: end; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }

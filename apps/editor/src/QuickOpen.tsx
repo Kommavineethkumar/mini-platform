@@ -50,6 +50,15 @@ export function QuickOpen({ files, open, truncated, loading, error, onRetry, hel
   const activePath = results[selected]?.path;
   useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); }, [activeId, activePath]);
 
+  // How many files match, said once the typing pauses; the row the arrow keys are on is read by itself.
+  const [found, setFound] = useState("");
+  const asked = q.trim(), count = results.length, waiting = !held && (loading || !!error);
+  useEffect(() => {
+    if (!asked || waiting) return;
+    const t = setTimeout(() => setFound(count === 0 ? "No matching files" : count === 1 ? "1 matching file" : `${count} matching files`), 500);
+    return () => clearTimeout(t);
+  }, [asked, count, waiting]);
+
   const pick = (path: string) => {
     // If typing reached the input before the menu repainted, the old row is not a reviewed result.
     if (dismissed.current || picked.current || composing.current || input.current?.value !== q) return;
@@ -71,7 +80,8 @@ export function QuickOpen({ files, open, truncated, loading, error, onRetry, hel
       <div class="qo" role="dialog" aria-label="Quick open" onKeyDown={key}>
         <div class="qo-in"><Icon name="file" size={14} /><input ref={input} role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={activeId} aria-label="Go to file" placeholder="Go to file by name" value={q} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={(e) => { composing.current = false; changeQuery(e.currentTarget.value); }} onInput={(e) => changeQuery(e.currentTarget.value)} /></div>
         {held && <EmptyPanel size="compact" icon="lock" title={held} attrs={{ "data-access-taken": "quick-open" }} action={onLibrary ? { label: "Open in Library", onClick: onLibrary } : undefined} />}
-        <div ref={list} class="qo-list" id={listId} role="listbox">
+        <div class="sr-only" role="status">{found}</div>
+        <div ref={list} class="qo-list" id={listId} role="listbox" aria-label="Files">
           {results.map((r, n) => {
             const name = basename(r.path), dir = dirname(r.path), off = r.path.length - name.length;
             const pos = new Set(r.positions);

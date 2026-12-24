@@ -191,7 +191,7 @@ function opaquePreviewSource() {
 function ActiveLoadBar() {
   const { loading, progress } = activeLoad.value;
   const page = activeShellPage.value;
-  return <LoadBar loading={loading || !!page?.starting} progress={progress} completion={page?.loadCompletion} />;
+  return <LoadBar loading={loading || !!page?.starting} progress={progress} completion={page?.loadCompletion} title={activeTab.value ? titleOf(activeTab.value) : undefined} />;
 }
 
 const readerExcerpt = (id: string, limit: number) => {
@@ -1558,7 +1558,7 @@ export function Main() {
 
       <div class={`br-card ${tab?.peek ? "br-peek" : ""} ${mode.value === "native" ? "native" : ""} ${agentDriving ? "agent" : tab?.agent ? "agent-held" : ""}`} data-mini-region="off">
         {tab?.peek && <PeekBar tab={tab} />}
-        <div class="br-page" ref={setContainer} data-fill-width={tab?.peek || agentDriving || tab?.agent ? undefined : ""}>
+        <main class="br-page" ref={setContainer} data-fill-width={tab?.peek || agentDriving || tab?.agent ? undefined : ""}>
           {mode.value === "iframe" && Object.keys(iframeSrc.value).map((id) => {
             const src = iframeSrc.value[id];
             const t = src ? findTab(allTabs, id) : undefined;
@@ -1638,7 +1638,7 @@ export function Main() {
           )}
           {info?.elsewhere && web && !covered && tab && <PageNote icon="split" title="This tab is open in another Browser view" action={{ label: "Show it here", run: () => void takePage(tab.id) }}>A page can only be shown once. Move it here to use it in this view.</PageNote>}
           {!tab && <StartPage privateTab={false} onOpen={(u) => goFromStart(null, u)} />}
-        </div>
+        </main>
         {recent.view}
         <div class="quiet-toasts" aria-live="polite">
           {toasts.value.map((t) => (

@@ -66,21 +66,21 @@ export function TrashSheet({ onClose, onRestored }: { onClose: () => void; onRes
   });
 
   const count = items?.length ?? 0;
-  const rows = useRef<HTMLElement>(null);
+  const rows = useRef<HTMLUListElement>(null);
   useListMotion(rows, (items ?? []).map((item) => item.id));
   return <>
     <Sheet title="Trash" sub={items === undefined ? undefined : count === 1 ? "1 item" : `${count} items`} onClose={onClose}
       footer={count > 0 ? <Button kind="danger" icon="trash" disabled={!!busy} onClick={() => setAsking(true)}>Empty Trash…</Button> : undefined}>
       {items === undefined && <p role="status">Reading Trash…</p>}
       {error && <p class="error-note" role="alert">{error}</p>}
-      <section ref={rows} class="checkpoint-list" aria-label="Items in Trash">
-        {items?.map((item) => <article key={item.id} data-flip-key={item.id} class="checkpoint-card trash-card">
+      <section class="checkpoint-list" aria-label="Items in Trash">
+        <ul ref={rows} class="checkpoint-rows">{items?.map((item) => <li key={item.id} data-flip-key={item.id} class="checkpoint-card trash-card">
           <span class="checkpoint-main trash-main"><Icon name={item.kind === "dir" ? "folder" : "file"} /><span>
             <strong>{item.name}</strong>
             <small>From {folderOf(item.from)}{item.kind === "dir" ? "" : ` · ${formatBytes(item.size)}`} · {new Date(item.trashedAt).toLocaleString()}</small>
           </span></span>
           <Button size="sm" disabled={!!busy} label={`Put back ${item.name}`} onClick={() => void putBack(item)}>Put back</Button>
-        </article>)}
+        </li>)}</ul>
         {items !== undefined && !count && !error && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="trash" size={20} /></span><strong>Trash is empty</strong><span>Files and folders you move to Trash wait here until you empty it.</span></div>}
       </section>
     </Sheet>
