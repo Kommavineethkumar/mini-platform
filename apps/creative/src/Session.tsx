@@ -40,6 +40,7 @@ import { addedText, broughtCards, broughtText, lastMarkOf, markTaken } from "./l
 import { HoldMoveSaid, useHoldMove, useHoldMoveLab } from "./HoldCarry";
 import { useLaneLife, useLaneLifeLab } from "./LaneLifeWatch";
 import { ThumbDock, useThumbReachLab } from "./ThumbDock";
+import { copiesOf, copyTargets, inSession, type CopyTarget } from "./copyCards";
 import { NEXT_FAILED, OPEN_NEXT, START_NEXT } from "./nextSession";
 import { NoticeSlot, RENAMED, RENAME_PASSED, RENAME_UNDO_FAILED, UndoNotice, useUndo } from "./undo";
 import { arranged, byPlace, gapAt, NO_PLACES, placeAt, placesAt, placeKey, placesOf, type Places } from "./places";
@@ -2127,7 +2128,7 @@ interface SessionProps {
 const NO_SESSIONS: NonNullable<SessionProps["sessions"]> = [];
 
 /** The cards of one step (a pasted list, last time's actions) that nobody has changed or answered since, as writes that take them off. */
-function untouched(r: Room<Item>, made: readonly { id: string; card: Card }[], me: string): { ops: { op: "del"; id: string }[]; ids: string[]; kept: number } {
+function untouched(r: Pick<Room<Item>, "entries" | "get">, made: readonly { id: string; card: Card }[], me: string): { ops: { op: "del"; id: string }[]; ids: string[]; kept: number } {
   const entries = r.entries(), ops: { op: "del"; id: string }[] = [], ids: string[] = [];
   let kept = 0;
   for (const { id, card } of made) {
@@ -3578,6 +3579,30 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   useEffect(() => { if (picks.ids.size > 0) setSaid(pickedSaid(pickedNow.current.length)); }, [picks]);
   const unpick = useCallback(() => { setPicks(NO_PICKS); setSaid("Nothing is selected"); }, []);
   const picking = picked.length > 0;
+  // Copy to another session (copyCards.ts): the selected cards, in the order they have here, as one step with one Undo.
+  const copyTo = useMemo(() => (picking ? copyTargets(sessions, opening.session) : []), [picking, sessions, opening.session]);
+  const copying = useRef(false);
+  const copyToSession = (to: CopyTarget) => {
+    const r = room, going = pickedNow.current;
+    if (!r || going.length === 0 || copying.current) return;
+    copying.current = true;
+    setSaid("");
+    const scope = r.scope.key, words = cardsText(going.length), made = copiesOf(going, to.kind, me, Date.now()), what = `${words} could not be copied to ${to.title}`;
+    void track(inSession(mini.collab, scope, to.session, (o) => o.batch(made.map((m) => ({ op: "set" as const, id: m.id, value: m.card }))))).then(() => {
+      if (ctxRef.current.room !== r) return;
+      setNotice((n) => (n?.tone === "ok" || n?.what === what ? null : n));
+      offerUndo(r, {
+        text: `${words} copied to ${to.title}`, items: [], failed: `The cards were not taken off ${to.title}`,
+        restore: () => inSession(mini.collab, scope, to.session, async (o) => {
+          const { ops, kept } = untouched(o, made, me.id);
+          if (ops.length > 0) await o.batch(ops);
+          if (kept > 0) setNotice({ text: listKept(kept), tone: "ok" });
+          else setSaid(`${words} taken off ${to.title}`);
+          return ops.length > 0;
+        }),
+      });
+    }, failed(what)).finally(() => { copying.current = false; });
+  };
   useEffect(() => {
     if (!picking) return;
     const onKey = (e: KeyboardEvent) => {
@@ -3983,7 +4008,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             {signalRoom && live && playOn && <PlaySays live={live} room={signalRoom} me={me.id} host={lanesRef} />}
           </div>
           {picking && (
-            <PickedBar count={picked.length} lanes={laneOptions} readonly={rs.readOnly} onMove={act.moveMany} onLabel={act.labelMany} onCopy={act.copyMany} onDelete={act.removeMany} onClear={unpick} />
+            <PickedBar count={picked.length} lanes={laneOptions} readonly={rs.readOnly} sessions={copyTo} onCopyTo={copyToSession} onMove={act.moveMany} onLabel={act.labelMany} onCopy={act.copyMany} onDelete={act.removeMany} onClear={unpick} />
           )}
           {holdLab && writable && <HoldMoveSaid said={hold.said} />}
           {lifeLab && narrow && <span class="sr-only lane-life-said" role="status" aria-live="polite">{life.said}</span>}
