@@ -277,7 +277,7 @@ describe("App with Start", () => {
     expect(root.querySelector("#bd-start-ideas-h")).toBeNull();
     await act(async () => { root.querySelector<HTMLButtonElement>('[data-picture="follow"]')?.click(); });
     await vi.waitFor(() => { expect(root.querySelector(".bd-start")).toBeNull(); });
-    expect(root.textContent).toContain("This is a ready-made app.");
+    expect(root.textContent).toContain("Your app is ready.");
     const kept = await app.store.projects();
     expect(kept.filter((p) => p.name === "Meeting follow-ups")).toHaveLength(1);
   });
