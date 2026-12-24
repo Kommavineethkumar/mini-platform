@@ -12,6 +12,19 @@ Three rules apply to all of them:
 
 Workers call `ctx.cap(capability, op, args)`; views call `mini.cap(...)` or a typed helper such as `mini.kv`. The arguments and results are the same.
 
+### When this computer cannot do it
+
+Mini runs in a window, on a server and on more than one system, and not every one offers everything. Keep the app working where you can, and where you cannot, say so instead of showing a dead button:
+
+```ts
+import { mini, missingHere } from "@mini/sdk";
+
+const [gone] = missingHere(["host.pty"], await mini.capabilities());
+if (gone) showNote(`Needs ${gone.what}. ${gone.why}`);   // "Needs a terminal. That works only in Mini on a computer."
+```
+
+If the app is of no use without it, also list it in the manifest's `requires`, so the Library says it before anyone installs ([manifest](manifest.md)).
+
 ## storage.kv
 
 Key-value storage for your app, namespaced per app **and workspace**, so a person with two workspaces has two separate sets of data. Values are any JSON. Granted automatically.

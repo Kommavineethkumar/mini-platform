@@ -100,7 +100,7 @@ function Menu({ children, onClose, opener, label, align = "left", width = 280, b
 }
 
 /** How much the agent asks before it changes anything. The ids are the stored `Mode` values; the words are what a person reads. */
-const MODE_INFO: Record<Mode, { label: string; sub: string }> = {
+export const MODE_INFO: Record<Mode, { label: string; sub: string }> = {
   ask: { label: "Ask first", sub: "Asks before changing anything" },
   full: { label: "Make changes in Mini", sub: "Changes Mini data; asks for external and destructive" },
   read: { label: "Look only", sub: "Only reads; never changes anything" },
@@ -151,6 +151,8 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
   }, [more]);
   // Outside the hero, Research and Ensemble live in this menu; the button's name says when either is on.
   const extras = hero ? "" : `${s.research ? ", Research on" : ""}${s.ensemble ? `, ${ENSEMBLE_LABEL} on` : ""}`;
+  // A chat's setup (core/setups.ts) is named first: it holds limits the other words cannot show.
+  const setup = s.conv?.bot ? undefined : s.setup?.name;
   const row = (checked: boolean, onPick: () => void, label: string, sub: string, icon?: string) => (
     <button type="button" role="menuitemradio" aria-checked={checked} class="mrow" onClick={() => { onPick(); setOpen(false); }}>
       <span class="l">{icon && <Icon name={icon} size={12} />}{label}<span style={{ flex: 1 }} />{checked && <Icon name="check" size={13} />}</span>
@@ -159,8 +161,8 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
   );
   return (
     <span style={{ position: "relative" }}>
-      <button type="button" ref={opener} class="pick" aria-haspopup="menu" aria-expanded={open} aria-label={`Mode: ${words.label}, ${MODE_INFO[s.mode].label}${extras}`} onClick={() => { setMore(false); setOpen(!open); }}>
-        {hero ? <span class="pick-k">Mode:</span> : <Icon name={words.icon} size={12} />}{words.label}{asks && ` · ${asks}`}<Icon name="down" size={hero ? 13 : 11} />
+      <button type="button" ref={opener} class="pick" aria-haspopup="menu" aria-expanded={open} aria-label={`Mode: ${words.label}, ${MODE_INFO[s.mode].label}${extras}${setup ? `, setup ${setup}` : ""}`} onClick={() => { setMore(false); setOpen(!open); }}>
+        {hero ? <span class="pick-k">Mode:</span> : <Icon name={words.icon} size={12} />}{setup && `${setup} · `}{words.label}{asks && ` · ${asks}`}<Icon name="down" size={hero ? 13 : 11} />
       </button>
       {open && (
         <Menu label="Mode" opener={opener} onClose={() => setOpen(false)}>
@@ -189,6 +191,12 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
               <span class="s">{ENSEMBLE_INFO}{s.session.running ? " Applies to a message that starts a new turn, not to steering this one." : ""}</span>
             </button>
           </>}
+          {!s.conv?.bot && c.setups && (
+            <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); void c.setups.open(); }}>
+              <span class="l"><Icon name="gear" size={12} />{setup ? `Setup: ${setup}` : "Setups…"}</span>
+              <span class="s">Saved choices for one kind of work.</span>
+            </button>
+          )}
         </Menu>
       )}
     </span>
@@ -212,7 +220,7 @@ function familyAndTag(label: string): { name: string; tag?: string } {
 }
 
 /** The one spelling of a model's name: the card, the thread composer, the menu and the button's label all use it. */
-function modelLabel(m: ModelInfo): string {
+export function modelLabel(m: ModelInfo): string {
   return familyAndTag(m.name ?? m.id).name;
 }
 
@@ -340,6 +348,10 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
           </div>}
           <div class="s muted" style={{ fontSize: textPx(11.5), padding: "var(--sp-05) var(--sp-1)", lineHeight: 1.45 }}>{info.sub} Models without reasoning ignore effort; reasoning shows collapsed in the thread.</div>
           <div style={{ height: 1, background: "var(--hair)", margin: "var(--sp-05) 0" }} />
+          {!s.conv?.bot && !!s.conv?.lastRunId && !s.session.running && s.models.length > 1 && typeof c.openModelCheck === "function" && <button type="button" class="mrow" onClick={() => { setOpen(false); void c.openModelCheck(); }}>
+            <span class="l"><Icon name="columns" size={13} />Move to another model…</span>
+            <span class="s">Try your last messages on it before you switch.</span>
+          </button>}
           <button type="button" class="mrow" onClick={() => { setOpen(false); openModelSettings(c); }}>
             <span class="l"><Icon name="gear" size={13} />Model settings…</span>
           </button>

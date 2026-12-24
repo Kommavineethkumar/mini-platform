@@ -18,7 +18,7 @@ export function UpdateStatus({ appId, name, offer, now = Date.now(), mayStart }:
     return (
       <div class="upd-status" data-state="failed" data-testid="update-status">
         <button type="button" class="upd-retry" aria-label={`Retry updating ${name}`} disabled={busy}
-          onClick={(e) => { e.stopPropagation(); if (o && mayStart?.() !== false) void startUpdate(appId, o); }}>{v.pill}</button>
+          onClick={(e) => { e.stopPropagation(); if (o && mayStart?.() !== false) void startUpdate(appId, o, { quiet: "failure" }); }}>{v.pill}</button>
         <span class="upd-still" role="status">{[v.why, v.still].filter(Boolean).join(" ")}</span>
       </div>
     );
