@@ -78,6 +78,9 @@ export interface HostApi {
   orgConfig?(): Promise<{ values: Record<string, unknown>; stale?: boolean } | null>;
 }
 
+/** What the network library said comes after the host's colon ("Could not reach the portal: io: ..."); it says nothing to a person. */
+export const withoutTail = (msg: string): string => msg.replace(/^(Could not reach the portal): .*$/s, "$1. Check your connection, then try again.");
+
 /** What went wrong, in words a person can act on. */
 export function explain(e: unknown, what = "That"): string {
   const code = (e as { code?: string })?.code;
@@ -92,12 +95,15 @@ export function explain(e: unknown, what = "That"): string {
     case "capability_not_declared": return "Dashboard is not allowed to do that. Allow it in the app's settings.";
     case "forbidden": return msg && msg !== "forbidden" ? msg : "Dashboard is not allowed to do that.";
     case "not_found": return "That is no longer there. The app may have been removed.";
-    case "worker_error":
-    case "upstream_error": return msg;
+    case "worker_error": return msg;
+    case "upstream_error": return withoutTail(msg);
     case "unsupported_role": return "That is not available on this Mini.";
     default: return msg || "Something went wrong. Try again.";
   }
 }
+
+/** Why an app's widget could not be read, when Mini has what it showed before: in words, or nothing for a program's own message. */
+export const whyNotRead = (error: string | undefined): string => (/^Sign in again\b/.test(error ?? "") ? "You are signed out." : /^Could not reach the portal\b/.test(error ?? "") ? "Could not reach the portal." : "Couldn't refresh.");
 
 export const asDashError = (e: unknown): DashError => (e instanceof DashError ? e : new DashError((e as { code?: string })?.code ?? "internal", explain(e)));
 
