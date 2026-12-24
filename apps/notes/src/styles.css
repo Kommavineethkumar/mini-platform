@@ -13,6 +13,9 @@ body { overflow: hidden; background: var(--ground); }
 /* The pill's own border tells its states apart (dashed, double), so it stays; drawn in the chip's hairline weight it no longer
    reads as a second, darker outline around a chip. */
 .notes .notes-head .collab-pill:not([aria-expanded="true"]) { border-color: var(--hair3); }
+/* When you can edit, which is nearly always, it is the same quiet button every other app has. */
+.notes .notes-head .collab-pill[data-compact][data-state="edit"]:not([data-offline], [aria-expanded="true"]) { border-color: transparent; background: transparent; }
+.notes .notes-head button.collab-pill[data-compact][data-state="edit"]:not([data-offline]):hover { background: var(--hover); }
 .notes .own-notes { justify-content: space-between; }
 .notes .own-words { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
 .notes .own-words svg { flex: none; }
