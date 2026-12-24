@@ -123,6 +123,12 @@ it("a change suggested to a shared app opens Builder's box once, not each time i
   expect(restingParams("dev.mini.builder", { ...sent, project: "p1" })).toEqual({ project: "p1" });
 });
 
+it("a booking from a page, with its code, is not kept with the pane of Trips or in anything saved", () => {
+  const sent = { intent: "pick.booking", data: { title: "Your trip", url: "https://air.example/trip", bookings: [{ type: "flight", title: "Flight AI 121", code: "HX7K2P" }] }, from: "dev.mini.browser" };
+  expect(withoutHandoff("dev.mini.trips", sent)).toBeUndefined();
+  expect(restingParams("dev.mini.trips", { ...sent, trip: "t1" })).toEqual({ trip: "t1" });
+});
+
 describe("a link to put on a task is asked about once", () => {
   const BOARD = "dev.mini.teamboard";
   const link = { intent: "task.link", data: { title: "plan.md", back: { view: "main", params: { path: "docs/plan.md" } } }, from: "dev.mini.files" };

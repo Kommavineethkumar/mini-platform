@@ -1,5 +1,6 @@
 // "Search saved pages" and "Show new posts" in Mini's launcher (`launcher.commands` in the manifest, CONTRACT § 5 "Launcher screens"):
 // each with what can be done with it. Data only: Mini draws it. Pure.
+import { localDay } from "@mini/sdk/days";
 import type { LauncherAction, LauncherAnswer, LauncherItem } from "@mini/types";
 import { cadenceWords, orderQuietFirst, readingTime } from "./core/cadence";
 import { watchedFirst } from "./core/chosen";
@@ -22,7 +23,6 @@ const siteActions = (url: string): LauncherAction[] => (!url || url.length > URL
   { do: "link", title: "Open on its site", icon: "globe", url },
   { do: "copy", title: "Copy address", icon: "copy", key: "Mod+Shift+C", text: url },
 ]);
-const day = (at: number): string => new Date(at).toISOString().slice(0, 10);
 
 /** What it is and how long, for something to watch or to hear. */
 const playsTags = (p: Plays) => [{ text: KIND[p.kind] }, ...(p.seconds !== undefined ? [{ text: lengthText(p.seconds) }] : [])];
@@ -39,7 +39,7 @@ function pageItem(p: SavedPage, line?: string, find?: string): LauncherItem {
   return {
     id: p.id, title: oneLine(p.title, 200) || "Untitled", ...(oneLine(p.site, 100) ? { subtitle: oneLine(p.site, 100) } : {}), icon: "bookmark",
     tags: p.plays ? playsTags(p.plays) : state ? [{ text: state }] : [],
-    detail: { text: excerpt, facts: [{ label: "Saved", value: day(p.savedAt) }, ...(p.plays ? (p.plays.seconds !== undefined ? [{ label: "Length", value: lengthText(p.plays.seconds) }] : []) : time ? [{ label: "Time to read", value: time }] : [])] },
+    detail: { text: excerpt, facts: [{ label: "Saved", value: localDay(p.savedAt) }, ...(p.plays ? (p.plays.seconds !== undefined ? [{ label: "Length", value: lengthText(p.plays.seconds) }] : []) : time ? [{ label: "Time to read", value: time }] : [])] },
     actions: [
       { do: "open", title: p.plays ? "Open in Articles" : "Read page", icon: "reader", view: "main", params: openSaved(p.id, find) },
       ...(p.plays ? playsActions(p.plays, p.url) : siteActions(p.url)),
