@@ -139,6 +139,13 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
 /* A count that may pop when it changes needs a box to scale. */
 .portal-count { display: inline-block; }
 
+/* A sheet or dialog that is taller than the window scrolls; its parts keep their height. Without this a tab strip, a table or a list
+   with its own scroll was squeezed to a line, so a project's tabs were gone on a phone. */
+:is(.mini-sheet, .mini-dialog) > .db > * { flex-shrink: 0; }
+/* A sheet with more below fades its foot with a mask, and a mask cuts off a dialog opened from inside the sheet: its title was gone
+   on a phone. While a dialog is open over the sheet, there is no fade. */
+.mini-sheet > .db:has(.mini-dialog) { -webkit-mask-image: none; mask-image: none; }
+
 .portal-toolbar {
   display: flex;
   gap: var(--sp-2);
