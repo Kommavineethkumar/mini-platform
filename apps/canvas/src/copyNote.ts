@@ -17,6 +17,7 @@
 import type { SourceRef } from "@mini/sdk";
 import type { CopyLine } from "./copies";
 import { sourceLine } from "./boardWords";
+import { line } from "./handoff";
 import { inOrder, type After, type OtherEdit, type OtherSide } from "./inStep";
 import type { ShapeId } from "./model";
 
@@ -152,7 +153,7 @@ export function readNote(text: string, o: { title: string | null }): NoteRead {
   const first = raw[i], top = first ? HEADING.exec(first.text) : null;
   if (first && o.title !== null) {
     const says = top ? top[2] ?? "" : first.text;
-    if ((top && /^ {0,3}#[ \t]/.test(first.text)) || (says.trim() && sameInNote(says) === sameInNote(heading(o.title)) && (top || blank(i + 1) || i + 1 >= raw.length))) {
+    if ((top && /^ {0,3}#[ \t]/.test(first.text)) || (says.trim() && (sameInNote(says) === sameInNote(heading(o.title)) || line(unset(says)) === o.title) && (top || blank(i + 1) || i + 1 >= raw.length))) {
       const w = row(i, top ? (top[1] ?? "").length : 0), end = w.from + (top ? (top[2] ?? "").trim().length : w.words.length);
       groups[0] = { key: "g0", title: text.slice(w.from, end) || null, from: first.at, to: first.next, words: [w.from, end] };
       i++;
@@ -215,8 +216,13 @@ export function readNote(text: string, o: { title: string | null }): NoteRead {
 
 /** The note as inStep.ts compares it. Its words are plain: the marks that set them stay in the note. */
 export const noteSide = (note: NoteRead): OtherSide => ({
-  groups: note.groups.map((g) => ({ key: g.key, title: g.title === null ? null : unset(g.title) })),
-  lines: note.blocks.map((b) => ({ key: b.key, group: b.group, words: b.kind === "apart" ? b.words : b.words.split("\n").map(unset).join("\n"), ...(b.kind === "apart" ? { apart: true } : {}) })),
+  // A frame's name is one line, so a heading is read as one; a heading with no words of its own has no name to compare.
+  groups: note.groups.map((g) => ({ key: g.key, title: g.title === null ? null : line(unset(g.title)) || null })),
+  lines: note.blocks.map((b) => {
+    const words = b.kind === "apart" ? "" : b.words.split("\n").map(unset).join("\n");
+    // An item that is only a picture has no words to put on a sticky either.
+    return sameInNote(words) ? { key: b.key, group: b.group, words } : { key: b.key, group: b.group, words: b.words, apart: true };
+  }),
 });
 
 // ------------------------------------------------------------------ changing it

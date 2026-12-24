@@ -79,6 +79,8 @@ export interface Change {
   blocked?: "long";
   /** Gone from one side, while the other changed its words since. */
   edited?: boolean;
+  /** New in a part of the note that was not laid out on the board (noteToBoard.ts `inPart`). */
+  outside?: boolean;
 }
 
 /** What was chosen: a change that is not here is left. For `both`, whose words (or place) are kept. */
@@ -189,7 +191,8 @@ function pairLines(base: readonly Line[], other: readonly Placed[], boardNow: Re
     const list = os.filter((o) => known.has(keyO.get(o.key) ?? ""));
     for (const [i, j] of inOrder(bs, list, equal)) put(bs[i] as Line, list[j] as Placed);
   };
-  for (const [place, bs] of baseIn) { const os = otherIn.get(place) ?? []; run(bs, os); anywhere(leftB(bs), leftO(os)); }
+  // Lines before what stands apart: a picture named "Map" is not the line "Map" beside it.
+  for (const [place, bs] of baseIn) { const os = otherIn.get(place) ?? [], rows = os.filter((o) => !o.apart); run(bs, rows); anywhere(leftB(bs), leftO(rows)); run(leftB(bs), leftO(os)); anywhere(leftB(bs), leftO(os)); }
   run(leftB(), leftO());
   anywhere(leftB(), leftO());
   // Both sides were given the same new words, or the last look was cut short before it was kept.
@@ -222,23 +225,31 @@ function pairGroups(i: InStepInput, same: (w: string) => string, baseLines: read
   const known = new Set(was.map((f) => f.id)), added = [...heads].filter(([id]) => !known.has(id) && id !== i.top).map(([id, words]) => ({ id, words }));
   const now = was.flatMap((f) => { const words = heads.get(f.id); return words === undefined ? [] : [{ id: f.id, words }]; });
   const left = () => groups.filter((g) => !out.has(g.key)), free = <T extends { id: ShapeId }>(list: readonly T[]) => list.filter((f) => !used.has(f.id));
+  // Several headings with one name and fewer frames with it (only one was laid out): the one that has a frame's lines is that frame's.
+  const linesIn = by(i.other.lines, (l) => l.group), saysIn = (key: string) => new Set((linesIn.get(key) ?? []).map((l) => same(l.words)));
+  for (const f of was) {
+    const twins = groups.filter((g) => same(g.title ?? "") === same(f.words));
+    if (twins.length < 2 || was.filter((x) => same(x.words) === same(f.words)).length >= twins.length) continue;
+    const mine = baseLines.filter((l) => l.frame === f.id).map((l) => same(l.words)), best = twins.filter((g) => !out.has(g.key)).map((g) => { const theirs = saysIn(g.key); return { g, n: mine.filter((w) => theirs.has(w)).length, more: theirs.size }; }).sort((p, q) => q.n - p.n || p.more - q.more)[0];
+    if (best && (best.n || !mine.length)) put(f, best.g);
+  }
   for (const list of [was, now, added]) {
     const fs = free(list), gs = left();
     for (const [a, b] of inOrder(fs, gs, (f, g) => same(f.words) === same(g.title ?? ""))) put(fs[a] as { id: ShapeId }, gs[b] as OtherGroup);
     for (const f of free(list)) { const g = left().find((x) => same(x.title ?? "") === same(f.words)); if (g) put(f, g); }
   }
   // A renamed one is known by what still stands under it.
-  const under = by(i.other.lines, (l) => l.group), shares: { f: { id: ShapeId }; g: OtherGroup; n: number }[] = [];
+  const under = by(i.other.lines, (l) => l.group), shares: { f: { id: ShapeId }; g: OtherGroup; n: number; more: number }[] = [];
   for (const f of free(was)) {
     const mine = counted(baseLines.filter((l) => l.frame === f.id).map((l) => same(l.words))), size = [...mine.values()].reduce((n, x) => n + x, 0);
     for (const g of left()) {
       const theirs = counted((under.get(g.key) ?? []).map((l) => same(l.words)));
       let n = 0;
       for (const [k, c] of mine) n += Math.min(c, theirs.get(k) ?? 0);
-      if (n && n * 2 >= size) shares.push({ f, g, n });
+      if (n && n * 2 >= size) shares.push({ f, g, n, more: under.get(g.key)?.length ?? 0 });
     }
   }
-  for (const s of shares.sort((p, q) => q.n - p.n)) if (!used.has(s.f.id) && !out.has(s.g.key)) put(s.f, s.g);
+  for (const s of shares.sort((p, q) => q.n - p.n || p.more - q.more)) if (!used.has(s.f.id) && !out.has(s.g.key)) put(s.f, s.g);
   byLikeness(free(was), left().map((g) => ({ ...g, words: g.title ?? "" })), EDITED.between, (f, g) => put(f, g));
   for (const g of left()) out.set(g.key, `+${g.key}`);
   return out;

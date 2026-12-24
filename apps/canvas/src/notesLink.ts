@@ -8,6 +8,7 @@ import { appAway, rec, sentence as words, type CopyWay, type OtherNow, type Othe
 import { NOTE_WORDS } from "./copyWords";
 import { APP_ID, APP_NAME } from "./handoff";
 import { compare, nextBase, otherEdits } from "./inStep";
+import { inPart } from "./noteToBoard";
 
 export const NOTE_CREATE = "notes.create.v1", NOTE_GET = "notes.get.v1", NOTE_UPDATE = "notes.update.v1";
 const NOTE_MS = 15_000;
@@ -97,7 +98,7 @@ export const noteWay: CopyWay = {
   write: (read, title, frame) => writeNote(title, read.groups, frame),
   beside(copy, now, read, holds) {
     const note = linesOf(now, copy.frame ? copy.lines.find((l) => l.shape === copy.frame)?.words ?? copy.title : copy.title);
-    const step = compare({ base: copy.lines, board: read.lines, other: noteSide(note), top: copy.frame, same: sameInNote, holds });
+    const step = inPart(compare({ base: copy.lines, board: read.lines, other: noteSide(note), top: copy.frame, same: sameInNote, holds }), copy.part);
     return {
       step, words: note.blocks.filter((b) => b.kind !== "apart").map((b) => b.words), after: (picks, made) => nextBase(step, picks, made),
       edit: (picks, items) => ({ text: editNote(note, otherEdits(step, picks), (id) => items.get(id) ?? null) }),

@@ -118,6 +118,27 @@ read with the Editor's `editor.read.v1`, after Files said which revision it has:
 Files refuses the change. Without the Editor the panel says that it is needed. `docs/CHANGE_REQUESTS.md` (`files-csv-text`) asks Files for the
 text; Canvas takes it from there as soon as it is answered. Files keeps its own copy of the file before each write.
 
+## A note laid out on a board
+
+"Lay out a note…" (More, and the command menu) starts from the other end. A small dialog lists the newest notes, or those with the words
+typed; choosing one shows what would come, and one button puts it on the board (`useLayNote.tsx`, `LayNote.tsx`, `noteList.ts`).
+
+* **One frame around the rest.** The note becomes one frame with its name. In it stands a frame for each heading, whatever its level, and a
+  sticky for each line; what comes before the first heading is in the outer frame itself. So the pair is one frame and one note, and the
+  mark, the sheet and the comparison are the ones above. There is no title text beside it: the frame's name says it.
+* **The same reading as the comparison** (`apps/canvas/src/noteToBoard.ts` uses `readNote` and `noteSide`), so right after it nothing
+  differs. A long text, a table, code and a picture stay in the note, as the sheet leaves them unticked. Ticks stay there too.
+* **A part of a note.** One heading can be laid out alone, with the headings inside it, and past 150 stickies or 40 headings the rest stays.
+  The record then names the frames that hold all of their heading (`part`). A new line anywhere else in the note is offered in the sheet, not
+  ticked and not counted, or the mark would tell of everything the person chose to leave.
+* **Once on a board.** A note whose frame is on this board, or that is the whole board's note, is shown there and not put on it again. After
+  an Undo its record finds no frame, so nothing is shown or read and it can be laid out again; Redo brings the frame and the mark back.
+* The board is written first, then the record. If this device cannot keep the record, the notice says that the two are not in step.
+
+A frame inside another that grows for a new line moves what stands under it down and grows the frame around it (`copyBoard.ts` `makeRoom`).
+When two headings have one name and only one of them has a frame, the one that has the frame's lines is taken for it. Two that are both empty
+cannot be told apart.
+
 ## What never leaves
 
 Who wrote what, comments, votes and speaker notes are in neither. The note's id, the file's path, their titles and what is written there that

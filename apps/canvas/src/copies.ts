@@ -54,6 +54,8 @@ export interface BoardCopy {
   table?: CopyColumns;
   /** A fingerprint of what the board showed then (a picture, slides). */
   drawn?: string;
+  /** Only a part of the note was laid out on the board (noteToBoard.ts): the frames that hold all of their heading. */
+  part?: ShapeId[];
 }
 
 /** The kinds that are kept in step both ways, in the order they are shown. */
@@ -91,10 +93,13 @@ function readCopy(v: unknown): BoardCopy | null {
   // The same for a table whose columns cannot be told: every one of its lines would look changed.
   const table = c.kind === "table" && c.table !== undefined ? readColumns(c.table) : undefined;
   if (table === null) return null;
+  // Without its part, what was left in the note on purpose would be told as changes.
+  if (c.part !== undefined && !(Array.isArray(c.part) && c.part.length <= COPIES_LIMITS.lines && c.part.every(shape))) return null;
   return {
     id: c.id, board: c.board, workspace: c.workspace, frame: c.frame, kind: c.kind as CopyKind, ref: c.ref, title: c.title, at: c.at, stamp: c.stamp, lines,
     ...(table ? { table } : {}),
     ...(text(c.drawn, 200) ? { drawn: c.drawn } : {}),
+    ...(c.part ? { part: c.part as ShapeId[] } : {}),
   };
 }
 

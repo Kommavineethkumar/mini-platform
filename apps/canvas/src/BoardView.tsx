@@ -119,6 +119,8 @@ export interface BoardViewProps {
   tasks?: Pick<import("./MakeTask").BoardTasks, "row" | "dialog">;
   /** A frame or the board kept as a note or a table (useCopies.tsx, Labs): its sheet, notice and quiet line, and the Export rows. */
   copies?: import("./useCopies").Copies;
+  /** "Lay out a note…" (useLayNote.tsx, Labs): its row in More and its dialog. */
+  layNote?: import("./useLayNote").LayNoteParts;
   /** Peek (Labs): the whole board while Z is held, with where letting go lands. */
   peek?: import("preact").ComponentChild;
   /** Board timer (Labs): the clock in the corner. */
@@ -758,6 +760,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     { label: "Zoom out", icon: "minus", run: () => zoomBy(1 / 1.25) },
   ] : [];
   if (selection.length) moreRest.unshift(...starting);
+  if (p.layNote?.row) moreRest.push(p.layNote.row);
   if (p.overview) { const ov = p.overview; moreRest.push({ label: "Overview", icon: "map", check: ov.on, run: () => ov.set(!ov.on) }); }
   moreRest.push(
     { label: "Board history", icon: "history", disabled: !past.available, run: past.show },
@@ -1154,6 +1157,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {nav.overlay}
       {p.tasks?.dialog}
       {p.copies?.dialog}
+      {p.layNote?.dialog}
       {mermaid.overlay}
       {past.overlay}
       {diagram.overlay}
