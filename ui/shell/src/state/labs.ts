@@ -233,6 +233,7 @@ export type LabId =
   | "fanout"
   | "fanoutcreative"
   | "togetherbuilder"
+  | "appsends"
   | "molt"
   | "trailcanvas"
   | "trailcreative"
@@ -299,6 +300,7 @@ export type LabId =
   | "relatednotes"
   | "followup"
   | "notetables"
+  | "tableask"
   | "notepictures"
   | "comparefiles"
   | "foldernote"
@@ -1968,6 +1970,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: NOTES_APP, key: "labsNoteTables" },
   },
   {
+    id: "tableask",
+    name: "Ask a table in a note",
+    sentence: "In Preview, press a table's heading to sort it, read what its number columns add up to, and ask it something in plain words. The answer opens under the table, and one press keeps it in the note. Looking never changes the note, and no model is called.",
+    where: "Open note: Preview, under a table",
+    switch: { kind: "app", app: NOTES_APP, key: "labsTableAsk" },
+  },
+  {
     id: "asknotes",
     name: "Ask your notes",
     sentence: "Ask a question in the search box and get an answer made only from your notes, each sentence beside the line it came from. When they don't say, it says so. Your question and the lines that may answer it go to the model you chose in Settings › Models, only when you ask.",
@@ -3162,6 +3171,16 @@ export const LABS: readonly Lab[] = [
     where: "Builder: beside Send in the chat",
     switch: { kind: "app", app: BUILDER_APP, key: "labsAskAbout" },
     comesWith: "nocode",
+  },
+  // Apps that add to your other apps (docs/design/builder-app-sends.md): Builder's model is told about `mini.send`, with which an app
+  // hands a task, a note or an event to another app through this shell's own chooser. Off: a new app cannot have it, and one that
+  // has it already keeps it (apps/builder/src/core/app/sends.ts).
+  {
+    id: "appsends",
+    name: "Apps that add to your other apps",
+    sentence: "In Builder, ask for an app whose buttons add a task to Board or save a note in Notes. Each time you press one, Mini shows what is sent and which app takes it, and nothing is added until you confirm. An event opens in Schedule, filled in, for you to save. An app that has such a button keeps it when you turn this off.",
+    where: "Builder: ask for it, like \"a button that adds this to my tasks\"",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsSends" },
   },
   // Every size at once (docs/design/builder-sizes.md): Builder's Device size switch gains All, which shows the app at phone,
   // tablet and wide side by side, says under each whether it fits, and offers a fix. Off: no All (apps/builder/src/core/sizes.ts).
