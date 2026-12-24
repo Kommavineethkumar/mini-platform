@@ -1,6 +1,6 @@
 // What other parts of Mini show of the trips: the "Next trip" widget and the launcher's "Open a trip". Data only: Mini draws it. Pure.
 import type { LauncherAction, LauncherAnswer, LauncherItem, WidgetData } from "@mini/types";
-import type { Booking, PackItem, TripRow } from "./core";
+import { isAhead, isTheirs, type Booking, type PackItem, type TripRow } from "./core";
 import { addDays, dayTitle, daysBetween } from "./days";
 import { progressText, type Progress } from "./packs";
 import { byStart, isOver, type Entry } from "./plan";
@@ -15,7 +15,7 @@ const WIDGET_PACK = 12;
 const CODES_MAX = 5;
 
 /** One trip with what a glance at it needs. */
-export interface Glimpse { row: TripRow; next: Entry[]; packing: Progress; bookings: Booking[]; toPack: PackItem[] }
+export interface Glimpse { row: TripRow; next: Entry[]; packing: Progress; bookings: Booking[]; toPack: (PackItem & { /** On the list of a shared trip, which only the open app changes. */ forAll?: true })[] }
 
 /** "Today, 09:30", "Fri 14 May". */
 export function whenOf(e: Pick<Entry, "day" | "time">, today: string): string {
@@ -26,7 +26,7 @@ export function whenOf(e: Pick<Entry, "day" | "time">, today: string): string {
 const facts = (...parts: (string | undefined)[]): string => parts.filter(Boolean).join(" · ");
 
 export function nextWidget(g: Glimpse | null, today: string): WidgetData {
-  if (!g || g.row.status === "past") return { kind: "empty", title: "Next trip", empty: { text: "No trip coming up. Open Trips to plan one." }, glance: { text: "No trip coming up", icon: "map" } };
+  if (!g || !isAhead(g.row)) return { kind: "empty", title: "Next trip", empty: { text: "No trip coming up. Open Trips to plan one." }, glance: { text: "No trip coming up", icon: "map" } };
   const { row, next, packing } = g;
   const open = (tab: string) => ({ app: APP, view: "main", params: { trip: row.id, tab } });
   const items: NonNullable<WidgetData["items"]> = next.slice(0, WIDGET_ENTRIES).map((e) => ({
@@ -41,7 +41,7 @@ export function nextWidget(g: Glimpse | null, today: string): WidgetData {
       kind: "progress", title: row.name, progress: { value: packing.packed, max: packing.total, label: facts("packed", row.when.toLowerCase()) }, glance, ...add,
       items: [...items.slice(0, 1), ...g.toPack.slice(0, WIDGET_PACK).map((p) => ({
         id: `pack-${p.id}`, title: p.amount > 1 ? `${p.amount} ${p.name}` : p.name, open: open("packing"),
-        action: { id: "trips.packing.tick.v1", label: "Packed", icon: "check", input: { trip: row.id, items: [p.id], packed: true }, done: "Packed", undo: { id: "trips.packing.tick.v1", input: { trip: row.id, items: [p.id], packed: false } } },
+        ...(p.forAll ? {} : { action: { id: "trips.packing.tick.v1", label: "Packed", icon: "check", input: { trip: row.id, items: [p.id], packed: true }, done: "Packed", undo: { id: "trips.packing.tick.v1", input: { trip: row.id, items: [p.id], packed: false } } } }),
       }))],
     };
   }
@@ -59,7 +59,7 @@ function item(g: Glimpse, today: string, codes: boolean): LauncherItem {
   const copies = g.bookings.filter((b) => b.code && !isOver(b, today)).sort(byStart).slice(0, CODES_MAX)
     .map((b): LauncherAction => ({ do: "copy", title: `Copy the code for ${b.title}`.slice(0, 80), icon: "copy", text: b.code ?? "", section: "Booking codes" }));
   const rows = [
-    ["When", row.dates ?? row.when], ["Places", row.places], ["Next", next && facts(next.text, whenOf(next, today))],
+    ["When", row.dates ?? row.when], ["Places", row.places], ["Shared", row.shared && `With ${row.shared.with}, by ${row.shared.mine ? "you" : row.shared.by}`], ["Next", next && facts(next.text, whenOf(next, today))],
     ["Packing", packing.total ? progressText(packing) : undefined],
   ] as const;
   return {
@@ -71,9 +71,9 @@ function item(g: Glimpse, today: string, codes: boolean): LauncherItem {
 
 /** The trips to open, the one that is on or next first. Codes are only for the person who presses, never for an agent that asks. */
 export function openScreen(all: readonly Glimpse[], today: string, codes: boolean): LauncherAnswer {
-  const part = (title: string, past: boolean) => ({ title, items: all.filter((g) => (g.row.status === "past") === past).map((g) => item(g, today, codes)) });
+  const part = (title: string, of: (r: TripRow) => boolean) => ({ title, items: all.filter((g) => of(g.row)).map((g) => item(g, today, codes)) });
   return {
-    screen: "list", placeholder: "Which trip?", sections: [part("Coming up", false), part("Past", true)].filter((s) => s.items.length),
+    screen: "list", placeholder: "Which trip?", sections: [part("Coming up", isAhead), part("Shared with you", (r) => isTheirs(r) && r.status !== "past"), part("Past", (r) => r.status === "past")].filter((s) => s.items.length),
     empty: { title: "No trips yet", text: "Open Trips to plan the first one." },
   };
 }

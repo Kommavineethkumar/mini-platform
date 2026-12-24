@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, ErrorNote, Icon, IconButton, MenuItem, SETTLE_SM, Skeleton, useSettle } from "@mini/kit";
 import { RAW_ID, TABLE_ID, typeName, type ViewDef, type ViewSpec } from "../core/views";
+import { errorText } from "../core/lang/errors";
 import { tableText } from "../core/tableText";
 import type { Services } from "../services";
 import type { Inspect } from "./BasicViews";
@@ -58,7 +59,7 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
     const k = key(shown);
     Promise.resolve().then(() => shown.build(pane.value)).then(
       (spec): Built => ({ spec }),
-      (e): Built => ({ error: e instanceof Error ? e.message : String(e) }),
+      (e): Built => ({ error: errorText(e) }),
     ).then((result) => {
       cache.current.set(k, result);
       if ("error" in result && shown.id !== RAW_ID) {
@@ -90,7 +91,7 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
   // What the view holds as a table, in the order and with the search the person has on it.
   const shownRows = useRef<Extract<ViewSpec, { kind: "table" }>["rows"]>();
   const spec = built && "spec" in built ? built.spec : undefined;
-  const asTable = !spec ? undefined : spec.kind === "table" ? spec : spec.kind === "bars" || spec.kind === "treemap" || spec.kind === "graph" ? toTable(spec) : undefined;
+  const asTable = !spec ? undefined : spec.kind === "table" ? spec : spec.kind === "bars" || spec.kind === "treemap" || spec.kind === "graph" || spec.kind === "line" ? toTable(spec) : undefined;
   const [said, setSaid] = useState("");
   useEffect(() => { if (!said) return; const t = setTimeout(() => setSaid(""), 4000); return () => clearTimeout(t); }, [said]);
   const copyTable = async () => {

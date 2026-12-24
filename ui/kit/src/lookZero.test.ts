@@ -176,6 +176,9 @@ const ADDED_RULES: readonly string[] = [
   // Room for both initials under the next person, and for the lock beside its words.
   ".presence-stack > li:has(+ li .peer-chip) .peer-chip{padding-inline-end: 10px;}",
   ".collab-pill:not([data-compact]) .collab-pill-icon:has(> .collab-pill-badge){margin-inline-end: var(--sp-1);}",
+  // The compact team button rests as quietly as the icons beside it.
+  '.collab-pill[data-compact][data-state="edit"]:not([data-offline], [aria-expanded="true"]){border-color: transparent;background: transparent;}',
+  'button.collab-pill[data-compact][data-state="edit"]:not([data-offline]):hover{background: var(--hover);}',
   // A vertical step's name is level with its mark; the line under a loading title is centred like the title.
   '.stepper[data-orientation="vertical"] .step-label{padding-top: max(0px, calc((var(--sp-5) - 1lh) / 2));}',
   ".flow-state-load .es{text-align: center;}",
@@ -238,6 +241,10 @@ const ADDED_RULES: readonly string[] = [
   ".live-react:active{background: var(--press);}",
   ".mini-num-steps button:active:not(:disabled){background: var(--press);}",
   ".mini-trail-story-toggle:active{background: var(--press);}",
+  // A toast's title is cut on its own, so a long name never takes the detail line's place (tokens.css).
+  ".mini-toast .tl{overflow: hidden;display: -webkit-box;-webkit-line-clamp: 2;-webkit-box-orient: vertical;}",
+  ".mini-toast.acts .tl{-webkit-line-clamp: 3;}",
+  ".mini-toast .tt:has(> .tl), .mini-toast.acts .tt:has(> .tl){display: block;}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

@@ -24,7 +24,7 @@ const KNOWN = {
   "island.mode": true, "island.dock": true, "island.start": true, "island.state": true, "island.act": true, "island.hold": true,
   "link.hello": true, "link.bye": true, "link.ping": true, "link.publish": true, "link.call": true, "link.result": true,
   "link.status": true, "link.data": true,
-  "collab.scope": true, "collab.scope.get": true, "collab.local": true, "collab.status": true, "collab.mode": true, announce: true, "app.error": true,
+  "collab.scope": true, "collab.scope.get": true, "collab.local": true, "collab.status": true, "collab.mode": true, announce: true, "app.error": true, unsaved: true,
   "toolbar.state": true, "toolbar.omnibox": true, "shell.key": true, "shell.hyper": true, "shell.keys": true, "shell.runkeys": true, "shell.run": true, "shell.recents": true, "shell.labkey": true, "shell.chords": true, "shell.glide": true, "shell.dismiss": true, "calls.show": true, "calls.open": true, "calls.tile": true, "shell.chrome": true, "shell.busy": true, "shell.swipes": true, "shell.swipe": true, "ink.watch": true, "ink.stroke": true, "tail.watch": true, "tail.at": true,
   "point.at": true, "point.end": true, "point.part": true, "point.list": true, "point.parts": true, "point.hold": true, "point.held": true, "point.focus": true, "point.focused": true,
   "bar.preview": true, "bar.preview.end": true, "bar.preview.shown": true, "bar.fill": true, "bar.fill.shown": true,
@@ -34,7 +34,7 @@ const KNOWN = {
   "layoutEdit.ready": true, "layoutEdit.selected": true, "layoutEdit.change": true, "layoutEdit.changes": true, "layoutEdit.regions": true, "layoutEdit.key": true,
   "layoutEdit.sites": true, "layoutEdit.sitesWanted": true, "layoutEdit.siteRevert": true, "layoutEdit.siteEdit": true, "layoutEdit.page": true,
   "overlay.rects": true, "overlay.live": true, "webview.bounds": true, "webview.bounds.clear": true,
-  "beside.list": true, "beside.list.result": true, "beside.note": true,
+  "beside.list": true, "beside.list.result": true, "beside.note": true, "pages.into": true,
 } satisfies Record<BridgeMessage["type"], true>;
 const known = (t: string) => t in KNOWN;
 

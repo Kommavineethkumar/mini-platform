@@ -35,6 +35,14 @@ describe("other host data", () => {
     const r = parseRequests([{ id: "r1", kind: "action", summary: "Run it", risk: "high", status: "pending", actor: { kind: "agent" }, createdAt: 5 }, { id: "r2", status: "allowed" }, { nope: 1 }]);
     expect(r).toEqual([{ id: "r1", kind: "action", summary: "Run it", risk: "high", appId: undefined, actorName: "Agent", createdAt: 5 }]);
   });
+  it("names an app that asks by its name, never by its id", () => {
+    const [mine, theirs] = parseRequests([
+      { id: "r1", summary: "dev.mini.checkin wants to create a team board task (Board)", actor: { kind: "app", appId: "dev.mini.checkin" }, createdAt: 5 },
+      { id: "r2", summary: "com.acme.notes wants to create a note (Notes)", actor: { kind: "app", appId: "com.acme.notes" }, createdAt: 5 },
+    ]);
+    expect([mine?.summary, mine?.actorName]).toEqual(["Check-ins wants to create a team board task (Board)", "Check-ins"]);
+    expect(theirs?.summary).toBe("Notes (not from Mini) wants to create a note (Notes)");
+  });
   it("reads the host card's Agent ID (Labs) and drops a malformed one", () => {
     const SIGNS_IN = "Signs in to tickets with its own agent ID (agent/dev.mini.agent)";
     const row = (agentId?: unknown) => ({ id: "r1", kind: "action", summary: "Create a ticket", risk: "medium", status: "pending", actor: { kind: "agent" }, createdAt: 5,
@@ -59,6 +67,8 @@ describe("other host data", () => {
     const [a] = parseActivity({ events: [{ id: "e1", at: 9, kind: "action", summary: "dev.mini.notes: Create a note", result: "ok", actor: { kind: "agent" }, appId: "dev.mini.notes" }] });
     expect(a).toMatchObject({ id: "e1", at: 9, actorKind: "agent" });
     expect(activityTitle(a)).toBe("Create a note");
+    expect(activityTitle({ summary: "Dashboard sent create.task to Board (Add to the team board)" })).toBe("Dashboard sent a task to Board");
+    expect(activityTitle({ summary: "Ama sent 3 links to Board" })).toBe("Ama sent 3 links to Board");
   });
   it("activity says each thing once: who did it, what, and that it failed", () => {
     const row = (summary: string, kind = "action", result = "ok", actor = "user") => ({ id: summary, at: 1, kind, summary, result, actor: { kind: actor } });

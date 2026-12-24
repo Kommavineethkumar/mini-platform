@@ -31,3 +31,17 @@
 .start-later-row .d > .m { flex: none; }
 .start-later-row .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .start-later-row .d { flex: none; max-width: 45%; display: flex; white-space: pre; color: var(--muted); font-size: var(--fs-sm); }
+/* How far a started page was read: a short line before the words "3 min left". */
+.rl-prog { display: inline-block; width: 36px; height: 3px; margin-inline-end: var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; vertical-align: middle; }
+.rl-prog i { display: block; height: 100%; background: var(--accent); }
+/* A saved copy (LaterReading.tsx): one quiet bar, and Reader's paper under it. */
+.rl-read { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--ground); container: read-later / inline-size; }
+.rl-bar { flex: none; display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-2); border-block-end: 1px solid var(--line); }
+.rl-when { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); padding-inline: var(--sp-1); }
+.rl-paper { position: relative; flex: 1; min-height: 0; }
+.rl-note { padding: var(--sp-5) var(--sp-6); color: var(--muted); display: flex; align-items: center; gap: var(--sp-25); }
+.rl-end { position: absolute; inset-inline: 0; bottom: var(--sp-3); display: flex; justify-content: center; pointer-events: none; }
+.rl-end-card { pointer-events: auto; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-3); border-radius: var(--r-md); background: var(--c-pop-c, var(--pop)); box-shadow: var(--pop-shadow); color: var(--ink); font-size: var(--fs-body); animation: rl-end-in var(--dur-fast) var(--ease); }
+@keyframes rl-end-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .rl-end-card { animation: none; } }
+@media (forced-colors: active) { .rl-end-card { border: 1px solid CanvasText; } .rl-prog { border: 1px solid CanvasText; } .rl-prog i { background: Highlight; } }

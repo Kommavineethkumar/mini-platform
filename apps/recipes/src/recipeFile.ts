@@ -8,7 +8,7 @@
 // What a step can do is always the host's word (`reviewRecipe` is handed the host's own list), never the file's.
 //
 // Pure: no DOM, nothing stored, nothing called.
-import { type Mode, type Recipe, type RecipeInput, type RecipeStep, type SideEffect, AGENT_APP, APP_ID, APP_INFO, BOT_TRIGGER, STEP_EVENT, allowed, mayRun, newId, slugify, validateRecipe } from "./core";
+import { type Mode, type Recipe, type RecipeInput, type RecipeStep, type SideEffect, AGENT_APP, APP_ID, APP_INFO, BOT_TRIGGER, STEP_EVENT, allowed, mayRun, newId, OWN_THINGS, slugify, validateRecipe } from "./core";
 import { listedOf, practiceRight } from "./practice";
 import { eachAsks, eachLong, whenWords } from "./stepEach";
 import { hidesValue, keyLabel, keyWords, maskSecrets, secretKey, secretPair } from "./readable";
@@ -45,9 +45,9 @@ export interface RecipeFile {
 
 /** The values a file would carry for the recipe's inputs, for the person to look over first. */
 export const fileDefaults = (recipe: Recipe): { label: string; value: string }[] =>
-  recipe.inputs.filter((i) => i.default && i.type !== "note" && !secretInput(i)).map((i) => ({ label: i.label, value: noSecrets(i.default ?? "") }));
+  recipe.inputs.filter((i) => i.default && !OWN_THINGS.has(i.type) && !secretInput(i)).map((i) => ({ label: i.label, value: noSecrets(i.default ?? "") }));
 
-const secretInput = (i: RecipeInput): boolean => secretKey(i.name) || secretKey(i.label);
+export const secretInput = (i: RecipeInput): boolean => secretKey(i.name) || secretKey(i.label);
 
 /** "Digest: May/June" → "Digest May June.mini-recipe.json", a name every system takes. */
 export function recipeFileName(title: string): string {
@@ -67,8 +67,8 @@ export function makeRecipeFile(recipe: Recipe, o: { defaults: boolean; reader?: 
   };
   const inputs = recipe.inputs.map((i) => {
     const secret = !!i.default && secretInput(i);
-    const own = !!i.default && i.type === "note"; // a note's id means nothing to anyone else
-    if (own) say(`The note chosen for “${i.label}”, which is yours alone. Whoever ${reader} picks one of theirs.`);
+    const own = !!i.default && OWN_THINGS.has(i.type); // an id means nothing to anyone else
+    if (own) say(`The ${i.type} chosen for “${i.label}”, which is yours alone. Whoever ${reader} picks one of theirs.`);
     else if (secret) say(`The value filled in for “${i.label}”, which looks like a password or key.`);
     return {
       name: i.name, label: words(i.label, `the input “${i.name}”`), type: i.type, ...(i.required ? { required: true } : {}),

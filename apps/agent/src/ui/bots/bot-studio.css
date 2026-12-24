@@ -18,6 +18,8 @@ ol.bsx-list { counter-reset: none; }
 .bsx-fleet-head > span:first-child { flex: 1; padding-left: var(--sp-4); }
 .bsx-fleet-head > span:last-child, .bsx-fleet-next { flex: none; width: 112px; text-align: right; }
 .bsx-fleet-next { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+/* The line stands under the name here, so it has the whole row, not the 55% it gets beside one. */
+:is(.bsx-fleet-row, .bsx-archetype, .bsx-case) .bd-s { max-width: 100%; }
 .bsx-archetypes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--sp-2); }
 .bsx-archetype, .bsx-case, .bsx-plan-row { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair)); min-width: 0; }
 .bsx-plan-row { flex-wrap: wrap; }

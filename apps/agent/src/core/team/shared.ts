@@ -42,7 +42,7 @@ export interface SharedCopy { turns: SharedTurn[]; /** Where the work stands, wh
 /** What a room hands out, as far as this needs it. `by` is stamped by Mini, not by the writer. */
 export interface Row<T = unknown> { id: string; value: T; by: string; at: number; seq?: number; pending?: true }
 
-const TOKEN = /^[a-z0-9]{16,40}$/;
+export const TOKEN = /^[a-z0-9]{16,40}$/;
 const SHA = /^[0-9a-f]{64}$/;
 // Control characters, and the marks that turn text round.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: these are exactly the characters to refuse
@@ -51,9 +51,9 @@ const ODD = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2
 // biome-ignore lint/suspicious/noControlCharactersInRegex: these are exactly the characters to leave out
 const ODD_TEXT = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g;
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const whole = (v: unknown, min: number, max: number): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= max;
+export const whole = (v: unknown, min: number, max: number): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= max;
 const only = (v: Record<string, unknown>, keys: readonly string[]) => Object.keys(v).every((k) => keys.includes(k));
-const isPerson = (v: unknown): v is Person => isRecord(v) && only(v, ["id", "name"]) &&
+export const isPerson = (v: unknown): v is Person => isRecord(v) && only(v, ["id", "name"]) &&
   typeof v.id === "string" && v.id.length > 0 && v.id.length <= 200 && typeof v.name === "string" && v.name.trim().length > 0 && v.name.length <= 200 && !ODD.test(v.name);
 /** Past this a clock is not a date any more (year 2200). */
 const LATEST = 7_258_118_400_000;
