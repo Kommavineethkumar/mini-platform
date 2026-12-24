@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.dashboard",
   "name": "Dashboard",
-  "version": "1.35.0",
+  "version": "1.36.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what changed since you last looked and what everyone is on today, whose turn it is for duties that go round and who covers when somebody is away, turn that to the team's week at a glance, keep a list of links together, count down to shared dates, move a few goals on together or let one count itself from tasks on Board, put up a notice for everyone and ask a quick question with answers to choose from.",
   "icon": "icon.svg",
@@ -194,9 +194,9 @@
   ],
   "capabilities": [
     { "id": "storage.kv", "reason": "Keep your dashboard layout and your own widgets, and on this device what you have already seen of your team's changes" },
-    { "id": "actions.invoke", "reason": "Read what your apps' widgets show by running their read-only actions, count the tasks on Board that a team goal follows, list who is in the team for duties that go round, and do what you press on them, like marking a task done or moving it to another day" },
+    { "id": "actions.invoke", "reason": "Read what your apps' widgets show by running their read-only actions, count the tasks on Board that a team goal follows, list who is in the team for duties that go round, and do what you press on them, like marking a task done, moving it to another day or making a note of your week" },
     { "id": "activity.read", "reason": "Show recent activity on your dashboard" },
-    { "id": "shell.views", "reason": "Open an app's view when you click a widget, and hand questions to the Agent, and open Check-ins, Schedule or Board from Wrap up the day and The week ahead" }
+    { "id": "shell.views", "reason": "Open an app's view when you click a widget, and hand questions to the Agent, and open Check-ins, Schedule or Board from Wrap up the day and The week ahead, and Notes from Your week in review" }
   ],
   "widgets": [
     {
@@ -232,6 +232,13 @@
       "type": "boolean",
       "title": "Labs: The week ahead",
       "description": "A card at the top of the Dashboard shows your week in one look: the rest of this week until Thursday noon, then the coming one. One sentence says what matters most, and each working day says how full it is with your meetings and planned time, and which of your Board tasks are due. It says when due work does not fit, by the task lengths you gave. Press a day to open it in Schedule, or a task to open it on Board. With Fit my tasks on in Schedule, one button finds time for what has none. Hide it until the next week with one press. It only reads. Not on a dashboard your organization sets. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsWeekreview",
+      "type": "boolean",
+      "title": "Labs: Your week in review",
+      "description": "From noon of your last working day until Monday noon, a card at the top of the Dashboard shows the week that ends: the Board tasks and to-dos you finished, what your meetings decided, the time you focused or logged in Capital, and what is still open. Untick a line to leave it out. Write it up in Notes makes one note of the lines you see, for you to edit and send; pressing again opens that note and never changes it. Copy puts the same on the clipboard. Only your own work, and nothing is sent to anyone. Hide it until the next week with one press. While it is open, The week ahead and Wrap up the day wait behind one button each. Not on a dashboard your organization sets. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

@@ -3,7 +3,7 @@
 // locked or Presenting (glanceModel.ts `buildGlance`). The person opened it, so it follows the sidebar's level, with one rule of the
 // menu bar's own: a name marked private is never here (a private chat's title is not either), only how many there are. Buttons go by
 // id and label, never with what they act on: the main shell finds them again in the data it holds (`rowOf`). Pure.
-import type { WidgetAction, WidgetData, WidgetItem, WidgetOpen } from "@mini/types";
+import type { WidgetAction, WidgetData, WidgetDays, WidgetItem, WidgetOpen } from "@mini/types";
 import { glanceOf } from "@mini/types";
 
 export const UNFOLD_ROWS_MAX = 4;
@@ -18,11 +18,12 @@ export interface GlanceUnfoldButton { id: string; label: string; icon?: string }
 export interface GlanceUnfoldRow {
   /** Names the row in a press. */
   key: string;
-  title: string; sub?: string; badge?: string; tint?: string; icon?: string; at?: number;
+  title: string; sub?: string; badge?: string; tint?: string; icon?: string; at?: number; /** It counts down to this, or up from `since`. */ endsAt?: number; since?: number;
   /** `icon: "check"` is a tick box. */
   button?: GlanceUnfoldButton;
   /** A press on its title opens the thing itself. Where that is stays with the main shell (`rowTarget`). */
   opens?: true;
+  days?: WidgetDays;
 }
 export interface GlanceUnfolded {
   appId: string; widget: string; appName: string;
@@ -31,8 +32,10 @@ export interface GlanceUnfolded {
   timeline?: true;
   /** How many there are beyond `rows`, and how many of all have a private name. */
   more?: number; hidden?: number;
+  /** The widget's own strip of days: only counts, in a widget whose body is not marked private and that is not `secret`. Left out where the rows have their own. */
+  days?: WidgetDays;
   actions: GlanceUnfoldButton[];
-  add?: { id: string; label: string; placeholder?: string; /** It has a field for a day. */ day?: true };
+  add?: { id: string; label: string; placeholder?: string; /** It has a field for a day, for a time with its repeat, or for a length. */ day?: true; when?: true; minutes?: true };
 }
 
 const isId = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= ID_MAX;
@@ -43,6 +46,17 @@ const line = (v: unknown, max: number): string => {
   return all.length > max ? `${all.slice(0, max - 1).join("").trimEnd()}…` : t;
 };
 const known = (v: unknown): string | undefined => (typeof v === "string" && /^[a-z0-9-]{1,40}$/.test(v) ? v : undefined);
+const DAYS_TEXT_MAX = 120, DAYS_MAX = 31, DAY_VALUE_MAX = 40;
+/** A strip as it may leave: its own fields and nothing else. What is no strip the kit draws as nothing. */
+function daysOf(v: unknown): WidgetDays | undefined {
+  const d = v && typeof v === "object" ? (v as Partial<WidgetDays>) : undefined, text = line(d?.text, DAYS_TEXT_MAX);
+  if (!d || !text || typeof d.from !== "string" || !(Array.isArray(d.marks) || Array.isArray(d.bars))) return undefined;
+  const marks = Array.isArray(d.marks) ? d.marks.slice(0, DAYS_MAX) : undefined, bars = marks ? undefined : d.bars?.slice(0, DAYS_MAX);
+  return {
+    text, from: line(d.from, 10), ...(marks ? { marks } : { bars }), ...(typeof d.today === "number" ? { today: d.today } : {}),
+    ...(bars && Array.isArray(d.values) ? { values: d.values.slice(0, DAYS_MAX).map((x) => line(x, DAY_VALUE_MAX)) } : {}),
+  };
+}
 const tintOf = (v: unknown) => glanceOf({ glance: { tint: v } }).tint;
 
 /** What the person typed, as one line; null when there is nothing, or more than the box takes. */
@@ -98,22 +112,24 @@ export function unfoldOf(o: UnfoldInput): GlanceUnfolded {
   const from = Math.max(0, Math.min(next, open.length - UNFOLD_ROWS_MAX));
   const rows = open.slice(from, from + UNFOLD_ROWS_MAX).map(({ key, it }, i): GlanceUnfoldRow => {
     const sub = line(it.subtitle, SUB_MAX), badge = line(it.badge, WORD_MAX), tint = tintOf(it.tint), icon = known(it.icon);
+    const days = daysOf(it.days);
     const button = key === undefined ? undefined : buttonOf(it.action, o.allowed);
     return {
       key: key ?? `#${i}`, title: line(it.title, TITLE_MAX), ...(sub ? { sub } : {}), ...(badge ? { badge } : {}), ...(tint ? { tint } : {}), ...(icon ? { icon } : {}),
-      ...(typeof it.time === "number" && Number.isFinite(it.time) ? { at: it.time } : {}), ...(button ? { button } : {}),
-      ...(key !== undefined && it.open && isId(it.open.app) ? { opens: true as const } : {}),
+      ...(typeof it.time === "number" && Number.isFinite(it.time) ? { at: it.time } : {}), ...(typeof it.endsAt === "number" ? { endsAt: it.endsAt } : {}), ...(typeof it.since === "number" ? { since: it.since } : {}), ...(button ? { button } : {}),
+      ...(key !== undefined && it.open && isId(it.open.app) ? { opens: true as const } : {}), ...(days ? { days } : {}),
     };
   });
   const more = Math.max(all.length, o.total ?? 0) - rows.length;
   const hidden = all.filter((it) => namesPrivate(d, o.privacy, it)).length;
   const add = d.add && isId(d.add.id) && isId(d.add.field) && o.allowed(d.add.id) ? line(d.add.label, ADD_LABEL_MAX) : "";
+  const own = o.privacy === "secret" || (d as { private?: unknown }).private === true || rows.some((r) => r.days) ? undefined : daysOf(d.days);
   const hint = line(d.add?.placeholder, ADD_LABEL_MAX);
   return {
     appId: o.appId, widget: o.widget, appName: line(o.appName, 40), rows,
-    ...(timeline ? { timeline: true as const } : {}), ...(more > 0 ? { more } : {}), ...(hidden ? { hidden } : {}),
+    ...(timeline ? { timeline: true as const } : {}), ...(more > 0 ? { more } : {}), ...(hidden ? { hidden } : {}), ...(own ? { days: own } : {}),
     actions: buttonsOf(d.actions, o.allowed).slice(0, UNFOLD_ACTIONS_MAX).map((b) => b.shown),
-    ...(add && d.add ? { add: { id: d.add.id, label: add, ...(hint ? { placeholder: hint } : {}), ...(isId(d.add.day) ? { day: true as const } : {}) } } : {}),
+    ...(add && d.add ? { add: { id: d.add.id, label: add, ...(hint ? { placeholder: hint } : {}), ...(isId(d.add.day) ? { day: true as const } : {}), ...(isId(d.add.when) ? { when: true as const } : {}), ...(isId(d.add.minutes) ? { minutes: true as const } : {}) } } : {}),
   };
 }
 

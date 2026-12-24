@@ -4,6 +4,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { moment } from "./freshAsks";
 import type { Ctx } from "../src/core";
 import { type PersonalState, personalKey } from "../src/personal";
 
@@ -109,7 +110,7 @@ it("is quiet without such time, for any other move, and without a Schedule that 
   const asks = h.calls.length;
   await key(card(id(0)), "ArrowLeft", { altKey: true });
   expect(h.calls).toHaveLength(asks);
-  h.here = ["schedule.about.list.v1"]; h.events = [plan(id(0))];
+  moment(); h.here = ["schedule.about.list.v1"]; h.events = [plan(id(0))];
   await finish(id(0));
   expect(h.calls).toHaveLength(asks);
   expect(button("Free it")).toBeUndefined();

@@ -18,6 +18,15 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // A small widget card with a state line: the line's first words, a short button, and a ring beside its label (widgets.css).
+  '.wv-state-s, .wg[data-wsize="s"] .wv-state-l, .wg[data-wsize="s"] .wv-state > svg{display: none;}',
+  '.wg[data-wsize="s"] .wv-state-s{display: inline;}',
+  '.wg[data-wsize="s"] .wv-state{gap: var(--sp-05);padding-inline-end: var(--sp-05);}',
+  '.wg-body:has(+ .wv-state) .wv-small.center{flex-direction: row;align-items: center;justify-content: flex-start;gap: var(--sp-2);}',
+  '.wg-body:has(+ .wv-state) .wv-small.center > .wv-cap{white-space: normal;}',
+  '.wg-body:has(+ .wv-state) .wv-s:has(.wv-acts) .wv-metric > .wv-cap, .wg-body:has(+ .wv-state) .wv-s:has(.wv-acts) .wv-progress:has(> .wv-ptext) > .wv-ring{display: none;}',
+  // A small widget card with a button leaves its first row out while a state line stands under it (widgets.css).
+  ".wg-body:has(+ .wv-state) .wv-s:has(.wv-acts) :is(.wv-first, .wv-when){display: none;}",
   // A page's picture that turns from before to now, in the Editor and the Agent (pageShot.css).
   ".mini-pageshot{position: relative;display: block;width: 100%;max-height: 300px;padding: 0;border: 0;border-radius: var(--r-md);overflow: hidden;background: var(--fill);cursor: pointer;}",
   '.mini-pageshot::after{content: "";position: absolute;inset: 0;border-radius: inherit;box-shadow: inset 0 0 0 var(--bw) var(--hair);}',
@@ -38,6 +47,20 @@ const ADDED_RULES: readonly string[] = [
   ".mini-find-row[data-lit] .mini-opt-sub{color: inherit;}",
   ".mini-find-said{margin: 0;padding: 0 var(--sp-2);color: var(--muted);font-size: var(--fs-sm);}",
   "@media (forced-colors: active){.mini-find-row[data-lit]{background: Highlight;color: HighlightText;forced-color-adjust: none;}}",
+  // Small widget cards at large text (widgets.css).
+  ".wg[data-wsize=\"s\"]:not([data-split]) .wg-chip{font-size: min(var(--fs-sm), calc(var(--sp-3) * 1.12));}",
+  ".wg:not([data-split]) .wg-chip-t.wg-chip-t{text-wrap: nowrap;}",
+  ".wv-value[data-clock]{white-space: nowrap;}",
+  ".wv-s .wv-value[style*=\"--wv-chars\"]{white-space: nowrap;font-size: min(calc(var(--fs-lead) * 2), calc(var(--sp-5) * 12.5 / var(--wv-chars)));}",
+  ".wg[data-wsize=\"m\"] .wv-sum .wv-value[data-clock]{font-size: min(calc(var(--fs-title) * 2), calc(var(--sp-3) * 2.55));}",
+  ".wv-s .wv-small:has(> .wv-mrow){flex-flow: column wrap;overflow: hidden;}",
+  ".wv-s .wv-small:has(> .wv-mrow) > :is(.wv-mrow, .wv-when, .wv-first){flex: none;width: 100%;}",
+  ".wv-s .wv-small > .wv-when{order: 1;}",
+  ".wv-s .wv-first:has(> .wv-badge) > .wv-title{-webkit-line-clamp: 1;line-clamp: 1;}",
+  ".wv-s .wv-first:has(> .wv-badge) > :first-child:not(.wv-title){display: none;}",
+  ".wv-s .wv-say .wv-headline{font-size: min(var(--fs-lead), calc(var(--sp-4) * 1.05));}",
+  ".wv-s .wv-empty-t{display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 4;line-clamp: 4;overflow: hidden;}",
+  ".wv-s:has(.wv-acts) .wv-empty-t{-webkit-line-clamp: 3;line-clamp: 3;}",
   // A strip of days in a widget (widgets.css, widgetDays.tsx).
   ".wv-days{display: inline-flex;flex: none;align-items: flex-end;max-width: 100%;min-width: 0;line-height: 1;--d-done: var(--ok-fill);--d-line: var(--wv-ink-2);--d-now: var(--wg-accent, var(--accent));--d-bar: color-mix(in srgb, var(--wv-ink-2) 72%, transparent);}",
   ".wv-days[data-of=\"marks\"]{gap: var(--sp-1);}",
