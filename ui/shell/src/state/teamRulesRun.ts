@@ -9,7 +9,7 @@
 // what this window saw them do (`happened`). A day that passes is nobody's doing: teamRulesLate.ts.
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { TEAMBOARD_APP, bare } from "./inboxLogic";
-import { RULE_VIA, fits, whenLabel, whenMilestone, wholeSet, hasLabel, fitsMoment, madeTitle, needless, offFor, oldRuns, ruleLine, rulesOf, ruleWords, saidBody, runId, runValue, runsOf, undoable, type Back, type Day, type Moment, type Rule, type Run, type RunItem, type Step, type StepDone, type TaskDid, type When } from "@mini/types/teamRules";
+import { RULE_VIA, fits, whenLabel, whenMilestone, wholeSet, hasLabel, fitsMoment, madeTitle, needless, offFor, oldRuns, ruleLine, rulesOf, ruleWords, saidBody, runId, runValue, runsOf, undoable, type Back, type Moment, type Rule, type Run, type RunItem, type Step, type StepDone, type TaskDid, type When } from "@mini/types/teamRules";
 import { HostError, api, explain } from "../api/client";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { teamOfRow } from "./itemDiscussions";
@@ -87,7 +87,7 @@ export async function rulesFor(scope: CollabScope | null | undefined): Promise<R
   return offHere(scope) || offFor(entries, scope.self.id) ? [] : rulesOf(entries).filter((r) => r.on && !r.newer);
 }
 /** What a rule acts on: the item, what its new tasks are named after, and how the task is now when it is one. */
-interface About { item: RunItem; /** The item itself, or the line that was decided about it. */ words: string; now: TaskDid["now"] | null; /** It has no discussion, so nothing can be written on it. */ mute?: true; /** It is late, or due soon: nobody did anything. */ day?: Day }
+interface About { item: RunItem; /** The item itself, or the line that was decided about it. */ words: string; now: TaskDid["now"] | null; /** It has no discussion, so nothing can be written on it. */ mute?: true; /** It is late, or due soon, or a day came: nobody did anything. */ day?: Run["day"]; /** What a look back is about, when that is not the item. */ span?: string }
 /** Do what one rule says, if nobody has yet, and say whether it was done now. `what` names what started it, the same in each Mini that hears of it. */
 export async function runRule(scope: CollabScope, rule: Rule, what: string, about: About, again = false): Promise<boolean> {
   const steps = rule.does.filter((s) => !needless(s, about.now)), { now } = about;
@@ -260,13 +260,13 @@ async function relabel(account: string, id: string, to: (has: string[]) => strin
 }
 
 /** Do one step, as this person. It never throws: a step that did not go through is told, and the next one still goes. */
-async function step(scope: CollabScope, s: Step, { item, words, now, mute }: About): Promise<StepDone> {
+async function step(scope: CollabScope, s: Step, { item, words, now, mute, day, span }: About): Promise<StepDone> {
   const account = scope.account ?? "", me = scope.self, isTask = item.app === TEAMBOARD_APP, task = `tasks/${enc(item.key)}`;
   try {
     switch (s.do) {
       case "task": {
         const title = madeTitle(s.title, words, TASK_TITLE_MAX), to = s.to === "who" ? me : s.to === "none" ? null : s.to;
-        const r = await api.portal<{ task?: { id?: unknown; updatedAt?: unknown } }>(account, "POST", `${placePath(scope)}/tasks`, { title, via: RULE_VIA, ...(isTask && words === item.title ? {} : { notes: fromWords(scope, item) }), ...(to ? { assignee: `user:${to.id}` } : {}), ...(s.days !== undefined ? { due: dayIn(s.days) } : {}) });
+        const r = await api.portal<{ task?: { id?: unknown; updatedAt?: unknown } }>(account, "POST", `${placePath(scope)}/tasks`, { title, via: RULE_VIA, ...(day === "time" || (isTask && words === item.title) ? {} : { notes: fromWords(scope, item) }), ...(to ? { assignee: `user:${to.id}` } : {}), ...(s.days !== undefined ? { due: dayIn(s.days) } : {}) });
         const id = str(r?.task?.id);
         return { ok: true, words: `Added the task “${title}”${to ? ` for ${to.name || "you"}` : ""}`, ...(id ? { back: { kind: "task", id, at: num(r?.task?.updatedAt) } } : {}) };
       }
@@ -314,7 +314,7 @@ async function step(scope: CollabScope, s: Step, { item, words, now, mute }: Abo
         await api.portal(account, "PATCH", task, { due, base: { due: null }, via: RULE_VIA });
         return { ok: true, words: `Made it due ${dayWords(due)}`, back: { kind: "due", to: due } };
       }
-      case "look": return await startLookBack(scope, words);
+      case "look": return await startLookBack(scope, span ?? words);
       case "note": return await startNote(scope, s, item, words);
       case "event": return await startEvent(scope, s, item, words);
     }
@@ -379,7 +379,7 @@ function tell(scope: CollabScope, run: Run): void {
     const show = { label: "Show rules", run: () => openRules(last.scope, true) };
     if (all.length > 1) { const bad = all.filter((n) => n.run.steps.some((s) => !s.ok)).length; toast(`Your team’s rules did ${all.length} things${bad ? `, and ${bad} did not go through` : ""}`, { icon: bad ? "warn" : "zap", private: true, action: "Show rules", onAction: show.run }); return; }
     const { run: one } = last, bad = one.steps.find((s) => !s.ok);
-    toast(`Team rule for “${one.item.title}”: ${lower(one.steps.map((s) => s.words).join(". "))}`, { icon: bad ? "warn" : "zap", private: true, ...(undoable(one) ? { action: "Undo", undo: true, onAction: () => { void undoRun(last.scope, one).then((t) => toast(t)); }, second: show } : { action: show.label, onAction: show.run }) });
+    toast(`Team rule${one.day === "time" ? "" : ` for “${one.item.title}”`}: ${lower(one.steps.map((s) => s.words).join(". "))}`, { icon: bad ? "warn" : "zap", private: true, ...(undoable(one) ? { action: "Undo", undo: true, onAction: () => { void undoRun(last.scope, one).then((t) => toast(t)); }, second: show } : { action: show.label, onAction: show.run }) });
   }, 900);
 }
 

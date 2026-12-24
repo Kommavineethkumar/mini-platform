@@ -60,6 +60,8 @@ import { apps, contexts, status, toasts } from "./store";
 import { rulesSheet } from "./teamRulesOpen";
 import { happened, heard, resetRulesForTests, resumeRules, runRule, undoRun } from "./teamRulesRun";
 import { lookForLate } from "./teamRulesLate";
+import { lookForDays } from "./teamRulesTime";
+import { looksOf } from "@mini/types/lookBacks";
 import { forgetRules } from "./teamRulesStore";
 import { ruleMayStart } from "./teamRulesOpen";
 import { OWED_KEY } from "./teamRulesOwed";
@@ -411,6 +413,63 @@ describe("a task that is late", () => {
     expect(portal.calls).toHaveLength(10);
     await wait(61_000); await look();
     expect(portal.calls).toHaveLength(14);
+  });
+});
+
+describe("a day that comes", () => {
+  // It is Monday, 1 March 2027.
+  const PLAN: RuleWords = { when: { on: "time", each: "week", day: 1 }, does: [{ do: "task", title: "Plan the week", to: PRIYA, days: 0 }] };
+  const look = async () => { await lookForDays(); await wait(1200); };
+  const at = (day: string) => vi.setSystemTime(new Date(`${day}T09:00:00`)), before = new Date("2027-02-26T09:00:00").getTime();
+  const elsewhere = () => localStorage.removeItem("mini.rules.day");
+  it("is seen to once, by the first Mini that is open, and again when it comes again", async () => {
+    rule("r", PLAN, true, before);
+    await look(); await look(); elsewhere(); await look();
+    expect(portal.bodies).toEqual([{ title: "Plan the week: Mar 1", via: "Team rule", assignee: "user:u_priya", due: "2027-03-01" }]);
+    expect(runs()[0]).toMatchObject({ day: "time", who: BEN, item: { title: "Monday, March 1" }, words: "Every Monday, add a task “Plan the week” for Priya, due the same day" });
+    expect(toasts.value[0]?.text).toBe("Team rule: added the task “Plan the week: Mar 1” for Priya");
+    for (const d of ["2027-03-02", "2027-03-05", "2027-03-08"]) { at(d); await look(); }
+    expect(portal.bodies.map((b) => b.title)).toEqual(["Plan the week: Mar 1", "Plan the week: Mar 8"]);
+  });
+  it("is seen to on Tuesday when nobody was there on Monday, and not by Friday", async () => {
+    rule("r", PLAN, true, before);
+    at("2027-03-02"); await look();
+    expect(portal.bodies.map((b) => b.title)).toEqual(["Plan the week: Mar 1"]);
+    at("2027-03-12"); await look();
+    expect(portal.bodies).toHaveLength(1);
+  });
+  it("does not start on the day the rule is written, nor after a teammate's Mini did it", async () => {
+    rule("new", PLAN, true, new Date("2027-03-01T08:00:00").getTime());
+    await look();
+    expect(portal.bodies).toEqual([]);
+    at("2027-03-08"); await look();
+    const theirs = runs()[0];
+    expect(theirs).toBeDefined(); elsewhere();
+    await look();
+    expect(portal.bodies).toHaveLength(1);
+  });
+  it("starts a look back on the time behind the team", async () => {
+    rule("r", { when: { on: "time", each: "week", day: 1 }, does: [{ do: "look" }] }, true, before);
+    await look();
+    const { open } = looksOf(Object.entries(portal.rooms.asked ?? {}).map(([id, e]) => ({ id, ...e })), Date.now());
+    expect(open.map((l) => l.look.about)).toEqual(["The week to Mar 1"]);
+  });
+  it("does nothing for somebody who may only look or wants no rules, and looks again after the Portal was away", async () => {
+    rule("r", PLAN, true, before);
+    contexts.value = tree("viewer"); await look();
+    contexts.value = tree(); portal.down = true; await look(); portal.down = false;
+    if (portal.rooms.rules) portal.rooms.rules["off-u_ben"] = { value: { v: 1, off: true }, seq: ++portal.seq, by: "u_ben", at: 1 }; forgetRules();
+    await look();
+    expect(portal.bodies).toEqual([]);
+    delete portal.rooms.rules?.["off-u_ben"]; forgetRules(); elsewhere(); portal.down = true; await look(); portal.down = false; await look();
+    expect(portal.bodies).toHaveLength(1);
+  });
+  it("can be taken back", async () => {
+    rule("r", PLAN, true, before);
+    await look();
+    const [run] = runs();
+    expect(run && await undoRun(activeTeamScope.value as never, run)).toBe("What the rule did is taken back");
+    expect(portal.tasks).toEqual({});
   });
 });
 
