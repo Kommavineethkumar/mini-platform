@@ -171,7 +171,7 @@ import { noticeMark, noticesOn } from "../noticesLab";
 import { PageActions } from "./PageActions";
 import { openKeptAbout } from "../keptAbout";
 import { articleMenuOpened, canFollow, followSite } from "../articles";
-import { readTabAloud } from "../readAloud";
+import { readPageAloud } from "../readAloud";
 import { OPEN_PDF_ITEM, OPEN_PDF_LABEL, openPdfInReader, pdfInTab } from "../openPdf";
 import { PdfNote } from "./PdfNote";
 import { canTakeTables, tablesTab } from "../pageTables";
@@ -1577,7 +1577,7 @@ export function Main() {
         case TABLES_ITEM: if (tab && canTables) tablesTab.value = tab.id; break;
         case SITE_SEARCH_ITEM: if (tab && siteSearchLabel) siteSearchPanel.value = { view: "page", tabId: tab.id }; break;
         case KEPT_ABOUT_ITEM: if (tab) openKeptAbout(tab.id); break;
-        case READ_ALOUD_ITEM: if (tab) void readTabAloud(tab.id); break;
+        case READ_ALOUD_ITEM: if (tab) void readPageAloud(tab.id); break;
         case OPEN_PDF_ITEM: if (tab) openPdfInReader(tab.id); break;
         case FOLLOW_SITE_ITEM: if (tab) void followSite(tab.id); break;
         case "menu:find": openFind(); break;
