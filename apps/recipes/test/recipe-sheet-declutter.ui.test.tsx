@@ -47,9 +47,13 @@ it("with every app installed, shows no Get button and no Connected pill; the til
   expect(dialog.textContent).not.toContain("Connected");
   expect(dialog.querySelector('[aria-label="Apps this recipe uses"]')).toBeNull();
   expect(dialog.querySelector('.rc-tile[title="Notes"]')).toBeTruthy();
-  expect(dialog.textContent).toContain("Ask mode: ");
-  // The footer keeps every action.
-  expect(buttonTexts(dialog)).toEqual(expect.arrayContaining(["Edit", "Keep in Notes", "Make it a routine", "Run"]));
+  // What it may do is said in words; the mode's name is in the title.
+  expect(dialog.querySelector('[title="Ask mode"]')?.textContent).toBe("Can change things in Mini. Sending something out or deleting waits for your OK.");
+  expect(dialog.textContent).not.toContain("Ask mode");
+  // The footer keeps what most people came for, and every other action is one press away in More.
+  expect(buttonTexts(dialog.querySelector(".df") ?? dialog)).toEqual(["", "Make it a routine", "Run"]);
+  await act(() => { dialog.querySelector<HTMLButtonElement>('button[aria-label="More for this recipe"]')?.click(); });
+  expect([...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent)).toEqual(["Edit", "Keep in Notes", "Copy steps"]);
 });
 
 it("when no actions are listed for an app, offers Get without claiming it is uninstalled", async () => {

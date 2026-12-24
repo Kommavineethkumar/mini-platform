@@ -1,0 +1,54 @@
+/* "Go to where a name is defined" (Labs; names/): the line under a name while the key is held, the card at it, the lists. */
+.ed .cm-name-link { color: var(--link); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.ed .cm-name-link * { color: inherit; }
+
+.ed .cm-tooltip:has(> .ed-name-card), .ed .cm-tooltip.ed-name-card { margin-top: var(--sp-1); }
+.ed .ed-name-card { max-width: min(560px, calc(100vw - 48px)); padding: var(--sp-2) var(--sp-25); box-sizing: border-box; font-family: var(--font); font-size: var(--fs-body); line-height: 1.45; color: var(--ink); }
+.ed .ed-name-card p { margin: 0; max-width: 46ch; overflow-wrap: anywhere; }
+.ed .ed-name-busy { color: var(--muted); font-variant-numeric: tabular-nums; }
+.ed .ed-name-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-2); }
+.ed .ed-name-acts .kbd { margin-left: var(--sp-05); }
+.ed .ed-name-head { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+.ed .ed-name-head b { color: var(--ink); font-weight: var(--fw-semibold); }
+.ed .ed-name-card pre { margin: var(--sp-15) 0 0; max-height: 240px; overflow: auto; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.55; tab-size: 2; }
+.ed .ed-name-field { display: block; max-width: 100%; height: calc(28px * var(--text-scale)); box-sizing: border-box; border: 0; border-radius: var(--r-sm); padding: 0 var(--sp-2); background: var(--field); box-shadow: var(--pill-shadow); color: var(--ink); font-family: var(--mono); font-size: var(--fs-sm); }
+.ed .ed-name-field:focus { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+.ed .ed-name-said { margin-top: var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
+.ed .ed-name-card p.ed-name-said { margin-top: var(--sp-15); }
+.ed .ed-name-said.warn { color: var(--warn-ink); }
+
+/* The list and the place it shows, side by side; one over the other in a narrow pane. */
+.ed .qo.names { width: min(980px, calc(100% - 24px)); height: min(520px, calc(100% - var(--sp-10))); max-height: none; container-type: inline-size; }
+.ed .names-title { margin: 0; flex: 0 1 auto; min-width: 0; font: inherit; font-size: var(--fs-body); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ed .names-title b { color: var(--ink); font-weight: var(--fw-semibold); }
+.ed .names-count { flex: 1; min-width: 0; font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; font-variant-numeric: tabular-nums; }
+.ed .names-both { flex: 1; min-height: 0; display: flex; background: inherit; }
+.ed .names .qo-list { flex: 0 0 44%; min-width: 0; box-sizing: border-box; outline: none; border-right: 1px solid var(--hair); }
+.ed .names .qo-list:focus-visible [aria-selected="true"] { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ed .names .fif-hit { padding-left: var(--sp-2); cursor: default; }
+.ed .names-look { flex: 1; min-width: 0; min-height: 0; position: relative; background: var(--ground-solid); --ed-surface: var(--ground-solid); }
+.ed .names-text { position: absolute; inset: 0; }
+/* A line shown at its name can be scrolled sideways, under its number. */
+.ed .names-text .cm-editor .cm-gutters { background: var(--ground-solid); }
+.ed .names-text .cm-content { padding-bottom: 40vh; /* style-ok: the last lines can be shown in the middle too */ }
+.ed .names-gone { margin: 0; padding: var(--sp-4); color: var(--muted); font-size: var(--fs-sm); }
+.ed .names-quiet { margin-left: auto; }
+.ed .names-quiet .mini-check { font-size: inherit !important; align-items: center !important; /* style-ok: the kit's tick sets both on itself */ }
+@container (max-width: 640px) {
+  .ed .names-both { flex-direction: column; }
+  .ed .names .qo-list { flex: 1 1 56%; border-right: 0; border-bottom: 1px solid var(--hair); }
+  .ed .names-look { flex: 1 1 44%; }
+}
+
+.ed .qo.name-find .res { cursor: default; }
+.ed .qo.name-find .res .n { font-family: var(--mono); font-size: var(--fs-sm); }
+.ed .qo.name-find .res .k { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); }
+.ed .qo.name-find .res .d { flex: 1 1 0; text-align: right; }
+.ed .qo.name-find .res .ln { flex: none; min-width: 4ch; text-align: right; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+
+.ed .names-rule { align-self: center; width: 1px; height: 14px; margin: 0 var(--sp-1); background: var(--hair2); }
+.ed .ed-names-back { border: 0; padding: 0; background: none; color: var(--muted); font: inherit; white-space: nowrap; cursor: pointer; }
+.ed .ed-names-back:hover { color: var(--ink); }
+.ed .ed-names-back:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
+.ed.compact .ed-names-back .to { display: none; }
+@media (forced-colors: active) { .ed .cm-name-link { color: LinkText; } }
