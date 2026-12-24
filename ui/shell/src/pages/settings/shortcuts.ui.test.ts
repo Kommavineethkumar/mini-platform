@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 vi.mock("../../frame/commandsLoader", () => ({
   runCommandSoon: () => true,
   loadCommands: async () => ({
-    PALETTE_COMMANDS: [{ name: "openInbox", title: "Open inbox", sub: "Mentions", keywords: ["inbox"] }, { name: "pane.dock", title: "Dock pane", keywords: ["dock"] }],
+    PALETTE_COMMANDS: [{ name: "openInbox", title: "Open inbox", sub: "Mentions", keywords: ["dock"] }, { name: "pane.dock", title: "Dock pane", keywords: ["dock"] }],
     COMMANDS: Object.fromEntries(["togglePalette", "openLauncher", "openSettings", "openShortcuts", "toggleSidebar", "toggleAgent", "closeView", "openInbox", "pane.dock", "pane.focus.1", "pane.focus.2"].map((n) => [n, () => {}])),
   }),
 }));
@@ -207,7 +207,7 @@ describe("the Hyper key", () => {
 
   it("says where the workspace, stack and full screen keys work", () => {
     expect(root.textContent).toContain("work inside an app or a page too");
-    expect(root.textContent).toContain("A workspace or stack key you change works inside an app too, but not on a web page");
+    expect(root.textContent).toContain("A workspace or group key you change works inside an app too, but not on a web page");
     expect(root.textContent).toContain("Other keys you change work while the sidebar or Mini's own window has the keyboard");
     expect(root.textContent).not.toContain("not yet");
   });

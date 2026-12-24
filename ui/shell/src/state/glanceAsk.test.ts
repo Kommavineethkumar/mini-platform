@@ -33,7 +33,14 @@ describe("chatting with Mini from the menu bar", () => {
     t.last().yes(card()); await settle();
     expect(t.chat.value?.turns[1]).toMatchObject({ line: "Read the notes", done: 0, total: 2 });
     expect(t.asker.chatPlace()).toEqual({ conversationId: "c1" });
+    await t.poll();
+    expect(t.last().r.input).toMatchObject({ card: true, live: true });
+    t.last().yes(ok({ ...(card() as { output: object }).output, soFar: "Two things" })); await settle();
+    expect(t.chat.value?.turns[1]).toMatchObject({ state: "working", text: "Two things" });
+    await t.poll(); t.last().yes(ok({ card: { title: "x", from: "none", steps: [], current: -1, done: 0, total: 0, waiting: false }, soFar: "Two things now" })); await settle();
+    expect(t.chat.value?.turns[1]).toMatchObject({ text: "Two things now", line: "Writing…" });
     await t.poll(); t.last().yes(card({ waiting: true })); await settle();
+    expect(t.chat.value?.turns[1]?.text).toBe("Two things now");
     expect(t.chat.value?.turns[1]).toMatchObject({ state: "waiting", line: ASK_WORDS.waiting });
     ask.yes(ok({ text: "Nothing.", conversationId: "c1", status: "done" })); await settle();
     expect(t.chat.value?.busy).toBeUndefined();

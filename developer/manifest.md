@@ -126,7 +126,8 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `retention?` | `RetentionDecl[]` | How long the app's own `storage.kv` data may be kept, per data class (CONTRACT § 2 "Retention"). |
 | `kind?` | `AppKind` | Optional declared kind. The kind is derived from the rest of the manifest (`deriveKind`); a kind that disagrees is an install error. Old hosts ignore it. |
 | `extends?` | `Extends[]` | Plugins and packs: the host app extension points this package attaches to. |
-| `contributes?` | `Record<string, unknown>` | Plugins: what the package adds to each extension point, keyed by point id (validated against the point by AK2). |
+| `extensionPoints?` | `ExtensionPoint[]` | Apps: where add-ons may add something (`./extensionPoints`). An add-on names one of these points in its own `extends`. |
+| `contributes?` | `Record<string, unknown>` | Plugins: what the package adds to each extension point, keyed by point id. The shell checks it against the point. |
 | `webExtension?` | `Record<string, unknown>` | Extensions: the WebExtension that runs inside a browser engine (shape settled by AK12). |
 | `pack?` | `PackBlock` | Packs: `{type, engine \| languagePack \| theme}`. A pack never has `entry.worker`. |
 | `background?` | `BackgroundBlock` | Services and background work: triggers, budgets, consent (AK11; `./background`). |

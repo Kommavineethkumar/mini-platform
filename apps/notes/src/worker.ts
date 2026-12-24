@@ -5,8 +5,9 @@ import type { DocumentFacet, DocumentOrder, WorkerCtx } from "@mini/sdk/worker";
 import { APP_ID, KEY_PREFIX, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, CHANGED_SINCE, undoCreate, undoRestore, undoText, undoTrash } from "./core";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
+import { ALL_NOTES_ROW, onlyOpenIds, withOpenRows } from "./openRow";
 import { LAUNCHER_NOTES, searchScreen } from "./launcherScreen";
-import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf } from "@mini/types";
+import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf, type SidebarEntry } from "@mini/types";
 import { relayedSource } from "./capture/relay";
 import { aboutLookup, aboutTerms } from "./about/match";
 import { aboutSource } from "./about/source";
@@ -430,7 +431,9 @@ async function forgetHeld(ctx: WorkerCtx, id: string) {
 }
 
 /**
- * Keep Mini's sidebar showing the pinned notes, then a handful of recently edited ones (titles only, flow TAB-30). Called
+ * Keep Mini's sidebar showing the pinned notes, then a handful of recently edited ones (titles only, flow TAB-30), the notes that
+ * are only open, and "All notes" when there are more. A view marks the row of the note it shows (openRow.ts), and `set` replaces
+ * every row, so the marks are read first and put back; `set` and not `upsert`, which would list a new note last. Called
  * after every change to a note, so the rows follow the list. Never fails the action: the sidebar is a view, not the data.
  */
 async function publishSidebar(ctx: WorkerCtx) {
@@ -442,13 +445,22 @@ async function publishSidebar(ctx: WorkerCtx) {
     try { spots = await readMany(ctx, shown.flatMap((n) => [spotKey(n.id), placesKey(n.id)])); } catch (e) { ctx.log("spots not read", String((e as Error)?.message ?? e)); }
     // The recent rows are a glance: if they cannot be read, the pinned rows still go out.
     let recent: Note[] = [];
-    try { recent = ((await indexedLive(ctx, "updated", RECENT_WINDOW, false)) ?? (await newestLive(ctx, RECENT_WINDOW, false))).notes; } catch (e) { ctx.log("recent notes not read", String((e as Error)?.message ?? e)); }
-    await ctx.cap("shell.sidebar", "set", {
-      entries: [
-        ...sidebarEntries(pinned.notes, (n) => placeStateOf(n.text, spots.get(spotKey(n.id))), (n) => morePlaceStates(titleOf(n.text), n.text, spots.get(placesKey(n.id)))),
-        ...recentEntries(recent),
-      ],
-    });
+    let total = 0;
+    try { ({ notes: recent, total } = (await indexedLive(ctx, "updated", RECENT_WINDOW, false)) ?? (await newestLive(ctx, RECENT_WINDOW, false))); } catch (e) { ctx.log("recent notes not read", String((e as Error)?.message ?? e)); }
+    const listed: SidebarEntry[] = [
+      ...sidebarEntries(pinned.notes, (n) => placeStateOf(n.text, spots.get(spotKey(n.id))), (n) => morePlaceStates(titleOf(n.text), n.text, spots.get(placesKey(n.id)))),
+      ...recentEntries(recent),
+    ];
+    // Last, so that little can change between reading the marks and putting them back.
+    let marked: SidebarEntry[] = [];
+    let open = new Map<string, unknown>();
+    try {
+      marked = (await ctx.cap<{ entries?: SidebarEntry[] }>("shell.sidebar", "list", {}))?.entries ?? [];
+      const ids = onlyOpenIds(listed, marked);
+      if (ids.length) open = await readMany(ctx, ids.map((id) => `${KEY_PREFIX}${id}`));
+    } catch (e) { ctx.log("open notes not read", String((e as Error)?.message ?? e)); }
+    const rows = withOpenRows(listed, marked, (id) => { const n = open.get(`${KEY_PREFIX}${id}`); return isNote(n) && !isTrashed(n) ? n : undefined; });
+    await ctx.cap("shell.sidebar", "set", { entries: total > rows.length ? [...rows, ALL_NOTES_ROW] : rows });
   } catch (e) { ctx.log("sidebar not updated", String((e as Error)?.message ?? e)); }
 }
 

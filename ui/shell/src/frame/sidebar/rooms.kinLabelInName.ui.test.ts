@@ -82,15 +82,15 @@ describe("Stack N tabs: named by the words it shows", () => {
   it("starts its name with its visible words, reads the same as its tooltip, and the palette row starts the same way", () => {
     draw();
     pull(must(ROWS[1]));
-    const btn = must(root.querySelector<HTMLButtonElement>(".rm-kin-stack"), "stack button");
+    const btn = must(root.querySelector<HTMLButtonElement>(".rm-kin-stack"), "group button");
     const shown = (btn.textContent ?? "").trim();
     const name = must(btn.getAttribute("aria-label"));
-    expect(shown).toBe("Stack 3 tabs");
-    expect(name).toBe("Stack 3 tabs from this thread");
+    expect(shown).toBe("Group 3 tabs");
+    expect(name).toBe("Group 3 tabs from this thread");
     expect(name.startsWith(shown)).toBe(true);
     expect(btn.title).toBe(name);
     // The palette's row for the same act, for the same row in front, is the same phrase.
-    const target = must(kinStackTarget(), "stack target");
+    const target = must(kinStackTarget(), "group target");
     const row = must(ROOMS_PALETTE_COMMANDS.find((c) => c.name === "rooms.kinStack"), "palette row");
     expect(row.title).toBe(kinStackTitle(target));
     expect(row.title).toBe(name);
@@ -105,9 +105,9 @@ describe("Stack N tabs: named by the words it shows", () => {
     const plan = { anchor: must(ROWS[0]), tabs, left: 0, beside: [note, chat] };
     const words = kinStackWords(plan);
     expect(words.startsWith(stackLabel(plan))).toBe(true);
-    expect(words).toBe("Stack 3 tabs, a note and a chat from this thread: the tabs in one stack, with a note and a chat beside them");
-    expect(words).not.toContain("Make a stack");
-    expect(kinStackWords({ anchor: must(ROWS[0]), tabs, left: 0 })).toBe("Stack 3 tabs from this thread");
+    expect(words).toBe("Group 3 tabs, a note and a chat from this thread: the tabs in one group, with a note and a chat beside them");
+    expect(words).not.toContain("Make a group");
+    expect(kinStackWords({ anchor: must(ROWS[0]), tabs, left: 0 })).toBe("Group 3 tabs from this thread");
   });
 
   it("offers nothing with the lab off", () => {

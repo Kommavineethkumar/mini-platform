@@ -58,6 +58,7 @@ describe("frame lifecycle", () => {
     const { s, f } = await setup(["a.one", "a.two"]);
     const one = must(s.openView({ appId: "a.one" }));
     const two = must(s.openView({ appId: "a.two", placement: "beside" }));
+    s.focusView(one);
     s.setMode(1);
     expect(f.parked.value.map((p) => p.item.id)).toEqual([two]);
     expect(s.openView({ appId: "a.two", placement: "beside" })).toBe(two);

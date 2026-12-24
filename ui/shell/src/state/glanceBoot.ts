@@ -11,10 +11,10 @@ import { AGENT_APP, BUILDER_APP } from "./builderHook";
 import { glancePopoverOpen, postGlance, postGlanceResult, setGlanceDispatchHandler, setGlanceResendHandler } from "./desktopBridge";
 import { ASK_ACTION, createAsker } from "./glanceAsk";
 import { GLANCE_ASK_TO, type GlanceAskTo, type GlanceBot, type GlanceChat, type GlanceMade } from "./glanceChat";
-import { buildGlance, GLANCE_TEXT_MAX, type GlanceAudience, type GlanceKeep, type GlanceTarget } from "./glanceModel";
+import { atWork, buildGlance, GLANCE_TEXT_MAX, type GlanceAudience, type GlanceKeep, type GlanceTarget } from "./glanceModel";
 import { BOTS_LIST, readBots } from "./glanceBots";
 import { recentFrom, workFrom } from "./glanceRows";
-import { createGlancePublisher, performGlanceAct, type GlanceEnv } from "./glanceWire";
+import { createGlancePublisher, createSteady, performGlanceAct, type GlanceEnv } from "./glanceWire";
 import { activityNow, activityState, buildPresented, routeAct } from "./islandActivities";
 import { wireIsland } from "./islandWire";
 import { menubarPrefs, placedInMenubar, wireMenubarPrefs } from "./menubarPrefs";
@@ -94,18 +94,27 @@ export const glanceWidgets = computed(() => placed.value.widgets.map((w) => {
 
 export const glanceAudience = computed<GlanceAudience>(() => (lockedNow.value ? "locked" : audienceContext.value.presenting ? "presenting" : dnd.value ? "dnd" : "open"));
 
+/** What is going on in the apps the person did not hide from the menu bar. */
+const activitiesNow = computed(() => {
+  const hidden = menubarPrefs.value.hideActivities;
+  // A pending request is already listed under "Needs you"; the old-style island entry for it would say the same thing twice.
+  return buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value)
+    .filter((a) => !a.legacy?.requestId && a.legacy?.state !== "needs" && !hidden.includes(a.appId));
+});
+const work = computed(() => workFrom(rows.value, nameOf));
+/** Something has been at work for a moment (`createSteady`): what the icon in the menu bar says. */
+const busy = signal(false);
+
 export const glanceNow = computed(() => {
   const prefs = menubarPrefs.value;
-  // A pending request is already listed under "Needs you"; the old-style island entry for it would say the same thing twice.
-  const activities = buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value)
-    .filter((a) => !a.legacy?.requestId && a.legacy?.state !== "needs" && !prefs.hideActivities.includes(a.appId));
   const status = statusView.value.shown.filter((s) => !prefs.hideStatus.includes(s.appId))
     .map((s) => ({ appId: s.appId, icon: s.icon, text: s.text, tint: s.tint, progress: s.progress }));
   return buildGlance({
-    audience: glanceAudience.value, requests: pendingRequests.value, activities, status,
+    audience: glanceAudience.value, requests: pendingRequests.value, activities: activitiesNow.value, status,
     widgets: glanceWidgets.value, actions: placed.value.actions, nameOf, refused: glanceRefused.value, stainLab: stainLabOn.value,
-    work: workFrom(rows.value, nameOf), recent: recentFrom(rows.value, nameOf, asker.chatPlace()?.conversationId), ask: askTo.value, voice: voiceAvailable(), bots: glanceBots.value,
+    work: work.value, recent: recentFrom(rows.value, nameOf, asker.chatPlace()?.conversationId), ask: askTo.value, voice: voiceAvailable(), bots: glanceBots.value,
     chat: glanceChat.value, made: glanceMade.value,
+    busy: busy.value,
     keep: glanceKeep.value ?? undefined,
     switches: { dnd: dnd.value, presenting: presenting.value, ...(dnd.value && dndEnds.value !== undefined ? { dndEnds: dndEndText(dndEnds.value, dndNow.value) } : {}) },
   });
@@ -199,6 +208,8 @@ export function wireGlance(): void {
   });
   // What was asked here is not kept while Mini is locked: the menu bar opens on nothing after an unlock.
   effect(() => { if (lockedNow.value) { asker.forget(); glanceKeep.value = null; } });
+  const steady = createSteady((on) => { busy.value = on; });
+  effect(() => { steady(atWork({ activities: activitiesNow.value, work: work.value, chat: glanceChat.value })); });
   const publisher = createGlancePublisher(postGlance);
   effect(() => { publisher.offer(glanceNow.value); });
   setGlanceResendHandler(() => publisher.resend());

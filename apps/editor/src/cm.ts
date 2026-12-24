@@ -6,6 +6,7 @@ import { gotoLine, highlightSelectionMatches, search, searchKeymap } from "@code
 import { Compartment, EditorState, type Extension, Prec, type Text } from "@codemirror/state";
 import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
+import { changesSlot } from "./changes/changesField";
 import { matchCount } from "./matchCount";
 import { placeLitExtension } from "./placeLitField";
 import { rewindGhostExtension } from "./rewindGhostField";
@@ -141,6 +142,7 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean } = {
     theme,
     placeLitExtension,
     rewindGhostExtension,
+    changesSlot.of([]),
     langCompartment.of([]),
     wrapCompartment.of(wrapExtension(!!opts.wrap)),
     Prec.highest(keymap.of([

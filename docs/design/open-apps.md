@@ -37,7 +37,7 @@ The rows are the list itself in the Browser layout. The other layouts sort items
 | Ctrl+` | Back to the last app; again, and you are back where you were |
 | no key | Next and previous open app, in the sidebar's order (Settings › Shortcuts can give them one) |
 
-It is Control on a Mac too: ⌘` belongs to macOS and switches windows. The key works while an app has the keyboard, the Terminal included (`frame/runKeys.ts`). It does not work while a native web page has it: the desktop hands over only a fixed list of keys from there, and this one is not on it yet.
+It is Control on a Mac too: ⌘` belongs to macOS and switches windows. The key works while an app has the keyboard, the Terminal included, and while a native web page has it (`RUN_KEYS` in `sdk/types/shellKeys.ts`; `assets/automation/page-peek.js`). A page that uses the key itself keeps it.
 
 ## Items of more apps
 
@@ -45,7 +45,8 @@ A row's items come from the app (`shell.sidebar`, CONTRACT § 3.4). These apps l
 
 | App | Rows | The plus on its row |
 | --- | --- | --- |
-| Browser, Agent, Terminal, Notes and the others that did before | As before | none |
+| Notes | The pinned notes, the nine newest others, the open one wherever it stands, and All notes | New note |
+| Browser, Agent and the others that did before | As before | none |
 | Builder | Every kept app, with a spinner while it is being built and a dot when it needs an answer or was finished out of sight | New app |
 | Canvas | The shared board, pinned boards, and boards of the person's own | New board |
 | Editor | The open files, beside the pinned ones | none |
@@ -70,6 +71,18 @@ A row's items come from the app (`shell.sidebar`, CONTRACT § 3.4). These apps l
 
 **An app with one thing to show** has its one row, which is all it needs to be switched to: Dashboard, Schedule, Capital, Check-ins, Focus, Remote, Voice, Island and System Monitor each show one screen of the workspace. Vault lists nothing on purpose: leaving it hides what it showed. Portal's conversations are its own list.
 
+## Panes side by side
+
+The sidebar follows the pane you are in, also with two panes of one app.
+
+* A row opens in the pane you are in. When another app is in front, it opens in the pane of its app you used last.
+* A row a pane shows already goes to that pane, so nothing is shown twice and no pane loses its place.
+* Every row on screen carries the mark of its pane, and the small pane map names what each pane shows.
+* Going back to one pane (or from three to two) keeps the pane you are in.
+* A Browser tab belongs to no pane for good. A tab that was opened in another pane, or in one closed since, comes to the pane you are in with its page as it was: not loaded again, and what you typed in it kept.
+
+Each view says which row it shows, because the views of one app publish one list between them (CONTRACT § 3.4, `sidebar.shows`).
+
 ## Where it is
 
 | Part | File |
@@ -81,6 +94,7 @@ A row's items come from the app (`shell.sidebar`, CONTRACT § 3.4). These apps l
 | Keys and the command bar | `ui/shell/src/frame/openAppsCommands.ts` |
 | The list follows the app in front | `ui/shell/src/frame/sidebar/useFrontReveal.ts` |
 | Another view, a row's own view, the plus | `ui/shell/src/frame/sidebar/commands.ts` |
+| Which row each pane shows | `ui/shell/src/state/viewRows.ts` |
 | Builder's rows | `apps/builder/src/core/sideRows.ts`, `apps/builder/src/ui/useSideRows.ts` |
 | Canvas's boards | `apps/canvas/src/boards.ts`, `apps/canvas/src/useBoards.ts` |
 | The Editor's files | `apps/editor/src/openRows.ts` |

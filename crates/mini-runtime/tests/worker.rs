@@ -7,6 +7,7 @@ use mini_runtime::{Limits, QuickJsExecutor};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -16,8 +17,18 @@ type CleanupBarrier = (
 );
 type NestedWorker = (QuickJsExecutor, InstalledApp, std::sync::Weak<FakeEnv>);
 
+/// Says whether the host's side of a paced stream is still there.
+struct OpenFlag(Arc<AtomicBool>);
+impl Drop for OpenFlag {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
 #[derive(Default)]
 struct FakeEnv {
+    had: Arc<AtomicUsize>,
+    open: Arc<AtomicBool>,
     kv: Mutex<HashMap<(String, String), Value>>,
     activity: Mutex<Vec<ActivityEvent>>,
     invoked: Mutex<Vec<(Actor, InvokeRequest)>>,
@@ -183,6 +194,29 @@ impl HostEnv for FakeEnv {
                 ];
                 Ok(CapOutput::Stream(Box::pin(futures_util::stream::iter(
                     chunks,
+                ))))
+            }
+            // A stream that sends its next part only once the worker has said it had the one before, then fails or stays quiet.
+            ("model", "had") => {
+                self.had.fetch_add(1, Ordering::SeqCst);
+                Ok(CapOutput::Json(json!({})))
+            }
+            ("model", "paced") => {
+                let had = self.had.clone();
+                let quiet = args["quiet"] == true;
+                let open = OpenFlag(self.open.clone());
+                self.open.store(true, Ordering::SeqCst);
+                Ok(CapOutput::Stream(Box::pin(futures_util::stream::unfold(
+                    (0usize, open),
+                    move |(n, open)| {
+                        let had = had.clone();
+                        async move {
+                            while had.load(Ordering::SeqCst) < n || (quiet && n > 0) {
+                                tokio::time::sleep(Duration::from_millis(2)).await;
+                            }
+                            (n < 3).then(|| (json!({"text": n.to_string()}), (n + 1, open)))
+                        }
+                    },
                 ))))
             }
             _ => Err(MiniError::new(
@@ -487,6 +521,94 @@ async fn kv_round_trip_through_host_env() {
         .await
         .unwrap();
     assert_eq!(out["text"], "hello");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stream_is_read_as_it_comes_and_stops_when_left() {
+    let a = app(
+        r#"export default {
+            async "s.read.v1"(input, ctx) {
+                const seen = [];
+                for await (const c of ctx.capStream("model", "paced", {})) { seen.push(c.text); await ctx.cap("model", "had", {}); }
+                return { seen };
+            },
+            async "s.leave.v1"(input, ctx) {
+                for await (const c of ctx.capStream("model", "paced", { quiet: true })) return { first: c.text };
+            },
+            async "s.stopwaiting.v1"(input, ctx) {
+                const s = ctx.capStream("model", "paced", { quiet: true });
+                await s.next();
+                const waiting = s.next();
+                await s.return();
+                return { done: (await waiting).done, after: (await s.next()).done };
+            },
+            async "s.one.v1"(input, ctx) {
+                const got = [];
+                for await (const c of ctx.capStream("storage.kv", "get", { key: "none" })) got.push(c);
+                let code = null;
+                try { for await (const c of ctx.capStream("nope", "x", {})) got.push(c); } catch (e) { code = e.code; }
+                return { got, code };
+            },
+            async "s.many.v1"(input, ctx) {
+                const open = [];
+                try { for (let i = 0; i < 20; i++) open.push(ctx.capStream("model", "paced", { quiet: true })); } catch (e) { return { n: open.length, code: e.code }; }
+            },
+        };"#,
+        json!([
+            action("s.read.v1"),
+            action("s.leave.v1"),
+            action("s.stopwaiting.v1"),
+            action("s.one.v1"),
+            action("s.many.v1")
+        ]),
+    );
+    let exec = QuickJsExecutor::default();
+    let env = Arc::new(FakeEnv::default());
+    // The next part is only sent after this one was handled, so a collected stream would never end.
+    let out = run(&exec, &a, "s.read.v1", json!({}), env.clone())
+        .await
+        .unwrap();
+    assert_eq!(out, json!({ "seen": ["0", "1", "2"] }));
+    let gone = |env: Arc<FakeEnv>| async move {
+        for _ in 0..200 {
+            if !env.open.load(Ordering::SeqCst) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        false
+    };
+    let out = run(&exec, &a, "s.leave.v1", json!({}), env.clone())
+        .await
+        .unwrap();
+    assert_eq!(out, json!({ "first": "0" }));
+    assert!(
+        gone(env.clone()).await,
+        "leaving the loop stops the host's side"
+    );
+    let out = run(&exec, &a, "s.stopwaiting.v1", json!({}), env.clone())
+        .await
+        .unwrap();
+    assert_eq!(out, json!({ "done": true, "after": true }));
+    assert!(
+        gone(env.clone()).await,
+        "return() stops it while a read waits"
+    );
+    let out = run(&exec, &a, "s.one.v1", json!({}), env.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        out,
+        json!({ "got": [{ "value": null }], "code": "capability_not_declared" })
+    );
+    let out = run(&exec, &a, "s.many.v1", json!({}), env.clone())
+        .await
+        .unwrap();
+    assert_eq!(out, json!({ "n": 8, "code": "invalid_input" }));
+    assert!(
+        gone(env).await,
+        "the end of the call stops what it left open"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

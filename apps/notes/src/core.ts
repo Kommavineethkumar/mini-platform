@@ -163,8 +163,8 @@ function isWs(c: number): boolean {
   return c === 32 || c === 9 || c === 13 || c === 11 || c === 12 || c === 160 || c === 0xfeff;
 }
 
-/** First non-empty line, minus markdown heading/list markers. */
-export function titleOf(text: string): string {
+/** Where a note's title stands in its text (first non-empty line, minus markdown heading/list markers); null when there is none. */
+export function titleSpan(text: string): { start: number; end: number } | null {
   const len = text.length;
   let start = 0;
   while (start <= len) {
@@ -198,15 +198,20 @@ export function titleOf(text: string): string {
       }
       let hi = end;
       while (hi > i && isWs(text.charCodeAt(hi - 1))) hi--;
-      if (hi > i) {
-        const line = text.slice(i, hi);
-        return line.length > 80 ? `${line.slice(0, 79)}…` : line;
-      }
+      if (hi > i) return { start: i, end: hi };
     }
     if (end === len) break;
     start = end + 1;
   }
-  return "Untitled";
+  return null;
+}
+
+/** First non-empty line, minus markdown heading/list markers. */
+export function titleOf(text: string): string {
+  const at = titleSpan(text);
+  if (!at) return "Untitled";
+  const line = text.slice(at.start, at.end);
+  return line.length > 80 ? `${line.slice(0, 79)}…` : line;
 }
 
 /** Unchecked task-list items outside fenced code blocks, in document order. */
@@ -571,11 +576,18 @@ export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState =
   });
 }
 
-/** A recently edited note in Mini's sidebar (flow TAB-30): its title only, no preview, no menu. Structural type. */
-export interface RecentNoteEntry { id: string; kind: "item"; title: string; lastActiveAt: number }
+/** A recently edited note in Mini's sidebar (flow TAB-30): its title only, no preview. Structural type. */
+export interface RecentNoteEntry { id: string; kind: "item"; title: string; lastActiveAt: number; actions: { id: string; label: string }[] }
 
-/** Recently edited notes the sidebar lists under the pinned ones: a handful. */
-export const RECENT_IN_SIDEBAR = 5;
+const RENAME_ROW = { id: "rename", label: "Rename…" };
+/** The menu of a note's row that holds no place: the recent ones and one that is only open. */
+export const noteActions = (pinned: boolean): { id: string; label: string }[] => [pinned ? { id: "unpin", label: "Unpin" } : { id: "pin", label: "Pin" }, RENAME_ROW];
+
+/**
+ * Recently edited notes the sidebar lists under the pinned ones: about ten rows with "All notes" (docs/dev/SIMPLE_FIRST.md), since
+ * Classic, the default layout, shows every `item` row of an app with no fold.
+ */
+export const RECENT_IN_SIDEBAR = 9;
 /** How many of the newest edited notes the recent rows are picked from (pinned ones among them are dropped). */
 export const RECENT_WINDOW = RECENT_IN_SIDEBAR * 2;
 
@@ -604,7 +616,7 @@ export function recentEntries(notes: Note[], limit = RECENT_IN_SIDEBAR, window =
   const out: RecentNoteEntry[] = [];
   for (let i = 0; i < top.length && out.length < maxOut; i++) {
     const n = top[i]!;
-    if (!n.pinned) out.push({ id: n.id, kind: "item" as const, title: titleOf(n.text), lastActiveAt: n.updatedAt });
+    if (!n.pinned) out.push({ id: n.id, kind: "item" as const, title: titleOf(n.text), lastActiveAt: n.updatedAt, actions: noteActions(false) });
   }
   return out;
 }
@@ -630,7 +642,7 @@ const MORE_PLACES_MAX = 3;
 export function placeActions(place: PlaceState, more: readonly MorePlaceRow[] = []): { id: string; label: string }[] {
   return [
     ...(place === "kept" ? [{ id: "place", label: "Back to where you were" }] : []),
-    { id: "unpin", label: "Unpin" },
+    ...noteActions(true),
     { id: "spot", label: "Remember this spot" },
     ...(place === "kept" && more.length < MORE_PLACES_MAX ? [{ id: "addPlace", label: "Keep another place in this note" }] : []),
     ...(place === "moved" ? [{ id: "forgetSpot", label: "Forget the moved spot" }] : []),
