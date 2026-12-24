@@ -14,6 +14,7 @@ import { DeletedTrips, TripForm } from "./dialogs";
 import type { FirstTripValues } from "./FirstTrip";
 import { ImportTrip } from "./ImportTrip";
 import { useScreenSettles } from "./motion";
+import { tripOfCard } from "./pages";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { attempt, explain, goes, showing, trips, under, useTrips, type Desk, type Place, type Sharing, type Tab } from "./shared";
 import { TripPage } from "./TripPage";
@@ -114,6 +115,8 @@ export function App() {
   }, [wanted, list]);
   const own = trip && !trip.trip.shared ? trip.trip : null;
   useEffect(() => { mini.shared?.linkable?.(own ? { key: mineKey(own.id), title: own.name } : null); }, [own?.id, own?.name]);
+  // A press on the island's entry about a booking's page.
+  useEffect(() => mini.activities.onOpen(({ id }) => { const trip = tripOfCard(id); if (trip) setPlace({ trip, tab: "bookings" }); return { ok: true }; }), []);
   // A teammate's link to a trip, and which one is on screen for Mini to offer to others. A trip that is not shared is never named.
   const linked = useRef<(id: string) => void>(() => {});
   linked.current = (to) => void (async () => {
