@@ -819,7 +819,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .look-steps li { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: var(--sp-25); padding-bottom: var(--sp-3); font-size: var(--fs-body); overflow-wrap: anywhere; }
 .look-steps li:last-child { padding-bottom: 0; }
 .look-steps li:not(:last-child)::before { content: ""; position: absolute; inset-inline-start: 10px; top: 24px; bottom: 2px; width: 1.5px; background: var(--hair3); }
-.look-step-dot { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--hair3); color: var(--muted); }
+.look-step-dot { display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-round); border: 1.5px solid var(--hair3); color: var(--muted); }
 .look-steps [data-state="done"] .look-step-dot { border-color: transparent; background: var(--ok-wash); color: var(--ok-ink); }
 .look-steps [data-state="you"] .look-step-dot { border-color: transparent; background: var(--warn-wash); color: var(--warn-ink); }
 .look-steps [data-state="you"] .look-step-t, .look-steps [data-state="me"] .look-step-t, .look-steps [data-state="wait"] .look-step-t { font-weight: var(--fw-semibold); }
