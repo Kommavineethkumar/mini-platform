@@ -201,7 +201,8 @@ export function meetingContext(m: Meeting, now: number): Happened {
 /** The minute it starts is still "about to start": a wake comes a moment after it. */
 const GRACE = 2 * MINUTE;
 type MeetingWhen = Extract<When, { on: "meeting" }>;
-const turnOf = (w: MeetingWhen, m: Meeting): number => m.start - w.before * MINUTE;
+/** When this event is to start the routine. */
+export const turnOf = (w: MeetingWhen, m: Meeting): number => m.start - w.before * MINUTE;
 
 /** The events whose turn has come and that have neither begun nor started this routine before. */
 export const dueMeetings = (w: MeetingWhen, all: readonly Meeting[], told: Readonly<Record<string, number>>, now: number): Meeting[] =>

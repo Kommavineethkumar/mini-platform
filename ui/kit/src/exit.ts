@@ -73,7 +73,9 @@ export function leaveGhost(el: HTMLElement): HTMLElement | null {
   if (cs.getPropertyValue("--exit").trim() !== "on") return null;
   if (cs.display === "none" || cs.visibility === "hidden" || (cs.position !== "fixed" && cs.position !== "absolute")) return null;
   // A menu sits in its own portal host, which goes with it: the copy goes beside the host instead (same stacking context).
-  const at = el.parentElement?.classList.contains("mini-portal") ? el.parentElement : el;
+  // Any other plain box that goes with what it holds says so with `data-exit-host`.
+  const host = el.parentElement;
+  const at = host && (host.classList.contains("mini-portal") || host.hasAttribute("data-exit-host")) ? host : el;
   const parent = at.parentElement;
   if (!parent) return null;
 

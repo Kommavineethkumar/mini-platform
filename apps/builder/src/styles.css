@@ -574,6 +574,8 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 /* Capability rows are `.bd-cap`: the kit's `.cap` is its uppercase caption style and must not reach them. */
 .bd-cap + .bd-cap { border-top: 1px solid var(--hair); }
 .cap-h .txt b { font-size: var(--fs-body); }
+.bd-cap-title { overflow-wrap: anywhere; }
+.bd-cap-title .mono { font-size: var(--fs-meta); }
 .cap-b { display: grid; gap: var(--sp-2); padding: var(--sp-05) var(--sp-25) var(--sp-3) var(--sp-25); }
 .hint-row { display: flex; gap: var(--sp-15); align-items: flex-start; color: var(--muted); font-size: var(--fs-sm); }
 .hint-row svg { flex: none; margin-top: var(--sp-05); }
@@ -1099,3 +1101,4 @@ p.bd-another-from, p.bd-notes-before { margin: 0 0 var(--sp-3); }
 /* Forced colours drop the shadow that draws these edges, so each takes a line of the system's. */
 @media (forced-colors: active) { .bd-start-box:focus-within, .bd-thread-composer:focus-within { outline: 2px solid Highlight; outline-offset: -1px; } }
 @media (forced-colors: active) { .bd-start-box, .bd-app, .bd-thread-composer, .bd-build, .bd-compare-tag, .panel, .skill, .tile, .rp-take, .fo-tile, .pv-toast, .palette, .fo-note { border: 1px solid CanvasText; } }
+@media (forced-colors: active) { .draftbar, .db-sheet, .st-talk, .sa, .kind { border: 1px solid CanvasText; } .bd-name-glyph[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
