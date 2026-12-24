@@ -184,7 +184,7 @@
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.19.0",
+    "version": "0.20.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -567,7 +567,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.61.0",
+    "version": "0.62.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
