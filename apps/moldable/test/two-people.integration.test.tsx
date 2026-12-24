@@ -7,6 +7,7 @@ import type { Mini, SharedItem } from "@mini/sdk";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { newSnippet, type SnippetKind } from "../src/core/notebook";
 import { openTeamBook, PAGES_ROOM, type TeamBook } from "../src/teamBook";
+import { PINS_ROOM } from "../src/teamPins";
 import { VIEWS_ROOM } from "../src/teamViews";
 import { team, until } from "../../../tools/e2e/two-people";
 
@@ -37,7 +38,7 @@ const words = (b: TeamBook, id: string) => b.page(id)?.snippets.map((s) => s.sou
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Moldable's own page as this person, on its Notebook or its Tools. Every page has its own copy of the app. */
-async function openPage(mini: Mini, tab = "Notebook") {
+async function openPage(mini: Mini, tab = "Notebook", ready = "Nothing shared yet") {
   // What Mini's own window hears of an item and passes on from a teammate: the test plays that part.
   let named: SharedItem | null = null;
   const openers = new Set<(key: string) => unknown>(), { show, onOpen } = mini.shared;
@@ -75,7 +76,7 @@ async function openPage(mini: Mini, tab = "Notebook") {
   };
   await press(tab, '[role="tab"]');
   // What the page loads later has to be loaded before the next person's copy of the app takes its place.
-  await page.says("Nothing shared yet");
+  await page.says(ready);
   return page;
 }
 
@@ -216,6 +217,48 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("shared notebook pages with a real
     expect(raw.entries()).toEqual([]);
     raw.close();
     for (const p of [asha, ben, vic]) p.close();
+  }, 120_000);
+
+  it("Asha pins a result, Ben and Vic read it without running anything, Ben compares it with his, and she takes it away", async () => {
+    const minis = [await t.of("Asha").mini(APP), await t.of("Ben").mini(APP), await t.of("Vic").mini(APP)] as const;
+    const book = await openTeamBook(minis[0].collab), raw = await minis[1].collab.room<{ by: string; mark: string }>(PINS_ROOM, { presenceMs: 0 });
+    const id = await book.share({ title: "Cities", snippets: [script("[{ city: 'Paris', n: 3 }, { city: 'Rome', n: 5 }]")] });
+    const everyone = [await openCities(minis[0]), await openCities(minis[1]), await openCities(minis[2])] as const;
+    const [asha, ben, vic] = everyone;
+    async function openCities(mini: Mini) { const page = await openPage(mini, "Notebook", "Cities"); await page.row("Cities"); await until("the script", () => page.field(0)); return page; }
+    const pins = (page: typeof asha) => page.root.querySelector('[aria-label="Pinned results"]');
+    const cells = (from: ParentNode | null | undefined) => [...(from?.querySelectorAll("td") ?? [])].map((c) => c.textContent).join();
+
+    await asha.press("Run", ".sf-snip button"); await asha.press("Pin this result…");
+    await until("the copy", () => cells(document.querySelector('[role="dialog"]')) === "Paris,3,Rome,5");
+    expect(raw.entries()).toEqual([]);
+    await asha.inDialog("Pin the result");
+    await until("the pin for everyone", () => everyone.every((page) => cells(pins(page)) === "Paris,3,Rome,5"));
+    const [entry] = raw.entries();
+    expect(entry?.id).toBe(`r/${entry?.by}/${id}/${book.page(id)?.snippets[0]?.id}`);
+    expect(entry?.value).toEqual({ v: 1, by: "Asha", mark: expect.any(String), spec: { kind: "table", columns: ["city", "n"], rows: [{ cells: ["Paris", "3"] }, { cells: ["Rome", "5"] }] } });
+    expect(pins(vic)?.textContent).toContain("Pinned by Asha");
+    for (const page of [ben, vic]) expect([page.root.querySelector(".sf-result"), page.find("Compare with mine"), page.find("Remove my pin")]).toEqual([null, undefined, undefined]);
+
+    // Vic, who may only look, runs and compares; he is not offered to pin.
+    await vic.press("Run", ".sf-snip button"); await vic.press("Compare with mine"); await vic.says("Both are the same.");
+    expect(vic.find("Pin this result…")).toBeUndefined();
+
+    // Ben changes the script: her pin says that it is for an older version, for her too, and his result differs.
+    await ben.type(0, "[{ city: 'Oslo', n: 1 }]");
+    await until("an older version everywhere", () => everyone.every((page) => pins(page)?.textContent?.includes("for an older version of this snippet")));
+    await ben.press("Run", ".sf-snip button"); await ben.press("Compare with mine");
+    await until("both", () => cells(pins(ben)) === "Paris,3,Rome,5,Oslo,1");
+    await ben.press("Pin this result…"); await until("the copy", () => cells(document.querySelector('[role="dialog"]')) === "Oslo,1"); await ben.inDialog("Pin the result");
+    await until("two pins for Vic", () => [...(pins(vic)?.querySelectorAll(".mini-disc-title") ?? [])].map((x) => x.textContent).join() === "Pinned by Ben,Pinned by Asha");
+
+    await asha.press("Remove my pin");
+    await until("his alone", () => everyone.every((page) => page.root.querySelectorAll(".sf-pin").length === 1) && raw.entries().length === 1);
+    await ben.press("Remove my pin");
+    await until("no pins", () => everyone.every((page) => !pins(page)) && raw.entries().length === 0);
+    raw.close();
+    for (const p of everyone) p.close();
+    await book.removePage(id); await book.close();
   }, 120_000);
 
   it("Asha shares a view, Ben and Vic read it and add copies that run only once turned on, and a new version waits for Ben", async () => {

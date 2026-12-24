@@ -1,9 +1,12 @@
-// The list of people: starred first, then by letter. Every row is as tall as the next, so only the rows on screen are drawn
-// and two thousand people scroll like twenty. One Tab stop; the arrows, Home, End, Page keys and typing a name move in it.
+// The list of people: starred first, then in the order the person chose (core/order.ts). Every row is as tall as the next, so
+// only the rows on screen are drawn and two thousand people scroll like twenty. One Tab stop; the arrows, Home, End, Page keys
+// and typing a name move in it. A heading that can be pressed (GroupHead.tsx) is a second one, for the group focus is in.
 import type { RefObject } from "preact";
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, createTypeahead, Icon, listStep, matchTypeahead, typeaheadChar, useListMotion } from "@mini/kit";
+import { createTypeahead, Icon, listStep, matchTypeahead, typeaheadChar, useListMotion } from "@mini/kit";
 import type { Contact } from "../types";
+import { GroupHead } from "./GroupHead";
+import { Face } from "./Photo";
 import type { RowPicks } from "./usePicks";
 import { type Group, shownName, underName } from "./words";
 
@@ -25,13 +28,17 @@ export interface PeopleListProps {
   /** What the rows are an answer to (a search, a tag): when it changes they are other rows, and none of them slides. */
   view: string;
   picks: RowPicks;
+  /** What a typed letter looks for before the shown name: the last name, in that order. */
+  typedFor?: (c: Contact) => string;
 }
 
+/** Up to this many headings are all drawn. More of them (a heading for each company) are drawn like the rows: those in sight. */
+const HEADS = 40;
 /** Until the real rows are measured (and where nothing is laid out). */
 const GUESS = { row: 52, head: 28, view: 720 };
 const OVER = 6;
 
-export function PeopleList({ groups, openId, onOpen, start, onScroll, handle, view, picks }: PeopleListProps) {
+export function PeopleList({ groups, openId, onOpen, start, onScroll, handle, view, picks, typedFor }: PeopleListProps) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(GUESS);
   const [top, setTop] = useState(start);
@@ -50,7 +57,7 @@ export function PeopleList({ groups, openId, onOpen, start, onScroll, handle, vi
     let i = 0, y = 0;
     return groups.map((g) => { const at = { i, y }; i += g.people.length; y += size.head + g.people.length * size.row; return at; });
   }, [groups, size]);
-  const groupAt = (i: number) => { let g = 0; while (g + 1 < starts.length && (starts[g + 1]?.i ?? Number.POSITIVE_INFINITY) <= i) g++; return g; };
+  const groupAt = (i: number) => { let lo = 0, hi = starts.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if ((starts[mid]?.i ?? 0) <= i) lo = mid; else hi = mid - 1; } return Math.max(0, lo); };
   const yOf = (i: number) => { const g = groupAt(i); return (starts[g]?.y ?? 0) + size.head + (i - (starts[g]?.i ?? 0)) * size.row; };
 
   // Rows and headings are measured, not assumed: text size, density and a finger all change them.
@@ -117,6 +124,14 @@ export function PeopleList({ groups, openId, onOpen, start, onScroll, handle, vi
   useEffect(() => { if (openId) reveal(index.get(openId) ?? -1); }, [openId]);
 
   const onKey = (e: KeyboardEvent) => {
+    // On a heading, the arrows go on into the rows around it.
+    const head = (document.activeElement as HTMLElement | null)?.dataset.head, under = head === undefined ? undefined : starts[Number(head)]?.i;
+    if (under !== undefined) {
+      if (e.key === " " || e.key === "Enter" || picks.key(e, ids[under] ?? "") || e.altKey || e.ctrlKey || e.metaKey) return;
+      const to = e.key === "ArrowUp" ? Math.max(0, under - 1) : e.key === "ArrowDown" ? under : e.key === "Home" ? 0 : e.key === "End" ? flat.length - 1 : -1;
+      if (to >= 0) { e.preventDefault(); picks.moved(ids[to] ?? "", ids[to] ?? "", false); focusRow(to); }
+      return;
+    }
     const id = (document.activeElement as HTMLElement | null)?.dataset.row ?? "", at = index.get(id) ?? -1;
     if (at < 0 || picks.key(e, id) || e.altKey || e.ctrlKey || e.metaKey) return;
     const page = Math.max(1, Math.floor(size.view / size.row) - 1);
@@ -125,23 +140,30 @@ export function PeopleList({ groups, openId, onOpen, start, onScroll, handle, vi
     const ch = typeaheadChar(e);
     // "/" is the app's own key (App.tsx); any other letter here is the start of a name, "n" too.
     if (ch === null || ch === "/") return;
-    const hit = matchTypeahead(names, typed.current.push(ch), at);
+    const said = typed.current.push(ch), last = typedFor ? matchTypeahead(flat.map(typedFor), said, at) : -1;
+    const hit = last >= 0 ? last : matchTypeahead(names, said, at);
     e.preventDefault();
     if (hit >= 0) focusRow(hit);
   };
 
   const from = top - OVER * size.row, to = top + size.view + OVER * size.row;
-  const stopAt = stop ? index.get(stop) ?? -1 : -1;
+  const stopAt = stop ? index.get(stop) ?? -1 : -1, stopIn = groupAt(stopAt);
+  const endOf = (g: number) => (starts[g]?.y ?? 0) + size.head + (groups[g]?.people.length ?? 0) * size.row;
+  const heads: number[] = [];
+  for (let g = 0; g < groups.length; g++) if (groups.length <= HEADS || g === stopIn || (endOf(g) > from && (starts[g]?.y ?? 0) < to)) heads.push(g);
+  /** The room of the groups that are not drawn, up to `y`. */
+  const roomTo = (y: number, after: number | undefined) => Math.max(0, y - (after === undefined ? 0 : endOf(after)));
+  const below = groups.length ? roomTo(endOf(groups.length - 1), heads[heads.length - 1]) : 0;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the rows inside are the controls; this only moves focus between them
-    <div class="pp-list mini-scroll-fade" ref={box} onKeyDown={onKey} onScroll={(e) => {
+    <div class="pp-list mini-scroll-fade" data-heads={groups.some((g) => g.everyone) ? "" : undefined} ref={box} onKeyDown={onKey} onScroll={(e) => {
       const y = e.currentTarget.scrollTop;
       onScroll(y);
       // Drawn again only when another row comes into sight.
       if (Math.abs(y - top) >= size.row) setTop(y);
     }}>
-      {groups.map((g, gi) => {
-        const s = starts[gi] as { i: number; y: number };
+      {heads.map((gi, n) => {
+        const g = groups[gi] as Group, s = starts[gi] as { i: number; y: number };
         const first = s.y + size.head;
         const a = Math.max(0, Math.floor((from - first) / size.row)), b = Math.min(g.people.length, Math.ceil((to - first) / size.row));
         const drawn: number[] = [];
@@ -149,8 +171,8 @@ export function PeopleList({ groups, openId, onOpen, start, onScroll, handle, vi
         const kept = stopAt - s.i;
         if (kept >= 0 && kept < g.people.length && (kept < a || kept >= b)) drawn.push(kept);
         return (
-          <section class="pp-group" key={g.key} aria-label={g.label || "People"} style={{ height: size.head + g.people.length * size.row }}>
-            {g.label && <h2 class="pp-letter">{g.label}</h2>}
+          <section class="pp-group" key={g.key} aria-label={g.label || "People"} style={{ height: size.head + g.people.length * size.row, marginTop: roomTo(s.y, heads[n - 1]) || undefined }}>
+            {g.label && <h2 class="pp-letter">{g.everyone ? <GroupHead group={g} at={gi} stop={gi === stopIn} picks={picks} onFocus={() => { if (gi !== stopIn) setCursor(ids[s.i] ?? null); }} /> : g.label}</h2>}
             <ul class="pp-rows" style={{ height: g.people.length * size.row }}>
               {drawn.map((i) => {
                 const c = g.people[i] as Contact;
@@ -164,6 +186,7 @@ export function PeopleList({ groups, openId, onOpen, start, onScroll, handle, vi
           </section>
         );
       })}
+      {below > 0 && <div style={{ height: below }} />}
     </div>
   );
 }
@@ -178,7 +201,7 @@ function Row({ c, open, stop, picks, onOpen, onFocus }: { c: Contact; open: bool
       aria-current={open && !picks.on ? "true" : undefined} onClick={press} onFocus={() => onFocus(c.id)}>
       {picks.on
         ? <span class="pp-pick mini-check" data-pick-box="" aria-hidden="true"><span class="box" data-checked={picked ? "" : undefined}>{picked && <Icon name="check" size={11} />}</span></span>
-        : <Avatar name={name} size={32} />}
+        : <Face name={name} size={32} photo={c.photo} />}
       <span class="pp-row-text">
         <span class="pp-row-name"><bdi>{name}</bdi>{c.nickname && c.name && <span class="pp-row-nick"><bdi>{c.nickname}</bdi></span>}</span>
         {under && <span class="pp-row-under"><bdi>{under}</bdi></span>}
