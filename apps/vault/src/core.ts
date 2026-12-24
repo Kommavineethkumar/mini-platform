@@ -21,6 +21,16 @@ export function siteLabel(site: string): string {
     return host ? host.replace(/^www\./, "") : site;
   } catch { return site; }
 }
+/** The address Open site goes to: a web page only, "github.com" as https. Null for anything else a site field can hold. */
+export function siteUrl(site: string | undefined): string | null {
+  const text = site?.trim() ?? "";
+  if (!text) return null;
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(text) && !/^[^/:]+:\d/.test(text) ? text : `https://${text}`);
+    // A sign-in name or password written into an address stays out of the Browser's address bar and history.
+    return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password && /\.|^localhost$/.test(url.hostname) ? url.href : null;
+  } catch { return null; }
+}
 export const kindLabel = (kind: string): string => kind === "login" ? "Login" : kind === "api_key" ? "API key" : "Secure note";
 const filterOrder: Filter[] = ["login", "api_key", "note", "totp"];
 // A chip is offered only when it would split the list (some items match, not all); the chosen one always stays.
@@ -48,14 +58,33 @@ function randomIndices(count: number, size: number): number[] {
   }
   return result;
 }
-export function generatePassword(length: number, selected: Group[]): string {
-  const alphabet = selected.map(group => groups[group]).join("");
-  if (!alphabet || !Number.isInteger(length) || length < 1) return "";
-  return randomIndices(length, alphabet.length).map(i => alphabet[i]).join("");
+/** Characters that are hard to tell apart when a password is read off a screen and typed by hand: l, I and 1, O, o and 0. */
+const LOOKALIKES = /[lI1Oo0]/g;
+/** The characters a password is drawn from: one string for each chosen kind, without the look-alikes when asked. */
+export function alphabets(selected: Group[], easyToRead = false): string[] {
+  return selected.map(group => easyToRead ? groups[group].replace(LOOKALIKES, "") : groups[group]);
 }
-export function generatePassphrase(count: number): string {
+/**
+ * A random password. Sites that ask for "a number and a symbol" refuse one that happens to have none, so a password that lacks a
+ * chosen kind is drawn again as a whole: every password that does have them all stays equally likely.
+ */
+export function generatePassword(length: number, selected: Group[], easyToRead = false): string {
+  const kinds = alphabets(selected, easyToRead);
+  const alphabet = kinds.join("");
+  if (!alphabet || !Number.isInteger(length) || length < 1) return "";
+  const draw = () => randomIndices(length, alphabet.length).map(i => alphabet.charAt(i));
+  for (;;) {
+    const drawn = draw();
+    // Too short to hold one of each: as it comes.
+    if (length < kinds.length || kinds.every(kind => drawn.some(char => kind.includes(char)))) return drawn.join("");
+  }
+}
+/** Random words joined by hyphens. `forSites` starts each word with a capital and ends with a digit, for sites that ask for them. */
+export function generatePassphrase(count: number, forSites = false): string {
   if (!Number.isInteger(count) || count < 1) return "";
-  return randomIndices(count, words.length).map(i => words[i]).join("-");
+  const picked = randomIndices(count, words.length).map(i => words[i] ?? "");
+  if (!forSites) return picked.join("-");
+  return `${picked.map(word => word.charAt(0).toUpperCase() + word.slice(1)).join("-")}-${randomIndices(1, 10)[0]}`;
 }
 export function entropy(length: number, alphabetSize: number): number { return alphabetSize > 1 ? length * Math.log2(alphabetSize) : 0; }
 export function passphraseEntropy(count: number): number { return entropy(count, words.length); }

@@ -12790,14 +12790,14 @@
   },
   {
     "packageId": "dev.mini.checkin",
-    "version": "0.4.0",
+    "version": "0.5.0",
     "sha256": "cbeb37e893fa7f36711e90c6ef6fce625bb40c3d16f0de0fe8737403f9735fe8",
     "size": 206425,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
       "name": "Check-ins",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -15408,14 +15408,14 @@
   },
   {
     "packageId": "dev.mini.focus",
-    "version": "0.5.0",
+    "version": "0.6.0",
     "sha256": "9466d3b47b9926e4e89f7edcc357f77d728e43b19063d0244021705405e925ae",
     "size": 185756,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
       "name": "Focus",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -15667,6 +15667,37 @@
           "preview": {
             "kind": "text",
             "template": "Brings back the focus block you just cancelled, as it was, if it still has time left"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "focus.session.extend.v1",
+          "title": "Add time to a focus block",
+          "description": "Gives the running or paused focus block more minutes: 5 when no number is given. A block is at most 180 minutes long.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "minutes": {
+                "type": "integer",
+                "description": "How many minutes to add, 1 to 60. A negative number takes them off again."
+              },
+              "expectedWorkspace": {
+                "type": "string"
+              },
+              "expectedTimer": {
+                "type": "object",
+                "description": "The timer as you last saw it; the action refuses if it has changed since."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Gives the focus block that is on 5 more minutes, or as many as you say"
           },
           "handler": "worker"
         },
@@ -19154,7 +19185,7 @@
           "key": "labsMessagesBrief",
           "type": "boolean",
           "title": "Labs: Portal messages as briefs",
-          "description": "Reads each conversation in Messages like a brief, as the Inbox in Board can. The list says whose turn it is, and the questions that wait for you come first. A conversation starts with what is still asked, the next date it names and what was agreed, a mail reads as a letter, and Answer beside a question replies to that line alone. Done takes a conversation out of the list until someone writes, and the clock brings it back on a day you pick; both are kept on this device for Portal alone, so Board's Inbox does not know of them. What you send waits five seconds with an Undo, and goes at once when you send another, leave the conversation or hide the window. J and K move through the list, E is done, L is later, R replies and Z takes back. Add to… on a message makes a task on the board, or an event in your own Schedule, from one of its lines when you press for it. Give to a bot hands a line to one of your bots as a task on the board: it drafts a reply, takes care of it or finds out more, and its progress and report show beside the line. The first time you pick the bot; after that it is one press, with a few seconds to take it back. A bot keeps its own rules, and nothing it writes is sent unless you send it. It is worked out on this device with no AI model, and agreed or settled is read from English words only. Off by default; also in Settings › Labs.",
+          "description": "Reads each conversation in Messages like a brief, as the Inbox in Board can. The list says whose turn it is, and the questions that wait for you come first. A conversation starts with what is still asked, the next date it names and what was agreed, a mail reads as a letter, and Answer beside a question replies to that line alone. Done takes a conversation out of the list until someone writes, and the clock brings it back on a day you pick; both are kept on this device for Portal alone, so Board's Inbox does not know of them. What you send waits five seconds with an Undo, and goes at once when you send another, leave the conversation or hide the window. J and K move through the list, E is done, L is later, R replies and Z takes back. Add to… on a message makes a task on the board, or an event in your own Schedule, from one of its lines when you press for it. Give to a bot hands a line to one of your bots as a task on the board: it drafts a reply, takes care of it or finds out more, and its progress and report show beside the line. Questions a bot could look up, and lists it could put together, say so; Mini works that out on this device, and nothing starts until you press. The first time you pick the bot; after that it is one press, with a few seconds to take it back. A bot keeps its own rules, and nothing it writes is sent unless you send it. It is worked out on this device with no AI model, and agreed or settled is read from English words only. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -22384,14 +22415,14 @@
   },
   {
     "packageId": "dev.mini.sysmon",
-    "version": "1.1.1",
+    "version": "1.2.0",
     "sha256": "92f782edc808fee1aef3ed8af12d2150fe9d0bfaa9bf15f4346e0ca2c07bb62d",
     "size": 222303,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
       "name": "System Monitor",
-      "version": "1.1.1",
+      "version": "1.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22732,8 +22763,6 @@
         }
       ],
       "roles": [
-        "desktop",
-        "server",
         "desktop",
         "server"
       ],
@@ -23670,7 +23699,7 @@
           "key": "labsInboxBrief",
           "type": "boolean",
           "title": "Labs: Conversations as briefs",
-          "description": "Reads each conversation in the Inbox like a brief. The list says whose turn it is: Your reply, Waiting for someone, or Settled, with tabs for each. With nothing open, the questions that wait for you stand there instead. A conversation starts with what is still asked, the next date it names and what was agreed, and each line takes you to the words it came from. A mail reads as a letter, mail you have read folds to one line, and Answer beside a question replies to that line alone: your answer stands beside it, or under it where the window is narrow. A row of days along the foot shows when people wrote and the dates ahead. Add to… on a message makes a task on the board, or an event in your own Schedule, from one of its lines when you press for it. Give to a bot hands a line to one of your bots as a task on the board: it drafts a reply, takes care of it or finds out more, and its progress and report show beside the line. The first time you pick the bot; after that it is one press, with a few seconds to take it back. A bot keeps its own rules, and nothing it writes is sent unless you send it. It is worked out on this device from the messages already loaded, with no AI model, so a date it is not sure of is left out, and agreed or settled is read from English words only. An answer to a line is sent as an ordinary message that quotes it, and only when you press Send answer or Enter. Anything you send waits five seconds with an Undo, and goes at once when you send another, leave the conversation or hide the window. Done takes a conversation out of the list until someone writes, and the clock brings it back on a day you pick, with the days it names itself first; both are kept on this device for this workspace and nobody else is told. J and K move through the list, E is done, L is later, R replies and Z takes back. Off by default; also in Settings › Labs.",
+          "description": "Reads each conversation in the Inbox like a brief. The list says whose turn it is: Your reply, Waiting for someone, or Settled, with tabs for each. With nothing open, the questions that wait for you stand there instead. A conversation starts with what is still asked, the next date it names and what was agreed, and each line takes you to the words it came from. A mail reads as a letter, mail you have read folds to one line, and Answer beside a question replies to that line alone: your answer stands beside it, or under it where the window is narrow. A row of days along the foot shows when people wrote and the dates ahead. Add to… on a message makes a task on the board, or an event in your own Schedule, from one of its lines when you press for it. Give to a bot hands a line to one of your bots as a task on the board: it drafts a reply, takes care of it or finds out more, and its progress and report show beside the line. Questions a bot could look up, and lists it could put together, say so; Mini works that out on this device, and nothing starts until you press. The first time you pick the bot; after that it is one press, with a few seconds to take it back. A bot keeps its own rules, and nothing it writes is sent unless you send it. It is worked out on this device from the messages already loaded, with no AI model, so a date it is not sure of is left out, and agreed or settled is read from English words only. An answer to a line is sent as an ordinary message that quotes it, and only when you press Send answer or Enter. Anything you send waits five seconds with an Undo, and goes at once when you send another, leave the conversation or hide the window. Done takes a conversation out of the list until someone writes, and the clock brings it back on a day you pick, with the days it names itself first; both are kept on this device for this workspace and nobody else is told. J and K move through the list, E is done, L is later, R replies and Z takes back. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -24917,14 +24946,14 @@
   },
   {
     "packageId": "dev.mini.vault",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "sha256": "0e1333fd42cbefb25f1d1a8520887fe54fc27ad02c18204c359b746782b26a48",
     "size": 168167,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
       "name": "Vault",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -25075,8 +25104,6 @@
         }
       ],
       "roles": [
-        "desktop",
-        "server",
         "desktop",
         "server"
       ],

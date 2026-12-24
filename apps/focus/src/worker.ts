@@ -1,10 +1,11 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
-import { restoreProblem, stateBefore, undoCancel, undoPause, undoRestore, undoResume, undoStart } from "./undo";
+import { restoreProblem, stateBefore, undoCancel, undoExtend, undoPause, undoRestore, undoResume, undoStart } from "./undo";
 import { focusScreen } from "./launcherScreen";
+import { extendProblem, MORE_MIN } from "./moreTime";
 
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
-type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.restore.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1" | "focus.launcher.timer.v1", Action>;
+type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.restore.v1" | "focus.session.extend.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1" | "focus.launcher.timer.v1", Action>;
 type Session = { title: string; linkedHourId?: string; linkedTaskId?: string; linkedNoteId?: string; category?: string; startedAt: string; endsAt: string; durationMin: number; status: "active" | "paused" | "completed" | "cancelled"; remainingMs?: number; completedAt?: string; notifiedAt?: string };
 type Preset = { title: string; minutes: number };
 const PRESETS_KEY = "focus.presets";
@@ -147,6 +148,26 @@ async function restore(i: Input, c: WorkerCtx) {
  await c.cap("notify","island",was === "paused" ? {state:"working",text:"Focus · paused"} : {state:"working",text:`Focus · ${Math.max(1,Math.ceil(remaining(next)/60000))}m left`}).catch(()=>{});
  return { session: next, undo: undoRestore(next, c.context.workspace) };
 }
+/** Give the running or paused block more minutes (or take them off again: the undo of that). Its length and end move together,
+ *  so the minutes it is counted for when it ends are the ones really spent. */
+async function extend(i: Input, c: WorkerCtx) {
+ guard(i,c);
+ const minutes = i.minutes === undefined ? MORE_MIN : i.minutes;
+ const target = { ...i, expectedWorkspace: c.context.workspace };
+ const {session: s, settled}=await settle(c, i.expectedTimer);
+ if (settled || !s || (s.status !== "active" && s.status !== "paused")) throw new Error("No active focus block");
+ const ms=remaining(s);
+ const problem = extendProblem(minutes, s.durationMin, ms);
+ if (problem) throw Object.assign(new Error(problem.text), { code: problem.code });
+ const by = (minutes as number)*60000;
+ const next: Session = { ...s, durationMin: s.durationMin + (minutes as number), ...(s.status === "paused" ? { remainingMs: ms+by } : { endsAt: new Date(Date.parse(s.endsAt)+by).toISOString() }) };
+ await replaceSession(c, target, s, next, "The focus block changed. Check the timer and try again.");
+ if (next.status === "active") {
+  await arm(c,next);
+  await c.cap("notify","island",{state:"working",text:`Focus · ${Math.max(1,Math.ceil(remaining(next)/60000))}m left`}).catch(()=>{});
+ }
+ return { session: next, undo: undoExtend(next, minutes as number, c.context.workspace) };
+}
 async function alarm(i: Input, c: WorkerCtx) {
  const s=await get<Session>(c,"focus.session");
  // A resumed block keeps its start identity but gets a new deadline. Only its current alarm should act.
@@ -213,6 +234,7 @@ export default defineWorker<Actions>({
  async "focus.session.complete.v1"(i,c) { return update(i,c,"complete"); },
  async "focus.session.cancel.v1"(i,c) { return update(i,c,"cancel"); },
  async "focus.session.restore.v1"(i,c) { return restore(i,c); },
+ async "focus.session.extend.v1"(i,c) { return extend(i,c); },
  async "focus.session.alarm.v1"(i,c) { return alarm(i,c); },
  async "focus.session.digest.v1"(i,c) { return digest(i,c); },
  async "focus.digest.list.v1"(i,c) { return digestList(i,c); },

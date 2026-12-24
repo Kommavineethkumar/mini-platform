@@ -8,6 +8,7 @@ import { ListFilterField } from "./ListFilterField";
 import { extHoleOn } from "../extHole";
 import { quietToast } from "../live";
 import { mini } from "../mini";
+import { useRowMotion } from "./rowMotion";
 
 const VIA = { builtin: "Built in", lab: "Labs", recipe: "Recipe" } as const;
 
@@ -59,6 +60,8 @@ export function ExtensionsPage() {
     setQ("");
     setFilter("all");
   };
+  const list = useRef<HTMLUListElement>(null);
+  useRowMotion(list, rows.map((r) => r.label), { view: filter });
   return (
     <div class="int"><div ref={page} class="int-in" data-testid="extensions-page">
       <PageHead icon="puzzle" title="Extensions" />
@@ -88,7 +91,7 @@ export function ExtensionsPage() {
           <Button size="sm" kind="ghost" onClick={showAll}>Show all kinds</Button>
         </div>
       )}
-      {rows.length > 0 && <ul class="xh-list" aria-label="What Mini does instead of common extensions">
+      {rows.length > 0 && <ul ref={list} class="xh-list" aria-label="What Mini does instead of common extensions">
         {rows.map((r) => (
           <li key={r.label} class={`xh-alt${r.none ? " none" : ""}`} data-testid="extensions-row">
             <b class="xh-alt-t">{r.label}</b>

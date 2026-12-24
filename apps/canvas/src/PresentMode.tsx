@@ -3,7 +3,7 @@
 // thing here that changes the board); its layer takes the pointer so nothing under it can be drawn or dragged. Teammates keep editing; the canvas under the layer keeps painting.
 // Right, Down, Space, Page Down and Enter go on; Left, Up and Page Up go back; Home and End jump; Escape leaves.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, IconButton } from "@mini/kit";
+import { Button, IconButton, RollingTally, SETTLE_SM, useExit, useSettle } from "@mini/kit";
 import type { ShapeId } from "./model";
 import { PresenterNotes } from "./PresenterNotes";
 import { NOTES_SHOWN_KEY } from "./speakerNotes";
@@ -106,6 +106,8 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, deckFra
       root.current?.querySelector<HTMLButtonElement>('button[aria-label="Slides"]')?.focus({ preventScroll: true });
     }
   });
+
+  useExit(root);
 
   const slides = slidesShown(order, skipped);
   // Following: the presenter's slide when this board has it, else where this person already stood (if that is still here).
@@ -216,6 +218,9 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, deckFra
   const waiting = follow?.state.slide != null && here.slide !== follow.state.slide;
   const count = follow && (follow.offline || noSlide || waiting || here.slide === null || !slides.includes(here.slide)) ? "" : slideCount(slides, here);
   const title = !noSlide && here.slide ? name(here.slide) : "";
+  // The view glides to the next frame; its name and number in the bar change with it.
+  const titleNow = useRef<HTMLSpanElement>(null);
+  useSettle(titleNow, here.slide, SETTLE_SM);
   const empty = follow
     ? (follow.state.slide === null ? `${follow.name} has no slide to show.` : `Waiting for the frame ${follow.name} is showing to arrive on this board.`)
     : order.length ? "Every frame is skipped. Turn one back on to show it." : "This board has no top-level frames to present.";
@@ -233,7 +238,7 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, deckFra
         <div class="canvas-present-bar" role="toolbar" aria-label="Presentation controls">
           <span class="canvas-present-title">Following {follow.name}</span>
           {count && <span class="canvas-present-count num" aria-hidden="true">{count}</span>}
-          {title && <span class="canvas-present-title">{title}</span>}
+          {title && <span ref={titleNow} class="canvas-present-title">{title}</span>}
           {fullscreenOffered && <IconButton icon="window" label={full ? "Leave full screen" : "Full screen"} pressed={full} onClick={toggleFull} />}
           <Button size="sm" kind="ghost" onClick={onExit}>Stop following</Button>
         </div>
@@ -263,9 +268,9 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, deckFra
       )}
       <div class="canvas-present-bar" role="toolbar" aria-label="Presentation controls">
         <IconButton icon="left" label={PREVIOUS_SLIDE} shortcut="Left" disabled={atFirst} onClick={() => go(-1)} />
-        <span class="canvas-present-count num" aria-hidden="true">{count}</span>
+        <span class="canvas-present-count num" aria-hidden="true"><RollingTally value={count} /></span>
         <IconButton icon="right" label={NEXT_SLIDE} shortcut="Right" disabled={atLast} onClick={() => go(1)} />
-        <span class="canvas-present-title">{title}</span>
+        <span ref={titleNow} class="canvas-present-title">{title}</span>
         {hasNotes && <IconButton icon="note" label="Speaker notes" shortcut="N" title="Show what to say over each slide" pressed={notesOpen} onClick={toggleNotes} />}
         <IconButton icon="list" label="Slides" title="Choose which frames to show" pressed={deckOpen} expanded={deckOpen} onClick={() => setDeckOpen(!deckOpen)} />
         {fullscreenOffered && <IconButton icon="window" label={full ? "Leave full screen" : "Full screen"} pressed={full} onClick={toggleFull} />}

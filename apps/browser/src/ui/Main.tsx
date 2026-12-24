@@ -111,6 +111,7 @@ import { RegionLasso } from "./RegionLasso";
 import { startRegionLasso } from "../regionLasso";
 import { canLassoRegion } from "../core/regionLasso";
 import { TabStrip } from "./TabStrip";
+import { useRowMotion } from "./rowMotion";
 import { EngineItems, EngineProgress } from "./EngineControl";
 import { HolePanel, HolePiece, holeLabel } from "./ExtHole";
 import { holeFor, holeLink, startExtHole } from "../extHole";
@@ -1995,6 +1996,8 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
     }
   };
   const status = sec === "secure" ? "Connection is secure" : sec === "insecure" ? "Connection is not secure" : sec === "local" ? "Local address on this device" : "Built-in page";
+  const answered = useRef<HTMLDivElement>(null);
+  useRowMotion(answered, [...remembered.map(([p]) => p), "note"]);
   if (storageOpen) return <AgentStorageView tab={tab} onClose={() => setStorageOpen(false)} />;
   return (
     <Popup label="Site information" x={x} y={y} width={300} onClose={onClose}>
@@ -2012,16 +2015,16 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
       {/* Labs, Look again: what Mini kept of this page, with Forget this page (browse.html#look-again). */}
       <LookAgainPage tab={tab} onDone={onClose} />
       {remembered.length > 0 && (
-        <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-2) var(--sp-2) var(--sp-15)" }}>
+        <div ref={answered} style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-2) var(--sp-2) var(--sp-15)" }}>
           <div class="sec-title" style={{ padding: "0 0 var(--sp-1)" }}>Permissions you answered</div>
           {remembered.map(([p, d]) => (
-            <div key={p} class="perm-row">
+            <div key={p} data-flip-key={p} class="perm-row">
               <span class="t">{permissionName(p)}<AskedFromNote origin={origin} permission={p} profile={tab.profile} /></span>
               <Pill kind={d === "allow" ? "ok" : "warn"}>{d === "allow" ? "Allowed" : "Blocked"}</Pill>
               <Button size="sm" kind="ghost" label={`Ask again for ${permissionName(p)}`} onClick={() => forgetAnswer(origin, p, tab.profile)}>Ask again</Button>
             </div>
           ))}
-          <div class="muted" style={{ fontSize: textPx(11.5), paddingTop: "var(--sp-1)" }}>Mini asks again the next time this site wants it.</div>
+          <div class="muted" data-flip-key="note" style={{ fontSize: textPx(11.5), paddingTop: "var(--sp-1)" }}>Mini asks again the next time this site wants it.</div>
           {/* Labs, Ask from where it asked: take back every answer for this site at once (browse.html#ask-where). */}
           {askWhereOn.value && remembered.length > 1 && <Button size="sm" kind="ghost" label={`Forget every answer for ${host}`} onClick={() => forgetSiteAnswers(origin, tab.profile)}>Forget every answer</Button>}
         </div>

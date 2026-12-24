@@ -5,6 +5,7 @@
 // passage. "Ask the agent" hands the highlights to the Agent through Reader's existing hand-off. The rules are in
 // core/highlights.ts and the store in ../highlights.ts; Reader.tsx draws the marks in the article.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useRowMotion, useStepSettle } from "./rowMotion";
 import { Button, Chip, ChipGroup, IconButton, reducedMotion, Segmented } from "@mini/kit";
 import {
   HIGHLIGHT_COLORS, LIMITS, NOTES_TAG, ago, inReadingOrder, colorForKey, forNotes, gatheredMarkdown, gatheredPages, highlightMarkdown, pageKey, partsFrom, quoteOf, readingMarkdown,
@@ -406,6 +407,9 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   // A removed highlight takes its buttons with it, and "Remove all" its own: focus goes to the highlight now in its place, to the
   // question's safe answer, or to the rail once it is empty.
   const rail = useRef<HTMLElement>(null);
+  // Only what the rail's own rows do: a passage marked in the article lands here and the others make room for it.
+  useRowMotion(rail, items.map((h) => h.id), { ready: view === "page", view: page.url, layout: editing?.id });
+  useStepSettle(view, () => rail.current?.querySelectorAll(":scope > :not(.hl-head, .hl-views, .sr-only)"));
   const removedAt = useRef<number>();
   useLayoutEffect(() => {
     const at = removedAt.current;
@@ -543,7 +547,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
         {items.length === 0 && <p class="hl-empty">Select text in the article and pick a colour. Your highlights gather here.</p>}
         <ol class="hl-list">
           {items.map((h, index) => (
-            <li key={h.id} class={`hl-card hl-${h.color}${h.found ? "" : " lost"}`}>
+            <li key={h.id} data-flip-key={h.id} class={`hl-card hl-${h.color}${h.found ? "" : " lost"}`}>
               <button type="button" class="hl-quote" disabled={!h.found} title={h.found ? "Jump to it in the article" : undefined}
                 aria-label={h.found ? `Jump to “${short(quoteOf(h))}”` : undefined}
                 aria-describedby={h.found ? hintId : undefined} aria-keyshortcuts={h.found ? "1 2 3 4 C Shift+C" : undefined}
@@ -576,13 +580,13 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
             </li>
           ))}
         </ol>
-        {items.length > 1 && (confirmClear && activeClear.current === confirmClear
+        {items.length > 1 && <div data-flip-key="clear">{confirmClear && activeClear.current === confirmClear
           ? <div class="hl-clear"><span>Remove all {confirmClear.length}?</span>
               <Button size="sm" onClick={() => { if (activeClear.current === confirmClear) setConfirmClear(); }}>Keep</Button>
               <Button size="sm" kind="danger" onClick={() => clear(confirmClear)}>Remove all</Button>
             </div>
-          : <Button size="sm" class="hl-clear-btn" onClick={() => { if (!activeClear.current) setConfirmClear(items.map(item => item.id)); }}>Remove all</Button>)}
-        {onOpen && echoes.length > 0 && <section class="hl-echoes" aria-label="From your other reading">
+          : <Button size="sm" class="hl-clear-btn" onClick={() => { if (!activeClear.current) setConfirmClear(items.map(item => item.id)); }}>Remove all</Button>}</div>}
+        {onOpen && echoes.length > 0 && <section class="hl-echoes" data-flip-key="echoes" aria-label="From your other reading">
           <div class="cap">From your other reading</div>
           <ol class="hl-list">
             {echoes.map((e) => (

@@ -304,8 +304,10 @@ it("asks the same bot again with more to go on, and shows its work on the first 
   w.kv.set(`inbox-bots:acct/org1/${ME}/c1`, { v: 1, lines: { "c1-m3:0": { task: "t1", bot: SCOUT, name: "Scout", job: "reply", words: "Can we move it?", at: 1 } } });
   w.tasks.set("t1", { id: "t1", assignee: SCOUT, notes: "The notes", work: { state: "done" }, comments: [{ from: SCOUT, body: "Reply: No.", createdAt: 5 }] });
   await mount();
-  expect(root.querySelector(".brief-with")?.textContent).toContain("Reply drafted");
-  await click(root.querySelector(".brief-with li button"));
+  // Beside its question, and not once more in a list of its own.
+  expect(root.querySelector(".brief-first li")?.textContent).toContain("Reply drafted");
+  expect(root.querySelector(".brief-with")).toBeNull();
+  await click(root.querySelector(".brief-first li button"));
   await later(60);
   await click(inNote(/^Ask again$/));
   await type(note()!.querySelector("textarea"), "Kinder, please");
@@ -331,4 +333,76 @@ it("forgets a task that is gone or was given to someone else, and keeps the word
   await leave();
   expect(root.querySelector(".brief-given")).toBeNull();
   expect(w.tasks.size).toBe(0);
+});
+
+/** Bea asks for a fact, and for something to be put together without a question mark. */
+const askWork = () => {
+  const list = w.hist.c2 ?? [], base = list[0];
+  list.push({ ...base, id: "c2-m2", seq: 2, from: BEA, at: Date.now(), body: "What time do the doors close? Please send me a list of what is left." });
+  Object.assign(w.convs[1], { head: 2, lastAt: Date.now() });
+};
+const offers = () => [...root.querySelectorAll(".brief-could-acts > button:first-child")].map((b) => b.textContent);
+
+it("puts forward what a bot could take, once each, and starts nothing until it is pressed", async () => {
+  askWork();
+  w.bots = [{ address: SCOUT, name: "Scout", mine: true }];
+  w.kv.set(`inbox-bot:acct/org1/${ME}`, SCOUT);
+  await mount();
+  expect(offers()).toEqual(["Let Scout look it up", "Let Scout put it together"]);
+  expect(root.querySelector(".brief-with")?.textContent).toContain("Scout could also take this");
+  expect(root.querySelector(".brief-with .brief-could-ask")?.textContent).toBe("Please send me a list of what is left.");
+  await later(50);
+  expect(w.calls).toEqual([]);
+  await click(root.querySelector(".brief-could-acts button"));
+  expect(root.querySelector(".brief-giving")?.textContent).toContain("Giving it to Scout");
+  expect(document.activeElement?.textContent).toBe("Undo");
+  await key(document.body, "z");
+  await leave();
+  expect(w.calls).toEqual([]);
+  await click(root.querySelector(".brief-could-acts button"));
+  await leave();
+  expect(w.calls.filter((c) => c.method === "POST")).toEqual([{ method: "POST", path: "/workspaces/ws1/tasks", body: { title: "Draft a reply: What time do the doors close?", notes: expect.stringContaining("> What time do the doors close?"), assignee: SCOUT } }]);
+  expect(w.calls[0].body.notes).not.toContain("a list of what is left");
+  expect(offers()).toEqual(["Let Scout put it together"]);
+  await open("c2");
+  expect(chips()).toEqual(["Let Scout put it together"]);
+});
+
+it("never puts forward one that was turned down, and stops for good when told to", async () => {
+  askWork();
+  w.bots = [{ address: SCOUT, name: "Scout", mine: true }];
+  await mount();
+  expect(offers()).toEqual(["Let a bot look it up", "Let a bot put it together"]);
+  const no = () => click(root.querySelector('.brief-could-acts button[aria-label^="Not for a bot"]'));
+  const foot = (name: string) => click([...root.querySelectorAll(".brief-could-foot button")].find((b) => b.textContent === name));
+  await no();
+  expect(offers()).toEqual(["Let a bot put it together"]);
+  expect(document.activeElement?.textContent).toBe("Undo");
+  await foot("Undo");
+  expect(offers()).toHaveLength(2);
+  await no();
+  await act(async () => { render(null, root); });
+  await mount();
+  expect(offers()).toEqual(["Let a bot put it together"]);
+  await no();
+  await foot("stop suggesting");
+  expect(offers()).toEqual([]);
+  await open("c2");
+  expect(chips()).toEqual(["Give to a bot"]); // an open question can still be given
+  await click(root.querySelector('[aria-label="Filter"]'));
+  await click([...document.querySelectorAll('[role^="menuitem"]')].find((x) => x.textContent?.includes("Suggest work for bots")));
+  expect(w.kv.get(`inbox-bot-no:acct/org1/${ME}`)).toMatchObject({ off: false });
+  expect(w.calls).toEqual([]);
+});
+
+it("puts nothing forward for someone else's bot, or when there is none", async () => {
+  askWork();
+  w.bots = [{ address: "bot:bea/helper", name: "Helper", mine: false, owner: { name: "Bea" } }];
+  await mount();
+  expect(offers()).toEqual([]);
+  await act(async () => { render(null, root); });
+  w.bots = [];
+  await mount();
+  expect(offers()).toEqual([]);
+  expect(root.querySelector(".brief-first h2")).not.toBeNull();
 });

@@ -22,6 +22,8 @@ export interface EaseHow {
   ms?: number;
   curve?: (t: number) => number;
   keepOnPress?: boolean;
+  /** How far down the page the stage itself goes with this change, in screen pixels: the picture sets off from where it is seen, not from where the stage carries it. */
+  stageBy?: number;
 }
 
 /** What the hook needs from the app. All of it is read when a call is made, never at render. */
@@ -102,7 +104,7 @@ export function useViewport(host: ViewportHost): ViewportApi {
   /** Go to `v` at once, and let the picture ease there from where it is now. */
   const easeTo = (v: Viewport, how: EaseHow = {}) => {
     const moving = ease.current !== null;
-    const from = shownRef.current, s = host.stageRef.current, w = s?.clientWidth ?? 0, h = s?.clientHeight ?? 0;
+    const was = shownRef.current, from = how.stageBy ? { ...was, y: was.y + how.stageBy / was.zoom } : was, s = host.stageRef.current, w = s?.clientWidth ?? 0, h = s?.clientHeight ?? 0;
     setViewport(v, true);
     const to = vpRef.current;
     const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : null;

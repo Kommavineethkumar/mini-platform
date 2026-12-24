@@ -12,6 +12,7 @@ import { beginDraftPreparation, discardDraftPreparation, draftPreparationMatches
 import { bookmarks, tabs } from "../state";
 import { copyAndToast, copyText, useOcclusion } from "../tabActions";
 import { PacketSendChecks } from "./PacketSendChecks";
+import { useRowMotion } from "./rowMotion";
 
 type Row = PacketCandidate & { id: string; source: "tab" | "bookmark" | "saved" };
 type PickedPage = Pick<Row, "id" | "url" | "title" | "note" | "private" | "excerpt">;
@@ -693,6 +694,9 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
 
   if (checking && isManagedPacketId(checking.submissionId)) return <PacketSendChecks onClose={onClose} />;
 
+  const pagesBox = useRef<HTMLFieldSetElement>(null);
+  // Ticking a page opens a line for its note: the pages under it move down to make room, and back.
+  useRowMotion(pagesBox, rows.filter((r) => r.url).map(pageKey), { layout: picked.map(pageKey).join("\u0001") });
   if (checking) return (
     <Dialog title="Check packet send" sub={checkedProject ? `Check what Portal saved for “${checkedProject}”.` : "Check what Portal saved for the previous send."}
       width={480} footer={<><Button onClick={onClose} disabled={busy}>Close</Button><Button kind="primary" disabled={busy} onClick={() => void checkSend()}>{busy ? "Checking…" : "Check Portal"}</Button></>}>
@@ -797,9 +801,9 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
           <Button size="sm" disabled={editingDisabled} onClick={() => editPacket(() => removePage(page))}>Remove {page.title || "changed page"} from packet</Button>
         </div>)}
       </section>}
-      <fieldset aria-label="Pages to include" style={{ flexShrink: 0, maxHeight: 220, overflow: "auto", margin: "var(--sp-2) 0", padding: "0 var(--sp-3) 0 0", border: 0, minWidth: 0 }}>
+      <fieldset ref={pagesBox} aria-label="Pages to include" style={{ flexShrink: 0, maxHeight: 220, overflow: "auto", margin: "var(--sp-2) 0", padding: "0 var(--sp-3) 0 0", border: 0, minWidth: 0 }}>
         {rows.filter((r) => r.url).map((r) => (
-          <div key={pageKey(r)} style={{ padding: "3px 0" }}>
+          <div key={pageKey(r)} data-flip-key={pageKey(r)} style={{ padding: "3px 0" }}>
             <Checkbox checked={isPicked(r)} disabled={editingDisabled} onChange={checked => editPacket(() => choosePage(r, checked))} label={`${r.title || r.url}`} sub={`${r.source === "tab" ? (r.private ? "Private tab" : "Open tab") : r.source === "saved" ? "From the saved packet" : "Bookmark"} · ${r.url}`} />
             {isPicked(r) && !missing.some(page => pageKey(page) === pageKey(r)) && <Field ariaLabel={`Note for ${r.title || r.url}`} value={notes[pageKey(r)] ?? r.note ?? ""} disabled={editingDisabled} onInput={(v) => editPacket(() => setNotes((n) => ({ ...n, [pageKey(r)]: v })))}
               onCompositionStart={() => compose(true)} onCompositionEnd={v => { compose(false); editPacket(() => setNotes(n => ({ ...n, [pageKey(r)]: v }))); }} placeholder="Why it matters (optional)" />}

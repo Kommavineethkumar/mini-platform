@@ -113,6 +113,8 @@ export interface Scene {
    * drawn flat. Left out past `DEPTH_MAX_SHAPES` shapes in view or below `DEPTH_MIN_ZOOM`, where it would only cost.
    */
   depth?: boolean;
+  /** Shapes on their way from one frame to another: painted over the rest until they are there, as in a hand. Live board only. */
+  over?: ReadonlySet<ShapeId>;
   /** Shapes in hand, by how far they are lifted (0 resting, 1 in hand; motion.ts `liftEase`): a deeper shadow under each. Live board only. */
   lift?: ReadonlyMap<ShapeId, number>;
   /** How far a sticky in hand leans with the drag, in radians (motion.ts `sway`), times how far it is lifted. Live board only. */
@@ -1160,6 +1162,10 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       }
     }
     if (list.length > 1) list.sort((a, b) => (tree.rank.get(a) ?? 0) - (tree.rank.get(b) ?? 0));
+  }
+  if (scene.over?.size) {
+    const top = list.filter((id) => scene.over?.has(id));
+    if (top.length) { const rest = list.filter((id) => !scene.over?.has(id)); list.length = 0; list.push(...rest, ...top); }
   }
 
   // A crisp frame starts on a whole pixel too, so moving the board never changes how a shape's edges fall.

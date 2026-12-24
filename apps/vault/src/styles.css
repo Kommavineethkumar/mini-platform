@@ -565,6 +565,10 @@ h1, h2, h3, p { margin: 0; }
 .checks input:disabled + span { cursor: not-allowed; opacity: var(--op-disabled); }
 .checks input:focus-visible + span { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
+.gen-option { display: flex; align-items: flex-start; gap: var(--sp-2); margin-top: var(--sp-2); font-size: var(--fs-sm); color: var(--ink2); cursor: pointer; }
+.gen-option input { flex: none; margin: var(--sp-05) 0 0; accent-color: var(--ink); }
+.gen-option small { display: block; font-size: var(--fs-meta); color: var(--muted); text-wrap: pretty; }
+
 .strength {
   display: inline-flex;
   align-items: center;

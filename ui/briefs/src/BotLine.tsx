@@ -6,7 +6,8 @@ import { mini } from "@mini/sdk";
 import { addressParts, type Address, type Message } from "@mini/types";
 import type { Names } from "@mini/sdk/conversations";
 import { JOBS, newsOf, notesFor, placeOfKey, replyIn, standingOfWork, titleFor, workWords, type BotAsk, type BotJob, type DeskBot, type Given, type WorkStanding } from "./bots";
-import type { BotLines, GivenLine } from "./useBots";
+import { jobOfCould, type Could, type CouldKind } from "./suggest";
+import type { BotLines, Bots, GivenLine } from "./useBots";
 
 const BOARD_APP = "dev.mini.teamboard", AGENT_APP = "dev.mini.agent";
 export const openTask = (task: string) => mini.ui.openView({ app: BOARD_APP, view: "main", params: { task } });
@@ -69,8 +70,9 @@ export function BotForm({ at, words, job, m, who, names, bots, onDone, first }: 
 }
 
 const WIDTH = 340;
+const COULD: Record<CouldKind, string> = { look: "look it up", make: "put it together" };
 /** One press gives the line to the usual bot; before there is one, it opens the form. */
-export function GiveChip({ at, words, job, m, who, names, bots, quiet }: { at: string; words: string; job: BotJob; m: Message; who: string; names: Names; bots: BotLines; quiet?: boolean }) {
+export function GiveChip({ at, words, job, could, m, who, names, bots, quiet }: { at: string; words: string; job: BotJob; /** It was put forward for this. */ could?: CouldKind; m: Message; who: string; names: Names; bots: BotLines; quiet?: boolean }) {
   const [form, setForm] = useState<{ x: number; y: number } | null>(null);
   if (!bots.bots?.length || bots.giving?.key === at) return null;
   const { usual } = bots;
@@ -80,12 +82,12 @@ export function GiveChip({ at, words, job, m, who, names, bots, quiet }: { at: s
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setForm(form ? null : { x: Math.max(8, r.right - WIDTH), y: r.bottom + 4 });
   };
-  const label = usual ? `Give to ${usual.name}` : "Give to a bot";
+  const label = could ? `Let ${usual?.name ?? "a bot"} ${COULD[could]}` : usual ? `Give to ${usual.name}` : "Give to a bot";
   const what = JOBS.find((j) => j.value === job)?.label.toLowerCase();
   const title = usual ? `${usual.name}: ${what}. You can take it back for a few seconds` : "Choose a bot for this line";
   return <>
     {quiet ? <Button size="sm" title={title} {...(usual ? {} : { haspopup: "dialog" as const, expanded: !!form })} onClick={press}>{label}</Button>
-      : <button type="button" class="brief-ask brief-give" title={title} aria-haspopup={usual ? undefined : "dialog"} aria-expanded={usual ? undefined : !!form} onClick={press}>{usual ? <BotFace bot={usual.address} size={16} /> : <Icon name="agent" size={12} />}{label}</button>}
+      : <button type="button" class="brief-ask brief-give" data-could={could ? "" : undefined} title={title} aria-haspopup={usual ? undefined : "dialog"} aria-expanded={usual ? undefined : !!form} onClick={press}>{usual ? <BotFace bot={usual.address} size={16} /> : <Icon name="agent" size={12} />}{label}</button>}
     {form && <Popover x={form.x} y={form.y} width={WIDTH} role="dialog" label="Give this line to a bot" modal onClose={() => setForm(null)}>
       <div class="brief-keep"><BotForm at={at} words={words} job={job} m={m} who={who} names={names} bots={bots} onDone={() => setForm(null)} first /></div>
     </Popover>}
@@ -153,6 +155,46 @@ export function BotNote({ at, g, bots, canUse, onUse }: { at: string; g: Given; 
       </div>}
     </aside>
   );
+}
+
+export interface CouldRow extends Could { conversation: string; words: string; who: string; where: string }
+/** The button just pressed is gone: the keyboard goes on to the one that takes it back. */
+export const keepFocus = (el: HTMLElement | null) => { if (el && !el.dataset.met) { el.dataset.met = ""; if (document.activeElement === document.body || !document.activeElement) el.querySelector("button")?.focus({ preventScroll: true }); } };
+/** What stands at the end of a line put forward for a bot: one press to give it, one to turn it down, and a moment to take it back. */
+export function CouldActs({ r, bots, names, onNo }: { r: CouldRow; bots: Bots; names: Names; onNo: (key: string) => void }) {
+  const lines = bots.lines(r.conversation);
+  if (lines.giving?.key === r.key) return <span class="brief-giving" role="status" ref={keepFocus}><span>Giving it to {lines.giving.name}</span><Button size="sm" title="Take it back (Z)" onClick={lines.undo}>Undo</Button></span>;
+  return (
+    <span class="brief-could-acts">
+      <GiveChip quiet at={r.key} words={r.words} job={jobOfCould(r.kind)} could={r.kind} m={r.message} who={r.who} names={names} bots={lines} />
+      <IconButton icon="x" label={`Not for a bot: ${r.words.slice(0, 60)}`} size={12} onClick={() => onNo(r.key)} />
+    </span>
+  );
+}
+/** Where a bot stands with one line, in a word or two at the end of its row. */
+export function BotStanding({ x }: { x: GivenLine }) {
+  const s = standingOfWork(x.look);
+  return <span class="brief-first-sub brief-standing" data-standing={s}>{s === "done" ? (x.given.job === "reply" ? "Reply drafted" : "Done") : workWords(x.look, true)}<BotFace bot={x.given.bot} state={FACE[s]} size={24} /></span>;
+}
+/** Lines a bot could take that no question above already shows. The words themselves open the message. */
+export function CouldTake({ rows, also, bots, names, onNo, onOpen }: { rows: readonly CouldRow[]; /** Questions above are offered too. */ also: boolean; bots: Bots; names: Names; onNo: (key: string) => void; onOpen: (conversation: string, at: { message: string; line: { start: number } } | null, e: MouseEvent) => void }) {
+  const shown = rows.slice(0, 3);
+  const name = shown[0] && bots.lines(shown[0].conversation).usual?.name;
+  return shown.length ? (
+    <section class="brief-first brief-with">
+      <h3>{name ?? "A bot"} could {also ? "also " : ""}take {rows.length === 1 ? "this" : "these"}</h3>
+      <ul>
+        {shown.map((r) => (
+          <li key={r.key} class="brief-could">
+            <button type="button" class="brief-could-words" onClick={(e) => onOpen(r.conversation, { message: r.message.id, line: r.line }, e)}>
+              <span class="brief-could-ask">{r.words}</span><span class="brief-first-sub ell">{r.where}</span>
+            </button>
+            <CouldActs r={r} bots={bots} names={names} onNo={onNo} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  ) : null;
 }
 
 /** What bots have now, on the first screen: what needs the person first, then what is done, then what is going. */

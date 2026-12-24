@@ -6,13 +6,14 @@
 // along and are told why they cannot add or vote.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isCollabPermissionError, type Kv } from "@mini/sdk";
-import { Button, Dialog, ErrorNote, frameHidden, IconButton, Pill, Radio, Spinner, type CollabRoomState } from "@mini/kit";
+import { Button, Dialog, ErrorNote, frameHidden, IconButton, Pill, Radio, Spinner, useListMotion, type CollabRoomState } from "@mini/kit";
 import {
   LIMITS, STAGES, STAGE_NAME, advance, ballotId, ballots, decisionProblem, hasPendingVoteEntries, ideaId, ideaProblem, newId, newSession, nextStage, ownSession,
   published, publishing, readSession, sessionId, toggleVote, validEntry, visibleIdeas,
   type Decision, type FollowUp, type Person, type Session, type Stored, type WorkshopEntry,
 } from "./workshop";
 import { boardBase, changeDrafts, checkPublication, discardCurrentDrafts, discardEarlierDraft, draftKey, loadDrafts, loadEarlierDrafts, publishDecision, requireWorkshopPublication, revealDrafts, type Draft, type PortalRequest, type PublishResult } from "./workshopIo";
+import { useSettlePicked } from "./settlePicked";
 import { useWorkshopRoom, type WorkshopRoom } from "./panelHooks";
 import { readCountedBallot, workshopCloseSnapshot, workshopRoomPath, workshopSeal } from "./workshopClose";
 import { EarlierWorkshopOutcomes } from "./EarlierWorkshopOutcomes";
@@ -242,6 +243,9 @@ function WorkshopPane(p: WorkshopProps) {
     onStart: start,
   };
 
+  // The stage the person moves the workshop on to takes the panel; a teammate moving it on changes it in place.
+  const body = useRef<HTMLDivElement>(null);
+  useSettlePicked(body, session ? `${session.id} ${session.stage}` : "");
   const closeLabel = closeReview?.kind === "decision" ? "decision draft" : closeReview?.kind === "title" ? "title" : "idea";
 
   return (
@@ -272,7 +276,7 @@ function WorkshopPane(p: WorkshopProps) {
       {!room && !p.error && !accessEnded && <p class="chat-note"><Spinner /> Opening the workshop…</p>}
       {room && state.status === "loading" && <p class="chat-note"><Spinner /> Loading the workshop…</p>}
       {workshopVisible && room && (
-        <div class="wk-body">
+        <div ref={body} class="wk-body">
           {waitingForStart && <p class="chat-note" role="status"><Spinner /> Starting the workshop…</p>}
           {!waitingForStart && (!starter || readOnly) && startDraft.trim() && <div class="chat-note">
             <label class="wk-field">Unsent workshop title
@@ -560,6 +564,8 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
   const remove = (reviewed: Draft) => {
     if (!reviewed.waiting && collectingNow()) void save(store => discardCurrentDrafts(store, storageKey, workspace, [reviewed]));
   };
+  const draftList = useRef<HTMLUListElement>(null);
+  useListMotion(draftList, (drafts ?? []).map((d) => d.id));
   if (readProblem) return <section class="wk-section" aria-label="Your workshop drafts">
     <ErrorNote error={readProblem} />
     <Button size="sm" kind="ghost" disabled={s.stage === "vote" && (p.readOnly || p.state.status !== "live")}
@@ -583,9 +589,9 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
         <p class="chat-note">Only you can see these until the facilitator opens the vote. Up to {LIMITS.ideasEach}.</p>
         <ErrorNote error={problem} />
         {!kv && <p class="chat-note" role="note">This Mini cannot keep drafts on the device, so ideas cannot be added here.</p>}
-        <ul class="wk-list" aria-label="Your draft ideas">
+        <ul ref={draftList} class="wk-list" aria-label="Your draft ideas">
           {mine.map((d) => (
-            <li key={d.id} class="wk-item" data-draft="">
+            <li key={d.id} data-flip-key={d.id} class="wk-item" data-draft="">
               <span class="chat-body">{d.text}</span>
               {d.waiting && <span class="chat-meta">Sharing not confirmed</span>}
               <IconButton icon="trash" label={`Remove draft: ${d.text}`} disabled={saving || !!d.waiting} onClick={() => remove(d)} />
