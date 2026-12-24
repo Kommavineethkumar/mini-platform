@@ -358,8 +358,8 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .todo-plan { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); color: var(--ink2); }
 .touch { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-25) 0; border-bottom: 1px solid var(--hair); }
 .touch .id { font-family: var(--mono); font-size: calc(12.5px * var(--text-scale)); }
-.touch .s { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); }
 .touch .nm { font-size: var(--fs-sm); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.touch .s { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); }
 
 .ag-panel .ag-head { height: 38px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -838,13 +838,13 @@ button.bot-working-open:hover { background: var(--wash); }
 /* The underline under the tabs is drawn by the whole head (tabs and the close button), so it runs the inspector's full
    width to its edges, not only under the tab list, and whether or not a tab is cut (the mask below clears the list). */
 .ag-insp-head { box-shadow: inset 0 calc(-1 * var(--bw)) 0 var(--hair); }
+/* Off a Mac the kit gives every scrolling box a thin bar (`:root:not([data-platform="mac"]) *`), which outranks one class: a strip
+   of tabs or segments then drew a grey bar under its words. These strips say what is past their edge in their own way. */
+:root:not([data-platform="mac"]) :is(.mini-tabs, .ag-insp-tabs, .ag-seg-fit) { scrollbar-width: none; }
 .ag-insp-tabs { scrollbar-width: none; }
 .ag-insp-tabs::-webkit-scrollbar { display: none; }
 .ag-insp-tabs .mini-tabs { gap: var(--sp-25); scroll-padding-inline: var(--sp-8); box-shadow: none; }
 /* More tabs than the column holds: the row scrolls (the open tab is kept in view) and a tab the edge cuts is not drawn,
-/* Off a Mac the kit gives every scrolling box a thin bar (`:root:not([data-platform="mac"]) *`), which outranks one class: a strip
-   of tabs or segments then drew a grey bar under its words. These strips say what is past their edge in their own way. */
-:root:not([data-platform="mac"]) :is(.mini-tabs, .ag-insp-tabs, .ag-seg-fit) { scrollbar-width: none; }
    so every label shown is whole. InspectorTabs (Inspector.tsx) measures the tabs' own boxes: `data-cut` on the row
    names an edge that really cuts a tab (none when every tab is whole), and, in from each edge, where the last whole tab
    ends (--ag-tabs-*-full) and where the cut one begins (--ag-tabs-*-cut); the mask is opaque up to the first and clear
@@ -1039,13 +1039,6 @@ button.bot-working-open:hover { background: var(--wash); }
 .ask-rec { padding: 1px var(--sp-15); border-radius: var(--c-badge-r, var(--r-pill)); background: var(--agent-wash); color: var(--agent-ink); font-size: var(--fs-micro); }
 .req-preview { max-height: 180px; overflow: auto; padding: var(--sp-2) var(--sp-25); border-radius: min(var(--c-card-r, var(--r-md)), 10px); background: var(--wash); font-size: var(--fs-meta); white-space: pre-wrap; overflow-wrap: anywhere; } /* style-ok: the clamp limit of the card hook is a px literal (tools/check-look-adoption.mjs) */
 /* The steps box of a skill being saved or changed: the same text as the SKILL.md, in the same reading size as the preview it replaces. */
-.skill-steps { display: block; width: 100%; box-sizing: border-box; min-height: 96px; max-height: 240px; resize: vertical; font-family: var(--mono); font-size: var(--fs-meta); overflow-wrap: anywhere; } /* style-ok: the box limits are px literals like .req-preview */
-.skill-steps[hidden] { display: none; }
-
-/* ---------------------------------------------------------------- Bot Studio v2: master-detail */
-.bs-studio { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--sp-4); min-height: 0; align-items: start; container-type: inline-size; container-name: bs-studio; }
-.bs-sidebar { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding: var(--sp-25); border-radius: var(--c-card-r, var(--r-xl)); background: var(--side); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair)); position: sticky; top: 0; }
-.bs-side-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
 .skill-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .skill-list > li { display: flex; flex-direction: column; padding: var(--sp-25) 0; border-bottom: 1px solid var(--hair); }
 .skill-list > li:first-child { padding-top: 0; }
@@ -1054,6 +1047,13 @@ button.bot-working-open:hover { background: var(--wash); }
 .skill-name { font-weight: var(--fw-semibold); }
 .skill-says { margin-top: var(--sp-05); font-size: var(--fs-sm); line-height: 1.45; }
 .skill-from { margin-top: var(--sp-05); font-size: var(--fs-meta); }
+.skill-steps { display: block; width: 100%; box-sizing: border-box; min-height: 96px; max-height: 240px; resize: vertical; font-family: var(--mono); font-size: var(--fs-meta); overflow-wrap: anywhere; } /* style-ok: the box limits are px literals like .req-preview */
+.skill-steps[hidden] { display: none; }
+
+/* ---------------------------------------------------------------- Bot Studio v2: master-detail */
+.bs-studio { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--sp-4); min-height: 0; align-items: start; container-type: inline-size; container-name: bs-studio; }
+.bs-sidebar { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding: var(--sp-25); border-radius: var(--c-card-r, var(--r-xl)); background: var(--side); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair)); position: sticky; top: 0; }
+.bs-side-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
 .bs-side-head .lbl, .bs-sidebar > .lbl { margin: 0; }
 .bs-bots { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); max-height: 260px; overflow: auto; }
 .bs-bot { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: 40px; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--ink); font: inherit; text-align: left; transition: background var(--dur-fast) var(--ease); }
@@ -1080,24 +1080,25 @@ button.bot-working-open:hover { background: var(--wash); }
 .bs-panel[hidden] { display: none; }
 .bs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); align-items: start; }
 .bs-grid > .bot-recovery, .bs-grid > .bot-recovery-note, .bs-grid > .bs-wide, .bs-grid > .bot-duties { grid-column: 1 / -1; }
+.bs-grid > .bot-duties { margin: 0; }
 .bs-card { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .bs-card-title { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
 .bs-card-title .muted { font-weight: var(--fw-regular); font-size: var(--fs-meta); }
 .bs-row { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; }
 .bs-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-25); align-items: start; }
 .bs-fields .lbl { display: block; }
-.bs-count { margin-top: var(--sp-05); text-align: right; font-size: var(--fs-micro); color: var(--faint); font-variant-numeric: tabular-nums; }
-.bs-badge { display: inline-flex; align-items: center; gap: 5px; padding: var(--sp-05) 7px; border-radius: var(--c-badge-r, var(--r-pill)); background: var(--c-badge-c, var(--fill2)); color: var(--ink2); font-size: var(--fs-micro); font-weight: var(--fw-medium); white-space: nowrap; align-self: flex-start; }
-.bs-badge.warn { background: var(--warn-wash); color: var(--warn-ink); white-space: normal; border-radius: var(--r-md); }
-.bs-health-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); margin: 0; }
-.bs-stat { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); min-width: 0; }
 /* A label that wraps its field: the field keeps its own weight and stands as far below the words as in a labelled select beside it. */
 .bs-fields .lbl > .inp { margin-top: 5px; font-weight: var(--fw-regular); }
 .bs-fields > div > .lbl:has(> .inp) { margin-bottom: 0; }
 /* In a row the kit's time field has no width to fill, and shrank until its hours and minutes were cut off. */
 .bs-row .mini-datetime { width: 132px; }
+.bs-count { margin-top: var(--sp-05); text-align: right; font-size: var(--fs-micro); color: var(--faint); font-variant-numeric: tabular-nums; }
+.bs-badge { display: inline-flex; align-items: center; gap: 5px; padding: var(--sp-05) 7px; border-radius: var(--c-badge-r, var(--r-pill)); background: var(--c-badge-c, var(--fill2)); color: var(--ink2); font-size: var(--fs-micro); font-weight: var(--fw-medium); white-space: nowrap; align-self: flex-start; }
+.bs-badge.warn { background: var(--warn-wash); color: var(--warn-ink); white-space: normal; border-radius: var(--r-md); }
+.bs-health-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--sp-2); margin: 0; }
+.bs-stat { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); min-width: 0; }
 .bs-stat dt { font-size: var(--fs-micro); color: var(--muted); }
-.bs-stat dd { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); font-variant-numeric: tabular-nums; }
+.bs-stat dd { margin: auto 0 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); font-variant-numeric: tabular-nums; }
 .bs-stat.warn dd { color: var(--warn-ink); }
 .bs-stat.danger dd { color: var(--danger-ink); }
 .bs-circuit { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--danger-wash); color: var(--danger-ink); font-size: var(--fs-sm); }
@@ -1112,12 +1113,12 @@ button.bot-working-open:hover { background: var(--wash); }
 .bs-profile { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
 .bs-tab-mark { margin-left: var(--sp-1); }
 .bs-unsaved { align-self: center; margin-right: auto; font-size: var(--fs-meta); }
+/* It is its own layer: a text box scrolling past under it kept its scroll bar and grip drawn on top. */
 /* The bar sits in the sheet body's bottom gutter (the kit's 14px), at rest and while stuck: stuck at 0 it stopped
    short of the sheet's footer and the fields scrolling past showed in the strip beneath it. */
 .bs-savebar { position: sticky; bottom: -14px; margin: 0 -2px -14px; z-index: 3; transform: translateZ(0); display: flex; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-2) var(--sp-05); background: var(--sheet); border-top: 1px solid var(--hair); }
 .bs-days { display: inline-flex; gap: var(--sp-1); flex-wrap: wrap; }
 .bs-day { min-width: 38px; height: 28px; padding: 0 var(--sp-2); border: 0; border-radius: var(--c-chip-r, var(--r-md)); background: var(--fill2); color: var(--ink2); font: inherit; font-size: var(--fs-meta); }
-/* It is its own layer: a text box scrolling past under it kept its scroll bar and grip drawn on top. */
 .bs-day:hover { background: var(--hover); }
 .bs-day[aria-pressed="true"] { background: var(--agent); color: var(--on-accent); }
 .bs-preview-card { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--agent-wash); color: var(--agent-ink); box-shadow: inset 0 0 0 1px var(--agent-line); font-size: var(--fs-sm); overflow-wrap: anywhere; }
