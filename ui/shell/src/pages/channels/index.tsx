@@ -44,9 +44,10 @@ export function ChannelsPanel() {
   // The quickest to set up first, then the ones that start on a developer site; the host's order otherwise.
   const rank = (c: Channel) => (c.id === "telegram" ? 0 : DEVELOPER_SITE.has(c.id) ? 2 : 1);
   const rest = (data?.channels.filter(waiting) ?? []).sort((a, b) => rank(a) - rank(b));
-  if (!data) return load.error ? <ErrorState title="Channels are unavailable" error={load.error} cause={load.cause} onRetry={load.reload} safe="No channel, token or account was changed." /> : <Loading />;
+  const head = <SectionHead title="Channels" sub="Chat with Mini from another app. Sending, paying and deleting still need your OK in Mini." />;
+  if (!data) return <>{head}{load.error ? <ErrorState title="Channels are unavailable" error={load.error} cause={load.cause} onRetry={load.reload} safe="No channel, token or account was changed." /> : <Loading />}</>;
   return <>
-    <SectionHead title="Channels" sub="Chat with Mini from another app. Sending, paying and deleting still need your OK in Mini." />
+    {head}
     <ErrorNote error={load.error} />
     {data.channels.length === 0 && <SettingGroup><div class="set-row muted" style={{ fontSize: "var(--fs-sm)" }}>No channels are available on this Mini.</div></SettingGroup>}
     {/* A platform that is set up (or holds something) keeps its own card, first. The rest are one card of calm rows, each

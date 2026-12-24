@@ -284,7 +284,7 @@ export function VisualStudio({
                   }}
                   onClick={() => select(b.id)}
                 >
-                  {i + 1}. {b.kind} · {b.text.slice(0, 24)}
+                  {i + 1}. {b.kind}{b.text.trim() && b.text.trim() !== b.kind ? ` · ${b.text.slice(0, 24)}` : ""}
                 </button>
               </li>
             ))}
