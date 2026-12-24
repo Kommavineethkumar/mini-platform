@@ -59,7 +59,8 @@ describe("giving a to-do", () => {
     await asha.open();
     await type(asha, "Send the deck", " @");
     expect(document.querySelector('[role="listbox"]')?.getAttribute("aria-label")).toBe("Who does it");
-    expect(rows()).toEqual(["Asha", "Ben", "Priya"]);
+    // The one who writes is last: Enter gives it to a teammate.
+    expect(rows()).toEqual(["Ben", "Priya", "Asha"]);
     await type(asha, "Send the deck @", "p");
     expect(rows()).toEqual(["Priya"]);
     await asha.key(asha.text, "Enter");
@@ -143,6 +144,23 @@ describe("what is shown", () => {
     await asha.press("Show each"); expect(line(asha)).toBe("- [ ] Book the room @Asha");
     await asha.press("Preview");
     expect([...asha.host.querySelectorAll(".md-task .who-chip.me")].map((c) => c.lastChild?.textContent)).toEqual(["@Asha", "@Asha", "@Asha"]);
+    // A short note does not scroll, so the to-do is marked there for a moment.
+    const marked = () => [...asha.host.querySelectorAll("[data-who-shown] .md-task-text")].map((t) => t.lastElementChild?.previousSibling?.textContent);
+    await asha.press("Show each"); await tick(30); expect(marked()).toEqual(["Order lunch "]);
+    await asha.press("Show each"); await tick(30); expect(marked()).toEqual(["Book the room "]);
+    await tick(1700); expect(marked()).toEqual([]);
+  });
+
+  it("the line about one's own to-dos does not push the text down under the one who writes it", async () => {
+    team.end(); team = new Team(stage, {}, { n_a: "Launch plan\n\n- [ ] Send the deck" });
+    const asha = new Person(team, "Asha");
+    await asha.open();
+    await type(asha, "Send the deck", " @Asha"); await saved();
+    expect(yours(asha)).toBeNull();
+    await away(asha); expect(yours(asha)).toBeNull();
+    await tick(700); expect(yours(asha)?.textContent).toContain("1 to-do here is yours");
+    await type(asha, "Send the deck @Asha", "\n- [ ] Order lunch @Asha"); await saved();
+    expect(yours(asha)?.textContent).toContain("2 to-dos here are yours");
   });
 
   it("a viewer sees whose they are and is offered nothing to give", async () => {
