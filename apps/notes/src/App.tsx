@@ -54,6 +54,7 @@ import { useShelf } from "./shelf/useShelf";
 import { openParamOf } from "./todos/model";
 import { showTodo } from "./todos/showTodo";
 import { useTodos } from "./todos/useTodos";
+import { useTags } from "./tags/useTags";
 import { findKept, railGroups, shelfItemParam, shelfParam, type RailEntry } from "./shelf/model";
 import { ShelfPicker, ShelfRail } from "./shelf/ShelfRail";
 import { ShelfItems, ShelfListHead } from "./shelf/ShelfList";
@@ -1303,7 +1304,8 @@ export function App() {
   };
   const shelfOpen = !!keptEntry && !!shelf.selected;
   const todos = useTodos(refs, { sel, notes, blocked: inTrash || !!keptEntry, compact, readOnly, roomRef, upsert, setDraft, openNote, leaveNote: back });
-  const showList = !compact || (!editing && !shelfOpen && !todos.shown);
+  const tidy = useTags(refs, { sel, notes, blocked: inTrash || !!keptEntry, compact, shared: !!room || (!!scope && scope.kind !== "personal"), other: todos, upsert, setDraft, openNote, leaveNote: back, showInList: setTag });
+  const showList = !compact || (!editing && !shelfOpen && !todos.shown && !tidy.shown);
   const showEditor = !compact || editing || shelfOpen;
   const noteChanges = showEditor && !keptEntry && !briefOpen ? readChanges() : undefined;
   const shownChanges = noteChanges && noteChanges.before === drawnOpeningRead.current ? noteChanges : undefined;
@@ -1369,6 +1371,7 @@ export function App() {
             <div class="list-head" data-mini-region="note-list/header" data-mini-region-label="Notes list header">{NoteListHead(list)}</div>
           )}
           {!keptEntry && !inTrash && todos.row}
+          {!keptEntry && !inTrash && tidy.row}
           {!keptEntry && <NoteListNotices {...list} />}
           <div ref={rowsRef} class="scroll" data-mini-region="note-list/items" data-mini-region-label="Notes">{keptEntry ? <ShelfItems shelf={shelf} entry={keptEntry} /> : <NoteListItems {...list} />}</div>
           {!keptEntry && <NoteListFoot {...list} />}
@@ -1377,7 +1380,8 @@ export function App() {
 
       {showEditor && keptEntry && <ShelfDetail shelf={shelf} entry={keptEntry} compact={compact} onOpen={openKept} />}
       {todos.page}
-      {showEditor && !keptEntry && !todos.shown && (
+      {tidy.page}
+      {showEditor && !keptEntry && !todos.shown && !tidy.shown && (
         <NoteEditor refs={refs} sel={sel} compact={compact} shell={shell} inTrash={inTrash} readOnly={readOnly} team={team} personalCopy={personalCopy}
           notes={notes} room={room} ctx={ctx} error={error} setError={setError}
           trashed={trashed} purging={purging} restoreNote={restoreNote} setConfirmPurge={setConfirmPurge}
