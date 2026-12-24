@@ -1,5 +1,6 @@
 // Bringing in habits from a file: the shared import window, and what is inside the file Loop Habit Tracker makes.
 import { DayOrder, ImportWindow } from "@mini/bring/importWindow";
+import { readTableText, TABLE_ACCEPT, tableText } from "@mini/bring/sheet";
 import { decodeText, FileRefusal, readBytes } from "@mini/bring/text";
 import { isZip, openZip, type ZipEntry } from "@mini/bring/unzip";
 import type { BroughtFile } from "@mini/bring/drop";
@@ -25,14 +26,15 @@ async function readFiles(files: readonly BroughtFile[]): Promise<Brought> {
   const byName = (name: string): BroughtFile | undefined => files.find((f) => f.file.name.toLowerCase() === name);
   const checks = byName("checkmarks.csv"), about = byName("habits.csv"), [f] = checks ? [checks] : files;
   if (!f) throw new FileRefusal("Choose a file.", "damaged");
-  const name = f.file.name, bytes = await readBytes(f.file, /\.zip$/i.test(name) ? ZIP_MAX : TEXT_BYTES_MAX);
+  const name = f.file.name, bytes = await readBytes(f.file, /\.(?:zip|xls[xm]?)$/i.test(name) ? ZIP_MAX : TEXT_BYTES_MAX);
   if (isZip(bytes)) {
     const { entries } = openZip(bytes, { each: 5 * 1024 * 1024, total: 10 * 1024 * 1024 });
+    if (entries.some((e) => e.path === "xl/workbook.xml")) return { name, text: await readTableText(f.file, TEXT_BYTES_MAX) };
     const marks = topmost(entries, "checkmarks.csv"), habits = topmost(entries, "habits.csv");
     if (!marks) throw new FileRefusal("There is no list of habits in this file. In Loop Habit Tracker, choose Export as CSV in the settings.", "damaged");
     return { name, text: await marks.text(), loop: true, ...(habits ? { habits: await habits.text() } : {}) };
   }
-  const text = decodeText(bytes);
+  const text = await tableText(bytes);
   if (f !== checks) return { name, text };
   return { name, text, loop: true, ...(about ? { habits: decodeText(await readBytes(about.file, TEXT_BYTES_MAX)) } : {}) };
 }
@@ -48,7 +50,7 @@ export function ImportHabits({ brought, send, onDone, onFail, onClose }: { /** F
   const day = (text: string): string => longDate(parseDate(text) ?? localDay(), localDay());
   return (
     <ImportWindow brought={brought} title="Import habits" sub="The file Loop Habit Tracker exports, one that Habits saved, or a table with days and habits. You see what it would add before anything changes."
-      label="File with habits" accept=".zip,.csv,.txt,application/zip,text/csv,text/plain" multiple explain={explain} onClose={onClose} first={{} as { dayFirst?: boolean }}
+      label="File with habits" accept={`.zip,application/zip,${TABLE_ACCEPT}`} multiple explain={explain} onClose={onClose} first={{} as { dayFirst?: boolean }}
       read={readFiles}
       look={({ name: _name, ...file }, choices) => send("habits.import.preview.v1", { ...file, ...choices })}
       choose={(found, _choices, set) => found.dayExample && <DayOrder dayFirst={found.dayFirst} example={`${found.dayExample.text} is read as ${day(found.dayExample.date)}.`} onChange={(dayFirst) => set({ dayFirst })} />}

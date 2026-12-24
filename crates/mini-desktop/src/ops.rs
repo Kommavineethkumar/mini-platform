@@ -3,6 +3,7 @@
 
 use crate::automation::{AutoOp, CaptureArea, CookiePolicy, ImageFormat};
 use mini_contract::{MiniError, MiniResult};
+use mini_host::engines::stay_out::StayOut;
 use serde_json::Value;
 use std::fmt;
 
@@ -169,7 +170,7 @@ impl Bounds {
 /// A validated `host.webview` call.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Op {
-    Create { url: String, bounds: Bounds, store: Store, view_instance: String, visible: bool, third_party: Option<CookiePolicy>, start_ground: Option<String>, start_hold: Vec<String> },
+    Create { url: String, bounds: Bounds, store: Store, view_instance: String, visible: bool, third_party: Option<CookiePolicy>, start_ground: Option<String>, start_hold: Vec<String>, stay_out: Option<StayOut> },
     /// `fence`: the caller's fencing token for this adoption (see `Registry::adopt`).
     Adopt { id: String, fence: Option<u64> },
     SetMuted { id: String, muted: bool },
@@ -281,7 +282,8 @@ impl Op {
                 if !start_hold.is_empty() && (private || agent) {
                     return Err(MiniError::invalid("startHold is for the person's own pages."));
                 }
-                Ok(Op::Create { url, bounds, store, view_instance, visible, third_party, start_ground, start_hold })
+                let stay_out = StayOut::parse(args)?;
+                Ok(Op::Create { url, bounds, store, view_instance, visible, third_party, start_ground, start_hold, stay_out })
             }
             "clearStore" | "clearStore.check" => match Store::parse_name(req_str(args, "store")?)? {
                 store @ Store::Project(_) => Ok(Op::ClearStore { store, check_only: op == "clearStore.check" }),
@@ -767,7 +769,8 @@ mod tests {
                 visible: true,
                 third_party: None,
                 start_ground: None,
-                start_hold: vec![]
+                start_hold: vec![],
+                stay_out: None
             }
         );
     }
@@ -1001,6 +1004,14 @@ mod tests {
         for whose in ["agent", "private"] {
             assert!(with(json!({"startGround": "#18181b", whose: true})).is_err());
         }
+    }
+
+    #[test]
+    fn create_takes_a_stay_out_and_refuses_one_it_does_not_understand() {
+        let with = |v: serde_json::Value| Op::parse("create", &json!({"bounds": {"x": 0, "y": 0, "w": 10, "h": 10}, "viewInstance": "v", "private": true, "stayOut": v}));
+        assert!(matches!(with(json!(null)).unwrap(), Op::Create { stay_out: None, .. }));
+        assert!(matches!(with(json!({"ownNetwork": true})).unwrap(), Op::Create { stay_out: Some(s), .. } if s.refuses("http://192.168.1.1/").is_some() && s.refuses("https://a.example/").is_none()));
+        assert!(with(json!({"ownNetwork": 1})).is_err());
     }
 
     #[test]

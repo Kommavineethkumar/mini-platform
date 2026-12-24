@@ -4,7 +4,7 @@ import type { CollabRoom, CollabScope } from "@mini/sdk";
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { nameTaken, newChore, parseLater, parseNote, parsePast, problem, putOffTo, withFields, type ChoreFields, type PutOffBy } from "./core";
 import {
-  awayId, awayOf, awayTimes, checkRoom, doneId, doneOps, entryProblem, factsBack, factsId, factsOf, goneOps, handId, keyOf, myName, noteId, onItId, partners, partsId, readParts, readShared, ROOM, thanksId, turnId, unknownOf,
+  awayId, awayOf, awayTimes, checkRoom, doneAgain, doneId, doneOps, entryProblem, factsBack, factsId, factsOf, factsSince, goneOps, handId, keyOf, myName, noteId, onItId, partners, partsId, readParts, readShared, ROOM, thanksId, turnId, unknownOf,
   type Away, type AwayValue, type DoneValue, type FactsValue, type PartsValue, type Person, type SharedChore, type SharedEntry, type SharedOp, type SharedValue, type TurnValue,
 } from "./shared";
 import { told } from "./told";
@@ -66,10 +66,14 @@ export interface Shared {
 }
 
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8).padEnd(6, "0")}`;
+const FIRST = "Someone else just changed this. Look at it again, then try once more.";
+/** What an Undo says that gives way to a teammate. */
+const CHANGED = "It was changed again since, so it was left as it is.";
+const lost = (e: unknown): boolean => (e as { code?: string } | null)?.code === "conflict";
 /** What went wrong, for a person. The room's own errors speak of entries. */
 const plain = (e: unknown): Error => {
   const { collabCode, code } = (e ?? {}) as { collabCode?: string; code?: string };
-  if (collabCode === "collab_conflict") return problem("Someone else just changed this. Look at it again, then try once more.", "conflict");
+  if (collabCode === "collab_conflict") return problem(FIRST, "conflict");
   if (collabCode === "collab_forbidden") return problem("You can look at these chores but not change them.");
   if (collabCode === "collab_offline" || code === "network_error") return problem("Mini cannot reach your team just now. Try again when you are back online.");
   return e instanceof Error ? e : new Error("That did not work. Try again.");
@@ -93,8 +97,13 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
   useEffect(() => {
     if (!room || !today || rs.readOnly || rs.status !== "live" || swept.current === room) return;
     swept.current = room;
-    const ops = goneOps(room.entries() as SharedEntry[], today);
-    if (ops.length) room.batch(ops).catch(() => {});
+    const ops = goneOps(room.entries() as SharedEntry[], today), chores = ops.filter((o) => keyOf(o.id)?.kind === "c");
+    // The chore first, and only as it reads here: one that a teammate brings back just then keeps its days and turns.
+    void (async () => {
+      if (chores.length) await room.batch(chores.map(({ id }) => ({ op: "del", id, ifSeq: room.get(id)?.seq ?? 0 }))).catch(() => {});
+      const stay = new Set(chores.flatMap(({ id }) => (room.get(id) ? [id.slice(2)] : []))), rest = ops.filter((o) => { const k = keyOf(o.id); return k?.kind !== "c" && !stay.has(k?.chore ?? ""); });
+      if (rest.length) await room.batch(rest);
+    })().catch(() => {});
   }, [room, today, rs.readOnly, rs.status]);
 
   if (!team?.self) return undefined;
@@ -148,8 +157,23 @@ export function sharedChanges({ quiet, room, me, list, entries, gone, today }: C
     if (!cur || !base) throw problem("That chore is not shared any more.", "not_found");
     const value = make(base);
     await run([{ op: "set", id: at, value, base }]);
-    return async () => { const cur = now(at) as FactsValue | undefined; if (cur) await run([{ op: "set", id: at, value: factsBack(base, value, cur), base: cur }]); };
+    return async () => {
+      const cur = now(at) as FactsValue | undefined;
+      if (!cur) throw problem("That chore is not shared any more.", "not_found");
+      const { mine, theirs } = factsSince(base, value, cur);
+      try { if (mine.length > theirs.length) await run([{ op: "set", id: at, value: factsBack(base, value, cur), base: cur }]); } catch (e) { throw lost(e) ? problem(CHANGED, "conflict") : e; }
+      if (theirs.length) throw problem(theirs.length === mine.length ? CHANGED : "Some of it was changed again since, and that stays.", "conflict");
+    };
   };
+  /** Takes new chores off again. One that somebody else changed, takes turns on or did since is theirs too by now. */
+  const takeBack = (made: readonly string[]): Back => async () => {
+    const all = (room?.entries() ?? []) as readonly SharedEntry[], used = new Set(all.flatMap((e) => { const k = keyOf(e.id); return k?.chore && e.by !== me.id ? [k.chore] : []; })), here = made.filter((id) => now(factsId(id))), ours = here.filter((id) => !used.has(id));
+    try { if (ours.length) await run(ours.map((id) => { const e = room?.get(factsId(id)); return { op: "del", id: factsId(id), ...(e && !e.pending ? { ifSeq: e.seq } : {}) }; })); } catch (e) { if (!lost(e)) throw e; }
+    const kept = here.length - ours.filter((id) => !now(factsId(id))).length;
+    if (kept) throw problem(made.length === 1 ? "Someone else has used it since, so it stays on the list." : `Others have used ${kept} of them since, so ${kept === 1 ? "it stays" : "they stay"} on the list.`, "conflict");
+  };
+  /** One of this person's own days, as it can be put back. */
+  const day = (id: string): DoneValue | undefined => { const e = room?.get(id); return e && doneAgain(e); };
   const taken = (name: string, but?: string) => { if (nameTaken((list ?? []).map((c) => c.chore), name, but)) throw problem(`There already is a shared chore called “${name}”.`, "conflict"); };
   const noteOf = (c: SharedChore, day: string) => c.history.find((h) => h.mine && h.day === day)?.note ?? "";
 
@@ -162,9 +186,10 @@ export function sharedChanges({ quiet, room, me, list, entries, gone, today }: C
       const chore = newChore(newId(), fields, today);
       taken(chore.name);
       checkRoom((list?.length ?? 0) + gone.length);
-      const parts = readParts(fields.parts ?? ""), back = await put(factsId(chore.id), { ...factsOf(chore), ...(parts.length ? { parts } : {}) });
+      const parts = readParts(fields.parts ?? "");
+      await run([{ op: "set", id: factsId(chore.id), value: { ...factsOf(chore), ...(parts.length ? { parts } : {}) } }]);
       say(chore.id, "", "added a chore");
-      return { id: chore.id, name: chore.name, back };
+      return { id: chore.id, name: chore.name, back: takeBack([chore.id]) };
     },
     async addMany(all) {
       const made = all.map(({ past, ...f }) => {
@@ -175,11 +200,15 @@ export function sharedChanges({ quiet, room, me, list, entries, gone, today }: C
       checkRoom((list?.length ?? 0) + gone.length, made.length);
       await run(made.map((c) => ({ op: "set", id: factsId(c.id), value: factsOf(c) })));
       say("", "", made.length === 1 ? "added a chore" : `added ${made.length} chores`);
-      return { ids: made.map((c) => c.id), back: () => run(made.map((c) => ({ op: "del", id: factsId(c.id) }))) };
+      const ids = made.map((c) => c.id);
+      return { ids, back: takeBack(ids) };
     },
     edit: async (c, fields) => {
       const next = withFields(c.chore, fields), typed = fields.parts === undefined ? undefined : readParts(fields.parts);
       taken(next.name, c.chore.id);
+      // "Every 2" of one and "months" of the other would be what nobody meant.
+      const cur = now(factsId(c.chore.id)) as FactsValue | undefined;
+      if (fields.rhythm !== undefined && cur && (cur.every !== c.facts.every || cur.unit !== c.facts.unit)) throw problem(FIRST, "conflict");
       const back = await change(c.chore.id, (f) => { const had = typed ?? f.parts; return { ...unknownOf(f), ...factsOf(next), log: f.log, ...(had?.length ? { parts: had } : {}), ...(f.putOff ? { putOff: f.putOff } : {}), ...(f.gone ? { gone: f.gone } : {}) }; }, c.facts);
       say(c.chore.id, "changed it", "changed a chore");
       return back;
@@ -195,10 +224,10 @@ export function sharedChanges({ quiet, room, me, list, entries, gone, today }: C
       say(c.chore.id, yes ? "paused it" : "turned it on again", yes ? "paused a chore" : "turned a chore on again");
       return back;
     },
-    done: async (c, day = today, words = "") => {
-      const note = parseNote(words), on = parsePast(day, today), id = doneId(c.chore.id, on, me.id), was = now(id);
+    done: async (c, when = today, words = "") => {
+      const note = parseNote(words), on = parsePast(when, today), id = doneId(c.chore.id, on, me.id), was = day(id);
       // Done on a day before the last one: the parts ticked since are not of that time.
-      await run(doneOps(entries, c.chore.id, on, me, note || noteOf(c, on), on === today || on > c.round ? partners(c, me.id) : (was as DoneValue | undefined)?.with));
+      await run(doneOps(entries, c.chore.id, on, me, note || noteOf(c, on), on === today || on > c.round ? partners(c, me.id) : was?.with));
       say(c.chore.id, "did it", "did a chore");
       return () => run([was === undefined ? { op: "del", id } : { op: "set", id, value: was }]);
     },
@@ -220,19 +249,20 @@ export function sharedChanges({ quiet, room, me, list, entries, gone, today }: C
         }
         at = seen;
       }
-      const doneAt = doneId(c.chore.id, today, me.id), had = now(doneAt);
+      const doneAt = doneId(c.chore.id, today, me.id), had = day(doneAt);
       await run([{ op: "set", id, value }, ...doneOps(entries, c.chore.id, today, me, noteOf(c, today), partners(at, me.id))]);
       say(c.chore.id, "did it", "did a chore");
       return () => run([was === undefined ? { op: "del", id } : { op: "set", id, value: was }, had === undefined ? { op: "del", id: doneAt } : { op: "set", id: doneAt, value: had }]);
     },
-    changeDone: async (c, day, to) => {
-      const from = doneId(c.chore.id, day, me.id);
-      if (!to) return take(from);
-      const on = parsePast(to.day, today), note = parseNote(to.note), at = doneId(c.chore.id, on, me.id), was = now(from);
-      if (on !== day && now(at) !== undefined) throw problem("You already marked it done on that day. Pick another day, or remove this entry.", "conflict");
-      const others = (was as DoneValue | undefined)?.with, value = { name: me.name, ...(note ? { note } : {}), ...(others ? { with: others } : {}) };
-      await run([...(on === day ? [] : [{ op: "del" as const, id: from }]), { op: "set", id: at, value }]);
-      return () => run([...(on === day ? [] : [{ op: "del" as const, id: at }]), ...(was ? [{ op: "set" as const, id: from, value: was }] : [])]);
+    changeDone: async (c, of, to) => {
+      const from = doneId(c.chore.id, of, me.id), was = day(from);
+      if (!to) { await take(from); return async () => { if (was) await run([{ op: "set", id: from, value: was }]); }; }
+      const on = parsePast(to.day, today), note = parseNote(to.note), at = doneId(c.chore.id, on, me.id), moved = on !== of;
+      if (moved && now(at) !== undefined) throw problem("You already marked it done on that day. Pick another day, or remove this entry.", "conflict");
+      const { note: _old, ...rest } = was ? doneAgain({ value: was, at: 0 }, moved ? { was: of, now: on } : undefined) : { note: "" };
+      await run([...(moved ? [{ op: "del" as const, id: from }] : []), { op: "set", id: at, value: { ...rest, name: me.name, ...(note ? { note } : {}) } }]);
+      // Back on its old day, it keeps what was said of the other one too.
+      return () => run([...(moved ? [{ op: "del" as const, id: at }] : []), ...(was ? [{ op: "set" as const, id: from, value: moved ? doneAgain({ value: was, at: 0 }, { was: on, now: of }) : was }] : [])]);
     },
     async join(c) {
       const back = await put(turnId(c.chore.id, me.id), { name: me.name, since: Date.now() });

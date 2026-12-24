@@ -5,7 +5,7 @@ const css = readFileSync(new URL("../src/taskSheet.css", import.meta.url), "utf8
 const narrow = css.slice(css.indexOf("@media (max-width: 440px)"));
 
 it("gives the values more room, and starts what goes with the date under its shortcuts", () => {
-  expect(narrow).toContain(".kv { grid-template-columns: 80px minmax(0, 1fr);");
+  expect(narrow).toContain(".kv { grid-template-columns: max(80px, 4.8em) minmax(0, 1fr);");
   expect(narrow).toContain(".due-time { margin-inline-start: 0; }");
 });
 

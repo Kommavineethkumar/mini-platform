@@ -282,17 +282,17 @@ export const LATEST_TAB_ACTIONS: ReadonlySet<string> = new Set([
   "browser.navigate.v1", "browser.search.v1", "browser.read.v1", "browser.page.transcript.v1", "browser.page.compare.v1", "browser.click.v1", "browser.type.v1",
   "browser.screenshot.v1", "browser.check_url.v1", "browser.snapshot.v1", "browser.fill.v1", "browser.press.v1",
   "browser.select.v1", "browser.hover.v1", "browser.scroll.v1", "browser.wait_for.v1", "browser.console.v1",
-  "browser.network.v1", "browser.fill_form.v1", "browser.page.answer.v1",
+  "browser.network.v1", "browser.fill_form.v1",
   "browser.agent_storage.get.v1", "browser.agent_storage.set.v1", "browser.agent_storage.remove.v1", "browser.agent_storage.list.v1",
 ]);
 /** Of those, the ones that can open a tab of their own instead (`newTab: true`). */
 const OPENS_TAB: ReadonlySet<string> = new Set(["browser.navigate.v1", "browser.search.v1", "browser.check_url.v1"]);
 /**
- * The Browser's actions with an optional `tabId` that never fall back to the latest tab: a page watch, or a try of one, reads
- * the address in its own input, signed in nowhere, and `tabId` only says which tab the person has it open in, so that a
- * private one is refused.
+ * The Browser's actions with an optional `tabId` that never fall back to the latest tab: a page watch, a try of one, or an
+ * answer from a page reads the address in its own input, signed in nowhere, and `tabId` only says which tab the person has
+ * it open in, so that a private one is refused.
  */
-export const NO_LATEST_TAB_ACTIONS: ReadonlySet<string> = new Set(["browser.watch.try.v1", "browser.watch.create.v1", "browser.watch.edit.v1"]);
+export const NO_LATEST_TAB_ACTIONS: ReadonlySet<string> = new Set(["browser.watch.try.v1", "browser.watch.create.v1", "browser.watch.edit.v1", "browser.page.answer.v1"]);
 
 /** Does some Room that `here` is walled from hold a Browser tab? */
 export function walledTabsFor(rooms: PaneRooms, here: RoomTag): boolean {

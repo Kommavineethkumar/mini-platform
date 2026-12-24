@@ -10,6 +10,9 @@ it("still says when an agent wrote it", () => {
   expect(viaWords("dev.mini.agent")).toEqual({ text: "via Agent", agent: true });
   expect(viaWords("Cursor")).toEqual({ text: "via Cursor", agent: true });
 });
+it("says what a rule of the team did, which is no agent", () => {
+  expect(viaWords("Team rule")).toEqual({ text: "via a team rule", agent: false });
+});
 it("never shows an id, and never takes someone else's app for one of Mini's", () => {
   expect(viaWords("dev.mini.constructor")).toEqual({ text: "from Constructor", agent: false });
   expect(viaWords("com.acme.notes")).toEqual({ text: "from Notes (not from Mini)", agent: false });

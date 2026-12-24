@@ -27,6 +27,7 @@ import { callOffMeeting, moveMeeting, type CalledOff, type Moved } from "./teamM
 import { answerMeeting, teamMeetings, type Answered, type Meetings } from "./teamMeetings";
 import { invite, teamTimes, type Invited, type TimesFound } from "./teamTimes";
 import { noteForAway, type Noted } from "./teamCover";
+import { addNote, answerPoll, askPoll, teamLooks, teamPolls, type AskedPoll, type TeamLooks, type TeamPolls } from "./teamAsked";
 import { addGoal, linkGoal, teamGoals, type TeamGoals } from "./teamGoals";
 import { clearStatus, setStatus, type StatusSet } from "./teamStatus";
 import { decide, finish, handOver, keepOnShelf, reply, takeOffShelf, undecide, type ItemInput } from "./teamWrite";
@@ -129,6 +130,11 @@ export type Actions = {
   "platform.team.goals.v1": { input: { limit?: number }; output: TeamGoals };
   "platform.team.goal.add.v1": { input: { title: string; due?: string; work?: string[] }; output: { added: true; goal: string; done: number; total: number } };
   "platform.team.goal.link.v1": { input: { goal: string; title: string; work: string[] }; output: { linked: number; goal: string; done: number; total: number } };
+  "platform.team.polls.v1": { input: { limit?: number }; output: TeamPolls };
+  "platform.team.poll.ask.v1": { input: { text: string; answers: string[]; several?: boolean; closes?: string }; output: { asked: true; poll: string } };
+  "platform.team.poll.answer.v1": { input: { poll: string; text: string; pick: string[] }; output: { changed: boolean; poll: AskedPoll; note?: string } };
+  "platform.team.lookbacks.v1": { input: { limit?: number }; output: TeamLooks };
+  "platform.team.lookback.note.v1": { input: { look: string; about: string; part: string; text: string }; output: { added: true; about: string } };
   "platform.team.times.v1": { input: { people: string[]; minutes?: number; from?: string }; output: TimesFound };
   "platform.team.meeting.invite.v1": { input: { to: string[]; title: string; start: string; minutes: number; note?: string; anyway?: boolean }; output: Invited };
   "platform.team.meetings.v1": { input: { show?: "all" | "asks"; person?: string; days?: number; limit?: number }; output: Meetings };
@@ -374,6 +380,11 @@ export default defineWorker<Actions>(notForOtherApps({
   "platform.team.goals.v1": (input, ctx) => teamGoals(ctx, input),
   "platform.team.goal.add.v1": (input, ctx) => addGoal(ctx, input),
   "platform.team.goal.link.v1": (input, ctx) => linkGoal(ctx, input),
+  "platform.team.polls.v1": (input, ctx) => teamPolls(ctx, input),
+  "platform.team.poll.ask.v1": (input, ctx) => askPoll(ctx, input),
+  "platform.team.poll.answer.v1": (input, ctx) => answerPoll(ctx, input),
+  "platform.team.lookbacks.v1": (input, ctx) => teamLooks(ctx, input),
+  "platform.team.lookback.note.v1": (input, ctx) => addNote(ctx, input),
   "platform.team.times.v1": (input, ctx) => teamTimes(ctx, input),
   "platform.team.meeting.invite.v1": (input, ctx) => invite(ctx, input),
   "platform.team.meetings.v1": (input, ctx) => teamMeetings(ctx, input),

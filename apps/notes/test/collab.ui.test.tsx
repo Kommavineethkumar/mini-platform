@@ -1223,7 +1223,10 @@ describe("Notes for a view-only role", () => {
       expect(textarea().getAttribute("aria-readonly")).toBe("true");
       expect(textarea().readOnly).toBe(true);
       await click(more());
+      // Every row, those behind "More…" too: a reader copies the note and makes flashcards of it, and changes nothing.
+      await click(moreRow("More…"));
       expect(moreRow("Copy as Markdown")).toBeTruthy();
+      expect(moreRow("Make flashcards")).toBeTruthy();
       expect(moreRow("Delete note")).toBeUndefined();
       expect(moreRow("Change kind…")).toBeUndefined();
       await click(more());

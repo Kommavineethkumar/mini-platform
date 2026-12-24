@@ -205,6 +205,21 @@ describe("changes not saved yet", () => {
   });
 });
 
+describe("the Undo of a line that is still on screen", () => {
+  it("says so when the change was undone another way, and when its table is closed", async () => {
+    const f = await desk.open("a.csv");
+    await desk.removeRows([0]);
+    const undo = act;
+    await desk.undo();
+    expect(cell(0, 0)).toBe("pear");
+    undo?.();
+    expect([cell(0, 0), said()]).toEqual(["pear", "That is already undone."]);
+    if (f) desk.close(f, { drop: true });
+    undo?.();
+    expect(said()).toBe("a.csv is closed, so nothing was changed.");
+  });
+});
+
 describe("looking", () => {
   it("keeps the sheet, the order and the words of each file while others are open, and after they are closed", async () => {
     await desk.open("b.xlsx");

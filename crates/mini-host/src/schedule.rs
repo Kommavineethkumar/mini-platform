@@ -1715,23 +1715,34 @@ async fn fire(state: &S, e: Entry, wake: Wake, manual: bool, event: Option<Value
         "denied" => format!("{what} {} was blocked", title_of(&e)),
         _ => format!("{what} {} failed", title_of(&e)),
     };
-    state.log(
-        &actor,
-        Some(&e.app_id),
-        "schedule.run",
-        Some(&e.action),
-        summary,
-        status,
-        {
-            let mut detail = json!({ "schedule": e.id, "label": e.label, "scheduledFor": due, "durationMs": ms, "invocation": invocation, "error": error, "request": request, "manual": manual });
-            if let Some(n) = files {
-                detail["files"] = json!(n); // how many, never which
-            }
-            detail
-        },
-        None,
-        Some(&e.context),
-    );
+    // A round that found nothing to do is logged once an hour: one a minute would grow the log by megabytes a day.
+    let idle_again = match &res {
+        Ok(InvokeResponse::Ok { output, .. }) if !manual && output["nothingToDo"] == true => apps::visible_app(state, &e.context, &e.app_id)
+            .ok()
+            .flatten()
+            .and_then(|app| app.manifest.action(&e.action).map(|def| dispatch::idle_round_again(state, &format!("schedule {}", e.id), &e.app_id, def, &e.context, output)))
+            .unwrap_or(false),
+        _ => false,
+    };
+    if !idle_again {
+        state.log(
+            &actor,
+            Some(&e.app_id),
+            "schedule.run",
+            Some(&e.action),
+            summary,
+            status,
+            {
+                let mut detail = json!({ "schedule": e.id, "label": e.label, "scheduledFor": due, "durationMs": ms, "invocation": invocation, "error": error, "request": request, "manual": manual });
+                if let Some(n) = files {
+                    detail["files"] = json!(n); // how many, never which
+                }
+                detail
+            },
+            None,
+            Some(&e.context),
+        );
+    }
     state.emit(Event::new("schedule.fired", json!({ "id": e.id, "status": status, "at": due })).for_app(&e.app_id));
     let answer = match res {
         Ok(InvokeResponse::Ok { output, .. }) => Some(output),

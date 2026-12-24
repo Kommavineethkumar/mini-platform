@@ -16,7 +16,7 @@ export interface BarView { icon: "mine" | "team"; text: string; more?: string; c
 export interface NewsRow { /** Which change it is, also when it is drawn again. */ key: string; text: string; when: string; /** What it is now, field by field: "Status: Done". */ more?: string; open?: () => void; /** A press opens the comments on this record. */ on?: BarAt["on"];
   /** What can be done about it, beside it: something to do, or the comments to open. `puts`: goes back in the box once it is done. */ act?: { label: string; about: string; run?: () => Promise<void>; on?: BarAt["on"]; puts?: string } }
 /** What the app calls the records of a table: one of them in words, the field that names a record, and its fields with their kinds. */
-export type TableWords = Record<string, { one: string; many?: string; title: string; fields?: readonly { name: string; type: string }[] }>;
+export type TableWords = Record<string, { one: string; many?: string; title: string; fields?: readonly { name: string; type: string; /** `link`: the table it names a record of. */ table?: string }[] }>;
 /** What the line knows of the app it is in: its words, and how to open one of its records. */
 export interface BarApp { words?: TableWords; /** The version of the app that is open. */ version?: string; open?(table: string, id: string): void; /** Opens the place where a change to the app is suggested to whoever made it. */ suggest?(): Promise<void>;
   /** Something was done from the line itself, for the team's "What changed". */ did?(what: DidWhat, table: string | null): void; /** Mini opened the app from there: `cb` opens the list of what is new. */ onNews?(cb: () => void): void; /** The page asks for the comments on one record: `cb` opens them. */ onTalk?(cb: (table: string, id: string) => void): void }
@@ -85,14 +85,17 @@ export function titleOfAll(tables: readonly string[], words: TableWords | undefi
   const all = namesOf(tables.map((t) => words?.[t]?.many || fieldName(t).toLowerCase())) || "records";
   return all.charAt(0).toUpperCase() + all.slice(1);
 }
+/** What a record of another table is called, or "" where it is not there. */
+type Linked = (table: string, id: unknown) => string;
 /** The fields that are not what they were, as they are now: "Status: Done, Due date: 4 Jan 2027". Up to `FIELDS` of them, one's own name first. */
-function fieldsOf(c: TeamChange, w: TableWords[string] | undefined, me: string): string {
+function fieldsOf(c: TeamChange, w: TableWords[string] | undefined, me: string, linked: Linked): string {
   const { was } = c, mine = fieldsNaming(c, w, me);
-  if (!w?.fields || c.gone || c.back || !(was || mine.length)) return "";
+  if (!w?.fields || c.gone || c.back) return "";
+  const to = (f: { name: string; type: string; table?: string }) => (f.type === "link" && f.table ? linked(f.table, c.value[f.name]) : "");
   const own = w.fields.filter((f) => mine.includes(f.name));
-  // Of a new record everything is new: only where one's name stands is worth a line.
-  const other = c.added || !was ? own : [...own, ...w.fields.filter((f) => !mine.includes(f.name) && !sameData(was[f.name] ?? null, c.value[f.name] ?? null))];
-  const said = other.slice(0, FIELDS).map((f) => { const x = c.value[f.name], you = Array.isArray(x) ? "you too" : "you", v = mine.includes(f.name) ? you : fieldValue(x, f.type); return v ? `${fieldName(f.name)}: ${v}` : fieldName(f.name); });
+  // Of a new record everything is new: only where one's name stands is worth a line, and what it belongs to, as a note does.
+  const other = c.added || !was ? [...w.fields.filter(to).slice(0, 1), ...own] : [...own, ...w.fields.filter((f) => !mine.includes(f.name) && !sameData(was[f.name] ?? null, c.value[f.name] ?? null))];
+  const said = other.slice(0, FIELDS).map((f) => { const x = c.value[f.name], you = Array.isArray(x) ? "you too" : "you", v = mine.includes(f.name) ? you : to(f) || fieldValue(x, f.type); return v ? `${fieldName(f.name)}: ${v}` : fieldName(f.name); });
   return said.join(", ") + (other.length > FIELDS ? ` and ${other.length - FIELDS} more` : "");
 }
 /** What a record is called, or what the app calls one. */
@@ -120,10 +123,10 @@ export function saysMe(text: string, me: string, others: readonly string[] = [])
   return has(`@${firstName(full)}`);
 }
 /** One change in words: "Asha added Acme". A record with no name of its own is called what the app calls one. */
-export function newsRow(c: TeamChange, words: TableWords | undefined, now: number, me = ""): NewsRow {
+export function newsRow(c: TeamChange, words: TableWords | undefined, now: number, me = "", linked: Linked = () => ""): NewsRow {
   const w = words?.[c.table], title = titleOf(c.table, c.value, words);
   if (c.said) return { key: `said/${c.said.key}`, text: `${c.by || "Someone"} commented on ${title}`, when: whenOf(c.at, now), more: short(c.said.text, 200) };
-  const more = fieldsOf(c, w, me);
+  const more = fieldsOf(c, w, me, linked);
   const also = c.also ?? [], who = c.by || "Someone";
   const text = c.gone ? `${who} removed ${title}` : c.back ? `${who} put back ${title}` : c.added ? `${who} added ${title}${also.length ? `, ${namesOf(also)} changed it` : ""}` : `${namesOf([who, ...also])} changed ${title}`;
   return { key: `${c.table}/${c.id}`, text, when: whenOf(c.at, now), ...(more ? { more } : {}) };
@@ -158,6 +161,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
   if (s.removed) return { icon: "mine", text: `You can no longer see the records shared in ${s.workspace}.`, more: "You are using your own records on this device.", choices: [] };
   if (!s.available) return null;
   if (s.using === "team") {
+    const linked: Linked = (table, id) => { const r = team.records().find((x) => x.table === table && x.id === id); return r ? titleOf(table, r.value, app.words) : ""; };
     if (panel === "news" && s.news) {
       // What has one's own name in it stands first; the rest stays newest first.
       const { open } = app, me = team.me().name, news = team.news(), names = othersOf(team), yours = news.filter((c) => namesMe(c, app.words, me, names));
@@ -165,7 +169,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
       return {
         icon: "team", text: "New since you were last here",
         rows: all.slice(0, most).map((c) => {
-          const row = newsRow(c, app.words, now, me), on = { table: c.table, id: c.id };
+          const row = newsRow(c, app.words, now, me, linked), on = { table: c.table, id: c.id };
           if (c.said) return { ...row, on };
           if (!c.gone) return { ...row, ...(open ? { open: () => open(c.table, c.id) } : {}), ...(s.talk && !s.readOnly ? { act: { label: "Comment", about: titleOf(c.table, c.value, app.words), on } } : {}) };
           // Removed for everyone, so it comes back for everyone: only for someone who may change the records, while the Portal answers.
@@ -184,9 +188,10 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
       return {
         icon: "team", text: "Comments", more: all.length ? everyone : find ? "Nothing here has that in its name." : "There is nothing to comment on yet.",
         box: { kind: "find", key: "find", label: "Find by name", most: 80 },
-        rows: all.slice(0, most).map((r) => ({
+        // A note goes by what it belongs to as well: several can start with the same words.
+        rows: all.slice(0, most).map((r) => ({ r, of: fieldsOf({ ...r, by: "", added: true }, app.words?.[r.table], "", linked) })).map(({ r, of }) => ({
           key: `${r.table}/${r.id}`, text: titleOf(r.table, r.value, app.words), on: { table: r.table, id: r.id },
-          when: r.said ? whenOf(r.said.at, now) : "", ...(r.said ? { more: `${r.said.mine ? "You" : r.said.by || "Someone"}: ${short(r.said.text, 120)}` } : {}),
+          when: r.said ? whenOf(r.said.at, now) : "", ...(r.said ? { more: `${r.said.mine ? "You" : r.said.by || "Someone"}: ${short(r.said.text, 120)}` } : of ? { more: of } : {}),
         })),
         ...(all.length > most ? { rest: Math.min(all.length - most, MORE_ROWS) } : {}),
         choices: [{ label: "Close", go: "none" }],
@@ -265,6 +270,7 @@ const CSS = [
   "[data-mini-team-bar] svg{flex:none;width:16px;height:16px}",
   "[data-mini-team-bar] .mt-text{color:var(--text,inherit)}",
   "[data-mini-team-bar] .mt-more{flex:1 1 220px;min-width:0}",
+  "[data-mini-team-bar] .mt-more:empty{flex-basis:0}",
   "[data-mini-team-bar][data-open]{padding:12px 14px;border:1px solid var(--border,#e4e4e7);border-radius:12px;background:var(--card,transparent)}",
   "body>[data-mini-team-bar][data-open]{margin:12px 16px 0;padding:12px 14px}",
   "[data-mini-team-bar][data-open] .mt-text{font-weight:600}",
@@ -390,7 +396,8 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
     // Read, here or in another window of the app: the list does not open by itself when something else is new.
     if ((panel === "news" || panel === "talks") && !v.rows) panel = "none";
     place();
-    bar.toggleAttribute("data-open", (v.choices.length > 1 || !!v.box) && !v.quiet);
+    // It says whether the person opened it: what stands in the line beside it then makes way.
+    if ((v.choices.length > 1 || !!v.box) && !v.quiet) bar.setAttribute("data-open", panel === "none" ? "" : panel); else bar.removeAttribute("data-open");
     const row = doc.createElement("div");
     row.className = "mt-row";
     const svg = doc.createElementNS(SVG, "svg"), path = doc.createElementNS(SVG, "path");
@@ -402,7 +409,8 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
     text.setAttribute("role", "status");
     text.textContent = v.text;
     row.append(svg, text);
-    if (v.more) { const m = doc.createElement("span"); m.className = "mt-more"; m.textContent = v.more; row.append(m); }
+    // In a shared app the room for it is always there: the buttons stay where they are when someone else comes or goes.
+    if (v.more || v.quiet) { const m = doc.createElement("span"); m.className = "mt-more"; m.textContent = v.more ?? ""; row.append(m); }
     // Around the box: what stands above it, and what comes under it.
     const under = v.box ? doc.createElement("div") : row;
     under.className = "mt-row";

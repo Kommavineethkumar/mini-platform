@@ -71,7 +71,7 @@ const agentActions = {
       // The Agent sends the run's own tab along (guard.ts `scope`), so a page it opened in an Incognito tab is refused here too.
       .catch((e: { code?: string; detail?: { reason?: string } }) => { throw e.detail?.reason === "private" ? fail("forbidden", "Pages in private tabs are never watched. If the page is not private, open it again with browser.navigate.v1 and try once more; the tab it was in is gone.", { reason: "private" }) : e; });
     const site = hostName(made.watch.url), problem = made.watch.problem?.code;
-    if (made.created && problem && problem !== "no_model" && (lasting(problem) || problem === "no_price" || problem === "no_stock")) {
+    if (made.created && problem && problem !== "no_model" && (lasting(problem) || problem === "no_price" || problem === "no_stock" || problem === "no_posts")) {
       await watchActions["browser.watch.remove.v1"]({ id: made.watch.id }, ctx);
       return { created: false, site, problem: problemWords(problem), summary: "Not set up", hint: "Mini cannot watch this page, so nothing was set up. Tell the person why, and ask whether another page would do." };
     }

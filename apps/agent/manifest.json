@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.95.0",
+  "version": "1.97.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -5293,6 +5293,13 @@
       "title": "Keep going on a long job",
       "description": "While its checklist is getting done, the agent goes on past the step limit by itself, up to four times as far. It costs more. Your spending limits still hold.",
       "default": false
+    },
+    {
+      "key": "afterRestart",
+      "type": "boolean",
+      "title": "Go on after Mini was closed",
+      "description": "A job that was cut off goes on by itself when the Agent opens again. A step that may already have happened is never repeated without asking you.",
+      "default": true
     },
     {
       "key": "maxConcurrentRuns",
