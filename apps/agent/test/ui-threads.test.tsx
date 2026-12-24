@@ -502,14 +502,14 @@ it("marks refreshed comments stale and sends one context block to their chat wit
   mini.git.diff = async (args) => ({...await original(args), patchHash: "hash2"});
   await click(byLabel("Refresh changes")); await settle();
   expect(root.textContent).toContain("1 stale");
-  await click([...root.querySelectorAll("button")].find((e) => e.textContent === "Send 1 comments to agent")); await settle();
+  await click([...root.querySelectorAll("button")].find((e) => e.textContent === "Send 1 comment to agent")); await settle();
   expect(c.state.conv?.id).toBe(chat);
   expect(c.state.conv?.pinnedContext).toHaveLength(1);
   expect(c.state.conv?.pinnedContext?.[0]?.content).toContain('"stale": true');
   expect(c.state.session.running).toBe(false);
-  expect(root.textContent).not.toContain("1 pending comments");
+  expect(root.textContent).not.toContain("1 pending comment");
   // The note stays, marked as given to the agent, with nothing left to send.
-  const sendAll = () => [...root.querySelectorAll("button")].find((e) => /^Send \d+ comments to agent$/.test(e.textContent ?? ""));
+  const sendAll = () => [...root.querySelectorAll("button")].find((e) => /^Send \d+ comments? to agent$/.test(e.textContent ?? ""));
   const notes = () => root.querySelector('[aria-label="Review notes"]');
   expect(notes()?.textContent).toContain("1 sent");
   expect(notes()?.textContent).toContain("Check this");
@@ -518,7 +518,7 @@ it("marks refreshed comments stale and sends one context block to their chat wit
   await click(byLabel("Edit comment on src/a.ts line 2"));
   await act(() => { const t = byLabel("Edit comment") as HTMLTextAreaElement; t.value = "Check this again"; t.dispatchEvent(new Event("input", {bubbles: true})); });
   await click([...(notes()?.querySelectorAll("button") ?? [])].find((e) => e.textContent === "Save"));
-  expect(notes()?.textContent).toContain("1 pending comments");
+  expect(notes()?.textContent).toContain("1 pending comment");
   expect(notes()?.textContent).not.toContain("Sent");
   await click(sendAll()); await settle();
   expect(c.state.conv?.id).toBe(chat);

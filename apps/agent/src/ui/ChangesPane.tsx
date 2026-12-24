@@ -271,7 +271,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
       }
       if (fit < pins.length) {
         const left = pins.slice(fit).reduce((n, p) => n + p.notes.length, 0);
-        throw new Error(`${left} comments did not fit in this chat's pinned context. Unpin older items in the Inspector, then send again.`);
+        throw new Error(`${left === 1 ? "1 comment" : `${left} comments`} did not fit in this chat's pinned context. Unpin older items in the Inspector, then send again.`);
       }
     } finally { reviewNoteQueues.endSend(queueKey); }
   };
