@@ -23,12 +23,11 @@ try {
     assert.deepEqual(await way.make("Launch plan", "Note\r\n", ws), { is: "failed", why: "Files is not installed here. Install it from the Library, then try again." });
   });
   await host.install("dev.mini.files");
-  await check("without the Editor the table is made, and reading it says what is missing", async () => {
+  await check("without the Editor the table is made, and Files gives its whole text", async () => {
     const out = await way.make("No editor", "Note\r\n", ws);
     assert.equal(out.is, "made", JSON.stringify(out));
     const look = await way.look(out.now.ref, ws);
-    assert.equal(look.is, "away", JSON.stringify(look));
-    assert.match(look.why, /Canvas reads the table with the Editor\. Editor is not installed here\./);
+    assert.deepEqual([look.is, look.now?.text], ["read", "Note\r\n"], JSON.stringify(look));
   });
   await host.install("dev.mini.editor");
   await host.install("dev.mini.tables");

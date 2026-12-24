@@ -18,7 +18,7 @@ import { writeManyActions, type WriteManyActions } from "./writeMany";
 export type FilesActions = TidyActions & WriteManyActions & KeepActions & MadeActions & {
   "files.list.v1": { input: { path?: string; includeHidden?: boolean; includeGit?: boolean } | undefined; output: { path: string; name: string; entries: FileEntry[] } };
   "files.search.v1": { input: { query: string; path?: string; maxDepth?: number; byteBudget?: number; includeHidden?: boolean; since?: number; until?: number }; output: { results: { path: string; kind: string; size: number; snippet?: string; match: "name" | "text"; mtime?: number }[]; bytesScanned: number; truncated: boolean } };
-  "files.read.v1": { input: { path: string; maxBytes?: number; trackRecent?: boolean }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
+  "files.read.v1": { input: { path: string; maxBytes?: number; trackRecent?: boolean; /** Answer the text as it was read too, in `preview.source`, for a table file as for any other. */ source?: boolean }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
   "files.write.v1": { input: { path: string; content: string; checkpoint?: boolean; createDirs?: boolean; expectedRevision?: string }; output: { path: string; bytes: number; checkpointId?: string; revision?: string; undo?: FilesUndo } };
   "files.create.v1": { input: { path: string; content?: string }; output: { path: string; bytes: number; undo?: FilesUndo } };
   "files.folder.create.v1": { input: { path: string }; output: { path: string } };
@@ -526,7 +526,10 @@ export default defineWorker<FilesActions>({
     try {
       const { content } = await readWire(ctx, path);
       await recordRecent();
-      return { path, size, preview: previewOf(path, content, size, maxBytes), revision: contentHash(content) };
+      const preview = previewOf(path, content, size, maxBytes);
+      // A table is answered as rows, and one more copy of the text is for a caller who edits it: only when it is asked for.
+      if (input.source === true && preview.kind !== "binary" && preview.kind !== "oversize") preview.source = content;
+      return { path, size, preview, revision: contentHash(content) };
     } catch (error) {
       const failure = error as { code?: unknown; message?: unknown } | null;
       // A decode refusal is file information. A failed I/O operation must still be shown as a failed read with Retry.

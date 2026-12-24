@@ -1406,7 +1406,7 @@ When it is on, a frame or a whole board can become a note in Notes, a table in y
 - Only the cells and rows you choose are changed in the file. Ticking a row that is gone from the board removes the whole row, your own columns in it too, so it is never ticked for you.
 - The table is known by its place in the folder. If it was moved, renamed or deleted, the mark reads `Table not found` and its panel offers a new one. If the column with the words was taken away, or the file has grown past 2,000 rows or 900 KB, the panel says so and changes nothing.
 - Words that a spreadsheet would work out, such as `=1+1`, have an apostrophe in front in the file, so they stay words.
-- Canvas needs Files to make and change the table, and the Editor to read it. Which file a frame became is kept on this device only.
+- Canvas makes, reads and changes the table through Files. Which file a frame became is kept on this device only.
 
 ## Keyboard
 

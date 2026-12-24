@@ -40,7 +40,7 @@ globalThis.ResizeObserver = class { constructor(private cb: () => void) {} obser
 
 // ------------------------------------------------------------------ Files, the Editor and Notes, as far as Canvas asks them
 const files = new Map<string, string>(), notes = new Map<string, { id: string; text: string; updatedAt: number }>();
-let clock = 1000, installed: { id: string; enabled?: boolean }[] = [], before: ((action: string) => void) | null = null, size = 0;
+let clock = 1000, installed: { id: string; enabled?: boolean }[] = [], before: ((action: string) => void) | null = null, size = 0, older = false;
 const revision = (text: string) => { let h = 7; for (const c of text) h = (Math.imul(h, 31) + (c.codePointAt(0) ?? 0)) >>> 0; return h.toString(16).padStart(16, "0"); };
 const fail = (message: string, code = "worker_error"): never => { throw Object.assign(new Error(message), { code }); };
 const asked = (action: string) => mocks.call.mock.calls.filter(([a]) => a === action).length;
@@ -55,7 +55,7 @@ async function answer(action: string, input: Record<string, unknown>) {
     if (text === undefined) return fail(`${path} no longer exists.`, "not_found");
     if (size) return { path, size, preview: { kind: "oversize", size, summary: "Preview limited." } };
     if (text.includes("\0")) return { path, size: 1, preview: { kind: "binary", size: 1, summary: "Binary." } };
-    return { path, size: 1, preview: { kind: "csv", size: 1, rows: text.split("\r\n").map((r) => r.split(",")) }, revision: revision(text) };
+    return { path, size: 1, preview: { kind: "csv", size: 1, rows: text.split("\r\n").map((r) => r.split(",")), ...(input.source === true && !older ? { source: text } : {}) }, revision: revision(text) };
   }
   if (action === "editor.read.v1") return text === undefined ? fail("not found") : { path, content: text, size: text.length };
   if (action === "files.write.v1") {
@@ -117,7 +117,7 @@ beforeEach(async () => {
   kv = fakeKv();
   files.clear(); notes.clear();
   installed = ["notes", "files", "editor", "tables"].map((a) => ({ id: `dev.mini.${a}` }));
-  before = null; size = 0;
+  before = null; size = 0; older = false;
   Object.assign(mocks, { kv, settings: { labsOutAndBack: true } });
   mocks.call.mockReset().mockImplementation(answer);
   mocks.request.mockReset().mockImplementation(async () => installed);
@@ -229,25 +229,27 @@ describe("The table's mark and panel", () => {
     expect(asked("files.write.v1")).toBe(0);
   });
 
-  it("without the Editor, which reads the text, it says so and keeps the record", async () => {
+  it("with an older Files and no Editor to read the text, it says so and keeps the record", async () => {
+    older = true;
     await withTable();
     installed = installed.map((a) => (a.id === "dev.mini.editor" ? { ...a, enabled: false } : a));
     await back();
     await press(mark() as HTMLElement);
-    await eventually(() => expect(panel().textContent).toContain("Canvas reads the table with the Editor. Editor is turned off."));
+    await eventually(() => expect(panel().textContent).toContain("This version of Files needs the Editor to read a table. Editor is turned off."));
     expect((await kept()).length).toBe(1);
   });
 
-  it("the Editor is not asked when Files answers the text itself", async () => {
-    mocks.call.mockImplementation(async (action: string, input: Record<string, unknown>) => {
-      const out = await answer(action, input) as { preview?: object };
-      return action === "files.read.v1" && out.preview ? { ...out, preview: { ...out.preview, source: file() } } : out;
-    });
+  it("Files gives the text itself; only an older one leaves it to the Editor", async () => {
     await withTable();
     files.set(PLAN, TEXT.replace("Ben", "Cy"));
     await back();
     await eventually(() => expect(mark()?.textContent).toBe("In Tables · 1 change"));
     expect(asked("editor.read.v1")).toBe(0);
+    older = true;
+    files.set(PLAN, TEXT.replaceAll("Ann", "Cy"));
+    await back();
+    await eventually(() => expect(mark()?.textContent).toBe("In Tables · 2 changes"));
+    expect(asked("editor.read.v1")).toBeGreaterThan(0);
   });
 });
 
@@ -295,7 +297,8 @@ describe("Bring the board and its table up to date", () => {
     expect([file(), net.log.length]).toEqual([`${THEIRS}One more,,\r\n`, log]);
   });
 
-  it("saved between Files' answer and the text: the change is refused and never written over the newer file", async () => {
+  it("saved between an older Files' answer and the text: the change is refused and never written over the newer file", async () => {
+    older = true;
     await bothChanged();
     // Only their own column changed, so nothing on the sheet tells of it.
     const newer = THEIRS.replace("1200", "1300");

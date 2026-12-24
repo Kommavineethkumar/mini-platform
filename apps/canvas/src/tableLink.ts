@@ -3,10 +3,9 @@
 // the file as it was read, so one that was saved since, in Tables or in a spreadsheet, is refused by Files and never written over. The path is
 // kept on this device alone (copies.ts).
 //
-// Files answers a CSV as its first rows and not as its text, which is what an edit that leaves the rest alone needs. So the text comes
-// from the Editor's read, asked for after Files said which revision the file has: were it saved in between, the text would be newer than
-// the revision, and Files would refuse the change. When Files answers the text itself (`preview.source`, docs/CHANGE_REQUESTS.md,
-// files-csv-text) the Editor is not asked.
+// An edit that leaves the rest alone needs the file's whole text, and Files gives it with its revision when it is asked for (`source`).
+// A Files from before it could answers a CSV as its first rows only. Then the text comes from the Editor's read, asked for after Files said
+// which revision the file has: were it saved in between, the text would be newer than the revision, and Files would refuse the change.
 import { mini } from "@mini/sdk";
 import type { BoardCopy } from "./copies";
 import { compareTable, editTable, firstRows, nextLines, overSticky, PLAIN_COLUMNS, readTable, TABLE_ROWS, tooLong, writeTable, type TableRead } from "./copyTable";
@@ -46,7 +45,7 @@ export async function lookAtTable(path: string, workspace: string): Promise<Othe
   if (elsewhere(workspace)) return { is: "unknown", why: MOVED };
   let asked = "Files";
   try {
-    const file = rec(await mini.call<unknown>(FILE_READ, { path, maxBytes: TABLE_BYTES, trackRecent: false }, { timeoutMs: FILE_MS })), shown = rec(file?.preview);
+    const file = rec(await mini.call<unknown>(FILE_READ, { path, maxBytes: TABLE_BYTES, trackRecent: false, source: true }, { timeoutMs: FILE_MS })), shown = rec(file?.preview);
     if (shown?.kind === "oversize") return { is: "closed", why: `The table is over ${TABLE_BYTES / 1000} KB now, which is too large to compare with the board.` };
     if (shown?.kind === "binary") return { is: "closed", why: "The file is not text Canvas can read any more. In the app you saved it with, save it as “CSV UTF-8”." };
     if (!shown || typeof file?.revision !== "string" || !REVISION.test(file.revision)) return { is: "unknown", why: STRANGE };
@@ -62,7 +61,7 @@ export async function lookAtTable(path: string, workspace: string): Promise<Othe
     if (elsewhere(workspace)) return { is: "unknown", why: MOVED };
     if (asked === "Files" && (codeOf(e) === "not_found" ? /no longer exists/i.test(why) : /no longer exists\.$|is not a regular file\.$/i.test(why))) return { is: "gone", trash: false };
     const away = (await appAway(FILES_APP, "Files")) ?? (asked === "Editor" ? await appAway(EDITOR_APP, "Editor") : null);
-    return away ? { is: "away", why: asked === "Editor" ? `Canvas reads the table with the Editor. ${away}` : away } : { is: "unknown", why };
+    return away ? { is: "away", why: asked === "Editor" ? `This version of Files needs the Editor to read a table. ${away}` : away } : { is: "unknown", why };
   }
 }
 

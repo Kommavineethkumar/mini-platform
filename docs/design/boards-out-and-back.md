@@ -113,10 +113,10 @@ step of its Undo; then the record. If it cannot be written the board is left alo
 back. Someone who may only look at the board can bring the note or the table up to date and not the board. On a board other people can open, the sheet
 says that everyone will see the words before they go there.
 
-The file is made, read and written through Files' own actions. Files answers a CSV as its first 250 rows and not as its text, so the text is
-read with the Editor's `editor.read.v1`, after Files said which revision it has: a file saved in between is newer than that revision, and
-Files refuses the change. Without the Editor the panel says that it is needed. `docs/CHANGE_REQUESTS.md` (`files-csv-text`) asks Files for the
-text; Canvas takes it from there as soon as it is answered. Files keeps its own copy of the file before each write.
+The file is made, read and written through Files' own actions. Files answers a CSV as its first 250 rows, and with `source: true` its whole
+text and revision too, which is what Canvas asks for. A Files from before it could is asked for the revision, and then the Editor for the
+text (`editor.read.v1`): a file saved in between is newer than that revision, and Files refuses the change. Without the Editor the panel
+says that it is needed there. Files keeps its own copy of the file before each write.
 
 ## A note laid out on a board
 

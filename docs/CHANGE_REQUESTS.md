@@ -647,6 +647,6 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 ## files-csv-text: the text of a CSV in what `files.read.v1` answers
 
 - **From:** Canvas, Boards as notes, tables and files (Labs, `docs/design/boards-out-and-back.md`, 2026-12-24).
-- **Status:** open.
+- **Status:** done (2026-12-24, Files 1.17.0): `files.read.v1` takes `source: true` and then answers the text as it was read in `preview.source`, for every text file, within the same limits; without it nothing changed. Tests: `apps/files/test/worker.test.ts`. Canvas asks for it and turns to the Editor only with an older Files.
 - **Why:** Canvas keeps a frame in step with a CSV file and changes only the cells that differ, so it needs the file's exact text with the revision `files.write.v1` checks. For `.csv` and `.tsv`, `files.read.v1` answers `preview.rows`, the first 250 rows split at commas, and no text, where every other text file has its text in `content` or `source`. Until then `apps/canvas/src/tableLink.ts` asks the Editor for the text (`editor.read.v1`) after Files for the revision, so a table cannot be read on a computer without the Editor.
 - **Needs:** Owner of `apps/files` (`src/core.ts` `previewOf`, `src/worker.ts` `files.read.v1`, `manifest.json`): `preview.source`, the raw text, for a CSV or TSV, as JSON and HTML have it. As it doubles what an agent reads of a table, answer it only when the caller asks, with an optional input `source: true`; Canvas then adds that to its call. Canvas takes `preview.source` when it is there and does not ask the Editor.
