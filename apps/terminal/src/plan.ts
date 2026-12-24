@@ -46,7 +46,10 @@ export const ORIGIN_EVENTS = "schedule.origin.events.v1";
 /** An id without what this device puts before it. */
 const bare = (id: string | undefined): string => (id ?? "").slice((id ?? "").lastIndexOf("/") + 1);
 
-/** All that Schedule's form is filled in with: the runbook's name, the time, and where it is. */
+/**
+ * All that Schedule's form is filled in with: the runbook's name, the time, and where it is. Its action that adds an event is for the
+ * commands of runtime/plan.ts: there Schedule says "command" of anything from Terminal, and its press does not say which project.
+ */
 export const eventFor = (book: { key: string; title: string }, when: number, project: string | undefined) => ({
   intent: "create.event" as const, data: { title: book.title, start: when, back: { view: "main", params: { runbook: book.key, project: bare(project) } } },
 });

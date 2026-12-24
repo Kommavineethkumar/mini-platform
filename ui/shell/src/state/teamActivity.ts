@@ -63,6 +63,9 @@ function put(scope: CollabScope, change: Partial<Activity>): void {
 }
 
 const reads = new Map<string, Promise<void>>();
+/** What teammates last did to one item, as far as this window knows. */
+export const changesTo = (item: { appId: string; key: string; scope: Pick<CollabScope, "key"> }): ActivityEntry[] => entriesOf(activityOf(item.scope)).filter((e) => e.app === item.appId && e.key === item.key);
+
 /** Read what the room holds since it was last read; the whole of it the first time and after a failure. One read at a time. */
 export function loadActivity(scope: CollabScope): Promise<void> {
   const under = reads.get(scope.key), have = rooms.peek().get(scope.key), since = have?.status === "ready" ? have.head : 0;

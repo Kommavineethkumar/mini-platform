@@ -1,5 +1,6 @@
 // Where keyboard focus goes when an overlay closes or a command lands somewhere: back to what had it when the overlay
 // was cancelled, or into the view in front when a command opened or switched to something.
+import { useEffect } from "preact/hooks";
 import { focused } from "../state/store";
 
 /** What has focus now, if it is somewhere worth coming back to (not the page itself). Read it before taking focus. */
@@ -95,4 +96,15 @@ function focusOnceDrawn(find: () => HTMLElement | null, ms = 1000, mayFocus = ()
     else if (Date.now() < until) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
+}
+
+/**
+ * For a dialog whose buttons change while it is open (it was reading, now it asks something). The button that had the keyboard is
+ * gone then, and the keyboard with it: the dialog itself takes it, so Tab goes on from its first control and no answer is chosen for
+ * the person. `selector`: the dialog. `when`: what its buttons depend on.
+ */
+export function useDialogKeepsFocus(selector: string, when: readonly unknown[]): void {
+  useEffect(() => {
+    if ((document.activeElement ?? document.body) === document.body) document.querySelector<HTMLElement>(selector)?.focus();
+  }, when);
 }
