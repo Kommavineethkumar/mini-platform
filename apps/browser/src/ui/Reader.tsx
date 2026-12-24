@@ -96,7 +96,7 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, posi
     }
   }), [article.blocks, marks]);
   return (
-    <article ref={scrollEl} class={`reader ${prefs.theme} ${prefs.font}${gather ? " gathered" : ""}`} aria-label={article.title}
+    <article ref={scrollEl} class={`reader ${prefs.theme} ${prefs.font}${gather ? " gathered" : ""}`} aria-label={article.title} tabIndex={0}
       onScroll={position ? e => { position.top = e.currentTarget.scrollTop; } : undefined}>
       <ReaderProgress target={scroller} minutes={article.minutes} focusStart={() => titleEl.current?.focus({ preventScroll: true })} />
       <div ref={inEl} class="reader-in" style={{ fontSize: prefs.size }}>

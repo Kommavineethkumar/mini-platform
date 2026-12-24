@@ -22,6 +22,7 @@ import { peekLink } from "../peekLink";
 import { activeTab, allHistory, bm, bookmarks, bookmarksRead, clearHistory, clearHistorySince, history, hostHistory, hostHistoryStatus, loadBookmarks, loadHostHistory, mutateBookmarks, reconcileBookmarks, restoreHistory, searchChoice, tabs, uid } from "../state";
 import { Popup, SiteBadge, SiteTile, anchorBelow } from "./common";
 import { copyText } from "../clipboard";
+import { focusFell } from "./focusFell";
 import { StartWidgets } from "./StartWidgets";
 import { ClearDataPanel } from "./ClearData";
 import { LookAgainForget } from "./LookAgainForget";
@@ -866,6 +867,21 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
   };
   const list = useRef<HTMLDivElement>(null);
   const searchBox = useRef<HTMLDivElement>(null);
+  // A removed row takes its own button with it: focus goes to the row now in its place, and to the search after the last one.
+  const removedAt = useRef<number>();
+  const removeRow = (e: MouseEvent, h: HistoryEntry) => {
+    const row = e.currentTarget instanceof Element ? e.currentTarget.closest<HTMLElement>(".hist-row") : null;
+    removedAt.current = row ? [...(list.current?.querySelectorAll<HTMLElement>(".hist-row") ?? [])].indexOf(row) : undefined;
+    void remove(h);
+  };
+  useLayoutEffect(() => {
+    const at = removedAt.current;
+    if (busy || at === undefined) return;
+    removedAt.current = undefined;
+    if (!focusFell()) return;
+    const left = list.current?.querySelectorAll<HTMLElement>(".hist-row > .row-acts button") ?? [];
+    (left[Math.min(at, left.length - 1)] ?? searchBox.current?.querySelector("input"))?.focus({ preventScroll: true });
+  }, [busy, rows]);
   const rowLinks = () => Array.from(list.current?.querySelectorAll<HTMLButtonElement>(".hist-row .lnk") ?? []);
   // Enter opens the top match; plain Down and Up walk the rows. Modified arrows still edit the search text.
   const searchKey = (e: KeyboardEvent) => {
@@ -948,7 +964,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
               {h.profile && h.by === "you" && <Pill><span title="Visited in this project profile; opens there again">{labelOf(identityOf({ private: false, agent: false, profile: h.profile }), profiles.value).label}</span></Pill>}
               {h.by === "agent" && <Pill kind="agent"><span title="Opened by the agent">{agentMarker(h)}</span></Pill>}
               {lookOn && <LookAgainRowForget row={h} rowKey={h.id ?? h.url + h.visitedAt} viewer={viewer} title={h.title || hostOf(h.url)} disabled={busy} />}
-              <span class="row-acts"><IconButton icon="x" label={`Remove ${h.title || h.url} from history`} size={13} disabled={busy} onClick={() => void remove(h)} /></span>
+              <span class="row-acts"><IconButton icon="x" label={`Remove ${h.title || h.url} from history`} size={13} disabled={busy} onClick={(e) => removeRow(e, h)} /></span>
             </div>
             {lookOn && <LookAgainRowAsk row={h} rowKey={h.id ?? h.url + h.visitedAt} viewer={viewer} />}
             </Fragment>
@@ -1161,6 +1177,25 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
     [...(bookmarkList.current?.querySelectorAll<HTMLButtonElement>("button[data-bookmark-id]") ?? [])]
       .find(button => button.dataset.bookmarkId === reveal.id)?.focus();
   }, [shownItems]);
+  // As in History: plain Up and Down walk the bookmarks, whose rows each hold several controls.
+  const bookmarkKey = (e: KeyboardEvent) => {
+    if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.defaultPrevented || e.isComposing || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    const links = [...(bookmarkList.current?.querySelectorAll<HTMLElement>("button[data-bookmark-id]") ?? [])];
+    const at = links.indexOf(e.currentTarget as HTMLElement);
+    if (at < 0) return;
+    e.preventDefault();
+    links[at + (e.key === "ArrowDown" ? 1 : -1)]?.focus();
+  };
+  // A removed bookmark takes its own button with it: focus goes to the one now in its place, and to the heading after the last.
+  const removedRow = useRef<number>();
+  useLayoutEffect(() => {
+    const at = removedRow.current;
+    if (removing.size || at === undefined) return;
+    removedRow.current = undefined;
+    if (!focusFell()) return;
+    const left = bookmarkList.current?.querySelectorAll<HTMLElement>('button[aria-label^="Remove bookmark "]') ?? [];
+    (left[Math.min(at, left.length - 1)] ?? bookmarksHeading.current)?.focus({ preventScroll: true });
+  }, [removing]);
   const folderCounts = useMemo(() => {
     const counts = new Map<string, number>();
     let unfiled = 0;
@@ -1398,7 +1433,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
               {renaming?.kind === "bookmark" && renaming.id === x.id
                 ? <>{renameInput(renaming)}{x === retainedDraft && <small class="muted">Rename draft outside these results</small>}</>
                 : (() => { const ch = lookOn ? tileChangeFor(x.url, viewer) : undefined; return (
-                  <button type="button" class="lnk" data-bookmark-id={x.id} onClick={(e) => openPage(x.url, ch, e, onOpen, onOpenAtChange, ways)}
+                  <button type="button" class="lnk" data-bookmark-id={x.id} onKeyDown={bookmarkKey} onClick={(e) => openPage(x.url, ch, e, onOpen, onOpenAtChange, ways)}
                     {...middleOpens(openBackground, x.url)}
                     onContextMenu={(e) => { e.preventDefault(); setRowMenu({ id: x.id, x: e.clientX, y: e.clientY, opener: e.currentTarget }); }}
                     title={pageRowTitle(x.url, ch, now, ways, onOpenAtChange)}><span class="ti">{x.title}</span><span class="ho">{hostOf(x.url)}</span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
@@ -1410,7 +1445,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
               {x !== retainedDraft && b.folders.length > 0 && (
                 <div style={{ width: 130 }}><Select ariaLabel={`Folder for ${x.title || hostOf(x.url) || x.url}`} value={x.folder ?? ""} onChange={(v) => void moveToFolder(x, v || null)} options={folderOptions} /></div>
               )}
-              {x !== retainedDraft && <IconButton icon="trash" label={`Remove bookmark ${x.title}`} size={13} disabled={removing.has(x.id)} onClick={() => void removeBookmark(x.id)} />}
+              {x !== retainedDraft && <IconButton icon="trash" label={`Remove bookmark ${x.title}`} size={13} disabled={removing.has(x.id)} onClick={() => { removedRow.current = shownItems.indexOf(x); void removeBookmark(x.id); }} />}
               </span>
             </div>
           ))}

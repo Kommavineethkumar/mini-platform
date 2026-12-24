@@ -478,7 +478,7 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   const lastAt = viewStart(count - 1, perView, count);
   return (
     <div ref={scrollEl} class={`reader typeset ${prefs.theme} ${prefs.font}${paged ? " paged" : ""}${gathered && rail && page ? " gathered" : ""}`} role="article" aria-label={article.title}
-      lang={article.lang} style={{ ...scaleVars(scale), ...pageVars }} tabIndex={paged ? 0 : undefined} onKeyDown={paged ? onKey : undefined}
+      lang={article.lang} style={{ ...scaleVars(scale), ...pageVars }} tabIndex={0} onKeyDown={paged ? onKey : undefined}
       onWheel={paged ? onWheel : undefined} onScroll={paged ? undefined : onScroll}>
       <div ref={pageEl} class={`ts-page${wide ? " ts-wide" : ""}${geom ? ` ts-pages${geom.margin ? " ts-pmargin" : ""}${geom.perView === 2 ? " ts-spread" : ""}` : ""}`}>
         {railButton && !paged && <div class="ts-tools">{railButton}</div>}

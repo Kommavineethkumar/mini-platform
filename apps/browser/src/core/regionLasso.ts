@@ -36,6 +36,25 @@ export function regionOf(a: Point, b: Point, bounds: Rect): Rect {
   return { x: x0, y: y0, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0) };
 }
 
+/** The arrow keys' step while a region is chosen from the keyboard (CSS px). */
+export const REGION_KEY_STEP = 16;
+export const REGION_KEYS_TIP = "Arrows move it · Shift and arrows resize · Enter takes it · Esc cancels";
+
+/**
+ * A region chosen without a drag: the first arrow (or Enter) puts a box over the middle half of the page area, then an arrow moves
+ * it and Shift with an arrow moves its right or bottom edge. It stays inside `bounds`. Null for any other key.
+ */
+export function regionByKey(r: Rect | null, key: string, resize: boolean, bounds: Rect): Rect | null {
+  const dx = key === "ArrowRight" ? REGION_KEY_STEP : key === "ArrowLeft" ? -REGION_KEY_STEP : 0;
+  const dy = key === "ArrowDown" ? REGION_KEY_STEP : key === "ArrowUp" ? -REGION_KEY_STEP : 0;
+  if (!dx && !dy && key !== "Enter") return null;
+  if (!r) return { x: bounds.x + bounds.w / 4, y: bounds.y + bounds.h / 4, w: bounds.w / 2, h: bounds.h / 2 };
+  const within = (v: number, low: number, high: number) => Math.min(Math.max(v, low), Math.max(low, high));
+  return resize
+    ? { ...r, w: within(r.w + dx, MIN_REGION, bounds.x + bounds.w - r.x), h: within(r.h + dy, MIN_REGION, bounds.y + bounds.h - r.y) }
+    : { ...r, x: within(r.x + dx, bounds.x, bounds.x + bounds.w - r.w), y: within(r.y + dy, bounds.y, bounds.y + bounds.h - r.h) };
+}
+
 export const bigEnough = (r: Rect): boolean => r.w >= MIN_REGION && r.h >= MIN_REGION;
 
 /** How much of the page area the region covers, as the chip says it ("62×34%"). */
