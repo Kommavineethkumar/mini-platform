@@ -2,6 +2,7 @@
 // No DOM and no host calls in here, so the UI, the worker and the tests share it.
 import { addressParts, parseAddress, userAddress, type Address, type TaskAssignee } from "@mini/types";
 import { isTeamWorkspace } from "@mini/types/workspace";
+import { notesBody, repeatOf, repeatWords } from "./repeat";
 
 export interface Column { id: string; name: string }
 
@@ -442,6 +443,8 @@ export interface SlimTask {
   columnId: string;
   assignee: string | null;
   due: string | null;
+  /** How it repeats, in words ("every week on Monday"). Left out for a task that does not. */
+  repeat?: string;
   labels: string[];
   /** Custom fields by field name, in words: option labels, people's names. Empty values are left out. */
   fields: Record<string, unknown>;
@@ -469,7 +472,10 @@ export function slimTask(t: Task, columns: Column[], notesMax = 600, defs: Field
     createdBy: t.createdBy.name,
     updatedAt: t.updatedAt,
   };
-  if (t.notes) out.notes = t.notes.length > notesMax ? `${t.notes.slice(0, notesMax)}…` : t.notes;
+  // The line that says how it repeats is given by itself, so whoever writes the notes again does not have to keep it.
+  const notes = notesBody(t.notes), repeat = repeatOf(t.notes);
+  if (repeat) out.repeat = repeatWords(repeat);
+  if (notes) out.notes = notes.length > notesMax ? `${notes.slice(0, notesMax)}…` : notes;
   return out;
 }
 

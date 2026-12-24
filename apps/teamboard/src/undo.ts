@@ -21,6 +21,8 @@ export interface UndoMove {
   /** Where it landed, and how many tasks the target column then holds. */
   toIndex: number;
   toCount: number;
+  /** A task that repeats was finished: "Next one is due Mon, Jan 11". Undo takes that one away with it. */
+  next?: string;
   expires: number;
 }
 
@@ -58,7 +60,7 @@ export function undoLive<U extends UndoStep>(u: U | null, now: number): u is U {
 export function undoMessage(u: UndoStep): string {
   if (u.kind === "delete") return "Deleted";
   if (u.kind === "due") return `Due ${shortDay(u.to)}`;
-  return u.fromColumn === u.toColumn ? `Reordered in ${u.toName}` : `Moved to ${u.toName}`;
+  return u.fromColumn === u.toColumn ? `Reordered in ${u.toName}` : `Moved to ${u.toName}${u.next ? `. ${u.next}` : ""}`;
 }
 
 /** For screen readers, which hear no drop: where the card went. */

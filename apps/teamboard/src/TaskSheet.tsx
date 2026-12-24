@@ -23,6 +23,8 @@ import { ReviewedTaskEdits } from "./ReviewedTaskEdits";
 import { ReviewCoverage } from "./ReviewCoverage";
 import { coveragePending } from "./coveragePending";
 import { onTaskChanges } from "./taskRefresh";
+import { notesBody, readMark, repeatOf, setMark, withMark } from "./repeat";
+import { RepeatField } from "./RepeatField";
 import { StepsList, StepsStart, useSteps } from "./StepsList";
 import { keepBreaks, onlySteps } from "./steps";
 import { CommentWriters, TaskPeople, useSayWriting } from "./presence";
@@ -46,7 +48,7 @@ const oneLine = (value: string): string => value.replace(/\s*[\r\n]+\s*/g, " ");
 export type OpenTaskDraft = { comment?: string; notes?: string };
 export type ReadOpenTaskDraft = { api: BoardApi; boardId: string; taskId: string; read: () => OpenTaskDraft | undefined };
 
-export function TaskSheet({ presenceRoom = null, linked = null, linkedWork = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onStepSaved, onMoveTo, onMoved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, onDuplicate, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
+export function TaskSheet({ presenceRoom = null, linked = null, linkedWork = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onStepSaved, onMoveTo, onMoved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, onDuplicate, onSkip, onMakeNext, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   /** One surface (labs): where else this card lives, with its open buttons and "Make a separate copy". */
   linked?: ComponentChildren;
@@ -83,6 +85,10 @@ export function TaskSheet({ presenceRoom = null, linked = null, linkedWork = nul
   onOpenTask?: (id: string) => void;
   /** Makes a copy of the task as it is saved, and opens it. */
   onDuplicate?: (t: Task) => void;
+  /** Moves a task that repeats to its next date without finishing it. */
+  onSkip?: (t: Task) => void;
+  /** Makes the task that follows a finished one, when it is missing. */
+  onMakeNext?: (t: Task) => Promise<unknown>;
   /** Passive teammate following may change the task only when no draft or active operation would be lost. */
   blockFollowing?: { current: (() => boolean) | null };
   /** Close from outside the sheet, as its own Close does: a draft is asked about first. */
@@ -464,20 +470,29 @@ export function TaskSheet({ presenceRoom = null, linked = null, linkedWork = nul
     if (isDecision({ labels: latest }) === decision) setLabels(withDecisionLabel(latest, !decision).join(", "));
   };
   const displayedNotes = !data.board.personal && !canEdit ? task : draftDecision;
+  const madeNext = readMark(task.notes), nextId = madeNext && !madeNext.on ? madeNext.ref : "";
   const displayedDue = !data.board.personal && !canEdit ? task.due ?? "" : due;
   const planning = usePlanTime({ task, due: displayedDue, today, done: task.column === boardDoneColumn(data.board) });
   // Notes that are nothing but steps would say every line twice, so their box folds away. It stays as it is once the person is in it.
   const [notesAs, setNotesAs] = useState<"box" | "fold" | null>(null);
-  const folded = notesAs === "fold" || (notesAs === null && onlySteps(displayedNotes.notes));
+  // The line that says how it repeats is the Repeat control: the box leaves it out and keeps it. One that is being typed stays in sight.
+  const [hidesLine, setHidesLine] = useState(() => !!readMark(task.notes));
+  const line = hidesLine ? readMark(displayedNotes.notes) : null;
+  const words = line ? notesBody(displayedNotes.notes) : displayedNotes.notes;
+  const typeNotes = (typed: string) => (was: string): string => {
+    const m = hidesLine ? readMark(was) : null;
+    return m ? withMark(keepBreaks(notesBody(was), typed), m) : keepBreaks(was, typed);
+  };
+  const folded = notesAs === "fold" || (notesAs === null && onlySteps(words));
   const foldNotes = (opened: boolean) => {
     setNotesAs(opened ? "fold" : null);
     // Closed with other words in it, it is a plain box again: what was pressed is gone.
-    if (!opened && !onlySteps(displayedNotes.notes)) window.setTimeout(() => document.querySelector<HTMLElement>("#ts-notes")?.focus(), 0);
+    if (!opened && !onlySteps(words)) window.setTimeout(() => document.querySelector<HTMLElement>("#ts-notes")?.focus(), 0);
   };
   const notesBox = (
-    <textarea id="ts-notes" class="inp notes" rows={4} aria-label={folded ? "Notes" : undefined} value={displayedNotes.notes} readOnly={!canEdit || saving} placeholder={canEdit ? "Add details, links or acceptance criteria" : "No notes"} maxLength={10000}
-      onFocus={() => setNotesAs((as) => as ?? "box")} onInput={(e) => editDraft(() => setNotes((was) => keepBreaks(was, e.currentTarget.value)))}
-      onCompositionStart={() => startTaskComposition("notes")} onCompositionEnd={e => finishTaskComposition("notes", keepBreaks(currentText.current.notes, e.currentTarget.value))} />
+    <textarea id="ts-notes" class="inp notes" rows={4} aria-label={folded ? "Notes" : undefined} value={words} readOnly={!canEdit || saving} placeholder={canEdit ? "Add details, links or acceptance criteria" : "No notes"} maxLength={10000 - (displayedNotes.notes.length - words.length)}
+      onFocus={() => setNotesAs((as) => as ?? "box")} onInput={(e) => { const typed = e.currentTarget.value; editDraft(() => setNotes(typeNotes(typed))); }}
+      onCompositionStart={() => startTaskComposition("notes")} onCompositionEnd={e => finishTaskComposition("notes", typeNotes(e.currentTarget.value)(currentText.current.notes))} />
   );
   const reviewDate = reviewOverdue(displayedNotes, today) ? parseReviewDate(displayedNotes.notes) : null;
   const dirty = Object.keys(patch).length > 0;
@@ -886,6 +901,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, linkedWork = nul
           }}>Draft proposal with Agent</MenuItem>}
           {compareProposals && <MenuItem icon="layers" disabled={dirty || saving} onClick={() => { closeSheetMenu(); setShowProposals(true); }}>Compare proposals</MenuItem>}
           {canEdit && onDuplicate && <MenuItem icon="plus" disabled={dirty || saving || steps.busy()} onClick={() => { closeSheetMenu(); requestLeave(() => onDuplicate(task)); }}>Duplicate task</MenuItem>}
+          {canEdit && onSkip && task.column !== boardDoneColumn(data.board) && repeatOf(task.notes) && <MenuItem icon="right" disabled={dirty || saving || steps.busy()} onClick={() => { closeSheetMenu(); requestLeave(() => { retire(); onSkip(task); }); }}>Skip this one</MenuItem>}
           <MenuItem icon="copy" onClick={copyTitle}>Copy title</MenuItem>
         </Popover>
       )}
@@ -1005,12 +1021,22 @@ export function TaskSheet({ presenceRoom = null, linked = null, linkedWork = nul
             <span class="k">Due</span>
             <div class="due-row">
               <DateField ariaLabel="Due" value={displayedDue} disabled={!canEdit || saving} min="1970-01-01" max="2200-12-31" onInput={(value) => editDraft(() => setDue(value))} />
-              {due && canEdit && <button type="button" class="btn ghost sm" disabled={saving} onClick={(e) => { editDraft(() => setDue("")); toDate(e); }}>Clear</button>}
+              {due && canEdit && <button type="button" class="btn ghost sm" disabled={saving} onClick={(e) => {
+                editDraft(() => {
+                  setDue("");
+                  // Without a date there is nothing to repeat by.
+                  if (repeatOf(currentText.current.notes) && !composingTaskText.current.has("notes")) { setNotes((was) => setMark(was, null)); mini.ui.toast("Without a due date this task no longer repeats."); }
+                });
+                toDate(e);
+              }}>Clear</button>}
               {!due && canEdit && ["Today", "Tomorrow"].map((word, n) =>
                 <button key={word} type="button" class="btn ghost sm" aria-label={`Due ${word.toLowerCase()}`} disabled={saving} onClick={(e) => { editDraft(() => setDue(addDays(today, n))); toDate(e); }}>{word}</button>)}
               {planning.beside}
             </div>
             {planning.line}
+            <RepeatField task={task} notes={displayedNotes.notes} due={displayedDue} today={today} done={task.column === boardDoneColumn(data.board)} columns={data.board.columns.filter((c) => c.id !== boardDoneColumn(data.board))}
+              canEdit={canEdit} disabled={saving || composingTaskText.current.has("notes")} onChange={(next, day) => editDraft(() => { setHidesLine(true); setNotes(next); if (day) setDue(day); })}
+              next={data.tasks.find((t) => t.id === nextId)} onOpenNext={openBlocker} onMakeNext={onMakeNext && (() => onMakeNext(task))} />
             <span class="k">Created by</span>
             <span class="v">{task.createdBy.name}{task.via ? <> <ViaPill via={task.via} /></> : null} <span class="muted">· {ago(task.createdAt)}</span></span>
             <details class="set-disc kv-more" open={moreDetailsOpen || undefined}>

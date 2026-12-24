@@ -105,6 +105,7 @@
                 "columnId": {"type": "string"},
                 "assignee": {"type": ["string", "null"], "description": "a name, or null"},
                 "due": {"type": ["string", "null"], "description": "YYYY-MM-DD, or null"},
+                "repeat": {"type": "string", "description": "how it repeats, such as every week on Monday; left out when it does not"},
                 "labels": {"type": "array", "items": {"type": "string"}},
                 "updatedAt": {"type": "number", "description": "ms time"},
                 "blocked": {"type": "boolean", "description": "whether something holds it up; left out when the board does not know"},
@@ -247,6 +248,10 @@
             "type": "string",
             "description": "Due date, YYYY-MM-DD, or today, tomorrow or in a week"
           },
+          "repeat": {
+            "type": "string",
+            "description": "For work that comes round again: every day, every weekday, every week, every 2 weeks, every month, or a pattern such as every 3 days, every 2 weeks on Monday and Thursday, every month on the 15th. When it is finished the next one is made with the next date. Without a due date it gets the first day that fits."
+          },
           "labels": {
             "type": "array",
             "items": {
@@ -365,7 +370,7 @@
     {
       "id": "teamboard.task.update.v1",
       "title": "Update a team board task",
-      "description": "Changes a task: title, notes, column (moving it), assignee, due date, labels or custom fields. Only the fields you pass change; pass null for assignee, due or a custom field to clear it.",
+      "description": "Changes a task: title, notes, column (moving it), assignee, due date, how it repeats, labels or custom fields. Only the fields you pass change; pass null for assignee, due, repeat or a custom field to clear it. Moving a task that repeats to the last column also makes the next one, once.",
       "input": {
         "type": "object",
         "properties": {
@@ -397,6 +402,13 @@
             ],
             "description": "YYYY-MM-DD, or null to clear"
           },
+          "repeat": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How it comes round again: every day, every weekday, every week, every 2 weeks, every month, or a pattern such as every 2 weeks on Monday and Thursday. none or null stops it. It is kept when you write new notes."
+          },
           "labels": {
             "type": "array",
             "items": {
@@ -417,6 +429,14 @@
         "properties": {
           "task": {
             "type": "object"
+          },
+          "next": {
+            "type": "object",
+            "description": "the task made to follow one that repeats, when it was finished now"
+          },
+          "note": {
+            "type": "string",
+            "description": "what happened to the next one, in words"
           }
         },
         "required": [

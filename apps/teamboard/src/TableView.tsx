@@ -10,6 +10,7 @@ import { FieldReadout } from "./fields";
 import { blockedByServer } from "./triage";
 import { isDay, shortDay } from "./plan";
 import { SinceLine } from "./SinceYou";
+import { RepeatBadge } from "./RepeatBadge";
 import { StepsBadge } from "./StepsBadge";
 import { PickBox } from "./SelectBar";
 import type { Several } from "./SelectBar";
@@ -103,7 +104,7 @@ export function TableView(p: {
                   </span>
                   {also && <span class="t-also tv-also"><Icon name="link" size={11} /> {also}</span>}
                   <SinceLine words={p.since?.get(t.id)} />
-                  <span class="tv-sub">{unowned ? null : who}{due || target ? <>{unowned ? null : " · "}{date()}</> : null}{milestone ? <>{unowned && !due && !target ? null : " · "}{milestone}</> : null}</span>
+                  <span class="tv-sub">{unowned ? null : who}{due || target ? <>{unowned ? null : " · "}{date()}<RepeatBadge task={t} /></> : null}{milestone ? <>{unowned && !due && !target ? null : " · "}{milestone}</> : null}</span>
                 </td>
                 <td class="tv-c-status">
                   {p.canWrite
@@ -117,7 +118,7 @@ export function TableView(p: {
                     : <span>{colName(t.column)}</span>}
                 </td>
                 {showWho && <td class="tv-c-assignee">{unowned ? <span class="muted">—</span> : <span class="tv-who"><AssigneeMark task={t} size={18} /><span class="ell">{who}</span></span>}</td>}
-                <td class="tv-c-due num">{date() ?? <span class="muted">—</span>}</td>
+                <td class="tv-c-due num">{date() ?? <span class="muted">—</span>}<RepeatBadge task={t} /></td>
                 {showMs && <td class="tv-c-ms">{milestone
                   ? <span class="t-ms" title={`Milestone: ${milestone}`}><Icon name="flag" size={11} /><span class="ell">{milestone}</span></span>
                   : <span class="muted">{t.milestoneId ? "Linked milestone name unavailable" : "—"}</span>}</td>}

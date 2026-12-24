@@ -1,0 +1,16 @@
+/* Repeating tasks: the control in a task's sheet, and the small sign on its card. */
+.kv > .repeat { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.kv > label[for="ts-repeat"] { align-self: start; line-height: 30px; }
+.repeat-hint { margin: 0; display: flex; flex-direction: column; gap: var(--sp-05); color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; font-variant-numeric: tabular-nums; }
+.repeat-hint[data-empty] { display: none; }
+.repeat-form { min-width: 0; margin: 0; padding: var(--sp-25); border: 0; border-radius: var(--r-md); background: var(--fill); display: flex; flex-direction: column; gap: var(--sp-2); }
+.repeat-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.repeat-row > label { flex: none; color: var(--ink2); }
+.repeat-row > select { flex: 1; min-width: 0; }
+.repeat-row > input.inp { flex: none; width: 60px; }
+.repeat-said { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-1); font-variant-numeric: tabular-nums; }
+.repeat-said > span { min-width: 0; overflow-wrap: anywhere; }
+.repeat-said > span:first-child { flex: 1 0 100%; }
+.kv > .k:has(+ .repeat-said) { align-self: start; }
+.repeat-badge { flex: none; display: inline-flex; align-items: center; color: var(--muted); }
+.tv .repeat-badge { margin-inline-start: var(--sp-15); vertical-align: middle; }

@@ -11,11 +11,15 @@ import { readPortfolioSchedule, type PortfolioScheduleInput, type PortfolioSched
 import { installedGuard } from "./installedGuard";
 import { PLAN_LAB, boardLab } from "./labs";
 import { blockedFacts } from "./triage";
+import { firstDate, keepMark, readMark, readPattern, setMark, REPEAT_HELP } from "./repeat";
+import { makeNext, takeBack } from "./repeatNext";
+import type { NextCtx } from "./repeatNext";
 import { listToday, picksOn, parseKept, todayKey } from "./todayPicks";
 import type { ListedToday } from "./todayPicks";
 import { dueSoonWidget, myOpenWidget, todayWidget, notInOrganisation, personalUnreadable } from "./widgets";
 import type { TaskWidget } from "./widgets";
 import { tasksScreen } from "./launcherScreen";
+import { isDay } from "./plan";
 import { boardReport, type BoardReport } from "./report";
 import type { LauncherAnswer } from "@mini/types";
 import type { BoardApi, PortalClient } from "./portal";
@@ -37,14 +41,15 @@ export type Actions = {
     output: { columns: { id: string; name: string }[]; fields: FieldInfo[]; cardFields: string[]; template: string | null };
   };
   "teamboard.task.create.v1": {
-    input: { title: string; notes?: string; column?: string; assignee?: string; due?: string; labels?: string[]; fields?: Record<string, unknown>; project?: string };
+    input: { title: string; notes?: string; column?: string; assignee?: string; due?: string; repeat?: string; labels?: string[]; fields?: Record<string, unknown>; project?: string };
     output: { task: SlimTask };
   };
   "teamboard.projects.list.v1": { input: Record<string, never>; output: { projects: { id: string; name: string }[] } };
   "teamboard.project.people.v1": { input: { project?: string }; output: { people: { id: string; name: string; email?: string }[] } };
   "teamboard.task.update.v1": {
-    input: { id: string; title?: string; notes?: string; column?: string; assignee?: string | null; due?: string | null; labels?: string[]; fields?: Record<string, unknown> };
-    output: { task: SlimTask };
+    input: { id: string; title?: string; notes?: string; column?: string; assignee?: string | null; due?: string | null; repeat?: string | null; labels?: string[]; fields?: Record<string, unknown> };
+    /** `next`: the task that follows one that repeats and was finished now; `note`: what happened to it, in words. */
+    output: { task: SlimTask; next?: SlimTask; note?: string };
   };
   "teamboard.task.comment.v1": { input: { id: string; body: string }; output: { comment: Comment } };
   "teamboard.task.delete.v1": { input: { id: string }; output: { deleted: boolean } };
@@ -233,6 +238,14 @@ function dueOf(v: unknown): string | null | undefined {
   return dayString(new Date(now.getFullYear(), now.getMonth(), now.getDate() + days));
 }
 
+/** How a task repeats, as an action was told: undefined leaves it as it is, null stops it. A week or a month goes by `due`, else today. */
+function patternOf(v: unknown, due: string | null | undefined) {
+  if (v === undefined) return undefined;
+  if (v === null) return null;
+  if (typeof v !== "string") throw Object.assign(new Error(REPEAT_HELP), { code: "invalid_input" });
+  return readPattern(v, isDay(due) ? due : dayString(new Date()));
+}
+
 /** Run a widget on the context's board; outside an organisation it says so instead of failing. */
 async function widget(ctx: WorkerCtx, title: string, assignee: string | undefined, draw: (d: BoardData) => TaskWidget | Promise<TaskWidget>): Promise<TaskWidget> {
   let api;
@@ -367,12 +380,15 @@ export default defineWorker<Actions>({
     const column = data ? resolveColumn(data.board.columns, input.column) : undefined;
     const assignee = data ? resolveAssignee(input.assignee, data.people, await me(input.assignee)) : undefined;
     const fields = data ? fieldsInput(data.board.fields ?? [], input.fields, data.people, input.fields !== undefined ? await me("me") : "") : undefined;
+    const day = dueOf(input.due) ?? undefined;
+    const repeat = patternOf(input.repeat, day);
+    const notes = typeof input.notes === "string" ? input.notes : undefined;
     const task = await api.createTask({
       title,
-      notes: typeof input.notes === "string" ? input.notes : undefined,
+      notes: repeat ? setMark(notes ?? "", { on: true, rule: repeat }) : notes,
       column,
       assignee: assignee ?? undefined,
-      due: dueOf(input.due) ?? undefined,
+      due: day ?? (repeat ? firstDate(repeat, dayString(new Date())) : undefined),
       labels: labelsOf(input.labels),
       fields,
       via: viaOf(ctx.actor),
@@ -397,19 +413,34 @@ export default defineWorker<Actions>({
     const column = resolveColumn(data.board.columns, input.column);
     const assignee = resolveAssignee(input.assignee, data.people, await me(input.assignee));
     const fields = fieldsInput(data.board.fields ?? [], input.fields, data.people, input.fields ? await me("me") : "");
+    const before = data.tasks.find((t) => t.id === id), wasIn = before?.column;
+    const due = dueOf(input.due), day = due === undefined ? before?.due : due;
+    const repeat = patternOf(input.repeat, day);
+    if (input.notes !== undefined && typeof input.notes !== "string") throw new Error('"notes" must be a string.');
+    // New notes say nothing about repeating: the task goes on as it did. `repeat` is how to change that.
+    let notes = input.notes === undefined ? undefined : before ? keepMark(before.notes, input.notes) : input.notes;
+    if (repeat !== undefined) {
+      if (!before) throw Object.assign(new Error("That task is not on this board."), { code: "not_found" });
+      const next = setMark(notes ?? before.notes, repeat && { on: true, rule: repeat });
+      if (next !== before.notes) notes = next;
+    }
     const patch = {
       title: input.title === undefined ? undefined : requireText(input.title, "title", 200),
-      notes: input.notes === undefined ? undefined : typeof input.notes === "string" ? input.notes : (() => { throw new Error('"notes" must be a string.'); })(),
+      notes,
       column,
       assignee,
-      due: dueOf(input.due),
+      due: repeat && !day ? firstDate(repeat, dayString(new Date())) : due,
       labels: labelsOf(input.labels),
       fields,
     };
-    if (Object.values(patch).every((v) => v === undefined)) throw new Error("Nothing to change: pass title, notes, column, assignee, due, labels or fields.");
+    const same = repeat !== undefined && Object.values(patch).every((v) => v === undefined);
+    if (same && before) return { task: slimTask(before, data.board.columns, 600, data.board.fields ?? [], data.people) };
+    if (Object.values(patch).every((v) => v === undefined)) throw new Error("Nothing to change: pass title, notes, column, assignee, due, repeat, labels or fields.");
     const via = viaOf(ctx.actor);
     const viaApp = viaAppOf(ctx.actor);
-    const task = await api.updateTask(id, { ...patch, ...(column && data.board.reviewWorkflow ? { workflowRevision: data.board.reviewWorkflow.revision } : {}), ...(via ? { via } : {}), ...(via && viaApp ? { viaApp } : {}) });
+    // The line about repeating is not written over one that changed since it was read.
+    const base = before && notes !== undefined && (repeat !== undefined || readMark(before.notes)) ? { base: before } : {};
+    let task = await api.updateTask(id, { ...patch, ...base, ...(column && data.board.reviewWorkflow ? { workflowRevision: data.board.reviewWorkflow.revision } : {}), ...(via ? { via } : {}), ...(via && viaApp ? { viaApp } : {}) });
     ctx.log("updated task", id);
     if (ctx.actor.kind === "user" && isBotAssignee(patch.assignee) && isBotTask(task)) {
       void Promise.resolve().then(() => installedGuard(() => ctx.cap("actions.invoke", "list", {}))("recipes.trigger.event.v1").then(() => ctx.invoke("recipes.trigger.event.v1", {
@@ -417,7 +448,23 @@ export default defineWorker<Actions>({
         payload: { taskId: task.id, title: task.title, assignee: assignedTo(task) },
       }))).catch(() => {});
     }
-    return { task: slimTask(task, data.board.columns, 600, data.board.fields ?? [], data.people) };
+    const slim = (t: Task) => slimTask(t, data.board.columns, 600, data.board.fields ?? [], data.people);
+    // Finished, or taken out of Done; or that happened before and this is a second try after a lost answer. It is done once.
+    const done = boardDoneColumn(data.board), mark = readMark(task.notes);
+    if (!column || !mark || (mark.on ? column !== done || task.column !== done : task.column === done)) return { task: slim(task) };
+    const c: NextCtx = { data, meId: isPersonal(ctx) ? PERSONAL_ME.id : "", today: dayString(new Date()), milestones: task.milestoneId ? await api.milestones().catch(() => []) : [],
+      ...(via ? { by: { via, ...(viaApp ? { viaApp } : {}) } } : {}) };
+    if (!mark.on) {
+      const back = await takeBack(api, task, c);
+      if (back.kind === "none" || (back.kind === "stays" && wasIn !== done)) return { task: slim(task) };
+      return { task: slim(back.task), note: back.kind === "back" ? "The next one was taken away." : back.text };
+    }
+    const next = await makeNext(api, task, c);
+    if (next.kind === "none") return { task: slim(task) };
+    task = next.finished;
+    if (next.kind === "failed") return { task: slim(task), note: `The next one was not made: ${next.text}` };
+    ctx.log("made the next task", next.made?.id ?? "");
+    return { task: slim(task), ...(next.made ? { next: slim(next.made) } : {}), note: `The next one is due ${next.due}.${next.needs ? ` ${next.needs}` : ""}` };
   },
 
   async "teamboard.task.comment.v1"(input, ctx) {

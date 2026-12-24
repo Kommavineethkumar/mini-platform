@@ -111,6 +111,11 @@ function read(notes: string): Found[] {
   });
   return out;
 }
+/** The lines of the notes that are no code, each with where it stands and where the next one begins. */
+export function linesOutsideCode(notes: string): { text: string; start: number; end: number; next: number }[] {
+  const lines = linesOf(notes), code = fences(lines).of;
+  return lines.filter((_, i) => (code[i] ?? -1) < 0);
+}
 /** A quick look, so the many tasks without steps cost nothing. */
 const mayHaveSteps = (notes: string): boolean => /\[[ xX]\]/.test(notes);
 

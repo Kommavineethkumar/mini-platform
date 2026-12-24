@@ -104,6 +104,7 @@ export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[] } = {
     if (m) {
       const t = tasks.find((x) => x.id === m[1]);
       if (!t) return err(404, "not_found", "Task not found.");
+      if (method === "GET" && !m[2]) return { status: 200, body: { task: t, comments: comments.filter((c) => c.taskId === t.id) } };
       if (method === "PATCH") {
         for (const k of ["title", "notes", "column", "due", "labels"] as const) if (k in body) (t as any)[k] = body[k];
         if ("assignee" in body) Object.assign(t, toAssignee(body.assignee, body.assigneeLabel));

@@ -55,6 +55,9 @@ import { RoomCount, RoomPanel, useColumnRoom } from "./ColumnLimit";
 import { columnRoomKey, overBy, overNote } from "./columnRoom";
 import { olderDone, olderLabel } from "./doneFold";
 import { copyNote, copyOf } from "./duplicate";
+import { nextDate, readMark, repeatOf } from "./repeat";
+import { RepeatBadge, repeatIn } from "./RepeatBadge";
+import { useRepeatNext, type RepeatSaid } from "./useRepeatNext";
 import { applyDue } from "./dueAhead";
 import { DueStrip, useDayTurn, useDueAhead } from "./DueStrip";
 import { PickBox, SelectBar, useSeveral } from "./SelectBar";
@@ -1043,6 +1046,27 @@ export function Board({ ctx }: { ctx: Ctx }) {
     void sync(true);
     return saved;
   };
+  const repeats = useRepeatNext({
+    api, tasks, doneColumn,
+    context: () => latestBoard.current && { data: latestBoard.current, milestones, meId, today, linked: (id) => (linked.links.get(id)?.length ?? 0) > 0 },
+    // A read that began before this is behind what was made or taken away, so it is dropped and the board is read once more.
+    hold: async (run) => { busy.current++; try { return await run(); } finally { publishedBoardRead.current = nextBoardRead.current; stale.current = true; busy.current--; flush(); } },
+    onTask: (t) => { if (liveBoardApi.current !== api) return; const old = latestBoard.current?.tasks.find((x) => x.id === t.id); if (old) since.own(old, t); replaceTask(t, { keepNewer: true }); },
+    onMade: (t) => { if (liveBoardApi.current !== api) return; addCard(t); void sync(true); if (t.milestoneId) void reloadMilestones(); },
+    onGone: (id) => { if (liveBoardApi.current !== api) return; since.ownGone(id); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); void sync(true); void reloadMilestones(); },
+  }, (r) => sayRepeat(r));
+  const severalSaid = useRef<RepeatSaid[]>([]);
+  /** What came of finishing a task that repeats: in the undo bar of that move while it shows, so one Undo takes back both. */
+  const sayRepeat = (r: RepeatSaid | null) => {
+    if (!r || liveBoardApi.current !== api) return;
+    const u = activeUndo.current;
+    if (r.next && u && !u.kind && u.id === r.task.id && u.toColumn === r.task.column) setUndo({ ...u, next: r.next, expires: Date.now() + UNDO_MS });
+    else if (r.next) mini.ui.toast(`${r.next}.`);
+    if (r.problem) mini.ui.toastError(r.problem); else if (r.note) mini.ui.toast(r.note);
+    say([r.next, r.problem ?? r.note].filter(Boolean).join(". "));
+  };
+  /** "Skip this one": its next date, without finishing it. */
+  const skipOne = (t: Task) => { const r = repeatOf(t.notes); if (r) void reschedule(t, nextDate(r, t.due, today)); };
   /** Change several tasks (Labs): one of them, through the same saves as its own card. Throws when it was not saved or not confirmed. */
   const changeOne = async (t: Task, change: Change, index?: number, label?: string | null): Promise<Task> => {
     const now = latestBoard.current;
@@ -1057,14 +1081,19 @@ export function Board({ ctx }: { ctx: Ctx }) {
         ? { column: change.to, ...(index === undefined ? {} : { index }), workflowRevision: now.board.reviewWorkflow?.revision, base: t }
         : { ...patchOf(change, label), base: t });
       if (!confirms(saved, t, change)) throw new Error("Board could not confirm this change. Check the task before trying again.");
-      if (liveBoardApi.current !== api) return saved;
+      if (liveBoardApi.current !== api) { void repeats.moved(t.column, saved); return saved; }
       since.own(t, change.kind === "move" ? { ...t, column: change.to } : change.kind === "due" ? { ...t, due: saved.due } : { ...t, assignee: saved.assignee, assigneeLabel: saved.assigneeLabel });
       if (change.kind === "move") {
         setData((d) => (d ? { ...d, tasks: moveLocal(d.tasks, t.id, change.to, index) } : d));
         setMilestones((ms) => adjustProgress(ms, t, change.to, boardDoneColumn(now.board)));
       }
       replaceTask(saved, { keepNewer: true });
+      const after = change.kind === "move" ? await repeats.moved(t.column, saved) : null;
+      if (after) { severalSaid.current.push(after); return after.task; }
       return saved;
+    } catch (e) {
+      if (change.kind === "move" && mayHaveSaved(e)) repeats.lost(t.id);
+      throw e;
     } finally { guard?.delete(t.id); busy.current--; }
   };
   const say = (msg: string) => setAnnounce((p) => (p === msg ? `${msg}\u00a0` : msg));
@@ -1073,7 +1102,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
     on: labs.several && can.write, tasks: view === "timeline" ? NO_TASKS : inOrder, behind: () => stale.current, save: changeOne, say,
     read: async () => { const was = latestBoard.current; await load(true); return latestBoard.current === was ? null : latestBoard.current; },
     onFound: (t, saved) => since.own(t, saved),
-    onEnd: (changed, failed) => { if (changed) void sync(true); if (failed) void load(true); else flush(); },
+    onEnd: (changed, failed) => {
+      if (changed) void sync(true); if (failed) void load(true); else flush();
+      const said = severalSaid.current.splice(0), made = said.filter((r) => r.made).length, notes = [...new Set(said.flatMap((r) => r.problem ?? r.note ?? []))];
+      if (made) mini.ui.toast(made === 1 ? `${said.find((r) => r.made)?.next}.` : `${made} of them repeat. The next ones are on the board.`);
+      for (const words of notes.slice(0, 2)) mini.ui.toast(words);
+    },
   });
   const finished = useFinishedOffer({ on: !personal && can.write, api, tasks, people, meId, doneColumn, say, onTold: () => void load(true) });
   // One surface (labs; BoardSurface.tsx): a card on the personal board can be the same object as a note and a sticky
@@ -1310,7 +1344,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (confirmCompletion) completing.current.add(id);
     else place();
     busy.current++;
-    let saved: PendingCompletion | undefined;
+    let saved: PendingCompletion | undefined, afterwards: (() => void) | undefined;
     try {
       if (reviewed) {
         if (!checkStore || !currentChecks(checkStore)) {
@@ -1336,6 +1370,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         ? await api.updateTask(id, { column, index: at, force, workflowRevision: reviewed.workflow, reviewedRevision: reviewed.task })
         : await api.moveTask(id, { column, index: at, force, workflowRevision: workflow?.revision });
       const exactDestination = done?.id === id && done.boardId === cur.boardId && done.column === column;
+      if (exactDestination) afterwards = () => { void repeats.moved(cur.column, done).then(sayRepeat); };
       if (saved && checkStore) {
         // A fulfilled PATCH can still leave completion unconfirmed. Keep the recovery check until
         // the exact destination is acknowledged or Portal independently confirms this review.
@@ -1349,6 +1384,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           const message = "Team Board could not confirm this move. Checking the board without resending.";
           mini.ui.toastError(message);
           say(message);
+          repeats.lost(id);
           void load();
         }
         return;
@@ -1399,12 +1435,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
             // Only retain what this reviewer saw, in this mounted account/board. Never write it to storage.
             staleReviewedView.current = { api, taskId: id, checkScope: checkStore, reviewed };
           }
+          if (mayHaveSaved(e)) repeats.lost(id);
           mini.ui.toastError(explain(e)); void load();
         }
       }
     } finally {
       if (ordinarySharedMove) movingSharedCards.delete(id);
-      completing.current.delete(id); busy.current--; flush();
+      completing.current.delete(id); busy.current--;
+      afterwards?.(); // the next one of a task that repeats, once the move is on the board
+      flush();
     }
   };
   const doMove = async (id: string, column: string, index?: number) => {
@@ -1934,7 +1973,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
             open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} linked={surface.strip(open.id)}
           linkedWork={<LinkedWork key={open.id} links={linked.links.get(open.id) ?? []} canWrite={canLink} fresh={freshWork} onRemove={linked.remove} onPutBack={linked.putBack}
             onOpen={(l) => openWork(l, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o) })} />} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}
-          onClose={() => setOpenId(null)} onSaved={afterSave} onStepSaved={afterStep} onMoveTo={(column) => void applyMove(open.id, column, undefined)} onMoved={(from, t) => { const words = finished.moved(from, t); if (words) say(words); }} onReviewCompletion={(column) => {
+          onClose={() => setOpenId(null)} onSaved={afterSave} onStepSaved={afterStep} onMoveTo={(column) => void applyMove(open.id, column, undefined)} onMoved={(from, t) => {
+            const words = finished.moved(from, t);
+            if (words) say(words);
+            // Finished from its sheet: the same bar as after a drag, so the next one can be taken back with one press.
+            if (t.column === doneColumn && readMark(t.notes)?.on) setUndo(planUndo(tasks, columns, t.id, t.column, undefined, Date.now()));
+            void repeats.moved(from, t).then(sayRepeat);
+          }} onSkip={skipOne} onMakeNext={(t) => repeats.again(t).then(sayRepeat)} onReviewCompletion={(column) => {
             if (reviewWorkflow?.doneColumn !== column || open.column === column) {
               mini.ui.toast("The task or its review workflow changed. Open the current task again.");
               void load();
@@ -2341,7 +2386,7 @@ function Card({ task, completed, alsoOn = "", linked, quietDays, since, several,
   const labels = (blockedByServer(task) ? task.labels.filter((l) => l.trim().toLowerCase() !== "blocked") : task.labels).filter((l) => !(highRisk && l.trim().toLowerCase() === "high risk") && l.trim().toLowerCase() !== "decision");
   const hasLabels = labels.length > 0 || blockedByServer(task) || highRisk || isDecision(task);
   const hasFields = cardDefs.some((d) => !isEmptyValue(task.fields?.[d.id]));
-  const steps = completed ? null : stepsIn(task);
+  const steps = completed ? null : stepsIn(task), repeats = !!repeatIn(task);
   return (
     <li class={`task-wrap${dragging ? " dragging" : ""}${several.on ? " can-pick" : ""}`} data-picked={several.has(task.id) ? "" : undefined} data-picking={several.picking || several.selected.length > 0 ? "" : undefined} data-flip-key={task.id}>
     <button type="button" class={`task${selected ? " sel" : ""}${since ? " lit" : ""}${dragging ? " dragging" : ""}`} data-task={task.id} draggable={canWrite}
@@ -2359,16 +2404,17 @@ function Card({ task, completed, alsoOn = "", linked, quietDays, since, several,
       <SinceLine words={since} />
       <QuietLine days={quietDays} comments={task.commentCount} />
       {/* On a personal board every task is yours, so an unassigned card names nobody instead of saying Unassigned on each line. */}
-      {(!quietOwner || milestone || task.work || targetDate || due || steps || task.commentCount > 0 || linked > 0) && <span class="t-meta">
+      {(!quietOwner || milestone || task.work || targetDate || due || steps || repeats || task.commentCount > 0 || linked > 0) && <span class="t-meta">
         {quietOwner && milestone && <MilestoneBadge title={milestone} />}
         {!quietOwner && <><AssigneeMark task={task} />
         {isBotTask(task) ? <span class="who">{/^(a )?bot$/i.test(who) ? who : `Bot · ${who}`}</span>
           : /^\S{15}/.test(who) ? <span class="who" title={who}><span class="sr-only">Assigned to </span>{who}</span>
           : <span class="who words" title={who}>{who !== "Unassigned" && <span class="sr-only">Assigned to </span>}{who.split(/(\s+)/).map((w, i) => i % 2 ? w : <span key={i}>{w}</span>)}</span>}</>}
         {task.work && <WorkPill work={task.work} />}
-        {(targetDate || due || steps || task.commentCount > 0 || linked > 0) && <span class="t-when">
+        {(targetDate || due || steps || repeats || task.commentCount > 0 || linked > 0) && <span class="t-when">
           {targetDate ? <time class="due" dateTime={targetDate} title={`Target date ${targetDate}`}>Target {shortDay(targetDate)}</time>
             : due && <span class={`due ${due.tone}`}>{due.label}</span>}
+          <RepeatBadge task={task} />
           {steps && <StepsBadge task={task} />}
           {task.commentCount > 0 && <span class="cc" title={`${task.commentCount} ${task.commentCount === 1 ? "comment" : "comments"}`}><Icon name="chat" size={12} /> {task.commentCount}<span class="sr-only"> {task.commentCount === 1 ? "comment" : "comments"}</span></span>}
           <LinkedCount count={linked} />
