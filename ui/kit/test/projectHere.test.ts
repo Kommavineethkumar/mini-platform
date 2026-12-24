@@ -8,6 +8,8 @@ describe("the project an app hears of", () => {
     expect(p).toMatchObject({ name: "Trip", color: "#0a84ff", pages: [{ id: "t", title: "https://a.test/", url: "https://a.test/" }] });
     expect([...(p?.ids ?? [])]).toEqual(["a", "b"]);
     expect(parseProjectHere({ name: "T", ids: [], color: "url(x)" })?.color).toBe("");
+    expect(parseProjectHere({ name: "T", ids: [], folder: "app" })?.folder).toBe("app");
+    for (const folder of ["", 4, "x".repeat(600)]) expect(parseProjectHere({ name: "T", ids: [], folder })).not.toHaveProperty("folder");
     for (const bad of [null, undefined, {}, { name: "T" }, { ids: ["a"] }, "x"]) expect(parseProjectHere(bad)).toBeNull();
   });
   it("listens to its own command only, and forgets on {}", () => {

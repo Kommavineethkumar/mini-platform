@@ -1,4 +1,4 @@
-// What a contacts file, or everyone in Keep in touch, would do before anything is written: one sentence, what is left out, and
+// What a contacts file, a pasted list, or everyone in Keep in touch would do before anything is written: one sentence, what is left out, and
 // one button. Who is new and what the others gain is a press away, and any of them can be left out there.
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -7,14 +7,18 @@ import type { Draft, Filled, FileRead, ImportPlan } from "../types";
 import { explain } from "../client";
 import { useFilePhotos } from "./filePhotos";
 import { Face, FaceOf } from "./Photo";
-import { connectedSaid, importButton, keptThere, leftSaid, peopleSaid, photosSaid, planSaid, shownName, underName } from "./words";
+import { connectedSaid, importButton, keptThere, leftSaid, peopleSaid, photosSaid, planSaid, readSaid, shownName, underName } from "./words";
 
 const FACES = 7;
 
-export function ImportLook({ fileName, read, plan, there, onImport, onClose, onOther, back }: {
+export function ImportLook({ fileName, read, plan, there, list, onDone, onImport, onClose, onOther, back }: {
   fileName: string; read: FileRead; plan: ImportPlan;
   /** They come from Keep in touch and not from a file: how many are there in all. */
   there?: number;
+  /** They come from a pasted list of this many people. Who was read is in sight at once, since a line can be read wrong. */
+  list?: number;
+  /** Every one of them is here already. `onClose` when it is left out. */
+  onDone?: () => void;
   onImport: (add: Draft[], fill: Filled[]) => Promise<void>;
   onClose: () => void; onOther: () => void; back?: ComponentChildren;
 }) {
@@ -26,7 +30,7 @@ export function ImportLook({ fileName, read, plan, there, onImport, onClose, onO
   const add = plan.add.length - skipAdd.size, fill = plan.fill.length - skipFill.size;
   const nothing = !plan.add.length && !plan.fill.length;
   useEffect(() => { root.current?.querySelector<HTMLElement>(".pp-import-acts button")?.focus(); }, []);
-  const source = there === undefined ? undefined : fileName;
+  const source = list !== undefined ? "this list" : there === undefined ? undefined : fileName;
   const photos = useFilePhotos(plan);
   const [sent, setSent] = useState<{ done: number; total: number } | null>(null);
   const left = useMemo(() => [...leftSaid({ ...read, left: { ...read.left, photo: (read.left.photo ?? 0) + photos.bad } }, plan, source), ...(there === undefined ? [] : keptThere(there))], [read, plan, there, photos.bad]);
@@ -57,7 +61,7 @@ export function ImportLook({ fileName, read, plan, there, onImport, onClose, onO
   );
   return (
     <div class="pp-page pp-import" ref={root}>
-      <header class="pp-page-head">{back}<h1>{source ? `Bring in from ${source}` : "Import contacts"}</h1></header>
+      <header class="pp-page-head">{back}<h1>{list !== undefined ? `Add ${peopleSaid(list)}` : source ? `Bring in from ${source}` : "Import contacts"}</h1></header>
       {!source && <p class="pp-quiet pp-import-file"><bdi>{fileName}</bdi></p>}
       {faces > 0 && (
         <div class="pp-faces" aria-hidden="true">
@@ -70,10 +74,10 @@ export function ImportLook({ fileName, read, plan, there, onImport, onClose, onO
       {named > 0 && <p class="pp-quiet">{connectedSaid(named)}</p>}
       {left.map((s) => <p class="pp-quiet" key={s}>{s}</p>)}
       {plan.add.length > 0 && (
-        <Disclosure title={skipAdd.size ? `New: ${add} of ${plan.add.length}` : `New: ${peopleSaid(plan.add.length)}`}>
+        <Disclosure defaultOpen={list !== undefined} title={skipAdd.size ? `New: ${add} of ${plan.add.length}` : `New: ${peopleSaid(plan.add.length)}`}>
           <Rows count={plan.add.length} row={(i) => {
-            const d = plan.add[i] as Draft;
-            return <Checkbox checked={!skipAdd.has(i)} disabled={busy} onChange={(on) => setSkipAdd(flip(skipAdd, i, on))} label={<bdi>{shownName(d)}</bdi>} sub={underName(d) ? <bdi>{underName(d)}</bdi> : undefined} />;
+            const d = plan.add[i] as Draft, under = list === undefined ? underName(d) : readSaid(d);
+            return <Checkbox checked={!skipAdd.has(i)} disabled={busy} onChange={(on) => setSkipAdd(flip(skipAdd, i, on))} label={<bdi>{shownName(d)}</bdi>} sub={under ? <bdi>{under}</bdi> : undefined} />;
           }} />
         </Disclosure>
       )}
@@ -88,7 +92,7 @@ export function ImportLook({ fileName, read, plan, there, onImport, onClose, onO
       {error && <ErrorNote error={error} />}
       <div class="pp-import-acts">
         {nothing
-          ? <Button kind="primary" onClick={onClose}>Done</Button>
+          ? <Button kind="primary" onClick={onDone ?? onClose}>Done</Button>
           : <><Button kind="primary" onClick={() => void run()} disabled={busy || !(add + fill)}>{busy ? (sent && sent.done < sent.total ? `Adding photos, ${sent.done} of ${sent.total}…` : "Adding…") : importButton(add, fill)}</Button><Button kind="ghost" onClick={onClose} disabled={busy}>Cancel</Button></>}
       </div>
     </div>

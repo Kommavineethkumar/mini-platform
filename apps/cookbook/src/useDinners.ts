@@ -10,11 +10,13 @@ import {
   readDinners, removeOps, roomFor, shoppedKey, stateOf,
 } from "./dinners";
 import { oneLine } from "./dish";
+import { clashText, dinnerClashes, type Eater } from "./notEaten";
 import { DAY_MAX } from "./plan";
 import { counted, neededText } from "./sentences";
 import { myName, type Person, same } from "./shared";
 import { needsOf } from "./shopping";
 import { told } from "./told";
+import type { NotEaten } from "./useNotEaten";
 import type { SharedShopping } from "./useSharedList";
 import { placeName, problem, roomError, useTeamRoom } from "./useTeamRoom";
 import { keepDish, ownDish, type TeamDishes, wholeDish } from "./useTeamDishes";
@@ -37,17 +39,18 @@ export interface SharedDinners {
   keep: (dinner: string) => Promise<Done>;
 }
 
+const NOBODY: readonly Eater[] = [];
 const GONE = "That is not on the shared week any more.";
 const CHANGED = "It was changed again since, so it was left as it is.";
 const newId = (): string => crypto.randomUUID().replaceAll("-", "").slice(0, 14);
 const plain = (e: unknown): Error => roomError(e, "week");
 
 /** Undefined in a personal workspace. `from`: the first of the seven days on screen. */
-export function useDinners(team: CollabScope | undefined, shopping: SharedShopping | undefined, pot: TeamDishes | undefined, from: string, today: string): SharedDinners | undefined {
+export function useDinners(team: CollabScope | undefined, shopping: SharedShopping | undefined, pot: TeamDishes | undefined, eaters: NotEaten | undefined, from: string, today: string): SharedDinners | undefined {
   const { room, rs, unopened } = useTeamRoom<DinnersValue>(DINNERS, team?.key, dinnerProblem);
-  const entries = rs.entries as readonly DinnersEntry[], meId = team?.self?.id ?? "", known = !!room && rs.status !== "loading";
+  const entries = rs.entries as readonly DinnersEntry[], meId = team?.self?.id ?? "", known = !!room && rs.status !== "loading", people = eaters?.people ?? NOBODY;
   const dinners = useMemo(() => (known ? readDinners(entries) : []), [known, entries]);
-  const week = useMemo((): PlannedWeek | null => (known ? dinnersOut(dinners, from, meId, today) : null), [known, dinners, from, meId, today]);
+  const week = useMemo((): PlannedWeek | null => (known ? dinnersOut(dinners, from, meId, today, (d) => clashText(dinnerClashes(people, d), meId)) : null), [known, dinners, from, meId, today, people]);
   if (!team?.self) return undefined;
   const me: Person = { id: meId, name: myName(team.self.name) };
 

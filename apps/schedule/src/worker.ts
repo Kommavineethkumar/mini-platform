@@ -25,6 +25,7 @@ import { openTimesFor, personKey, readPerson, type OpenTimes } from "./openTime"
 import { mayAskAbout, mayAskToday, plannedFor, plannedToday, type PlannedEvents, type PlannedToday } from "./about";
 import { dayFor, mayReadDay, showsTitles, type DayList } from "./day";
 import { AFTER_SHOWN_MS, afterCard, asksAfter, justEnded, meetingOf, notesActionId, offersNotes, readAsked, soonStarts, withAsked, withNotes, type Asked } from "./aroundMeeting";
+import { countReady, opensReady, readyActionId, readyKey, readyLabel, scheduleKey } from "./readyCard";
 import { findNotes, type MeetingId, type NotesFound } from "./meetingNotes";
 import { asksForOwnTimes, hoursFor, hoursOf, mayReadHours, type HoursList } from "./workHours";
 import { mayAskNext, nextMeetings, sharedAhead, type NextMeeting } from "./nextMeetings";
@@ -108,7 +109,8 @@ async function follow(ctx: WorkerCtx, told: Told, events: Stored[], now: number,
     const next = nowUpdate(o, told.on, now);
     if (!next) return true;
     const id = told.notes && offersNotes(o) ? notesActionId(o, onlyMe(o)) : null, join = next.patch.actions;
-    const actions = [...(Array.isArray(join) ? join : []), ...(id ? [{ id, label: "Notes" }] : [])];
+    const ready = await readyAction(ctx, o, onlyMe(o));
+    const actions = [...(Array.isArray(join) ? join : []), ...(id ? [{ id, label: "Notes" }] : []), ...(ready ? [ready] : [])];
     await ctx.cap("notify", "activity", { op: "update", id: REMINDER_ACTIVITY_ID, ...next.patch, actions: actions.length ? actions : null });
     await writeKv(ctx, SENT_KEY, { ...kept(told), ...(told.shown === undefined ? {} : { shown: told.shown }), via: "activity", ...(told.notes ? { notes: true } : {}), on: next.on });
     return true;
@@ -117,6 +119,14 @@ async function follow(ctx: WorkerCtx, told: Told, events: Stored[], now: number,
   await ctx.cap("notify", "activity", { op: "end", id: REMINDER_ACTIVITY_ID, ...nowEnd(told.on, now) });
   await writeKv(ctx, SENT_KEY, kept(told));
   return true;
+}
+
+/** The button for what the person wanted ready for an event (readyCard.ts, Labs); null without any. It never keeps the card from showing. */
+async function readyAction(ctx: WorkerCtx, o: Occurrence, onlyMe: boolean): Promise<{ id: string; label: string } | null> {
+  const id = opensReady(ctx.settings) ? readyActionId(o, onlyMe) : null;
+  if (!id) return null;
+  const count = countReady(await readKv(ctx, readyKey(scheduleKey(ctx.context), o, onlyMe)).catch(() => null), o);
+  return count > 0 ? { id, label: readyLabel(count) } : null;
 }
 
 /** A reminder never waits longer than this for Notes. */
@@ -157,7 +167,8 @@ async function tell(ctx: WorkerCtx, told: Told, due: Due[], now: number, me: rea
   const first = due[0]?.o, plain = reminderCard(due, now, me);
   const card = first && offersNotes(first) ? withNotes(plain, first, onlyMe(first), await askNotes(ctx, meetingOf(first, onlyMe(first))), due.length - 1) : plain;
   const join = card.joinEventId ? joinActionId(card.joinEventId) : null;
-  const actions = [...(join ? [{ id: join, label: "Join" }] : []), ...("notes" in card && card.notes ? [{ id: card.notes, label: "Notes" }] : [])];
+  const ready = first ? await readyAction(ctx, first, onlyMe(first)) : null;
+  const actions = [...(join ? [{ id: join, label: "Join" }] : []), ...("notes" in card && card.notes ? [{ id: card.notes, label: "Notes" }] : []), ...(ready ? [ready] : [])];
   const detail = "detail" in card && card.detail ? { expanded: { body: card.detail } } : {};
   try {
     await ctx.cap("notify", "activity", {

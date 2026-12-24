@@ -420,7 +420,7 @@ describe("showing an app to the team", () => {
     for (const who of [vic, ben]) {
       await who.start(draftOf("focus"));
       await until("the shelf", () => who.root.querySelector(".bd-team-shelf .bd-app-open"));
-      expect(who.root.querySelector(".bd-team-shelf")?.textContent).toContain("Can you carry on with this app?");
+      expect(who.root.querySelector(".bd-team-shelf")?.textContent).toContain(who === vic ? "Asha is looking for someone to carry on with it" : "Can you carry on with this app?");
       await press(who.root.querySelector<HTMLElement>(".bd-team-shelf .bd-app-open"));
       await until("the app", () => who.root.querySelector("iframe"));
       expect(who.root.textContent).toContain("Asha is looking for someone to carry on with this app.Chen waits for it");
@@ -886,5 +886,170 @@ describe("showing an app to the team", () => {
     await settle(); await settle();
     expect(asha.asks()[0].makers).toEqual([]);
     asha.close();
+  });
+});
+
+describe("where one of these meets another", () => {
+  const rows = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  /** Another person's team, to show or say something past the screens. */
+  const member = async (team: ReturnType<typeof fakeTeam>, id: string, name: string) => await openTeamApps(team.person(id, name)) as TeamApps;
+  const shownHabits = async () => {
+    const all = await shown();
+    await press(all.asha.button("Show it", document));
+    await until("the app to be shown", () => dialog()?.textContent?.includes("The team has version 2"));
+    return all;
+  };
+  const fromShelf = async (who: Awaited<ReturnType<typeof builder>>) => {
+    await until("the shelf", () => who.root.querySelector(".bd-team-shelf .bd-app-open"));
+    await press(who.root.querySelector<HTMLElement>(".bd-team-shelf .bd-app-open"));
+    await until("the app", () => who.root.querySelector("iframe"));
+  };
+
+  it("never offers a copy the version from before the maker used it", async () => {
+    const { team, asha } = await shownHabits();
+    await press(asha.button("Close", dialog() ?? document));
+    const ben = await builder(team, "ub", "Ben"), [app] = (await member(team, "ub", "Ben")).list();
+    const made = await teamCopy(await ben.store.create("Habits"), app, { header, html: page("Two") });
+    const changed = withApp(made, await commit(made.app, { html: page("Bigger"), ask: "Make the title bigger.", status: "done", at: 3 }));
+    await ben.store.save(changed);
+    await ben.start(await ben.store.project(changed.projectId ?? "") as Draft);
+    await until("the row to suggest it", async () => { await press(ben.button("More")); const row = rows().find((r) => r.textContent?.trim() === "Suggest to Asha…"); await press(row ?? ben.button("More")); return row; });
+    await until("the dialog", dialog);
+    await press(ben.button("Suggest it", document));
+    await until("it to be with Asha", () => dialog()?.textContent?.includes("Asha has your version 2"));
+    await press(ben.button("Close", dialog() ?? document));
+    await until("Asha to hear", () => asha.root.textContent?.includes("Ben suggests a version of this app."));
+    await press(asha.button("Read")); await until("the dialog", dialog);
+    await press(asha.button("Try the version from Ben", document));
+    await until("the button", () => asha.button("Use this version") && !asha.button("Use this version")?.disabled);
+    await press(asha.button("Use this version"));
+    await until("Ben to hear", () => ben.root.textContent?.includes("Asha used the version you suggested."));
+    await press(ben.button("Read")); await until("the dialog", dialog);
+    expect(dialog()?.textContent).toContain("Asha used it as version 3");
+    expect(dialog()?.textContent).not.toContain("Your copy has version");
+    expect(ben.button("See version 2", document)).toBeUndefined();
+  });
+  it("shares out the comments: a teammate does one in a copy, and the version they suggest says so", async () => {
+    const { team, asha } = await shownHabits(), chen = await member(team, "uc", "Chen"), key = chen.list()[0].key;
+    await press(asha.button("Close", dialog() ?? document));
+    await chen.say(chen.list()[0], "Make the title bigger."); await chen.say(chen.list()[0], "Sort the list.");
+    const ben = await builder(team, "ub", "Ben");
+    await ben.start(draftOf("focus"));
+    await fromShelf(ben);
+    await until("what can be done", () => ben.button("I'll do this") && !ben.button("Make my own copy")?.disabled);
+    await press(ben.button("I'll do this"));
+    // A copy of their own, with the comment in the box, and the team knows.
+    await until("the box", () => ben.root.querySelector<HTMLTextAreaElement>("textarea")?.value === "Make the title bigger.");
+    expect(chen.comments(key).map((c) => c.work?.by)).toEqual(["Ben", undefined]);
+    expect(ben.shared.did).toHaveBeenCalledWith("is doing what a comment asks for");
+    const copies = async () => (await ben.store.projects()).length, had = await copies();
+    await asha.store.projects();
+    await whatTheySay(asha);
+    expect(dialog()?.textContent).toContain("Ben is doing this.");
+    // Only one is left to ask for, so there is no "all".
+    expect(asha.button("Change all 2", document)).toBeUndefined();
+    await press(asha.button("Close", dialog() ?? document));
+
+    // The second one goes into the same copy.
+    await act(async () => { for (const [f] of ben.shared.onOpen.mock.calls) f(key); });
+    await until("Asha's app", () => ben.button("Go on with it"));
+    expect(ben.button("Leave it to others")).toBeTruthy();
+    await press(ben.button("I'll do this"));
+    await until("the copy again", () => ben.root.querySelector<HTMLTextAreaElement>("textarea")?.value.includes("Sort the list."));
+    expect(await copies()).toBe(had);
+
+    await until("the row to suggest it", async () => { await press(ben.button("More")); const row = rows().find((r) => r.textContent?.trim() === "Suggest to Asha…"); await press(row ?? ben.button("More")); return row; });
+    await until("the dialog", dialog);
+    expect(dialog()?.textContent).toContain("Which comments does it answer?");
+    const boxes = () => [...(dialog()?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]') ?? [])];
+    expect(boxes().map((b) => b.checked)).toEqual([false, false]);
+    await press(boxes()[0]);
+    await press(ben.button("Suggest it", document));
+    await until("it to be with Asha", () => dialog()?.textContent?.includes("Asha has your version 1"));
+    await until("the comment to say so", () => chen.comments(key)[0].work?.made);
+    expect(chen.comments(key)[1].work?.made).toBeUndefined();
+    await press(ben.button("Close", dialog() ?? document));
+    await whatTheySay(asha);
+    expect(dialog()?.textContent).toContain("In the version that Ben suggests.");
+  });
+  it("lets the maker stop showing an app that was deleted", async () => {
+    const { team, asha } = await shownHabits();
+    await press(asha.button("Close", dialog() ?? document));
+    await press(asha.button("Apps"));
+    await until("the app's own menu", () => asha.root.querySelector('[aria-label^="More for"], [aria-label*="actions"], .bd-app-more button, button.bd-app-more'));
+    await press(asha.root.querySelector<HTMLElement>('[aria-label^="More for"], [aria-label*="actions"], .bd-app-more button, button.bd-app-more'));
+    await press(rows().find((r) => /^Delete/.test(r.textContent?.trim() ?? "")));
+    const sure = dialog() && [...dialog()?.querySelectorAll("button") ?? []].find((b) => /^Delete/.test(b.textContent ?? ""));
+    if (sure) await press(sure);
+    await until("the word about it", () => document.body.textContent?.includes("It is still shown in Garden: open it there to stop that"));
+    await fromShelf(asha);
+    await press(asha.button("Stop showing it…"));
+    expect(dialog()?.textContent).toContain("You don't have the app itself on this device");
+    await press(asha.button("Stop showing it", dialog() ?? document));
+    await until("Start", () => !asha.root.querySelector(".bd-team"));
+    expect((await member(team, "ub", "Ben")).list()).toEqual([]);
+  });
+  it("closes a teammate's app when Mini goes to one's own copy, where there is no team", async () => {
+    const team = fakeTeam(), asha = await member(team, "ua", "Asha");
+    await asha.show({ projectId: "0f0f", name: "Habits", about: "", number: 1, page: { header, html: page("One") } });
+    let personal = false, moved = () => {};
+    const ben = await builder(team, "ub", "Ben", { teamApps: () => openTeamApps(team.person("ub", "Ben", personal ? { kind: "personal" } : {})), onTeam: (f) => { moved = f; return () => {}; } });
+    await ben.start(draftOf("focus"));
+    await fromShelf(ben);
+    personal = true;
+    await act(async () => { moved(); });
+    await until("Start without the team", () => !ben.root.querySelector(".bd-team") && !ben.root.textContent?.includes("Getting your team's apps"));
+    expect(ben.root.querySelector(".bd-team-shelf")).toBeNull();
+  });
+  it("keeps what is typed on while a comment is being sent", async () => {
+    const team = fakeTeam(), asha = await member(team, "ua", "Asha");
+    await asha.show({ projectId: "0f0f", name: "Habits", about: "", number: 1, page: { header, html: page("One") } });
+    let go = () => {};
+    const ben = await builder(team, "ub", "Ben", { teamApps: async () => { const mine = await member(team, "ub", "Ben"); return { ...mine, say: async (...a: Parameters<TeamApps["say"]>) => { await new Promise<void>((r) => { go = r; }); await mine.say(...a); } }; } });
+    await ben.start(draftOf("focus"));
+    await fromShelf(ben);
+    const box = () => ben.root.querySelector("textarea");
+    await type(box(), "Bigger title"); await press(ben.button("Comment"));
+    await type(box(), "Bigger title And blue");
+    await act(async () => { go(); });
+    await until("the comment", () => ben.root.querySelector(".bd-say-text")?.textContent === "Bigger title");
+    await until("the rest to stay", () => box()?.value === "And blue");
+    await type(box(), "And blue"); await press(ben.button("Comment")); await act(async () => { go(); });
+    await until("the second", () => ben.root.querySelectorAll(".bd-say-text").length === 2);
+    await until("an empty box", () => box()?.value === "");
+  });
+  it("says that a version is shown when only its comments could not be ticked", async () => {
+    const { team, asha } = await shownHabits();
+    const ben = await member(team, "ub", "Ben"), [app] = ben.list();
+    await act(async () => { await ben.say(app, "Call it three"); });
+    await press(asha.button("Close", dialog() ?? document));
+    // The app goes on, and answers the comment.
+    const open = asha.store, [mine] = await open.projects(), draft = await open.project(mine.id);
+    const next = withApp(draft, await commit(draft.app, { html: page("Three"), ask: "Call it three", status: "done", at: 5 }));
+    await open.save(next);
+    const again = await builder(team, "ua", "Asha", { store: open, teamApps: async () => ({ ...await member(team, "ua", "Asha"), setDone: async () => { throw new Error("Your team didn't get this."); } }) });
+    await again.start(next);
+    await whatTheySay(again);
+    await press(again.button("Show version 3…", document));
+    await press(again.button("Show version 3", document));
+    await until("the version", () => dialog()?.textContent?.includes("The team has version 3"));
+    await until("the word about the comments", () => dialog()?.querySelector("[aria-live=assertive]")?.textContent?.includes("Version 3 is shown, but not every comment it answers could be marked as done."));
+    expect(ben.list()[0].number).toBe(3);
+  });
+  it("tells two versions with the same number apart, and asks nothing of someone who may only look", async () => {
+    const team = fakeTeam(), asha = await member(team, "ua", "Asha"), ben = await member(team, "ub", "Ben");
+    const show = (label: string) => asha.show({ projectId: "0f0f", name: "Habits", about: "", number: 2, page: { header, html: page(label) } });
+    await show("Two");
+    await ben.say(ben.list()[0], "The title is wrong"); await ben.answer(ben.list()[0], false);
+    await show("Two, another way"); await asha.offerHand(asha.list()[0].key, "");
+    const chen = await builder(team, "uc", "Chen", {}, false);
+    await chen.start(draftOf("focus"));
+    await until("the shelf", () => chen.root.querySelector(".bd-team-shelf .bd-app-open"));
+    expect(chen.root.querySelector(".bd-team-shelf")?.textContent).toContain("Asha is looking for someone to carry on with it");
+    expect(chen.root.querySelector(".bd-team-shelf .bd-app-open")?.getAttribute("title")).toBe("Try Habits");
+    await fromShelf(chen);
+    expect(chen.root.querySelector(".bd-say-head")?.textContent).toContain("on an earlier version 2");
+    expect(chen.root.querySelector(".bd-answers")?.textContent).toBe("Ben wanted changes in an earlier version 2.");
+    expect(chen.button("Make my own copy")?.title).not.toContain("suggest");
   });
 });

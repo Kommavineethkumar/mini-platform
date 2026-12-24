@@ -264,7 +264,8 @@ it("says what it skipped and why before importing the rest", async () => {
   expect(said()).toContain("1 was skipped: It repeats in a way Schedule cannot show.");
   await act(async () => { need(anyButton("Add 1 event"), "Import").click(); });
   await vi.waitFor(() => expect(dialog()).toBeNull());
-  expect(root.querySelector(".notice")?.textContent).toContain("Added 1 event. 1 was left out.");
+  // The words come a moment after the dialog is gone.
+  await vi.waitFor(() => expect(root.querySelector(".notice")?.textContent).toContain("Added 1 event. 1 was left out."));
 });
 
 it("refuses a file that is not a calendar or is too large, and writes nothing", async () => {
