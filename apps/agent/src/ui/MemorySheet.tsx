@@ -20,6 +20,7 @@ import { StainSent } from "./StainSent";
 import { StainWritten } from "./StainWritten";
 import { matchNotebook, Notebook } from "./Notebook";
 import { useSlashFind } from "./slashFind";
+import { keepFocus } from "./keyFocus";
 import { Confirm } from "./bots/Confirm";
 
 type Tab = "notebook" | "items" | "suggested" | "tasks" | "faded" | "files" | "history";
@@ -95,6 +96,8 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
       setSaving(false);
     }
   };
+  // The edit box takes the keyboard when it opens (`autoFocus` alone does nothing in a page that already had a focus).
+  useLayoutEffect(() => { if (edit !== undefined) rowRef.current?.querySelector<HTMLInputElement>("input")?.focus(); }, [edit !== undefined]);
   const cancelEdit = () => { if (!savingEdit.current) changeEdit(undefined); };
   const chat = it.source.chatId ? s.convs.find((x) => x.id === it.source.chatId)?.title : undefined;
   const m = s.memory;
@@ -493,6 +496,17 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   }, [leavePasteOnEscape, m.importBusy, c]);
   // Focus follows the form: the paste box when it opens, the Import button when Escape or Cancel leaves it (a tab pick keeps
   // the focus the person chose). Without this the box disappears under the cursor and the keyboard falls back to the page.
+  // A note forgotten, kept or declined leaves the list: the keyboard goes to the one that took its place.
+  useEffect(() => {
+    const sheet = footRef.current?.closest<HTMLElement>(".mini-sheet");
+    if (!sheet) return;
+    return keepFocus(sheet, ({ row, at }) => {
+      const rows = sheet.querySelectorAll<HTMLElement>(".mem-item, .nb-line");
+      const to = row ?? rows[Math.min(at, rows.length - 1)];
+      return (row && to?.querySelector<HTMLElement>('[aria-label^="Edit: "]:not(:disabled)'))
+        || to?.querySelector<HTMLElement>(".mem-acts button:not(:disabled), .nb-acts button:not(:disabled)") || sheet.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    }, { rows: ".mem-item, .nb-line", only: ".mem-item, .nb-line" });
+  }, [m.open]);
   const formShown = !!m.importing && canImport && !m.loading && !m.readFailed;
   useEffect(() => {
     const was = formWasShown.current;

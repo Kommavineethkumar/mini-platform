@@ -5,7 +5,7 @@
 // the person keeps them. "Show what the last answer used" lights up the lines put in front of the agent for the last
 // answer in this chat. The model is `core/memory/notebook.ts`; this view only reads it and calls the controller.
 import { Button, Empty, Field, Icon, IconButton } from "@mini/kit";
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { notebookPage, saidBy, saidByWords, whereWords, type MemoryItem } from "../core/memory";
 import type { Run } from "../core/types";
 import type { Controller, UiState } from "./controller";
@@ -64,8 +64,10 @@ function Line({ c, s, it, used, waiting }: { c: Controller; s: UiState; it: Memo
   const editHint = protectEdit ? "Save or cancel this edit first." : undefined;
   const proposed = it.status === "proposed";
   const struck = !!it.struck;
+  const line = useRef<HTMLLIElement>(null);
+  useLayoutEffect(() => { if (edit !== undefined) line.current?.querySelector<HTMLInputElement>("input")?.focus(); }, [edit !== undefined]);
   return (
-    <li class={`nb-line${used ? " used" : ""}${struck ? " struck" : ""}${waiting ? " waiting" : ""}`} data-said={by}>
+    <li ref={line} class={`nb-line${used ? " used" : ""}${struck ? " struck" : ""}${waiting ? " waiting" : ""}`} data-said={by}>
       <div class="nb-body">
         {edit === undefined ? (
           struck ? <s class="nb-text">{it.text}</s> : <div class="nb-text">{it.text}</div>
