@@ -146,7 +146,7 @@ describe("Live board: the Agent's view against a real run", () => {
     // The pane opened when the frame arrived, once, across all those updates.
     await until(() => views.length > 0);
     expect(renders.count).toBeGreaterThan(3);
-    expect(views).toEqual([{ app: "dev.mini.canvas", view: "main", slot: "pane", params: { go: "f1", ws: "test" } }]);
+    expect(views).toEqual([{ app: "dev.mini.canvas", view: "main", slot: "pane", params: { go: "f1", ws: "test", board: expect.stringMatching(/^canvas\.session\./) } }]);
     release.open();
     await c.session.idle();
     expect(views).toHaveLength(1);
@@ -201,7 +201,7 @@ describe("Live board: the Agent's view against a real run", () => {
     }
   }, 60000);
 
-  it("does not open the pane again after Close board, however many updates follow", async () => {
+  it("does not open the pane again after a switch back to Chat, however many updates follow", async () => {
     const release = gate();
     const reached = gate();
     const { c, el, data, views, renders } = await boot([
@@ -215,8 +215,8 @@ describe("Live board: the Agent's view against a real run", () => {
     await until(() => !!bd(c)?.frame);
     await until(() => views.length > 0, 3000);
     expect(views).toHaveLength(1);
-    const close = [...el.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Close board");
-    if (!close) throw new Error(`No Close board button in: ${shownText(el)}`);
+    const close = [...el.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Chat");
+    if (!close) throw new Error(`No Chat side in: ${shownText(el)}`);
     await act(async () => { close.click(); });
     release.open();
     await until(() => bd(c)?.closed === true);

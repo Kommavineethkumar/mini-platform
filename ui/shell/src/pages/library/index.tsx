@@ -1,7 +1,7 @@
 import { blockedHostNotice } from "../../state/hostCompatibility";
 // Library (L1): catalog of apps, installed apps, updates; install, review, settings, install from file, publish.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Empty, ErrorNote, Field, Icon, PageHead, Pill, Select, Skeleton, Table, Tabs, Toggle, useAutoChunk, useFieldId, useRovingGrid, textPx } from "@mini/kit";
+import { Banner, Button, Empty, ErrorNote, Field, Icon, PageHead, Pill, reducedMotion, Select, Skeleton, Table, Tabs, Toggle, useAutoChunk, useFieldId, useRovingGrid, textPx } from "@mini/kit";
 import type { ContextsTree } from "@mini/types";
 import { api, type CatalogWithStatus, type ShellApp } from "../../api/client";
 import { useApps, useContexts } from "../common/data";
@@ -345,7 +345,7 @@ export function LibraryPage(props: PageProps) {
       openApp={(id, view, params) => props.openApp(id, view, params)} onGone={() => { refresh(); props.navigate("library", { tab: "installed" }); }}
       openLedgerLine={(line) => { const at = { section: "agent", row: "trust", line }; openLedgerLinkOr(at, () => props.navigate("settings", at)); }}
       openLedger={(at) => props.navigate("settings", { section: "agent", row: "trust", areasOf: at })}
-      openLabs={(id) => props.navigate("settings", { section: "labs", row: labGroupId(id) })} />;
+      openLabs={(id) => props.navigate("settings", { section: "labs", row: labGroupId(id), rowAt: Date.now() })} />;
   }
 
   const openEngineSettings = () => props.navigate("settings", { section: "engine" });
@@ -568,7 +568,7 @@ export function LibraryPage(props: PageProps) {
         {/* A long catalogue ends with a way back up to the search, so nobody scrolls all the way back by hand. */}
         {tab === "apps" && shown.length > 24 && (
           <div class="lib-backtop">
-            <Button size="sm" kind="ghost" onClick={() => { const input = searchBox.current?.querySelector("input"); searchBox.current?.scrollIntoView({ block: "start", behavior: "smooth" }); input?.focus({ preventScroll: true }); }}>Back to top</Button>
+            <Button size="sm" kind="ghost" onClick={() => { const input = searchBox.current?.querySelector("input"); searchBox.current?.scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" }); input?.focus({ preventScroll: true }); }}>Back to top</Button>
           </div>
         )}
       </Body>

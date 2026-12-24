@@ -51,7 +51,9 @@ it("offers the agent's own numbered choices, reads its own record when the host 
   expect(document.querySelector(".chat-text strong")?.textContent).toBe("changes");
   expect(document.querySelectorAll(".chat-text li").length).toBe(2);
   expect(document.body.textContent).not.toContain("from the screen");
-  expect(document.querySelector(".chat-tool summary")?.textContent).toContain("Bash(npm test)");
+  // A step with nothing to show is a plain row, not one that opens to nothing.
+  expect(document.querySelector(".chat-tool summary")).toBeNull();
+  expect(document.querySelector(".chat-tool .chat-toolname")?.textContent).toContain("Bash(npm test)");
 
   const buttons = [...document.querySelectorAll(".chat-ask button")] as HTMLButtonElement[];
   expect(buttons.map((b) => b.textContent)).toEqual(["Yes", "Yes, and don’t ask again".replace("’", "'"), "No, tell Claude what to do", "See it in the terminal"]);

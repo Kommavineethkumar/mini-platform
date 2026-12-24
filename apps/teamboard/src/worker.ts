@@ -3,7 +3,7 @@
 // signed-in person, so the portal's permissions apply: guests can read but not change, and so on.
 import { defineWorker } from "@mini/sdk/worker";
 import type { Actor, WorkerCtx } from "@mini/sdk/worker";
-import { assignedTo, assigneeUserId, bare, findField, inOrganisation, isBotAssignee, isBotTask, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
+import { assignedTo, assigneeUserId, bare, dayString, findField, inOrganisation, isBotAssignee, isBotTask, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
 import type { Comment, Ctx, FieldDef, Person, SlimTask, Task } from "./core";
 import { NoBoardError, boardApi, workspaceProjects } from "./portal";
 import { portfolioApi } from "./portfolio-model";
@@ -11,6 +11,8 @@ import { readPortfolioSchedule, type PortfolioScheduleInput, type PortfolioSched
 import { installedGuard } from "./installedGuard";
 import { dueSoonWidget, myOpenWidget, notInOrganisation, personalUnreadable } from "./widgets";
 import type { TaskWidget } from "./widgets";
+import { tasksScreen } from "./launcherScreen";
+import type { LauncherAnswer } from "@mini/types";
 import type { BoardApi, PortalClient } from "./portal";
 import { PERSONAL_ME, drivePersonalWork, noSwap, personalApi, personalBoard, personalKey } from "./personal";
 
@@ -43,6 +45,7 @@ export type Actions = {
   "teamboard.personal.work.v1": { input: Record<string, never>; output: { ran: number; open: number } };
   "teamboard.widget.due.v1": { input: { days?: number; limit?: number } | undefined; output: TaskWidget };
   "teamboard.widget.mine.v1": { input: { limit?: number } | undefined; output: TaskWidget };
+  "teamboard.launcher.tasks.v1": { input: { query?: string; mine?: boolean } | undefined; output: LauncherAnswer };
 };
 
 /** A field as the fields action describes it: names and option labels, which is what `fields` accepts. */
@@ -198,10 +201,16 @@ function labelsOf(v: unknown): string[] | undefined {
   return v as string[];
 }
 
+/** The days a due date may be said in words, from today; anything else is a date the board checks. */
+const DUE_WORDS: Record<string, number> = { today: 0, tomorrow: 1, "in a week": 7 };
+
 function dueOf(v: unknown): string | null | undefined {
   if (v === undefined || v === null) return v as undefined | null;
   if (typeof v !== "string") throw new Error('"due" must be a date like 2026-12-01.');
-  return v.trim() === "" ? null : v.trim();
+  const days = DUE_WORDS[v.trim().toLowerCase()];
+  if (days === undefined) return v.trim() === "" ? null : v.trim();
+  const now = new Date();
+  return dayString(new Date(now.getFullYear(), now.getMonth(), now.getDate() + days));
 }
 
 /** Run a widget on the context's board; outside an organisation it says so instead of failing. */
@@ -224,6 +233,13 @@ export default defineWorker<Actions>({
 
   "teamboard.widget.mine.v1"(input, ctx) {
     return widget(ctx, "My open tasks", "me", (d) => myOpenWidget(d, input));
+  },
+
+  /** "Search tasks" and "My open tasks" in Mini's launcher. Both sorts of board filter by `q` themselves. */
+  async "teamboard.launcher.tasks.v1"(input, ctx) {
+    const query = typeof input?.query === "string" ? input.query.trim() : "";
+    const mine = input?.mine === true;
+    return tasksScreen(await need(ctx).board({ ...(query ? { q: query } : {}), ...(mine ? { assignee: "me" } : {}) }), { query, mine, personal: isPersonal(ctx) });
   },
 
   async "teamboard.tasks.list.v1"(input, ctx) {

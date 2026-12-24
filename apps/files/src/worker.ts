@@ -3,6 +3,8 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_COPY_FILE_BYTES, MAX_COPY_ITEMS, MAX_COPY_TOTAL_BYTES, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, TRASH_DIR, TRASH_PREFIX, type Checkpoint, type FileEntry, type RestoreReview, type TrashItem, formatBytes, isImage, isPdf, nextFreeName, previewOf, contentHash, unifiedDiff } from "./core";
 import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WORKSPACE } from "./policy";
 import { checkpointNameShown } from "./checkpointName";
+import { LAUNCHER_FILES, filesScreen, type FoundFile } from "./launcherScreen";
+import type { LauncherAnswer } from "@mini/types";
 import { type FilesUndo, undoBookmark, undoMove, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
 
 export type FilesActions = {
@@ -27,6 +29,7 @@ export type FilesActions = {
   "files.bookmark.add.v1": { input: { path: string }; output: { bookmarks: string[]; undo?: FilesUndo } };
   "files.bookmark.remove.v1": { input: { path: string }; output: { bookmarks: string[]; undo?: FilesUndo } };
   "files.bookmark.list.v1": { input: undefined; output: { bookmarks: string[] } };
+  "files.launcher.search.v1": { input: { query?: string } | undefined; output: LauncherAnswer };
 };
 
 type EntryWire = { name: string; kind: string; size: number; mtime?: number | null };
@@ -61,6 +64,33 @@ const hostPath = (path: string) => path ? `${WORKSPACE}/${path}` : WORKSPACE;
 const stat = (ctx: WorkerCtx, path: string) => ctx.cap<{ exists?: boolean; kind?: string; size?: number; mtime?: number | null }>("host.fs", "stat", { path: hostPath(path) });
 const listWire = async (ctx: WorkerCtx, path: string) => (await ctx.cap<{ entries?: EntryWire[] }>("host.fs", "list", { path: hostPath(path) })).entries ?? [];
 const readWire = async (ctx: WorkerCtx, path: string) => ctx.cap<{ content: string; size?: number }>("host.fs", "read", { path: hostPath(path) });
+
+/** Folders of a name search and how long it may take: it runs again as the person types, so it reads names only. */
+const MAX_NAME_FOLDERS = 1500, NAME_SEARCH_MS = 4000;
+const SKIPPED_FOLDERS = new Set(["node_modules", "target", "dist"]);
+
+/** Files whose name (or, for a query with a slash, path) has every word, the nearest folders first. Hidden, blocked and trashed ones are left out. */
+async function findByName(ctx: WorkerCtx, query: string, limit: number): Promise<FoundFile[]> {
+  const words = foldSearchCase(query).split(/\s+/).filter(Boolean), whole = query.includes("/");
+  const found: FoundFile[] = [], until = Date.now() + NAME_SEARCH_MS;
+  let queue = [""], folders = 0;
+  while (queue.length && found.length < limit && folders < MAX_NAME_FOLDERS && Date.now() < until) {
+    const batch = queue.slice(0, SEARCH_CONCURRENCY);
+    queue = queue.slice(SEARCH_CONCURRENCY);
+    folders += batch.length;
+    // The workspace folder itself must answer; one further down that cannot be read is passed over.
+    const lists = await Promise.all(batch.map(async (dir) => ({ dir, entries: await (dir ? listWire(ctx, dir).catch(() => []) : listWire(ctx, dir)) })));
+    for (const { dir, entries } of lists) {
+      for (const e of entries) {
+        const path = joinPath(dir, e.name);
+        if (e.name.startsWith(".") || e.name.includes("\\") || pathSafety(path).blocked || inTrash(path)) continue;
+        if (e.kind === "dir") { if (!SKIPPED_FOLDERS.has(e.name)) queue.push(path); }
+        else if (e.kind === "file" && words.every((w) => foldSearchCase(whole ? path : e.name).includes(w))) found.push({ path, size: e.size });
+      }
+    }
+  }
+  return found.slice(0, limit);
+}
 
 async function checkpointRows(ctx: WorkerCtx): Promise<StoredCheckpoint[]> {
   try {
@@ -717,6 +747,11 @@ export default defineWorker<FilesActions>({
     await kv.set(ctx, BOOKMARK_KEY, next);
     const undo = undoBookmark(path, false, bookmarks, next);
     return { bookmarks: next, ...(undo ? { undo } : {}) };
+  },
+  /** "Search files" in Mini's launcher: by name as the person types, or the recent ones. */
+  async "files.launcher.search.v1"(input, ctx) {
+    const query = typeof input?.query === "string" ? input.query.trim() : "";
+    return filesScreen(query ? await findByName(ctx, query, LAUNCHER_FILES) : await kv.get<FoundFile[]>(ctx, RECENT_KEY) ?? [], query);
   },
   async "files.bookmark.list.v1"(_input, ctx) { return { bookmarks: await kv.get<string[]>(ctx, BOOKMARK_KEY) ?? [] }; },
 });
