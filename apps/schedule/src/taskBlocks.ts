@@ -166,6 +166,7 @@ export function dueSaid(t: Pick<PlanTask, "due">, now: number): string {
   const n = daysBetween(now, day);
   if (n === 0) return "Due today";
   if (n === 1) return "Due tomorrow";
+  if (n === -1) return "Was due yesterday";
   if (n < 0) return `Was due ${dateFmt.format(day)}`;
   return n < 7 ? `Due ${dayFmt.format(day)}` : `Due ${dateFmt.format(day)}`;
 }
