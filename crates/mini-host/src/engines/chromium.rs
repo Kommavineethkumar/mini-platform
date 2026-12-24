@@ -188,6 +188,8 @@ struct Tab {
     settled: bool,
     /// How many "navigated" reports are still waiting for their history read ([`Chromium::navigation_event`]).
     announcing: u32,
+    /// The newest of those reports: an older one leaves the word to it.
+    announced: u64,
     /// A "loaded" is held until those are out, so the app has the document's address before it hears the load ended.
     owed: bool,
     cursor: String,
@@ -444,6 +446,25 @@ pub struct Chromium {
     /// `setAppearance`: Mini's theme ("light" or "dark"), reported to every page as `prefers-color-scheme`. A headless
     /// browser has no window appearance to follow, so without it every site renders light. `None` until Mini says.
     color_scheme: Mutex<Option<&'static str>>,
+}
+
+/// How long a page may take to swap one document for another before a refusal is told ([`while_swapping`]).
+const SWAP_LIMIT: Duration = Duration::from_secs(1);
+
+/// Ask again while Chrome refuses because the page is just swapping documents. It reports a step back or forward a moment before
+/// the page it goes to is the active one (since Chrome 159 the next step can come in between), and until then does nothing of
+/// what it is asked, so asking again is safe.
+async fn while_swapping<F, T>(ask: impl Fn() -> F) -> MiniResult<T>
+where
+    F: std::future::Future<Output = MiniResult<T>>,
+{
+    let until = Instant::now() + SWAP_LIMIT;
+    loop {
+        match ask().await {
+            Err(e) if e.message.contains("Not attached to an active page") && Instant::now() < until => tokio::time::sleep(Duration::from_millis(5)).await,
+            r => return r,
+        }
+    }
 }
 
 /// Whether `Page.navigate` answered that the page stayed where it was on purpose. The engine aborts a navigation
@@ -1351,6 +1372,7 @@ impl Chromium {
                         rested: false,
                         settled: false,
                         announcing: 0,
+                        announced: 0,
                         owed: false,
                         cursor: String::new(),
                         cursor_at: None,
@@ -1764,7 +1786,7 @@ impl Chromium {
         t.check_owner(instance, generation)?;
         // The history list is the browser's (a dialog does not hold it), so it is read under the lock; the step itself is
         // issued under it and awaited after it (a `beforeunload` prompt can hold it open).
-        let h = b.cdp.send("Page.getNavigationHistory", json!({}), Some(&t.session)).await?;
+        let h = while_swapping(|| b.cdp.send("Page.getNavigationHistory", json!({}), Some(&t.session))).await?;
         let cur = h["currentIndex"].as_i64().unwrap_or(0);
         let entry = h["entries"].as_array().and_then(|a| a.get(usize::try_from(cur + delta).ok()?));
         // Chrome accepts the step before the new page is active and can refuse even a history read

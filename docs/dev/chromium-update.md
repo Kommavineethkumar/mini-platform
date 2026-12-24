@@ -24,7 +24,8 @@ version every few weeks.
    Google's store states, and only then writes the version, addresses, hashes, sizes and release date. It raises the pack's version,
    rebuilds, refreshes `packages/catalog.json` and the permissions lock, and tries the new version in a real Mini
    (`tools/e2e/chromium-pack.e2e.mjs`: download, start, pages, a private page). Nothing is written if a file is wrong.
-3. Run `cargo test -p mini-host --test engines --test engines_automation` with that Chrome as the installed one, then merge.
+3. Run `cargo test -p mini-host --test engines --test engines_automation` a few times with that Chrome as the installed one, then merge. A
+   new Chrome can answer in a slightly different order, which shows only now and then: a test that fails once is worth a look.
 4. People get it as an ordinary app update, so it has to be released before the last day that `pnpm check:chromium` names.
 
 If Google's lists cannot be reached, look up the newest "Stable Channel Update for Desktop" on chromereleases.googleblog.com and name it
