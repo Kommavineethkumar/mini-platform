@@ -7,6 +7,7 @@
 //! per app, for at most two hours each. The latest 64 records per app are retained;
 //! completed records are evicted oldest first. Tables are in-memory and disappear
 //! with the host. Children use kill_on_drop and process-group cleanup.
+use crate::programs;
 use crate::roots::Roots;
 use crate::util::*;
 use mini_contract::*;
@@ -200,16 +201,73 @@ pub(crate) fn kill_group(pid: Option<u32>) {
     let _ = pid;
 }
 
+/// The folder a call works in, and the folders it has to stay in: confined when the grant has roots, else the workspace
+/// folder (or home).
+fn folder(call: &CapCall) -> MiniResult<(Option<Roots>, PathBuf)> {
+    let (env, ctx) = (call.env.as_ref(), &call.context);
+    let roots = Roots::from_constraints(&call.constraints, env, ctx, false)?;
+    let cwd: PathBuf = match (&roots, opt_str(&call.args, "cwd")) {
+        (Some(r), Some(c)) => {
+            let p = r.user_path(c, env, ctx)?;
+            let (p, exists) = r.resolve(&p)?;
+            if !exists {
+                return Err(MiniError::not_found("`cwd` does not exist"));
+            }
+            p
+        }
+        (Some(r), None) => match env
+            .workspace_folder(ctx)
+            .and_then(|w| w.canonicalize().ok())
+        {
+            Some(w) if r.contains(&w) => w,
+            _ => r.first().to_path_buf(),
+        },
+        (None, Some(c)) => {
+            let p = crate::roots::expand(c, env, ctx)
+                .ok_or_else(|| crate::roots::no_base_folder(c))?;
+            if !p.is_absolute() {
+                return Err(MiniError::invalid("`cwd` must be an absolute path"));
+            }
+            p
+        }
+        (None, None) => env
+            .workspace_folder(ctx)
+            .filter(|p| p.is_dir())
+            .unwrap_or_else(home_or_root),
+    };
+    if !cwd.is_dir() {
+        return Err(MiniError::invalid("`cwd` is not a folder"));
+    }
+    Ok((roots, cwd))
+}
+
+/// The most programs one `find` looks for.
+const MAX_FIND: usize = 32;
+
+/// `find {commands, cwd?}`: which of these programs there are, and whose. Only programs the app may run; nothing starts.
+fn find(call: &CapCall) -> MiniResult<CapOutput> {
+    let names: Vec<&str> = match call.args.get("commands") {
+        Some(Value::Array(a)) if !a.is_empty() && a.len() <= MAX_FIND => a.iter().map(|v| v.as_str().ok_or_else(|| MiniError::invalid("`commands` must be strings"))).collect::<MiniResult<_>>()?,
+        _ => return Err(MiniError::invalid(format!("`commands` must be a list of 1 to {MAX_FIND} programs"))),
+    };
+    if let Some(no) = names.iter().find(|n| !allowed(&call.constraints, n)) {
+        return Err(MiniError::forbidden(format!("`{no}` is not one of the commands this app may run")));
+    }
+    let (roots, cwd) = folder(call)?;
+    let found: Vec<Value> = names.iter().map(|n| programs::found(&call.constraints, roots.as_ref(), call.env.as_ref(), &cwd, n)).collect();
+    json(json!({ "found": found, "folder": cwd }))
+}
+
 impl Capability for ProcessCap {
     fn id(&self) -> &'static str {
         "host.process"
     }
     fn ops(&self) -> &'static [&'static str] {
-        &["run", "start", "status", "read", "kill", "confined", "confinedStart", "runtime"]
+        &["run", "start", "status", "read", "kill", "confined", "confinedStart", "runtime", "find"]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
-            "status" | "read" => SideEffect::None,
+            "status" | "read" | "find" => SideEffect::None,
             // Held to one folder with no network by the system (confine.rs): it changes that folder and nothing else.
             "confined" | "confinedStart" => SideEffect::Local,
             _ => SideEffect::External,
@@ -245,10 +303,13 @@ impl Capability for ProcessCap {
                 crate::runtimes::ensure(r).await?;
                 return json(json!({ "ready": true, "label": r.label, "version": r.version }));
             }
-            if !matches!(call.op.as_str(), "run" | "start" | "confined" | "confinedStart") {
+            if !matches!(call.op.as_str(), "run" | "start" | "confined" | "confinedStart" | "find") {
                 return Err(unknown_op("host.process", &call.op));
             }
             let args = &call.args;
+            if call.op == "find" {
+                return find(&call);
+            }
             let command = arg_str(args, "command")?;
             if command.is_empty() || command.contains('\0') {
                 return Err(MiniError::invalid("`command` must be a non-empty string"));
@@ -284,46 +345,21 @@ impl Capability for ProcessCap {
                 None => None,
             };
 
-            // Working directory: confined when the grant has roots, else the workspace folder (or home).
+            let from = programs::From::read(args)?;
             let env = call.env.as_ref();
-            let ctx = &call.context;
-            let roots = Roots::from_constraints(&call.constraints, env, ctx, false)?;
-            let cwd: PathBuf = match (&roots, opt_str(args, "cwd")) {
-                (Some(r), Some(c)) => {
-                    let p = r.user_path(c, env, ctx)?;
-                    let (p, exists) = r.resolve(&p)?;
-                    if !exists {
-                        return Err(MiniError::not_found("`cwd` does not exist"));
-                    }
-                    p
-                }
-                (Some(r), None) => match env
-                    .workspace_folder(ctx)
-                    .and_then(|w| w.canonicalize().ok())
-                {
-                    Some(w) if r.contains(&w) => w,
-                    _ => r.first().to_path_buf(),
-                },
-                (None, Some(c)) => {
-                    let p = crate::roots::expand(c, env, ctx)
-                        .ok_or_else(|| crate::roots::no_base_folder(c))?;
-                    if !p.is_absolute() {
-                        return Err(MiniError::invalid("`cwd` must be an absolute path"));
-                    }
-                    p
-                }
-                (None, None) => env
-                    .workspace_folder(ctx)
-                    .filter(|p| p.is_dir())
-                    .unwrap_or_else(home_or_root),
+            let (roots, cwd) = folder(&call)?;
+            // With `from` the host itself looks for the program and starts that very file, never a name looked up again.
+            let (program, path) = match from {
+                Some(from) => (programs::program(from, &call.constraints, roots.as_ref(), env, &cwd, command)?, programs::search_path(env)),
+                None => (PathBuf::from(command), None),
             };
-            if !cwd.is_dir() {
-                return Err(MiniError::invalid("`cwd` is not a folder"));
-            }
 
             // `confined`: only `cwd` can be changed, and no network unless `network: true`, which the caller must have asked
             // the person about (Platform tools does, with an action of its own).
             let confined = matches!(call.op.as_str(), "confined" | "confinedStart");
+            if confined && from.is_some() {
+                return Err(MiniError::invalid("`from` is for `run` and `start`"));
+            }
             let background = matches!(call.op.as_str(), "start" | "confinedStart");
             let mut ports = Vec::new();
             let mut cmd = if confined {
@@ -334,6 +370,8 @@ impl Capability for ProcessCap {
                 let (c, own) = in_project(command, &cwd, network, None)?;
                 ports = own;
                 c
+            } else if from.is_some() {
+                tokio::process::Command::new(program)
             } else if command == "mini" {
                 // This program itself: it may not be on PATH.
                 tokio::process::Command::new(std::env::current_exe().map_err(|e| io_err(e, "command"))?)
@@ -361,6 +399,13 @@ impl Capability for ProcessCap {
                 }
                 #[cfg(unix)]
                 cmd.process_group(0);
+            }
+            if from.is_some() {
+                if let Some(path) = path {
+                    cmd.env("PATH", path);
+                }
+                // What is there is run; nothing is fetched to make it run (rustup would install the toolchain a project names).
+                cmd.env("RUSTUP_AUTO_INSTALL", "0");
             }
             // A background start reserves its slot (a placeholder counted as running) under the lock, then spawns
             // without it: simultaneous starts still cannot exceed the cap, and a slow fork/exec does not stall

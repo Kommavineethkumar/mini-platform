@@ -1,0 +1,17 @@
+/* The project's formatter (Labs, projectformat/): its menu and its question, both in a portal, so not under .ed. In the bar it gives way before the save state does. */
+.ed .status .sb.ed-format { flex: 0 1 auto; min-width: 0; }
+.ed .status .sb.ed-format > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ed .status .sb.ed-format svg { flex: none; }
+.ed .status .sb.ed-format[data-held] { color: var(--warn-ink); }
+/* With the branch or Run… beside it, what the file says of itself gives way in a narrow bar. */
+.ed .status:has(.ed-format) { container: ed-bar / inline-size; }
+@container ed-bar (max-width: 600px) { .ed .status:has(:is(.ed-branch, .ed-run)) :is(.sb.lang, .sb.lines, .sb.indent) { display: none; } }
+@container ed-bar (max-width: 460px) { .ed .status:has(.ed-format[data-held]):has(:is(.ed-branch, .ed-run)) .sb.num:not(.sel) { display: none; } }
+.ed.compact .status:has(.ed-format[data-held]) :is(.sb.lang, .sb.lines, .sb.indent) { display: none; }
+.menu-says.ed-format-says { line-height: 1.45; overflow-wrap: anywhere; }
+.ed-format-says b { color: var(--ink); font-weight: var(--fw-semibold); }
+.ed-format-cmd { margin: var(--sp-1) var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill2); color: var(--ink); line-height: 1.5; user-select: text; }
+.ed-format-cmd code { font-family: var(--mono); font-size: var(--fs-meta); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ed-format-ask { display: flex; flex-direction: column; gap: var(--sp-3); }
+.ed-format-ask p { margin: 0; line-height: 1.5; }
+.ed-format-ask b { font-weight: var(--fw-semibold); }

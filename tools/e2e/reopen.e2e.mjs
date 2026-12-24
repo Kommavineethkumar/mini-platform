@@ -94,6 +94,8 @@ async function switchTo(page, name) {
   await until(`the shell shows workspace ${name}`, async () => (await workspaceButton(page).getAttribute("aria-label")) === `Workspace: ${name}. Switch workspace`);
 }
 async function setPanes(page, n) {
+  // The bar has one button, for one pane or two; three has its key.
+  if (n === 3) { await page.keyboard.press("ControlOrMeta+3"); return; }
   await page.getByRole("button", { name: `${n} pane${n > 1 ? "s" : ""}`, exact: true }).click();
 }
 async function openApp(page, name) {
@@ -136,7 +138,7 @@ async function verify(page, W) {
     must(JSON.stringify(s) === JSON.stringify(report.before[tag]), `before ${JSON.stringify(report.before[tag])}, after ${JSON.stringify(s)}`);
   });
   await check(`${tag}: the shell shows ${W.want.mode} panes with every app on screen`, async () => {
-    await until(`"${W.want.mode} panes" pressed`, async () => (await page.getByRole("button", { name: `${W.want.mode} panes`, exact: true }).getAttribute("aria-pressed")) === "true");
+    await until(`${W.want.mode} panes`, async () => (await page.locator("section.pane[data-pane]:visible").count()) === Number(W.want.mode));
     for (const id of report.before[tag].ids) {
       const f = await paneFrame(page, id);
       const box = await (await f.frameElement()).boundingBox();
@@ -187,7 +189,8 @@ try {
   const aTerm = (await waitShape(A.id, A.want)).ids[1];
   const tf = await paneFrame(page, aTerm);
   await tf.locator(".xterm").first().waitFor({ timeout: 20000 });
-  await tf.getByRole("button", { name: /^Split right/ }).click({ timeout: 20000 });
+  await tf.getByRole("button", { name: "More", exact: true }).click({ timeout: 20000 });
+  await tf.getByRole("menuitem", { name: /^Split right/ }).click({ timeout: 20000 });
   await until("Terminal split in two", async () => (await tf.locator(".xterm").count()) >= 2);
   await sleep(2000); // the Editor's session write (500 ms) and Terminal's tab save (300-1200 ms) are debounced
   report.before.e2e = shape(await layoutOf(A.id));

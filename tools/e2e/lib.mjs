@@ -207,6 +207,8 @@ export async function setup({ packageDir, chrome = [] } = {}) {
   const errors = [];
   /** Open app view `app` in the fake shell. Returns { page, frame }. */
   /** `context`: the whole context the app is handed ({ account, org, workspace }) instead of just the real workspace; real host only. */
+  /** Each one opened here is a view of its own, as in Mini: an app may keep what a view was opened for. */
+  let views = 0;
   /** `fresh`: give the view its own browser, for long scripts where one shared headless Chrome may not outlive the run. */
   /** `settings`: the app's saved settings, handed to it in `init` the way Mini's shell does. */
   /** `collab`: the scope of its shared rooms, handed to it the same way. */
@@ -226,7 +228,7 @@ export async function setup({ packageDir, chrome = [] } = {}) {
     // The real host serves no fake shell: borrow the dev host's page (same bridge handshake) for it, pointed at the real workspace.
     // With `settings`, the dev host's own page is served the same way so the app gets them in `init` there too.
     if (host.install || settings || collab) await page.route(`${host.url}/shell*`, (route) => route.fulfill({ contentType: "text/html", body: shellPage(context, host.workspaceId, settings, collab) }));
-    const q = new URLSearchParams({ app, theme, slot, w, h, view, ...(params ? { params: JSON.stringify(params) } : {}) });
+    const q = new URLSearchParams({ app, theme, slot, w, h, view, instance: `i${++views}`, ...(params ? { params: JSON.stringify(params) } : {}) });
     await page.goto(`${host.url}/shell?${q}`);
     const handle = await page.waitForSelector("#frame");
     const frame = await (await handle.elementHandle?.() ?? handle).contentFrame();

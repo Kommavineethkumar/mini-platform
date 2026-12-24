@@ -32,6 +32,7 @@ export const EDIT_KEYS: readonly (readonly [group: string, rows: readonly KeyRow
   ]],
   ["The file", [
     { does: "Save", keys: "Mod+S" },
+    { does: "Format the file", keys: "Shift+Alt+F" },
     { does: "Undo", keys: "Mod+Z" },
     { does: "Redo", keys: "Mod+Y", mac: "Mod+Shift+Z" },
   ]],

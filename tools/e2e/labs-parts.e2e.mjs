@@ -48,7 +48,7 @@ put("src/theme.css", ".card { padding: 8px; }\n@media (max-width: 400px) {\n  .c
 put("package.json", '{\n  "name": "fair",\n  "scripts": { "build": "vite build" },\n  "dependencies": {}\n}\n');
 
 const panel = (f) => f.locator(".qo.parts");
-const openFile = async (f, name) => { await f.locator(`.trow[title="${name}"]`).click(); await f.locator(`.tabs [aria-selected="true"][title="${name}"]`).waitFor(); };
+const openFile = async (f, name) => { await f.locator(`.trow[title="${name}"]`).click(); await f.locator(`.tabs [data-on="true"][title="${name}"]`).waitFor(); };
 const names = (f) => panel(f).locator(".res .n").allTextContents();
 const inSight = (f, text) => f.locator(".cm-line", { hasText: text }).first().evaluate((el) => {
   const l = el.getBoundingClientRect(), p = document.querySelector(".qo.parts")?.getBoundingClientRect(), s = document.querySelector(".cm-scroller").getBoundingClientRect();

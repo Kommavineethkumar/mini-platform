@@ -380,6 +380,7 @@ export type LabId =
   | "commitfiles"
   | "runandfix"
   | "findnames"
+  | "projectformat"
   | "sharefree"
   | "everyonesday"
   | "whatholds"
@@ -3006,6 +3007,13 @@ export const LABS: readonly Lab[] = [
     get sentence() { return `Press F12, or ${keyClick("Mod")} a name, to go to where it is defined; Back in the status bar returns you. You can also give a name a new one in this file, and find any function or heading in the folder.`; },
     get where() { return `Editor: F12 on a name; Quick open (${formatShortcut("Mod+P")}), then "@" and a name`; },
     switch: { kind: "app", app: EDITOR_APP, key: "labsNames" },
+  },
+  {
+    id: "projectformat",
+    name: "Tidy a file the way your project does",
+    sentence: "Lays your file out with the formatter your project names in its own files, such as Prettier, rustfmt or Black, as one Undo step. You can have it done each time you save. The first time in a project it asks you, with the exact command, and nothing is ever installed for you.",
+    get where() { return `Editor: ${formatShortcut("Shift+Alt+F")}, or the formatter's name in the status bar`; },
+    switch: { kind: "app", app: EDITOR_APP, key: "labsFormat" },
   },
   // Agent hub: Memory as a notebook (agent.html). Lives in the Agent app (core/memory/notebook.ts, ui/Notebook.tsx), so the
   // switch is the Agent's own setting. It only narrows: lines whose words came from outside you wait until you keep them.

@@ -27,7 +27,8 @@ const start = async () => { root = document.createElement("div"); document.body.
 const open = async (name: string) => {
   await vi.waitFor(() => expect(root.querySelector(`.trow[title="${name}"]`)).not.toBeNull());
   await act(async () => { must(root.querySelector<HTMLElement>(`.trow[title="${name}"]`)).click(); });
-  await vi.waitFor(() => expect(root.querySelector(`.tabs .tab[data-on="true"][title="${name}"]`)).not.toBeNull());
+  // The first file also loads the text editor, which takes a while on a busy computer.
+  await vi.waitFor(() => expect(root.querySelector(`.tabs .tab[data-on="true"][title="${name}"]`)).not.toBeNull(), { timeout: 8000 });
 };
 const tab = (label: string, set = "View") => [...root.querySelectorAll<HTMLElement>(`[aria-label="${set}"] [role="tab"]`)].find((b) => b.textContent === label);
 const rows = () => [...root.querySelectorAll('.lg [role="treeitem"]')].map((r) => r.getAttribute("aria-label") ?? "");
@@ -48,9 +49,9 @@ it("with the switch off a log is a file like any other", async () => {
   await start(); await open("server.log");
   expect(tab("Log")).toBeUndefined();
   await open("big.log");
-  expect(root.textContent).toContain("is too large to edit here");
+  // Its text, to read (../../src/show/LargeFile.tsx).
+  await vi.waitFor(() => expect(root.querySelector(".ed-large")?.textContent).toContain("too large to edit here"), { timeout: 8000 });
   expect(root.querySelector(".lg")).toBeNull();
-  expect(mocks.fetchBlobRange).not.toHaveBeenCalled();
 });
 it("a .log opens as its entries, Edit shows the text, and nothing is written", async () => {
   await start(); await open("server.log");
@@ -70,6 +71,7 @@ it("a file too large for the text editor opens, with only the rows in view in th
   await vi.waitFor(async () => { await settle(); expect(root.querySelector('.lg [role="treeitem"]')?.getAttribute("aria-setsize")).toBe("9000"); }, { timeout: 8000 });
   expect(rows().length).toBeLessThan(80);
   expect(root.textContent).not.toContain("too large");
+  expect(root.querySelector(".ed-large")).toBeNull();
   expect(mocks.read.mock.calls.some(([p]) => String(p).endsWith("big.log"))).toBe(false);
 });
 it("a .txt is offered as a log only when its lines are one, and opens as text", async () => {

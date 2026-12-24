@@ -2,14 +2,17 @@
 /** biome-ignore-all lint/a11y/useKeyWithClickEvents: every key is handled on the field that has the focus */
 // Every language the Editor has colours for, to pick another one for this file: type a few letters, Enter takes the row.
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
-import { Icon, Popover } from "@mini/kit/src/components";
+import { Button, Icon, Popover } from "@mini/kit/src/components";
 import { fuzzy } from "../fuzzy";
 import { LANG_LABEL, type Lang, langNamed } from "../paths";
+import { type Ending, isMixed } from "../show/endings";
 import "./langs.css";
 
+/** What there is to say of the file's lines, and to put right. `ends` is null and `cut` false for most files: then nothing shows. */
+export interface FileLines { ends: string | null; ending: Ending | undefined; cut(): boolean; onEnding(eol: "\n" | "\r\n"): void; onEnd(): void }
 interface Row { lang: Lang; label: string; sub?: string }
 
-export function LangMenu({ x, y, lang, own, onPick, onClose }: { x: number; y: number; lang: Lang; own: Lang; onPick: (lang: Lang) => void; onClose: () => void }) {
+export function LangMenu({ x, y, lang, own, lines, onPick, onClose }: { x: number; y: number; lang: Lang; own: Lang; lines: FileLines; onPick: (lang: Lang) => void; onClose: () => void }) {
   const [q, setQ] = useState("");
   const id = useId(), list = useRef<HTMLDivElement>(null), composing = useRef(false);
   const all = useMemo((): Row[] => {
@@ -29,6 +32,8 @@ export function LangMenu({ x, y, lang, own, onPick, onClose }: { x: number; y: n
   const [i, setI] = useState(() => (all[0]?.sub ? 0 : Math.max(0, all.findIndex((r) => r.lang === lang))));
   const at = Math.min(i, rows.length - 1), row = rows[at];
   useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }); }, [at, rows]);
+  const [cut] = useState(lines.cut), { ends, ending } = lines, mixed = !!ending && isMixed(ending);
+  const then = (fn: () => void) => () => { onClose(); fn(); };
   const pick = (r: Row | undefined) => { if (r) { onPick(r.lang); onClose(); } };
   const key = (e: KeyboardEvent) => {
     if (composing.current || e.isComposing) return;
@@ -49,6 +54,12 @@ export function LangMenu({ x, y, lang, own, onPick, onClose }: { x: number; y: n
           ))}
           {!rows.length && <p class="lang-none" role="status">No language matches.</p>}
         </div>
+        {(ends || cut) && <div class="lang-file">
+          {ends && <><p>{ends}. Save the file with</p>
+            <span>{(mixed || !ending?.lf) && <Button size="sm" label="Save with Unix (LF) line endings" onClick={then(() => lines.onEnding("\n"))}>Unix (LF)</Button>}
+              {(mixed || !ending?.crlf) && <Button size="sm" label="Save with Windows (CRLF) line endings" onClick={then(() => lines.onEnding("\r\n"))}>Windows (CRLF)</Button>}</span></>}
+          {cut && <><p>The last line has no line break after it</p><span><Button size="sm" onClick={then(lines.onEnd)}>Add one</Button></span></>}
+        </div>}
       </div>
     </Popover>
   );

@@ -1,0 +1,10 @@
+/* A file shown rather than edited (show/): a picture, an SVG under Preview, a large text to read. */
+.ed .ed-show > .pv { height: 100%; }
+.ed .pv > .preview-meta { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex: none; padding: 0 var(--sp-3); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
+.ed .ed-large { display: flex; flex-direction: column; }
+.ed .ed-large-note { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex: none; padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
+.ed .ed-large-note p { flex: 1; margin: 0; line-height: 1.45; }
+.ed .pv > .preview-meta .pv-line { flex: 1; }
+.ed .ed-large-note button, .ed .pv > .preview-meta button { flex: none; }
+.ed .ed-large-text { flex: 1; min-height: 0; }
+.ed .ed-large-text .cm-editor { height: 100%; }

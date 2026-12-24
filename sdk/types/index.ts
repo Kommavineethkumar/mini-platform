@@ -1404,7 +1404,11 @@ export type { EngineActionRequest, EngineActionResult, BrowserTabDrag, TabDragSt
 export interface ProcessInput {
   command: string; args?: string[]; cwd?: string; stdin?: string; timeoutMs?: number;
   context?: { workspace?: string; project?: string };
+  /** Whose copy of the program: the project's own (the grant must say `projectPrograms: true`) or this computer's. */
+  from?: "project" | "computer";
 }
+/** host.process find `{commands, cwd?}`: looks for programs of the allowlist and starts none. `folder` is `cwd` as the disk has it. */
+export interface ProcessFound { folder: string; found: { command: string; project: string | null; projectOutside: boolean; computer: string | null }[] }
 export interface ProcessTaskStatus {
   state: "running" | "exited" | "killed" | "timed_out";
   exitCode?: number | null; startedAt: number; endedAt?: number | null;

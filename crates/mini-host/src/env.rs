@@ -73,6 +73,10 @@ impl HostEnv for HostEnvImpl {
             && matches!(self.state.store.workspace_get(&context.workspace), Ok(Some(ws)) if ws.folder.is_none())
     }
 
+    fn program_path(&self) -> Option<std::ffi::OsString> {
+        std::env::join_paths(crate::shell_env::effective_path()).ok()
+    }
+
     fn downloads_dir(&self) -> Option<PathBuf> {
         known_downloads_dir()
     }

@@ -402,6 +402,149 @@ async fn timeout_kills_the_process_tree_on_windows() {
     panic!("the grandchild ping is still running ({left} found)");
 }
 
+/// A project with a formatter of its own, a computer with another copy of it, and a folder that is neither.
+#[cfg(unix)]
+mod whose_program {
+    use super::*;
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    use std::path::{Path, PathBuf};
+
+    fn script(path: &Path, says: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, format!("#!/bin/sh\necho {says} \"$@\"\ncat\n")).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    struct Place {
+        _tmp: tempfile::TempDir,
+        root: PathBuf,
+        ws: PathBuf,
+        env: Arc<FakeEnv>,
+    }
+    fn place() -> Place {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let ws = root.join("ws");
+        std::fs::create_dir_all(ws.join("packages/app/src")).unwrap();
+        script(&root.join("bin/tidy"), "computer");
+        let env = FakeEnv::new(root.join("p"), Some(ws.clone()));
+        *env.path.lock().unwrap() = Some(std::env::join_paths([root.join("bin"), "/usr/bin".into(), "/bin".into()]).unwrap());
+        Place { _tmp: tmp, root, ws, env }
+    }
+    fn grant() -> Value {
+        json!({"commands": ["tidy", "../tidy", "pwd"], "roots": ["${workspace}"], "projectPrograms": true})
+    }
+    async fn call(p: &Place, op: &str, args: Value, cons: Value) -> MiniResult<Value> {
+        call_cap(&p.env, &ProcessCap::default(), Some("dev.p"), "w", op, args, cons).await
+    }
+    async fn find(p: &Place, cwd: &str, cons: Value) -> Value {
+        call(p, "find", json!({"commands": ["tidy"], "cwd": cwd}), cons).await.unwrap()["found"][0].clone()
+    }
+    fn reason(e: &MiniError) -> String {
+        e.detail.as_ref().and_then(|d| d["reason"].as_str()).unwrap_or_default().to_string()
+    }
+
+    #[tokio::test]
+    async fn the_nearest_copy_a_project_has_is_found_and_run_with_the_text_it_is_given() {
+        let p = place();
+        script(&p.ws.join("node_modules/tidy/cli.js"), "top");
+        std::fs::create_dir_all(p.ws.join("node_modules/.bin")).unwrap();
+        symlink("../tidy/cli.js", p.ws.join("node_modules/.bin/tidy")).unwrap();
+        let app = "${workspace}/packages/app";
+        let f = find(&p, app, grant()).await;
+        assert_eq!(f, json!({"command": "tidy", "project": "../../node_modules/.bin/tidy", "projectOutside": false, "computer": p.root.join("bin/tidy")}));
+        let r = call(&p, "run", json!({"command": "tidy", "args": ["--stdin", "a b"], "cwd": app, "from": "project", "stdin": "text"}), grant()).await.unwrap();
+        assert_eq!(r["stdout"], "top --stdin a b\ntext");
+        // One nearer by comes first, also one of a Python project.
+        script(&p.ws.join("packages/app/.venv/bin/tidy"), "near");
+        assert_eq!(find(&p, "${workspace}/packages/app/src", grant()).await["project"], "../.venv/bin/tidy");
+        let r = call(&p, "run", json!({"command": "tidy", "cwd": app, "from": "project"}), grant()).await.unwrap();
+        assert_eq!(r["stdout"], "near\n");
+        // And the computer's is still there to be asked for by name.
+        let r = call(&p, "run", json!({"command": "tidy", "cwd": app, "from": "computer"}), grant()).await.unwrap();
+        assert_eq!(r["stdout"], "computer\n");
+    }
+
+    #[tokio::test]
+    async fn a_projects_program_needs_a_grant_that_says_so() {
+        let p = place();
+        script(&p.ws.join("node_modules/.bin/tidy"), "project");
+        for cons in [json!({"commands": ["tidy"], "roots": ["${workspace}"]}), json!({"commands": ["tidy"], "roots": ["${workspace}"], "projectPrograms": "yes"})] {
+            let e = call(&p, "run", json!({"command": "tidy", "from": "project"}), cons.clone()).await.unwrap_err();
+            assert_eq!((e.code, reason(&e).as_str()), (ErrorCode::Forbidden, "project_programs_not_allowed"));
+            let e = call(&p, "start", json!({"command": "tidy", "from": "project"}), cons.clone()).await.unwrap_err();
+            assert_eq!(e.code, ErrorCode::Forbidden);
+            assert_eq!(find(&p, "${workspace}", cons).await["project"], Value::Null, "what may not run is not offered");
+        }
+        // Without folders to stay in there is no project.
+        let e = call(&p, "run", json!({"command": "tidy", "from": "project"}), json!({"commands": ["tidy"], "projectPrograms": true})).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden);
+        // Nothing changed for a call that does not say whose: the plain name, never the project's.
+        let e = call(&p, "run", json!({"command": "tidy", "from": "anyone"}), grant()).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidInput);
+        // A program held to one folder is looked for by its own rules, so saying whose there is refused, not passed over.
+        let e = call(&p, "confined", json!({"command": "tidy", "cwd": "${workspace}", "from": "project"}), grant()).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidInput);
+    }
+
+    #[tokio::test]
+    async fn a_link_that_leads_out_of_the_folder_is_refused() {
+        let p = place();
+        script(&p.root.join("elsewhere/tidy"), "elsewhere");
+        std::fs::create_dir_all(p.ws.join("node_modules/.bin")).unwrap();
+        symlink(p.root.join("elsewhere/tidy"), p.ws.join("node_modules/.bin/tidy")).unwrap();
+        assert_eq!(find(&p, "${workspace}", grant()).await["projectOutside"], true);
+        let e = call(&p, "run", json!({"command": "tidy", "from": "project"}), grant()).await.unwrap_err();
+        assert_eq!((e.code, reason(&e).as_str()), (ErrorCode::Forbidden, "program_outside"));
+        // The whole folder a link, as a shared node_modules would be.
+        std::fs::remove_dir_all(p.ws.join("node_modules")).unwrap();
+        script(&p.root.join("shared/.bin/tidy"), "shared");
+        symlink(p.root.join("shared"), p.ws.join("node_modules")).unwrap();
+        let e = call(&p, "run", json!({"command": "tidy", "from": "project"}), grant()).await.unwrap_err();
+        assert_eq!(reason(&e), "program_outside");
+        // A copy above the granted folder is not looked at.
+        std::fs::remove_file(p.ws.join("node_modules")).unwrap();
+        script(&p.root.join("node_modules/.bin/tidy"), "above");
+        let f = find(&p, "${workspace}/packages/app", grant()).await;
+        assert_eq!((&f["project"], &f["projectOutside"]), (&Value::Null, &json!(false)));
+        let e = call(&p, "run", json!({"command": "tidy", "from": "project"}), grant()).await.unwrap_err();
+        assert_eq!((e.code, reason(&e).as_str()), (ErrorCode::NotFound, "command_missing"));
+    }
+
+    #[tokio::test]
+    async fn only_listed_names_are_looked_for_and_none_of_them_is_a_way_to_another_folder() {
+        let p = place();
+        script(&p.ws.join("node_modules/tidy"), "beside");
+        script(&p.ws.join("node_modules/.bin/other"), "other");
+        for (op, args) in [("find", json!({"commands": ["tidy", "other"]})), ("run", json!({"command": "other", "from": "project"}))] {
+            assert_eq!(call(&p, op, args, grant()).await.unwrap_err().code, ErrorCode::Forbidden, "{op}");
+        }
+        // Even one that a careless manifest lists with a path in it.
+        for from in ["project", "computer"] {
+            assert_eq!(call(&p, "run", json!({"command": "../tidy", "from": from}), grant()).await.unwrap_err().code, ErrorCode::NotFound);
+        }
+        for bad in [json!([]), json!("tidy"), json!([1]), Value::Null] {
+            assert_eq!(call(&p, "find", json!({"commands": bad}), grant()).await.unwrap_err().code, ErrorCode::InvalidInput);
+        }
+        assert_eq!(call(&p, "find", json!({"commands": ["tidy"], "cwd": ".."}), grant()).await.unwrap_err().code, ErrorCode::Forbidden);
+    }
+
+    #[tokio::test]
+    async fn this_computers_program_is_never_one_that_lies_where_it_is_started() {
+        let p = place();
+        std::fs::remove_file(p.root.join("bin/tidy")).unwrap();
+        script(&p.ws.join("tidy"), "planted");
+        *p.env.path.lock().unwrap() = Some(".:/usr/bin:node_modules/.bin:/bin".into());
+        assert_eq!(find(&p, "${workspace}", grant()).await["computer"], Value::Null);
+        let e = call(&p, "run", json!({"command": "tidy", "from": "computer"}), grant()).await.unwrap_err();
+        assert_eq!((e.code, reason(&e).as_str()), (ErrorCode::NotFound, "command_missing"));
+        // A file nobody may run is not a program.
+        std::fs::create_dir_all(p.ws.join("node_modules/.bin")).unwrap();
+        std::fs::write(p.ws.join("node_modules/.bin/tidy"), "text").unwrap();
+        assert_eq!(find(&p, "${workspace}", grant()).await["project"], Value::Null);
+    }
+}
+
 /// A held program that keeps running: it changes only its folder, and gets ports of its own for itself and what it starts.
 #[cfg(target_os = "linux")]
 #[tokio::test]

@@ -406,6 +406,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   commitfiles: "Read what changed since the last commit, tick what goes in, and commit it.",
   runandfix: "Run your tests from the file you write in, and step through what failed.",
   findnames: "Press a name in code to go to where it is defined, or see everywhere it is used.",
+  projectformat: "Your project's own formatter lays out the file, with one key or as you save.",
   // Widgets
   widgetglance: "One key shows all your widgets over what you are doing, with their buttons working.",
   // Schedule

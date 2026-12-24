@@ -24,6 +24,7 @@ pub mod net;
 pub mod notify;
 pub mod notify_live;
 pub mod process;
+mod programs;
 pub mod pty;
 #[cfg(unix)]
 pub mod pty_host;

@@ -190,6 +190,16 @@ export const Tree = memo(function Tree(p: Props) {
     if (row) row.focus();
     else { next.current = { path, scroll: true }; setAt(path); }
   };
+  // The row of the file that came to the front is brought into sight, once, when the folders above it have been read. It is the
+  // Tab stop then, so it is drawn however long the tree is.
+  const owed = useRef<string | null>(null), last = useRef<string | null>(null);
+  if (last.current !== p.active) { last.current = p.active; owed.current = p.active; }
+  useEffect(() => {
+    const row = owed.current === null ? null : rowOf(owed.current);
+    if (!row) return;
+    owed.current = null;
+    row.scrollIntoView?.({ block: "nearest" });
+  });
   return <div ref={box} class="tree" role="tree" aria-label="Files" onKeyDown={onKey}
     onFocusIn={e => { const path = (e.target as HTMLElement).dataset.path; if (path) setAt(path); }} data-mini-region="file-tree/list" data-mini-region-label="File list"><Level dir="" depth={0} at={0} p={{ ...p, stop, win, sizes }} /></div>;
 });
