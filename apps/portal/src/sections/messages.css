@@ -228,6 +228,15 @@ button.msg-card:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 @media (prefers-reduced-motion: reduce) { .msg-add { transition: none; } }
 :root[data-motion="reduced"] .msg-add, :root[data-motion-off] .msg-add { transition: none; }
 
+/* One's own message as a box to write in (ChangeMessage.tsx), and what stands for one taken back. */
+.msg-edit { display: flex; flex-direction: column; gap: var(--sp-15); width: min(560px, 100%); }
+.msg-item[data-mine] .msg-edit { margin-left: auto; }
+.msg-edit textarea { width: 100%; height: auto; min-height: calc(var(--field-h) * 1.6); padding-block: var(--sp-2); resize: vertical; max-height: calc(40 * var(--dvh)); font-size: var(--field-fs); }
+.msg-edit-actions { display: flex; align-items: center; gap: var(--sp-15); }
+.msg-edit-gap { flex: 1; }
+.msg-item[data-gone] .msg-who { color: var(--ink2); }
+.msg-item[data-gone] .msg-body, .msg-item[data-gone][data-mine] .msg-body { background: transparent; box-shadow: inset 0 0 0 1px var(--hair2); color: var(--ink2); font-size: var(--fs-sm); }
+
 /* The marks on a message (MessageMarks.tsx): one small pill each, yours washed. */
 .msg-marks { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: var(--sp-05) 0 0; padding: 0; list-style: none; }
 .msg-item[data-mine] .msg-marks { justify-content: flex-end; }

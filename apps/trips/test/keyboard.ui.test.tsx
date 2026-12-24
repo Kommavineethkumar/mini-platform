@@ -167,3 +167,15 @@ it("keeps the keyboard in the list after a trip is deleted", async () => {
   expect(has("Later three")).toBe(false);
   expect(document.activeElement).not.toBe(document.body);
 });
+
+describe("moving something on the plan", () => {
+  it("starts on the first day when the menu shows the days", async () => {
+    const id = await tuscany("2027-05-14", "2027-05-17");
+    await run("trips.plan.add.v1", { trip: id, text: "Lunch", day: "2027-05-14" });
+    await mount({ trip: id });
+    await press("More for Lunch");
+    await press("Move to another day");
+    expect(document.activeElement?.getAttribute("role")).toBe("menuitem");
+    expect(focused()).toMatch(/15 May/);
+  });
+});

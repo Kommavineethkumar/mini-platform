@@ -1,44 +1,33 @@
-// What Creative makes of words and pages from any app (sentIn.ts), and what the recap's What next sends (nextJobs.ts).
-import { describe, expect, it, vi } from "vitest";
-import { parseIntentBack } from "@mini/sdk";
-import { readSent, type SentIn } from "@mini/kit";
-import { TAKE_LIMITS } from "../src/handoff";
-import { boardOf, voteId, type Card, type Entry, type Item } from "../src/model";
-import { openSource, readSentOffer, sourceLabel } from "../src/sentIn";
+// What Creative makes of words and pages from any app (arrivals.ts), and what the recap's What next sends (nextJobs.ts).
+import { describe, expect, it } from "vitest";
+import { parseIntentBack, SESSION_CARDS_LIMITS } from "@mini/sdk";
+import { readSent } from "@mini/kit";
+import { fromLine, sentArrival, sentProblem } from "../src/arrivals";
+import { boardOf, LIMITS, voteId, type Card, type Entry, type Item } from "../src/model";
 import { followUpShare, NEXT_LIMITS, recapShare, taskCards, tasksShare, weekOn } from "../src/nextJobs";
 
-const sent = (data: Record<string, unknown>, intent = "share.text", from = "dev.mini.voice"): SentIn => { const r = readSent({ intent, data, from }, parseIntentBack); if (!r?.ok) throw new Error("refused"); return r.value; };
+const sent = (data: Record<string, unknown>) => { const p = { intent: "share.text", data, from: "dev.mini.voice" }, r = readSent(p, parseIntentBack); if (!r?.ok) throw new Error("refused"); return sentArrival(r.value, p); };
 const by = { id: "u1", name: "Rico" }, amy = { id: "u2", name: "Amy" };
 const card = (id: string, lane: string, text: string, o: Partial<Card> = {}): Entry<Item> => ({ id, value: { t: "card", text, lane, by, at: Number(id.slice(1)), ...o } });
 const vote = (c: string, who = amy): Entry<Item> => ({ id: voteId(c, who.id), value: { t: "vote", card: c, by: who, at: 99 } });
 const S = (kind: "meeting" | "brainstorm" | "build" | "review") => ({ session: "s1", title: "Offsite\nideas", kind });
 
-describe("a session about what was sent", () => {
-  it("starts with a card per item and paragraph, inside a card's limits", () => {
-    const o = readSentOffer(sent({ text: `# Standup\n- [x] Shipped\n- ${"x".repeat(5000)}\n\nA thought.` }), "s12345678");
-    expect(o).toMatchObject({ title: "Standup", kind: "brainstorm", left: 0, sent: { name: "Voice", app: "dev.mini.voice" } });
-    expect(o.cards.map((c) => c.length <= TAKE_LIMITS.card)).toEqual([true, true, true]);
-    expect([o.cards[0], o.cards[2]]).toEqual(["Done: Shipped", "A thought."]);
+describe("a session's cards from what was sent", () => {
+  it("are one per item and paragraph, inside a card's limits", () => {
+    const o = sent({ text: `# Standup\n- [x] Shipped\n- ${"x".repeat(5000)}\n\nA thought.` });
+    expect(o).toMatchObject({ title: "Standup", left: 0, shortened: 1, from: "Voice", icon: "mic" });
+    expect(o.cards.map((c) => c.text.length <= LIMITS.text)).toEqual([true, true, true]);
+    expect([o.cards[0]?.text, o.cards[2]?.text]).toEqual(["Done: Shipped", "A thought."]);
   });
-  it("counts what did not fit in a huge send", () => {
-    const o = readSentOffer(sent({ text: "- a\n".repeat(200_000) }), "s12345678");
-    expect(o.cards).toHaveLength(TAKE_LIMITS.cards);
+  it("count what did not fit in a huge send", () => {
+    const o = sent({ text: "- a\n".repeat(200_000) });
+    expect(o.cards).toHaveLength(SESSION_CARDS_LIMITS.cards);
     expect(o.left).toBeGreaterThan(0);
-    expect(o.title).toBe("Text from Voice");
+    expect(fromLine(o)).toBe("From Voice");
   });
-  it("reads words that are only an address as a page, and drops an address no card can hold", () => {
-    const only = readSentOffer(sent({ text: "https://example.com/a" }), "s12345678");
-    expect(only).toMatchObject({ title: "example.com", cards: ["example.com\nhttps://example.com/a"], sent: { url: "https://example.com/a" } });
-    expect(sourceLabel(only.sent)).toBe("Open example.com");
-    expect(readSentOffer(sent({ url: `https://example.com/${"a".repeat(1000)}`, title: "Long" }, "share.url"), "s12345678").cards).toEqual(["Long"]);
-  });
-  it("opens the way back only in the app the host named", async () => {
-    const host = { openView: vi.fn(), send: vi.fn(async () => ({ ok: true })) };
-    const o = readSentOffer(sent({ text: "a", back: { app: "evil.app", view: "main", params: { id: 1 } } }, "share.text", "acme.crm"), "s12345678");
-    expect(sourceLabel(o.sent)).toBe("Open it");
-    await openSource(o.sent, host);
-    expect(host.openView).toHaveBeenCalledWith({ app: "acme.crm", view: "main", params: { id: 1 } });
-    expect(await openSource({ name: null, url: "https://a.example/" }, { ...host, send: async () => { throw new Error("No."); } })).toBe("It could not be opened: No.");
+  it("say why a send cannot be used", () => {
+    expect(sentProblem("link", "Notes")).toBe("Creative takes web pages only, so what Notes sent was not offered.");
+    expect(sentProblem("empty", null)).toBe("There were no words in what the other app sent.");
   });
 });
 
@@ -53,6 +42,12 @@ describe("What next", () => {
       title: "Offsite ideas", back: { view: "main", params: { session: "s1" } },
       text: "Brainstorm · 24 December 2026 · 5 cards · 3 votes\n\n## Ideas\n\n- Question: Lisbon (1 vote)\n- Hack week\n- [ ] Call Sam\n\n## Decided\n\n- Set a budget (2 votes)\n- Book the venue\n",
     });
+  });
+  it("names the page a card came from, and no other source", () => {
+    const b = boardOf([card("c1", "ideas", "Latency", { source: { app: "dev.mini.browser", ref: { kind: "page", url: "https://www.example.com/a" } } }), card("c2", "ideas", "Plan", { source: { app: "dev.mini.notes", back: { view: "main", params: { noteId: "n1" } } } })], "brainstorm", "u1");
+    const text = String((recapShare(S("brainstorm"), b, false, "today").data as { text: string }).text);
+    expect(text).toContain("- Latency ([example.com](https://www.example.com/a))\n- Plan\n");
+    expect(text).not.toContain("n1");
   });
   it("veils a board handed to it unveiled", () => {
     const all = [recapShare(S("brainstorm"), board, true, "today"), tasksShare(S("brainstorm"), taskCards("brainstorm", board, true)), followUpShare(S("brainstorm"), board, true, AT)];

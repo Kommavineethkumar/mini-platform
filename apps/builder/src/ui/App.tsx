@@ -122,6 +122,7 @@ import type { TeamAsk } from "../core/teamAsks";
 import type { OwnVersion } from "./TeamAppView";
 import { beforePublish } from "../core/teamAnswers";
 import { askedSince, changeAsk, openComments } from "../core/teamTodo";
+import { reworded, type TeamWords, wordsAsk } from "../core/teamWords";
 import { withoutHanded } from "../core/teamHand";
 import { teamKeyFor } from "../core/app/team";
 import { otherPreferred } from "../core/teamPicks";
@@ -1280,6 +1281,23 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setProblem(e instanceof Error ? e.message : String(e));
     }
   };
+  /** Words that a teammate suggests go into the page as they are, one after the other when several are pressed. False: the page has no
+   *  such words any more, or a change is being made to it. */
+  const wordsLast = useRef<Promise<unknown>>(Promise.resolve());
+  const putWords = (w: TeamWords): Promise<boolean> => {
+    const put = async () => {
+      const base = currentDraft.current, html = base?.app && !runCtl.current ? reworded(base.app.html, w) : null;
+      if (!base?.app || html === null) return false;
+      const app = await commit(base.app, { html, ask: wordsAsk(w), say: RETEXT_SAY, status: "done" });
+      if (currentDraft.current !== base || runCtl.current) return false;
+      setProblem(undefined);
+      update(withApp(base, app));
+      return true;
+    };
+    const next = wordsLast.current.then(put, put);
+    wordsLast.current = next;
+    return next;
+  };
   const stop = () => {
     const ctl = runCtl.current;
     runCtl.current = null;
@@ -1562,8 +1580,18 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     } catch (e) { if (first) await team?.leaveWork(c.id).catch(() => {}); throw e; }
     const asked = currentDraft.current?.app;
     // Gone on with: what was asked for already is not asked for twice.
+    if (first && c.words && await putWords(c.words)) { setSide("chat"); return; }
     if (first || !askedSince(asked, { number: 1, version: "" }, [c]).size) { setSide("chat"); fillBox(changeAsk([c])); }
   };
+  /** A comment on the person's own app goes into the box, as a change to ask for. */
+  const changeTeam = (c: TeamComment) => { setTeamKey(null); setTeamDialog(null); setSide("chat"); fillBox(changeAsk([c])); };
+  /** What it suggests to say goes straight in. Where that isn't in the page as it was, it is a change like any other. */
+  const wordsIn = async (c: TeamComment) => {
+    if (runCtl.current) throw new Error("Builder is still making a change to this app. Do this when that is done.");
+    if (!c.words || !(await putWords(c.words))) changeTeam(c);
+  };
+  /** The comments whose words the app has, since the version that the team knows. */
+  const worded = teamUi.card ? askedSince(draft.app, teamUi.card, teamUi.comments.filter((c) => c.words && !c.done)) : undefined;
   const handOver = async (note: string) => {
     const d = currentDraft.current, key = teamUi.card?.key;
     if (key && d?.app) await team?.offerHand(key, note, teamKeyFor(d, (await import("../core/app/surfaces")).surfacesOf(d.app.html)));
@@ -2127,7 +2155,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       <div ref={screenRef} class={`bd bd-working${embedded ? " embedded" : ""}`}>
         {teamViewMod && team
           ? <teamViewMod.TeamAppView key={teamKey} team={team} appKey={teamKey} together={teamWith && teamKey === teamLook} theme={theme} back={teamParent?.name ?? (atStart ? "Apps" : "Back")} onBack={() => setTeamKey(teamParent?.key ?? null)} onCopy={copyTeamApp} onCarry={carryTeamApp} onDo={doComment} onOpen={setTeamKey} own={ownVersion} {...(!atStart && originBase && !originBehind && originBase.app === teamKey ? { copy: originBase } : {})} {...(apps && !apps.some((a) => team.keyOf(a.id) === teamKey) ? { onStop: (a: TeamApp) => team.takeBack(a.key) } : {})} onUse={(from, page, both) => (from.of ? takeSuggested : takeNewer)(from, page, both)}
-              {...(!atStart && working && teamUi.card?.key === teamKey ? { onChange: (c: TeamComment) => { setTeamKey(null); setSide("chat"); fillBox(changeAsk([c])); } } : {})} />
+              {...(!atStart && working && teamUi.card?.key === teamKey ? { onChange: changeTeam, onWords: wordsIn, worded } : {})} />
           : <Loading what="Getting your team's apps…" />}
       </div>
     );
@@ -2395,7 +2423,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             behind={Boolean(teamUi.card && draft.app?.turns[draft.app.head]?.sha !== teamUi.card.version)} {...(teamUi.card ? { since: newSince(draft.app, teamUi.card) } : {})} {...(draft.app ? { app: draft.app } : {})} comments={teamUi.comments} answers={teamUi.answers} picks={teamUi.picks} onGoTo={(i) => { setTeamDialog(null); versionTo(i); }} suggested={teamUi.suggested} {...(teamUi.hand ? { hand: teamUi.hand } : {})} {...(teamUi.carries ? { carries: teamUi.carries } : {})}
             onHand={handOver} onKeep={() => (teamUi.card ? team.keepHand(teamUi.card.key) : Promise.resolve())} {...(origin ? { origin: { app: origin, note: whatChanged(draft.app), ...(originNewer && originBase ? { behind: originBase.number } : {}) }, doing } : {})} onTry={(a) => { setTeamDialog(null); if (a.key !== teamUi.card?.key) setTeamKey(a.key); }} canWrite={team.canWrite()} busy={Boolean(running)}
             onShow={showToTeam} {...(teamUi.tell ? { onTell: () => { setTeamDialog(null); teamUi.tell?.(); } } : {})} onSee={(together) => { const key = teamUi.card?.key ?? null; setTeamDialog(null); setTeamLook(key); setTeamWith(Boolean(together)); setTeamKey(key); }} onStop={() => (teamUi.card ? team.takeBack(teamUi.card.key) : Promise.resolve())}
-            onChange={(list: TeamComment[]) => { setTeamDialog(null); askInBox(changeAsk(list)); }}
+            onChange={(list: TeamComment[]) => { setTeamDialog(null); askInBox(changeAsk(list)); }} onWords={wordsIn} worded={worded}
             onDone={(c, done) => team.setDone(c.id, done)} onReply={(c, text) => (teamUi.card ? team.reply(teamUi.card, c, text) : Promise.resolve())} onClose={() => setTeamDialog(null)} />
         )}
         {keysOpen && <KeysDialog onClose={() => setKeysOpen(false)} />}
