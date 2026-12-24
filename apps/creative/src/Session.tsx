@@ -14,7 +14,7 @@ import {
   Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, useAutoChunk, useCollabRoom, useDoorway, useLiveSession, withTrail, type CollabPeerLike, type TrailStop,
 } from "@mini/kit";
 import {
-  appCardSource, boardOf, budgetText, cardIdsOf, endsView, isKind, isLabel, keepViews, KIND_ICON, KIND_LABEL, LABEL_ICON, LABEL_TEXT, LABELS, laneOf, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, nextLabel, oneLine, recapDay, recapOf, recapText, RECAP_LANE_CARDS, RECAP_TOP, removalOf, roomOf, RULES_ID, rulesOf,
+  appCardSource, boardOf, budgetText, cardIdsOf, endsView, isKind, isLabel, keepViews, KIND_ICON, KIND_LABEL, LABEL_ICON, LABEL_TEXT, LABELS, laneOf, LANES, lanesOf, laneText, LIMITS, movedCards, newCards, nextEndsTick, nextLabel, oneLine, recapDay, recapOf, recapText, RECAP_LANE_CARDS, RECAP_TOP, removalOf, roomOf, RULES_ID, rulesOf,
   spentText, STARTERS, tallyOf, topOf, validItem, veil, VOTE_BUDGETS, voteId, votesLeft, votesLeftText, votesUsed, writerOf,
   cardCount, voteCount, votedBy, reactId, stackId, stackNameId, STACK_NAME_MAX, reactionLabel, reactionsOf, REACTION_NAME, REACTIONS, type ReactionKind, type ReactionView, type Board, type Card, type CardAbout, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type VoteRules,
 } from "./model";
@@ -1631,8 +1631,10 @@ export const SAVE_FAILED = "Could not save a file here. Copy the summary instead
 
 const NO_AWARDS: readonly Award[] = [];
 
-const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, onBoard, onApp, ended = false, session, arrive = false, offline = false, veiled = false, awards = NO_AWARDS, themes = NO_THEMES, canVote = false }: {
-  recap: Recap; canCopy: boolean; onCopy: () => Promise<boolean | null>; onSave?: () => boolean; ended?: boolean; session: string; arrive?: boolean; offline?: boolean; veiled?: boolean;
+const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onCopyLane, onSave, onBoard, onApp, ended = false, session, arrive = false, offline = false, veiled = false, awards = NO_AWARDS, themes = NO_THEMES, canVote = false }: {
+  recap: Recap; canCopy: boolean; onCopy: () => Promise<boolean | null>;
+  /** Copies one lane alone, answering as `onCopy` does. */
+  onCopyLane?: (lane: string) => Promise<boolean | null>; onSave?: () => boolean; ended?: boolean; session: string; arrive?: boolean; offline?: boolean; veiled?: boolean;
   /** Put on a board (Canvas) and Make an app from this (Builder): the session's cards to another app (handoff.ts). */
   onBoard?: () => void; onApp?: () => void;
   /** Card reactions (Labs): each reaction's clear favourite, as small awards under the votes. None while votes are hidden. */
@@ -1644,7 +1646,7 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, on
 }) {
   const [open, setOpen] = useState(false);
   const [arriving, setArriving] = useState(() => arrive && motionLevel() === "full");
-  const [said, setSaid] = useState<{ ok: boolean; text: string; copy: boolean } | null>(null);
+  const [said, setSaid] = useState<{ ok: boolean; text: string; copy: boolean; lane?: string } | null>(null);
   const [copiedWidth, setCopiedWidth] = useState<number | null>(null);
   /** Lanes whose cards are all shown, past the first RECAP_LANE_CARDS. */
   const [whole, setWhole] = useState<ReadonlySet<string>>(NONE);
@@ -1700,6 +1702,15 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, on
       try { if (selection?.isCollapsed) selection.selectAllChildren(cols); } catch { /* no selection here */ }
     }
     setSaid({ ok, text: ok ? "Copied" : "Could not copy. Select the text instead.", copy: true });
+  };
+  const copyLane = async (lane: string, title: string) => {
+    if (!onCopyLane) return;
+    const cols = colsRef.current;
+    setSaid(null);
+    setCopiedWidth(null);
+    const ok = await onCopyLane(lane);
+    if (ok === null || !cols || colsRef.current !== cols) return;
+    setSaid({ ok, text: ok ? `Copied ${title}` : "Could not copy. Select the text instead.", copy: false, lane });
   };
   const save = () => {
     if (!onSave) return;
@@ -1770,7 +1781,13 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, on
                     const rest = g.cards.length - RECAP_LANE_CARDS, all = whole.has(g.id);
                     return (
                     <section key={g.id} class="recap-group" aria-label={g.title} style={rowIn(row++)}>
-                      <h4 class="recap-group-head"><span>{g.title}</span><span class="muted recap-group-n">{cardCount(recap.lanes.find((l) => l.id === g.id)?.cards ?? 0)}</span></h4>
+                      <div class="recap-group-head">
+                        <h4><span>{g.title}</span><span class="muted recap-group-n">{cardCount(recap.lanes.find((l) => l.id === g.id)?.cards ?? 0)}</span></h4>
+                        {/* One lane alone: a meeting's actions for a message, without the rest of the summary. */}
+                        {canCopy && onCopyLane && g.cards.length > 0 && (
+                          <IconButton icon={said?.ok && said.lane === g.id ? "check" : "copy"} size={14} label={`Copy ${g.title}`} onClick={() => { void copyLane(g.id, g.title); }} />
+                        )}
+                      </div>
                       {g.cards.length > 0 && (
                         <ol class="recap-items">{(all ? g.cards : g.cards.slice(0, RECAP_LANE_CARDS)).map((c) => <li key={c.id} class="recap-item"><RecapLine c={c} veiled={veiled} /></li>)}</ol>
                       )}
@@ -2553,15 +2570,23 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
 
   // The menu's Copy summary and the recap's Copy as text copy the same outline. Says whether it got to the clipboard,
   // or null when the copy was overtaken (another copy, another room) and should say nothing.
-  const copyRecap = async (): Promise<boolean | null> => {
+  const copyOutline = async (outline: () => string | null): Promise<boolean | null> => {
     if (!room || !canCopy()) return null;
+    const text = outline();
+    if (text === null) return null;
     const scope = room.scope.key, who = me.id, session = opening.session, attempt = ++copyRequest.current;
     const current = () => copyRequest.current === attempt && ctxRef.current.room === room &&
       ctxRef.current.session === session && ctxRef.current.me.id === who &&
       canCopy() && mini.collab.scope().key === scope;
-    const ok = await copyText(summaryText(), current);
+    const ok = await copyText(text, current);
     return current() ? ok : null;
   };
+  const copyRecap = () => copyOutline(summaryText);
+  // One lane alone, from the recap: hidden votes stay hidden in it, as in the summary.
+  const copyLane = (lane: string) => copyOutline(() => {
+    const read = boardOf(entries, kind, me.id);
+    return laneText(veiled ? veil(read) : read, lane);
+  });
   // The summary, as Copy summary and Save as file give it: hidden votes stay hidden in it too.
   const summaryText = () => {
     const read = boardOf(entries, kind, me.id);
@@ -2644,6 +2669,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const copyRecapNow = useRef(copyRecap);
   copyRecapNow.current = copyRecap;
   const onRecapCopy = useCallback(() => copyRecapNow.current(), []);
+  const copyLaneNow = useRef(copyLane);
+  copyLaneNow.current = copyLane;
+  const onRecapCopyLane = useCallback((lane: string) => copyLaneNow.current(lane), []);
 
   // The undo notice yields to an error. A card draft to review stays below it: the draft can wait for as long as the
   // person likes, and must not quietly take Undo away from every card deleted meanwhile.
@@ -3291,7 +3319,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           )}
         </div>
       )}
-      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onSave={onRecapSave} onBoard={onRecapBoard} onApp={onRecapApp} ended={ended} session={opening.session} arrive={wasEmpty.current} offline={offline} veiled={veiled} awards={awards} themes={themes} canVote={!rs.readOnly && !ended} />}
+      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onCopyLane={onRecapCopyLane} onSave={onRecapSave} onBoard={onRecapBoard} onApp={onRecapApp} ended={ended} session={opening.session} arrive={wasEmpty.current} offline={offline} veiled={veiled} awards={awards} themes={themes} canVote={!rs.readOnly && !ended} />}
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? READ_KEYS : CARD_KEYS}</p>}
       {signalRoom && live && playOn && <PlayTray live={live} room={signalRoom} me={me.id} />}
       {room && live && playOn && <PlaySayBox live={live} />}

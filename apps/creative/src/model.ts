@@ -794,15 +794,26 @@ export function recapText(title: string, kind: Kind, board: Board, day: string):
   const head = [KIND_LABEL[kind], day.trim(), tallyOf(board) || "No cards"].filter((s) => s !== "").join(" · ");
   const out = [`# ${oneLine(title, LIMITS.title)}`, "", head];
   for (const { lane, cards } of board.lanes) {
-    out.push("", `## ${lane.title}`, "");
-    if (cards.length === 0) { out.push("No cards."); continue; }
-    const sorted = [...cards].sort(byVotesThenWritten);
-    for (const c of sorted) {
-      const label = isLabel(c.card.label) ? `${LABEL_TEXT[c.card.label]}: ` : "";
-      out.push(`- ${label}${c.card.text.replace(/\s+/g, " ").trim()}${c.votes > 0 ? ` (${voteCount(c.votes)})` : ""}`);
-    }
+    out.push("", ...laneLines(lane, cards));
   }
   return `${out.join("\n")}\n`;
+}
+
+/** One lane of the outline: its heading, then its cards, most votes first, each with its label and votes. */
+function laneLines(lane: Lane, cards: readonly CardView[]): string[] {
+  const head = [`## ${lane.title}`, ""];
+  if (cards.length === 0) return [...head, "No cards."];
+  return [...head, ...[...cards].sort(byVotesThenWritten).map((c) => {
+    const label = isLabel(c.card.label) ? `${LABEL_TEXT[c.card.label]}: ` : "";
+    return `- ${label}${c.card.text.replace(/\s+/g, " ").trim()}${c.votes > 0 ? ` (${voteCount(c.votes)})` : ""}`;
+  })];
+}
+
+/** One lane alone, as it reads in the whole outline: a meeting's actions to paste into a message. Null when the lane is not
+ *  on this board or has no cards. */
+export function laneText(board: Board, lane: string): string | null {
+  const view = board.lanes.find((l) => l.lane.id === lane);
+  return view && view.cards.length > 0 ? `${laneLines(view.lane, view.cards).join("\n")}\n` : null;
 }
 
 /**

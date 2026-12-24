@@ -743,7 +743,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .recap-picks .recap-top { max-width: 60ch; }
 .creative-app .recap-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .creative-app .recap-lanes { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); align-items: start; gap: var(--sp-25) var(--sp-35); }
-.creative-app .recap-group-head { display: flex; justify-content: space-between; gap: var(--sp-2); margin: 0 0 var(--sp-1); padding-bottom: var(--sp-05); border-bottom: 1px solid var(--hair); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.creative-app .recap-group-head { display: flex; align-items: center; gap: var(--sp-1); margin: 0 0 var(--sp-1); padding-bottom: var(--sp-05); border-bottom: 1px solid var(--hair); }
+.creative-app .recap-group-head > h4 { flex: 1; min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+/* The copy button sits in the heading's line without making it taller, so headings of lanes with and without one line up. */
+.creative-app .recap-group-head > .ib { flex: none; margin-block: calc(-1 * var(--sp-1)); }
 .creative-app .recap-group-n { font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .creative-app .recap-items { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); }
 .creative-app .recap-item { display: flex; flex-flow: row wrap; justify-content: space-between; align-items: baseline; gap: var(--sp-05) var(--sp-2); }
