@@ -89,7 +89,7 @@ export interface GlanceAction { appId: string; id: string; label: string; icon?:
 /** A run at work (an Agent run, from the row its app publishes to the sidebar). `line` is the step it is on. */
 export interface GlanceWork { key: string; appId: string; appName: string; title: string; line: string; waiting?: true; canStop?: true }
 /** A chat or session to go back to. */
-export interface GlanceRecent { key: string; appId: string; appName: string; title: string; at?: number }
+export interface GlanceRecent { key: string; appId: string; appName: string; title: string; at?: number; /** One of the Agent's chats: it can go on in the menu bar window. */ here?: true }
 /** The switches of the control panel: what they say now. `dndEnds` is when Do Not Disturb goes off by itself, in words. */
 export type GlanceSwitch = "dnd" | "presenting";
 export interface GlanceSwitches { dnd: boolean; presenting: boolean; dndEnds?: string }
@@ -161,6 +161,8 @@ export type GlanceAct =
   | { kind: "ask"; to: GlanceAskTo; text: string }
   /** The conversation in the menu bar: stop its run, or put it away (it stays in the Agent's own list). */
   | { kind: "chat"; op: "stop" | "clear" }
+  /** Bring a recent chat into the menu bar window and go on in it. */
+  | { kind: "resume"; key: string }
   | { kind: "made"; op: "clear" }
   /** Stop a run listed under Working now. */
   | { kind: "stop"; key: string }
@@ -351,6 +353,7 @@ export function glanceAllows(model: GlanceModel, act: GlanceAct): boolean {
     case "chat": return !!model.chat && (act.op === "stop" ? model.chat.busy === true : !model.chat.busy);
     case "made": return !!model.made && !model.made.busy;
     case "switch": return !!model.switches;
+    case "resume": return !model.chat?.busy && !!model.recent?.some((r) => r.key === act.key && r.here);
     case "stop": return !!model.work?.some((w) => w.key === act.key && w.canStop);
   }
 }
@@ -389,6 +392,7 @@ export function parseGlanceAct(raw: unknown): GlanceAct | null {
     case "chat": return raw.op === "stop" || raw.op === "clear" ? { kind: "chat", op: raw.op } : null;
     case "made": return raw.op === "clear" ? { kind: "made", op: "clear" } : null;
     case "switch": return (raw.name === "dnd" || raw.name === "presenting") && typeof raw.on === "boolean" ? { kind: "switch", name: raw.name, on: raw.on } : null;
+    case "resume": return id(raw.key) ? { kind: "resume", key: raw.key } : null;
     case "stop": return id(raw.key) ? { kind: "stop", key: raw.key } : null;
     default: return null;
   }

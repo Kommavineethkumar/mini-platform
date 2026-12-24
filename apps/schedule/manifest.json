@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -381,6 +381,27 @@
       "type": "boolean",
       "title": "Labs: The day as a river",
       "description": "A River view of one day, running down or across (remembered on this device; a narrow pane runs down): events are stones, check-ins (events of ten minutes or less) float on it as buoys, Team board tasks due that day stand on the bank as flags at their due time (or at the end of the day), free time is open water labelled in plain words, overlaps show as a narrowing, a narrow pane and the Up next widget show the next two islands and the water between them, and you can drop a Team board task into open water to plan it as an Only me block on this device, with an undo. Nobody is invited or told. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFindTime",
+      "type": "boolean",
+      "title": "Labs: Find a time",
+      "description": "While you make or edit an event with people on it, the form offers the next few times of that length on weekdays between 8 AM and 6 PM when nobody on it is busy, and says when someone is busy at the time you chose. A press fills in the start and the end. It goes by the events on this schedule and your own Only me events, whose titles are never shown there; other calendars are not visible to it. Nothing is saved until you save, and nobody is told. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsHoldFocus",
+      "type": "boolean",
+      "title": "Labs: Hold focus time",
+      "description": "In the Week and Day views, one line says how many open stretches of 90 minutes or more are left in the week's working hours (weekdays, 8 AM to 6 PM), around the events you are on. A press holds up to two hours of one as an Only me event called Focus time, with an undo. It stays on this device, nobody is told, and no other event is changed. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsSecondClock",
+      "type": "boolean",
+      "title": "Labs: Second clock",
+      "description": "Choose one more city or time zone and give it a short name: the Week and Day views then show its time beside each hour, and an event says when it is there, with the day when it is another one. Each day is worked out on its own, so half-hour zones and changes of clocks are right. The choice stays on this device. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

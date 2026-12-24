@@ -1,6 +1,7 @@
 # Line up changes (Builder, Labs)
 
-Turned on with the Builder setting `labsLineUp` (also in Settings › Labs). Off by default.
+Turned on with the Builder setting `labsLineUp` (also in Settings › Labs). Off by default. The no-code view (`labsNoCode`)
+brings it too.
 
 ## What it does
 

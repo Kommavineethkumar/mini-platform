@@ -4,7 +4,7 @@
 // task chat, the chat the run is in, and any chat with a run that may not share (a Room, a private tab, Incognito) anywhere in
 // it or under it. What comes back is the person's and Mini's own words, handed over as untrusted data. Tested in
 // test/chat-recall.test.ts.
-import { BRING_SUB_DEPTH, BRING_SUB_RUNS, BRING_WORDS, bringChat, bringRefusal, shareRefusal, subRunIds, type BringWhy } from "./chatBring";
+import { BRING_SUB_DEPTH, BRING_SUB_RUNS, BRING_WORDS, bringChat, bringRefusal, shareRefusal, subRunIds, type BringWhy, type BroughtTurn } from "./chatBring";
 import { scanText, type Injection } from "./guard";
 import { MAX_SEARCH_LIMIT, type AgentStore, type CandidateKeys, type ConversationSearchHit } from "./store";
 import type { Conversation, Run } from "./types";
@@ -83,7 +83,7 @@ export async function readChatWithRuns(store: ChatReader, chatId: string): Promi
 
 /** One earlier chat's newest turns for the model, or why it stays where it is (in `BRING_WORDS`' plain sentences). */
 export type Recalled =
-  | { ok: true; id: string; title: string; updatedAt: number; text: string; cut: boolean }
+  | { ok: true; id: string; title: string; updatedAt: number; text: string; turns: BroughtTurn[]; cut: boolean }
   | { ok: false; why: BringWhy; message: string };
 
 /** Read one earlier chat. `currentId` is the chat the run is in, which is never its own earlier chat. */
@@ -95,7 +95,7 @@ export async function recallRead(store: ChatReader, chatId: string, currentId?: 
   if (!read) return gone("gone");
   const brought = bringChat(read.conv, read.runs, { currentId, max: RECALL_READ_MAX, children: read.children });
   if (!brought.ok) return brought;
-  return { ok: true, id: read.conv.id, title: read.conv.title, updatedAt: read.conv.updatedAt, text: brought.text, cut: brought.cut };
+  return { ok: true, id: read.conv.id, title: read.conv.title, updatedAt: read.conv.updatedAt, text: brought.text, turns: brought.turns, cut: brought.cut };
 }
 
 export interface RecallSearch {
