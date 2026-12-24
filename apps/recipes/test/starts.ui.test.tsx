@@ -71,21 +71,23 @@ it("with no routines there is one list: what suits a schedule first, then what s
   await show();
   expect(document.querySelectorAll(".rc-tab .mini-empty")).toHaveLength(1);
   expect(cards().map((c) => c.textContent)).toEqual([
-    "All my open to-dos in one noteEvery day at 08:00", "Make a note for each meetingWhen an event starts in 10 minutes", "Put new files on your to-do listWhen a file arrives in a folder",
-    "Keep a folder sortedWhen a file arrives in a folder", "Write up each transcriptWhen a transcript arrives in a folder. Uses the Agent", "Add bank files to SpendingWhen a CSV file arrives in a folder",
+    "All my open to-dos in one noteEvery day at 08:00", "Look at my money when I pass my limitWhen you pass your limit for the month", "Make a note for each meetingWhen an event starts in 10 minutes", "Put new files on your to-do listWhen a file arrives in a folder",
+    "Keep a folder sortedWhen a file arrives in a folder", "Write up each transcriptWhen a transcript arrives in a folder. Uses the Agent",
   ]);
   expect(document.querySelectorAll(".rc-tab .btn.primary")).toHaveLength(0);
-  await press("Show 3 more");
-  expect(cards()).toHaveLength(9);
+  await press("Show 4 more");
+  expect(cards()).toHaveLength(10);
   expect(document.activeElement).toBe(cards()[6]);
 });
 
-it("nothing of it shows with the lab off, or where no app it needs is here", async () => {
-  data.recipes = [BUILTIN.find((r) => r.id === "open-todos")];
+it("with the lab off only what happens in the everyday apps shows, and nothing where no app it needs is here", async () => {
+  data.recipes = [BUILTIN.find((r) => r.id === "open-todos"), BUILTIN.find((r) => r.id === "money-this-month")];
   settings = {};
   await show();
-  expect(cards()).toHaveLength(1);
-  expect(document.querySelector(".mini-empty")?.textContent).toContain("Choose one to set its days and time.");
+  expect(cards().map((c) => c.querySelector(".pk-t")?.textContent)).toEqual(["All my open to-dos in one note", "Look at my money when I pass my limit"]);
+  await act(async () => { cards()[1]?.click(); }); await settle();
+  expect(dialog()?.textContent).toContain("You pass your limit for the month");
+  expect((document.querySelector('[role="dialog"] input') as HTMLInputElement).value).toBe("Look at my money when I pass my limit");
   await act(() => render(null, root));
   settings = { labsWhen: true }; data.installed = new Set(["dev.mini.notes"]);
   await show();

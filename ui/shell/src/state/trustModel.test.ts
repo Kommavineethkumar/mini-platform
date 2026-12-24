@@ -521,6 +521,7 @@ describe("copy helpers", () => {
     const s = middleEllipsis("Move the shared workspace Quarterly planning into a folder with everything older than May", 60);
     expect(s).toBe("Move the shared…with everything older than May");
     expect(middleEllipsis("a".repeat(80), 60).length).toBe(60);
+    expect(middleEllipsis("/Users/me/Documents/billing/cards/•••• 4242/statement.pdf", 40)).toContain("•••• 4242"); // hidden numbers keep their dots
     for (let max = 8; max < 88; max++) expect(middleEllipsis("Move the shared workspace Quarterly planning into a folder with everything older than May", max).length).toBeLessThanOrEqual(max);
   });
   it("shows control characters", () => {

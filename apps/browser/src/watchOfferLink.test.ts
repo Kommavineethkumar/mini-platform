@@ -19,7 +19,7 @@ beforeEach(() => { vi.clearAllMocks(); made = [watch()]; call.mockImplementation
 
 it("waits for the page's own words to go, and Stop watching takes the watch away", async () => {
   await watchPage({ ...ASK, words: "sold out" });
-  expect(call.mock.calls[0]?.slice(0, 2)).toEqual([CREATE, { url: ASK.url, tabId: "t", title: "Lamp", ask: 'when it no longer says "sold out"' }]);
+  expect(call.mock.calls[0]?.slice(0, 2)).toEqual([CREATE, { url: ASK.url, tabId: "t", title: "Lamp", ask: 'when it no longer says "sold out"', tell: "notice" }]);
   expect(last()?.[0]).toBe("Mini will tell you when this page no longer says “sold out”.");
   last()?.[1]?.run();
   expect(removed()).toEqual(["w1"]);
@@ -39,6 +39,7 @@ it("says that it is looking when the first look takes a while", async () => {
 it("tells of any change when the page has no words to wait for", async () => {
   await watchPage({ ...ASK, why: "checking" });
   expect(asks()).toEqual([""]);
+  expect(call.mock.calls[0]?.[1]).not.toHaveProperty("tell"); // the summary
   expect(last()?.[0]).toBe("Mini will tell you when something on this page changes.");
 });
 it("tells of any change when Mini, signed in nowhere, doesn't see those words", async () => {

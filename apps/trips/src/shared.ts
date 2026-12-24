@@ -7,7 +7,8 @@ import { suggestDates } from "./dates";
 import { localDay } from "./days";
 import { handOver, takeBack } from "./leaving";
 import { shownOf } from "./team";
-import type { Made, TeamTrips } from "./teamRooms";
+import type { Gone, Past } from "@mini/past";
+import type { Kept, Made, TeamTrips } from "./teamRooms";
 import worker, { type Actions, type TripList, type TripOut, type Undo } from "./worker";
 
 let team: TeamTrips | null = null;
@@ -84,6 +85,8 @@ export interface Sharing {
   share: (codes: boolean) => Promise<void>;
   stop: () => Promise<void>;
   going: (yes: boolean) => Promise<void>;
+  /** What was deleted from the trip on screen, and the way back for everyone. */
+  gone: { past: Past<Kept> | null; there: (of: string) => boolean; back: (item: Gone<Kept>) => Promise<void> };
 }
 export const explain = (e: unknown): string => (e as { message?: string } | null)?.message || "That did not work. Try again.";
 
