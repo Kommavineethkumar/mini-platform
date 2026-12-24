@@ -103,7 +103,7 @@ describe("the review notes list", () => {
     await click(byText("Send 2 comments to agent"));
     expect(h.onSend).toHaveBeenCalledTimes(1);
     expect(h.onSend.mock.calls[0]).toEqual([]);
-    await click(byText("Cancel comments"));
+    await click(byText("Delete unsent comments"));
     expect(h.onClearUnsent).toHaveBeenCalledTimes(1);
   });
 
@@ -132,7 +132,7 @@ describe("the review notes list", () => {
     await show(markSent(notes, snapshotOf(notes), 500));
     expect(root.querySelector('[role="status"]')?.textContent).toBe("1 sent");
     expect(buttons().some((b) => /^Send /.test(b.textContent ?? ""))).toBe(false);
-    expect(byText("Cancel comments")).toBeUndefined();
+    expect(byText("Delete unsent comments")).toBeUndefined();
     expect(byText("Clear sent")).toBeTruthy();
   });
 
@@ -263,7 +263,7 @@ describe("the review notes list", () => {
     expect(root.textContent).toContain("Wait for the run to finish before sending.");
     expect((byLabel("Edit comment on b.ts line 2") as HTMLButtonElement).disabled).toBe(false);
     expect((byLabel("Delete comment on b.ts line 2") as HTMLButtonElement).disabled).toBe(false);
-    expect((byText("Cancel comments") as HTMLButtonElement).disabled).toBe(false);
+    expect((byText("Delete unsent comments") as HTMLButtonElement).disabled).toBe(false);
     await show(queue({}), { sendDisabled: true });
     expect(root.textContent).not.toContain("Wait for the run");
   });
@@ -302,6 +302,20 @@ describe("sending the queue from the Changes pane", () => {
   };
   const status = () => byLabel("Review notes")?.querySelector('[role="status"]')?.textContent;
 
+  it("deletes the unsent comments together, and Undo puts them back in their places", async () => {
+    const before = sentFirst(queue({ text: "Sent" }, { line: 5, text: "First unsent" }, { line: 8, text: "Second unsent" }));
+    reviewNoteQueues.update(key, () => before);
+    await open(pane());
+    await click(byText("Delete unsent comments"));
+    expect(reviewNoteQueues.get(key).map((n) => n.text)).toEqual(["Sent"]);
+    expect(root.textContent).toContain("Deleted 2 unsent comments.");
+    const undo = must(byLabel("Undo deleting the comments"));
+    expect(document.activeElement).toBe(undo);
+    await click(undo);
+    expect(reviewNoteQueues.get(key)).toEqual(before);
+    expect(root.textContent).not.toContain("Deleted 2 unsent comments.");
+  });
+
   it.each([
     ["pending", "typing"], ["pending", "composing"],
     ["sent", "typing"], ["sent", "composing"],
@@ -313,8 +327,8 @@ describe("sending the queue from the Changes pane", () => {
     const isPending = group === "pending";
     const line = isPending ? 8 : 2;
     const noteId = isPending ? "n2" : "n1";
-    const ownClear = isPending ? "Cancel comments" : "Clear sent";
-    const otherClear = isPending ? "Clear sent" : "Cancel comments";
+    const ownClear = isPending ? "Delete unsent comments" : "Clear sent";
+    const otherClear = isPending ? "Clear sent" : "Delete unsent comments";
     await click(byLabel(`Edit comment on src/a.ts line ${line}`));
     const input = byLabel("Edit comment") as HTMLTextAreaElement;
     const original = input.value;
