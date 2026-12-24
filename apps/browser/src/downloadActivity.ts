@@ -37,10 +37,8 @@ export function endedWords(list: readonly Download[]): { title: string; subtitle
 }
 
 export interface DownloadHost {
-  activities: Pick<MiniActivities, "start" | "update" | "end" | "onAction" | "onOpen" | "onDismiss">;
+  activities: Pick<MiniActivities, "start" | "update" | "end" | "onAction" | "onDismiss">;
   cancel(rowId: string): void;
-  /** Open the Downloads list. */
-  open(): void;
   /** Whether the entry is up, so the plain count beside it can step back. */
   shown(on: boolean): void;
 }
@@ -96,7 +94,6 @@ export function followDownloads(host: DownloadHost, id: string): { see(list: rea
   };
   const offs = [
     host.activities.onAction((e) => { if (e.id === id && e.action === CANCEL && cancel) host.cancel(cancel); }),
-    host.activities.onOpen((e) => { if (e.id === id) host.open(); }),
     host.activities.onDismiss((e) => { if (e.id === id) { closed = true; host.shown(false); } }),
   ];
   return {

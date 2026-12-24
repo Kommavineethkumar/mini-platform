@@ -635,7 +635,7 @@ export function Main() {
     let statusShown: string | undefined;
     const entryUp = signal(false);
     if (!standalone) {
-      const follow = followDownloads({ activities: mini.activities, cancel: (id) => { void cancelDownload(id); }, open: () => commandRef.current("browser.downloads"), shown: (on) => { entryUp.value = on; } }, `downloads.${Math.random().toString(36).slice(2, 8)}`);
+      const follow = followDownloads({ activities: mini.activities, cancel: (id) => { void cancelDownload(id); }, shown: (on) => { entryUp.value = on; } }, `downloads.${Math.random().toString(36).slice(2, 8)}`);
       stops.push(effect(() => follow.see(downloads.value)), () => follow.stop());
     }
     if (!standalone) stops.push(effect(() => {

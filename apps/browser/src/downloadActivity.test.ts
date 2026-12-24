@@ -14,9 +14,9 @@ function setup() {
       start: vi.fn(async (s: object) => { calls.push({ op: "start", ...s }); return {} as never; }),
       update: vi.fn(async (id: string, p: object) => { calls.push({ op: "update", id, ...p }); }),
       end: vi.fn(async (id: string, o?: object) => { calls.push({ op: "end", id, ...o }); }),
-      onAction: hook("action"), onOpen: hook("open"), onDismiss: hook("dismiss"),
+      onAction: hook("action"), onDismiss: hook("dismiss"),
     },
-    cancel: vi.fn(), open: vi.fn(), shown: vi.fn(),
+    cancel: vi.fn(), shown: vi.fn(),
   };
   const f = followDownloads(host as never, "downloads.a");
   return { calls, host, f, press: (name: string, action = "", id = "downloads.a") => on[name]?.({ id, action }) };
@@ -73,7 +73,7 @@ describe("downloads in the island", () => {
     expect(t.calls.at(-1)).toMatchObject({ op: "end", final: { title: "1 of 2 downloads did not finish", subtitle: "Open Browser to see why", tint: "warn" }, dismissAfterMs: 15_000 });
   });
 
-  it("Cancel stops the one download, a press opens the list, and a closed entry stays closed", async () => {
+  it("Cancel stops the one download, and a closed entry stays closed", async () => {
     const t = setup(), d = row("a");
     t.f.see([d]);
     await pass(SHOW_AFTER_MS);
@@ -81,8 +81,6 @@ describe("downloads in the island", () => {
     expect(t.host.cancel).not.toHaveBeenCalled();
     t.press("action", "cancel");
     expect(t.host.cancel).toHaveBeenCalledWith("a");
-    t.press("open");
-    expect(t.host.open).toHaveBeenCalledTimes(1);
     t.press("dismiss");
     await pass(120_000);
     expect(t.calls).toHaveLength(1);
