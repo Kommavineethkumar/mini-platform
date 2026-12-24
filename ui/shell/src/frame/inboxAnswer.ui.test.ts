@@ -69,6 +69,24 @@ it("shows what was said, and sends a reply that names whoever said it", async ()
   expect(document.activeElement).toBe(row("n1"));
 });
 
+it("shows what was said around it once Reply is pressed, and only then", async () => {
+  const line = (id: string, seq: number, from: string, body: string) => ({ ...wrote, id, seq, from, body });
+  const all = [line("ms_1", 9, "user:ana", "@{user:u} is 3 PM fine?"), line("ms_0", 8, "user:u", "I can do any day"), line("ms_2", 10, "user:ana", "Or 4")];
+  const was = portal;
+  portal = (method, path, body) => (method === "GET" && path.includes("/messages") ? { messages: all } : was(method, path, body));
+  await show(said("n1", "@{user:u} is 3 PM fine?", 10));
+  expect(calls).toEqual([]);
+  act(() => must(button(row("n1"), "Reply")).click());
+  await settle();
+  const talk = must(row("n1").querySelector(".inbox-talk"));
+  expect([...talk.children].map((l) => l.textContent)).toEqual(["You I can do any day", "Ana Diaz @you is 3 PM fine?", "Ana Diaz Or 4"]);
+  expect(talk.querySelector("[aria-current]")?.textContent).toContain("is 3 PM fine?");
+  expect(row("n1").querySelector(".inbox-said")).toBeNull();
+  await press(must(row("n1").querySelector("textarea")), "Escape");
+  expect(row("n1").querySelector(".inbox-talk")).toBeNull();
+  expect(row("n1").querySelector(".inbox-said")?.textContent).toBe("is 3 PM fine?");
+});
+
 it("writing in a row is only writing: letters, arrows and presses in the box do nothing else, and Shift+Enter is a new line", async () => {
   await show(said("n1", "hi", 20), given("n2", 10));
   row("n1").focus(); // the row given to them leads

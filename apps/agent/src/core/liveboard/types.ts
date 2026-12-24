@@ -153,6 +153,8 @@ export interface LiveBoardState {
 
 /** `RunOptions.liveBoard`: present only with the Labs switch on. */
 export interface LiveBoardOptions {
+  /** The run answers a message the person sent themselves: asking for a drawing in it moves the chat to Canvas (`board_open`). */
+  asks?: boolean;
   /** The host's own choice of model, by name, for a run that names none: what it costs is shown on the board. */
   model?: string;
   mode: BoardMode;

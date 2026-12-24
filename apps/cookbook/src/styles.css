@@ -120,6 +120,7 @@ body { background: var(--ground); color: var(--ink); }
 /* Who cooks, on the shared week. One's own turn stands out in weight, not only in colour. */
 .meal-cooks { display: inline-flex; align-items: center; align-self: center; gap: var(--sp-15); color: var(--ink2); font-size: var(--fs-sm); }
 .meal-cooks[data-mine] { color: var(--ink); font-weight: var(--fw-semibold); }
+.meal-eats { align-self: center; color: var(--ink2); font-size: var(--fs-sm); }
 .faces { display: inline-flex; gap: var(--sp-05); }
 
 /* ---------------------------------------------------------------- planning */
