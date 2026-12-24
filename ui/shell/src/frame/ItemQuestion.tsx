@@ -190,7 +190,7 @@ export function AskForm({ t, title, onDone }: { t: Thread; title: string; onDone
       <Segmented kind="choice" label="How many answers a person can pick" value={draft.several ? "several" : "one"} onChange={(v) => change({ several: v === "several" })} items={[{ value: "one", label: "One answer" }, { value: "several", label: "Several" }]} />
       <Select label="Closes" value={times.some((c) => c.id === draft.closes) ? (draft.closes ?? "") : ""} disabled={busy} onChange={(v) => change({ closes: v || undefined })} options={[{ value: "", label: "When I close it" }, ...times.map((c) => ({ value: c.id, label: c.label }))]} />
       <p class="idisc-quiet" role="status">{"why" in ready && ready.why ? ready.why : `Everyone in ${placeOf(t)} sees who picked what.`}</p>
-      <StatusHint scope={t.item.scope} people={draft.people.filter((p) => draft.text.includes(`@${p.name}`)).map((p) => ({ id: p.address.slice(5), name: p.name }))} />
+      <StatusHint scope={t.item.scope} item={t.item} people={draft.people.filter((p) => draft.text.includes(`@${p.name}`)).map((p) => ({ id: p.address.slice(5), name: p.name }))} />
       {failed && <ErrorNote error={`Not asked. ${failed}`} />}
       <div class="idisc-send">
         <Button size="sm" onClick={cancel}>Cancel</Button>
