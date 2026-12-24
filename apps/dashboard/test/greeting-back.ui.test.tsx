@@ -34,17 +34,6 @@ it("goes back to the note that was edited last, says nothing while presenting, a
   store.dispose();
 });
 
-it("keeps the other places behind a small menu", async () => {
-  const board: WidgetData = { kind: "list", items: [{ id: "b", title: "Kitchen plan", time: Date.now() - 3_600_000, open: { app: "dev.mini.canvas", view: "main", params: { sheet: "b" } } }] };
-  const h = labHost([...DECLS, decl("dev.mini.canvas", "boards", { appName: "Canvas" })], { data: { "dev.mini.notes/recent": recent(), "dev.mini.canvas/boards": board } });
-  const { store } = await mountLab(root, { host: h, items: [GREET] });
-  await press("Other places to go back to");
-  expect([...document.querySelectorAll('[role="menuitem"]')].map((x) => x.textContent)).toEqual([expect.stringContaining("Kitchen plan")]);
-  await press(/^Kitchen plan/);
-  expect(h.opened).toEqual([{ app: "dev.mini.canvas", view: "main", params: { sheet: "b" } }]);
-  store.dispose();
-});
-
 it("lists what was written down today in place of the suggestions, opens it, and clears", async () => {
   const h = labHost(DECLS, { sendIntent: async () => ({ ok: true, status: "ok", handler: "dev.mini.notes/action:notes.create.v1", output: { id: "n7" } }) });
   const { store } = await mountLab(root, { host: h, items: [GREET] });

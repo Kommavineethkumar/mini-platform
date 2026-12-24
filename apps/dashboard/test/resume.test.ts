@@ -1,7 +1,7 @@
 // "Where was I" and what was written down today: which one thing is offered, and what is kept of a line that was sent.
 import { describe, expect, it } from "vitest";
 import { captureOpens, capturedFrom, dayKey, readCaptured } from "../src/core/captures";
-import { cutShort, placesBack, whereWasI, type ResumeKind } from "../src/core/resume";
+import { whereWasI } from "../src/core/resume";
 import type { WidgetData } from "../src/core/types";
 
 const NOW = new Date(2026, 11, 24, 14, 0).getTime(), MIN = 60_000, DAY = 86_400_000;
@@ -24,22 +24,6 @@ describe("where was I", () => {
     expect(whereWasI([notes(list(row("n1", "Old", NOW - 8 * DAY))), pdf(list(row("p", "Read", undefined)))], NOW)).toBeUndefined();
     expect(whereWasI([notes(list(row("n2", "Tram pass", NOW), row("n1", "Lisbon trip", NOW - MIN)))], NOW, new Set(["n2"]))).toMatchObject({ title: "Lisbon trip" });
     expect(whereWasI([], NOW)).toBeUndefined();
-  });
-});
-
-describe("the other places", () => {
-  const at = (k: ResumeKind, title: string, min: number, o = {}) => ({ k, app: `app.${k}`, data: list(row(title, title, NOW - min * MIN, o)) });
-  it("are each app's last one, what was left in the middle before what was only looked at", () => {
-    const places = placesBack([at("page", "News", 1), at("note", "Lisbon trip", 20), at("listen", "Tides", 45, { subtitle: "40% heard" }), at("session", "Names", 200), at("board", "Kitchen", 300)], NOW);
-    expect(places.map((p) => [p.title, p.say])).toEqual([["Tides", "40% heard"], ["Lisbon trip", undefined], ["News", undefined], ["Names", undefined], ["Kitchen", undefined]]);
-  });
-  it("leave out a page an agent opened", () => expect(placesBack([at("page", "Agent page", 1, { icon: "agent" })], NOW)).toEqual([]));
-  it("take in a focus block that was cut short, with its words and the time left, while none is on", () => {
-    const cut = cutShort({ block: { title: " Poster  text ", minutesLeft: 12, at: NOW - 30 * MIN } }, NOW);
-    expect(cut).toMatchObject({ k: "cut", title: "Poster text", say: "focus cut short, 12 min left", open: { app: "dev.mini.focus", params: { again: { title: "Poster text", minutes: 12 } } } });
-    expect(placesBack([at("note", "Lisbon trip", 1)], NOW, new Set(), cut).map((p) => p.k)).toEqual(["cut", "note"]);
-    expect(placesBack([focus({ kind: "progress", subtitle: "12 min left" })], NOW, new Set(), cut).map((p) => p.k)).toEqual(["focus"]);
-    for (const bad of [null, {}, { block: 1 }, { block: { title: "", minutesLeft: 3, at: 1 } }, { block: { title: "x", minutesLeft: 0, at: 1 } }]) expect(cutShort(bad, NOW)).toBeUndefined();
   });
 });
 

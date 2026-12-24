@@ -121,8 +121,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   const [holdDebrief, setHoldDebrief] = useState(false);
   /** The draft that an app it was sent to asked to see again. */
   const [backTo, setBackTo] = useState("");
-  const reader = useReader(v, host, cfg), readerNow = useRef(reader);
-  readerNow.current = reader;
+  const reader = useReader(v, host, cfg);
   /** What is typed on Talk, kept while the person looks elsewhere in Voice. */
   const [typed, setTyped] = useState<TypedDraft>({ text: "", last: "ask" });
   /** The voice message somebody asked to see: the way back from an app one was sent to. */
@@ -177,22 +176,20 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   };
   useEffect(() => {
     /** The way back from an app something was sent to: a voice message, or the debrief being written. */
-    const toMessage = (p: unknown, live = false) => {
+    const toMessage = (p: unknown) => {
       const { debrief } = (p ?? {}) as { debrief?: unknown };
       if (typeof debrief === "string" && debrief) {
         setSection("debrief");
         setBackTo(debrief);
         return;
       }
-      const listen = (p as { listen?: unknown } | null | undefined)?.listen;
-      if (typeof listen === "string" && /^[a-z0-9]{4,20}$/.test(listen)) { void readerNow.current.resume(listen).then((ok) => { if (ok) setSection("read"); else if (live) mini.ui.toast("That text is not kept any more."); }); return; }
       const id = (p as { message?: unknown } | null | undefined)?.message;
       if (typeof id === "string" && id && id.length <= 80) { setSection("live"); setShowMessage({ id }); }
     };
     toMessage(mini.view?.params);
     // Only what this pane was opened with can be an old one; everything after it is a new press in another app.
     const opened = (mini.view?.params as { data?: unknown } | null | undefined)?.data;
-    const offs = [mini.on("intent", (i) => arrive.current(i, i.data !== undefined && i.data === opened)), mini.on("params", (p) => toMessage(p, true))];
+    const offs = [mini.on("intent", (i) => arrive.current(i, i.data !== undefined && i.data === opened)), mini.on("params", toMessage)];
     return () => { for (const off of offs) off(); };
   }, []);
 

@@ -671,15 +671,6 @@
       "handler": "worker"
     },
     {
-      "id": "focus.session.cut.v1",
-      "title": "Block cut short today",
-      "description": "The focus block that was cancelled today with time left on it, for the Dashboard to offer going on with it. Refused to assistants and to every other app.",
-      "input": { "type": "object", "properties": {} },
-      "output": { "type": "object", "properties": { "block": { "type": "object", "properties": { "title": { "type": "string" }, "minutesLeft": { "type": "number" }, "at": { "type": "number", "description": "when it was cancelled, unix ms" } } } } },
-      "sideEffect": "none",
-      "handler": "worker"
-    },
-    {
       "id": "focus.sites.now.v1",
       "title": "Which sites wait now",
       "description": "Tells Mini's Browser which of the sites you chose wait while your focus block runs, until when, and what the block is about. It answers only the Browser and you, never an agent or another app.",

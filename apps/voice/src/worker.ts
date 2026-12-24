@@ -2,15 +2,13 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { MAIN_AGENT } from "./core/call";
 import { changeMessage, MESSAGES_KEY, MESSAGE_TEXT_MAX, newMessageId, unheard, UNHEARD_MAX, updateMessages, type BoxStore } from "./core/messages";
-import { READ_LIST_KEY } from "./core/readKept";
 import { RECENT_KEY, readRecent } from "./core/recent";
 import { messagesWidget } from "./messagesWidget";
-import { keepsRecent, readingWidget, recentWidget, voiceWidget } from "./widgets";
+import { keepsRecent, recentWidget, voiceWidget } from "./widgets";
 
 export type VoiceActions = {
   "voice.widget.status.v1": { input: Record<string, never>; output: ReturnType<typeof voiceWidget> };
   "voice.widget.recent.v1": { input: Record<string, never>; output: ReturnType<typeof recentWidget> };
-  "voice.widget.reading.v1": { input: Record<string, never>; output: ReturnType<typeof readingWidget> };
   "voice.widget.messages.v1": { input: Record<string, never>; output: ReturnType<typeof messagesWidget> };
   "voice.message.v1": { input: { text: string; from?: string }; output: { id: string } };
   "voice.message.send.v1": { input: { text: string }; output: { id: string } };
@@ -72,10 +70,6 @@ export default defineWorker<VoiceActions>({
     const r = await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: RECENT_KEY });
     const names = readRecent(r?.value).some((e) => e.botId) ? await botNames(ctx) : {};
     return recentWidget({ settings: ctx.settings, recent: r?.value, botNames: names }, Date.now());
-  },
-
-  async "voice.widget.reading.v1"(_input, ctx) {
-    return readingWidget((await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: READ_LIST_KEY }))?.value, Date.now());
   },
 
   /** A bot or an agent leaves the person a message. Nothing is spoken; Voice shows it, and says one came. */
