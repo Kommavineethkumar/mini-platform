@@ -78,10 +78,12 @@ import { anyTimeline } from "./timelineAim";
 import { BoardContextMenu, boardRows, lockedRows, selectionRows, type ContextActs } from "./BoardContextMenu";
 import { alike } from "./alike";
 import type { ReshapeKind } from "./reshape";
+import type { SizeChoice } from "./textSize";
 import type { BoardClipboard } from "./useBoardClipboard";
 import { ColourBar } from "./ColourBar";
 import { FRAME_NAME_MAX, frameNameField } from "./frameLabel";
 import { SelectionDroplet } from "./SelectionDroplet";
+import { textPx } from "./textLayout";
 import { takeAim, caretAt, editorLayout, endGrow, fontOf, grownFor, grows, growTo, heightFor, measureFor, setEditorField } from "./textFit";
 import { BoardLoading } from "./BoardLoading";
 import { useZoomStirring } from "./zoomReadout";
@@ -323,7 +325,7 @@ export interface BoardViewProps {
   /** Save to Files (Labs, useSaveToFiles.tsx): the export menu's row and the dialog. */
   saveFiles?: SaveToFiles;
   /** What the board's right-click menu (BoardContextMenu.tsx) needs beside the rest: what is under the pointer, the clipboard, and adding a shape there. */
-  pressMenu?: { under(e: MouseEvent): { at: { x: number; y: number }; shape: ShapeId | null; locked?: ShapeId | null }; clipboard: BoardClipboard; duplicate(): void; add(kind: "sticky" | "text", at: { x: number; y: number }): void; frame(): void; unframe(): void; reshape(kind: ReshapeKind): void };
+  pressMenu?: { under(e: MouseEvent): { at: { x: number; y: number }; shape: ShapeId | null; locked?: ShapeId | null }; clipboard: BoardClipboard; duplicate(): void; add(kind: "sticky" | "text", at: { x: number; y: number }): void; frame(): void; unframe(): void; reshape(kind: ReshapeKind): void; textSize(size: SizeChoice): void; centreLabel(): void };
   setToast: Dispatch<StateUpdater<string | null>>;
   /** The words of `toast` when it tells of something done. */
   goodToast?: string | null;
@@ -398,11 +400,11 @@ export function typeHere(kind: string | undefined): string | undefined {
  * Where the editor goes over a box being typed into, on screen: over the box, with its words placed as the board draws
  * them (textFit.ts `editorLayout`), `h` tall in board units. A growing box's height is kept in step by the draw loop.
  */
-export function editorStyle(kind: string, text: string, box: Rect, h: number, vp: Viewport, measure: (t: string) => number): JSX.CSSProperties {
-  const z = vp.zoom, { side, top, centre } = editorLayout(kind, text, box.w, h, measure);
+export function editorStyle(kind: string, text: string, box: Rect, h: number, vp: Viewport, measure: (t: string) => number, px = TEXT_SIZE): JSX.CSSProperties {
+  const z = vp.zoom, { side, top, centre } = editorLayout(kind, text, box.w, h, measure, px);
   const shift = centre ? 0 : top;
   return {
-    left: (box.x - vp.x) * z, top: (box.y + shift - vp.y) * z, width: Math.max(40, box.w * z), minHeight: box.h * z, fontSize: TEXT_SIZE * z,
+    left: (box.x - vp.x) * z, top: (box.y + shift - vp.y) * z, width: Math.max(40, box.w * z), minHeight: box.h * z, fontSize: px * z,
     ...(centre ? { paddingTop: top * z, paddingLeft: side * z, paddingRight: side * z, textAlign: "center" } : {}),
     ...(grows(kind) ? {} : { height: h * z }),
   };
@@ -493,12 +495,13 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const editBox = isBox(editingShape) && editingShape.kind !== "frame" && !captioned ? editingShape : undefined;
   // A frame's name is typed in a field of one line, above the frame where the name is drawn (frameLabel.ts).
   const naming = editingShape?.kind === "frame";
-  const textMeasure = measureFor(palette.current?.font ?? fontOf(stageRef.current));
+  // The words are typed at the size the shape has them drawn at (textSize.ts).
+  const typedPx = textPx(editBox), textMeasure = measureFor(palette.current?.font ?? fontOf(stageRef.current), typedPx);
   useLayoutEffect(() => {
     const s = editing ? store.current.doc.get(editing) : undefined;
     if (!editing || !isBox(s) || !grows(s.kind)) { endGrow(); return; }
     const t = typeof performance !== "undefined" ? performance.now() : Date.now();
-    growTo(editing, s.h, heightFor(s.kind, draft, s.w, s.h, textMeasure), draft, t, reducedMotion());
+    growTo(editing, s.h, heightFor(s.kind, draft, s.w, s.h, textMeasure, typedPx), draft, t, reducedMotion());
   }, [editing, draft]);
   useEffect(() => () => endGrow(), []);
   // Comment markers (commentMotion.ts): a new one drops in, and the Comments count pops when someone else adds a comment.
@@ -899,7 +902,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const menuActs: ContextActs | null = menuUp && p.pressMenu ? {
     edit: (id) => (menuUp.inList && p.renameShape ? startRename(id) : p.dispatch({ type: "edit", id })),
     cut: p.pressMenu.clipboard.cut, copy: p.pressMenu.clipboard.copy, paste: () => p.pressMenu?.clipboard.paste(menuUp.inList ? undefined : menuUp.at),
-    duplicate: p.pressMenu.duplicate, frame: p.pressMenu.frame, unframe: p.pressMenu.unframe, reshape: p.pressMenu.reshape, order: reorderSelection, tidyUp: () => p.lineUp?.(), remove: removeSelection,
+    duplicate: p.pressMenu.duplicate, frame: p.pressMenu.frame, unframe: p.pressMenu.unframe, reshape: p.pressMenu.reshape, textSize: p.pressMenu.textSize, centreLabel: p.pressMenu.centreLabel, order: reorderSelection, tidyUp: () => p.lineUp?.(), remove: removeSelection,
     ...(p.addToTask ? { addToTask: () => p.addToTask?.("selection") } : {}),
     copyLink: () => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection")),
     zoomToSelection: () => nav.goTo(selection), add: (kind) => p.pressMenu?.add(kind, menuUp.at),
@@ -1132,13 +1135,13 @@ export function BoardView(p: BoardViewProps): JSX.Element {
                 // A double-click puts the caret where it pressed; Enter, or a box just made, puts it after the words.
                 const at = takeAim(editing);
                 const caret = at && editBox
-                  ? caretAt(editBox.kind, el.value, editShape.w, grownFor(editing, el.value) ?? editShape.h, textMeasure, { x: at.x - editShape.x, y: at.y - editShape.y })
+                  ? caretAt(editBox.kind, el.value, editShape.w, grownFor(editing, el.value) ?? editShape.h, textMeasure, { x: at.x - editShape.x, y: at.y - editShape.y }, typedPx)
                   : el.value.length;
                 el.setSelectionRange(caret, caret);
               }}
               style={naming ? frameNameField(editShape, vp) : captioned
                 ? { left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y + editShape.h - CAPTION_H - vp.y) * vp.zoom, width: editShape.w * vp.zoom, height: CAPTION_H * vp.zoom, padding: `${6 * vp.zoom}px ${8 * vp.zoom}px`, fontSize: CAPTION_SIZE * vp.zoom, textAlign: "center", background: "var(--ground-solid)", overflow: "hidden" }
-                : editBox ? editorStyle(editBox.kind, draft, editShape, grownFor(editing, draft) ?? editShape.h, vp, textMeasure)
+                : editBox ? editorStyle(editBox.kind, draft, editShape, grownFor(editing, draft) ?? editShape.h, vp, textMeasure, typedPx)
                 : { left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y - vp.y) * vp.zoom, width: Math.max(40, editShape.w * vp.zoom), minHeight: editShape.h * vp.zoom, fontSize: TEXT_SIZE * vp.zoom }}
               onInput={(e) => setDraft(naming ? e.currentTarget.value.replace(/\s*\n\s*/g, " ") : e.currentTarget.value)}
               onCompositionStart={(e) => { composingText.current = e.currentTarget; }}
@@ -1170,7 +1173,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           ) : (
             <ColourBar doc={store.current.doc} bounds={(id) => (store.current.off.has(id) ? undefined : store.current.bounds(id))} selection={selection} vp={vp} stageRef={stageRef}
               off={readOnly || nav.presenting || past.open || !!editing} commit={(ops) => commit(ops)} say={(text) => sayDone(text, true)}
-              near={(r) => store.current.seen(r)} />
+              near={(r) => store.current.seen(r)} setTextSize={p.pressMenu?.textSize} />
           )}
           {narrow && !editing && selActions}
           {p.overview?.on && p.overview.needed && !nav.presenting && <BoardOverview ov={p.overview} />}

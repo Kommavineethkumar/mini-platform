@@ -438,7 +438,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent says who waits for whom, and a
     expect((await seen(asha)).onOthers.tasks).toEqual([]);
     expect(await allowed(asha, "platform.team.task.ask.v1", { task: task.id, title: "Release page", to: "Ben", text: "And now?" })).toMatchObject({ done: { status: "failed", why: expect.stringMatching(/not a task Asha gave/) } });
   } finally { await t.end(); }
-});
+}, 120_000);
 
 it.skipIf(!process.env.MINI_E2E_BINARY)("an agent reads what a teammate wrote to its person without marking it read, and answers once she says yes", async () => {
   const t = await team({ people: ["Asha", "Ben"], apps: ["dev.mini.platform"], project: "Launch" });

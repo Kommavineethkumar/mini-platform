@@ -16,6 +16,7 @@ import { exportName, scopeIds, type ExportScope } from "./exportScope";
 import { buildTree, textOf, type Doc, type ShapeId } from "./model";
 import type { Palette } from "./render";
 import { FRAME_LABEL } from "./textLayout";
+import { keepChoice, readChoice } from "./deviceChoices";
 import type { ThingsNow } from "./thingDraw";
 
 export interface ExportMenuProps {
@@ -65,6 +66,8 @@ type Format = "png" | "svg" | "pptx" | "copy";
 
 /** How long the "Saved as …" notice stays before it leaves by itself (the same as the note after a delete). */
 export const EXPORT_NOTICE_MS = 5000;
+/** Where the see-through background is kept on this device (deviceChoices.ts). */
+export const EXPORT_CLEAR_KEY = "canvas.exportClear";
 
 /** What the Canvas says after an export: `name` is the file a download was offered under. */
 export function exportSaid(what: Format, result: ExportResult, name = ""): string {
@@ -108,7 +111,8 @@ function BoardExportMenu({ room, doc, selection, palette, things, team, say, onC
     latestPick.current = next;
     showPicked(next);
   };
-  const [transparent, setTransparent] = useState(false);
+  // Whether the background is left out is kept on this device: who exports one see-through picture mostly wants the next one so too.
+  const [transparent, setTransparent] = useState(() => readChoice(EXPORT_CLEAR_KEY) === "on");
   const latestBackground = useRef(transparent);
   const rest = useRestInPlace();
 
@@ -150,6 +154,9 @@ function BoardExportMenu({ room, doc, selection, palette, things, team, say, onC
     const opened = doc();
     const ids = selection.filter(id => opened.has(id));
     setPicked(ids.length ? "selection" : "board", null, ids);
+    // Read again: what was kept may have come in, or been changed on another board, since this was first drawn.
+    latestBackground.current = readChoice(EXPORT_CLEAR_KEY) === "on";
+    setTransparent(latestBackground.current);
     const id = Symbol();
     openReview.current = id;
     rest.fold();
@@ -236,6 +243,7 @@ function BoardExportMenu({ room, doc, selection, palette, things, team, say, onC
     if (openReview.current !== at.id) return;
     latestBackground.current = !latestBackground.current;
     setTransparent(latestBackground.current);
+    keepChoice(EXPORT_CLEAR_KEY, latestBackground.current ? "on" : null);
   }}>Transparent background</MenuItem>;
   const row = (what: keyof typeof ACTIONS) => {
     const [icon, label] = ACTIONS[what];
