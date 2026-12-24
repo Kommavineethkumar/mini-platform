@@ -56,6 +56,7 @@ import { acceptedSite, acceptSite, alwaysOpen, alwaysSite, currentEngine, declin
 import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
 import { forgetLinkTab, forgetWarned, stopTab, warnedTabs } from "./linkWarn";
 import { noteFrameLoad, readFrameDocument } from "./frameRefused";
+import { waitFor } from "./sitesWait";
 import { closeSurface, openSurface, setCursor, startFrames, surfaceOf } from "./engines/offscreen";
 import { identityOf, storeOf } from "./core/identity";
 import { heldTabs as profileHeld, holdIfProfileMissing, projectsSupported } from "./profileState";
@@ -2069,6 +2070,8 @@ export function startPageEffects() {
       // workspaces or background views at startup) defer until shown so they never compete with the foreground tab.
       const t = activeTab.value;
       if (!t || !visible.value) return;
+      // Sites that wait while you focus (Labs): a page that was never opened is not asked for until it may show.
+      if (!t.sleeping && waitFor(t) && !pages.peek()[t.id]?.wvId) return;
       untracked(() => {
         if (!t.sleeping) void ensurePage(t);
         else if (!isInternal(t.url)) void dispatch({ type: "wake", id: t.id });
@@ -2223,7 +2226,7 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
       }
       throw e;
     }
-  } else await ensurePage(t);
+  } else if (!waitFor(t)) await ensurePage(t);
 }
 
 // ---------------------------------------------------------------- third-party cookies, inspector, reopen helpers
