@@ -23,12 +23,15 @@ export interface WidgetList { decls: WidgetDecl[]; source: "widgets" | "apps" | 
 export type RequestsResult = { ok: true; requests: PendingRequest[] } | { ok: false; reason: "forbidden" | "error"; message: string };
 export interface AppSummary { count: number | null; apps: { id: string; name: string }[]; sessions: number | null; source: "apps" | "actions" }
 export interface HostWidget { status: "loading" | "ok" | "stale" | "error" | "paused" | "off"; data: unknown; updatedAt?: number | null; reason?: string; error?: string }
-export interface OpenArgs { app: string; view?: string; params?: unknown; slot?: string }
+/** `beside`: stand next to what was just opened, in a pane added for it, never in its place. */
+export interface OpenArgs { app: string; view?: string; params?: unknown; slot?: string; beside?: boolean }
 
 /** Schedule's day with titles. Only `readDay` reads it. */
 export const DAY_ACTION = "schedule.day.v1";
 /** What became of a hand-off: `none` means no app here takes it, `cancelled` that the person closed the chooser. */
-export interface SentIntent { ok: boolean; status: string; handler?: string | null; message?: string }
+export interface SentIntent { ok: boolean; status: string; handler?: string | null; /** What the action of the app that took it answered. */ output?: unknown; message?: string }
+/** `onPending`: Mini asks the person first. `onAllowed`: they said yes. `signal`: stop waiting for them. */
+export interface PressOptions { onPending?: () => void; onAllowed?: () => void; signal?: AbortSignal }
 
 export interface HostApi {
   widgets(): Promise<WidgetList>;
@@ -41,8 +44,8 @@ export interface HostApi {
    * be chosen by an assistant, and what tiles show is handed to other apps (startPublisher.ts), so the two reads around this refuse it.
    */
   readDay?(input: unknown): Promise<unknown>;
-  /** Run an action because the person pressed a button: waits for approvals. `asked` runs when one is waited for. */
-  invokePerson(action: string, input: unknown, asked?: () => void): Promise<unknown>;
+  /** Run an action because the person pressed a button: waits for approvals. `o`: told while Mini asks them first, and a way to stop waiting. */
+  invokePerson(action: string, input: unknown, o?: PressOptions): Promise<unknown>;
   /** What the host's widget runtime (AK19) knows of an app widget: runs it when due, applies its budgets, and says if it is stale, paused or off. */
   /** `force`: run the widget now instead of answering from the host's cache (a manual Refresh or Retry). */
   widgetRead?(app: string, widget: string, input?: Record<string, unknown>, force?: boolean): Promise<HostWidget>;

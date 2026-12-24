@@ -128,9 +128,12 @@ describe("the code keeps Tab, and says how to leave", () => {
   it("in its description and under Keyboard shortcuts in More, which switches Tab over", async () => {
     await open("a.ts");
     expect(root.querySelector(".cm-content")?.getAttribute("aria-description")).toContain("Escape, then Tab");
+    expect(root.querySelector(".cm-content")?.getAttribute("aria-label")).toBe("Contents of a.ts");
     const box = async () => {
       await push(root.querySelector<HTMLElement>('.phead button[aria-label="More"]'));
-      await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => r.textContent?.startsWith("Keyboard shortcuts"))?.click(); });
+      const find = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => r.textContent?.startsWith(name));
+      await push(find("More…"));
+      await push(find("Keyboard shortcuts"));
       return vi.waitFor(() => { const b = document.querySelector<HTMLInputElement>(".ed-keys-tab input"); if (!b) throw new Error("not open yet"); return b; });
     };
     const away = async () => { await act(async () => { document.querySelector<HTMLElement>('[role="dialog"] button[aria-label="Close"]')?.click(); }); await flush(); };

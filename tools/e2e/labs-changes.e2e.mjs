@@ -136,7 +136,7 @@ try {
     await frame.click('.trow:has-text("src")').catch(() => {});
     if (!(await frame.locator('.trow:has-text("long.ts")').count())) await frame.click('.trow:has-text("src")');
     await frame.click('.trow:has-text("long.ts")');
-    await frame.waitForSelector('.tab[aria-selected="true"]:has-text("long.ts")');
+    await frame.waitForSelector('.tab[data-on="true"]:has-text("long.ts")');
     await frame.click(".cm-content");
     await page.keyboard.press("ControlOrMeta+End"); await page.keyboard.type("\n// the last row");
     await page.keyboard.press("ControlOrMeta+Home"); await page.keyboard.type("// first\n");

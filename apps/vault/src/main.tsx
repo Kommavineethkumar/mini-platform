@@ -1,6 +1,7 @@
 import "@mini/kit";
 import { Banner, Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButton, IconSwapButton, Kbd, MenuItem, MenuSep, Popover, ProgressRing, Range, inShell, listStep, useListMotion } from "@mini/kit";
 import { mini, type VaultItemMeta } from "@mini/sdk";
+import { onBroughtFile } from "@mini/sdk/broughtFile";
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { alphabets, entropy, filterItems, noMatchTitle, siteUrl, typedSite, generatePassphrase, generatePassword, kindLabel, passphraseEntropy, passphraseWorth, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
@@ -13,11 +14,14 @@ import { CheckPassphrase } from "./CheckPassphrase";
 import { clearCopied, copyText } from "./clipboard";
 import { easyBecause } from "./easy";
 import { createReuseTracker, type ReuseTracker } from "./reuse";
-import { ExportCard, ImportCard } from "./Transfer";
-import { focusFell } from "./focus";
+import { ExportCard, ImportCard, type ImportUndo } from "./Transfer";
+import { LAST_IMPORT_KEY, readLastImport } from "./importUndo";
+import { focusFell, useFocusBack } from "./focus";
 import { heldDelete } from "./heldDelete";
 import { NoteFields } from "./NoteFields";
 import { missingField, noteForm, noteText, suggestedName, type NoteFormId, type NoteValues } from "./noteForms";
+import { KeptByMini } from "./KeptByMini";
+import { splitMinis } from "./minis";
 import "./styles.css";
 
 type VaultState = { status: "connecting" | "unavailable" | "locked"; items: Item[] } | { status: "unlocked"; items: Item[] } | { status: "declined"; items: Item[]; expired: boolean };
@@ -328,6 +332,7 @@ export function App() {
   // The rare login fields fold under "More details", which opens itself while one of them holds a value or a save failed.
   const detailsOpen = userDetailsOpen || !!form.totpSecret || !!form.notes || !!formError;
   const [saving, setSaving] = useState(false);
+  useFocusBack(saving);
   // Said once the person leaves the password or rests, not while its first letters are typed.
   const [passwordTyped, setPasswordTyped] = useState(false);
   useEffect(() => {
@@ -340,6 +345,10 @@ export function App() {
   const [escapeAgain, setEscapeAgain] = useState(false);
   // The import and export cards. One thing is open at a time: a card, or the new item form.
   const [panel, setPanel] = useState<"import" | "export" | null>(null);
+  // A password file the person brought into Mini and chose Vault for (the shell's "Bring something in"): the import card
+  // reads it once the vault can be read. Let go when the card closes or the app is hidden.
+  const [brought, setBrought] = useState<File | null>(null);
+  const importing = useRef(false);
   // Fingerprints of the passwords saved while Vault is open (reuse.ts). Made on first use, kept in memory only.
   const reuse = useRef<ReuseTracker | null>(null);
   const [reuseTick, setReuseTick] = useState(0);
@@ -388,10 +397,12 @@ export function App() {
   const generatedStore = useRef(newGeneratedStore()).current;
   const request = useRef(0);
   const [sort, setSort] = useState<Sort>("name");
-  const items = useMemo(() => sortItems(filterItems(vault.items, query, filter), sort), [vault.items, query, filter, sort]);
+  // What Mini keeps for itself is shown apart (minis.ts): the counts, the filters and the empty vault are about the person's things.
+  const { own, minis } = useMemo(() => splitMinis(vault.items), [vault.items]);
+  const items = useMemo(() => sortItems(filterItems(own, query, filter), sort), [own, query, filter, sort]);
   const listRef = useRef<HTMLUListElement>(null);
   useListMotion(listRef, items.map(item => item.id), { view: `${filter}|${query}|${sort}` });
-  const reused = useMemo(() => reuse.current?.groups(vault.items.filter(item => item.kind === "login").map(item => item.id)) ?? new Map<string, string[]>(), [vault.items, reuseTick]);
+  const reused = useMemo(() => reuse.current?.groups(own.filter(item => item.kind === "login").map(item => item.id)) ?? new Map<string, string[]>(), [own, reuseTick]);
 
   // Mini holds a vault call until the person answers its approval request, and says nothing meanwhile: after a
   // short delay a call still running is shown as waiting for that answer.
@@ -437,7 +448,7 @@ export function App() {
       const change = changeNow.current;
       setChanging(null);
       if (change?.away()) changeAway.current = change;
-      request.current++; setDetail(null); setSaid(""); setVault({ status: "connecting", items: [] }); setHideSignal(n => n + 1);
+      request.current++; setDetail(null); setBrought(null); setSaid(""); setVault({ status: "connecting", items: [] }); setHideSignal(n => n + 1);
     };
     const back = () => { onScreen.current = true; void refresh(); };
     const syncVisibility = () => {
@@ -451,9 +462,10 @@ export function App() {
       stops = [
         // The bridge's own signal: the shell hides a view without the document ever seeing `visibilitychange`.
         mini.on("visibility", (shown) => { bridgeVisible = !!shown; syncVisibility(); }),
-        mini.on("params", wantChange),
+        // One listener for every hand-off: a password to change (changeCore.ts), or the import to open.
+        mini.on("params", params => { wantChange(params); arrive.current.startWith(params); }),
       ];
-      try { wantChange(mini.view?.params); } catch { /* not hosted */ }
+      try { wantChange(mini.view?.params); arrive.current.startWith(mini.view?.params); } catch { /* not hosted */ }
     }).catch(() => {});
     if (wasVisible) void refresh();
     const onVisibility = () => { docVisible = document.visibilityState !== "hidden"; syncVisibility(); };
@@ -692,7 +704,22 @@ export function App() {
   undoLatest.current = undoDelete;
 
   function startCreate() { if (changeStays()) return; setForm(blankForm()); setFormError(""); setPasswordTyped(false); setDetailsOpen(false); setNewKind("login"); setNoteStart("blank"); setPanel(null); setDetail(null); setSiteError(false); setFormOpen(true); }
-  function openPanel(next: "import" | "export") { if (changeStays()) return; closeForm(); setDetail(null); setPanel(next); }
+  /** False when a password change in progress asks to be finished first. */
+  function openPanel(next: "import" | "export"): boolean { if (changeStays()) return false; closeForm(); setDetail(null); setPanel(next); return true; }
+  function closePanel() { setPanel(null); setBrought(null); }
+  /** Something is typed in the new item form, or an import runs: neither is thrown away for a file or a link. */
+  const atWork = () => importing.current || savePending.current || holdsTyped(currentForm.current);
+  const arrive = useRef({ file: (_: File): unknown => undefined, startWith: (_: unknown) => {} });
+  arrive.current = {
+    file: file => {
+      if (atWork()) return importing.current ? "Vault is still adding the last file. Try again when it is done." : "Save or close the new item you are writing in Vault first.";
+      if (!openPanel("import")) return "Finish the password change in Vault first.";
+      setBrought(file);
+    },
+    // `{ startWith: "import" }` opens the import. Twice is the same as once: an import that is open stays as it is.
+    startWith: params => { if ((params as { startWith?: unknown } | null | undefined)?.startWith === "import" && panel !== "import" && !atWork()) openPanel("import"); },
+  };
+  useEffect(() => onBroughtFile(mini, file => arrive.current.file(file)), []);
   // What an import saved: fingerprint the passwords, read the list again, and answer how many of them are reused.
   async function imported(saved: { id: string; password: string }[]): Promise<number> {
     notePasswords(saved);
@@ -700,6 +727,18 @@ export function App() {
     const groups = reuse.current?.groups(saved.map(s => s.id));
     return groups ? saved.filter(s => groups.has(s.id)).length : 0;
   }
+  /** The way back from the last import (importUndo.ts). Only ids and times are kept; storage that refuses costs only the later take-back. */
+  const importUndo: ImportUndo = {
+    load: async () => { try { return readLastImport(await mini.kv.get(LAST_IMPORT_KEY)); } catch { return null; } },
+    save: async last => { try { await (last ? mini.kv.set(LAST_IMPORT_KEY, last) : mini.kv.delete(LAST_IMPORT_KEY)); } catch { /* see above */ } },
+    items: async () => {
+      const now = await waitingOn(mini.vault.listStatus());
+      if (now.locked) throw new Error("The vault is locked.");
+      return appItems(now.items);
+    },
+    remove: id => waitingOn(mini.vault.delete(id)),
+    removed: async ids => { for (const id of ids) reuse.current?.forget(id); await refresh(); },
+  };
   function closeForm() { setFormOpen(false); setForm(blankForm()); setEscapeAgain(false); }
   function onFormEscape(e: KeyboardEvent) {
     // Escape that ends an input method's composition is not a wish to close the form.
@@ -727,7 +766,7 @@ export function App() {
     if (before === card) return;
     // After the More menu has closed and handed focus back.
     const timer = setTimeout(() => {
-      if (card) focusOn(".create-card form input, .create-card input", ".create-card");
+      if (card) focusOn(".create-card form input, .create-card .bring-drop button", ".create-card");
       else if (focusFell()) focusOn(before === "form" ? ".new-item" : '[aria-haspopup="menu"]', '[aria-haspopup="menu"]');
     }, 0);
     return () => clearTimeout(timer);
@@ -823,13 +862,13 @@ export function App() {
       The new password for {unfinished.login.name} is not saved on it yet. Vault kept a copy.
     </Banner> : null;
   const detailUrl = siteUrl(detail?.site);
-  const hasItems = vault.status === "unlocked" && vault.items.length > 0;
-  const chips = visibleFilters(vault.items, filter);
+  const hasItems = vault.status === "unlocked" && own.length > 0;
+  const chips = visibleFilters(own, filter);
   // Each chip says how many items it would show for the words in the search, so a search shows where its matches are.
-  const chipCounts = useMemo(() => Object.fromEntries(chips.map(value => [value, filterItems(vault.items, query, value).length])) as Partial<Record<Filter, number>>, [vault.items, query, chips.join()]);
+  const chipCounts = useMemo(() => Object.fromEntries(chips.map(value => [value, filterItems(own, query, value).length])) as Partial<Record<Filter, number>>, [own, query, chips.join()]);
 
   // What a search or filter found, said once the typing rests.
-  const found = !hasItems || (!query.trim() && filter === "all") ? "" : items.length ? `${items.length} of ${vault.items.length} ${vault.items.length === 1 ? "item" : "items"} shown.` : "No items match.";
+  const found = !hasItems || (!query.trim() && filter === "all") ? "" : items.length ? `${items.length} of ${own.length} ${own.length === 1 ? "item" : "items"} shown.` : "No items match.";
   useEffect(() => {
     if (!found) return;
     const timer = setTimeout(() => setSaid(found), 600);
@@ -853,7 +892,7 @@ export function App() {
     <div class="layout">
       <section ref={library} class="library" aria-labelledby="library-title">
         <div class="section-heading">
-          <h2 id="library-title">Items {hasItems && chips.length < 2 && <span class="count">{vault.items.length}</span>}</h2>
+          <h2 id="library-title">Items {hasItems && chips.length < 2 && <span class="count">{own.length}</span>}</h2>
           <div class="heading-actions">
             {embedded && status}
             {hasItems && !formOpen && !panel && !isChanging && <Button kind="primary" icon="plus" class="new-item" onClick={startCreate}>New item</Button>}
@@ -864,12 +903,12 @@ export function App() {
           <MenuItem icon="refresh" onClick={() => { setMenuAt(null); void refresh(); }}>Refresh</MenuItem>
           <MenuItem icon="key" check={genOpen} onClick={() => { setMenuAt(null); toggleGenerator(); }}>Password generator</MenuItem>
           {vault.status === "unlocked" && <>
-            {vault.items.length > 1 && <>
+            {own.length > 1 && <>
               <MenuSep />
               {SORTS.map(([value, label]) => <MenuItem key={value} check={sort === value} onClick={() => { setMenuAt(null); setSort(value); setSaid(`Sorted by ${label.toLowerCase()}.`); }}>{`Sort: ${label.toLowerCase()}`}</MenuItem>)}
             </>}
             <MenuSep />
-            <MenuItem icon="upload" onClick={() => { setMenuAt(null); openPanel("import"); }}>Import logins…</MenuItem>
+            <MenuItem icon="upload" onClick={() => { setMenuAt(null); openPanel("import"); }}>Import…</MenuItem>
             {hasItems && <MenuItem icon="download" onClick={() => { setMenuAt(null); openPanel("export"); }}>Export list…</MenuItem>}
           </>}
         </Popover>}
@@ -896,8 +935,8 @@ export function App() {
           </ChipGroup>}
         </div>}
 
-        {panel === "import" && <ImportCard items={vault.items} hideSignal={hideSignal} create={item => waitingOn(mini.vault.create(item))} onAdded={imported} onClose={() => setPanel(null)} />}
-        {panel === "export" && <ExportCard items={vault.items} onClose={() => setPanel(null)} />}
+        {panel === "import" && <ImportCard items={own} file={vault.status === "unlocked" ? brought : null} waitsFor={brought && vault.status !== "unlocked" ? brought.name : undefined} busyRef={importing} hideSignal={hideSignal} create={item => waitingOn(mini.vault.create(item))} onAdded={imported} undo={importUndo} onClose={closePanel} />}
+        {panel === "export" && <ExportCard items={own} onClose={() => setPanel(null)} />}
 
         {formOpen && <section class="create-card" aria-labelledby="create-title" onKeyDown={onFormEscape} onInput={() => setEscapeAgain(false)}>
           <div class="card-head">
@@ -957,11 +996,11 @@ export function App() {
                 <Icon name="right" size={13} />
               </button>
             </li>)}
-          </ul> : (vault.items.length > 0 || (!formOpen && !panel)) && <EmptyPanel size="compact" icon={vault.items.length ? "search" : "lock"}
-            title={vault.items.length ? noMatchTitle(query, filter === "all" ? "" : filter === "old" ? "Logins unchanged for a year" : filterLabel[filter]) : "Your vault is ready for its first item"}
-            body={vault.items.length ? `${vault.items.length} ${vault.items.length === 1 ? "item is" : "items are"} saved. ${query.trim() ? "Clear the search" : "Show all items"} to see them again.` : "Save logins, API keys, and secure notes in your encrypted vault."}
-            action={vault.items.length ? { label: query.trim() ? "Clear search" : "Show all items", icon: "x", onClick: () => { setQuery(""); setFilter("all"); searchRef.current?.focus(); } } : { label: "New item", icon: "plus", onClick: startCreate }}
-            secondary={vault.items.length ? undefined : { label: "Import logins", icon: "upload", onClick: () => openPanel("import") }} />)}
+          </ul> : (own.length > 0 || (!formOpen && !panel)) && <EmptyPanel size="compact" icon={own.length ? "search" : "lock"}
+            title={own.length ? noMatchTitle(query, filter === "all" ? "" : filter === "old" ? "Logins unchanged for a year" : filterLabel[filter]) : "Your vault is ready for its first item"}
+            body={own.length ? `${own.length} ${own.length === 1 ? "item is" : "items are"} saved. ${query.trim() ? "Clear the search" : "Show all items"} to see them again.` : "Bring in the passwords your browser keeps, or save one by hand. They are sealed on this computer."}
+            action={own.length ? { label: query.trim() ? "Clear search" : "Show all items", icon: "x", onClick: () => { setQuery(""); setFilter("all"); searchRef.current?.focus(); } } : { label: "Bring in passwords from a browser", icon: "upload", onClick: () => openPanel("import") }}
+            secondary={own.length ? undefined : { label: "New item", icon: "plus", onClick: startCreate }} />)}
 
           {detail && <section class="detail" aria-label={`Item details: ${detail.name}`} onKeyDown={e => { if (e.key === "Escape" && !e.isComposing) showDetail(null); }}>
             <span class="detail-close"><IconButton icon="x" label="Close item details" onClick={() => showDetail(null)} /></span>
@@ -998,7 +1037,7 @@ export function App() {
               {isOldLogin(detail) && <small>Any change counts, such as a new name, so the password can be older.</small>}</p>}
             {reused.has(detail.id) && <p class="reuse-note">
               <Icon name="warn" size={13} />
-              <span>Uses the same password as {reuseNames(reused.get(detail.id) ?? [], vault.items)}. A different password for each site is safer. <small>Vault compares only passwords added while it is open.</small></span>
+              <span>Uses the same password as {reuseNames(reused.get(detail.id) ?? [], own)}. A different password for each site is safer. <small>Vault compares only passwords added while it is open.</small></span>
             </p>}
             {detail.kind !== "portal_token" && <div class="detail-actions">
               {detail.kind === "login" && <Button size="sm" icon="key" class="change-open" onClick={() => startChange(detail, false)}>Change password</Button>}
@@ -1018,6 +1057,7 @@ export function App() {
       <Disclosure id="vault-gen" title="Password generator" sub="Strong passwords and passphrases" open={genOpen} onToggle={setGenOpenAndStore}>
         <PasswordGenerator store={generatedStore} hideSignal={hideSignal} onCopy={copyAndReport} onMessage={setMessage} onSaid={setSaid} />
       </Disclosure>
+      {vault.status === "unlocked" && <KeptByMini items={minis} />}
     </div>
   </main>;
 }

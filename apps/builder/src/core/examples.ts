@@ -79,6 +79,18 @@ export const FOLLOW_UPS: readonly string[] = [
   "Let me save the list as a file",
 ];
 
+/**
+ * What in an app's file (the words on it, its script) shows that it already does one of the follow-ups. Loose on purpose: a
+ * suggestion for what is there makes Builder look as if it never saw the app, and one too few is hardly missed.
+ */
+const THERE: Readonly<Record<string, (text: string, script: string) => boolean>> = {
+  "Add a short summary at the top": (text) => /\b(?:summary|overview|dashboard|report|totals?)\b/i.test(text),
+  "Let me edit something after I add it": (text, script) => /\bedit\b/i.test(text) || /["'`>]\s*Edit\b|\bshowModal\(\)[\s\S]*\.update\(|\.update\([\s\S]*\bshowModal\(\)/.test(script),
+  "Let me save the list as a file": (_text, script) => /\.download\s*=|\bdownload\s*[:=]|setAttribute\(\s*["']download/.test(script),
+};
+/** Whether the app already does this follow-up. False for any other ask, and for one nothing in a file can show. */
+export const alreadyThere = (ask: string, text: string, script: string): boolean => THERE[ask]?.(text, script) ?? false;
+
 /** An ask as it compares with another: case, spacing and the full stop at the end do not count. */
 const sameAsk = (s: string) => s.toLowerCase().replace(/\s+/g, " ").replace(/[.!?\s]+$/, "").trim();
 

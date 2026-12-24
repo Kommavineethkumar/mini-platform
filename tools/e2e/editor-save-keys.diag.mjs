@@ -56,7 +56,7 @@ async function run(mod) {
     await page.keyboard.press(`${mod}+End`);
     log("caret line after", `${mod}+End:`, await caret());
     await page.keyboard.type(`\n${EDIT}`);
-    const dirty = await frame.waitForSelector('.tab[aria-selected="true"] .dirty', { timeout: 3000 }).then(() => true, () => false);
+    const dirty = await frame.waitForSelector('.tab[data-on="true"] .dirty', { timeout: 3000 }).then(() => true, () => false);
     const doc = await frame.evaluate(() => [...document.querySelectorAll(".cm-line")].map((l) => l.textContent));
     log("(a) edit on document line", doc.findIndex((l) => l.includes(EDIT)) + 1, "of", doc.length, "| document ends with it:", doc.at(-1) === EDIT, "| tab marked dirty:", dirty);
     await page.keyboard.press(`${mod}+s`);
@@ -66,7 +66,7 @@ async function run(mod) {
     log(`(b) keydown stages:\n    ${stages.join("\n    ")}`);
     log("(c)", net.length ? net.join("\n    ") : "no host.fs.write request");
     const disk = readFileSync(join(ws, "src/lib.rs"), "utf8");
-    const after = await frame.locator('.tab[aria-selected="true"] .dirty').count();
+    const after = await frame.locator('.tab[data-on="true"] .dirty').count();
     log("(d) disk contains edit:", disk.includes(EDIT), "| ends with it (editor.e2e.mjs regex /\\/\\/ edited by test$/):", /\/\/ edited by test$/.test(disk), "| tab dirty after save:", after > 0);
     log("(d) disk bytes:", JSON.stringify(disk));
     // The other two chords editor.e2e.mjs pressed with Control, with the caret in the editor as in that script.

@@ -131,7 +131,7 @@ describe("the permissions card", () => {
     expect(text()).toContain("In plain words");
     expect(text()).toContain("Terminal Buddy could open terminal sessions on the person's computer.");
     // The manifest's ids stay one disclosure away.
-    expect(root.querySelector("details.pt-touch-ids summary")?.textContent).toBe("What the manifest asks for");
+    expect(root.querySelector("details.pt-touch-ids summary")?.textContent).toBe("Technical details of what it asks for");
 
     await act(() => { setTouch(false); });
     expect(root.querySelector('[data-testid="listing-touch"]')).toBeNull();
