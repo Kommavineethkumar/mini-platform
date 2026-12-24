@@ -61,6 +61,7 @@ export const EXAMPLES: readonly Example[] = [
   { id: "case", group: "Work with numbers and text", icon: "edit", text: "uppercase see you at eight", says: "Writes the words in capitals, ready to copy. Type text tools to see them all.", works: tool("upper") },
   { id: "send", group: "Send", icon: "send", text: "https://example.com", says: `Opens a link. Press ${formatShortcut(SEND_TO_KEY)} on it to send it to another app instead.`, works: (t, c) => !c.standalone && !!selectionUrl(t) && !!sendSource({ id: "web:address", kind: "web", title: "" }, { typed: t, selection: null }, c.actions) },
   { id: "ask", group: "Ask", icon: "agent", text: "how do I get better at naming things?", says: "Asks Mini's agent, or gives you a quick answer right here.", works: (t, c) => c.agent && readsAsQuestion(t) },
+  { id: "about", group: "Ask", icon: "note", text: "summarise @", says: "Asks about something of yours. Type its first letters after @ and pick it.", works: (_t, c) => c.agent },
 ];
 
 /** What of the sheet this Mini can do now. */

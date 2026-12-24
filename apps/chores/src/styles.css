@@ -17,6 +17,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .ch-filters { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .ch-filters > :first-child:not(:last-child) { flex: 1 1 120px; }
 .ch-first { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); }
+.ch-import { margin: 0; font-size: var(--fs-sm); text-align: center; }
 .ch-starters { justify-content: center; }
 
 /* ---------------------------------------------------------------- list */
