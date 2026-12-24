@@ -31,7 +31,7 @@ afterEach(async () => {
 
 const show = async (recipe?: Recipe) => {
   await act(() => render(<Editor recipe={recipe} actions={ACTIONS} onClose={() => {}} onSaved={() => {}} />, root));
-  const more = document.querySelector<HTMLDetailsElement>("details.rc-more");
+  const more = [...document.querySelectorAll<HTMLDetailsElement>("details.rc-more")].find((d) => d.querySelector("summary")?.textContent?.startsWith("More options"));
   if (!more) throw new Error("Missing More options");
   return more;
 };
@@ -42,12 +42,15 @@ it("stays closed for a plain new recipe", async () => {
   expect(more.open).toBe(false);
 });
 
-it("shows how to put an answer in the text only once there is something to put in, by its own name", async () => {
+it("puts an answer into the agent's text from a menu, by its own name, once there is something to put in", async () => {
   await show();
   expect(document.querySelector('[aria-label="Recipe editor"]')?.textContent).not.toContain("{{");
   await act(() => render(null, root));
   await show({ ...BASE, inputs: [{ name: "where", label: "Where are you going?", type: "text" }] });
-  expect(document.querySelector(".rc-puts")?.textContent).toBe("{{where}} puts in the answer to “Where are you going?”, {{today}} puts in the date.");
+  const press = async (label: string) => { await act(async () => { [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find((b) => b.textContent === label)?.click(); await new Promise((r) => setTimeout(r, 5)); }); };
+  await press("Insert an answer or a result");
+  await press("Where are you going?");
+  expect([...document.querySelectorAll("textarea")].find((x) => x.value.includes("Say hello."))?.value).toContain("{{where}}");
 });
 
 it("opens for a recipe with a category other than the default, or a picked icon", async () => {
@@ -56,20 +59,18 @@ it("opens for a recipe with a category other than the default, or a picked icon"
   expect((await show({ ...BASE, icon: "term" })).open).toBe(true);
 });
 
-it("opens again when Save fails on a step's text, and says which step in words", async () => {
+it("goes to a step's text that can't be read when Save fails on it, and says which step in words", async () => {
   const save = vi.spyOn(api, "save");
   const more = await show({ ...BASE, actions: ["notes.create.v1"], steps: [{ action: "notes.create.v1", input: {} }] });
-  expect(more.open).toBe(true);
-  await act(() => { more.open = false; more.dispatchEvent(new Event("toggle")); });
-  expect(more.open).toBe(false);
+  expect(more.open).toBe(false); // the steps are in sight without it
   const label = labelled("Input (JSON");
   const json = label && document.getElementById(label.htmlFor) as HTMLTextAreaElement | null;
   if (!json) throw new Error("Missing the step input");
   await act(() => { json.value = "{ not json"; json.dispatchEvent(new Event("input", { bubbles: true })); });
   const commit = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Save");
-  await act(async () => { commit?.click(); });
-  expect([...document.querySelectorAll('[role="alert"]')].at(-1)?.textContent).toBe("Step 1, Create note: the text under Technical details can’t be read. Check its quotes, commas and brackets.");
-  expect(more.open).toBe(true);
+  await act(async () => { commit?.click(); await new Promise((r) => setTimeout(r, 5)); });
+  expect([...document.querySelectorAll('[role="alert"]')].at(-1)?.textContent).toBe("Step 1, Write a new note: the text under Technical details can’t be read. Check its quotes, commas and brackets.");
+  expect(document.activeElement === json && !json.closest("details:not([open])")).toBe(true);
   expect(save).not.toHaveBeenCalled();
 });
 
@@ -92,5 +93,5 @@ it("names icons, actions and steps in words, keeping the ids in tooltips and val
   const step = labelled("Step 1");
   const select = step && document.getElementById(step.htmlFor) as HTMLSelectElement | null;
   const option = [...(select?.options ?? [])].find((o) => o.value === "notes.create.v1");
-  expect(option?.textContent).toBe("Create note");
+  expect(option?.textContent).toBe("Write a new note");
 });

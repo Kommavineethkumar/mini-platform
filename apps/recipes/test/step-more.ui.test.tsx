@@ -11,10 +11,11 @@ import { Editor } from "../src/ui/Editor";
 import { StepsPreview, stepsText } from "../src/ui/parts";
 
 const list = (...keys: string[]) => ({ type: "object", properties: Object.fromEntries(keys.map((k) => [k, { type: "array" }])) });
+const NOTHING = { type: "object", properties: {} };
 const ACTIONS: ActionInfo[] = [
-  { id: "notes.backup.v1", appId: "dev.mini.notes", appName: "Notes", title: "Back up notes as files", sideEffect: "none", output: list("files") },
-  { id: "files.write.v1", appId: "dev.mini.files", appName: "Files", title: "Write a file", sideEffect: "local" },
-  { id: "mail.send.v1", appId: "dev.mini.mail", appName: "Mail", title: "Send mail", sideEffect: "external" },
+  { id: "notes.backup.v1", appId: "dev.mini.notes", appName: "Notes", title: "Back up notes as files", sideEffect: "none", input: NOTHING, output: list("files") },
+  { id: "files.write.v1", appId: "dev.mini.files", appName: "Files", title: "Write a file", sideEffect: "local", input: NOTHING },
+  { id: "mail.send.v1", appId: "dev.mini.mail", appName: "Mail", title: "Send mail", sideEffect: "external", input: NOTHING },
 ];
 const EACH = "{{steps.0.output.files}}";
 const recipe = (steps: RecipeStep[]): Recipe => ({ id: "fixture", title: "Fixture", description: "", icon: "wand", category: "other", inputs: [], prompt: "", steps, apps: [], actions: ACTIONS.map((a) => a.id), mode: "full" });
@@ -37,22 +38,23 @@ const options = (label: string) => [...(control(label) as HTMLSelectElement).opt
 const press = (text: string) => act(async () => { [...document.querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent?.trim() === text)?.click(); await new Promise((r) => setTimeout(r, 0)); });
 const folds = () => [...document.querySelectorAll("details")].filter((d) => d.querySelector("summary")?.textContent?.startsWith("More for this step"));
 
-it("offers the lists of the steps before in words, folded until used, and nothing for a first step with nothing to go by", async () => {
+it("offers the lists of the steps before in words, folded, and neither for a first step with nothing to go by", async () => {
   await show([FIND, { action: "files.write.v1", input: {} }]);
-  expect(folds().map((d) => [d.open, d.querySelector("summary")?.textContent])).toEqual([[false, "More for this step"]]);
+  expect(folds().map((d) => [d.open, d.querySelector("summary")?.textContent])).toEqual([[false, "More for this step"], [false, "More for this step"]]);
+  expect(control("Do step 1 only if…")).toBeNull();
   expect(options("Do step 2 for each…")).toEqual(["Do it once", "Each file step 1 finds", "Something else…"]);
   expect(options("Do step 2 only if…")).toEqual(["Always do it", "Step 1 found something", "Step 1 found nothing", "Something else…"]);
   await set("Do step 2 for each…", EACH);
   await set("Do step 2 only if…", `some ${EACH}`);
-  expect(folds()[0]?.querySelector("summary")?.textContent).toBe("More for this step · For each file, only if there are any");
-  expect(document.body.textContent).toContain("{{item.name}} its name. At most 50 in a run.");
+  expect(folds()[1]?.querySelector("summary")?.textContent).toBe("More for this step · For each file, only if there are any");
+  expect(document.body.textContent).toContain("“Insert” in its fields offers each file. At most 50 in a run.");
   await press("Save");
   expect(save.mock.calls[0]?.[0].steps[1]).toEqual({ action: "files.write.v1", input: {}, each: EACH, when: { value: EACH, is: "some" } });
 });
 
 it("shows the text for anything else, and turns both off again", async () => {
   await show([FIND, { action: "files.write.v1", input: {}, each: "{{steps.0.output.parts}}", when: { value: "{{steps.0.output.count}}", is: "above", than: 3 } }]);
-  expect(folds()[0]?.open).toBe(true);
+  expect(folds()[1]?.open).toBe(true);
   expect([control("The list to go through")?.value, control("What to look at")?.value, control("Do it if this")?.value, control("Number")?.value]).toEqual(["{{steps.0.output.parts}}", "{{steps.0.output.count}}", "above", "3"]);
   await set("Number", "");
   await press("Save");

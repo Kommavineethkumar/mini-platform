@@ -57,7 +57,7 @@
         "properties": {
           "text": {
             "type": "string",
-            "description": "Note text (markdown-ish plain text)"
+            "description": "What the note says, as plain text or Markdown"
           },
           "pinned": {
             "type": "boolean"

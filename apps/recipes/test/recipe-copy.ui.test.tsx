@@ -22,7 +22,7 @@ it("saves the current recipe title, description and prompt before repaint", asyn
     input.value = value;
     input.dispatchEvent(new Event("input", { bubbles: true }));
   };
-  const title = "Summarise this page into a note", description = "One line on what it does", prompt = "Read the page that is open and save a short summary as a note.";
+  const title = "My finished to-dos, every Friday", description = "One line on what it does (optional)", prompt = "Read the page that is open and save a short summary as a note.";
   try {
     await act(() => render(<Editor actions={[]} onClose={() => {}} onSaved={saved} />, root));
     await act(() => { type(title, "Earlier fixture"); type(description, "Earlier description"); type(prompt, "Earlier prompt"); });

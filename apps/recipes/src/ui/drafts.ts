@@ -11,7 +11,7 @@ import { DRAFT_ROW, draftOfRow } from "../sidebar";
 import type { RecipeForm } from "./Editor";
 
 /** A draft as it is kept. `recipeId`: the recipe it changes; none for a new one. */
-export interface KeptDraft { recipeId?: string; title: string; form: RecipeForm; at: number }
+export interface KeptDraft { recipeId?: string; /** The recipe a new one was copied from ("Make it my own"). */ copyOf?: string; title: string; form: RecipeForm; at: number }
 type DraftKv = Pick<typeof mini.kv, "get" | "set" | "delete">;
 
 /** The key of a recipe not saved before. A recipe's own id never holds a colon. */

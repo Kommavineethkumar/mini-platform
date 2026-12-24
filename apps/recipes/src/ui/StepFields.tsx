@@ -5,12 +5,16 @@ import { Button, IconButton, Select, TextArea } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type FieldProblem, type Offers, type StepField, fits, numberOf, readInput, refProblems, unshown, withValue } from "../stepFields";
+import { thingsOf } from "../stepChoices";
+import { wholePath } from "../stepEach";
 import { pathWords } from "../stepWords";
 import { type Place, TokenField } from "./TokenField";
 
 const NONE = "", KEPT = "=";
 
-export function StepFields({ n, input, fields, place, offers, problem, onInput }: {
+export function StepFields({ n, input, fields, place, offers, problem, onInput, rest }: {
+  /** What follows the fields, with the exact text in it. `open`: that text is what has to be seen. */
+  rest: (technical: ComponentChildren, open: boolean) => ComponentChildren;
   /** The step's number, as the person counts. */
   n: number;
   /** The step's text as it is kept. */
@@ -77,14 +81,14 @@ export function StepFields({ n, input, fields, place, offers, problem, onInput }
           {!tech && <Button size="sm" kind="ghost" onClick={showText}>Show as text</Button>}
         </div>
       )}
-      <details ref={text} class="rc-more" open={tech} onToggle={(e) => { if (e.currentTarget.open !== tech) setTech(e.currentTarget.open); }}>
+      {rest(<details ref={text} class="rc-more" open={tech} onToggle={(e) => { if (e.currentTarget.open !== tech) setTech(e.currentTarget.open); }}>
         <summary>Technical details</summary>
         <div class="rc-more-body">
           <TextArea label="Input (JSON, templates allowed)" value={input} onInput={onInput} rows={Math.min(12, Math.max(3, input.split("\n").length))} mono
             hint={[own.length > 0 ? "The same as the fields above. A change in one shows in the other." : "", could.length ? `This action can also take, here only: ${could.join(", ")}.` : ""].filter(Boolean).join(" ") || undefined}
             error={read ? undefined : `This text can’t be read, so step ${n} can’t be saved yet. Check its quotes, commas and brackets.${own.length ? " The fields wait until it can." : ""}`} />
         </div>
-      </details>
+      </details>, tech)}
     </>
   );
 }
@@ -102,6 +106,8 @@ function OneField({ f, value, place, offers, error, onChange }: { f: StepField; 
       return wrap(<TokenField {...common} value={(value as string | undefined) ?? ""} offers={offers} long={f.kind === "long" || String(value ?? "").includes("\n")} onInput={(v) => onChange(v === "" ? undefined : v)} />);
     case "number": return wrap(<NumberField {...common} value={value as number | string | undefined} onChange={onChange} />);
     case "list": return wrap(<ListField f={f} value={value as string[] | string | undefined} place={place} offers={offers} hint={hint} error={error} onChange={onChange} />);
+    case "moment": return wrap(<MomentField {...common} value={value as number | string | undefined} offers={offers} onChange={onChange} />);
+    case "found": return wrap(<FoundField {...common} value={value as string | undefined} onChange={onChange} />);
     case "yesno": case "choice": return wrap(<ChoiceField f={f} value={value as string | number | boolean | undefined} place={place} offers={offers} hint={hint} error={error} onChange={onChange} />);
     default: return null;
   }
@@ -111,6 +117,40 @@ function OneField({ f, value, place, offers, error, onChange }: { f: StepField; 
 function NumberField({ value, onChange, ...rest }: { name: string; label: string; place: Place; required: boolean; hint?: string | undefined; error?: string | undefined; value: number | string | undefined; onChange: (v: number | string | undefined) => void }) {
   const [typed, setTyped] = useState("");
   return <TokenField {...rest} numeric value={numberOf(typed) === value ? typed : String(value ?? "")} onInput={(t) => { setTyped(t); onChange(numberOf(t)); }} />;
+}
+
+const MOMENTS: readonly { value: string; label: string }[] = [
+  { value: "{{weekAgoMs}}", label: "A week ago" }, { value: "{{monthAgoMs}}", label: "A month ago" }, { value: "{{dayStartMs}}", label: "The start of today" },
+  { value: "{{nowMs}}", label: "Now" }, { value: "{{dayEndMs}}", label: "The end of today" }, { value: "{{weekEndMs}}", label: "The end of this week" },
+];
+/** A moment, chosen by its name; "Another moment…" is the number itself, or another step's. */
+function MomentField({ value, offers, onChange, label, hint, error, required, place, name }: { name: string; label: string; place: Place; required: boolean; hint?: string | undefined; error?: string | undefined; value: number | string | undefined; offers: () => Offers; onChange: (v: unknown) => void }) {
+  const [own, setOwn] = useState(false);
+  const known = MOMENTS.find((m) => typeof value === "string" && m.value === value.replace(/\s/g, ""));
+  const other = own || (value !== undefined && !known);
+  return (
+    <>
+      <Select label={required ? `${label} (required)` : label} value={other ? KEPT : known?.value ?? NONE} hint={hint} invalid={!!error && !other}
+        options={[...(value === undefined || !required ? [{ value: NONE, label: required ? "Choose…" : "Leave it to the app" }] : []), ...MOMENTS, { value: KEPT, label: "Another moment…" }]}
+        onChange={(v) => { setOwn(v === KEPT); if (v !== KEPT) onChange(v === NONE ? undefined : v); }} />
+      {other && <TokenField name={`${name}, another moment`} label="Which moment" place={place} offers={offers} numeric value={String(value ?? "")} hint="A time in milliseconds since 1970, or one an earlier step gives." error={error} onInput={(t) => onChange(numberOf(t))} />}
+      {error && !other && <div class="hint rc-err">{error}</div>}
+    </>
+  );
+}
+
+/** A list that a step before this one finds, by what is in it. */
+function FoundField({ value, onChange, label, hint, error, required, place }: { label: string; place: Place; required: boolean; hint?: string | undefined; error?: string | undefined; value: string | undefined; onChange: (v: unknown) => void }) {
+  const lists = place.lists ?? [], known = lists.some((l) => l.value === value);
+  if (!lists.length && value === undefined) return <div><div class="lbl">{label}{required && <span class="rc-need"> (required)</span>}</div><div class={error ? "hint rc-err" : "hint"}>First add a step before this one that finds things, like “Find my open to-dos”.</div></div>;
+  return (
+    <>
+      <Select label={required ? `${label} (required)` : label} value={value ?? NONE} hint={hint} invalid={!!error}
+        options={[...(value === undefined ? [{ value: NONE, label: "Choose…" }] : []), ...lists.map((l) => ({ value: l.value, label: `The ${thingsOf(l.key)} step ${l.step + 1} finds` })), ...(value !== undefined && !known ? [{ value, label: `Use “${pathWords(wholePath(value) ?? "", place.words)}”` }] : [])]}
+        onChange={(v) => { if (v !== NONE) onChange(v); }} />
+      {error && <div class="hint rc-err">{error}</div>}
+    </>
+  );
 }
 
 function ChoiceField({ f, value, place, offers, hint, error, onChange }: { f: StepField; value: string | number | boolean | undefined; place: Place; offers: () => Offers; hint?: string | undefined; error?: string | undefined; onChange: (v: unknown) => void }) {
