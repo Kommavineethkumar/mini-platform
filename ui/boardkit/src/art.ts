@@ -1,6 +1,7 @@
 // The pieces that the catalog's pictures are made of, as SVG text. Six shapes only (path, rect, circle, ellipse, text, g), because
 // Canvas paints them itself (paint.ts) and reads nothing else.
 import { C } from "./palette";
+import { room } from "./wrap";
 
 /** Text as an SVG file holds it: escaped, and without the control characters that no such file may have. */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: these are the ones to take out
@@ -25,7 +26,7 @@ export const cross = (x: number, y: number): string => disc(x,y,C.tom,"M-5-5L5 5
 /** A round-ended line. */
 export const line = (d: string, w = 4, c: string = C.ink): string => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
 /** The largest letters that let `t` fit in `w`. */
-export const sizeFor = (t: string, w: number, max: number): number => Math.min(max,Math.floor(w/Math.max(1,t.length)/.62));
+export const sizeFor = (t: string, w: number, max: number): number => Math.min(max,Math.floor(w/Math.max(1,room(t))/.62));
 // Small pictures that can sit inside a switch, a screen or a box.
 const GLYPHS: Record<string, (c: string) => string> = {
   chart: (c) => `<rect x="-13" y="0" width="7" height="12" rx="2" fill="${c}"/><rect x="-3.5" y="-6" width="7" height="18" rx="2" fill="${c}"/><rect x="6" y="-12" width="7" height="24" rx="2" fill="${c}"/>`,

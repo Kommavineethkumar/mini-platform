@@ -6,7 +6,7 @@ import { KINDS, picture } from "./catalog";
 import { C, FACES, NOTES, PAPER, PILLS, SHARE } from "./palette";
 import type { CardBase, CheckState, StepState, ThoughtKind } from "./types";
 import { CHECK_WORDS, STEP_WORDS } from "./words";
-import { rightToLeft, wrap } from "./wrap";
+import { letters, rightToLeft, wrap } from "./wrap";
 
 /** A card as Canvas stores it: what it is on the board, and the words and values an agent gave it. */
 export interface CardFace extends CardBase {
@@ -53,6 +53,17 @@ export function cardWords(card: CardFace): string {
   const state = stateWords(card);
   return [card.title, state && `[${state}]`, card.when, card.value, card.note, ...Object.entries(card.facts ?? {}).map(([k, v]) => `${k}: ${v}`),
     card.answer && `Answer: ${card.answer}`, card.source && `Source: ${card.source}`, card.why && `Changed: ${card.why}`, card.by && `From ${card.by}`].filter(Boolean).join("\n");
+}
+
+/** One line that must fit in `w`: in smaller letters when it is too wide, and cut when it would have to be smaller than `least`. */
+function fit(t: string, size: number, least: number, w: number, measure: (t: string, size: number) => number): [text: string, size: number] {
+  const wide = measure(t, size);
+  if (wide <= w) return [t, size];
+  const px = Math.max(least, Math.floor((size * w * 10) / wide) / 10);
+  if (measure(t, px) <= w) return [t, px];
+  const all = letters(t);
+  while (all.length > 1 && measure(`${all.join("")}…`, px) > w) all.pop();
+  return [`${all.join("")}…`, px];
 }
 
 /** Lays words down the card, one block under the other, and remembers how far it got. */
@@ -160,7 +171,7 @@ const THOUGHT_ART: Readonly<Record<ThoughtKind, string>> = {
 /** What the painter needs of a card's object: a split takes its shares from the card's facts, and a card with no object gets a sign. */
 const artOf = (card: CardFace, fallback: string, square = false): string => {
   const o = card.object;
-  return picture(o ? (o.is === "split" ? { ...o, facts: card.facts } : o) : fallback ? { is: fallback } : { is: "sign", text: [...card.title].slice(0, 6).join("") }, square);
+  return picture(o ? (o.is === "split" ? { ...o, facts: card.facts } : o) : fallback ? { is: fallback } : { is: "sign", text: letters(card.title).slice(0, 6).join("") }, square);
 };
 
 /** Draws `card` with its corner at 0, 0. `size.h` is how tall it is on the board; it is never drawn shorter than its words. */
@@ -193,8 +204,8 @@ export function cardSvg(card: CardFace, size: Size, measure: Measure, look: Look
   const words = new Words(14, 6 + FACE_H + 9, w - 28, measure, look.font);
   body(card, words, theme, look, 20);
   const need = Math.ceil(words.y + 4), h = Math.max(size.h ?? 0, need), inner = w - 12, z = Math.min(1, inner / 180);
-  const tag = card.tag || kind.tag, tw = Math.min(inner - 12, measure(tag, 13.5, 600) + 16);
-  const label = tag ? `${rect(12, 12, Number(tw.toFixed(1)), 20, 6, C.white, ' fill-opacity=".94"')}<text x="20" y="27" font-family="${esc(look.font)}" font-size="13.5" font-weight="600" fill="${C.ink}">${esc(tag)}</text>` : "";
+  const [tag, px] = fit(card.tag || kind.tag, 13.5, 10, inner - 28, (t, size) => measure(t, size, 600)), tw = Math.min(inner - 12, measure(tag, px, 600) + 16);
+  const label = tag ? `${rect(12, 12, Number(tw.toFixed(1)), 20, 6, C.white, ' fill-opacity=".94"')}<text x="20" y="27" font-family="${esc(look.font)}" font-size="${px}" font-weight="600" fill="${C.ink}">${esc(tag)}</text>` : "";
   const back = card.kind === "out" ? `<rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="17" fill="none" stroke="${theme.dash}" stroke-width="2" stroke-dasharray="7 6"/>`
     : card.kind === "suggestion" ? plate(h, ` stroke="${C.grape}" stroke-width="3"`, C.grape) : plate(h);
   return { h: need, svg: `${back}${box(cut, 6, 6, inner, FACE_H, FACES[kind.face], at(6 + (inner - 180 * z) / 2, 6 + (FACE_H * (1 - z)) / 2, z, artOf(card, card.as === "decision" ? "signpost" : "")))}${label}${words.out.join("")}` };
