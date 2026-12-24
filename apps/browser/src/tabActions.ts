@@ -4,6 +4,7 @@ import { CLOSED_CAP, closedEntry, closedGroups, closedIds, closedToday, isTabId,
 import { projectTabOf, withOpenNeighbour, type ProjectTab } from "./core/projectTabs";
 import { projectTabIds, rememberProjectTabs } from "./projectTabs";
 import { KIN_RECLOSE_ACTION } from "./core/sidebar";
+import { stillGiven } from "./core/across";
 import { findTab, groupTail, tabName, type TabAction } from "./core/tabs";
 import { uniqueGroupName } from "./core/groupName";
 import { knownTitle } from "./core/knownTitle";
@@ -484,6 +485,18 @@ export const closeDuplicateTabs = (ids: readonly string[]) => {
     && (cur.group ?? null) === (was.group ?? null)
     && duplicatesToClose(tabs.peek().tabs, activeId, dupEligible(mine)).ids.includes(cur.id));
 };
+
+/** Tabs that now live in another workspace (Labs, across.ts): one that went to another page meanwhile stays open. */
+export const closeMovedTabs = (urls: ReadonlyMap<string, string>) =>
+  closeBatch([...urls.keys()], (cur) => stillGiven(cur, urls.get(cur.id) ?? ""));
+
+/** Undo of the above: these very tabs come back from recently closed tabs, by their own ids. */
+export const reopenMovedTabs = (tabIds: readonly string[]) => reopenFromHistory((list) => {
+  const ids = closedIds(list), open = new Set(tabs.peek().tabs.map((t) => t.id));
+  // The newest record of each: an older one of the same tab is from an earlier close.
+  const at = tabIds.filter((id) => !open.has(id)).map((id) => list.findIndex((e) => e.tabId === id)).filter((i) => i >= 0);
+  return takeClosedById(list, at.map((i) => ids[i] ?? ""));
+}, true);
 
 /** The sidebar action that undoes a close (flow TAB-03); `sidebar.close` names it in its answer when the tab can come back. */
 export const UNDO_CLOSE_ACTION = "undoClose";

@@ -1891,6 +1891,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             check_invoke_scope(caller, &granted, &def.id, def.side_effect == SideEffect::None)?;
         }
     }
+    crate::release::check_window_only(&def.id, &actor, via)?;
     validate_input(&def, &req.input)?;
     check_undeclared(&def, &req.input, &actor)?;
     // Trust (TRUST-HOST.md Part 2): a stained call carries text from other sites; it is never covered by a rule or a task yes.

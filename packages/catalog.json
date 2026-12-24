@@ -15016,14 +15016,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.45.0",
-    "sha256": "469817f26fe13b3cd0373e63d882c9fc1a6f32a89fb0942f90a70b2825be669e",
-    "size": 1258512,
+    "version": "1.46.0",
+    "sha256": "452d48350c98f33500939f9f09237fda62d2d51f5783cce8bb77e38c710edc6e",
+    "size": 1308531,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.45.0",
+      "version": "1.46.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -17848,6 +17848,167 @@
           "handler": "worker"
         },
         {
+          "id": "browser.tabs.receive.v1",
+          "title": "Add tabs from another workspace",
+          "description": "Adds tabs the person moves here from another of their workspaces, in the background. Only the person can do this, in Mini's own window.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "tabs": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "description": "The tabs to add, in order",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "maxLength": 2048,
+                      "description": "A web address with no sign-in details in it"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "The person's own name for the tab"
+                    },
+                    "group": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "color": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "color"
+                      ]
+                    },
+                    "profile": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string"
+                        },
+                        "projectId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "projectId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "url",
+                    "title"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "tabs"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "added": {
+                "type": "array",
+                "description": "The tabs that were added, for Undo",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "stays": {
+                "type": "array",
+                "description": "The ones that were not, by their place in the request",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "groups": {
+                "type": "array",
+                "description": "Groups made for them",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Adds tabs from another workspace"
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "browser.tabs.receive.undo.v1",
+          "title": "Take moved tabs back out",
+          "description": "Undoes adding tabs from another workspace: the same tabs go, but for any that were used since. Only the person can do this, in Mini's own window.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "added": {
+                "type": "array",
+                "maxItems": 20,
+                "description": "The added list of the answer to undo",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "groups": {
+                "type": "array",
+                "maxItems": 20,
+                "description": "The groups list of the answer to undo",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "added",
+              "groups"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "removed": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "kept": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "gone": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Takes the moved tabs back out"
+          },
+          "sideEffect": "destructive",
+          "handler": "worker"
+        },
+        {
           "id": "browser.snooze.wake.v1",
           "title": "Bring snoozed tabs back",
           "description": "Brings back tabs whose snooze time has come. Runs by itself every minute while a tab is snoozed.",
@@ -19643,6 +19804,13 @@
           "type": "boolean",
           "title": "Labs: Compare pages",
           "description": "Set 2 to 6 open tabs side by side: a column for each page and a row for each fact, like price, weight or check-in, read on this device from what the pages say about themselves. Press a value to see its place on the page. A price that changes while you look says what it was. Private tabs and the Agent's tabs are never compared, and what you compared stays on this device until you delete it or clear site data. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsPageLinks",
+          "type": "boolean",
+          "title": "Labs: What links to this page",
+          "description": "On a web page, the bar shows how many of your notes, tasks, events, boards and other things in Mini link to it, and opens each one. Mini compares on this computer, so neither the page nor any app is told what you are looking at. Private tabs and the Agent's tabs show nothing. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
