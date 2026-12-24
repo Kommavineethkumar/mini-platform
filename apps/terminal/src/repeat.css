@@ -3,3 +3,5 @@
 .term .repeatpill .cmdpill { margin-inline-end: 0; }
 .term .tab .trepeat { flex: none; display: inline-flex; color: var(--muted); }
 .term .tab[aria-selected="true"] .trepeat { color: var(--ink2); }
+/* A narrow view: the tab keeps its room, and the pill says only how it went (its name still says the rest). */
+@media (max-width: 860px) { .term .repeat-words { display: none; } }

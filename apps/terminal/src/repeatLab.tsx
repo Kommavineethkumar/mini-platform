@@ -28,8 +28,6 @@ export interface RepeatDeps {
   sessions: readonly SessionView[];
   live(id: string): LiveSession | undefined;
   last: LastActions;
-  /** A narrow view: the pill says only how it went. */
-  short: boolean;
   /** Terminal is on screen, and the person has not taken its shells back. */
   looking(): boolean;
   taken(): boolean;
@@ -177,7 +175,7 @@ export function useRepeat(d: RepeatDeps): RepeatLab {
       return (
         <span class="repeatpill">
           <button type="button" class="cmdpill" title={`${tip}. Show where it started.`} aria-label={`${tip}. Show where it started`} onClick={show}>
-            <Pill kind={r.running ? "progress" : r.outcome?.kind ?? "neutral"} icon="refresh">{said && d.short ? said : `Repeats on save${said ? ` · ${said}` : ""}`}</Pill>
+            <Pill kind={r.running ? "progress" : r.outcome?.kind ?? "neutral"} icon="refresh"><span>{said ? <><span class="repeat-words">Repeats on save · </span>{said}</> : "Repeats on save"}</span></Pill>
           </button>
           <Button size="sm" kind="ghost" label={`Stop running ${command} when files are saved`} onClick={() => press(id)}>Stop</Button>
         </span>

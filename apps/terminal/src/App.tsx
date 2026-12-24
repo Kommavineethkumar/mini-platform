@@ -1724,7 +1724,7 @@ export function App() {
   });
   scripts.current = scriptsLab;
   const repeats = useRepeat({
-    settings: () => settingsRef.current, os: OS, activeId, short: compact || width < 900, sessions: sessions ?? NO_SESSIONS, live: (id) => live.current.get(id), last, looking: () => lookingRef.current, taken: ptyTaken,
+    settings: () => settingsRef.current, os: OS, activeId, sessions: sessions ?? NO_SESSIONS, live: (id) => live.current.get(id), last, looking: () => lookingRef.current, taken: ptyTaken,
   });
   repeat.current = repeats;
   const changes = useAgentChanges({ sessions: sessions ?? NO_SESSIONS, activeId });
