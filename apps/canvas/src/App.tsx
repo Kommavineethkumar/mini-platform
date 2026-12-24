@@ -165,6 +165,7 @@ import { anyVotes, colourCount, lineUpLab, lineUpOps, lineUpWords, planLineUp, p
 import type { LineUpNoteProps } from "./LineUpNote";
 import { listNotesLab } from "./listNotes";
 import { useListNotes } from "./useListNotes";
+import { asTyped, linesPasted, pasteOffer, splitNoteOps } from "./pasteLines";
 import { speakerNotesLab } from "./speakerNotes";
 import { useSpeakerNotes } from "./useSpeakerNotes";
 import { findLab, findMatches, matchFrame, sameIds, matchWords, selectWords, startIndex, stepIndex, viewFor, type FindLook, type FindMatch } from "./find";
@@ -835,6 +836,31 @@ export function App() {
     finishText(id, text);
     nextNote(id);
     return true;
+  };
+  /** Lines pasted into the note being typed in (pasteLines.ts): offered as notes of their own while the note holds them as pasted. */
+  const [pasted, setPasted] = useState<{ id: ShapeId; text: string; room: CanvasRoom | null } | null>(null);
+  const pastedLines = (id: ShapeId, text: string) => {
+    if (!readOnly && store.current.doc.get(id)?.kind === "sticky" && linesPasted(text)) setPasted({ id, text, room: roomRef.current });
+  };
+  useEffect(() => { setPasted((p) => (p && (p.room !== room || (editing && (editing !== p.id || !draft.includes(asTyped(p.text))))) ? null : p)); }, [draft, editing, room]);
+  useEffect(() => {
+    if (!pasted || editing) return;
+    const t = setTimeout(() => setPasted(null), 2 * DELETE_NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [pasted, editing]);
+  const splitPasted = () => {
+    const p = pasted;
+    setPasted(null);
+    if (!p || readOnly || p.room !== roomRef.current) return;
+    if (mode.current.kind === "editingText" && mode.current.id === p.id) finishText(p.id, draft);
+    canvasRef.current?.focus({ preventScroll: true });
+    if (mode.current.kind !== "idle") return;
+    const made = splitNoteOps(store.current, p.id, p.text, nextId);
+    if (!made || !fits(made.ops.length)) return;
+    if (!commit(made.ops)) return;
+    setSelection(made.top);
+    const b = selectionBounds(store.current, new Map(), made.top), st = stageRef.current, v = vpRef.current;
+    if (b && st && (b.x < v.x || b.y < v.y || b.x + b.w > v.x + st.clientWidth / v.zoom || b.y + b.h > v.y + st.clientHeight / v.zoom)) easeTo(viewToShow(b, st.clientWidth, st.clientHeight, v, ZOOM_MIN, ZOOM_MAX));
   };
   const besideNote = useRef(nextNote);
   besideNote.current = nextNote;
@@ -2821,7 +2847,7 @@ export function App() {
     layer: taskPinsRef, stage: stageRef, vp, bounds: (id) => (store.current.hidden.has(id) ? undefined : store.current.bounds(id)), place: () => placePins(moved()), say: sayDone,
   });
   return (<>
-    <BoardView tasks={tasks} renameShape={rename} noteTab={noteTab} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+    <BoardView tasks={tasks} renameShape={rename} noteTab={noteTab} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });

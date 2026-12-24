@@ -261,6 +261,11 @@ export interface BoardViewProps {
   renameShape?: (id: ShapeId, was: string, text: string) => void;
   /** Tab while typing in a sticky note: true when it made the next one. */
   noteTab?: (id: ShapeId, text: string) => boolean;
+  /** Text pasted while typing in a shape's words: several lines in a note are offered as notes of their own. */
+  pastedLines?: (id: ShapeId, text: string) => void;
+  pasteOffer?: { words: string; make: string } | null;
+  takePasteOffer?: () => void;
+  dropPasteOffer?: () => void;
   /** Puts rows of Layers somewhere else in the list. */
   moveLayers?: (ids: readonly ShapeId[], at: Landing) => void;
   /** Lock or hide shapes from their row in Layers, or undo that. */
@@ -650,6 +655,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         {toast && <Toast icon="warn" text={toast} onDismiss={() => setToast(null)} />}
       </> }
     : p.landed ? { key: "landed", cls: "toast-wrap", node: <ArrivalNotice {...p.landed} onUndo={p.undoLanded} onBack={p.openLandedBack} onDismiss={p.dismissLanded} /> }
+    : p.pasteOffer ? { key: "pasted", cls: "toast-wrap", node: <Toast icon="note" text={p.pasteOffer.words} action={p.pasteOffer.make} onAction={p.takePasteOffer} onDismiss={p.dropPasteOffer} /> }
     : p.deleted ? { key: "deleted", cls: "toast-wrap", node: <Toast icon="trash" text={p.deleted} action="Undo" onAction={p.undoDelete} onDismiss={p.dismissDeleted} /> }
     : p.lineUpNote ? { key: "lineup", cls: "toast-wrap", node: <LineUpNote {...p.lineUpNote} /> }
       : exported ? { key: "exported", cls: "toast-wrap export-notice", node: <Toast icon="check" text={exported.text} onDismiss={dismissExported} /> }
@@ -1054,6 +1060,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
                 if (composingText.current === e.currentTarget) composingText.current = null;
                 setDraft(e.currentTarget.value);
               }}
+              onPaste={(e) => { const text = e.clipboardData?.getData("text/plain"); if (text) p.pastedLines?.(editing, text); }}
               onBlur={(e) => finishText(editing, e.currentTarget.value)}
               onKeyDown={(e) => {
                 const field = e.currentTarget;
