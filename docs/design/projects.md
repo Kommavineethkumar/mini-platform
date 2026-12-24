@@ -154,8 +154,15 @@ any setup offers it on its empty screen (`desk/setup.ts`, `useSetup.ts`, `setupF
   list is closed after the end, terminals close by themselves when the command worked, is one known to leave nothing running, and nobody
   had opened them. Only the person can start it.
 
-Code: `apps/terminal/src/desk/` (`model.ts` holds the rules, `useDesk.tsx` draws; `ran.ts` and `past.ts` are the past commands, `where.ts` the
-folders; `everywhere.ts`, `useEverywhere.tsx` and `RunEverywhere.tsx` run one command in several).
+* **The same in Mini's sidebar.** The sidebar lists each running session among the things of the project its tab is of, as Terminal says it,
+  writes nothing down and offers it to no other project; taking it out there takes its whole tab out here, and Undo puts it back.
+* **Its variables.** A new tab, a split and "New session" in a project have them as the sidebar's "New terminal" does: the shell types the
+  line, Terminal only knows that there are some, and what is typed meanwhile comes after it. Without a prompt in time they are left out,
+  which is said once; a terminal with a folder or profile of its own, or one an app or agent asked for, has none.
+
+Code: `apps/terminal/src/desk/` (`model.ts` holds the rules, `useDesk.tsx` draws; `sessions.ts` says which session is of which project, `vars.ts`
+and `firstLine.ts` are the variables, with `frame/projectSessionFrames.ts` and `state/projectSessions.ts` in the shell; `ran.ts` and
+`past.ts` are the past commands, `where.ts` the folders; `everywhere.ts`, `useEverywhere.tsx` and `RunEverywhere.tsx` run one command in several).
 
 ## From inside an app
 

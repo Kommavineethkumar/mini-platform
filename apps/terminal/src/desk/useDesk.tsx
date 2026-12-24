@@ -1,16 +1,17 @@
 // The Terminal's part of "A project keeps its files and terminals" (Labs; model.ts holds the rules). App.tsx keeps one `Desk`, asks it which
 // tabs show and which is in front, and places what `useDesk` returns. With the switch off every tab shows and nothing here is drawn.
-import { MenuItem, MenuSep, Popover, ProjectChip, ProjectSwatch, arrive, deskName, goToProject, markActed, motionLevel, onProjectDesk, projectDeskNow, type DeskProject } from "@mini/kit";
+import { MenuItem, MenuSep, Popover, ProjectChip, ProjectSwatch, arrive, deskName, goToProject, markActed, motionLevel, onDeskPut, onProjectDesk, projectDeskNow, type DeskProject } from "@mini/kit";
 import { type FolderStat, hostFolder } from "@mini/kit/src/workspacePath";
 import { mini } from "@mini/sdk";
 import type { ComponentChildren, JSX, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { Tab } from "../layout";
+import { panes, type Tab } from "../layout";
 import { folderWords } from "../openTerminal";
 import type { SessionView } from "../sessions";
 import "./desk.css";
 import { Desk, byHand, byUrgency, doing, inProject, newsOf, openWords } from "./model";
 import type { Past } from "./past";
+import type { SessionsSaid } from "./sessions";
 import { FolderPlaces, homeFrom, strayIn } from "./where";
 
 /** Terminals elsewhere in sight in the menu, the most urgent of them; "More" opens the rest in place. */
@@ -57,6 +58,10 @@ export interface DeskDeps {
   folder(id: string): string;
   /** Where past commands ran hears the shell's word too. */
   past: Past;
+  /** Tells Mini's sidebar which project each session is of. */
+  said: SessionsSaid;
+  /** The sessions whose shell runs, null while the list is not there yet. */
+  running(): ReadonlySet<string> | null;
   /** The tabs are read. Until then the word waits in the desk, and reading them takes it into account. */
   loaded(): boolean;
   /** The desk shows other tabs now: bring the one that belongs in front there. */
@@ -96,6 +101,7 @@ export function useDesk(d: DeskDeps): DeskView {
     const hear = (word: Parameters<Desk["hear"]>[0]) => {
       const was = desk.word, key = desk.key, news = desk.hear(word);
       now.current.past.heard();
+      if (desk.word !== word || !word) now.current.said.forgotten();
       if (!news) return;
       redraw((n) => n + 1);
       if (!now.current.loaded()) return;
@@ -105,6 +111,16 @@ export function useDesk(d: DeskDeps): DeskView {
     hear(projectDeskNow());
     return onProjectDesk(hear);
   }, [desk]);
+  // Its rows in Mini's sidebar follow the tabs, and a session the person took out of a project there leaves it here, with its whole tab.
+  useEffect(() => { d.said.say(desk, d.tabs, d.running()); }, [desk.word, d.tabs, d.sessions]);
+  useEffect(() => onDeskPut((p) => {
+    if (p.workspace !== desk.word?.workspace || !now.current.loaded()) return;
+    for (const t of now.current.tabs) {
+      if (!panes(t.layout).some((id) => p.sessions.includes(id))) continue;
+      const own = desk.known(t.project)?.id;
+      if (p.in ? !own : own === p.project) now.current.move(t.key, p.in ? p.project : undefined);
+    }
+  }), [desk]);
   // Other tabs in the row and other rows in the list: they fade in as one, and no row slides (`desk.drawn`, read by App's list motion).
   useLayoutEffect(() => {
     if (desk.drawn === desk.key) return;

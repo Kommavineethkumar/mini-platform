@@ -88,6 +88,7 @@ import { CairnChip } from "./Cairn";
 import { RehearseChip } from "./Rehearse";
 import { CueSheetChip } from "./CueSheet";
 import { LooseHead, LooseList, looseShown } from "./sidebar/ProjectsLoose";
+import { withSessions } from "../state/projectSessions";
 import { currentProject } from "../state/projectsStore";
 import { tideRoom } from "../state/tideRoom";
 
@@ -325,7 +326,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const view = sidebarFocused.value;
   const appId = view?.appId;
   // The project this window is in (labs.projects) takes the list's place, whatever the layout.
-  const project = rail || locked || strip || detached ? null : currentProject.value;
+  const project = rail || locked || strip || detached || !currentProject.value ? null : withSessions(currentProject.value);
   const loose = !(rail || locked || strip || detached) && looseShown();
   const placed = !!project || loose;
   const canFocusTabs = !placed && !rail && !locked && !strip && lay === "thread" && appId && (sheet || !horizontalTabApps.value.has(appId)) && lensIsAuto(appId)

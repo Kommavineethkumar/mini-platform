@@ -119,6 +119,11 @@ export class Desk {
       return !p || inProject(t, p) || (this.here !== p && this.known(t.project)) ? t : { ...t, project: p.id };
     });
   }
+  /** The project a new session will be of: `into` is the tab it goes in, none for a new one, and `from` the project it is asked for in (`took`). */
+  takes(into: Tab | undefined, from: DeskProject | null): DeskProject | null {
+    const own = into ? this.known(into.project) : null;
+    return own && into && (!from || inProject(into, from)) ? own : from;
+  }
   /** The tab that took a new session in. `from`: the project the person was in when they asked for it: a new tab is of that one, and a tab they split there stays there. */
   took(tabs: Tab[], id: string, from: DeskProject | null, before: readonly Tab[]): Tab[] {
     const t = tabOf(tabs, id);

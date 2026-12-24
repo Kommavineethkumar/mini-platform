@@ -9,7 +9,7 @@ import { labProjects } from "../../state/labSignals";
 import { searchWorkspace, type CrossHit } from "../../state/crossSearch";
 import { byId, canHold, hasItem, holds, itemKey, PROJECT_COLORS, projectColor } from "../../state/projects";
 import { FIND_KINDS, fileWords, itemsOfHits, pathOf } from "../../state/projectSearch";
-import { addFound, addToProject, currentProject, deleteProjectWithUndo, editProject, enterProject, newProject, openEnvSheet, openTeamSpace, pairedWith, pairSheet, projectPick, projects, removeFromProject, removeRow, renamingProject, toggleProjectApp } from "../../state/projectsStore";
+import { addFound, addToProject, currentProject, deleteProjectWithUndo, editProject, enterProject, inProject, newProject, openEnvSheet, openTeamSpace, pairedWith, pairSheet, projectPick, projects, removeFromProject, removeRow, renamingProject, toggleProjectApp } from "../../state/projectsStore";
 import { appName, entries } from "../../state/sidebar";
 import { activeContext } from "../../state/store";
 import { colorOf, keyOf, timeOf, type SbEntry } from "../../state/sidebarModel";
@@ -68,7 +68,7 @@ function ProjectPick({ rows, x, y }: { rows: readonly SbEntry[]; x: number; y: n
       <div class="sb-mh">{can.length ? "Add to project" : "This can't go in a project"}</div>
       {!can.length && <p class="pj-cant">{rows.some((e) => e.kind === "tab") ? "Private and empty tabs are left out." : "It is hidden, or it is part of a chat."}</p>}
       {can.length > 0 && (more ? list : list.slice(0, PICK_SHOWN)).map((p) => {
-        const inside = can.every((e) => holds(p, e));
+        const inside = can.every((e) => inProject(p, e));
         return <MenuItem key={p.id} check={inside} onClick={() => { close(); if (inside) for (const e of can) removeRow(p.id, e); else addToProject(p.id, can); }}><span class="pj-mi"><ProjectTile p={p} size={14} /><span class="t">{p.name}</span></span></MenuItem>;
       })}
       {can.length > 0 && !more && list.length > PICK_SHOWN && <MenuItem icon="more" onClick={showMore}>{MORE_LABEL}</MenuItem>}
@@ -122,7 +122,7 @@ export function AddThings({ at, onClose }: { at: PanelAt; onClose: () => void })
       <div class="pj-pickl">
         {rows.length > 0 && <div class="sb-mh">Open and recent</div>}
         {rows.map((e) => {
-          const on = holds(p, e);
+          const on = inProject(p, e);
           return (
             <button key={keyOf(e)} type="button" class="pj-pick" aria-pressed={on} title={e.title} onClick={() => { if (on) removeRow(p.id, e); else addToProject(p.id, [e], { quiet: true }); }}>
               <EntryIcon e={e} /><span class="t">{e.title}</span>{on && <Icon name="check" size={13} />}

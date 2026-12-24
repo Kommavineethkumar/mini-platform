@@ -20,6 +20,7 @@ import { PromptLine } from "./promptLine";
 import type { RerunNow } from "./rerun";
 import { SessionLog } from "./sessionLog";
 import { StickyCommand } from "./stickyCommand";
+import { type FirstLine, isAnswer } from "./desk/firstLine";
 import { LineTracker } from "./linetrack";
 import { needsPasteConfirm, sanitizePaste } from "./paste";
 import { attachRenderer, probeGl, type GlProbe, type RendererDeps, type RendererHandle, type RendererKind } from "./renderer";
@@ -621,7 +622,7 @@ export class LiveSession {
   setScheme(id: SchemeId): void { this.scheme = id; this.setTheme(this.dark); }
 
   /** Write raw input as if typed (broadcast from another pane, snippets). */
-  type(data: string): void { if (this.ended || this.offline || !data) return; this.touchPrompt(); if (this.conn?.send(data)) this.sent++; }
+  type(data: string): void { if (this.ended || this.offline || !data) return; if (this.first) { this.first.keep(data, false); return; } this.touchPrompt(); if (this.conn?.send(data)) this.sent++; }
 
   // ---- The last command (lastCommand.ts, rerun.ts)
 
@@ -674,14 +675,14 @@ export class LiveSession {
     const buf = this.term.buffer.active;
     const prompt = buf.getLine(buf.baseY + buf.cursorY)?.translateToString(true) ?? "";
     return {
-      accepting: this.accepting, fullscreen: buf.type === "alternate", running: this.marks.running,
+      accepting: this.accepting, fullscreen: buf.type === "alternate", running: this.marks.running || !!this.first,
       secret: isSecretPrompt(prompt), sent: this.sent, link: this.conn,
     };
   }
 
   /** Send keys to this shell only (never broadcast), followed like typing; returns whether they went. */
   seamKeys(data: string): boolean {
-    if (!this.accepting || !data) return false;
+    if (!this.accepting || !data || this.first) return false;
     this.touchPrompt();
     if (!this.conn?.send(data)) return false;
     this.sent++;
@@ -857,7 +858,7 @@ export class LiveSession {
       exists: true,
       accepting: this.accepting,
       fullscreen: buf.type === "alternate",
-      running: this.marks.running,
+      running: this.marks.running || !!this.first,
       agent,
       secret: isSecretPrompt(prompt),
       typed: typed === null || typed.length > 0,
@@ -938,7 +939,22 @@ export class LiveSession {
       else q.frames.push(data);
       return;
     }
-    if (!this.offline && !this.ended) this.accept(data);
+    if (this.offline || this.ended) return;
+    if (this.first && !isAnswer(data)) this.first.keep(data, true); else this.accept(data);
+  }
+
+  /** A line of Mini's goes to this new shell before any key does (desk/vars.ts). Null: keys go as they are typed. */
+  first: FirstLine | null = null;
+  /** The shell waits for a command at a prompt of its own, whether or not keys wait here. */
+  get atFirstPrompt(): boolean {
+    const now = this.callTypeNow(false);
+    return now.accepting && !now.fullscreen && !this.marks.running && !now.secret && (this.marks.promptLine !== null || this.term.modes.bracketedPasteMode);
+  }
+  /** That line is there, or will not come: what was typed meanwhile goes now, in order. */
+  letGo(): void {
+    const f = this.first;
+    this.first = null;
+    for (const k of f?.take() ?? []) if (k.typed) this.input(k.data); else if (typeof k.data === "string") this.type(k.data);
   }
 
   /** Send input to the shell. Typed text also feeds the command history and the tab's other panes (broadcast). */
@@ -957,7 +973,7 @@ export class LiveSession {
       if (this.ahead !== q) return;
       this.ahead = null;
       if (this.conn !== conn || this.offline || this.ended || this.disposed) return;
-      for (const f of q.frames ?? []) this.accept(f);
+      for (const f of q.frames ?? []) this.input(f);
     }, drop);
   }
 
@@ -999,6 +1015,7 @@ export class LiveSession {
     this.held = on;
     if (on) {
       this.ahead = null;
+      this.first?.drop();
       this.cancelSettling();
       this.copilotUi?.clear();
       this.showNotice(null);
@@ -1038,6 +1055,7 @@ export class LiveSession {
     this.cancelSettling();
     if (replaced) {
       this.ahead = null; // a replacement link is never sent what was typed for the first one
+      this.first?.drop();
       const st: NonNullable<LiveSession["settling"]> = { link: conn, grace: null };
       st.grace = setTimeout(() => { st.grace = null; fresh = false; this.settle(conn); }, REPLAY_GRACE_MS);
       this.settling = st;

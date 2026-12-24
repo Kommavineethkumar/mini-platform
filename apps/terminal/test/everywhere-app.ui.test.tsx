@@ -56,7 +56,7 @@ const ALL = [project("shop", "Shop", "shop"), project("trip", "Trip", "trip"), p
 let projects = ALL;
 const word = (here: string | null, names = true, workspace = "w") => parseProjectDesk({ workspace, here, projects: projects.map((p) => (names ? p : { ...p, name: "", folder: undefined })) });
 const go = (here: string | null, names?: boolean) => act(async () => { setProjectDesk(word(here, names)); });
-const shell = { postMessage: (m: { type?: string; project?: string | null }) => { f.said.push(m); if (m.type === "project.go") queueMicrotask(() => setProjectDesk(word(m.project ?? null))); } };
+const shell = { postMessage: (m: { type?: string; project?: string | null }) => { if (m.type !== "project.sessions") f.said.push(m); if (m.type === "project.go") queueMicrotask(() => setProjectDesk(word(m.project ?? null))); } };
 const osc = (s: string) => `\u001b]${s}\u0007`;
 const prompt = (cwd: string) => `${osc(`7;file://h${cwd}`)}${osc("133;A")}$ `;
 const pause = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });

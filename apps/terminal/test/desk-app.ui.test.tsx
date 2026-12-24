@@ -12,7 +12,7 @@ interface Listed { id: string; status: string; cwd?: string; customName?: string
 interface Stored { tabs: Tab[]; active: string | null; fronts?: Record<string, string> }
 const fx = vi.hoisted(() => ({
   sessions: [] as Listed[], stored: {} as Record<string, unknown>, spawned: [] as { cwd?: string }[], killed: [] as string[], refused: new Set<string>(), held: null as null | Promise<unknown>,
-  toast: vi.fn<(m: string) => void>(), said: [] as unknown[], on: new Map<string, (p?: unknown) => void>(), handle: new Map<string, (input: unknown, ctx?: unknown) => Promise<unknown>>(), sidebar: new Map<string, (p: { id: string }) => unknown>(), focused: [] as string[], panes: new Set<{ id: string; shown: boolean }>(), fitted: [] as string[],
+  toast: vi.fn<(m: string) => void>(), said: [] as unknown[], told: [] as Record<string, string>[], asked: [] as unknown[], prompt: true, put: [] as string[], on: new Map<string, (p?: unknown) => void>(), handle: new Map<string, (input: unknown, ctx?: unknown) => Promise<unknown>>(), sidebar: new Map<string, (p: { id: string }) => unknown>(), focused: [] as string[], panes: new Set<{ id: string; shown: boolean }>(), fitted: [] as string[],
   hooks: undefined as unknown as LiveHooks, entries: [] as { id: string; title: string }[], context: undefined as undefined | { workspace: string },
 }));
 vi.mock("@mini/sdk", () => ({
@@ -46,6 +46,9 @@ vi.mock("../src/live", async (actual) => {
     constructor(_: HTMLElement, o: { hooks: LiveHooks }) { fx.hooks = o.hooks; fx.panes.add(this); }
     bind(id: string) { this.id = id; }
     focus() { fx.focused.push(this.id); }
+    first: { since: null; stop: boolean } | null = null; get atFirstPrompt() { return fx.prompt; } get typedNow() { return ""; } marks = { promptLine: 0 };
+    letGo() { this.first = null; }
+    callTypeNow() { return { accepting: true, fullscreen: false, running: !!this.first, secret: false }; } seamPaste(t: string) { fx.put.push(t); return true; }
     fullText() { return ""; } insert() {} type() {} preloadFind() {} find() { return Promise.resolve(false); } clearFind() {}
     place() {} show() { this.shown = true; } hide() { this.shown = false; } safeFit() {} scheduleFit() { fx.fitted.push(this.id); } apply() {} dispose() { fx.panes.delete(this); } refreshAskPill() {}
   }
@@ -54,7 +57,7 @@ vi.mock("../src/live", async (actual) => {
 vi.mock("../src/ptylink", () => ({ PtyLink: class {} }));
 
 const { App } = await import("../src/App");
-const { parseProjectDesk, setProjectDesk } = await import("@mini/kit");
+const { hearDesk, parseProjectDesk, setProjectDesk } = await import("@mini/kit");
 const { WORKSPACE } = await import("@mini/kit/src/workspacePath");
 const root = document.createElement("div");
 
@@ -63,11 +66,14 @@ const one = (key: string, project?: string, beside?: string): Tab => ({
   layout: beside ? { kind: "split", dir: "row", ratio: 0.5, a: { kind: "pane", id: `${key}1` }, b: { kind: "pane", id: beside } } : { kind: "pane", id: `${key}1` },
 });
 const SHOP = { id: "shop", name: "Shop", color: "#0a84ff", folder: "shop" }, TRIP = { id: "trip", name: "Trip", color: "#ff9f0a" };
-interface Said { ids?: Record<string, string[]>; projects?: { id: string; name: string; color: string; folder?: string }[]; workspace?: string }
+interface Said { ids?: Record<string, string[]>; projects?: { id: string; name: string; color: string; folder?: string; vars?: boolean }[]; workspace?: string }
 const desk = (here: string | null, o: Said = {}) => parseProjectDesk({ workspace: o.workspace ?? "w", here, projects: (o.projects ?? [SHOP, TRIP]).map((p) => ({ ...p, ids: o.ids?.[p.id] ?? [] })) });
 const go = (here: string | null, o?: Said) => act(async () => { setProjectDesk(desk(here, o)); });
 /** The shell, answering a pick as it does: with the next word. */
-const shell = { postMessage: (m: { type?: string; project?: string | null }) => { fx.said.push(m); if (m.type === "project.go") queueMicrotask(() => setProjectDesk(desk(m.project ?? null))); } };
+const shell = { postMessage: (m: { type?: string; project?: string | null; sessions?: Record<string, string> }) => {
+  if (m.type === "project.sessions") { fx.told.push(m.sessions ?? {}); return; }
+  if (m.type === "project.vars") { fx.asked.push(m); return; }
+  fx.said.push(m); if (m.type === "project.go") queueMicrotask(() => setProjectDesk(desk(m.project ?? null))); } };
 
 const row = () => [...root.querySelectorAll<HTMLElement>('[role="tablist"] [role="tab"]')];
 const names = () => row().map((t) => t.querySelector(".tlabel")?.textContent);
@@ -98,7 +104,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => { render(null, root); setProjectDesk(null); });
   root.remove(); document.body.replaceChildren(); vi.unstubAllGlobals();
-  Object.assign(fx, { sessions: [], stored: {}, spawned: [], killed: [], held: null, said: [], focused: [], fitted: [], entries: [], context: undefined });
+  Object.assign(fx, { sessions: [], stored: {}, spawned: [], killed: [], held: null, said: [], told: [], asked: [], put: [], prompt: true, focused: [], fitted: [], entries: [], context: undefined });
   fx.refused.clear(); fx.toast.mockClear();
 });
 
@@ -346,6 +352,88 @@ it("a stopped shell put there by hand is still of the project once a new one sta
   expect(row()).toHaveLength(3);
 });
 
+it("tells the sidebar which project each running session is of, once for each change, and never without the shell's word", async () => {
+  await boot(4);
+  expect(fx.told).toEqual([]);
+  await go(null);
+  expect(fx.told).toEqual([{ b1: "shop", b2: "shop", c1: "trip", d1: "shop" }]);
+  // Where the person goes, and what they put somewhere by hand, is the sidebar's own to know.
+  await go("shop", { ids: { shop: ["a1"] } });
+  expect(fx.told).toHaveLength(1);
+  await press("New tab");
+  await vi.waitFor(() => expect(fx.told.at(-1)).toEqual({ b1: "shop", b2: "shop", c1: "trip", d1: "shop", new1: "shop" }));
+  await menuOf("Tests");
+  await press("Move to a project");
+  await press("Trip");
+  expect(fx.told.at(-1)).toMatchObject({ d1: "trip" });
+  await go("trip");
+  await press("Close Maps");
+  await vi.waitFor(() => expect(fx.told.at(-1)).not.toHaveProperty("c1"));
+  // A project that is gone is not said, and one word after the switch was off, or Mini in another workspace, says all of it again.
+  await go(null, { projects: [TRIP] });
+  expect(fx.told.at(-1)).toEqual({ d1: "trip" });
+  const n = fx.told.length;
+  await act(async () => { setProjectDesk(null); });
+  expect(fx.told).toHaveLength(n);
+  await go(null, { projects: [TRIP] });
+  expect(fx.told.slice(n)).toEqual([{ d1: "trip" }]);
+});
+
+it("a session taken out of the project in the sidebar leaves it here with its whole tab, and comes back on Undo", async () => {
+  await boot(4);
+  await go("shop");
+  const put = (sessions: string[], into: boolean, project = "shop", workspace = "w") => act(async () => { hearDesk({ name: "labs.projectDesk.put", args: { workspace, project, sessions, in: into } }); });
+  await put(["d1"], false, "shop", "other");
+  await put(["d1"], false, "trip");
+  expect(names()).toEqual(["Server", "Tests"]);
+  await put(["b2"], false);
+  expect(names()).toEqual(["Tests"]);
+  expect(fx.told.at(-1)).toEqual({ c1: "trip", d1: "shop" });
+  await put(["b2"], true);
+  expect(names()).toEqual(["Server", "Tests"]);
+  expect(fx.told.at(-1)).toMatchObject({ b1: "shop", b2: "shop" });
+  await put(["c1"], true); // it is Trip's by now: that stays
+  expect(names()).toEqual(["Server", "Tests"]);
+  expect(fx.killed).toEqual([]);
+  await stored((s) => expect(s.tabs.map((t) => t.project)).toEqual([undefined, "shop", "trip", "shop"]));
+});
+
+it("asks for a project's variables in a new tab, a split and a session in place of a stopped one, and in nothing else", async () => {
+  const VARS = { projects: [{ ...SHOP, vars: true }, TRIP] };
+  fx.sessions = fx.sessions.filter((s) => s.id !== "d1");
+  await boot(4);
+  await go("shop", VARS);
+  const asked = (id: string) => ({ mini: 1, type: "project.vars", session: id, project: "shop" });
+  const answered = (id: string) => act(async () => { hearDesk({ name: "labs.projectDesk.vars", args: { session: id, set: true } }); });
+  await press("New tab");
+  await vi.waitFor(() => expect(fx.asked).toEqual([asked("new1")]));
+  expect(fx.told.at(-1)).toMatchObject({ new1: "shop" }); // said before it asks: the shell goes by that
+  await answered("new1");
+  await press("More");
+  await press("Split right");
+  await vi.waitFor(() => expect(fx.asked).toHaveLength(2));
+  await answered("new2");
+  await act(async () => { row().find((t) => t.getAttribute("aria-label")?.includes("ended") || t.querySelector(".tlabel")?.textContent === "Tests")?.click(); });
+  await press("New session");
+  await vi.waitFor(() => expect(fx.asked).toHaveLength(3));
+  await answered("new3");
+  // An agent, another app, a folder that was picked, the tab beside another one, and a project that has none.
+  await act(async () => { await fx.handle.get("terminal.start.v1")?.({}, { actor: { kind: "agent" } }); });
+  await act(async () => { await fx.handle.get("terminal.start.v1")?.({ name: "Shop" }, { actor: { kind: "user" } }); });
+  await act(async () => { fx.on.get("intent")?.({ intent: "open.terminal", data: {}, from: "dev.mini.files" }); });
+  await vi.waitFor(() => expect(fx.spawned).toHaveLength(6));
+  await menuOf("Server");
+  await press("New tab in this folder");
+  await go("trip", VARS);
+  await press("New tab");
+  await go(null, VARS);
+  await press("New tab");
+  await vi.waitFor(() => expect(fx.spawned).toHaveLength(9));
+  await new Promise((r) => { setTimeout(r, 300); });
+  expect(fx.asked).toHaveLength(3);
+  expect(fx.toast).not.toHaveBeenCalled();
+});
+
 it("with the switch off, draws and stores what it always did, and keeps what tabs carry", async () => {
   delete (fx.stored["layout/v1"] as Stored).fronts;
   await boot(4);
@@ -360,4 +448,5 @@ it("with the switch off, draws and stores what it always did, and keeps what tab
     expect(s.tabs.map((t) => t.project)).toEqual([undefined, undefined, "shop", "trip", "shop"]);
     expect(s).not.toHaveProperty("fronts");
   });
+  expect([fx.told, fx.asked]).toEqual([[], []]);
 });

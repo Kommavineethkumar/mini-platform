@@ -3,7 +3,7 @@ import { type ComponentChild, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProjectChip } from "../src/projectChip";
-import { DESK_COMMAND, deskFolderIn, deskProjectAt, deskProjectOf, goToProject, onProjectDesk, parseProjectDesk, projectDeskNow, setProjectDesk, watchProjectDesk } from "../src/projectDesk";
+import { askDeskVars, DESK_COMMAND, DESK_PUT, DESK_VARS_DONE, deskFolderIn, deskProjectAt, deskProjectOf, goToProject, hearDesk, onDeskPut, onDeskVars, onProjectDesk, parseProjectDesk, projectDeskNow, sayDeskSessions, setProjectDesk, watchProjectDesk } from "../src/projectDesk";
 
 const root = document.body.appendChild(document.createElement("div"));
 const draw = (what: ComponentChild) => act(() => render(what, root));
@@ -51,6 +51,19 @@ describe("a project's own files and terminals, as an app hears of them", () => {
     expect(projectDeskNow()).toBeNull();
     off(); say({ name: DESK_COMMAND, args: word });
     expect(heard).toHaveBeenCalledTimes(2);
+  });
+  it("hears what the sidebar did to a session and how its variables went, only when it reads, and says its own to the shell", () => {
+    const put = vi.fn(), done = vi.fn(), offs = [onDeskPut(put), onDeskVars(done)], ok = { workspace: "w", project: "a", sessions: ["s", 3], in: false };
+    hearDesk({ name: DESK_PUT, args: ok });
+    for (const args of [null, {}, { ...ok, in: 1 }, { ...ok, sessions: "s" }, { ...ok, project: 3 }]) hearDesk({ name: DESK_PUT, args });
+    hearDesk({ name: DESK_VARS_DONE, args: { session: "s", set: "yes" } }); hearDesk({ name: DESK_VARS_DONE, args: { set: true } });
+    for (const off of offs) off();
+    hearDesk({ name: DESK_PUT, args: ok });
+    expect([put.mock.calls, done.mock.calls]).toEqual([[[{ ...ok, sessions: ["s"] }]], [[{ session: "s", set: false }]]]);
+    expect(parseProjectDesk({ workspace: "w", projects: [{ id: "a", vars: true }, { id: "b", vars: ["PORT"] }] })?.projects.map((p) => p.vars)).toEqual([true, undefined]);
+    const to = { postMessage: vi.fn() };
+    sayDeskSessions({ s: "a" }, to); askDeskVars("s", "a", to);
+    expect(to.postMessage.mock.calls.map((c) => c[0])).toEqual([{ mini: 1, type: "project.sessions", sessions: { s: "a" } }, { mini: 1, type: "project.vars", session: "s", project: "a" }]);
   });
   it("says a pick to the shell, never to itself", () => {
     const to = { postMessage: vi.fn() };

@@ -19,6 +19,7 @@ import {
   outside, parseProjects, removeItems, restoreItems, serializeProjects, toggleApp, updateProject,
   type Project, type ProjectItem, type ProjectsState, type TeamProject,
 } from "./projects";
+import { isOf, isOfAny, takeSessionsOut } from "./projectSessions";
 import { appName, entries } from "./sidebar";
 import { keyOf, type SbEntry } from "./sidebarModel";
 import { activeContext, activeWorkspaceId, appById, contextFor, contexts, openView, switchContext, toast } from "./store";
@@ -69,7 +70,7 @@ const LOOSE = "loose";
 /** This window shows what is in no project. */
 export const inLoose = computed(() => labProjects.value && !projectsLocked.value && currentId.value === LOOSE);
 /** What the sidebar lists that is in no project. Empty with the lab off. */
-export const looseRows = computed<SbEntry[]>(() => (labProjects.value && !projectsLocked.value ? looseOf(projects.value, entries.value) : []));
+export const looseRows = computed<SbEntry[]>(() => (labProjects.value && !projectsLocked.value ? looseOf(projects.value, entries.value).filter((e) => !isOfAny(e)) : []));
 export function enterLoose() { if (!labProjects.peek()) return; setCurrent(LOOSE); announce("Showing what is not in a project"); }
 /** Nobody else may be looking: names of things that are not open can be shown, and the names of open ones noted. */
 export const onlyYou = computed(() => { const a = audienceContext.value; return !a.locked && !a.presenting && glanceAudience.value === "you"; });
@@ -80,7 +81,7 @@ const passed = signal<ReadonlySet<string>>(new Set());
 /** What is in front or was opened since, and is not in the project yet. */
 export const offeredRows = computed<SbEntry[]>(() => {
   const p = currentProject.value;
-  return p && !projectsLocked.value ? outside(p, entries.value, entered.value).filter((e) => !passed.value.has(keyOf(e))) : [];
+  return p && !projectsLocked.value ? outside(p, entries.value, entered.value).filter((e) => !passed.value.has(keyOf(e)) && !isOfAny(e)) : [];
 });
 
 /** The panel that adds rows to projects (frame/sidebar/ProjectPanels.tsx), and where it opens. */
@@ -265,7 +266,7 @@ export function addToProject(id: string, rows: readonly SbEntry[], o: { quiet?: 
   const target = own(id);
   if (!target) return false;
   const p = find(target);
-  const r = addRows(projectsState.peek(), target, rows, Date.now());
+  const r = addRows(projectsState.peek(), target, p ? rows.filter((e) => !isOf(p, e)) : rows, Date.now());
   if (r.full) toast(`${p?.name ?? "This project"} is full. ${things(r.full)} did not go in.`, { icon: "warn" });
   if (!r.added.length) {
     if (!r.full) toast(rows.some(canHold) ? `Already in ${p?.name}.` : rows.some((e) => e.private || e.redacted || (e.kind === "tab" && e.subtitle === "Private")) ? "Private tabs never go in a project." : "Open a page in this tab first, then add it.", { icon: "folder" });
@@ -289,7 +290,7 @@ export function addFound(id: string, found: readonly ProjectItem[]): boolean {
   return true;
 }
 /** The project in words for the Agent, or null while someone else may be looking. */
-export const projectBrief = (p: Project): string | null => (onlyYou.peek() ? briefOf(p, appName) : null);
+export const projectBrief = (p: Project): string | null => (onlyYou.peek() ? briefOf(find(p.id) ?? p, appName) : null); // as it is kept, without what is only drawn in it
 
 /** Things of the open project the team can open, by key (state/projectShareStore.ts keeps it). */
 export const sharedKeys = signal<ReadonlySet<string>>(new Set());
@@ -301,12 +302,14 @@ export function removeFromProject(id: string, keys: ReadonlySet<string>) {
   const p = find(id);
   const was = p?.items.filter((i) => keys.has(itemKey(i))) ?? [];
   const still = p?.id === currentId.peek() && was.some((i) => sharedKeys.peek().has(itemKey(i)));
-  if (!p || !was.length || !commit(removeItems(projectsState.peek(), p.id, keys))) return;
+  if (!p || (was.length > 0 && !commit(removeItems(projectsState.peek(), p.id, keys)))) return;
+  const putBack = takeSessionsOut(p, keys);
+  if (!was.length && !putBack) return;
   announce(`Taken out of ${p.name}`);
-  toast(still ? `Taken out of ${p.name}. Your team can still open it, until you stop sharing it.` : `Taken out of ${p.name}. Nothing was closed.`, { icon: "folder", ttl: UNDO_MS, action: "Undo", undo: true, onAction: () => { commit(restoreItems(projectsState.peek(), p.id, was)); } });
+  toast(still ? `Taken out of ${p.name}. Your team can still open it, until you stop sharing it.` : `Taken out of ${p.name}. Nothing was closed.`, { icon: "folder", ttl: UNDO_MS, action: "Undo", undo: true, onAction: () => { if (was.length) commit(restoreItems(projectsState.peek(), p.id, was)); putBack?.(); } });
 }
-export const removeRow = (id: string, e: SbEntry) => { const p = find(id); if (p) removeFromProject(id, keysFor(p, e)); };
-export const inProject = (p: Project, e: SbEntry): boolean => holds(p, e);
+export const removeRow = (id: string, e: SbEntry) => { const p = find(id); if (p) removeFromProject(id, new Set([...keysFor(p, e), keyOf(e)])); };
+export const inProject = (p: Project, e: SbEntry): boolean => holds(p, e) || isOf(p, e);
 
 export function passOver(e: SbEntry) { passed.value = new Set([...passed.peek(), keyOf(e)]); }
 

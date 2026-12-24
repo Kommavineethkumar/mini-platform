@@ -151,6 +151,10 @@ export type AppMessage =
   | { type: "project.names"; id: string; project?: string; workspace?: string }
   /** Projects (labs): the person picked a project at the front of the Editor's or Terminal's tabs, null for none (frame/projectDeskFrames.ts). */
   | { type: "project.go"; project: string | null }
+  /** Projects (labs): which project each running session of Terminal is of, as pairs (frame/projectSessionFrames.ts). */
+  | { type: "project.sessions"; sessions: [session: string, project: string][] }
+  /** Projects (labs): Terminal asks for the project's variables in a session it started (frame/projectSessionFrames.ts). */
+  | { type: "project.vars"; session: string; project: string }
   /** Projects (labs): the Agent asks whether a chat in one project may ask another (frame/projectNamesFrames.ts). */
   | { type: "project.ask"; id: string; chat: string; project: string; workspace?: string; allow?: true }
   /** Projects (labs): the person pressed "Add to project…" in an app, on these things of its own (frame/projectPickFrames.ts). */
@@ -550,6 +554,12 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
         ? { type: NAMES_ASKED, id: d.id, ...(d.project === undefined ? {} : { project: d.project }), ...(d.workspace === undefined ? {} : { workspace: d.workspace }) } : null;
     case "project.go": // Projects (labs): read only from the Editor or Terminal, with the lab on; it only turns the sidebar to a project the person has (frame/projectDeskFrames.ts)
       return d.project === null || (typeof d.project === "string" && d.project.length > 0 && d.project.length <= 200) ? { type: "project.go", project: d.project } : null;
+    case "project.sessions": { // Projects (labs): read only from a Terminal of the workspace in front, with the lab on; only says where the sidebar lists a row (frame/projectSessionFrames.ts)
+      const all = d.sessions && typeof d.sessions === "object" && !Array.isArray(d.sessions) ? Object.entries(d.sessions) : null;
+      return all && all.length <= 200 && all.every((e): e is [string, string] => kinToken(e[0]) && kinToken(e[1])) ? { type: "project.sessions", sessions: all } : null;
+    }
+    case "project.vars": // Projects (labs): the same, for a session it said is of that project; the shell types its own line (frame/projectSessionFrames.ts)
+      return kinToken(d.session) && kinToken(d.project) ? { type: "project.vars", session: d.session, project: d.project } : null;
     case PAIR_ASKED: { // Projects (labs): read only from an Agent frame, with the lab on (frame/projectNamesFrames.ts)
       const named = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 200;
       if (typeof d.id !== "string" || !/^[\w-]{1,40}$/.test(d.id) || !named(d.chat) || !named(d.project) || (d.workspace !== undefined && !named(d.workspace)) || (d.allow !== undefined && d.allow !== true)) return null;

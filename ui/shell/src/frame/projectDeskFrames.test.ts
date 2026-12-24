@@ -29,6 +29,11 @@ describe("what the Editor and Terminal hear of the projects", () => {
     expect(JSON.stringify(quiet)).not.toMatch(/Shop|Trip|"shop"/);
     expect(parseProjectDesk(quiet)?.here).toMatchObject({ id: "pj_1", name: "" });
   });
+  it("says to Terminal that there are variables, where they can be set, and never which", () => {
+    const vars = (app: string, o = {}) => parseProjectDesk(word({ vars: true, ...o }, app))?.projects.map((p) => !!p.vars);
+    expect([vars(T), vars(E), vars(T, { vars: false }), vars(T, { names: false })]).toEqual([[true, false], [false, false], [false, false], [false, false]]);
+    expect(JSON.stringify(word({ vars: true }, T))).not.toMatch(/PORT|3000|pnpm/);
+  });
   it("reads a pick, and nothing else", () => {
     const read = (project: unknown) => parseAppMessage({ data: { mini: 1, type: "project.go", project }, source: win, origin: "null" }, win);
     expect(read("pj_1")).toEqual({ type: "project.go", project: "pj_1" });

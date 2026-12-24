@@ -25,6 +25,7 @@ import {
 } from "../../state/projectsStore";
 import { activeLabel, appById, focused, sidebarSheet } from "../../state/store";
 import { appName, entries, folded, toggleFold } from "../../state/sidebar";
+import { withSessions } from "../../state/projectSessions";
 import { domainOf, keyOf, prettySite, type SbEntry } from "../../state/sidebarModel";
 import { BROWSER_APP } from "../premendedPortal";
 import { canCloseRow } from "./closeUndo";
@@ -225,7 +226,7 @@ export function ProjectsShelf({ compact }: { compact?: boolean }) {
       <SectionHead id={id} title="Projects" count={isOpen ? undefined : list.length} defaultOpen={!compact}>
         <button type="button" class="sb-x pj-new" aria-label="New project" title="New project" onClick={make} {...drop}><Icon name="plus" size={12} stroke={1.7} /></button>
       </SectionHead>
-      {isOpen && shown.map((p) => <ShelfRow key={p.id} p={p} onMenu={setMenu} />)}
+      {isOpen && shown.map((p) => <ShelfRow key={p.id} p={withSessions(p)} onMenu={setMenu} />)}
       {isOpen && dragging && (
         <div class="sb-item pj-first" {...drop}>
           <span class="sb-r"><span class="pj-plus" aria-hidden="true"><Icon name="plus" size={12} stroke={1.8} /></span><span class="t">New project with this</span></span>
