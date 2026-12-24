@@ -11342,14 +11342,14 @@
   },
   {
     "packageId": "dev.mini.checkin",
-    "version": "0.1.1",
-    "sha256": "b0626e784aeb6186a0a82c2178e8b2c4ae94ab7774bb54e1738261b8f2e683ec",
-    "size": 177686,
+    "version": "0.2.0",
+    "sha256": "2d34d7f096702543a5b692cda65ca8910c760bc3210266065c90790e6c89d2b1",
+    "size": 189953,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
       "name": "Check-ins",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -11687,6 +11687,29 @@
           }
         }
       ],
+      "settings": [
+        {
+          "key": "labsLeftOff",
+          "type": "boolean",
+          "title": "Labs: Pick up where you left off",
+          "description": "Above the check-in form, the Up next and Blockers lines of your own last check-in show as a short list. Done puts a line in Completed, Still going keeps it where it was, and Drop leaves it out. Nothing is added until you press, a press can be taken back, and text you typed is never removed or added twice. In a shared project it shows only when the portal confirms which check-in is yours. Hidden when there is nothing to pick up, and after you post. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsBlockersStay",
+          "type": "boolean",
+          "title": "Labs: Blockers that stay",
+          "description": "Above Recent check-ins, a small section gathers the blockers in each person's latest check-in, with who wrote it, since when, and in how many of their check-ins in a row it has been there, oldest first. The same blocker is matched by its words, so a reworded one counts as new, and only the check-ins the app loads are counted. Press one to go to its check-in, or copy the list as text. Nothing shows when there are none. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsHealthWeeks",
+          "type": "boolean",
+          "title": "Labs: How it is going, week by week",
+          "description": "Above the check-ins, a small strip shows the health the check-ins gave in each of the last 8 weeks (on track, at risk, off track or no check-in), with one plain sentence about it. Weeks start on Monday. A week with several check-ins goes by its last one, with a dot when they differed; weekly checks and release snapshots Mini posts are not counted. Press a week to see only its check-ins, and Show all weeks to go back. Needs two weeks with check-ins to show. Off by default; also in Settings › Labs.",
+          "default": false
+        }
+      ],
       "capabilities": [
         {
           "id": "portal.api",
@@ -11710,8 +11733,6 @@
         }
       ],
       "roles": [
-        "desktop",
-        "server",
         "desktop",
         "server"
       ],
