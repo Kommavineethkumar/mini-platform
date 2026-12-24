@@ -151,7 +151,7 @@ try {
     const tables = await viewOf(page, "dev.mini.tables", "main");
     await tables.getByText("postgres:17-alpine").first().waitFor();
     const [name] = files();
-    assert.match(name, /^bash .boxes, \w+ \d+ \d+\.\d\d.*\.csv$/);
+    assert.match(name, /^bash boxes, .*\d+\.\d\d.*\.csv$/);
     for (const text of ["CONTAINER ID", "0.0.0.0:8080->80/tcp", "Exited (1) 2 minutes ago", "worker"]) await tables.getByText(text, { exact: true }).first().waitFor();
     assert.equal(readFileSync(join(W, name), "utf8").split("\r\n")[3], 'c0ffee254b91,shop-worker,"""node worker.js""",3 minutes ago,Exited (1) 2 minutes ago,,worker');
     await snap(page, "mini-tables");

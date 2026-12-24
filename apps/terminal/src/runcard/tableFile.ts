@@ -82,7 +82,8 @@ export function commandLine(e: Pick<CmdEntry, "command">): string | null {
 /** "docker ps, Dec 24 3.14 PM.csv": a name that every computer takes. */
 export function tableFileName(e: Pick<CmdEntry, "command" | "endedAt">, now: number): string {
   const safe = (s: string) => s.replace(/[\p{Cc}\p{Cf}<>:"|?*\\/]+/gu, " ").replace(/\s+/g, " ").trim();
-  const words = safe((commandLine(e) ?? "").replaceAll(COVERED, " ")).replace(/^[.\-~\s]+/, "");
+  // "./list" and "../data": the dots of a path say nothing once its slashes are gone.
+  const words = safe(safe((commandLine(e) ?? "").replaceAll(COVERED, " ")).replace(/(?<=^|\s)[.~-]+(?=\s|$)/g, " ")).replace(/^[.\-~\s]+/, "");
   let name = [...words].slice(0, NAME_MAX).join("");
   // Not the half of a word, when that leaves enough to know it by.
   if (name.length < words.length && !/\s/.test([...words][NAME_MAX] ?? " ") && name.lastIndexOf(" ") > NAME_MAX / 3) name = name.slice(0, name.lastIndexOf(" "));

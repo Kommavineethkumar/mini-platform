@@ -203,6 +203,11 @@ it("opens from More, runs the command again, and Escape gives the keyboard back 
   expect(card()).toBeNull();
   expect(document.activeElement?.className).toContain("xterm-helper-textarea");
   await shown();
+  await press(button("Show where it started"));
+  await pause(40);
+  expect(card()).toBeNull();
+  expect(document.activeElement?.className).toContain("xterm-helper-textarea");
+  await shown();
   await press(button("Run again"));
   expect(card()).toBeNull();
   expect(socket().typed()).toContain("ls\r");

@@ -102,7 +102,7 @@ export function useRunCard(d: RunCardDeps): RunCardApp {
     },
     card: !open || lost || !run || !Card ? null : (
       <Card key={`${open.id}/${open.n}`} x={open.x} y={open.y} run={run} now={d.now} cover={!!session?.covering} tools={tools}
-        onAgain={() => { close(); d.again(open.id); }} onAsk={() => { close(false); d.ask(open.id); }} onShowStart={() => { close(false); d.showStart(); }}
+        onAgain={() => { close(); d.again(open.id); }} onAsk={() => { close(false); d.ask(open.id); }} onShowStart={() => { close(); d.showStart(); }}
         onNote={(note) => {
           close(false);
           mini.ui.openView({ app: NOTES_APP, view: "capture", slot: "pane", params: { capture: { ...note, app: "Terminal", prefer: "page" } } });

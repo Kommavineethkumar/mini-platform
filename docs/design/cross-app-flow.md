@@ -36,6 +36,16 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 | `open.terminal` | `{ cwd?, command?, name?, session? }` | Terminal opens a new tab in the folder and puts the command at the prompt, never Enter (`apps/terminal/src/openTerminal.ts`); with `session`, that session takes it instead while it waits at an empty prompt in `cwd` (`apps/terminal/test/open-terminal.ui.test.tsx`); a folder that is gone opens nothing and is said. Used once: the shell drops it from the pane (`state/agentHandoff.ts`) |
 | `show.changes` | `{ paths?, title? }` | the Editor opens its list of the files changed since the last commit, the named ones first. Sent by the Agent under a run that changed files (that run's files and the chat's title) and by Terminal after a coding agent's turn (nothing: Terminal does not know which files, and does not say that any did). Used once, like `open.terminal` |
 
+**Terminal to Files, Tables and Notes** (Labs, "A card for the last command", `apps/terminal/src/runcard`; each only on the person's press, with values that look like secrets covered whatever the settings say):
+
+| Press | What crosses | What the receiver does |
+|---|---|---|
+| Open in Tables | to Files: `files.create.v1` with `{ path, content }`, a CSV file at the top of the workspace folder named after the command and the time. It is the one action of another app Terminal may use | Files writes a new file and refuses a name that is taken, so Terminal tries "… 2.csv" next |
+| | then to Tables: `{ app: "dev.mini.tables", view: "main", params: { path } }`, not `open.file`, because other apps open a CSV file too and the button names Tables | Tables opens the file |
+| Save to Notes | `{ view: "capture", params: { capture: { title, text, app: "Terminal", prefer: "page" } } }`: the command, how it ended, and its table (100 rows at most) or its last 200 lines, as Markdown | Notes shows its "Save to Notes" sheet; nothing is kept before Save there |
+
+Tested in `apps/terminal/test/run-card.ui.test.tsx` (what crosses, a name that is taken, an app that is missing), `run-card-apps.test.ts` (Files' rule for names, Tables' reader and Notes' sheet on what was handed over) and `tools/e2e/labs-runcard.e2e.mjs`.
+
 **Browser to Editor** (selected text): `params.draft = { text, title, sourceUrl }`.
 
 **Browser to Notes** ("Kept about this page"): `params = { url, title }`, nothing else. Notes reads them as untrusted text (`apps/notes/src/about/match.ts` `aboutSubject`): only the known fields, cut to size, and `url` must be http(s).
