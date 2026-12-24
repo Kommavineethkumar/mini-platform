@@ -255,7 +255,7 @@ export function installedRuntime(
  * until the storage preload is done. The storage shim is bound here to the capability route, and every capability call
  * first waits for a meta CSP that narrows `connect-src` to the one Mini origin that sent the handshake (`'none'` outside
  * Mini): the host's header also allows its WebSocket and the other loopback name, and a meta CSP can only narrow it.
- * `caps.watch` (an app that keeps records, records.ts) leaves that one Mini's WebSocket open too, for its event stream.
+ * `caps.watch` (an app that keeps records or has scheduled jobs) leaves that one Mini's WebSocket open too, for its event stream.
  * Without `storage.kv` in the manifest nothing goes to the host: what the app saves stays in the page. `caps.use` is the
  * list of other apps' actions the manifest names (`mini.use`); absent or empty, the app is not given `mini.use` at all.
  * `caps.uses` names the declared capabilities (core/app/uses.ts) beyond those: `mini.fs` and `mini.activity` exist only
@@ -275,6 +275,14 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
       meta.setAttribute("content", `connect-src ${origin ? `${origin}${caps.watch ? ` ${origin.replace(/^http/, "ws")}` : ""}` : "'none'"}`);
       document.head.append(meta);
     }));
+  // One event stream for the page, however many parts of it listen (records.ts, jobs.ts).
+  const watchers: Array<(keys: string[] | null) => void> = [];
+  const watch = (fn: (keys: string[] | null) => void) => {
+    if (watchers.push(fn) > 1) return;
+    void fence().then(() => host.watch((keys) => {
+      for (const each of watchers) each(keys);
+    }));
+  };
   mb.kv(
     {
       cap: async (capability, op, args) => {
@@ -289,7 +297,7 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
         }
         return host.cap(capability, op, args);
       },
-      ...(caps.watch ? { watch: (fn: (keys: string[] | null) => void) => void fence().then(() => host.watch(fn)) } : {}),
+      ...(caps.watch ? { watch } : {}),
     },
     // `mini.fetch` and `mini.ask` (app/reach.ts) go through the same fenced route; the host checks the manifest's sites again.
     { notify: caps.notify, reach: caps.reach, use: !!caps.use?.length, uses: caps.uses ? [...caps.uses] : [] },
