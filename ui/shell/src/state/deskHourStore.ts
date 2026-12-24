@@ -115,7 +115,7 @@ export const deskScene = computed<DeskScene | null>(() => {
   const offer = miseTop.value?.source;
   const objects = hidden ? [] : deskObjects({
     now,
-    // When Mise en place has a desk to offer, its card stands alone, as The next thing's card does.
+    // Only when its card is the one on the page.
     next: shownNextThing.value,
     offered: offer?.kind === "event" ? offer.eventId : null,
     events: nameableEvents(nextEvents.value, personalWorkspace.value),

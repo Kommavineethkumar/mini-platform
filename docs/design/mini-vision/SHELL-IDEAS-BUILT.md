@@ -63,7 +63,11 @@ shell test suite.
 
 ## The next thing (`start.html#next`, CRITIQUE row "start | The next thing")
 - Switch: Settings › Labs › The next thing (`labs.nextthing`), off by default. Built as its own lab although the hub marks it
-  superseded by Mise en place; when Mise en place has a desk to offer, its card stands alone, so the page never shows two.
+  superseded by Mise en place.
+- One suggestion at a time on the page, whichever labs are on (`suggesting` in state/nextThingStore.ts): a meeting about to
+  start, then the season the schedule offers, then Mise en place's desk for a usual room, then the next thing. The palette
+  says the same one. After any of them is turned away nothing but a meeting is suggested for ten minutes. The season chip
+  in the top bar keeps its offer either way. Tests: frame/emptyPaneOneSuggestion.ui.test.ts.
 - The first empty pane (the shell's start page) shows one dashed card, never a list: the single next thing, a because line
   and what the press opens ("Nothing is sent or run."). The palette has the same one row ("The next thing: …") and Not now.
 - Local signals only, no network and no model; each source is read only while its own lab is on. Strongest first: a

@@ -1,15 +1,16 @@
 // Seasons (labs.seasons) on the start page: the first empty pane offers the schedule's season with the reason, what it
-// brings and two answers (Change, Not now); otherwise it says in one quiet line which season is on and why. Nothing
-// changes until a press.
+// brings and two answers (Change, Not now), unless another suggestion comes first (state/nextThingStore.ts `suggesting`);
+// otherwise it says in one quiet line which season is on and why. Nothing changes until a press.
 import { Button } from "@mini/kit";
 import { labSeasons } from "../state/labs";
 import { offerWords } from "../state/seasons";
-import { WORDS, activeSeason, brings, notNowSeason, seasonOffer, seasonWhyNow, seasonsClock, turnOnSeason } from "../state/seasonsStore";
+import { shownSeasonOffer } from "../state/nextThingStore";
+import { WORDS, activeSeason, brings, notNowSeason, seasonWhyNow, seasonsClock, turnOnSeason } from "../state/seasonsStore";
 import "./seasons.css";
 
 export function SeasonCard() {
   if (!labSeasons.value) return null;
-  const offer = seasonOffer.value;
+  const offer = shownSeasonOffer.value;
   if (offer) {
     const w = offerWords(offer, seasonsClock.value, WORDS);
     return (
