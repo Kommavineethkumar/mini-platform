@@ -100,7 +100,7 @@ export type Actions = {
   "platform.team.shelf.remove.v1": { input: ItemInput; output: { removed: boolean } };
   "platform.team.words.read.v1": { input: { about?: string; limit?: number }; output: TeamKnows };
   "platform.team.words.explain.v1": { input: { title: string; text: string }; output: Explained };
-  "platform.team.status.set.v1": { input: { text: string; until: string }; output: StatusSet };
+  "platform.team.status.set.v1": { input: { text: string; until: string; cover?: string; note?: string }; output: StatusSet };
   "platform.team.status.clear.v1": { input: Record<string, never>; output: { cleared: true; coverEnded?: string; workspaces: string[]; notReached?: string[] } };
 };
 

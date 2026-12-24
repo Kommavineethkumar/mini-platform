@@ -2,13 +2,8 @@
 // part of what the person who is away says of themselves (@mini/types/teamStatus), so it shows and ends with their status. What the one
 // who covers wants them to know is an entry `back-<them>~<who covered>` of the workspace's core room `starters`. The reads, the
 // writes and what Home shows are coverStore.ts, the dialog frame/AwayDialog.tsx, the cards frame/CoverCard.tsx.
-import type { CoreEntry } from "@mini/types/coreRoom";
-import { cleanLines } from "@mini/types/teamStatus";
+export { BACK_MAX, NOTE_MAX, backId, backValue, cleanLines, coverValue, parseBack, parseCover, type Back, type Cover } from "@mini/types/teamStatus";
 
-export { NOTE_MAX, cleanLines, coverValue, parseCover, type Cover } from "@mini/types/teamStatus";
-
-/** What the one who covered writes down for them. */
-export const BACK_MAX = 2000;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const line = (v: unknown, max: number): string => (typeof v === "string" ? [...v.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()].slice(0, max).join("").trim() : "");
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -30,17 +25,3 @@ export function dueBefore(raw: unknown, workspace: string, back: string): DueTas
 }
 /** "2 tasks are due before you are back". */
 export const dueWords = (n: number): string => (n === 1 ? "1 task of yours is due before you are back" : `${n} tasks of yours are due before you are back`);
-
-// ------------------------------------------------------------------ for when they are back
-
-/** What somebody who covered wrote down for the person who was away. */
-export interface Back { id: string; seq: number; to: string; by: { id: string; name: string }; at: number; words: string }
-export const backId = (to: string, by: string): string => `back-${to}~${by}`;
-export function parseBack(e: CoreEntry): Back | null {
-  const m = /^back-([^~]+)~([^~]+)$/.exec(e.id), v = e.value;
-  // The Portal says who wrote it: one whose id names somebody else is nobody's word.
-  if (!m || m[2] !== e.by || m[1] === e.by || !isObj(v) || v.v !== 1) return null;
-  const words = cleanLines(v.words, BACK_MAX);
-  return words ? { id: e.id, seq: e.seq, to: m[1], by: { id: e.by, name: line(v.byName, 60) || "A teammate" }, at: e.at, words } : null;
-}
-export const backValue = (words: string, byName: string): Record<string, unknown> => ({ v: 1, byName, words: cleanLines(words, BACK_MAX) });

@@ -3,6 +3,7 @@
 import { parseXml, type XmlNode } from "../../../../articles/src/core/xml";
 import { isInline, withoutSilent } from "../../../../articles/src/core/pageTree";
 import { normalisePageUrl, wordCount } from "../../core/lookAgain";
+import { shopBits } from "./shopHtml";
 import { MEMORY_CHARS, type Reading, TITLE_MAX, URL_MAX, type Via } from "./types";
 
 const LINE_CHARS = 1200, LINES = 6000, DATA_CHARS = 60_000, DATA_BLOCKS = 6;
@@ -85,9 +86,10 @@ export function readHtml(html: string, url: string, via: Via = "fetch"): Reading
     }
     node.kids.length = 0;
   };
-  walk(parseXml(withoutSilent(html), { html: true, nodes: 60_000 }), false);
+  const tree = parseXml(withoutSilent(html), { html: true, nodes: 60_000 }), shop = shopBits(tree, data, html);
+  walk(tree, false);
   end(false);
-  return { url, title: cut(title, TITLE_MAX), ...fitted(lines, extra), data, password, via };
+  return { url, title: cut(title, TITLE_MAX), ...fitted(lines, extra), data, ...(Object.keys(shop).length ? { shop } : {}), password, via };
 }
 const textIn = (n: XmlNode): string => n.kids.map((k) => (typeof k === "string" ? k : textIn(k))).join("");
 
