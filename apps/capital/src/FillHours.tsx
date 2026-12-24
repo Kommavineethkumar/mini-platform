@@ -1,6 +1,6 @@
 // Fill in hours from your day (Labs): one quiet line on Today, and the short list it opens. Nothing is added without the press at its end.
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, IconButton, LinkButton, Segmented } from "@mini/kit";
+import { Button, Checkbox, IconButton, LinkButton, Segmented, useMakesRoom } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type ActAll, categories, categoryName, type Row } from "./core";
 import { clockAt, DAY, HOUR, minutesOf } from "./dayTime";
@@ -60,12 +60,12 @@ export function FillHours({ hours, links = {}, today, now, actAll, quiet, open, 
   };
 
   const dayWord = yesterday ? "yesterday" : "today";
-  if (!open || (offers.length === 0 && !read?.missed.length)) return offers.length || out.length ? <section ref={line} class="fill-line">
+  if (!open || (offers.length === 0 && !read?.missed.length)) return offers.length || out.length ? <section ref={line} data-flip-key="fill-line" class="fill-line">
     {out.length > 0 && <p class="quiet" role="status">{out.length === 1 ? "1 hour was left out. " : `${out.length} hours were left out. `}
       <LinkButton size="inline" onClick={() => { void change(all => all.filter(k => !out.includes(k))); setOut([]); focusSoon(() => line.current?.querySelector<HTMLElement>("button")); }}>{out.length === 1 ? "Bring it back" : "Bring them back"}</LinkButton></p>}
     {offers.length > 0 && <><p>{lineWords(offers, dayWord)}</p><Button size="sm" onClick={() => { setOut([]); setOpenDay(day); setOpen(true); }}>Fill them in</Button></>}
   </section> : null;
-  return <section ref={line} class="fill-hours" aria-labelledby="fill-h" onKeyDown={e => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); if (changing) setChanging(""); else close(); } }}>
+  return <section ref={line} data-flip-key="fill-list" class="fill-hours" aria-labelledby="fill-h" onKeyDown={e => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); if (changing) setChanging(""); else close(); } }}>
     <div class="card-head"><h2 id="fill-h" ref={heading} tabIndex={-1}>Fill in {dayWord}</h2><LinkButton tone="muted" onClick={close}>Close</LinkButton></div>
     <p class="quiet">Tick what belongs here. A value, 1 low to 5 high, is up to you.</p>
     {!!read?.missed.length && <p class="quiet">{read.missed.join(" and ")} could not be read, so this may not be all of it. <LinkButton size="inline" onClick={again}>Try again</LinkButton></p>}
@@ -83,6 +83,7 @@ function Line({ offer, edit = {}, changing, setChanging, onEdit }: { offer: Offe
   // Two hours can have the same words, so a control is named by its time too.
   const called = `${name} at ${clockAt(offer.start)}`;
   const change = useRef<HTMLLIElement>(null);
+  useMakesRoom(change, on && changing ? "form" : "", ":scope > .fill-change");
   const done = () => { setChanging(false); requestAnimationFrame(() => change.current?.querySelector<HTMLElement>(".ib")?.focus()); };
   return <li ref={change} class={on ? undefined : "is-out"}>
     <Checkbox checked={on} onChange={ticked => { onEdit({ ticked }); setChanging(ticked && offer.kind === "private" && !edit.title); }}

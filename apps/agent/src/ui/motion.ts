@@ -2,7 +2,7 @@
 // text that is being read never moves, and what the agent does by itself is only shown in place. So everything below
 // that travels or settles answers a press (`personActed`), and the one thing that does not (a checklist tick) stays in
 // its own box.
-import { SETTLE_SM, personActed, settle, type SettleOptions } from "@mini/kit";
+import { SETTLE_SM, personActed, settle, useMakesRoom, type SettleOptions } from "@mini/kit";
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 
@@ -30,6 +30,30 @@ export function useActedSettle(ref: RefObject<HTMLElement | null>, key: unknown,
     last.current = key;
     if (ref.current && personActed()) settle(ref.current, opts);
   }, [key]);
+}
+
+/** A panel beside the chat that a press brought up (the chat list, Details): it settles as it mounts, and is simply there when it opened by itself. */
+export function useArrive(ref: RefObject<HTMLElement | null>): void {
+  useLayoutEffect(() => { if (ref.current && personActed()) settle(ref.current, SETTLE_SM); }, []);
+}
+
+/**
+ * A component that draws one of two things (a message, or the box to edit it): the new one settles in and what is under it slides.
+ * The two are different elements, so the room is measured in what holds them, which stays. `drawn` finds the one on the page.
+ */
+export function useSwapRoom(drawn: () => HTMLElement | null, shows: string, opened?: string): void {
+  const holder = useRef<HTMLElement | null>(null);
+  useMakesRoom(holder, shows, opened);
+  useLayoutEffect(() => { holder.current = drawn()?.parentElement ?? null; });
+}
+
+/**
+ * Words that a press put in the message box (a quote, a saved prompt, steps to change first) settle there, so it is seen where
+ * they went. `words` counts how often that happened and `beside` says that the box held some already: those only dim.
+ * Typing, and words that come back with a chat, are simply there.
+ */
+export function useWordsLand(ref: RefObject<HTMLElement | null>, words: number, beside: boolean): void {
+  useActedSettle(ref, words, beside ? { ...SETTLE_SM, opacity: 0.4 } : SETTLE_SM);
 }
 
 /** Which rows of a checklist became done since `before`: their ticks pop. A row already done when it was first seen is not one. */

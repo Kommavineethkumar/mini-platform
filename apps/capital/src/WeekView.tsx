@@ -1,6 +1,6 @@
 // A week's hours by day, and the way to earlier and later weeks. An hour opens in place, goes to another day from its menu or by dragging it there, and any day still
 // to come has a button that plans an hour on it. TodayView holds the hours, the plan form and every change.
-import { Button, Icon, IconButton } from "@mini/kit";
+import { Button, Icon, IconButton, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { categoryName, type Row } from "./core";
@@ -50,7 +50,9 @@ export function WeekNav({ days, today, ahead, turn, onBack }: { days: WeekDay[];
   </div>;
 }
 
-export function WeekView({ days, today, open, taken, onOpen, edit, items, canMove, onMove, onPlan }: {
+export function WeekView({ loaded = true, days, today, open, taken, onOpen, edit, items, canMove, onMove, onPlan }: {
+  /** Whether the hours have been read. */
+  loaded?: boolean;
   days: WeekDay[]; today: string;
   /** How much of a day events take, in two parts; null when there are none. */
   taken: (date: string) => { count: string; long: string } | null;
@@ -64,10 +66,13 @@ export function WeekView({ days, today, open, taken, onOpen, edit, items, canMov
   onPlan: (date: string) => void;
 }) {
   const [dragged, setDragged] = useState<Row | null>(null), [over, setOver] = useState("");
+  // An hour goes to its new day, and what is said of the one that is open drops in under the days.
+  const week = useRef<HTMLDivElement>(null);
+  useListMotion(week, days.flatMap(d => [...d.hours.map(h => String(h.id)), ...(d.hours.some(h => h.id === open) ? [`open ${open}`] : [])]), { ready: loaded, view: days[0]?.date ?? "" });
   const lands = (date: string) => dragged !== null && canMove(dragged, date);
   const drop = (date: string) => { if (dragged && lands(date)) onMove(dragged, date); setDragged(null); setOver(""); };
   return <><p class="quiet week-sum">{weekWords(days, today)}</p>
-    <div class="week">{days.map(({ date, hours }) => {
+    <div ref={week} class="week">{days.map(({ date, hours }) => {
       const shown = hours.find(h => h.id === open), busy = taken(date);
       return [
         // biome-ignore lint/a11y/noStaticElementInteractions: only a place to drop; the same move is in each hour's menu.
@@ -80,7 +85,7 @@ export function WeekView({ days, today, open, taken, onOpen, edit, items, canMov
           {hours.map(h => {
             const name = String(h.intention), closed = h.status === "completed", menu = closed ? [] : items(h), missed = !closed && date < today;
             const movable = !closed && typeof h.updatedAt === "string";
-            return <article key={h.id} data-row={h.id} class={`week-hour${closed ? " is-done" : ""}${dragged?.id === h.id ? " is-dragged" : ""}`} draggable={movable}
+            return <article key={h.id} data-row={h.id} data-flip-key={String(h.id)} class={`week-hour${closed ? " is-done" : ""}${dragged?.id === h.id ? " is-dragged" : ""}`} draggable={movable}
               onDragStart={e => { if (!movable) return; e.dataTransfer?.setData("text/plain", name); if (e.dataTransfer) e.dataTransfer.effectAllowed = "move"; setDragged(h); }}
               onDragEnd={() => { setDragged(null); setOver(""); }}>
               <button type="button" class="week-open" aria-expanded={open === h.id} onClick={() => onOpen(open === h.id ? "" : h.id)}>
@@ -94,7 +99,7 @@ export function WeekView({ days, today, open, taken, onOpen, edit, items, canMov
           {date >= today ? <button type="button" class="free-gap week-plan" aria-label={`Plan an hour ${date === today ? "today" : `for ${dayInWords(date, today)}`}`} onClick={() => onPlan(date)}><Icon name="plus" size={12}/>Plan</button>
             : hours.length === 0 && !busy && <p class="quiet week-none">Nothing</p>}
         </div>,
-        shown && <fieldset key={`open-${shown.id}`} class="week-panel" aria-label={`${String(shown.intention)}, ${dayWord(date, today)}`}>
+        shown && <fieldset key={`open-${shown.id}`} data-flip-key={`open ${shown.id}`} class="week-panel" aria-label={`${String(shown.intention)}, ${dayWord(date, today)}`}>
           {edit(shown) || <HourFacts hour={shown} onClose={() => onOpen("")}/>}
         </fieldset>,
       ];

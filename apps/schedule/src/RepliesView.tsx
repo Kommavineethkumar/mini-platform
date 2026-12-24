@@ -3,6 +3,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, isCollabPermissionError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { Button, ErrorNote, Field, Icon, RollingNumber, useCollabRoom, useListMotion } from "@mini/kit";
+import { useParts } from "./partsMotion";
 import {
   ANSWERS, ANSWER_LABEL, NOTE_MAX, REPLIES_ROOM, dayOfReply, hasOthers, noteOf, readReplies, replyId, staleReplies, turnoutOf, validReply,
   type Answer, type Attending, type Reply, type Said, type Turnout,
@@ -233,6 +234,8 @@ export function WhoIsComing({ turnout, day, readOnly, over, offline, onAnswer }:
   const canAnswer = !readOnly && !over;
   const tooLong = draft !== null && draft.trim().length > NOTE_MAX;
   useListMotion(root, people.map((p) => p.person.id), { layout: people.map((p) => p.answer).join() });
+  // The first answer brings a line for a note with it.
+  useParts(root, { note: canAnswer && !!said && ".who-note", changed: canAnswer && !!said?.changed && ".who-changed" });
 
   const send = async (answer: Answer, note: string, done?: () => void) => {
     const turn = ++latest.current;
@@ -281,10 +284,10 @@ export function WhoIsComing({ turnout, day, readOnly, over, offline, onAnswer }:
           ))}
         </div>
       )}
-      {canAnswer && said?.changed && <p class="who-say">The time changed after you answered. Choose again, or press the same answer to keep it.</p>}
+      {canAnswer && said?.changed && <p class="who-say who-changed">The time changed after you answered. Choose again, or press the same answer to keep it.</p>}
       {canAnswer && said?.pending && offline && <p class="who-say">Not sent yet. It goes out when you are back online.</p>}
       {canAnswer && said && (
-        <div onFocusOut={saveNote}>
+        <div class="who-note" onFocusOut={saveNote}>
           <Field ariaLabel="Note with your answer" value={draft ?? said.note ?? ""} placeholder="Add a note, like 10 minutes late" onInput={setDraft} onEnter={saveNote}
             error={tooLong ? `Keep the note under ${NOTE_MAX} characters.` : undefined} />
         </div>

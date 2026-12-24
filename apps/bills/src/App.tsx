@@ -5,7 +5,7 @@ import { useBrought, windowOpen } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
-import { asksFirstStep, Badge, Button, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, markActed, Popover, Sheet, Skeleton, type StackToast, Tabs, ToastStack } from "@mini/kit";
+import { asksFirstStep, Badge, Button, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, markActed, Popover, Sheet, Skeleton, type StackToast, Tabs, ToastStack, RollingFigures } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AmountsProvider, sayAmount } from "./amounts";
 import { asksFirst } from "./asking";
@@ -21,7 +21,7 @@ import { ImportBills } from "./ImportBills";
 import { MonthsView } from "./MonthsView";
 import { localDay } from "./days";
 import { sameKeeper } from "./keeper";
-import { Figures, useBeside, useShown } from "./motion";
+import { useBeside, useShown } from "./motion";
 import { asText, averageText, type BillOut, billsWord, type Decision, nextText, type PastPayment, type PriceChange, type Say, toComeText } from "./outlook";
 import { type PaymentChange, PaymentDialog } from "./PaymentDialog";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
@@ -352,8 +352,8 @@ export function App() {
           </> : <>
             <header class="bi-head">
               <div class="bi-sum">
-                <p class="bi-to-come">{running ? <Figures text={toComeText(list, inWords)} /> : "No bills are running now"}</p>
-                {running && <p class="muted"><Figures text={averageText(list, inWords)} /></p>}
+                <p class="bi-to-come">{running ? <RollingFigures text={toComeText(list, inWords)} /> : "No bills are running now"}</p>
+                {running && <p class="muted"><RollingFigures text={averageText(list, inWords)} /></p>}
               </div>
               <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => add()}>Add bill</Button>
               <IconButton icon="more" label="More" haspopup="menu" onClick={openMore} />
