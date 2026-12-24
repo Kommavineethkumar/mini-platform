@@ -1148,7 +1148,7 @@ export type BridgeMessage =
   | { mini: 1; type: "question.answer"; id?: string; requestId: string; decision: "answer" | "deny"; choiceId?: string; text?: string; done?: boolean }
   | { mini: 1; type: "question.answer.result"; re: string; ok: boolean; error?: string }
   // shell → Island app: the answer to `island.mode` (`phase` start | end | refused), the ordered activities to draw, and an app → shell press on an entry.
-  | { mini: 1; type: "island.mode"; re?: string; mode: "rest" | "bar" | "stage"; from?: string; phase: "start" | "end" | "refused"; reason?: string; durationMs?: number; reduceMotion?: boolean; bar?: BridgeRect; stage?: BridgeRect; safeLeft?: number; chip?: { right: number; width: number } }
+  | { mini: 1; type: "island.mode"; re?: string; mode: "rest" | "bar" | "stage"; from?: string; phase: "start" | "end" | "refused"; reason?: string; durationMs?: number; reduceMotion?: boolean; bar?: BridgeRect; stage?: BridgeRect; safeLeft?: number; safeRight?: number; chip?: { right: number; width: number } }
   | { mini: 1; type: "island.state"; v: number; now: number; items: Record<string, unknown>[]; reduceMotion: boolean; hold?: boolean }
   | { mini: 1; type: "island.act"; op: "action" | "open" | "dismiss"; key: string; action?: string }
   // Collaborative rooms (`mini.collab`): shell → app `collab.scope` (a push, or the answer to `collab.scope.get` with `re`);

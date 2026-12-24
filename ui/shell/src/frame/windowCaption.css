@@ -8,6 +8,13 @@
    bar stands one gap from Minimize. */
 .win-room { flex: none; align-self: stretch; width: calc(138px - var(--card-gap, 0px)); pointer-events: none; }
 :is(.pop-bar, .boot-drag) > .win-room { width: 138px; }
+/* Connecting, Host lost and the lock screen stand outside the shell, which sets the band's height: the same 48px, so the
+   buttons do not change size when the shell arrives. */
+:root[data-win-caption] .boot-drag { height: 48px; }
+/* A narrow pop-out: its name and title give way in an ellipsis, the title first, so nothing is pushed under the buttons. */
+:root[data-win-caption] .pop-bar > .app { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+:root[data-win-caption] .pop-bar > .ttl { flex-shrink: 8; }
+:root[data-win-caption] .pop-bar > :is(.ico, .sep, .btn, .ib) { flex: none; }
 
 /* ───────────── the buttons ─────────────
    In the window's very corner and its last pixel, so throwing the pointer at the corner hits Close. Above every scrim, menu,
@@ -51,8 +58,10 @@
 @media (min-width: 561px) { :root[data-win-caption] :is(.shell, .pop) > .mini-sheet { top: calc(var(--win-cap-h) + var(--sp-1)); } }
 :root[data-win-caption] .th-top { padding-right: calc(138px + var(--sp-3)); } /* style-ok: the three window buttons */
 :root[data-win-caption] .zd { padding-top: calc(var(--win-cap-h) + var(--sp-1)); }
-/* The lightbox is dark in both themes. */
-:root:has(.lightbox) .win-caption { color: #fff; } /* style-ok: white on the always-dark lightbox scrim, as its caption */
+/* The microphone chip over the voice bar stands left of the bar's right-hand controls, which stand left of these. */
+:root[data-win-caption] .vi-mic { right: calc(var(--tb-right-w, 196px) + 138px + var(--sp-4)); }
+/* The lightbox and Voice's stage are dark in both themes. */
+:root:has(:is(.lightbox, .vi-host[data-box="stage"])) .win-caption { color: #fff; } /* style-ok: white on the always-dark lightbox scrim and voice stage, as their own words */
 
 /* ───────────── the window's own states ───────────── */
 /* Maximized: the page card runs to the screen's edges, with square corners there, like any maximized window. */
@@ -80,13 +89,13 @@
 :root:is([data-frame="ruler"], [data-frame="leaf"], [data-frame="wall"], [data-frame="poster"], [data-frame="island"], [data-frame="dial"])[data-frame][data-win-caption] { --frame-top: 32px; }
 /* Night's strip, Tint's strips and Matte's window row are title bars already: the buttons end them, as tall as they are. */
 :root:is([data-frame="lamp"], [data-frame="tint"], [data-frame="sheet"])[data-frame][data-win-caption] .shell > .win-room { left: auto; width: 138px; pointer-events: none; }
-:root[data-frame="lamp"][data-win-caption] .shell > .win-room { height: var(--lamp-strip); }
+:root[data-frame="lamp"][data-frame][data-win-caption] .shell > .win-room { height: var(--lamp-strip); }
 :root[data-frame="lamp"][data-win-caption] .lamp-strip { padding-right: calc(138px + var(--sp-2)); } /* style-ok: the three window buttons */
-:root[data-frame="tint"][data-win-caption] .shell > .win-room { height: var(--tint-bar); }
+:root[data-frame="tint"][data-frame][data-win-caption] .shell > .win-room { height: var(--tint-bar); }
 :root[data-frame="tint"][data-win-caption] :is(.panes > .pane[data-pos="last"], .panes[data-cols="1"] > .pane:not([data-dock])) .tint-strip { padding-right: 134px; } /* style-ok: the three window buttons less the stage's 8px, and a gap */
 :root[data-frame="tint"][data-win-caption] .pane-switch { padding-right: 134px; } /* style-ok: as above */
 :root[data-frame="sheet"][data-win-caption] { --mt-top: 36px; }
-:root[data-frame="sheet"][data-win-caption] .shell > .win-room, :root[data-frame="sheet"][data-win-caption] .shell .mt-winrow { height: var(--mt-top); }
+:root[data-frame="sheet"][data-frame][data-win-caption] .shell > .win-room, :root[data-frame="sheet"][data-win-caption] .shell .mt-winrow { height: var(--mt-top); }
 /* Shapes' wall is ultramarine to the window's edge in both modes, so the glyphs on it are white. */
 :root[data-frame="wall"][data-win-caption]:not(:has(.th-desk)) .win-caption:not([data-cover]) { color: var(--wall-key-ink); }
 /* Poster's narrow field is the bar: its name and Lists key end before the buttons. */

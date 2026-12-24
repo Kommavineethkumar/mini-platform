@@ -212,11 +212,12 @@ Mini keeps each platform's own window frame. You never draw window controls or a
 | Platform | Title bar | What the shell does |
 | --- | --- | --- |
 | macOS | Transparent, the content running under it. The traffic lights sit on the sidebar's first row (on a pop-out, in its slim bar) | Keeps that top-left corner free (`html.mini-macos`, `.shell.traffic`), draws the rest of the bar and makes it a drag region |
-| Windows | Frameless (no native title bar). The content runs to the top edge | Draws the drag strip (`windowDrag.ts`) and the minimize, maximize and close buttons at the band's right (`WindowCaption.tsx`, `.shell.frameless`). Edge resize and Alt+F4 stay with the OS. Snap Layouts, the system menu and native caption accessibility are not available |
+| Windows | Frameless (no native title bar). The content runs to the top edge | Draws the drag strip and the window menu (`windowDrag.ts`, `WindowMenu.tsx`: a right click on the bare bar, or Alt+Space) and the minimize, maximize or restore, and close buttons (`WindowCaption.tsx`, `windowCaption.css`). They sit in the window's top-right corner above every dialog, sheet and menu; the bar under them only leaves their room (`.win-room`). Edge resize and Alt+F4 stay with the OS. Snap Layouts on hover and native caption accessibility are not available |
 | Linux | The window manager's, or the client-side one GTK draws | Nothing in the corner |
 
 * **In your view:** do not set `-webkit-app-region`, draw close, minimise or maximise buttons, or leave room for them. Your frame starts below the shell's chrome on every platform, so the same layout works everywhere.
 * **In the shell:** any inset the width of the traffic lights is gated on macOS (`.shell.traffic`, set from `window.__MINI__.platform`, or `html.mini-macos`, set by the desktop before the first paint). `ui/shell/src/frame/titlebar.ui.test.ts` fails on an ungated one.
+  An overlay of yours that reaches the window's top-right corner starts below the Windows buttons: use `max(…, var(--traffic-clear))` for its top edge, or `--win-cap-h` under `:root[data-win-caption]`.
 * **In the desktop:** every shell window, main or pop-out, takes its title bar from `crates/mini-desktop/src/titlebar.rs`. macOS keeps its overlay traffic lights and Linux keeps its window manager's frame. Windows is the one frameless platform: `with_decorations(false)` there only, and the shell owns the caption buttons. The crate's tests check that the rule holds per platform. The menu bar is deferred; it will be designed separately.
 
 ## Accessibility

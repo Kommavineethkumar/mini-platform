@@ -28,6 +28,8 @@ import { pressVoice, releaseVoice, startVoice, voiceAvailable, voiceCommand, voi
 import { routeEnv } from "./routeEnv";
 import { VoiceRim } from "./VoiceRim";
 import { fullScreen } from "../../state/fullScreen";
+import { windowChromePlatform } from "../../state/windowOps";
+import { CAPTION_W } from "../WindowCaption";
 import { checkMigration } from "./migration";
 import { escapeTalkMark } from "../../state/talkPointLive";
 import { tailShown } from "../../state/pointerTailStore";
@@ -54,7 +56,7 @@ export function currentGeometry(): Geometry {
   const sbw = currentSlideW() ?? (m === "full" ? sidebarWidth.value : m === "rail" ? 68 : 0);
   // Voice takes over the full top band across from the sidebar (never clipped on the left by `keep`). Under Liquid Glass it floats
   // like the panels around it instead of running edge to edge against them.
-  return geometry({ winW: winW.value, winH: winH.value, sbw, desktop: desktop && !fullScreen.value, sidebarFull: m === "full", keep: 0, float: effectiveLook.value === "liquid" ? LIQUID_FLOAT : undefined });
+  return geometry({ winW: winW.value, winH: winH.value, sbw, desktop: desktop && !fullScreen.value, sidebarFull: m === "full", keep: 0, right: windowChromePlatform() === "windows" ? CAPTION_W : 0, float: effectiveLook.value === "liquid" ? LIQUID_FLOAT : undefined });
 }
 
 /** The DOM half of the mode change: place the wrapper, run the animation, report where it got to. */

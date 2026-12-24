@@ -22,6 +22,12 @@ describe("geometry", () => {
     expect(geometry({ winW: 1440, winH: 900, sbw: 56, desktop: true, sidebarFull: false }).safeLeft).toBe(80);
     expect(geometry({ winW: 1440, winH: 900, sbw: 0, desktop: false, sidebarFull: false }).safeLeft).toBe(14);
   });
+  it("ends the bar before the window buttons on Windows, and folds the stage to that same strip", () => {
+    const g = geometry({ winW: 1440, winH: 900, sbw: 238, desktop: false, sidebarFull: true, right: 138 });
+    expect(barClip(g)).toBe("inset(0px 138px 0px 0px)");
+    expect(clipInsets(0, g).right).toBe(138);
+    expect(clipInsets(1, g).right).toBe(0);
+  });
   it("clips the stage's box to the bar strip at 0 and to nothing at 1", () => {
     expect(clipInsets(0, full)).toEqual({ top: 0, right: 0, bottom: 852, left: 0 });
     expect(clipInsets(1, full)).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
