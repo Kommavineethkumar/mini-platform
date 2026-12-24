@@ -22,7 +22,7 @@ const store: Store = {
 };
 
 /** 03/04/2026 the way this person writes dates: is the day first? */
-const dayFirst = (): boolean => {
+export const dayFirst = (): boolean => {
   try { return new Intl.DateTimeFormat().formatToParts(new Date(2026, 3, 3)).find((p) => p.type === "day" || p.type === "month")?.type === "day"; } catch { return true; }
 };
 

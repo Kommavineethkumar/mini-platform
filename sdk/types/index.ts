@@ -103,6 +103,12 @@ export interface ActionDef {
   view?: string;
   /** `"sealed"`: returns the person's sealed content; CLI, MCP and cross-app callers need an approval (D7). */
   reads?: "sealed";
+  /**
+   * `"every-time"`: the person is asked before every single run Mini's Agent starts, whatever a rule, a mode or an earlier yes says,
+   * and only from a chat they are in. Outside agents, other apps and runs with nobody there are refused. The worker's
+   * `describeCall` handler says what the run will do (CONTRACT § 4.2).
+   */
+  asks?: "every-time";
   /** Hints for the approval card (TRUST-SPEC.md 5.8, TRUST-HOST.md Part 2). All optional; the host states the cells. */
   card?: ActionCardHint;
   /** What the action would do, as one sentence with `{key}` placeholders from its input, drawn by the shell from what was typed
@@ -495,6 +501,8 @@ export interface InvokeRequest {
    * `outcome_unknown` or `idempotency_key_reused`). A host older than this field ignores it and runs the call.
    */
   idempotencyKey?: string;
+  /** The person is in the chat this call comes from. Counted only for Mini's own Agent calling from its open view (CONTRACT § 4.2). */
+  attended?: boolean;
 }
 /** `from`: 1 to 8 lower-case hosts the stained text came from; `to`: the site it would reach. Also on a request as `detail.stain`. */
 /**

@@ -191,6 +191,8 @@ export const labTabCards = signal(false);
 export const labSiteCards = signal(false);
 /** Drag a file into another app (labs.filedrag): what is dragged out of Files may be dropped on another open pane that takes it (state/fileCarry.ts). Off: a file moves within Files only. */
 export const labFileDrag = signal(false);
+/** Make an app from this (labs.makeapp): a note, a table, a task, an event, a file or a page opens Builder with what it holds (frame/makeApp.ts; docs/design/cross-app-flow.md). Off: no app offers it and nothing is handed over. */
+export const labMakeApp = signal(false);
 /** Molt (labs.molt): an open app that gets a new version changes in place, under a ripple, without a blank pane. */
 export const labMolt = signal(false);
 /** Unfold (labs.unfold): Mini opens with its glass flower rising to the middle of the screen and unfolding into the window (state/unfold.ts, frame/unfold.css). */
