@@ -6,7 +6,7 @@
 // keyboard back to the card, A on a card starts an answer, and removing one offers Undo. Words not sent yet stay with the
 // session until they are sent or cancelled (as a lane's add field does), also when the card moves lane, and if someone deletes
 // the card meanwhile they come back as a draft to copy.
-import { createContext } from "preact";
+import { createContext, type ComponentChildren } from "preact";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton } from "@mini/kit";
 import { answerId, answerTime, NO_QUESTIONS, openIn, openText, questionsOf, type Answer, type AnswerView, type Questions } from "./answers";
@@ -147,6 +147,13 @@ export function LaneOpen({ cards, lane }: { cards: readonly { id: string }[]; la
   return n > 0 ? <p class="lane-open muted">{openText(n, lane)}</p> : null;
 }
 
+/** The line at a card's top: its label (`children`), and Answered in words once somebody has answered. Nothing when neither applies. */
+export function CardTop({ id, children }: { id: string; children: ComponentChildren }) {
+  const answered = useContext(Answers)?.q.answered.has(id);
+  if (!children && !answered) return null;
+  return <div class="card-top">{children}{answered && <span class="answered-mark"><Icon name="check" size={12} />Answered</span>}</div>;
+}
+
 const NONE: readonly AnswerView[] = [];
 
 /** A card's answers, and Answer. Nothing on a card that asks nothing and was never answered. */
@@ -155,10 +162,10 @@ export function CardAnswers({ id, text }: { id: string; text: string }) {
   if (!b) return null;
   const list = b.q.answers.get(id) ?? NONE, asks = b.q.asks.has(id);
   if (!asks && list.length === 0 && b.kept(id) === undefined) return null;
-  return <Block b={b} id={id} short={oneLine(text, 40)} list={list} asks={asks} answered={b.q.answered.has(id)} />;
+  return <Block b={b} id={id} short={oneLine(text, 40)} list={list} asks={asks} />;
 }
 
-function Block({ b, id, short, list, asks, answered }: { b: Board; id: string; short: string; list: readonly AnswerView[]; asks: boolean; answered: boolean }) {
+function Block({ b, id, short, list, asks }: { b: Board; id: string; short: string; list: readonly AnswerView[]; asks: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const [draft, setDraft] = useState<string | null>(() => (b.readonly ? null : b.kept(id) ?? null));
@@ -234,11 +241,10 @@ function Block({ b, id, short, list, asks, answered }: { b: Board; id: string; s
           <Button size="sm" kind="primary" type="submit" busy={busy} disabled={busy || b.readonly || draft.trim() === ""}>{busy ? "Sending…" : mine ? "Save answer" : "Send answer"}</Button>
           <Button size="sm" onClick={close}>Cancel</Button>
         </form>
-      ) : asks && (answered || !b.readonly) && (
+      ) : asks && !b.readonly && !mine && (
         <div class="answer-row">
-          {answered && <span class="answered-mark"><Icon name="check" size={12} />Answered</span>}
           <span class="grow" />
-          {!b.readonly && !mine && <span data-answer><Button size="sm" kind="ghost" label={`Answer ${short}`} title="Answer this question (A)" onClick={start}>Answer</Button></span>}
+          <span data-answer><Button size="sm" kind="ghost" label={`Answer ${short}`} title="Answer this question (A)" onClick={start}>Answer</Button></span>
         </div>
       )}
     </div>

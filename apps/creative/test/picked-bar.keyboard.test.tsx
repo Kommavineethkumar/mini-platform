@@ -7,7 +7,7 @@ import { PickedBar } from "../src/PickedBar";
 
 it("goes from button to button with the arrows, and leaves chords alone", async () => {
   const root = document.body.appendChild(document.createElement("div")), run = vi.fn();
-  await act(() => render(<PickedBar count={2} lanes={[]} readonly={false} onMove={run} onLabel={run} onCopy={async () => true} onDelete={run} onClear={run} />, root));
+  await act(() => render(<PickedBar count={2} lanes={[]} readonly={false} onMove={run} onLabel={run} voted={false} left={null} onVote={run} onCopy={async () => true} onDelete={run} onClear={run} />, root));
   const all = [...root.querySelectorAll<HTMLElement>("button")], at = () => all.indexOf(document.activeElement as HTMLElement);
   const press = (key: string, more: KeyboardEventInit = {}) => { const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more }); act(() => { document.activeElement?.dispatchEvent(e); }); return e; };
   act(() => all[0]?.focus());

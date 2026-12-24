@@ -9,7 +9,7 @@ import { COPY_TO } from "../src/PickedBar";
 import { sharedRoom } from "./support/sharedRoom";
 
 type Shared = ReturnType<typeof sharedRoom>;
-const fx = vi.hoisted(() => ({ rooms: new Map<string, unknown>(), opened: [] as [string, unknown][], me: { id: "u_ana", name: "Ana" }, viewOnly: new Set<string>() }));
+const fx = vi.hoisted(() => ({ rooms: new Map<string, unknown>(), opened: [] as [string, unknown][], me: { id: "u_ana", name: "Ana" }, viewOnly: new Set<string>(), open: vi.fn<(session: string) => void>() }));
 vi.mock("@mini/sdk", async (original) => ({
   ...(await original<object>()),
   mini: {
@@ -44,7 +44,7 @@ async function open(sessions = [row("here"), row("there"), row("ideas", { kind: 
   const here = sharedRoom([card("a", { label: "risk" }), card("b", { lane: "notes" }), card("c"), { id: voteId("a", "u_ben"), value: { t: "vote", card: "a", by: BEN, at: NOW } }]);
   const there = sharedRoom(), ideas = sharedRoom();
   fx.rooms.set("s.here", here).set("s.there", there).set("s.ideas", ideas);
-  await act(async () => { render(<Session opening={{ session: "here", title: "Session here", kind: "meeting" }} onBack={() => {}} sessions={sessions} />, root); });
+  await act(async () => { render(<Session opening={{ session: "here", title: "Session here", kind: "meeting" }} onBack={() => {}} sessions={sessions} onOpenSession={fx.open} />, root); });
   await until(() => expect(root.querySelector('[data-card="a"]')).toBeTruthy());
   return { here, there, ideas };
 }
@@ -68,13 +68,29 @@ describe("copying cards to another session", () => {
     await until(() => expect(there.ids()).toEqual([]));
   });
 
+  it("offers to open the session they went to, beside Undo", async () => {
+    await open();
+    await pick("a");
+    await press("Move to");
+    await press(COPY_TO);
+    await press("Session there");
+    await until(() => expect(root.querySelector(".creative-undo")).toBeTruthy());
+    expect([...root.querySelectorAll(".creative-undo button")].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Open Session there", "Undo", "Dismiss"]);
+    await press("Open Session there");
+    expect(fx.open.mock.calls).toEqual([["there"]]);
+    // A step that stays here has no Open.
+    await pick("b");
+    await press("Delete");
+    expect([...root.querySelectorAll(".creative-undo button")].map((b) => b.textContent)).not.toContain("Open");
+  });
+
   it("goes back to the lanes with the keyboard on the row it left", async () => {
     await open();
     await pick("a");
     await press("Move to");
     await press(COPY_TO);
     await press("Back");
-    expect(items()).toEqual(["Agenda", "Notes", "Actions", COPY_TO]);
+    expect(items()).toEqual(["Agenda", "Notes", COPY_TO]);
     expect(document.activeElement?.textContent).toBe(COPY_TO);
   });
 
@@ -90,7 +106,7 @@ describe("copying cards to another session", () => {
     await open([row("here")]);
     await pick("a");
     await press("Move to");
-    expect(items()).toEqual(["Agenda", "Notes", "Actions"]);
+    expect(items()).toEqual(["Agenda", "Notes"]);
   });
 });
 
