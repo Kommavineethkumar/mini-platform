@@ -583,7 +583,7 @@ describe("cards from your other apps", () => {
       await eventually(() => expect(painted).toContain("Doing"));
       await mouse("contextmenu", 100, 50);
       await press(must(menuRows("Selected shapes").find((r) => rowLabel(r) === "Move to…"), "the row"));
-      await press(must(menuRows("Selected shapes")[2], "Done"));
+      await press(must(menuRows("Selected shapes").find((r) => rowLabel(r) === "Move to Done"), "Done"));
       expect(moved()).toEqual([]);
       expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.teamboard", view: "main", params: { task: "t1" } });
     });
