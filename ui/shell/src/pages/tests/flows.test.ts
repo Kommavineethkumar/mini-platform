@@ -3,7 +3,7 @@ import type { CatalogEntry, ContextsTree, Layout } from "@mini/types";
 import type { ProviderDiscovery } from "../../api/client";
 import {
   WELCOME_PATHS, moveChoice,
-  DEFAULT_APPS, DEFAULT_LISTEN, DEFAULT_WORKSPACE, EXPRESS, FLOWS, MAX_NAME, NO_MODEL_APPS, ROW_TEXT, askCount, autoConnectName, dashboardId, defaultSelection,
+  DEFAULT_APPS, DEFAULT_LISTEN, DEFAULT_WORKSPACE, EXPRESS, FLOWS, INVITED, MAX_NAME, NO_MODEL_APPS, ROW_TEXT, askCount, autoConnectName, dashboardId, defaultSelection,
   flowOf, isConnected, listenProblem, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pendingApps, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel,
   settledCount, sortFirstParty, stepInfo, workspacePlan,
 } from "../onboarding/logic";
@@ -49,10 +49,12 @@ describe("onboarding", () => {
     // Failed and skipped apps are not coming.
     expect(ids(["dev.mini.notes", "dev.mini.browser"], [], { "dev.mini.browser": "failed", "dev.mini.notes": "skipped" })).toEqual([]);
   });
-  it("Quick start goes from Welcome straight to done, only for the personal path", () => {
+  it("Quick start goes from Welcome straight to done, and an invite goes from Welcome to the join", () => {
     expect(EXPRESS).toEqual(["welcome"]);
     expect(flowOf("me", true)).toBe(EXPRESS);
-    expect(flowOf("org", true)).toBe(FLOWS.org);
+    expect(flowOf("org", true)).toBe(INVITED);
+    expect(nextStep("org", "welcome", true)).toBe("account");
+    expect(parseProgress({ v: 1, start: "org", step: "engine", express: true })?.step).toBe("welcome");
     expect(nextStep("me", "welcome", true)).toBe("done");
     expect(prevStep("me", "done", true)).toBe("welcome");
     expect(stepInfo("me", "done", true)).toEqual({ index: 1, total: 1 });
@@ -79,7 +81,8 @@ describe("onboarding", () => {
   it("keeps Quick start and the workspace name across a quit", () => {
     expect(parseProgress({ v: 1, start: "me", step: "done", express: true, name: "Home" })).toEqual({ v: 1, start: "me", step: "done", apps: undefined, express: true, name: "Home" });
     // A stale express flag on another path, or a step that Quick start does not have, is dropped.
-    expect(parseProgress({ v: 1, start: "org", step: "account", express: true })?.express).toBeUndefined();
+    expect(parseProgress({ v: 1, start: "portal", step: "account", express: true })?.express).toBeUndefined();
+    expect(parseProgress({ v: 1, start: "org", step: "account", express: true })).toMatchObject({ step: "account", express: true });
     expect(parseProgress({ v: 1, start: "me", step: "apps", express: true })?.step).toBe("welcome");
     expect(parseProgress({ v: 1, start: "me", step: "welcome", name: 42 })?.name).toBeUndefined();
     expect(parseProgress({ v: 1, start: "me", step: "welcome", name: "x".repeat(200) })?.name).toHaveLength(MAX_NAME);
