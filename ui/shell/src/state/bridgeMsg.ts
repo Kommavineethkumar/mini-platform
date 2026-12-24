@@ -48,6 +48,8 @@ export type AppMessage =
   | ({ type: "ui/engineAction"; id: string } & EngineActionRequest)
   | ({ type: "ui/tabDrag"; end?: { x: number; y: number; unhandled: boolean } } & TabDragState)
   | { type: "setTitle"; title: string; subtitle?: string }
+  /** The sidebar row this view shows now, or null (state/viewRows.ts). */
+  | { type: "sidebar.shows"; id: string | null }
   | { type: "island"; state: string; text: string; progress?: unknown }
   | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean; undoName?: string; ifOpen?: true }
   /** The app asks to close its own view (the frame that sent it); the shell decides (AppFrame). */
@@ -492,6 +494,11 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const sub = optStr(d.subtitle, LIMITS.title);
       if (title === undefined || sub === null) return null;
       return { type: "setTitle", title, subtitle: sub };
+    }
+    case "sidebar.shows": {
+      if (d.id === null) return { type: "sidebar.shows", id: null };
+      const id = str(d.id, LIMITS.id);
+      return id ? { type: "sidebar.shows", id } : null;
     }
     case "island": {
       const state = str(d.state, 40);
