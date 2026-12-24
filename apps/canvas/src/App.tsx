@@ -119,7 +119,7 @@ import { canReshape, RESHAPE_KINDS, reshapable, reshapeOps, type ReshapeKind } f
 import { useBoardClipboard } from "./useBoardClipboard";
 import { pasteOps, type CopiedShapes } from "./boardClipboard";
 import { useShapeSources, type ShapeSources } from "./useShapeSources";
-import { withHeld, worldWithHeld } from "./shapeSource";
+import { layoutWithHeld, withHeld } from "./shapeSource";
 import { LINKS_MAX, linkCards, linkSource, linksWords, pastedLinks, siteOf, wordsCard, type Link } from "./linkCards";
 import { useBoardDrops } from "./useBoardDrops";
 import { AGENT_PANEL, agentParams, boardWords, notesParams, WORDS_MAX } from "./boardWords";
@@ -975,7 +975,7 @@ export function App() {
       if (prior.settled && !prior.ids.some(id => board.get(id)?.pending)) flights.delete(k);
     }
     if (flights.has(key)) return;
-    const { ops, ids } = nextCopyOps(worldWithHeld(store.current, sources.current?.held ?? new Map()), selected, lastCopy.current, nextId), last = lastCopyOf(store.current, selected, ids);
+    const { ops, ids } = nextCopyOps(layoutWithHeld(store.current, sources.current?.held ?? new Map()), selected, lastCopy.current, nextId), last = lastCopyOf(store.current, selected, ids);
     if (!ops.length || !fits(ops.length)) return;
     const ticket = { ids: ops.map(op => op.id), settled: false };
     flights.set(key, ticket);

@@ -12,7 +12,8 @@
 //
 // Pure; useShapeSources.tsx reads and writes the storage and draws the button.
 import { parseSource, sourceLabel, sourceOpenLabel, type SourceRef } from "@mini/sdk";
-import { isBox, type BoxShape, type Doc, type DocOp, type Shape, type ShapeId, type World } from "./model";
+import { isBox, type BoxShape, type Doc, type DocOp, type Shape, type ShapeId } from "./model";
+import { Layout } from "./spatial";
 
 /** The source a shape carries on this board, or null. On a shared board only a page counts. */
 export function sourceOf(s: Shape | undefined, shared: boolean): SourceRef | null {
@@ -59,10 +60,10 @@ export function withHeld(doc: Doc, held: ReadonlyMap<ShapeId, SourceRef>): Doc {
   return next ?? doc;
 }
 
-/** The same for what Duplicate reads (connectorOps.ts): the board's places are its own, only the shapes carry more. */
-export function worldWithHeld(w: World, held: ReadonlyMap<ShapeId, SourceRef>): World {
-  const doc = withHeld(w.doc, held);
-  return doc === w.doc ? w : { doc, tree: w.tree, transform: (id) => w.transform(id), clipOf: (id) => w.clipOf(id) };
+/** The same for what Duplicate reads (copyStep.ts): the board laid out again with them, only when there are any. */
+export function layoutWithHeld(l: Layout, held: ReadonlyMap<ShapeId, SourceRef>): Layout {
+  const doc = withHeld(l.doc, held);
+  return doc === l.doc ? l : new Layout(doc);
 }
 
 // ------------------------------------------------------------------ kept on this device

@@ -4,7 +4,7 @@ import type { SourceRef } from "@mini/sdk";
 import { pasteOps, readShapes, takeShapes, writeShapes } from "../src/boardClipboard";
 import { duplicateOps, quickAddOps } from "../src/connectorOps";
 import { transact, validShape, type BoxShape, type Doc, type Shape, type ShapeId } from "../src/model";
-import { dropHeld, HELD_SOURCES_MAX, heldOn, keepHeld, readHeld, sourceButtonName, sourceOf, splitSources, withHeld, worldWithHeld } from "../src/shapeSource";
+import { dropHeld, HELD_SOURCES_MAX, heldOn, keepHeld, readHeld, sourceButtonName, sourceOf, splitSources, withHeld, layoutWithHeld } from "../src/shapeSource";
 import { Layout } from "../src/spatial";
 
 const must = <T>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("expected a value"); return v; };
@@ -75,7 +75,7 @@ describe("a copy", () => {
     expect(withHeld(layout.doc, held).get("a:2")).toMatchObject({ source: PAGE });
     expect(layout.doc.get("a:1")).not.toHaveProperty("source");
     expect(withHeld(layout.doc, new Map())).toBe(layout.doc);
-    const made = duplicateOps(worldWithHeld(layout, held), ["a:1"], id).ops;
+    const made = duplicateOps(layoutWithHeld(layout, held), ["a:1"], id).ops;
     expect(splitSources(made, true).held).toMatchObject([{ source: PDF }]);
   });
 
