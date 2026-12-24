@@ -924,4 +924,6 @@ each event. It never goes into the event, a shared room, an action's answer or t
 | "Open 3 things" on the reminder card (`readyCard.ts`, `readyPress.ts`), before the event and while it is on | the event's id, its day and a number on the button; no title | the press comes to Schedule, which reads the list again and opens it; an event that is gone or a changed schedule is said |
 | Opening (`bringOpen.ts`) | pages through `openLinksAsGroup`; a PDF to the Reader `{ path }`; another file by `open.file` or `show.file`; the rest by `openView` with the kept params | the app that opens it decides, each time, whether the person may see it |
 
+"Send what came of it…" in an event that is over (Labs, `labsAfterwards`, `followUp.ts`) sends `share.text` with the title, the decisions, the next steps with who has them and the points not reached, and `back` to that event on that day; the person picks the app (`choose`), and nothing goes before that. Tests: `follow-up.test.ts`, `follow-up.ui.test.tsx`.
+
 Tests: `apps/schedule/test/bring.test.ts`, `bring.ui.test.tsx`, `ready-for.test.ts`, `ready-for.ui.test.tsx`, `ready-card.test.ts`.
