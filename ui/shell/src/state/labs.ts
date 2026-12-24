@@ -457,7 +457,9 @@ export type LabId =
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
-  | "collectpage" | "earliertimes" | "afterwards" | "during" | "nextSteps" | "findSaid" | "catchUp";
+  | "collectpage"
+  | "pageoffers"
+  | "earliertimes" | "afterwards" | "during" | "nextSteps" | "findSaid" | "catchUp";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -3701,6 +3703,15 @@ export const LABS: readonly Lab[] = [
     sentence: "Do something on a website once, and Mini writes the guide: a sentence and a picture for each step, with a ring around what to press. What you type is never kept, and personal details are covered. Save it to Notes, or as a page to send. Turn on Pictures in notes too, to see the pictures in the note.",
     where: "Browser: the page menu, \"Make a how-to guide…\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsGuide" },
+  },
+  // Add from a page (docs/design/page-offers.md): the Browser's own setting (apps/browser offersOpen.ts, pageOffers.ts,
+  // core/pageOffers*.ts, ui/PageOffersDialog.tsx). Off, no menu row is offered and no page is read.
+  {
+    id: "pageoffers",
+    name: "Add from a page: events, people, recipes",
+    sentence: "Mini lists the events, people, places, recipes and tables it recognises on a page. One button opens the app that keeps such a thing, already filled in, and you save it there. The page is read on this device, only when you open the list. In a private tab you can only copy, and an Agent's tab is never read.",
+    where: "Browser menu, a page's right-click menu and the command bar: \"Add from this page…\"",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsPageOffers" },
   },
   // Lives in the Browser (apps/browser src/collect/); Files keeps what it hands over (files.page.keep.v1). Off, no menu entry is shown and no page is read.
   {

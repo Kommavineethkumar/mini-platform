@@ -192,6 +192,8 @@ export interface Settings {
   labsDetails: boolean;
   /** Labs, What links to this page (pageLinks.ts, core/pageLinks.ts): the bar counts the person's own things in other apps that link to the page in front. Off by default; off = no app is asked. */
   labsPageLinks: boolean;
+  /** Labs, Add from a page (core/pageOffers.ts, pageOffers.ts): a page's event, recipe, contact, address or table, handed to the app that keeps it. Off by default. */
+  labsPageOffers: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -237,6 +239,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsDarkPages: false,
   labsDetails: false,
   labsPageLinks: false,
+  labsPageOffers: false,
 };
 
 export const KV = {

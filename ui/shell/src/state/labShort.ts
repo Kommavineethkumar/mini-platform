@@ -42,6 +42,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   pagechecks: "Do something on a page once, then have Mini repeat it and say if it still works.",
   pagecalls: "Find the call that failed, and see what one press on a page sends.",
   player: "Pause, move and mute what plays in another tab, from the top bar of any app.",
+  pageoffers: "Take an event, recipe, contact or address from a page into the app that keeps it.",
   comparepages: "See what several open pages say side by side, like price or weight.",
   openlinks: "Opens the links of a note or a meeting as one tab group that knows the way back.",
   pagelinks: "See which of your notes, tasks and events link to the page you are on.",

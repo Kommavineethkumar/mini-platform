@@ -4,12 +4,14 @@
 // planner's refusals for private and agent tabs, and the double-press guards are the same. Nothing here reads or names a page.
 import { MiniApiError, type UiHandlerCtx } from "@mini/sdk";
 import { BOOKMARK_TABS_GROUP, BOOKMARK_TABS_WINDOW, READ_GROUP_LATER_ACTION, REOPEN_ALL_ACTION, TIDY_ACTION } from "./core/sidebar";
+import { mayUsePage, offersOn, offersTab } from "./offersOpen";
 import { canCompare, compareOn, openCompare } from "./compareOpen";
 import { goBackFrom, openLinksOn } from "./groupBack";
 import { closedTabsOn } from "./closedTabsLab";
 import { canCloseUnpinned, closeUnpinnedWithUndo } from "./closeUndo";
 import { toggleAllMedia } from "./media";
 import { handleSidebarCommand } from "./sidebar";
+import { engineInfoOfTab, pages } from "./pages";
 import { siteMutedFor, siteMutes } from "./siteMute";
 import { loadReadPages, readOnlyFor, readPages, setReadPage } from "./agentReadPages";
 import { quietToast } from "./live";
@@ -25,7 +27,7 @@ import { translateOn, translateTab } from "./translateLab";
 export const PALETTE_ACTION_IDS = [
   "browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.agentsRead.v1", "browser.page.copyMarkdownLink.v1",
   "browser.tabs.reopenAll.v1", "browser.tabs.recent.v1", "browser.tabs.bookmarkAll.v1", "browser.tabs.bookmarkGroup.v1", "browser.tabs.backToPin.v1",
-  "browser.tabs.newInGroup.v1", "browser.media.control.v1", "browser.page.readLater.v1", "browser.tabs.readGroupLater.v1", "browser.page.translate.v1", "browser.tabs.compare.v1", "browser.tabs.groupBack.v1", "browser.page.readAloud.v1",
+  "browser.tabs.newInGroup.v1", "browser.media.control.v1", "browser.page.readLater.v1", "browser.tabs.readGroupLater.v1", "browser.page.translate.v1", "browser.tabs.compare.v1", "browser.tabs.groupBack.v1", "browser.page.readAloud.v1", "browser.page.use.v1",
 ] as const;
 type PaletteActionId = (typeof PALETTE_ACTION_IDS)[number];
 
@@ -115,6 +117,13 @@ export async function runPaletteAction(id: PaletteActionId, ctx?: UiHandlerCtx):
       if (!tab) throw refuse("Open a web page first.");
       if (!tab.group) throw refuse("Put this tab in a group first.");
       await handleSidebarCommand("sidebar.action", { id: tab.id, action: BOOKMARK_TABS_GROUP });
+      return { ok: true };
+    case "browser.page.use.v1":
+      if (!offersOn.peek()) throw refuse("Turn on Add from a page in Labs first.");
+      if (!tab || !isWebUrl(tab.url)) throw refuse("Open a web page first.");
+      if (tab.agent) throw refuse("This tab is the assistant's. Open the page in a tab of your own to add from it.");
+      if (!mayUsePage(tab, pages.peek()[tab.id], engineInfoOfTab(tab.id))) throw refuse("Mini can't read this page here.");
+      offersTab.value = tab.id;
       return { ok: true };
     case "browser.tabs.compare.v1":
       if (!compareOn.peek()) throw refuse("Turn on Compare pages in Settings > Labs first.");

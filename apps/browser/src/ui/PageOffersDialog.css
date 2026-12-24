@@ -1,0 +1,25 @@
+/* Add from this page: a short list by kind, one row for each thing. Tokens only. */
+.po-dialog .db { display: flex; flex-direction: column; gap: var(--sp-4); container: offers / inline-size; }
+.po-group h3 { margin: 0 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.po-group ul { margin: 0; padding: 0; list-style: none; }
+.po-row { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-3) 0; border-top: var(--bw) solid var(--hair); }
+.po-icon { flex: none; display: flex; padding-top: var(--sp-05); color: var(--muted); }
+.po-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); overflow-wrap: anywhere; }
+.po-words strong { font-weight: var(--fw-semibold); }
+.po-words span { color: var(--muted); font-size: var(--fs-sm); }
+/* What the last press did, on its own row. It settles in once. */
+.po-words .po-went { display: flex; align-items: center; gap: var(--sp-1); color: var(--ok-ink); font-weight: var(--fw-semibold); animation: po-went var(--dur-base) var(--ease-settle); }
+.po-went .mini-icon, .po-went svg { flex: none; }
+@keyframes po-went { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .po-words .po-went { animation: none; } }
+.po-acts { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-1); max-width: 260px; }
+.po-past summary { padding: var(--sp-2) 0; border-top: var(--bw) solid var(--hair); color: var(--muted); font-size: var(--fs-sm); cursor: pointer; }
+.po-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.po-group .po-note { padding-top: var(--sp-2); }
+.po-said { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+/* In a narrow pane the buttons go under the words, so names keep their room. */
+@container offers (max-width: 420px) {
+  .po-row { flex-wrap: wrap; }
+  .po-words { flex-basis: calc(100% - 40px); }
+  .po-acts { flex: 1 1 100%; max-width: none; justify-content: flex-start; margin-left: var(--sp-4); padding-left: var(--sp-3); }
+}

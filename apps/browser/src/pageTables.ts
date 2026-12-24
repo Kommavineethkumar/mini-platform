@@ -30,7 +30,8 @@ export type TablesRead =
 
 /** A page that takes longer than this to answer will not. */
 const ANSWER_MS = 15_000;
-const sameAddress = (a: string, b: string) => { try { return new URL(a).href.replace(/#.*$/, "") === new URL(b).href.replace(/#.*$/, ""); } catch { return false; } };
+/** One page, whatever part of it the address names. */
+export const sameAddress = (a: string, b: string) => { try { return new URL(a).href.replace(/#.*$/, "") === new URL(b).href.replace(/#.*$/, ""); } catch { return false; } };
 
 /** Read the tab's tables. The answer counts only for the very page that was asked: one that moved on meanwhile is "changed". */
 export async function readPageTables(tabId: string): Promise<TablesRead> {
