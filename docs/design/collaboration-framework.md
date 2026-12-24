@@ -598,6 +598,20 @@ Added 2026-12-24. "Ask with answers…", under "Ask…" in the discussion's comp
 - **Viewers and guests** see the question, the counts and the names, and have nothing to press.
 - **Known limits.** Anyone in the workspace or project can read the room, also of a discussion they are not in; it holds no words. A question cannot be changed after it was sent. In Portal's Messages it is text and cannot be answered. The inbox answers one that names the reader (see Answering in the inbox). An `ask` entry that a teammate's changed Mini writes over makes a closed question open again until it is closed once more. Whoever changes their pick in the moment it is closed loses the earlier one.
 
+### A poll for everyone
+
+A question in an item's discussion belongs to that item. A poll is for everybody in the workspace or project in front, about nothing that is open: "Polls…" in the command bar and "Ask everyone a question" in "What your team can do". It has the same question, answers (two to five), "One answer" or "Several" and count (`sdk/types/itemQuestion.ts`), and the same rows (`frame/QuestionAnswers.tsx`).
+
+* **On Home** the first poll that waits for the person stands with its answers, and one press answers it. Others are rows, and what came of a closed one is a row until "Got it", for three days at most (`frame/HomePolls.tsx`). While Mini is open elsewhere a new poll is one quiet line with "Answer". Nothing of it shows while Mini is locked or the person is presenting.
+* **Names show, and the screen says so.** The Portal tells everybody in a place who wrote each entry, so a poll without names would be a promise Mini cannot keep. The form and each open poll say "Everyone in Design sees who picked what."
+* **Where it lives.** The core room `asked`: `poll:<id>:<who asks>` holds the question, `pick:<id>:<who picked>` one person's answers. Both count only when the Portal's stamp of who wrote them is the person the id names (`sdk/types/teamPolls.ts`).
+* **An answer is for the words it was given to.** A pick names a short form of the question and its answers, so words changed afterwards never turn somebody's answer into another.
+* **It ends.** A new poll closes at the furthest time offered, a week at most, unless whoever asks picks another or "When I close it"; then it is 30 days, as for any question. Whoever asked can close it, open it again and take it out, each with Undo.
+* **Five at one time.** What closed can be read for 30 days, and is cleared when somebody asks the next one.
+* **View only.** A viewer or guest reads what others picked, and the poll says that only people who can make changes here can answer.
+
+The room is kept live by `state/askedRoom.ts` for as long as the window shows the place, with one small read when it comes up.
+
 ### Asking for a look
 
 Added 2026-12-24. "Ask for a look…", under "Ask…" in the composer and as "Ask for a look at Spring plan…" in the command bar, asks up to eight named people whether the item looks good, with a line on what to look at (`ui/shell/src/frame/ItemLook.tsx`, `state/itemLook.ts`, words in `sdk/types/itemQuestion.ts`).

@@ -97,6 +97,34 @@ it("makes a form with a few questions, for everyone on the board", async () => {
   expect(button("Make a request")).toBeTruthy();
 });
 
+it("starts a form from a ready-made one, until something of your own is in it", async () => {
+  await mount(); await menu(); await press(button("Make a form"));
+  expect(document.activeElement).toBe(field("Name"));
+  await press(button("Design request")); await press(button("Something is broken"));
+  expect([field("Name").value, field("Question 1").value, field("Choices").value.split("\n").length]).toEqual(["Something is broken", "What is broken?", 3]);
+  await type("Name", "Report a problem");
+  expect(labelled("Start from a ready-made form")).toBeNull();
+  await press(button("Save form"));
+  expect(Object.values(net.stored(FORMS))).toMatchObject([{ name: "Report a problem", asks: [{ kind: "line", need: true }, { kind: "text", need: true }, { kind: "choice", need: true }, { kind: "line" }] }]);
+});
+
+it("marks what was asked for with a form, says who asked, and shows only those", async () => {
+  await mount(); await keep(); await press(button("Make a request"));
+  await press([...document.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Design request")));
+  await type("What do you need?", "A logo"); await pick("Small"); await press(button("Send request")); await press(button("Done"));
+  const cards = () => [...root.querySelectorAll<HTMLElement>("[data-task]")].map((c) => c.dataset.task);
+  expect(root.querySelector('[data-task="n1"]')?.textContent).toContain("Asked by Ana with “Design request”");
+  expect(root.querySelector('[data-task="a"]')?.textContent).not.toContain("Asked by");
+  if (!button("Requests1")) await press(button("Filters"));
+  await press(button("Requests1"));
+  expect(cards()).toEqual(["n1"]);
+  await press(button("Clear filters"));
+  expect(cards()).toEqual(["a", "n1"]);
+  await press(root.querySelector('[data-task="n1"]'));
+  await vi.waitFor(() => expect(labelled("About this task")?.textContent).toContain("Asked by Ana with “Design request”"));
+  expect(labelled("About this task")?.textContent).not.toContain("Created by");
+});
+
 it("moves and removes questions without losing the keyboard, and leaves the first where it is", async () => {
   await mount(); await keep(); await menu();
   await press(labelled("More for Design request")); await press(row("Change this form"));

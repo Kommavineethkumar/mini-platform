@@ -41,6 +41,9 @@ export function SeveralEvents(p: SeveralEventsProps) {
   // A press on Add with something missing goes to the first field to put right, which says what is wrong with it.
   const list = useRef<HTMLUListElement>(null), [wrong, setWrong] = useState(0);
   useLayoutEffect(() => { if (wrong) list.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(); }, [wrong]);
+  // The dates of a page come back as they were left (`onKeep`). What was put right in any other list would be gone.
+  const [first] = useState(rows);
+  const changed = !p.page && !adding && rows.some((r) => { const was = first.find((f) => f.key === r.key); return !r.there && !!was && (r.title !== was.title || r.date !== was.date || r.last !== was.last || r.start !== was.start || r.include !== was.include); });
   const busy = useRef(false), alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   // The same id at every try, so one that was added though its answer was lost is not added again.
@@ -70,7 +73,7 @@ export function SeveralEvents(p: SeveralEventsProps) {
     setSaid(partSaid({ added: answer.added.length, queued: answer.queued.length, of: asks.length, why: answer.why }));
   };
   return (
-    <Dialog title={p.page ? (p.title ? `Dates on “${p.title}”` : "Dates on this page") : p.title ? `Events from “${p.title}”` : p.pasted ? "Events from what you pasted" : "Events from this text"} class="several" width={600} first=".df .btn.primary"
+    <Dialog title={p.page ? (p.title ? `Dates on “${p.title}”` : "Dates on this page") : p.title ? `Events from “${p.title}”` : p.pasted ? "Events from what you pasted" : "Events from this text"} class="several" typed={changed} width={600} first=".df .btn.primary"
       sub={<span class="audience"><Icon name={audience.startsWith("Only") ? "lock" : "users"} size={12} /> {audience}</span>}
       onClose={() => { if (!busy.current) { p.onKeep?.(rows); p.onClose(); } }}
       footer={<>

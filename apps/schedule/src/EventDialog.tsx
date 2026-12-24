@@ -152,6 +152,8 @@ export interface Doing {
   focus?: { hint: string; off: boolean; offered: boolean; start: () => Promise<string> } | undefined;
 }
 /** The dialog's More menu, in pixels. */
+/** The fields where Enter saves the event. In "People" it may mean the next name, so it does nothing there. */
+const ENTER_SAVES = new Set(["title", "date", "last", "start", "end", "every", "until", "count", "link"].map((n) => `schedule-${n}`));
 const MORE_WIDTH = 220;
 
 const KIND_ITEMS = KINDS.map((k) => ({ value: k, label: <span class="kind-item"><Icon name={KIND_ICON[k]} size={12} />{KIND_LABEL[k]}</span> }));
@@ -629,7 +631,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
         onKeyDown={(e) => {
           if (e.defaultPrevented || e.key !== "Enter" || composing.current || e.isComposing || e.keyCode === 229) return;
           if (!(e.target instanceof HTMLInputElement)) return;
-          if (e.repeat || e.target.name === "schedule-title") {
+          if (e.repeat || ENTER_SAVES.has(e.target.name)) {
             e.preventDefault();
             if (!e.repeat) save();
           }
@@ -662,10 +664,10 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
               : oneDate ? `The other dates stay as they are.${who ? " Everyone is asked again whether they are coming that day." : ""}` : "The date below is the first day it happens."}</p>
           </div>}
           <div class={`when-row${allDay ? " whole" : ""}`}>
-            <Field label={readOnly && selectedOccurrence ? "Series starts" : allDay && draft.repeat === "none" ? "First day" : "Date"} type="date" value={draft.date} onInput={(date) => patch({ date })} disabled={readOnly} invalid={timesRefused} describedBy={timesId} />
-            {allDay ? draft.repeat === "none" && <Field label="Last day" type="date" value={draft.lastDay ?? ""} onInput={(lastDay) => patch({ lastDay })} disabled={readOnly} error={lastError} invalid={timesRefused} describedBy={timesId} /> : <>
-            <Field label="Starts" type="time" value={draft.start} onInput={moveStart} disabled={readOnly} invalid={timesRefused} describedBy={timesId} />
-            <Field label="Ends" type="time" value={draft.end} onInput={(end) => { ending.settle(); patch({ end }); }} disabled={readOnly} hint={endHint} invalid={timesRefused} describedBy={timesId} />
+            <Field label={readOnly && selectedOccurrence ? "Series starts" : allDay && draft.repeat === "none" ? "First day" : "Date"} name="schedule-date" type="date" value={draft.date} onInput={(date) => patch({ date })} disabled={readOnly} invalid={timesRefused} describedBy={timesId} />
+            {allDay ? draft.repeat === "none" && <Field label="Last day" name="schedule-last" type="date" value={draft.lastDay ?? ""} onInput={(lastDay) => patch({ lastDay })} disabled={readOnly} error={lastError} invalid={timesRefused} describedBy={timesId} /> : <>
+            <Field label="Starts" name="schedule-start" type="time" value={draft.start} onInput={moveStart} disabled={readOnly} invalid={timesRefused} describedBy={timesId} />
+            <Field label="Ends" name="schedule-end" type="time" value={draft.end} onInput={(end) => { ending.settle(); patch({ end }); }} disabled={readOnly} hint={endHint} invalid={timesRefused} describedBy={timesId} />
             </>}
           </div>
           <div class="when-lines">
@@ -707,15 +709,15 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
             {!oneDate && <div class="repeat-row">
               <Select label="Repeat" value={draft.repeat} options={REPEAT_OPTIONS} onChange={(repeat) => patch({ repeat })} disabled={readOnly} />
               {everyUnit && (
-                <div class="every"><Field label="Every" type="number" value={draft.every} onInput={(every) => patch({ every })} disabled={readOnly} error={everyError}
+                <div class="every"><Field label="Every" name="schedule-every" type="number" value={draft.every} onInput={(every) => patch({ every })} disabled={readOnly} error={everyError}
                   trailing={<span class="unit">{draft.every.trim() === "1" || !draft.every.trim() ? everyUnit : `${everyUnit}s`}</span>} /></div>
               )}
             </div>}
             {repeats && (
               <div class="repeat-row ends">
-                <Field label="Until" type="date" value={draft.until} onInput={(until) => patch({ until })} disabled={readOnly} error={repeatProblem}
+                <Field label="Until" name="schedule-until" type="date" value={draft.until} onInput={(until) => patch({ until })} disabled={readOnly} error={repeatProblem}
                   hint={draft.until.trim() && draft.count.trim() ? "It ends on whichever comes first" : draft.until.trim() || draft.count.trim() ? undefined : "Leave both empty to repeat for ever"} />
-                <Field label="Or stop after" type="number" value={draft.count} onInput={(count) => patch({ count })} disabled={readOnly} error={countError}
+                <Field label="Or stop after" name="schedule-count" type="number" value={draft.count} onInput={(count) => patch({ count })} disabled={readOnly} error={countError}
                   trailing={<span class="unit">{draft.count.trim() === "1" ? "time" : "times"}</span>} />
               </div>
             )}

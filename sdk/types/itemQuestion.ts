@@ -128,7 +128,9 @@ export interface Tally {
 /** Is this nothing but answers of this question? */
 const fits = (q: Question, picks: readonly number[]): boolean => picks.every((n) => n < q.answers.length) && (q.several || picks.length === 1);
 
-export function tallyOf(m: Message, q: Question, slots: Iterable<Slot>, now: number): Tally {
+/** What the count needs of the message that asked. A poll (teamPolls.ts) is counted the same way and has no message. */
+export type AskedBy = Pick<Message, "id" | "conversation" | "from" | "at">;
+export function tallyOf(m: AskedBy, q: Question, slots: Iterable<Slot>, now: number): Tally {
   const of = [...slots].filter((s) => s.kind !== "unusable" && s.message === m.id && s.conversation === m.conversation);
   const ask = of.find((s) => s.kind === "ask" && m.from === `user:${s.by}`), closed = ask?.kind === "ask" ? ask.closed : undefined;
   const given = ask?.kind === "ask" && ask.until && ask.until < m.at + OPEN_MS ? ask.until : undefined, end = given ?? m.at + OPEN_MS, open = !closed && now < end;
