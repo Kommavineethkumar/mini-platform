@@ -22,7 +22,8 @@ export interface TabSearch {
   stop(): void;
 }
 
-function pageAt(id: string): PageAt {
+/** Where a tab's page is, for reading it. "Compare these pages" (comparePages.ts) asks the same question. */
+export function pageAt(id: string): PageAt {
   const page = pages.peek()[id];
   if (page?.failed) return "none";
   if (page?.wvId) return returnsEvalValues(engineInfoOfTab(id)) ? "here" : "mute";

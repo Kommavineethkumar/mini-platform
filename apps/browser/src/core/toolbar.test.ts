@@ -99,6 +99,11 @@ it("offers a page's tables only where the page can be read", () => {
   expect(toolbarMenu(base).some((m) => m.id === "menu:tables")).toBe(false);
   expect(toolbarMenu({ ...base, tables: true, web: false }).some((m) => m.id === "menu:tables")).toBe(false);
 });
+it("offers Compare pages once two pages are open, right after Find in all tabs", () => {
+  const ids = toolbarMenu({ ...base, compare: true }).map((m) => m.id);
+  expect(ids[ids.indexOf("menu:findInTabs") + 1]).toBe("menu:compare");
+  expect(toolbarMenu(base).some((m) => m.id === "menu:compare")).toBe(false);
+});
 
 describe("toolbarMenu, Lasso a region (BRW-22)", () => {
   it("offers Lasso a region only for a page the person may picture", () => {

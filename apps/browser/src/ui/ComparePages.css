@@ -1,0 +1,59 @@
+/* Compare these pages: the list of tabs, then a table that scrolls both ways under its header, with the facts' names at its side. Tokens only. */
+.cmp-tabs { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.cmp-tabs > li { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; padding: var(--sp-2) 0; }
+.cmp-tabs > li + li { border-top: var(--bw) solid var(--hair); }
+.cmp-tabs .mini-check { flex: 1 1 auto; min-width: 0; flex-direction: row-reverse; justify-content: space-between; }
+.cmp-tabs .mini-check > span:last-child, .cmp-off { flex: 1 1 auto; min-width: 0; }
+.cmp-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); }
+.cmp-where { display: block; color: var(--muted); font-size: var(--fs-sm); }
+.cmp-tabs .btn { flex: none; }
+.cmp-about, .cmp-none { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.cmp-said { flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+
+.cmp-choose .db > .btn { align-self: flex-start; }
+
+/* A table wants the height: the dialog keeps a small, even distance from the pane's edges. */
+.mini-dialog.cmp { --dlg-top: max(calc(5 * var(--dvh)), var(--traffic-clear)); max-height: calc(100 * var(--dvh) - 2 * var(--dlg-top) - var(--bottom-inset)); }
+.mini-dialog.cmp .db { padding-inline: 0; padding-bottom: 0; overflow: hidden; gap: var(--sp-3); }
+.cmp-bar { flex: none; display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); padding-inline: var(--sp-5); }
+.cmp-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; border-top: var(--bw) solid var(--hair); }
+.cmp-scroll:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.cmp-scroll > table { --cmp-side: 168px; --cmp-col: 176px; width: 100%; min-width: calc(var(--cmp-side) + var(--cmp-n) * var(--cmp-col)); table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: var(--fs-body); line-height: var(--lh); }
+.cmp-scroll :is(th, td) { padding: var(--sp-25) var(--sp-3); border-bottom: var(--bw) solid var(--hair); text-align: start; vertical-align: top; font-weight: var(--fw-regular); overflow-wrap: anywhere; }
+.cmp-scroll tr > :first-child { width: var(--cmp-side); position: sticky; inset-inline-start: 0; z-index: 1; padding-inline-start: var(--sp-5); background: var(--sheet); }
+.cmp-scroll thead th { position: sticky; top: 0; z-index: 2; background: var(--sheet); }
+.cmp-scroll thead th:first-child { z-index: 3; }
+.cmp-corner, .cmp-label { color: var(--muted); font-size: var(--fs-sm); }
+.cmp-scroll tbody th > span:first-child { margin-inline-end: var(--sp-15); }
+.cmp-mark { color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
+.cmp-head { display: flex; align-items: flex-start; gap: var(--sp-1); min-width: 0; }
+.cmp-head .ib { flex: none; margin-top: calc(var(--sp-1) * -1); }
+.cmp-go { flex: 1 1 auto; min-width: 0; margin: calc(var(--sp-1) * -1); padding: var(--sp-1); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.cmp-go:hover { background: var(--hover); }
+.cmp-go:active { background: var(--press); }
+.cmp-go:hover .cmp-name { text-decoration: underline; }
+.cmp-site { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.cmp-site > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: var(--sp-05); font-weight: var(--fw-semibold); line-height: 1.3; }
+.cmp-fail { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); margin-top: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+/* What differs is what people came for: those rows are stronger, and the rows that say the same step back. Both also say so in words. */
+.cmp-scroll tr[data-differs] > * { background: color-mix(in srgb, var(--fill) 60%, var(--sheet)); }
+.cmp-scroll tr[data-differs] :is(.cmp-label, .cmp-mark) { color: var(--ink); }
+.cmp-scroll tr[data-differs] .cmp-label { font-weight: var(--fw-semibold); }
+.cmp-scroll tr[data-same] td { color: var(--muted); }
+.cmp-value { font-variant-numeric: tabular-nums; }
+.cmp-scroll td[data-none] { color: var(--muted); font-size: var(--fs-sm); }
+.cmp-from { display: block; margin-top: var(--sp-05); color: var(--muted); font-size: var(--fs-meta); }
+.cmp-none, .cmp-more { position: sticky; inset-inline-start: 0; width: fit-content; max-width: 100%; padding: var(--sp-3) var(--sp-5); }
+.cmp-more .btn { margin-inline-start: calc(var(--sp-2) * -1); }
+@media (max-width: 560px) {
+  .cmp-tabs > li { flex-wrap: wrap; }
+  .cmp-tabs > li > .btn { margin-inline-start: calc(16px + var(--sp-25)); }
+  .cmp-off { flex-basis: 70%; }
+  .cmp-bar { padding-inline: var(--sp-4); }
+  .cmp-scroll > table { --cmp-side: 104px; --cmp-col: 136px; }
+  .cmp-scroll :is(th, td) { padding: var(--sp-2); }
+  .cmp-scroll tr > :first-child { padding-inline-start: var(--sp-4); }
+  .cmp .df .cmp-said { flex-basis: 100%; }
+}
+@media (forced-colors: active) { .cmp-scroll tr[data-differs] th { text-decoration: underline; } }
