@@ -267,6 +267,11 @@ const ADDED_RULES: readonly string[] = [
   ".mini-toast .tt:has(> .tl), .mini-toast.acts .tt:has(> .tl){display: block;}",
   // Dialogs and sheets: the close button is level with the title's first line (tokens.css).
   ":is(.mini-dialog, .mini-sheet) > .dh > .mini-ib{margin-top: calc(1px + round((var(--fs-lead) * 1.3 - var(--icon-hit)) / 2, 1px));}",
+  // A slider under forced colours: one rule per engine, so WebKit and Chromium keep it (controls.css).
+  "@media (forced-colors: active){.mini-range::-webkit-slider-runnable-track{background: linear-gradient(to right, Highlight var(--p), ButtonText var(--p));forced-color-adjust: none;}}",
+  "@media (forced-colors: active){.mini-range::-webkit-slider-thumb{background: Highlight;box-shadow: 0 0 0 2px Canvas, 0 0 0 3px ButtonText;forced-color-adjust: none;}}",
+  "@media (forced-colors: active){.mini-range:focus-visible::-webkit-slider-thumb{box-shadow: 0 0 0 2px Canvas, 0 0 0 4px Highlight;}}",
+  "@media (forced-colors: active){.mini-range:disabled::-webkit-slider-thumb{background: GrayText;}}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

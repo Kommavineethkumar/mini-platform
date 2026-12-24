@@ -72,6 +72,11 @@ const ALLOWED_FORCED = [
   `${FORCED}{.btn[aria-pressed="true"]:not(.mini-linkbtn, .mini-tb-btn, .live-hand, .primary, .danger){background: Highlight;color: HighlightText;forced-color-adjust: none;}}`,
   `${FORCED}{.row[aria-current]:not([aria-current="false"]), [role="radio"][aria-checked="true"]:not(.mini-radio):not(.mini-switch){outline: 2px solid Highlight;outline-offset: -2px;}}`,
   `${FORCED}{.grip:focus-visible, .pane:focus-within > .phead{outline: 2px solid Highlight;outline-offset: 1px;}}`,
+  // A slider under forced colours: one rule per engine, so WebKit and Chromium keep it (controls.css).
+  `${FORCED}{.mini-range::-webkit-slider-runnable-track{background: linear-gradient(to right, Highlight var(--p), ButtonText var(--p));forced-color-adjust: none;}}`,
+  `${FORCED}{.mini-range::-webkit-slider-thumb{background: Highlight;box-shadow: 0 0 0 2px Canvas, 0 0 0 3px ButtonText;forced-color-adjust: none;}}`,
+  `${FORCED}{.mini-range:focus-visible::-webkit-slider-thumb{box-shadow: 0 0 0 2px Canvas, 0 0 0 4px Highlight;}}`,
+  `${FORCED}{.mini-range:disabled::-webkit-slider-thumb{background: GrayText;}}`,
 ];
 
 /** The one ungated forced-colours rule that names look variables: on :root, every variable of a fill, ink, shadow or weight set to `initial !important`
