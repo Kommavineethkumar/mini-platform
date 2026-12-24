@@ -26,7 +26,7 @@ describe("tabsWidget", () => {
     const d = asRec(tabsWidget(state([tab("b", { snoozedUntil: NOW + 9000 }), tab("a", { snoozedUntil: NOW + 1000 })]), NOW));
     valid(d);
     expect(d).toMatchObject({ kind: "list", value: 2, subtitle: "snoozed", glance: { text: "2 snoozed" } });
-    expect(d.items.map((i: any) => [i.id, i.icon, i.time, i.open.params.tabId])).toEqual([["a", "clock", NOW + 1000, "a"], ["b", "clock", NOW + 9000, "b"]]);
+    expect((d.items as { id: string; icon: string; time: number; open: { params: { tabId: string } } }[]).map((i) => [i.id, i.icon, i.time, i.open.params.tabId])).toEqual([["a", "clock", NOW + 1000, "a"], ["b", "clock", NOW + 9000, "b"]]);
   });
   it("offers the last closed tab, also when nothing is open, only when one is kept", () => {
     const back = { text: "Reopen the last closed tab", open: { app: "dev.mini.browser", view: "main", params: { reopen: "last" } } };
@@ -150,8 +150,9 @@ describe("the manifest's widgets", () => {
     }
   });
   it("buttons and boxes name actions the Browser's worker answers, so they work with the Browser closed", () => {
-    const ids = new Set(m.actions.filter((a: any) => a.handler === "worker").map((a: any) => a.id));
-    const used = m.widgets.flatMap((w: any) => [w.preview.add?.id, ...(w.preview.actions ?? []).map((a: any) => a.id), ...w.preview.items.map((i: any) => i.action?.id)]).filter(Boolean);
+    const ids = new Set(manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id));
+    type Drawn = { add?: { id: string }; actions?: { id: string }[]; items?: { action?: { id: string } }[] };
+    const used = manifest.widgets.flatMap(({ preview }) => { const d = preview as Drawn; return [d.add?.id, ...(d.actions ?? []).map((a) => a.id), ...(d.items ?? []).map((i) => i.action?.id)]; }).filter((id) => id !== undefined);
     expect(new Set(used)).toEqual(new Set(["browser.readLater.add.v1", "browser.readLater.done.v1"]));
     for (const id of used) { expect(ids).toContain(id); expect(Object.keys(worker)).toContain(id); }
   });

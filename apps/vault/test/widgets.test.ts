@@ -42,10 +42,10 @@ describe("vault widget", () => {
       expect(checkWidgetData(d)).toBeNull();
       expect(d.value).toBe("Locked");
       expect(d.glance).toEqual({ text: "Locked", icon: "lock", tint: "warn" });
-      expect(d.caption).toBe("Unlock it in Mini Settings → Vault");
+      expect(d.footer).toEqual({ text: "Unlock in Settings", open: { app: "core", view: "settings", params: { section: "vault" } } });
       expect(JSON.stringify(d)).not.toMatch(/\d+ items?/);
     }
-    expect(vaultGlance({ locked: false, items: "nope" }).value).toBe(0);
+    expect(vaultGlance({ locked: false, items: "nope" })).toMatchObject({ value: 0, footer: { text: "Open Vault", open: { app: "dev.mini.vault" } } });
   });
 
   it("never carries an item name, site, kind or id, and has no items array", async () => {

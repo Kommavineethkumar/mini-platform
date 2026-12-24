@@ -14,9 +14,10 @@ const page = (key: string, over: Partial<BookmarksState["items"][number]> = {}) 
 
 function host(initial: Record<string, unknown> = {}) {
   const kv = new Map(Object.entries(initial));
-  return { kv, async cap(_c: string, op: string, a: any) {
-    if (op === "get") return { value: structuredClone(kv.get(a.key)) ?? null };
-    if (op === "compareExchange") { const swapped = JSON.stringify(kv.get(a.key)) === JSON.stringify(a.expected.present ? a.expected.value : undefined); if (swapped) kv.set(a.key, a.replacement.value); return { swapped }; }
+  return { kv, async cap(_c: string, op: string, a: Record<string, unknown> = {}) {
+    const key = String(a.key), { expected, replacement } = a as { expected?: { present?: boolean; value?: unknown }; replacement?: { value?: unknown } };
+    if (op === "get") return { value: structuredClone(kv.get(key)) ?? null };
+    if (op === "compareExchange") { const swapped = JSON.stringify(kv.get(key)) === JSON.stringify(expected?.present ? expected.value : undefined); if (swapped) kv.set(key, replacement?.value); return { swapped }; }
     throw new Error(`unexpected ${op}`);
   } };
 }

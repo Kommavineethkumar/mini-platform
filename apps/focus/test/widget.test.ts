@@ -21,7 +21,12 @@ function ctx() {
     } } as unknown as WorkerCtx;
   return { c, store };
 }
-const call = (id: string, input: unknown, c: WorkerCtx) => (worker as unknown as Record<string, (i: unknown, c: WorkerCtx) => Promise<any>>)[id]?.(input, c);
+type Drawn = { kind: string; glance: { text: string }; progress: { max: number }; actions: { id: string; label: string; input: unknown; undo: { id: string; input: unknown } }[]; lastDigest?: unknown };
+async function call(id: string, input: unknown, c: WorkerCtx): Promise<Drawn> {
+  const run = (worker as unknown as Record<string, (i: unknown, c: WorkerCtx) => Promise<unknown>>)[id];
+  if (!run) throw new Error(`no action ${id}`);
+  return await run(input, c) as Drawn;
+}
 
 describe("the Focus widget", () => {
   it("is a ring with the time left, and pauses, adds five minutes and finishes in place", () => {
@@ -70,7 +75,8 @@ describe("the Focus widget", () => {
     const { c } = ctx();
     const press = async (label: string) => {
       const w = await call("focus.widget.active.v1", {}, c);
-      const a = w.actions.find((x: { label: string }) => x.label === label);
+      const a = w.actions.find((x) => x.label === label);
+      if (!a) throw new Error(`no button ${label}`);
       await call(a.id, a.input, c);
       return a;
     };
