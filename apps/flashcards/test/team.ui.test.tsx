@@ -416,6 +416,11 @@ describe("a card without an answer", () => {
     await write("Back", "four"); await inDialog("Add card"); await heard(); expect(document.querySelector("[role=dialog]")).toBeNull(); expect(text()).toContain("Added for everyone in Studio."); expect(text()).not.toContain("the answer to a card"); expect(cards()).toHaveLength(5);
     await press("Undo"); await heard(); expect(cards()).toHaveLength(4); expect(text()).toContain("Asha asks for the answer to a card."); expect(team.entries(WAYS).map((e) => e.value)).toEqual([{ front: "cuatro", from: "asha", who: "Asha" }]);
   });
+  it("takes one answer when two people give theirs in the same moment", async () => {
+    await start(); await change(() => asks("open00", "cuatro")); await press("Answer it"); await write("Back", "four"); const before = cards();
+    team.state.first = () => team.drop(WAYS, "n:open00");
+    await inDialog("Add card"); await heard(); expect(dialog()).toContain("Somebody answered this one already."); expect(cards()).toEqual(before);
+  });
   it("is nobody's to answer who may only look, and a deck of one's own has none of it", async () => {
     team.state.scope = team.team({ role: "viewer" }); asks("open00", "cuatro"); await start(); expect(text()).toContain("Asha asks for the answer to a card."); expect(has("Answer it")).toBe(false);
     await wait(); expect(open_()).toBeUndefined(); await press("Add cards"); await write("Front", "x"); expect(has("Ask Studio for the answer")).toBe(false); await write("Front", ""); await press("Go back");
@@ -777,5 +782,36 @@ describe("a mistake in a shared deck", () => {
   it("is nobody's to put right who may only look, and a deck of one's own has none of it", async () => {
     team.state.scope = team.team({ role: "viewer" }); await mineToo(); team.put(`was-${S}`, "w:card09", { was: [{ front: "tres", back: "three", who: "Asha", by: "Asha", from: "asha", day: Math.floor(Date.now() / 86_400_000) }], gone: true }); await settle();
     await press("More"); expect(has("Cards taken out")).toBe(false); expect(names()).toContain("Rename deck");
+  });
+});
+
+describe("a card that somebody made already", () => {
+  const rest = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 330)); }); await settle(); };
+  const there = () => document.querySelector(".twins")?.textContent ?? "";
+  const dialog = () => document.querySelector("[role=dialog]")?.textContent ?? "";
+  const start = async () => { ashas(["uno", "dos"]); await open(); await press("Add Spanish to my decks"); await heard(); await press("Add cards"); };
+  it("is shown with who wrote it as soon as the front is the same, and goes when it is another", async () => {
+    await start(); await write("Front", " UNO "); expect(there()).toBe(""); await rest();
+    expect(there()).toContain("The deck has a card for this already"); expect(there()).toContain("uno back"); expect(there()).toContain("by Asha"); expect(document.querySelector("p.sr-only[role=status]")?.textContent).toBe("The deck has a card for this already, by Asha: uno back");
+    await write("Front", "uno mas"); expect(there()).toBe(""); await rest(); expect(there()).toBe("");
+  });
+  it("can be made better right there, for everyone, with a way back, and leaves nothing typed twice", async () => {
+    await start(); await write("Front", "uno"); await write("Back", "one"); await rest(); await press("Open the card: uno back");
+    expect(dialog()).toContain("Changes for everyone in Studio. Asha wrote it last."); expect(dialog()).toContain("What you wrote"); await inDialog("Put both on it"); await inDialog("Save card"); await heard();
+    expect(document.querySelector("[role=dialog]")).toBeNull(); expect(text()).toContain("Saved for everyone in Studio."); expect((find("Front") as HTMLTextAreaElement).value).toBe(""); expect((find("Back") as HTMLTextAreaElement).value).toBe(""); expect(document.activeElement).toBe(find("Front"));
+    const said = () => team.entries(ROOM).filter((e) => e.id.startsWith("c:")).map((e) => (e.value as { back: string }).back).sort(); expect(said()).toEqual(["dos back", "uno back\none"]); expect(await fronts("Spanish")).toEqual(["dos", "uno"]);
+    await press("Undo"); await heard(); expect(said()).toEqual(["dos back", "uno back"]);
+  });
+  it("keeps what was typed when the other card was only corrected, and a second meaning can still be added", async () => {
+    await start(); await write("Front", "uno"); await write("Back", "a person"); await rest(); await press("Open the card: uno back"); await act(async () => { const e = document.querySelectorAll<HTMLTextAreaElement>("[role=dialog] textarea")[1]; if (e) { e.value = "one"; e.dispatchEvent(new Event("input", { bubbles: true })); } }); await inDialog("Save card"); await heard();
+    expect((find("Back") as HTMLTextAreaElement).value).toBe("a person"); await press("Add card"); expect(await fronts("Spanish")).toEqual(["dos", "uno", "uno"]); await write("Front", "uno"); await rest(); expect(there()).toContain("The deck has 2 cards for this already");
+  });
+  it("is marked in a list, and those can be left out together", async () => {
+    await start(); await press("Paste a list"); await write("Your list, one card on each line", "uno - one\ndos - dos back\ntres - three");
+    expect(text()).toContain("2 cards to add. 1 line left out: the deck or the list already has it."); expect(text()).toContain("The deck says: uno back"); await press("Leave out the card that is there with another answer");
+    expect(text()).toContain("1 card to add."); expect(text()).toContain("1 line left out: there with another answer."); await press("Add 1 card"); expect(await fronts("Spanish")).toEqual(["dos", "tres", "uno"]);
+  });
+  it("is said in a deck of one's own too, with nobody's name", async () => {
+    await add("Mine", ["y"]); await open(); await press("Mine"); await press("Add cards"); await write("Front", "Y"); await rest(); expect(there()).toContain("y back"); expect(there()).not.toContain("by "); await press("Open the card: y back"); expect(dialog()).not.toContain("everyone"); await inDialog("Save card"); await heard(); expect(text()).toContain("Card saved.");
   });
 });

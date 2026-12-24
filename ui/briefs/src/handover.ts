@@ -64,7 +64,7 @@ export const finishedBody = (tell: readonly string[], what = "") =>
   [["Finished.", ...new Set(tell)].map((id, i) => i ? mention(id) : id).join(" "), what.trim()].filter(Boolean).join("\n");
 /** Work that waits for somebody's look, with what to look at. */
 export const readyBody = (reviewer: string, look = "") => [`Ready for review. ${mention(reviewer)}`, look.trim()].filter(Boolean).join("\n");
-/** The answer to `readyBody` when nothing has to change. A look between teammates, not an approval: it moves nothing. */
+/** The answer to `readyBody`, or to a "Finished" note, when nothing has to change. A look between teammates, not an approval: it moves nothing. */
 export const looksGoodBody = (asker: string) => `Looks good. ${mention(asker)}`;
 /** What an approver should check. It names nobody: Portal itself tells the people who may approve. */
 export const askedBody = (check: string) => `Asked for approval.\n${check.trim()}`;
@@ -88,9 +88,11 @@ export const wantsBack = (c: HandoverComment): boolean => !c.from && WANTED.test
 export const finishedNote = (c: HandoverComment): string | undefined => noteOf(FINISHED, c);
 /** What to look at in a "Ready for review" note, what to check in a request for approval, and why a task was sent back: the same way. */
 export const readyNote = (c: HandoverComment): string | undefined => noteOf(READY, c);
+/** "Looks good": what was written under it, "" for the plain word. */
+export const looksGoodNote = (c: HandoverComment): string | undefined => noteOf(LOOKED, c);
 /** Did `who` say that the work asked about in this "Ready for review" note looks good, after it was asked? */
 export const saidLooksGood = (comments: readonly HandoverComment[], ask: HandoverComment, who: string): boolean =>
-  comments.some(c => c.author.id === who && c.createdAt >= ask.createdAt && noteOf(LOOKED, c) !== undefined);
+  comments.some(c => c.author.id === who && c.createdAt >= ask.createdAt && looksGoodNote(c) !== undefined);
 export const askedNote = (c: HandoverComment): string | undefined => noteOf(ASKED, c);
 export const sentBackNote = (c: HandoverComment): string | undefined => noteOf(SENT_BACK, c);
 
@@ -127,7 +129,8 @@ export function requestNote(body: string, me: string): { asks: "review" | "retur
 
 /**
  * Where the newest hand-over stands, for the person who holds the task now. Without a written hand-over (the task was only
- * assigned), `taken` still says that its holder answered "I have this".
+ * assigned), `taken` still says that its holder answered "I have this". Saying how the work goes says that too: nobody who
+ * answered "On track" is still waited for.
  */
 export function handoverState(comments: readonly HandoverComment[], holder: string | undefined): HandoverState {
   const byTime = [...comments].sort((a, b) => a.createdAt - b.createdAt);
@@ -141,9 +144,179 @@ export function handoverState(comments: readonly HandoverComment[], holder: stri
     // Somebody passed it on without a note: the old hand-over says nothing about the person who holds it now.
     if (holder !== to) { handover = undefined; }
   }
-  const took = holder ? after.filter(c => c.author.id === holder && (TOOK.test(c.body) || BACK.test(c.body))).at(-1) : undefined;
-  const taken = took && TOOK.test(took.body);
+  const took = holder ? after.filter(c => c.author.id === holder && (TOOK.test(c.body) || BACK.test(c.body) || progressNote(c))).at(-1) : undefined;
+  const taken = took && !BACK.test(took.body);
   return { ...(handover ? { handover } : {}), answer: taken ? "taken" : "waiting", ...(taken ? { answeredAt: took.createdAt } : {}) };
+}
+
+// ---- closing the loop: whoever gave the task answers a "Finished" note
+
+/** The whole first line, as it is written here: "Looks good. Thanks!" is an ordinary comment. */
+const LOOKS_GOOD = /^Looks good\. @\{(?:user:)?([^{}:\s]+)\}$/;
+const NOT_YET = /^Not finished yet\. @\{(?:user:)?([^{}:\s]+)\}$/;
+/** What is missing, told to whoever finished it. The task goes back to them in the same press. */
+export const notYetBody = (holder: string, missing: string): string => `Not finished yet. ${mention(holder)}\n${missing.trim()}`;
+
+/** What a comment answers to finished work, and whom. `missing` is empty when it looks good. */
+export function lookedOver(c: HandoverComment): { word: "good" | "missing"; holder: string; missing: string } | undefined {
+  if (c.from) return undefined;
+  const first = c.body.split("\n")[0]?.trim() ?? "", good = LOOKS_GOOD.exec(first)?.[1], not = NOT_YET.exec(first)?.[1];
+  return good ? { word: "good", holder: good, missing: "" } : not ? { word: "missing", holder: not, missing: rest(c.body) } : undefined;
+}
+
+export interface FinishedRound {
+  /** The holder's newest "Finished" note since the task last changed hands with a note. */
+  note: { id: string; by: { id: string; name: string }; what: string; at: number };
+  /** The giver's newest answer to that note. */
+  answer?: { id: string; by: { id: string; name: string }; word: "good" | "missing"; missing: string; at: number };
+}
+/** The last round of work that `holder` finished for `giver`. Only what the two of them wrote counts. */
+export function finishedRound(comments: readonly HandoverComment[], holder: string, giver: string): FinishedRound | undefined {
+  let round: FinishedRound | undefined;
+  for (const c of [...comments].sort((a, b) => a.createdAt - b.createdAt)) {
+    if (c.from) continue;
+    const what = c.author.id === holder ? finishedNote(c) : undefined, said = c.author.id === giver ? lookedOver(c) : undefined;
+    if (handoverOf(c) || BACK.test(c.body)) round = undefined;
+    else if (what !== undefined) round = { note: { id: c.id, by: c.author, what, at: c.createdAt } };
+    else if (round && said?.holder === holder) round = { note: round.note, answer: { id: c.id, by: c.author, word: said.word, missing: said.missing, at: c.createdAt } };
+  }
+  return round;
+}
+
+// ---------------------------------------------------------------- how is it going?
+//
+// The giver asks with one press, and whoever has the task answers in one: on track, stuck, or a new date. The lines are the ones
+// Board writes and reads (apps/teamboard/src/howGoing.ts), so a question asked in one app is answered in the other. An answer
+// ends with the task's status, which is how Board knows that it still holds.
+
+const HOW = /^@\{(?:user:)?([^{}:\s]+)\} How is this going\?$/;
+const TELL = /^@\{(?:user:)?([^{}:\s]+)\} (?:@\{[^{}\s]+\} )*(On track|Slower than planned|I'm stuck)(?:\.|: (.+))$/;
+const STATUS = "Status: ", DUE = "New due date: ";
+const KINDS = { "On track": "track", "Slower than planned": "slow", "I'm stuck": "stuck" } as const;
+export type ProgressKind = (typeof KINDS)[keyof typeof KINDS];
+/** `words` as they stand after a name: "On track", "Stuck: waiting for the printer", "Moved to Friday 8 January, was Monday 4". */
+export interface Progress { kind: ProgressKind; /** Who is told. */ to: string; words: string }
+
+/** One line in which an @ tells nobody: a word joiner, which nobody sees, keeps it from being a mention. */
+const statusLine = (place: string | null | undefined) => `${STATUS}${line(place ?? "").replace(/@/g, "@\u2060") || "not known"}`;
+const tellBody = (asker: string, say: keyof typeof KINDS, words: string, more: string[], place: string | null | undefined) =>
+  [`${mention(asker)} ${say}${line(words) ? `: ${line(words)}` : "."}`, ...more, statusLine(place)].join("\n");
+export const askHowBody = (holder: string) => `${mention(holder)} How is this going?`;
+/** `place`: the name of the column the task is in. */
+export const trackBody = (asker: string, place?: string | null) => tellBody(asker, "On track", "", [], place);
+export const stuckBody = (asker: string, why = "", place?: string | null) => tellBody(asker, "I'm stuck", why, [], place);
+/** The due date was changed: the old and the new one, so that nobody has to look up what it was. */
+export const movedBody = (asker: string, from: string | null | undefined, to: string, place?: string | null) =>
+  tellBody(asker, "Slower than planned", movedWords(from, to).replace(/^M/, "m"), [DUE + fullDate(to)], place);
+
+/** Whom this text asks how a task is going. For a list that has the text but not who wrote it. */
+export const asksHow = (body: string): string | undefined => HOW.exec(body.trim())?.[1];
+export function progressNote(c: HandoverComment): Progress | undefined {
+  if (c.from) return undefined;
+  const [first = "", ...more] = c.body.trim().split("\n"), m = TELL.exec(first), status = more.pop();
+  if (!m?.[1] || !status?.startsWith(STATUS) || more.some(l => !l.startsWith(DUE))) return undefined;
+  const say = m[2] as keyof typeof KINDS, said = m[3] ?? "", name = say === "I'm stuck" ? "Stuck" : say;
+  const moved = /^moved to /.test(said), due = more[0]?.slice(DUE.length);
+  return { kind: KINDS[say], to: m[1], words: moved ? said.replace(/^m/, "M") : [said ? `${name}: ${said}` : name, due && `due ${due} now`].filter(Boolean).join(", ") };
+}
+
+// Days, in words. A task's date is a calendar day (`2027-01-08`); a comment's time is read on this person's own clock.
+const DAY = 86_400_000;
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** A calendar day as a number that counts days; undefined for text that is no day. */
+const dayOf = (iso: string | null | undefined): number | undefined => {
+  const at = iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? Date.parse(`${iso}T00:00:00Z`) : Number.NaN;
+  return Number.isNaN(at) ? undefined : at / DAY;
+};
+const localDay = (ms: number) => { const d = new Date(ms); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY; };
+const parts = (day: number) => { const d = new Date(day * DAY); return { weekday: DAYS[d.getUTCDay()] ?? "", date: d.getUTCDate(), month: MONTHS[d.getUTCMonth()] ?? "", year: d.getUTCFullYear() }; };
+/** "Friday 8 January". */
+export const dateWords = (iso: string): string => { const day = dayOf(iso); if (day === undefined) return iso; const p = parts(day); return `${p.weekday} ${p.date} ${p.month}`; };
+/** "8 January 2027": the same for whoever reads it. */
+const fullDate = (iso: string): string => { const day = dayOf(iso); if (day === undefined) return iso; const p = parts(day); return `${p.date} ${p.month} ${p.year}`; };
+/** "Moved to Friday 8 January, was Monday 4"; the month and the year only where they are needed to tell the two apart. */
+export function movedWords(from: string | null | undefined, to: string): string {
+  const a = dayOf(from), b = dayOf(to);
+  if (b === undefined) return `Moved to ${to}`;
+  if (a === undefined) return `Moved to ${dateWords(to)}, had no date before`;
+  const was = parts(a), now = parts(b), far = Math.abs(b - a) > 300;
+  const old = far ? `${was.weekday} ${was.date} ${was.month} ${was.year}` : was.month === now.month ? `${was.weekday} ${was.date}` : `${was.weekday} ${was.date} ${was.month}`;
+  return `Moved to ${dateWords(to)}${far ? ` ${now.year}` : ""}, was ${old}`;
+}
+/** "today", "yesterday", "Monday", "5 January": when something was said. */
+export function saidDay(ms: number, now: number): string {
+  const day = localDay(ms), ago = localDay(now) - day, p = parts(day);
+  return ago <= 0 ? "today" : ago === 1 ? "yesterday" : ago < 7 ? p.weekday : `${p.date} ${p.month}`;
+}
+
+/** Working days without news before a task counts as quiet, and how close its date is when one day is enough. */
+export const QUIET_WORKDAYS = 3;
+export const NEAR_DAYS = 2;
+/** The working days after the day of `from`, up to and with the day of `now`. */
+function workdaysSince(from: number, now: number): number {
+  const first = localDay(from), last = localDay(now);
+  if (last - first > 14) return 10; // long enough, whatever days they were
+  let n = 0;
+  for (let day = first + 1; day <= last; day++) if (![0, 6].includes(new Date(day * DAY).getUTCDay())) n++;
+  return n;
+}
+/** Nothing new since `at` for long enough to ask: a few working days, or one day when it is due within two days or late. */
+export function isQuietSince(at: number, due: string | null | undefined, now: number): boolean {
+  const day = dayOf(due), today = localDay(now);
+  if (!(at > 0) || localDay(at) >= today) return false;
+  return (day !== undefined && day - today <= NEAR_DAYS) || workdaysSince(at, now) >= QUIET_WORKDAYS;
+}
+
+export interface Going {
+  /** When the giver last asked the holder something about it. */
+  askedAt?: number;
+  /** The newest thing the holder said about how it goes: one of the answers above, or any comment after the question. */
+  said?: { at: number; words: string };
+  /** The last sign of life: a change to the task, or anything the holder wrote. */
+  newsAt: number;
+}
+/** One of Mini's own notes ("Ready for review. @{…}") names somebody without asking them anything. */
+const OWN_NOTE = /^[^@\n]*\.\s+@\{[^{}]+\}/;
+const names = (body: string, id: string) => body.includes(mention(id)) || body.includes(mention(`user:${id}`));
+
+/** What the comments say of a task that `giver` gave to `holder`, since it was last handed over. `changedAt`: its last change. */
+export function goingOf(comments: readonly HandoverComment[], o: { giver: string; holder: string; changedAt: number }): Going {
+  const own = comments.filter(c => !c.from).sort((a, b) => a.createdAt - b.createdAt);
+  const since = own.slice(own.map(c => handoverOf(c)?.to === o.holder).lastIndexOf(true) + 1);
+  const asked = since.filter(c => c.author.id === o.giver && names(c.body, o.holder) && !handoverOf(c) && !OWN_NOTE.test(c.body)).at(-1);
+  const theirs = since.filter(c => c.author.id === o.holder);
+  const said = theirs.filter(c => progressNote(c) || (asked && c.createdAt >= asked.createdAt && !TOOK.test(c.body))).at(-1);
+  // Told to the giver, so their own name in front of the words or behind Mini's says nothing.
+  const plain = (c: HandoverComment) => progressNote(c)?.words ?? line([mention(o.giver), mention(`user:${o.giver}`)].reduce((text, m) => text.split(m).join(""), c.body));
+  return {
+    ...(asked ? { askedAt: asked.createdAt } : {}), ...(said ? { said: { at: said.createdAt, words: plain(said) } } : {}),
+    newsAt: Math.max(o.changedAt, theirs.at(-1)?.createdAt ?? 0),
+  };
+}
+
+/** What the giver reads about it, "" when there is nothing to add, and whether asking is worth a press now. */
+export function goingWords(g: Going, o: { name: string; due: string | null | undefined; now: number; /** Names a person mentioned in what was said. */ nameOf?: (id: string) => string | undefined }): { words: string; ask: boolean } {
+  const quiet = isQuietSince(g.newsAt, o.due, o.now), open = g.askedAt !== undefined && g.askedAt > g.newsAt;
+  const ask = quiet && (g.askedAt === undefined || isQuietSince(g.askedAt, o.due, o.now));
+  const on = (day: string) => (day === "today" || day === "yesterday" ? day : `on ${day}`);
+  const text = g.said?.words.replace(/@\{(?:user:)?([^{}\s]+)\}/g, (_, id: string) => o.nameOf?.(id) ?? "someone") ?? "";
+  const words = Array.from(text), said = words.length > 160 ? `${words.slice(0, 159).join("").trimEnd()}…` : text;
+  if (open) return { words: `You asked ${on(saidDay(g.askedAt ?? 0, o.now))}. No answer yet`, ask };
+  if (quiet) return { words: `No news since ${saidDay(g.newsAt, o.now)}${said && g.said && g.said.at >= g.newsAt ? `, when ${o.name} said: ${said}` : ""}`, ask };
+  return { words: said && g.said ? `${o.name}, ${saidDay(g.said.at, o.now)}: ${said}` : "", ask: false };
+}
+
+/** The question that waits for this holder: the newest one, until they say something. "I have this" is no answer to it. */
+export function askedOf(comments: readonly HandoverComment[], me: string): { id: string; by: { id: string; name: string }; at: number } | undefined {
+  const own = comments.filter(c => !c.from).sort((a, b) => a.createdAt - b.createdAt);
+  const ask = own.filter(c => c.author.id !== me && asksHow(c.body) === me).at(-1);
+  return ask && !own.some(c => c.author.id === me && c.createdAt >= ask.createdAt && !TOOK.test(c.body)) ? { id: ask.id, by: ask.author, at: ask.createdAt } : undefined;
+}
+/** What this holder last said about how it goes, and to whom. */
+export function toldBy(comments: readonly HandoverComment[], me: string): (Progress & { at: number }) | undefined {
+  const last = comments.filter(c => c.author.id === me && progressNote(c)).sort((a, b) => a.createdAt - b.createdAt).at(-1), note = last && progressNote(last);
+  return note && { ...note, at: last.createdAt };
 }
 
 /** A comment as the Portal answers it, or null for one that is not whole. An account's id stands before a person's own inside Mini; it is cut off. */
@@ -162,7 +335,7 @@ export function lastWord(said: readonly HandoverComment[], holder: string, me: s
   for (const c of said) {
     if (c.from || c.createdAt < (last?.at ?? 0)) continue;
     const word = { at: c.createdAt, body: c.body };
-    if (c.author.id === holder && handoverState([c], holder).answer !== "taken") last = { mine: false, ...word, ...(finishedNote(c) !== undefined ? { says: "finished" } : readyNote(c) !== undefined ? { says: "ready" } : {}) };
+    if (c.author.id === holder && !TOOK.test(c.body)) last = { mine: false, ...word, ...(finishedNote(c) !== undefined ? { says: "finished" } : readyNote(c) !== undefined ? { says: "ready" } : {}) };
     else if (c.author.id === me && !isHandoverNote(c.body) && (c.body.includes(`{${holder}}`) || c.body.includes(`{user:${holder}}`))) last = { mine: true, ...word };
   }
   return last;
