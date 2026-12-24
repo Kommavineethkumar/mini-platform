@@ -742,7 +742,7 @@ export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue):
       if (!queue) throw new Error("Mini could not save them.");
       const at = (m: Move) => `${prefix}${m.table}:${(m.to ?? m.from)?.id}`;
       const byKey = new Map(moves.map((m) => [at(m), m] as const));
-      await queue.batch(moves.map((m) => [at(m), m.to]), (keys, sure) => saved(keys.map((k) => byKey.get(k) as Move), sure));
+      await queue.batch(moves.map((m) => [at(m), m.to, m.from ?? undefined]), (keys, sure) => saved(keys.map((k) => byKey.get(k) as Move), sure));
     },
     watch: (fn) => {
       if (!host || typeof host.watch !== "function") return;
@@ -1085,7 +1085,11 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           apply,
           ...(files ? { file: { url: files.url, put: files.put } } : {}),
           onChange: (fn) => {
-            drawn = fn;
+            const before = drawn;
+            drawn = () => {
+              before();
+              fn();
+            };
           },
         });
 
