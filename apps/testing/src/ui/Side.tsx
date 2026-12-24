@@ -12,9 +12,10 @@ import { Mark, More, type Tone } from "./parts";
 import { anyWay } from "./Ways";
 
 /** How a request last went, from what is on screen now, else from what was remembered. */
-export function wordOf(o: Outcome | undefined, book: Book, id: string, busy: boolean): { tone: Tone; text: string } {
+export function wordOf(shown: Outcome | undefined, book: Book, id: string, busy: boolean): { tone: Tone; text: string } {
   if (busy) return { tone: "busy", text: "Sending" };
-  const last = book.last[id], bad = o ? o.checks.filter((c) => !c.ok).length : last?.failed ?? 0;
+  // One that ran by itself since then is newer than what is on screen.
+  const last = book.last[id], o = shown && last && last.at > shown.at ? undefined : shown, bad = o ? o.checks.filter((c) => !c.ok).length : last?.failed ?? 0;
   if (o ? o.state === "notrun" : last?.skip) return { tone: "skip", text: "Not run" };
   if ((o && heldBack(o)) || (!o && last?.not)) return { tone: "skip", text: "Not sent" };
   if (o ? o.state === "passed" : last?.ok) return { tone: "ok", text: "Passed" };
@@ -24,7 +25,7 @@ export function wordOf(o: Outcome | undefined, book: Book, id: string, busy: boo
 }
 
 export function Side({ m, onOpen, dialogs }: { m: Tests; onOpen: () => void; dialogs: { open: () => void; save: (id: string) => void; values: () => void; pages: (to?: string) => void } }) {
-  const { sets, books, run, grid, set: at, view, pages } = m.state, [shut, setShut] = useState<ReadonlySet<string>>(new Set()), [naming, setNaming] = useState<string | null>(null), [over, setOver] = useState<string | null>(null);
+  const { sets, books, run, grid, watches, set: at, view, pages } = m.state, [shut, setShut] = useState<ReadonlySet<string>>(new Set()), [naming, setNaming] = useState<string | null>(null), [over, setOver] = useState<string | null>(null);
   const drag = useRef<string | null>(null), list = useRef<HTMLDivElement>(null);
   useKeepFocus(list);
   const newRequest = (to?: string) => { m.blank(to); onOpen(); };
@@ -54,7 +55,7 @@ export function Side({ m, onOpen, dialogs }: { m: Tests; onOpen: () => void; dia
               <div class="ts-set-head">
                 {naming === c.id ? <NameBox value={c.name} label="Collection name" onDone={(name) => { setNaming(null); if (name) m.changeSet(c.id, (s) => ({ ...s, name })); }} /> : (
                   <button type="button" class="ts-set-name" aria-expanded={open} onClick={() => setShut((s) => { const x = new Set(s); if (!x.delete(c.id)) x.add(c.id); return x; })}>
-                    <Icon name={open ? "down" : "right"} size={12} /><span class="ell" title={c.name}>{c.name}</span>
+                    <Icon name={open ? "down" : "right"} size={12} /><span class="ell" title={c.name}>{c.name}</span>{m.state.labs.watch && watches[c.id] && !watches[c.id]?.stopped && <><Icon name="clock" size={12} /><span class="sr-only">, runs by itself</span></>}
                   </button>
                 )}
                 {!draft && c.requests.length > 0 && <Button size="sm" kind="ghost" icon="play" label={`Run all in ${c.name}`} disabled={m.busy()} onClick={() => { void m.runAll(c.id); onOpen(); }}>Run all</Button>}

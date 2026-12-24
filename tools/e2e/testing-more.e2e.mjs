@@ -1,7 +1,7 @@
 // The three Labs additions of Tests (dev.mini.testing), against two small servers of its own that answer almost alike: a
 // collection run once for each row of a table, the same collection compared between the two servers, and one that runs by itself.
 // Not in gate-list.txt: it needs the real host and the built shell's settings.
-//   node tools/build-js.mjs && MINI_KEYSTORE=keyfile CHROME=/path/to/chrome [MINI_SHOTS=dir] \
+//   node tools/build-js.mjs && MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile CHROME=/path/to/chrome [MINI_SHOTS=dir] \
 //   node tools/e2e/testing-more.e2e.mjs --binary target/debug/mini [--only rows|compare|watch]
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -32,7 +32,7 @@ const start = (next) => new Promise((ok) => {
       say(404, { error: "Nothing here" });
     }, site.wait));
   });
-  server.listen(0, "127.0.0.1", () => ok({ seen, site, close: () => server.close(), url: `http://127.0.0.1:${server.address().port}` }));
+  server.listen(0, "0.0.0.0", () => ok({ seen, site, close: () => server.close(), url: `http://127.0.0.1:${server.address().port}` }));
 });
 const A = await start(false), B = await start(true);
 
@@ -42,6 +42,8 @@ const call = async (method, path, body, token = t.host.shellToken) => {
   const r = await fetch(t.host.url + path, { method, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined }), x = await r.text();
   try { return JSON.parse(x); } catch { return x; }
 };
+// Not one of the addresses the app lists, so Mini asks about it like any other on the own network.
+const LAN = `http://127.0.0.2:${new URL(A.url).port}`;
 const LABS = only ? { [{ rows: "labsRows", compare: "labsCompare", watch: "labsWatchTests" }[only]]: true } : { labsRows: true, labsCompare: true, labsWatchTests: true };
 await t.host.install(APP);
 const set = await call("PUT", `/api/v1/apps/${APP}/settings`, LABS);
@@ -190,6 +192,82 @@ if (!only || only === "compare") {
     }
   });
   await page.close();
+}
+
+if (!only || only === "watch") {
+  // In Mini's own shell: the notice and the question are drawn by it.
+  await keep("set:reads", { id: "reads", name: "Health", requests: [req("teas2", "See the teas", "/teas", { checks: [status("200")] }), req("shop2", "About the shop", "/shop", { checks: [status("200")] })] });
+  await keep("set:lan", { id: "lan", name: "Home server", requests: [req("home", "Is it up", "/shop", { url: `${LAN}/shop`, checks: [status("200")] })] });
+  await keep("index", { v: 1, order: ["reads", "shop", "lan"] });
+  await keep("values", { active: "a", sets: [{ id: "a", name: "Test server", values: [{ id: "b1", name: "base", value: A.url }] }, { id: "b", name: "Live server", values: [{ id: "b2", name: "base", value: B.url }] }] });
+  A.site.broken = false;
+  const { page, frame: first } = await t.open(APP, { shell: "Tests", w: 1360, h: 820 });
+  let frame = first;
+  await page.getByRole("button", { name: "Skip for now" }).click({ timeout: 1500 }).catch(() => {});
+  const until = async (what, fn, ms = 15000) => { const end = Date.now() + ms; for (;;) { const v = await fn().catch(() => null); if (v) return v; if (Date.now() > end) assert.fail(`timed out: ${what}`); await new Promise((r) => setTimeout(r, 150)); } };
+  const pending = async () => { const r = await call("GET", "/api/v1/requests?status=pending"); return r.requests ?? r; };
+  const say = async (label, name) => { await until("a question", async () => (await pending()).length > 0); const d = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: "Don't allow", exact: true }) }).last(); if (!(await d.count())) await page.getByText("Review", { exact: true }).last().click(); await d.waitFor(); if (name) await snap(page, name); await page.getByRole("button", { name: label, exact: true }).last().click(); };
+  const times = async () => (await call("POST", "/api/v1/cap/schedule/list", {}, token)).schedules.map((x) => [x.id, x.spec.minutes]);
+  /** Its time has come: the same run the minute tick starts. */
+  const due = async (id) => { const r = await call("POST", "/api/v1/cap/schedule/run", { id: `watch:${id}`, wait: true }, token); assert.ok(r.finished && (r.schedule?.lastStatus ?? "ok") === "ok", JSON.stringify(r)); };
+
+  await check("watch: one that changes data cannot be turned on, and a copy without it can", async () => {
+    await ways(frame, "Tea shop"); await button(frame, "Run by itself").click();
+    await frame.getByText("Order some tea changes data on the server (POST).").waitFor(); await snap(page, "watch-blocked");
+    const n = A.seen.length; await button(frame, "Make a copy without it").click();
+    await frame.getByText("Tea shop, only reading").first().waitFor(); assert.equal(A.seen.length, n);
+  });
+  await check("watch: turned on after one try, with its next time", async () => {
+    await ways(frame, "Health"); await button(frame, "Run by itself").click(); await snap(page, "watch-dialog");
+    await frame.getByLabel("How often").selectOption("15");
+    await button(frame, "Try it and turn on").click();
+    await frame.getByText(/^By itself: Passed .* Next about /).waitFor(); await snap(page, "watch-on");
+    assert.deepEqual(await times(), [["watch:reads", 15]]);
+  });
+  await check("watch: nothing is said while it passes, one notice when it starts failing, none while it still does", async () => {
+    await due("reads"); await due("reads"); await page.waitForTimeout(500);
+    assert.equal(await page.getByText(/Health (?:started failing|works again)/).count(), 0);
+    A.site.broken = true; await due("reads");
+    await page.getByText("Health started failing. See the teas: expected 200, got 500.").first().waitFor(); await snap(page, "watch-notice-failing");
+    await page.getByRole("button", { name: "Open", exact: true }).last().click(); await page.waitForTimeout(1200);
+    // The shell opens the result in a view of its own; the first one stays behind it.
+    frame = page.frames().filter((f) => f.url().includes(`/apps/${APP}/`)).at(-1);
+    await frame.getByRole("heading", { name: "1 of 2 passed." }).waitFor(); await page.waitForTimeout(900); await snap(page, "watch-opened");
+    await page.getByText("Health started failing.", { exact: false }).first().waitFor({ state: "hidden", timeout: 15000 }).catch(() => {});
+    const before = await page.getByText("Health started failing.", { exact: false }).count(); await due("reads"); await page.waitForTimeout(600);
+    assert.ok((await page.getByText("Health started failing.", { exact: false }).count()) <= before);
+    A.site.broken = false; await due("reads");
+    await page.getByText("Health works again. All 2 requests passed.").first().waitFor(); await snap(page, "watch-notice-again");
+    assert.deepEqual((await kept("runs:reads")).runs.map((r) => r.passed), [2, 1, 2], "only the changes are past runs");
+  });
+  await check("watch: a server on the own network is asked about while the person is there, and once for good is enough", async () => {
+    await ways(frame, "Home server"); await button(frame, "Run by itself").click(); await button(frame, "Try it and turn on").click();
+    await say("Allow once", "watch-question"); await say("Allow once");
+    await frame.getByText("Mini asks you each time before it reaches", { exact: false }).waitFor(); await snap(page, "watch-asked");
+    assert.equal((await times()).length, 1);
+    await button(frame, "Try again").click(); await say("Always allow");
+    await until("turned on", async () => (await times()).length === 2);
+    await due("lan"); assert.equal((await pending()).length, 0);
+  });
+  await check("watch: turned off, its time is gone; with the Labs switch off nothing is sent", async () => {
+    await button(frame, "Run by itself Every hour").click(); await snap(page, "watch-dialog-on"); await button(frame, "Turn off").click();
+    await until("one time left", async () => (await times()).length === 1);
+    await call("PUT", `/api/v1/apps/${APP}/settings`, { labsWatchTests: false });
+    const n = A.seen.length; await due("reads"); assert.deepEqual([A.seen.length, await times()], [n, []]);
+    await call("PUT", `/api/v1/apps/${APP}/settings`, { labsWatchTests: true });
+    await until("set again", async () => (await times()).length === 1);
+  });
+  await check("watch: nobody but the schedule can start it", async () => {
+    const out = await call("POST", "/api/v1/actions/invoke", { action: "testing.watch.run.v1", input: { collection: "reads" }, context: { workspace: t.host.workspaceId } });
+    assert.match(JSON.stringify(out), /Only Mini's own schedule/);
+  });
+  await page.close();
+  await check("watch: dark and narrow", async () => {
+    for (const [name, o] of [["dark", { theme: "dark" }], ["narrow", { w: 360, h: 760 }]]) {
+      const f = await open(o); await ways(f.frame, "Health"); await f.frame.getByText(/^By itself:/).waitFor(); await snap(f.page, `watch-on-${name}`);
+      await button(f.frame, "Run by itself Every 15 minutes").click(); await snap(f.page, `watch-dialog-${name}`); await f.page.close();
+    }
+  });
 }
 
 await t.close();

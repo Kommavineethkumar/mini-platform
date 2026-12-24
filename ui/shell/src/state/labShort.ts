@@ -376,6 +376,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   // Tests
   testrows: "Run a set of tests once for each row of a table, and see what the failing rows share.",
   testcompare: "Send the same requests to two servers and read what differs in their answers.",
+  testwatch: "Runs a set of tests every so often, and tells you only when it starts failing or works again.",
   // Articles
   newsshort: "Reads your new posts as one line each, and tells a story once when several sites have it.",
 };

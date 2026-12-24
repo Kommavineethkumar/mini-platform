@@ -13,8 +13,10 @@ import { type Answer, type Collection, type NamedValue, type Req, type ValueSet,
 import { type Lookup, lookIn } from "./core/values";
 import { readCurl, looksLikeCurl } from "./core/curl";
 import { type LabsOn, type Services, explain } from "./host";
+import type { Watch } from "./core/watch";
 import { Compare, type Comparison } from "./compare";
 import { type Grid, type InRow, Rows } from "./rows";
+import { type Trying, Watching } from "./watch";
 
 /** The collection that is never saved: what another app or an agent filled in, until the person keeps it. */
 export const DRAFT = "draft";
@@ -29,6 +31,8 @@ export interface State {
   /** Labs, "Run once for each row": each collection's table, the grid of the last run, and the row a request is looked at with. */
   /** Labs, "Compare two servers". */
   compare?: Comparison;
+  /** Labs, "Run by itself": what is kept of each, when it runs next, and a try that is going on. */
+  watches: Record<string, Watch>; times: Record<string, { every: number; next?: number }>; trying?: Trying;
   tables: Record<string, Tabled>; grid?: Grid; inRow?: InRow;
   outcomes: Record<string, Outcome>; sending: Record<string, number>; run?: Live;
   kept: Record<string, Kept>;
@@ -44,7 +48,7 @@ const swap = <T extends { id: string }>(list: readonly T[], id: string, change: 
 export function moved<T>(list: readonly T[], from: number, to: number): T[] { const out = [...list], [x] = out.splice(from, 1); if (x !== undefined) out.splice(Math.max(0, Math.min(out.length, to)), 0, x); return out; }
 
 export class Tests {
-  state: State = { ready: false, sets: [], books: {}, values: { sets: [], active: "" }, view: "request", labs: { rows: false, compare: false, watch: false }, tables: {}, outcomes: {}, sending: {}, kept: {}, notes: {} };
+  state: State = { ready: false, sets: [], books: {}, values: { sets: [], active: "" }, view: "request", labs: { rows: false, compare: false, watch: false }, tables: {}, watches: {}, times: {}, outcomes: {}, sending: {}, kept: {}, notes: {} };
   private heard = new Set<() => void>();
   private dirty = new Map<string, ReturnType<typeof setTimeout> | 0>();
   private held = false;
@@ -52,7 +56,8 @@ export class Tests {
   private stop = false;
   readonly rows = new Rows(this);
   readonly compare = new Compare(this);
-  constructor(readonly host: Services, private saveMs = 500) { this.state = { ...this.state, labs: host.labs((labs) => this.put({ labs })) }; }
+  readonly watching = new Watching(this);
+  constructor(readonly host: Services, private saveMs = 500) { this.state = { ...this.state, labs: host.labs((labs) => { const { watch } = this.state.labs; this.put({ labs }); if (labs.watch && !watch) void this.watching.load(); }) }; }
 
   subscribe = (fn: () => void): (() => void) => { this.heard.add(fn); return () => this.heard.delete(fn); };
   /** For this class and the parts of it in files of their own (rows.ts). */
@@ -67,11 +72,15 @@ export class Tests {
       await this.rows.load(sets.map((s) => s.id));
       const set = sets.find((s) => s.id === place.set) ?? sets[0], request = set?.requests.find((r) => r.id === place.request) ?? set?.requests[0];
       this.put({ ready: true, error: undefined, sets: [...this.state.sets.filter((s) => s.id === DRAFT), ...sets], values, books, ...(this.state.set ? {} : { set: set?.id, request: request?.id }) });
+      void this.watching.load();
     } catch (e) { this.put({ error: explain(e) }); }
   }
   /** A run from the command bar may have ended while this view was out of sight. */
   async refreshBooks(): Promise<void> {
-    try { const books = await loadBooks(this.host.cap, this.state.sets.filter((s) => s.id !== DRAFT).map((s) => s.id)); this.put({ books: { ...this.state.books, ...books } }); } catch { /* the ones here stay */ }
+    try { const books = await loadBooks(this.host.cap, this.state.sets.filter((s) => s.id !== DRAFT).map((s) => s.id)); const { run } = this.state, newest = run?.result && books[run.set]?.runs.at(-1);
+      this.put({ books: { ...this.state.books, ...books }, ...(newest && newest.at > (run?.result?.at ?? 0) ? { run: undefined } : {}) });
+      await this.watching.load();
+    } catch { /* the ones here stay */ }
   }
 
   /** Asks the Browser for its page checks. They are its own: a row only names one, and shows it as it is there now. */
@@ -259,6 +268,7 @@ export class Tests {
     this.dirty.delete(id);
     this.put({ sets: rest, ...(this.state.set === id ? { set: next?.id, request: next?.requests[0]?.id, view: "request" as const } : {}) });
     this.keepOrder();
+    if (this.state.watches[id]) void this.watching.turnOff(id);
     void dropCollection(this.host.cap, id).catch(() => {});
     this.say(`Deleted “${c.name}”`, () => {
       this.put({ sets: [...this.state.sets.slice(0, i), c, ...this.state.sets.slice(i)], books: { ...this.state.books, [id]: book }, set: id, request: c.requests[0]?.id });
@@ -323,7 +333,7 @@ export class Tests {
   cancel(id: string): void { this.put({ sending: without(this.state.sending, id) }); this.say(this.find(id)?.req.page ? "Stopped waiting. The page check may still go on in the Browser." : "Stopped waiting. The server may still have received it."); }
 
   /** Is a run of any kind going on? One at a time. */
-  busy(): boolean { return (!!this.state.run && !this.state.run.result) || !!this.state.grid?.live || !!this.state.compare?.live; }
+  busy(): boolean { return (!!this.state.run && !this.state.run.result) || !!this.state.grid?.live || !!this.state.compare?.live || !!this.state.trying?.live; }
   async runAll(id: string): Promise<void> {
     const c = this.setOf(id);
     if (!c?.requests.length || this.busy()) return;

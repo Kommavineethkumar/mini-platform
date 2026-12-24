@@ -285,6 +285,7 @@ html:is([data-motion="reduced"], [data-motion="off"]) .ts-run :is(.ts-tape i, .t
 /* ---- other ways to run (Labs) */
 .ts-ways { display: flex; flex-wrap: wrap; gap: var(--sp-05); margin: calc(-1 * var(--sp-2)) 0 0 calc(-1 * var(--sp-3)); }
 .ts-ways svg { flex: none; color: var(--faint); }
+.ts-by-itself { margin-top: var(--sp-05); }
 .ts-tape[data-many] > span:first-child { gap: 1px; }
 .ts-tape[data-many] i { min-width: 0; border-radius: 0; }
 .ts-tip { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1); }
@@ -326,6 +327,7 @@ button.ts-cell:hover { box-shadow: inset 0 0 0 1px currentColor; }
 .ts-back-run { margin: calc(-1 * var(--sp-2)) 0 calc(-1 * var(--sp-3)) calc(-1 * var(--sp-2)); }
 .ts-two { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2) var(--sp-3); }
 .ts-two > :not(svg) { flex: 0 1 240px; min-width: 0; }
+.ts-open > .ts-two > * { flex: 1 1 180px; }
 .ts-two > svg { flex: none; margin-bottom: var(--sp-25); color: var(--faint); }
 .ts-mark-differs { width: 20px; height: 20px; background: var(--warn-wash); color: var(--warn-ink); font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: 1; }
 .ts-cmp[data-state="differs"] .ts-step-word { color: var(--warn-ink); font-weight: var(--fw-medium); }
@@ -349,6 +351,7 @@ button.ts-cell:hover { box-shadow: inset 0 0 0 1px currentColor; }
 .ts-carried li { display: flex; gap: var(--sp-3); min-height: var(--row); align-items: center; }
 .ts-carried li span { min-width: 0; color: var(--muted); }
 .ts-left ul { margin-top: var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-1); }
+.ts-left li > svg { flex: none; }
 .ts-left li { display: flex; align-items: center; gap: var(--sp-2); color: var(--ink2); }
 .ts-open-sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2); }
 .ts-look { border-radius: var(--r-lg); box-shadow: inset 0 0 0 1px var(--hair); }

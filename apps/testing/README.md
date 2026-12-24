@@ -43,6 +43,12 @@ run (`src/ui/Ways.tsx`) are not drawn, and a check compares with what is typed i
   first again, and compares by meaning. Places that differ between the two calls to the first server change by themselves and are
   left out; `Req.ignore` keeps the places a person left out, never a value. Requests other than GET, HEAD and OPTIONS are listed
   and need a yes each time. Nothing of a comparison is stored. `src/compare.ts` is its part of the model, `ui/Compare.tsx` the view.
+- **Tests that run by themselves** (`labsWatchTests`): the `schedule` capability calls `testing.watch.run.v1` in the worker, as this
+  app and as nobody else. `core/watch.ts` holds the rules: only requests that read; nothing that Mini would ask about unless the
+  try before it was turned on showed that it no longer asks (`askKey`, `quiet`); a failure is tried again before it is told; a
+  notice only when the result changes, or when it stops for good. Page checks are left out: they need the Browser open, and a
+  worker cannot see whether it is. Only a change becomes a past run. `src/watch.ts` keeps the schedule in step, `ui/Watch.tsx` is
+  the dialog. How "no longer asks" is known: a call that spent under 0.4 s outside the network was not waiting for a person.
 
 ## Try it
 
