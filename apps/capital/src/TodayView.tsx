@@ -1,4 +1,4 @@
-import { useState, useEffect } from "preact/hooks";
+import { type Dispatch, type StateUpdater, useState, useEffect } from "preact/hooks";
 import { Button, Checkbox, DateField, Segmented, TimeField, } from "@mini/kit";
 import { type Act, type ActAll, categories, type Row } from "./core";
 import type { DryMark } from "./BarDryRun";
@@ -34,13 +34,11 @@ const label=(text:string, element:preact.ComponentChildren)=><label>{text}{eleme
 const menuOf = (h: Row) => [...document.querySelectorAll<HTMLElement>("article[data-row]")].find(r=>r.dataset.row === String(h.id))?.querySelector<HTMLElement>(".ib");
 export type TodaySpan = "day" | "week";
 const SPANS: { value: TodaySpan; label: string }[] = [{value:"day", label:"Day"}, {value:"week", label:"Week"}];
-export function TodayView({dryMark = null, span = "day", setSpan = () => {}, closeHourId, hours, backlog = [], act, actAll, offer = () => {}, planDay = false, fill = false, want = null, firstDay = false, intention, setIntention, expectedOutput, setExpected, category, setCategory, energy, setEnergy}: {dryMark?: DryMark | null; /** Whether the list shows today or this week. */ span?: TodaySpan; setSpan?: (span: TodaySpan) => void; closeHourId: {id:string} | null; hours: Row[]; backlog?: Row[]; act: Act; actAll: ActAll; /** Says what was done on Schedule, with its Undo. */ offer?: Offered; /** Plan the day in one go (Labs) is on. */ planDay?: boolean; /** Fill in hours from your day (Labs) is on. */ fill?: boolean; /** What gets the week to the hours wanted (Labs). */ want?: Suggestion | null; /** Nothing was ever planned: the day starts from a list to tick. */ firstDay?: boolean; intention: string; setIntention: (value: string) => void; expectedOutput: string; setExpected: (value: string) => void; category: string; setCategory: (value: string) => void; energy: string; setEnergy: (value: string) => void}) {
+export function TodayView({dryMark = null, span = "day", setSpan = () => {}, ahead = 0, setAhead = () => {}, closeHourId, hours, backlog = [], act, actAll, offer = () => {}, planDay = false, fill = false, want = null, firstDay = false, intention, setIntention, expectedOutput, setExpected, category, setCategory, energy, setEnergy}: {dryMark?: DryMark | null; /** Whether the list shows today or this week. */ span?: TodaySpan; setSpan?: (span: TodaySpan) => void; /** The week on show: this one, or so many weeks before or after it. */ ahead?: number; setAhead?: Dispatch<StateUpdater<number>>; closeHourId: {id:string} | null; hours: Row[]; backlog?: Row[]; act: Act; actAll: ActAll; /** Says what was done on Schedule, with its Undo. */ offer?: Offered; /** Plan the day in one go (Labs) is on. */ planDay?: boolean; /** Fill in hours from your day (Labs) is on. */ fill?: boolean; /** What gets the week to the hours wanted (Labs). */ want?: Suggestion | null; /** Nothing was ever planned: the day starts from a list to tick. */ firstDay?: boolean; intention: string; setIntention: (value: string) => void; expectedOutput: string; setExpected: (value: string) => void; category: string; setCategory: (value: string) => void; energy: string; setEnergy: (value: string) => void}) {
  const {message:focusMessage, starting:startingFocus, start:startFocus} = useStartFocus();
  const now = new Date(useMinute()), day = dayOf(now);
  const [mode,setMode]=useState("human"), [selected,setSelected]=useState(""), [editing,setEditing]=useState(""), [planning,setPlanning]=useState(false), [filling,setFilling]=useState(false), [reminders,setReminders]=useState(false);
  const tomorrow = dayAfter(day);
- // The week on show: this one, or so many weeks before or after it.
- const [ahead,setAhead]=useState(0);
  const week = span === "week" ? weekOf(hours, addDays(day, 7 * ahead), firstWeekday()) : [];
  // The day as the other apps know it (day/): today and tomorrow for the lists (the whole week for the week), and the form's own day when it is another one.
  const lookedAt = useLookedAt(), boardTasks = useBoardTasks(lookedAt), shown = ahead === 0 ? week : [];

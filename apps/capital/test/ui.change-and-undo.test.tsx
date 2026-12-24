@@ -275,3 +275,16 @@ it("a section opened with a key keeps the keyboard, and so does Start Focus time
   expect(focused()).toBe("Backlog");
   expect(document.activeElement?.getAttribute("aria-current")).toBe("page");
 });
+
+it("shows the same week again after a visit to another section", async () => {
+  keep("a", { date: "2026-12-30", startTime: "10:00", intention: "Next week's plan" });
+  await open();
+  await press("Week"); await press("Later week");
+  const title = () => host.querySelector(".week-nav h2")?.textContent;
+  const before = title();
+  expect(before).toContain("Next week");
+  await press("Backlog"); await press("Today");
+  expect(title()).toBe(before);
+  await press("This week");
+  expect(title()).toContain("This week");
+});
