@@ -351,6 +351,11 @@ describe("to a screen reader (a11y)", () => {
     expect(field.labels?.[0]?.textContent).toBe("What needs doing");
     expect(field.getAttribute("aria-invalid")).toBe("true");
     expect(document.getElementById(field.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(/^Give the chore a name/);
+    await type("What needs doing", "Mop");
+    const every = await type("Every how many", "");
+    await act(async () => { dialog()?.querySelector<HTMLElement>(".df .btn.primary")?.click(); }); await settle();
+    expect(every.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(every.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(/^Say how often/);
   });
   it("lists the deleted chores and says when one is back", async () => {
     const { chore } = await run("chores.add.v1", { name: "Mop", rhythm: "1 week" });

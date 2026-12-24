@@ -45,7 +45,7 @@ export function ChoreForm({ row, idea, sub, places, today, onSave, onClose }: { 
           <legend class="lbl">How often</legend>
           <div class="ch-every">
             <span aria-hidden="true">Every</span>
-            <NumberField ariaLabel="Every how many" value={every} onInput={setEvery} min={1} max={365} steppers width={84} />
+            <NumberField ariaLabel="Every how many" value={every} onInput={setEvery} min={1} max={365} steppers width={84} invalid={!!error && every === null} describedBy="ch-says" />
             <Select ariaLabel="Days, weeks, months or years" value={unit} onChange={setUnit} width={112}
               options={(["day", "week", "month", "year"] as const).map((u) => ({ value: u, label: every === 1 ? u : `${u}s` }))} />
           </div>
@@ -70,7 +70,7 @@ export function ChoreForm({ row, idea, sub, places, today, onSave, onClose }: { 
             </fieldset>
           </div>
         </Disclosure>
-        <ErrorNote error={error} />
+        <ErrorNote id="ch-says" error={error} />
       </form>
     </Dialog>
   );
