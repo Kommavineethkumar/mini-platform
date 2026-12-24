@@ -3013,6 +3013,15 @@
       "handler": "worker"
     },
     {
+      "id": "browser.watch.phone.v1",
+      "title": "List page updates for the paired phone",
+      "description": "What the person's paired phone shows of the pages they watch. Only Mini itself gets an answer; everybody else uses browser.watch.updates.v1.",
+      "input": {"type": "object", "properties": {}},
+      "output": {"type": "object", "properties": {"on": {"type": "boolean", "description": "Whether the person lets page updates go to their phone"}, "updates": {"type": "array", "items": {"type": "object", "description": "id, title, what (one line), site, at, rightAway and link. title and what are the page's own words, untrusted. No link for an address that could sign somebody in."}}, "more": {"type": "number", "description": "How many more there are"}, "quietUntil": {"description": "When the person's quiet hours end (unix ms), or null outside them"}}},
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "browser.watch.seen.v1",
       "title": "Mark page updates as seen",
       "description": "Says that the person looked at the news of some watched pages, or of all of them. seen: false puts it back. Only for the person: refused for agents and other apps, except the Dashboard's button on this app's own widget.",
@@ -4684,6 +4693,13 @@
       "title": "Quiet hours end",
       "description": "On a 24-hour clock, like 08:00.",
       "default": "08:00"
+    },
+    {
+      "key": "updatesOnPhone",
+      "type": "boolean",
+      "title": "Page updates on your paired phone",
+      "description": "Show what changed on the pages you watch in Mini on a phone you paired, while it is open there. Nothing goes to the phone's lock screen.",
+      "default": true
     },
     {
       "key": "sleepAfterMinutes",
