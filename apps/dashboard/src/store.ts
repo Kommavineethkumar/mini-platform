@@ -43,6 +43,8 @@ export interface WState<T = unknown> {
 
 export interface StoreOptions { host: HostApi; kv: Kv; clock?: Clock; saveDelayMs?: number; now?: () => number; workspace?: () => string; contextKey?: () => string; inOrg?: () => boolean; /** This app's own settings (`mini.settings`): the person's choices. */ settings?: Record<string, unknown> }
 
+const UNREAD = "Your dashboard could not be read, so this is the usual one and changes to it are not saved. What you had is still kept: an update of Mini, or a backup, may bring it back. To begin again, reset the Dashboard.";
+
 export class Store {
   readonly doc = signal<Doc | null>(null);
   readonly editing = signal(false);
@@ -233,6 +235,9 @@ export class Store {
     if (epoch !== this.epoch) return;
     if (!docRes.ok) { this.loadError.value = asDashError(docRes.error).message; return; }
     let stored: Doc | null = sanitizeDoc(docRes.value);
+    // Something is stored and it is no dashboard here: cut short, or made by a newer Mini. It is not written over by the usual one.
+    this.unread = !stored && docRes.value !== undefined && docRes.value !== null ? workspace : null;
+    if (this.unread !== null) this.say(UNREAD, "warn");
     stored = this.pending.get(workspace) ?? stored;
     this.stored = stored;
     const chosen = chooseDoc(stored, this.team, this.decls.value);
@@ -419,6 +424,9 @@ export class Store {
     this.sync();
     if (kept.length) this.saveSoon();
   }
+  /** The workspace whose stored dashboard could not be read: nothing is saved there until the person resets it. */
+  private unread: string | null = null;
+  private toldUnread = false;
   /** Tiles added in this view that no read of the stored dashboard has shown yet. */
   private unseen = new Set<string>();
   /** Write now (also on hide), one write at a time, last one wins. */
@@ -427,6 +435,7 @@ export class Store {
     const doc = this.doc.value;
     // The team's dashboard is not the person's own until they change something; a fixed one never is.
     if (!doc || this.fixed.value || (this.fromTeam && !doc.edited)) return this.saving;
+    if (this.unread === this.loadedWorkspace) { if (doc.edited && !this.toldUnread) { this.toldUnread = true; this.say(UNREAD, "warn"); } return this.saving; }
     const workspace = this.loadedWorkspace;
     this.pending.set(workspace, doc);
     this.saving = this.saving.then(async () => {
@@ -638,6 +647,7 @@ export class Store {
   }
   resetToDefault(): void {
     if (this.fixed.value) return;
+    this.unread = null; // the person's own word to begin again
     // With a team layout, "default" is the team's; the person's own saved dashboard goes away so it stays that way after a reload.
     const t = chooseDoc(null, this.team, this.decls.value);
     const before = this.doc.value;
