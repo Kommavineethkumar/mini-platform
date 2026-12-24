@@ -327,7 +327,7 @@ fn text_of(v: &Value) -> Option<String> {
     v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from)
 }
 
-fn host_of(v: &str) -> Option<String> {
+pub(crate) fn host_of(v: &str) -> Option<String> {
     let rest = v.split_once("://").map(|(_, r)| r).unwrap_or(v);
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
     let host = host.rsplit_once('@').map(|(_, h)| h).unwrap_or(host);
@@ -447,6 +447,13 @@ fn label_of(def: Option<&ActionDef>, key: &str) -> String {
 /// "2026-12-29" as "29 Dec 2026", so a day reads the same to everyone; anything else as it is.
 fn day_words(s: &str) -> String {
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    // A moment in UTC: "2026-12-29T09:00Z" is "29 Dec 2026, 09:00 UTC".
+    if let Some((day, time)) = s.strip_suffix('Z').and_then(|t| t.split_once('T')) {
+        let (shown, hm) = (day_words(day), time.get(..5));
+        if let (true, Some(hm)) = (shown != day, hm.filter(|t| t.as_bytes()[2] == b':')) {
+            return format!("{shown}, {hm} UTC");
+        }
+    }
     let parts: Vec<&str> = s.split('-').collect();
     if let [y, m, d] = parts[..] {
         let digits = |x: &str, n: usize| x.len() == n && x.chars().all(|c| c.is_ascii_digit());
@@ -553,16 +560,6 @@ fn restorable(app: Option<&InstalledApp>, action: &str) -> bool {
     app.is_some_and(|a| a.manifest.actions.iter().any(|x| twin(&x.id)))
 }
 
-/// A command as it would be typed: the program and its arguments, each with a space or a quote in it in quotes.
-fn command_line(command: &str, args: &Value) -> String {
-    let quoted = |a: &str| {
-        let plain = !a.is_empty() && !a.chars().any(|c| c.is_whitespace() || matches!(c, '\'' | '"'));
-        if plain { a.to_string() } else { format!("'{}'", a.replace('\'', "'\\''")) }
-    };
-    let args = args.as_array().into_iter().flatten().filter_map(Value::as_str).map(quoted);
-    std::iter::once(command.to_string()).chain(args).collect::<Vec<_>>().join(" ")
-}
-
 /// What the host reads from a request (`seenOf` in the shell, from the same keys).
 #[derive(Debug, Default)]
 struct Seen {
@@ -634,7 +631,8 @@ fn seen_of(r: &ApprovalRequest, def: Option<&ActionDef>) -> Seen {
 fn bind_kinds(kind: ActionKind) -> &'static [&'static str] {
     match kind {
         ActionKind::Send => &["recipient"],
-        ActionKind::Delete | ActionKind::Edit | ActionKind::Run => &["path"],
+        ActionKind::Delete | ActionKind::Edit => &["path"],
+        ActionKind::Run => &["command"],
         ActionKind::Site => &["site"],
         ActionKind::Share => &["site", "recipient"],
         ActionKind::Guest => &["site", "path", "recipient"],
@@ -653,6 +651,8 @@ fn bind_for(kind: ActionKind, r: &ApprovalRequest, s: &Seen) -> Option<(String, 
     let same = |x: Option<&str>| x.is_some_and(|x| x.eq_ignore_ascii_case(&value));
     let ok = match bk {
         "site" => s.host.is_none() || same(s.host.as_deref()),
+        // The host's own words for the command and its folder; the card shows the same command.
+        "command" => s.command.as_deref().is_some_and(|c| value.starts_with(c)),
         "recipient" => s.to.as_ref().is_some_and(|t| t.len() == 1 && same(t.first().map(String::as_str))),
         _ => (s.path.is_none() && s.cwd.is_none()) || s.path.as_deref() == Some(value.as_str()) || s.cwd.as_deref() == Some(value.as_str()),
     };
@@ -751,9 +751,9 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
     let own = inp.own.unwrap_or(&empty);
     let input = &r.detail["input"];
     let subject = subject_of(input, inp.known);
-    // "Delete a note 'Old ideas'": the action's title and the one thing it is about.
+    // "Delete a note: 'Old ideas'": the action's title and the one thing it is about.
     let titled = |t: &str| match subject.names.as_slice() {
-        [one] => format!("{t} '{}'", middle_ellipsis(one, SUBJECT_MAX)),
+        [one] => format!("{t}: '{}'", middle_ellipsis(one, SUBJECT_MAX)),
         _ => t.to_string(),
     };
 
@@ -811,6 +811,9 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
             what = known(&w);
             if preview.is_none() {
                 preview = s.text.as_deref().map(words_preview);
+                if let (Some(p), Some(subject)) = (preview.as_mut(), text_of(&input["subject"])) {
+                    p.text = format!("Subject: {}\n{}", words_preview(&subject).text, p.text);
+                }
             }
             kind_undo = undo(UndoState::No, "Can't be undone", Some("It leaves your computer"));
         }
@@ -843,7 +846,7 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
             let n = s.count;
             let delete = title_word.clone().unwrap_or_else(|| "Delete".into());
             what = match (n, &s.path) {
-                (Some(1), None) if subject.names.len() == 1 => about(&titled(&delete)),
+                (Some(1), None) => about(&titled(&delete)),
                 (Some(n), _) => known(&format!("Delete {n} {}", if n == 1 { "item" } else { "items" })),
                 (None, Some(p)) => about(&format!("Delete {}", base_of(p))),
                 (None, None) => about(&titled(&delete)),
@@ -884,7 +887,11 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
         }
         ActionKind::Edit => {
             let place = s.path.as_deref().map(folder_of).or_else(|| s.where_.clone().filter(|w| w != "*"));
-            if let Some(p) = &place {
+            // A file at the top of the workspace has no folder in its path.
+            let top = s.path.as_deref().is_some_and(|p| !p.trim_end_matches('/').contains('/'));
+            if top {
+                where_ = known(&format!("{app} · main folder"));
+            } else if let Some(p) = &place {
                 where_ = cell(&format!("{app} · {}", middle_ellipsis(p, 40)), None, false, 60);
             }
             let edit = title_word.clone().unwrap_or_else(|| "Edit".into());
@@ -902,17 +909,17 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                 said.extend(subject.key.filter(|_| subject.names.iter().all(|n| n.chars().count() <= SUBJECT_MAX)));
             }
             preview = written(def, input, &said, inp.known);
-            kind_undo = if restorable(inp.app, &action) {
-                undo(UndoState::Partly, "Can be brought back", Some(&format!("{app} can restore it")))
+            kind_undo = if verbs.last().is_some_and(|w| w == "trash") && restorable(inp.app, &action) {
+                undo(UndoState::Partly, "Can be brought back", Some(&format!("{app} can restore it from Trash")))
             } else {
                 undo(UndoState::Partly, "May be possible to undo", Some("Mini can't be sure from here"))
             };
             mapped = Some(if s.path.as_deref().is_some_and(sensitive_path) { Risk::High } else { Risk::Low });
         }
         ActionKind::Run => {
-            mapped = Some(trust_model::command_risk(s.command.as_deref()));
             // The whole command, with the arguments it is given beside it. The risk above goes by the command alone.
-            let line = s.command.as_deref().map(|c| command_line(c, &input["args"]));
+            let line = s.command.as_deref().map(|c| trust_model::command_line(c, &input["args"]));
+            mapped = Some(trust_model::command_risk(if trust_model::held_in(r) { line.as_deref().or(Some("")) } else { s.command.as_deref() }));
             match &line {
                 Some(c) => {
                     what = known(&format!("Run: {c}"));
@@ -931,10 +938,26 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                 Some(c) => cell(&format!("Terminal · {c}"), Some("On this computer"), false, 40),
                 None => cell("Terminal · on this computer", Some("Mini can't see which folder"), true, 40),
             };
+            // How far one of the workspace's own commands reaches is what sets the three apart, so the card says that
+            // (docs/dev/COMMAND_SANDBOX.md). Where a computer can't hold a command in, Mini refuses it, so the words hold.
+            let reach = match (inp.app.map(|a| a.id.as_str()), action.as_str()) {
+                (Some(crate::dispatch::PLATFORM_APP), crate::dispatch::HELD_IN_COMMAND) => Some(("This workspace only", "No internet, and no other files", "It can change files in this workspace")),
+                (Some(crate::dispatch::PLATFORM_APP), "platform.command.online.v1") => {
+                    Some(("This workspace and the internet", "It can send out what it reads here", "It can change files here and send things out"))
+                }
+                (Some(crate::dispatch::PLATFORM_APP), "platform.command.outside.v1") => Some(("This whole computer", "Nothing holds it back", "Commands can change anything on this computer")),
+                _ => None,
+            };
+            if let Some((text, sub, _)) = reach {
+                where_ = match s.cwd.as_deref().filter(|c| *c != ".") {
+                    Some(c) => cell(text, Some(&format!("In {c}. {sub}")), false, 40),
+                    None => cell(text, Some(sub), false, 40),
+                };
+            }
             if let Some(ms) = def.and_then(|d| d.timeout_ms) {
                 cost = Some(known(&format!("Free · up to {}", duration_words(ms))));
             }
-            kind_undo = undo(UndoState::No, "Can't be undone", Some("Commands can change anything on this computer"));
+            kind_undo = undo(UndoState::No, "Can't be undone", Some(reach.map_or("Commands can change anything on this computer", |r| r.2)));
         }
         ActionKind::Site => {
             let submits = verbs.iter().any(|w| matches!(w.as_str(), "submit" | "click" | "type" | "fill"));
@@ -976,8 +999,12 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                     where_ = cell("Browser · your search engine", None, false, 60);
                     narrow = true;
                 }
+                // The call names no site. The page the agent last read in that tab says where, as near as the host knows.
                 None => {
-                    where_ = cell("Browser · site not shown", None, true, 60);
+                    where_ = match inp.known.and_then(|k| k.site.as_deref()) {
+                        Some(h) => cell(&format!("Browser · {h}"), Some("The page it last looked at"), true, 60),
+                        None => cell("Browser · site not shown", None, true, 60),
+                    };
                     narrow = true;
                 }
             }
@@ -1077,7 +1104,7 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
             // No kind of its own, but someone else will see what it does: the thing it is about, who it is for, and its words.
             if matches!(side, Some(SideEffect::External | SideEffect::Destructive)) {
                 if let Some(t) = &s.title {
-                    what = known(&format!("{} '{t}'", title_word.as_deref().unwrap_or("Use")));
+                    what = about(&format!("{}: '{}'", title_word.as_deref().unwrap_or("Use"), middle_ellipsis(t, SUBJECT_MAX)));
                 }
                 if let Some(to) = s.to.as_ref().and_then(|t| t.first()) {
                     where_ = cell(&format!("{app} · {}", middle_ellipsis(to, 40)), None, false, 60);
@@ -1089,6 +1116,7 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                     // The answers are what is said yes to: a question and five of them fit whole.
                     (None, answers) => words_up_to(&format!("{t}{answers}"), 800),
                 });
+                preview = preview.or_else(|| written(def, input, &["title", "name", "to"], inp.known));
             } else {
                 what = about(&titled(title_word.as_deref().unwrap_or(&r.summary)));
                 if subject.unnamed {
@@ -1128,14 +1156,14 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
     let readish = side == Some(SideEffect::None) || (kind == ActionKind::Edit && risk_class_of(kind, &action).as_deref() == Some("read"));
     let declared_undo = def.and_then(|d| d.card.as_ref()).and_then(|c| c.undo.as_ref());
     let creates = verbs.iter().any(|w| w == "create");
-    let paired_delete = (creates || verbs.last().is_some_and(|w| w == "add" || w == "addmany"))
+    let paired_delete = (creates || verbs.last().is_some_and(|w| w == "add" || w == "addmany" || w == "remember"))
         && inp.app.is_some_and(|a| {
             let prefix = action.split('.').next().unwrap_or("");
             let stem = &verbs[..verbs.len() - 1];
             a.manifest.actions.iter().filter(|x| x.id.starts_with(&format!("{prefix}."))).any(|x| {
                 let v = verbs_of(&x.id);
                 // "Add" goes only with a delete of the same thing: a cookbook that deletes dishes can't take a line off a list.
-                v.iter().any(|w| w == "delete" || w == "remove") && (creates || v.split_last().is_some_and(|(_, s)| s == stem))
+                v.iter().any(|w| w == "delete" || w == "remove" || w == "forget") && (creates || v.split_last().is_some_and(|(_, s)| s == stem))
             })
         });
     let undo_cell = if readish || (kind == ActionKind::Run && mapped == Some(Risk::Low)) {
@@ -1150,7 +1178,7 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
         let mut u = undo(h.state, text, h.note.as_deref());
         u.until = h.window_ms.filter(|w| *w > 0).map(|w| r.created_at + w);
         u
-    } else if paired_delete && kind == ActionKind::Edit {
+    } else if paired_delete && matches!(kind, ActionKind::Edit | ActionKind::Other) && !matches!(side, Some(SideEffect::External | SideEffect::Destructive)) {
         undo(UndoState::Undoable, "Can be removed again", Some(&format!("{app} can delete what this adds")))
     } else {
         kind_undo
@@ -1544,7 +1572,7 @@ mod tests {
         let restore = titled("notes.restore.v1", "Restore a note", SideEffect::Local);
         let notes = app("Notes", vec![delete.clone(), restore]);
         let c = named_card(&notes, &delete, json!({ "id": "n1" }), &[("n1", "Old ideas")], None);
-        assert_eq!((c.title.as_str(), c.what.text.as_str(), c.r#where.text.as_str()), ("Delete a note 'Old ideas'", "Delete a note 'Old ideas'", "Notes"));
+        assert_eq!((c.title.as_str(), c.what.text.as_str(), c.r#where.text.as_str()), ("Delete a note: 'Old ideas'", "Delete a note: 'Old ideas'", "Notes"));
         assert_eq!((c.r#where.unknown, c.undo.state, c.undo.text.as_str()), (None, UndoState::Partly, "Can be brought back"));
         // Knowing the name changes the words and nothing else: a delete is still high and allowed once.
         let bare = named_card(&notes, &delete, json!({ "id": "n1" }), &[], None);
@@ -1564,7 +1592,7 @@ mod tests {
         // A new title is what will be written, never the name of the thing that is changed.
         let update = titled("notes.update.v1", "Edit a note", SideEffect::Local);
         let c = named_card(&notes, &update, json!({ "id": "n1", "title": "Ideas 2027" }), &[("n1", "Old ideas")], None);
-        assert_eq!((c.title.as_str(), preview_of(&c)), ("Edit a note 'Old ideas'", Some("Title: Ideas 2027")));
+        assert_eq!((c.title.as_str(), preview_of(&c)), ("Edit a note: 'Old ideas'", Some("Title: Ideas 2027")));
         let c = named_card(&notes, &update, json!({ "id": "n1", "title": "Ideas 2027" }), &[], None);
         assert_eq!((c.title.as_str(), c.what.sub.as_deref()), ("Edit a note", Some("Mini can't tell which from here")));
 
@@ -1590,7 +1618,7 @@ mod tests {
             &[],
             None,
         );
-        assert_eq!((c.title.as_str(), c.undo.text.as_str(), c.undo.state), ("Add spending 'Lunch'", "Can be removed again", UndoState::Undoable));
+        assert_eq!((c.title.as_str(), c.undo.text.as_str(), c.undo.state), ("Add spending: 'Lunch'", "Can be removed again", UndoState::Undoable));
         let p = preview_of(&c).unwrap();
         assert!(["Amount: 450", "Paid with: cash", "Date: 29 Dec 2026", "Tags: food, work"].iter().all(|l| p.lines().any(|x| x == *l)), "{p}");
         assert_eq!(p.lines().count(), 4, "ids, plumbing, an answer of no and what the title says are left out: {p}");
@@ -1600,7 +1628,7 @@ mod tests {
         remember.title = "Remember this".into();
         let memos = app("Memos", vec![remember.clone()]);
         let c = named_card(&memos, &remember, json!({ "text": "Milk" }), &[], None);
-        assert_eq!((c.title.as_str(), preview_of(&c)), ("Remember this 'Milk'", None));
+        assert_eq!((c.title.as_str(), preview_of(&c)), ("Remember this: 'Milk'", None));
         let long = "The person is vegetarian and does not eat after eight in the evening.";
         let c = named_card(&memos, &remember, json!({ "text": long }), &[], None);
         assert_eq!((c.title.as_str(), preview_of(&c)), ("Remember this", Some(long)));
@@ -1654,7 +1682,7 @@ mod tests {
         let notes = app("Notes", vec![create.clone(), def("notes.delete.v1", SideEffect::Destructive, json!({}), json!(null))]);
         let c = card_for(&notes, &create, json!({ "title": "Q3 plan" }), Some("run_1"), None, &Own::default());
         assert_eq!((c.kind, c.risk, c.undo.state), (ActionKind::Edit, Risk::Low, UndoState::Undoable), "{c:?}");
-        assert_eq!(c.what.text, "Create 'Q3 plan'");
+        assert_eq!(c.what.text, "Create: 'Q3 plan'");
         assert_eq!(c.cost.text, "Free");
         assert_eq!(ids(&c), [OfferId::Deny, OfferId::Once, OfferId::Task, OfferId::Always]);
         assert_eq!(c.offers.iter().find(|o| o.primary == Some(true)).map(|o| o.id), Some(OfferId::Task), "the task yes is primary at low risk");
@@ -1789,7 +1817,7 @@ mod tests {
         let long = format!("Finish the top row\u{202e} {}", "x".repeat(300));
         let c = card_for(&team, &hand, json!({ "title": "Launch board", "to": "Ben", "note": long }), Some("run_1"), None, &Own::default());
         assert_eq!((c.kind, c.risk), (ActionKind::Other, Risk::Medium));
-        assert_eq!((c.what.text.as_str(), c.r#where.text.as_str()), ("Hand over 'Launch board'", "Platform tools · Ben"));
+        assert_eq!((c.what.text.as_str(), c.r#where.text.as_str()), ("Hand over: 'Launch board'", "Platform tools · Ben"));
         let p = c.preview.as_ref().expect("the words they will read");
         assert!(p.text.starts_with("Finish the top row\u{fffd} xxx"), "text turned around does not read as other text");
         assert_eq!(p.more, Some(long.chars().count() as u64 - 280));
@@ -1807,7 +1835,7 @@ mod tests {
         let mut local = def("team.handover.v1", SideEffect::Local, props, hint);
         local.title = "Hand over".into();
         let c = card_for(&app("Platform tools", vec![local.clone()]), &local, json!({ "title": "Launch board", "note": "hi" }), Some("run_1"), None, &Own::default());
-        assert_eq!((c.what.text.as_str(), c.preview.map(|p| p.text)), ("Hand over 'Launch board'", Some("Note: hi".into())));
+        assert_eq!((c.what.text.as_str(), c.preview.map(|p| p.text)), ("Hand over: 'Launch board'", Some("Note: hi".into())));
     }
 
     #[test]

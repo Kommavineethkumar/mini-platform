@@ -204,10 +204,30 @@ pub fn risk_for_kind(kind: ActionKind, risk: Risk) -> Risk {
     Risk::High
 }
 
-/// The command a `run` request carries: `detail.input.command` or `detail.input.cmd`.
-fn command_of(r: &ApprovalRequest) -> Option<&str> {
+/// A command as it would be typed: the program and its arguments, each with a space or a quote in it in quotes.
+pub fn command_line(command: &str, args: &Value) -> String {
+    let quoted = |a: &str| {
+        let plain = !a.is_empty() && !a.chars().any(|c| c.is_whitespace() || matches!(c, '\'' | '"'));
+        if plain {
+            a.to_string()
+        } else {
+            format!("'{}'", a.replace('\'', "'\\''"))
+        }
+    };
+    let args = args.as_array().into_iter().flatten().filter_map(Value::as_str).map(quoted);
+    std::iter::once(command.to_string()).chain(args).collect::<Vec<_>>().join(" ")
+}
+
+/// The host marked this request: a harmless command, held in by a sandbox that was seen to hold (`dispatch::held_in_check`).
+pub fn held_in(r: &ApprovalRequest) -> bool {
+    r.detail["heldIn"] == true
+}
+
+/// The command a `run` request carries: `detail.input.command` or `detail.input.cmd`, and with its arguments when it is held in.
+fn command_of(r: &ApprovalRequest) -> Option<String> {
     let input = &r.detail["input"];
-    input["command"].as_str().or_else(|| input["cmd"].as_str()).map(str::trim).filter(|c| !c.is_empty())
+    let command = input["command"].as_str().or_else(|| input["cmd"].as_str()).map(str::trim).filter(|c| !c.is_empty())?;
+    Some(if held_in(r) { command_line(command, &input["args"]) } else { command.to_string() })
 }
 
 /// The risk the host goes by for a request of `kind`: never below what the request says, pay and credential always high,
@@ -215,7 +235,7 @@ fn command_of(r: &ApprovalRequest) -> Option<&str> {
 pub fn effective_risk(r: &ApprovalRequest, kind: ActionKind) -> Risk {
     let floor = match kind {
         ActionKind::Pay | ActionKind::Credential => Risk::High,
-        ActionKind::Run => command_risk(command_of(r)),
+        ActionKind::Run => command_risk(command_of(r).as_deref()),
         _ => Risk::Low,
     };
     risk_for_kind(kind, r.risk.max(floor))
@@ -276,8 +296,8 @@ pub struct OfferOpts {
     pub blocked: bool,
     /// The place the task yes is bound to, in words ("northwind.example", "~/Downloads/old").
     pub bound: Option<String>,
-    /// The bound place is a site host (label "Allow {host} for this task", decision `allow_task_site`). Otherwise a folder or
-    /// a recipient the host named in `detail.bind` ("Allow for this task, {place} only", `allow_task_where`).
+    /// The bound place is a site host (label "Allow {host} for this task", decision `allow_task_site`). Otherwise a folder,
+    /// a recipient or a command the host named in `detail.bind` ("Allow for this task, {place} only", `allow_task_where`).
     pub bound_is_site: bool,
     /// A harness card ("Allow for this conversation").
     pub harness: bool,

@@ -196,7 +196,9 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   // Round two hundred and eighteen: the step's title as the card shows it, a card or routing number in it masked.
   const stepTitle = numbersMasked(step.title);
   const what = stepTitle.split(" · ")[0].replace(/^./, (x) => x.toLowerCase());
-  const preview = step.diff ? "" : swaps ? (swapped === undefined ? "" : inputPreview(swapped)) : inputPreview(step.input);
+  // The host's card says what would be written in plain words ("Amount: 450"); the input's own keys stand in for it only until
+  // the card is read, and for a request that has none.
+  const preview = step.diff ? "" : card?.preview !== undefined ? (card.title.includes(card.preview) ? "" : card.preview) : swaps ? (swapped === undefined ? "" : inputPreview(swapped)) : inputPreview(step.input);
   // "Review in Editor": the proposed change with where the request came from, shown read-only in the Editor.
   // One send at a time (a double click sends once); the Editor also shows a step id only once.
   const review = reviewFor(step, runId, c.state?.conv, (c as Partial<Controller>).mini?.context);
@@ -332,7 +334,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
           </span>}
         </div>
       )}
-      {preview && preview.includes("\n") && <pre class="req-preview" aria-label="What it would send" style={previewBox}>{preview}</pre>}
+      {preview && (card?.preview !== undefined || preview.includes("\n")) && <pre class="req-preview" aria-label="What it would send" style={previewBox}>{preview}</pre>}
       {steering && !said && (
         <form class="ask-text" onSubmit={(e) => { e.preventDefault(); void steer(e.currentTarget); }}>
           <input class="inp" aria-label="What the agent should do instead" placeholder="Instead, do…" value={text} maxLength={ANSWER_TEXT_MAX}

@@ -43,14 +43,14 @@ pub struct ActionApprovalScope<'a> {
 /// The place a call reaches, as the host names it for a bound task yes (`detail.bind` on the request it asked).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CallPlace<'a> {
-    /// `site`, `path` or `recipient`.
+    /// `site`, `path`, `recipient` or `command`.
     pub kind: &'a str,
     pub value: &'a str,
 }
 
 /// Does a bound task yes for `bound` cover a call to `call`? A site exactly (case-insensitive; `shop.example` never
 /// covers `www.shop.example`), a path equal to the bound one or inside it (never a sibling that only shares the
-/// prefix, never one that climbs out with `..`), a recipient exactly.
+/// prefix, never one that climbs out with `..`), a recipient exactly, a command (with its arguments and folder) exactly.
 pub fn place_covers(bound_kind: &str, bound: &str, call: CallPlace<'_>) -> bool {
     if bound_kind != call.kind || bound.is_empty() || call.value.is_empty() {
         return false;
@@ -58,6 +58,7 @@ pub fn place_covers(bound_kind: &str, bound: &str, call: CallPlace<'_>) -> bool 
     match bound_kind {
         "site" | "recipient" => bound.eq_ignore_ascii_case(call.value),
         "path" => path_within(bound, call.value),
+        "command" => bound == call.value,
         _ => false,
     }
 }
@@ -4965,6 +4966,12 @@ mod tests {
         assert!(place_covers("recipient", "ada@acme.test", to("ada@acme.test")));
         assert!(!place_covers("recipient", "ada@acme.test", to("bob@acme.test")));
         assert!(!place_covers("recipient", "", to("")));
+        let run = |v| CallPlace { kind: "command", value: v };
+        assert!(place_covers("command", "npm test in /w", run("npm test in /w")));
+        for other in ["npm test in /w/a", "npm test -- --fix in /w", "NPM test in /w", "npm", "rm -rf . in /w"] {
+            assert!(!place_covers("command", "npm test in /w", run(other)), "{other}");
+        }
+        assert!(!place_covers("path", "/w", run("/w")), "a yes for a folder never covers a command in it");
     }
 
     #[test]

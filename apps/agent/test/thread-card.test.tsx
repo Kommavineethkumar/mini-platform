@@ -42,6 +42,16 @@ describe("reading the host's card for the thread", () => {
     });
   });
 
+  it("keeps a What that names the thing whole, and what would be written, with numbers masked and secrets hidden", () => {
+    const named = "Mark a bill as paid: 'Electricity and gas, flat 4'";
+    const c = threadCardOf(request(hostCard({ title: named, what: { text: named, source: "mini" }, preview: { kind: "text", text: "Amount: 450\nCard: 4242 4242 4242 4242", more: 3 } })));
+    expect(c?.what.text).toBe(named);
+    expect(c?.preview).toMatch(/^Amount: 450\nCard: .*4242\n… and 3 more characters$/);
+    expect(c?.preview).not.toContain("4242 4242");
+    expect(threadCardOf(request(hostCard({ preview: { kind: "text", text: "key sk-abcdefghijklmnop1234" } })))?.preview).toBe(SECRET_HIDDEN);
+    expect(threadCardOf(request(hostCard({ preview: { kind: "text", text: " " } })))).not.toHaveProperty("preview");
+  });
+
   it("is none for a legacy request or a card of another shape", () => {
     for (const r of [request(undefined), request({ ...hostCard(), v: 2 }), request({ ...hostCard(), where: { text: "", source: "mini" } }),
       request({ ...hostCard(), undo: { text: "Rewind restores it", state: "maybe", source: "mini" } }), request({ ...hostCard(), risk: "severe" }), null, "x"]) {

@@ -32,6 +32,8 @@ pub struct Known {
     names: HashMap<String, String>,
     /// The words on the element the call names, as the page gave them.
     pub control: Option<String>,
+    /// The site of the page the agent last read in the tab the call names.
+    pub site: Option<String>,
 }
 
 impl Known {
@@ -41,11 +43,17 @@ impl Known {
 }
 
 #[derive(Debug, Default)]
+struct Page {
+    site: Option<String>,
+    refs: HashMap<String, String>,
+}
+
+#[derive(Debug, Default)]
 struct Book {
     names: HashMap<(String, String), String>,
     order: VecDeque<(String, String)>,
     /// Per browser tab, the newest look at its page: element ref to the words on it.
-    tabs: VecDeque<(String, HashMap<String, String>)>,
+    tabs: VecDeque<(String, Page)>,
 }
 
 /// One book per caller and place, the last used at the end.
@@ -190,7 +198,7 @@ pub fn note(state: &HostState, actor: &Actor, ctx: &Context, action: &str, outpu
         if book.tabs.len() >= MAX_TABS {
             book.tabs.pop_front();
         }
-        book.tabs.push_back((tab.to_string(), controls_in(text)));
+        book.tabs.push_back((tab.to_string(), Page { site: output["url"].as_str().and_then(crate::card::host_of), refs: controls_in(text) }));
     }
 }
 
@@ -204,13 +212,15 @@ pub fn known(state: &HostState, actor: &Actor, ctx: &Context, action: &str, inpu
     let Some((_, book)) = index.books.iter().find(|(k, _)| *k == key) else { return out };
     let app = app_of(action).to_string();
     if app == "browser" {
-        if let Some(r) = input["ref"].as_str() {
-            let refs = match input["tabId"].as_str() {
+        if input["url"].is_null() {
+            let page = match input["tabId"].as_str() {
                 Some(tab) => book.tabs.iter().find(|(t, _)| t == tab),
                 None if book.tabs.len() == 1 => book.tabs.front(),
                 None => None,
             };
-            out.control = refs.and_then(|(_, m)| m.get(r)).cloned();
+            let page = page.map(|(_, p)| p);
+            out.control = page.and_then(|p| p.refs.get(input["ref"].as_str()?)).cloned();
+            out.site = page.and_then(|p| p.site.clone());
         }
         return out;
     }
@@ -228,7 +238,7 @@ pub fn known(state: &HostState, actor: &Actor, ctx: &Context, action: &str, inpu
 
 #[cfg(test)]
 pub(crate) fn known_of(names: &[(&str, &str)], control: Option<&str>) -> Known {
-    Known { names: names.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), control: control.map(String::from) }
+    Known { names: names.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), control: control.map(String::from), site: None }
 }
 
 #[cfg(test)]

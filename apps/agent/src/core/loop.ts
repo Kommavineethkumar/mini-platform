@@ -467,14 +467,14 @@ export function virtualApprovalPrompt(name: string, input: unknown): string {
   const str = (v: unknown) => (typeof v === "string" ? v : "");
   if (name === "bash_background") {
     const cmd = [str(i.command), ...(Array.isArray(i.args) ? i.args.map(String) : [])].filter(Boolean).join(" ");
-    const reach = i.access === "internet" ? ", with the internet" : i.access === "computer" ? ", with full access to this computer" : "";
+    const reach = i.access === "internet" ? ", with the internet" : i.access === "computer" ? ", with full access to this computer" : ", in this workspace only";
     return `Run in the background${reach}: ${clip(cmd || "a command")}${str(i.cwd) ? ` (in ${str(i.cwd)})` : ""}?`;
   }
   if (name === "task_kill") return `Stop background task ${str(i.taskId)}?`;
-  if (name === "delegate" || name === "delegate_parallel") return `Start a sub-agent${str(i.task) ? `: ${clip(str(i.task))}` : ""}?`;
+  if (name === "delegate" || name === "delegate_parallel") return `Start a second agent to help${str(i.task) ? ` with this: ${clip(str(i.task))}` : ""}?`;
   if (name === "handoff_to_bot") return `Hand this task to a bot${str(i.task) ? `: ${clip(str(i.task))}` : ""}?`;
-  if (name === "agent_cancel") return `Cancel sub-agent ${str(i.id)}?`;
-  if (name === "agent_send") return `Send a message to sub-agent ${str(i.id)}?`;
+  if (name === "agent_cancel") return `Stop the helping agent ${str(i.id)}?`;
+  if (name === "agent_send") return `Send a message to the helping agent ${str(i.id)}?`;
   // The owner approves what leaves, so they read all of what it says: never a cut of it (`tooLongToAsk`).
   if (name === "task_assign") {
     const a = assignInput(input);
@@ -3424,7 +3424,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const question = virtualApprovalPrompt(tu.name, input);
         const long = tooLongToAsk(question);
         if (long) return { type: "tool_result", toolUseId: tu.id, content: long, isError: true };
-        const approval = await askPerson({ prompt: question, choices: [{ id: "allow", label: "Allow" }, { id: "deny", label: "Deny" }], allowText: false }, question);
+        const approval = await askPerson({ prompt: question, choices: [{ id: "allow", label: "Allow" }, { id: "deny", label: "Don't allow" }], allowText: false }, question);
         if (approval.res?.status !== "answered" || approval.res.choiceId !== "allow") return { type: "tool_result", toolUseId: tu.id, content: "Virtual action was not approved.", isError: true };
         approvedVirtual.add(tu.id);
       }
@@ -3596,7 +3596,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         return { type: "tool_result", toolUseId: tu.id, content: `Not run: this would ${need.what} on ${need.host}, a different site than where the task began (${guard.firstSite}), and Mini cannot ask the person here. Continue without it or tell the person what you could not do.`, isError: true };
       }
       const q: AskQuestion = {
-        prompt: `The agent wants to ${need.what} on ${need.host}, a different site than where this task began (${guard.firstSite}). Allow sensitive actions on ${need.host} for this task?`,
+        prompt: `Let the agent ${need.what} on ${need.host}? This task started on ${guard.firstSite}. Your yes also covers other steps on ${need.host} that send something or sign in, until this task ends.`,
         choices: [{ id: "allow", label: `Allow on ${need.host}` }, { id: "deny", label: "Don't allow" }],
         allowText: false,
       };
