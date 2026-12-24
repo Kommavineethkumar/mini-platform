@@ -3,11 +3,14 @@
 //
 // It is drawn over the terminal, so the grid keeps its size and the shell redraws nothing. Where it would cover the prompt, the
 // drawn terminal moves up behind it by just that much (a transform: rows and columns are the same). It never takes the keyboard.
-import { Button, Icon, IconButton } from "@mini/kit";
+import { Button, Icon, IconButton, useKeepClear } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import type { Terminal } from "@xterm/xterm";
 import { render } from "preact";
+import { useRef } from "preact/hooks";
 import type { Runs, Said } from "./afterFail";
 import type { CmdEntry } from "./cmdLog";
+import { cmdPill } from "./cmdStatus";
 import type { LastCommand } from "./lastCommand";
 import type { Found } from "./problems";
 import { TELL_WORDS, type Tell } from "./sameChat";
@@ -38,6 +41,8 @@ export interface AfterFailDeps {
   only(command: string, cwd: string): void;
   /** Opens the list of every error (Labs, Errors you can open); null while that lab is off. */
   list(): (() => void) | null;
+  /** Goes to where the command started, as the tab bar's pill does while this line is not here. */
+  start(): void;
   /** The drawn terminal moved. */
   moved(): void;
   /** The line came or went: what the tab bar shows of the same errors depends on it. */
@@ -48,11 +53,14 @@ type Rules = typeof import("./afterFail");
 type Tests = typeof import("./testTries") & typeof import("./testList");
 type Shown = { say: Said; entry: CmdEntry; ms: number; found: Found | null; /** The command ran tests: which failed, or which pass now. */ tests: TestTry | null };
 
-interface LineProps { shown: Shown; rules: Rules; at: number; canAsk: boolean; tell: Tell | null; cover: boolean; onOpen(): void; onList: (() => void) | null; onAsk(): void; onAgain(): void; onClose(): void; tests: { words: string; open: boolean; toggle(): void } | null }
+interface LineProps { shown: Shown; rules: Rules; at: number; canAsk: boolean; tell: Tell | null; cover: boolean; onStart(): void; onOpen(): void; onList: (() => void) | null; onAsk(): void; onAgain(): void; onClose(): void; tests: { words: string; open: boolean; toggle(): void } | null }
 
-function AfterFailLine({ shown: { say, entry, ms, found }, rules, at, canAsk, tell, cover, tests, onOpen, onList, onAsk, onAgain, onClose }: LineProps) {
+function AfterFailLine({ shown: { say, entry, ms, found }, rules, at, canAsk, tell, cover, tests, onStart, onOpen, onList, onAsk, onAgain, onClose }: LineProps) {
+  const line = useRef<HTMLElement | null>(null);
+  // A notice of Mini's rests above it.
+  useKeepClear(mini.ui, () => line.current);
   if (say.kind === "fixed") return (
-    <div class="after-line" role="status"><span class="after-said" data-kind="ok"><Icon name="check" size={12} />{tests?.words ?? rules.fixedWords(say.tries)}</span>
+    <div ref={(e) => { line.current = e; }} class="after-line" role="status"><span class="after-said" data-kind="ok"><Icon name="check" size={12} />{tests?.words ?? rules.fixedWords(say.tries)}</span>
       {canAsk && tell?.kind === "passed" && <span class="after-acts"><Button size="sm" kind="ghost" icon="agent" label={TELL_WORDS.passed} title="In the chat that worked on it. Nothing is sent until you send it" onClick={onAsk}><span class="after-fold">Tell the Agent</span></Button></span>}
     </div>
   );
@@ -62,9 +70,10 @@ function AfterFailLine({ shown: { say, entry, ms, found }, rules, at, canAsk, te
   // Several lines wait at the prompt for the person's own Enter, and the button says so.
   const several = /[\n\t]/.test(entry.command ?? "");
   const again = several ? "Put it at the prompt" : "Run again";
+  const ended = cmdPill({ since: 0, took: ms, exit: entry.exit }, 0).tip;
   return (
-    <section class="after-line" aria-label="After the last command">
-      <span class="after-said" data-kind="danger"><Icon name="danger" size={12} /><span class="after-words">{rules.endedWords(ms)}</span></span>
+    <section ref={(e) => { line.current = e; }} class="after-line" aria-label="After the last command">
+      <button type="button" class="after-said" data-kind="danger" title={`${ended}. Show where it started.`} aria-label={`${ended}. Show where it started`} onClick={onStart}><Icon name="danger" size={12} /><span class="after-words">{rules.endedWords(ms)}</span></button>
       {tests && <Button size="sm" class="after-count" expanded={tests.open} onClick={tests.toggle} title={tests.open ? "Close the list" : "Show which ones"}>{tests.words}<Icon name={tests.open ? "down" : "up"} size={12} /></Button>}
       {!tests && errors && next && (
         <Button size="sm" onClick={onOpen} title={`${next.file.name}, line ${next.problem.line}: ${message}`}
@@ -107,6 +116,8 @@ export class AfterFail {
     this.offs = [term.onWriteParsed(again), term.onCursorMove(again), term.onScroll(again), term.onResize(again)];
   }
 
+  /** The line says how the last command failed, so the tab bar does not say it a second time. */
+  get saysFailed(): boolean { return this.shown?.say.kind === "failed"; }
   /** The line offers the errors now, so nothing else needs to. */
   get offersErrors(): boolean { return this.shown?.say.kind === "failed" && !!this.shown.found?.total; }
 
@@ -184,7 +195,7 @@ export class AfterFail {
     this.host.classList.add("has-after");
     const list = this.d.list();
     const words = s.tests && this.tests?.tryWords(s.tests), rows = this.listProps(s), List = this.tests?.TestList;
-    render(<>{rows && List && <List {...rows} />}<AfterFailLine shown={s} rules={rules} at={this.at} canAsk={this.d.canAsk()} tell={this.d.tell()} cover={this.d.covering()} onOpen={() => this.open()} onList={list && (() => { this.d.went(); list(); })}
+    render(<>{rows && List && <List {...rows} />}<AfterFailLine shown={s} rules={rules} at={this.at} canAsk={this.d.canAsk()} tell={this.d.tell()} cover={this.d.covering()} onStart={() => { this.d.went(); this.d.start(); }} onOpen={() => this.open()} onList={list && (() => { this.d.went(); list(); })}
       onAsk={() => { this.d.went(); this.d.ask(); }} onAgain={() => { this.d.went(); this.d.again(); }} onClose={() => this.clear()}
       tests={words ? { words, open: this.listed, toggle: () => { this.listed = !this.listed; this.draw(); } } : null} /></>, this.box);
     this.fit();

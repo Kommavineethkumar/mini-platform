@@ -222,8 +222,11 @@ const wordsOf = (intent: string): IntentWords => (Object.hasOwn(LABELS, intent) 
 export const intentVerb = (intent: string) => wordsOf(intent).verb;
 /** The chooser's title. The person asked to pick an app (`choose`): "Send to…", unless the thing is opened, shown or asked rather than sent. */
 export const chooserTitle = (intent: string, choose: boolean) => (choose && /^(?:create|focus)\./.test(intent) ? SEND_TO : intentVerb(intent));
-/** The words on the chooser's button. */
-export const intentPress = (intent: string) => (intent === "open.url" || intent === "open.file" || intent === "open.terminal" || intent === "open.places" ? "Open" : intent === "show.file" || intent === "show.changes" ? "Show" : intent === "focus.start" ? "Start" : intent === "find.text" ? "Find" : "Send");
+/**
+ * The words on the chooser's button. An app that opens a view for it only shows the person what came ("Ask the Agent" fills the
+ * message box), so nothing is sent by this press and the word is Open.
+ */
+export const intentPress = (intent: string, kind?: IntentHandler["kind"]) => (intent === "open.url" || intent === "open.file" || intent === "open.terminal" || intent === "open.places" ? "Open" : intent === "show.file" || intent === "show.changes" ? "Show" : intent === "focus.start" ? "Start" : intent === "find.text" ? "Find" : kind === "view" ? "Open" : "Send");
 /** One hand-off, as Activity says it: "Sent {a task} to Board". */
 export const intentOne = (intent: string) => wordsOf(intent).one;
 
