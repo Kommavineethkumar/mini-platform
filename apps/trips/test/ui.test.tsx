@@ -24,7 +24,7 @@ vi.mock("@mini/sdk", () => {
   const on = (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); };
   return { mini: {
     handle: (name: string, fn: (input: unknown) => unknown) => { shell.handled[name] = fn; return () => { delete shell.handled[name]; }; }, app: { id: "dev.mini.trips" }, context: { workspace: "local:ws_1" }, view: { id: "main", slot: "pane" }, ui: { setTitle: shell.setTitle, openView: shell.openView }, typed: () => ({ call }), call, on,
-    onViewParams: (fn: Listener) => { fn(shell.params); return on("params", fn); },
+    activities: { onOpen: () => () => {} }, onViewParams: (fn: Listener) => { fn(shell.params); return on("params", fn); },
     get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
     request: async () => { if (shell.apps instanceof Error) throw shell.apps; return shell.apps; },
@@ -582,7 +582,7 @@ describe("Schedule", () => {
     expect([calendar.days, text()]).toEqual([["Tuscany 2027-05-14..2027-05-21"], expect.stringContaining("On your Schedule")]);
     // The dates change somewhere that does not reach Schedule, as a teammate's change would.
     await run("trips.update.v1", { trip: id, to: "2027-05-23" }); await act(async () => send("visibility", true)); await settle(80);
-    await press("More"); await press("Move on Schedule");
+    await press("More"); await press("Update on Schedule");
     expect(calendar.days).toEqual(["Tuscany 2027-05-14..2027-05-23"]);
     await press("More"); await press("Take off Schedule");
     expect(calendar.days).toEqual([]);
