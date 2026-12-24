@@ -60,15 +60,17 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .added:empty { display: none; }
 .block { display: flex; flex-direction: column; gap: var(--sp-2); }
 /* Two columns, front and back, with a line between cards. */
-.pairs > li { display: grid; grid-template-columns: 1fr 1fr auto; align-items: center; gap: var(--sp-3); padding: var(--sp-15) 0; border-top: var(--bw) solid var(--hair); }
+.pairs > li { display: grid; grid-template-columns: 1fr 1fr auto; align-items: center; gap: var(--sp-3); padding: var(--sp-15) 0; }
+.pairs > li + li { border-top: var(--bw) solid var(--hair-0); }
 
 .unread { padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--warn-wash); }
 /* Not a mistake: somebody else may know them. */
 .unread[data-ask] { background: var(--field); }
 .unread li { display: flex; flex-wrap: wrap; gap: 0 var(--sp-3); padding-top: var(--sp-1); }
-.preview { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.preview { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
 .preview th { text-align: start; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
-.preview :is(th, td) { padding: var(--sp-15) var(--sp-3) var(--sp-15) 0; vertical-align: top; border-bottom: var(--bw) solid var(--hair); }
+.preview :is(th, td) { padding: var(--sp-15) var(--sp-3) var(--sp-15) 0; vertical-align: top; }
+.preview td { border-top: var(--bw) solid var(--hair-0); }
 .preview [data-out] .lines { color: var(--muted); text-decoration: line-through; }
 .tag { font-size: var(--fs-sm); color: var(--muted); }
 
