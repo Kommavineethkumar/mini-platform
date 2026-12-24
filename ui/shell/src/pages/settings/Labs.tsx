@@ -30,6 +30,16 @@ export const labRowId = (id: LabId): string => `lab-${id}`;
 
 type Switches = Partial<Record<LabId, boolean>>;
 
+// A core setting can share a nested object with another switch. A visit may retire its pending intent,
+// but an already dispatched read-modify-write must finish before a new visit starts another one.
+let saveTail: Promise<void> = Promise.resolve();
+const labReaders = new Set<() => Promise<void>>();
+function inSaveOrder(fn: () => Promise<void>): Promise<void> {
+  const settled = saveTail.then(fn);
+  saveTail = settled.then(() => undefined, () => undefined);
+  return settled;
+}
+
 /**
  * Every lab's switch, from one read of core settings and one per app that owns a lab (not one per lab). A lab whose
  * app is unavailable has no loaded switch; a lab whose settings could not be read is also left out, so its row can
@@ -80,6 +90,9 @@ export function Labs(props: PageProps) {
   prior.installed = installed;
   const epochs = new Map(prior.epochs);
   const load = useLoad(() => readSwitches(installed, epochs), [needsKey, prior.revision]);
+  const read = useRef(load.reload);
+  read.current = load.reload;
+  const pageReader = useRef(() => read.current()).current;
   const readIsCurrent = (lab: Lab) => lab.switch.kind !== "app" ||
     (load.data?.epochs.get(lab.switch.app) ?? 0) === (epochs.get(lab.switch.app) ?? 0);
   const switches = load.data && { ...load.data.switches };
@@ -87,6 +100,7 @@ export function Labs(props: PageProps) {
   // Keep focus on a pressed switch. Coalesce repeat presses while its value is pending, but keep other rows in order:
   // core switches can share one nested settings object, so each read-modify-write must see the previous save.
   const pending = useRef(new Map<Lab, { on: boolean; mayStart: () => boolean }>());
+  const running = useRef(false);
   const [failed, setFailed] = useState<Partial<Record<LabId, string>>>({});
   // Remember which installed copy did not know the switch, not the newer copy that might replace it.
   const [stale, setStale] = useState<Partial<Record<LabId, string | null>>>({});
@@ -94,6 +108,7 @@ export function Labs(props: PageProps) {
   const afterUpdate = useRef(new Map<string, symbol>());
   const visit = useRef(Symbol());
   useLayoutEffect(() => {
+    labReaders.add(pageReader);
     const waiting = afterUpdate.current;
     let scope = contextKey(activeContext.peek());
     const leave = () => { waiting.clear(); visit.current = Symbol(); };
@@ -102,7 +117,7 @@ export function Labs(props: PageProps) {
       if (next !== scope) leave();
       scope = next;
     });
-    return () => { off(); leave(); };
+    return () => { labReaders.delete(pageReader); off(); leave(); };
   }, []);
 
   const flip = async (lab: Lab, on: boolean, mayStart = () => true) => {
@@ -110,34 +125,44 @@ export function Labs(props: PageProps) {
     if (queue.has(lab)) return;
     const openedIn = visit.current;
     queue.set(lab, { on, mayStart: () => visit.current === openedIn && mayStart() });
-    if (queue.size > 1) return; // the running loop will pick up this row
-    for (const [item, { on: next, mayStart: canStart }] of queue) {
-      const version = item.switch.kind === "app" ? appById.peek().get(item.switch.app)?.version ?? null : null;
-      try {
-        if (!canStart()) continue;
-        setFailed((prev) => ({ ...prev, [item.id]: undefined }));
-        // A different save may have held the queue while this app was removed or disabled.
-        if (item.switch.kind === "app" && labNeeds(item, availableApps())) continue;
-        await setLab(item, next, saveSetting);
-        if (!canStart()) continue;
-        await load.reload();
-        if (!canStart()) continue;
-        props.toast(next ? `${item.name} is on. Look in ${item.where}.` : `${item.name} is off.`);
-        setStale((prev) => ({ ...prev, [item.id]: undefined }));
-      } catch (e) {
-        if (!canStart()) continue;
-        if (item.switch.kind === "app" && appTooOld(e)) {
-          // Not a failure to show as an error: the row offers the update instead (refreshed now, so the button is there).
-          setStale((prev) => ({ ...prev, [item.id]: version }));
-          void refreshUpdates();
-        } else {
-          setFailed((prev) => ({ ...prev, [item.id]: `${item.name} is still ${next ? "off" : "on"}. ${humanError(e)}` }));
-        }
-        await load.reload();
-      } finally {
-        queue.delete(item);
+    if (running.current) return; // the running loop will pick up this row
+    running.current = true;
+    try {
+      for (const [item, { on: next, mayStart: canStart }] of queue) {
+        await inSaveOrder(async () => {
+          let admitted = false;
+          const version = item.switch.kind === "app" ? appById.peek().get(item.switch.app)?.version ?? null : null;
+          try {
+            if (!canStart()) return;
+            setFailed((prev) => ({ ...prev, [item.id]: undefined }));
+            // A different save may have held the queue while this app was removed or disabled.
+            if (item.switch.kind === "app" && labNeeds(item, availableApps())) return;
+            admitted = true;
+            await setLab(item, next, saveSetting);
+            if (!canStart()) return;
+            await load.reload();
+            if (!canStart()) return;
+            props.toast(next ? `${item.name} is on. Look in ${item.where}.` : `${item.name} is off.`);
+            setStale((prev) => ({ ...prev, [item.id]: undefined }));
+          } catch (e) {
+            if (!canStart()) return;
+            if (item.switch.kind === "app" && appTooOld(e)) {
+              // Not a failure to show as an error: the row offers the update instead (refreshed now, so the button is there).
+              setStale((prev) => ({ ...prev, [item.id]: version }));
+              void refreshUpdates();
+            } else {
+              setFailed((prev) => ({ ...prev, [item.id]: `${item.name} is still ${next ? "off" : "on"}. ${humanError(e)}` }));
+            }
+            await load.reload();
+          } finally {
+            // A newly mounted view may have read before the old write settled. Refresh it only after the
+            // admitted write has resolved or failed; the original visit still owns its own receipt.
+            if (admitted) await Promise.all([...labReaders].filter((reader) => reader !== pageReader || !canStart()).map((reader) => reader()));
+            queue.delete(item);
+          }
+        });
       }
-    }
+    } finally { running.current = false; }
   };
 
   const update = async (lab: Lab, appId: string) => {

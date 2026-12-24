@@ -594,6 +594,39 @@ describe("Settings › Labs", () => {
     } finally { release(); await settle(); }
   });
 
+  it.each([false, true])("serializes admitted writes across a retired Labs visit and refreshes the current page (new write: %s)", async (fresh) => {
+    core = { labs: { kin: false } };
+    let release = () => {};
+    vi.mocked(api.saveCoreSettings).mockImplementationOnce((patch) => new Promise((done) => {
+      release = () => { Object.assign(core, patch); done({}); };
+    }));
+    try {
+      await mount();
+      await press("paper");
+      await press("pointlive"); // not yet admitted, and the original visit is about to retire
+      expect(api.saveCoreSettings).toHaveBeenCalledTimes(1);
+      act(() => render(null, root));
+      await mount();
+      expect(toggle("paper").getAttribute("aria-checked")).toBe("false");
+      if (fresh) await press("tape");
+      expect(api.saveCoreSettings).toHaveBeenCalledTimes(1);
+      release();
+      // Wait for both the confirmed write and its page reload, not just a fixed number of microtasks.
+      await vi.waitFor(async () => {
+        await settle();
+        expect(api.saveCoreSettings).toHaveBeenCalledTimes(fresh ? 2 : 1);
+        expect(core).toEqual({ labs: { kin: false, paper: true, ...(fresh ? { tape: true } : {}) } });
+        expect(toggle("paper").getAttribute("aria-checked")).toBe("true");
+        expect(toggle("pointlive").getAttribute("aria-checked")).toBe("false");
+        expect(toggle("tape").getAttribute("aria-checked")).toBe(fresh ? "true" : "false");
+        expect(props.toast).toHaveBeenCalledTimes(fresh ? 1 : 0);
+      });
+    } finally {
+      release();
+      await settle();
+    }
+  });
+
   it.each(["disabled", "removed"])("skips a queued app save when its owner is %s, then saves the next row", async (change) => {
     let release: () => void = () => undefined;
     vi.mocked(api.saveSettings).mockImplementationOnce((id, patch) => new Promise((resolve) => {
