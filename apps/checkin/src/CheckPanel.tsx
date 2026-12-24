@@ -63,7 +63,7 @@ function Gathered({ g }: { g: GatheredInputs }) {
 }
 
 export function CheckPanel({ ctx }: { ctx: Context }) {
-  if (personal(ctx) || !ctx.project) return <section class="stack"><p class="muted">A recurring check needs a project in an organisation workspace. Open a project first.</p></section>;
+  if (personal(ctx) || !ctx.project) return <section class="stack"><p class="muted">A recurring check needs a project in a team workspace. Open a project first.</p></section>;
   return <ScopedCheckPanel key={JSON.stringify([ctx.account, ctx.org, ctx.workspace, ctx.project])} project={ctx.project} />;
 }
 

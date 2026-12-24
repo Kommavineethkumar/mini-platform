@@ -186,7 +186,7 @@ impl Roots {
             let mut detail = serde_json::json!({ "reason": reason });
             // A Portal context with only the workspace root and no folder has no local file to inspect.
             // Do not certify absence for a local workspace or a missing/inaccessible explicit grant root.
-            if ctx.account.is_some() && !ctx.workspace.starts_with("local:")
+            if ctx.is_team()
                 && list.iter().map(String::as_str).eq(["${workspace}"])
                 && env.workspace_folder(ctx).is_none()
             {

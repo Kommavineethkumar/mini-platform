@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Empty, Section, Select, Spinner, TextArea } from "@mini/kit";
 import { MiniApiError, type Mini } from "@mini/sdk";
+import { isTeamWorkspace } from "@mini/types/workspace";
 import { stableStringify } from "../core/stall";
 import { AssignedPlanRevision } from "./AssignedPlanRevision";
 
@@ -28,7 +29,7 @@ function assignedRef(mini: Pick<Mini, "context">, params: unknown): Assignment {
   if (!validId(account) || !validId(orgId) || !validId(workspaceId) || !validId(boardId) || !validId(taskId)
     || !validId(assigneeId) || (projectId !== null && !validId(projectId))
     || typeof reviewedRevision !== "string" || !/^[0-9a-f]{64}$/.test(reviewedRevision)
-    || !ctx?.workspace || ctx.workspace.startsWith("local:") || typeof hostWorkspace !== "string"
+    || !isTeamWorkspace(ctx) || typeof hostWorkspace !== "string"
     || ctx.account !== account || ctx.workspace !== hostWorkspace || bare(ctx.workspace) !== workspaceId
     || bare(ctx.org) !== orgId || (bare(ctx.project) ?? null) !== projectId) throw new Error(reopen);
   return { account, hostWorkspace, orgId, workspaceId, projectId, boardId, taskId, assigneeId, reviewedRevision };
@@ -181,7 +182,7 @@ async function reserveReviewSend(
 async function recoveryOwner(mini: CheckMini) {
   const ctx = mini.context;
   const account = ctx?.account, hostWorkspace = ctx?.workspace, orgId = bare(ctx?.org);
-  if (!validId(account) || !hostWorkspace || hostWorkspace.startsWith("local:") || !validId(orgId)) return;
+  if (!isTeamWorkspace(ctx) || !validId(account) || !hostWorkspace || !validId(orgId)) return;
   const me = await mini.portal.request<{ user?: { id?: string } }>(account, "GET", "/me");
   if (!validId(me?.user?.id)) throw new Error("Sign in to Portal to open private checks.");
   return { account, hostWorkspace, orgId, projectId: bare(ctx?.project) ?? null, assigneeId: me.user.id };
