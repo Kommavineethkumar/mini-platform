@@ -1176,7 +1176,7 @@ export function App() {
   });
   const zip = useZip({ // Open and make zip files (Labs: zip/)
     folder: path, workspace: itemWorkspace, selection, narrow, previewSeen: !narrow || showPreview, busy: itemPending, available: itemsAvailable, run: runItem, holdsDraft, guard,
-    gone: (target) => followItem(target, null, true), refresh: refreshShownFolder,
+    gone: (target) => followItem(target, null, true), refresh: refreshShownFolder, focusList: () => listRef.current?.focus({ preventScroll: true }),
     show: (target, dir) => { setQuery(""); setFilter("all"); if (!edit) setShowPreview(false); if (!dir) pointWhenListed.current = target; void loadFolder(dir ? target : parent(target), true); },
   });
   // Files shared with the workspace (Labs: shelf/)

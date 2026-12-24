@@ -4,6 +4,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { api, explain } from "../api";
+import { focusFell } from "../focus";
 import { useLabSwitch } from "../labSwitch";
 import { lazyPanel } from "../lazyPanel";
 import type { MoreRow } from "../MoreMenu";
@@ -39,6 +40,7 @@ export interface ZipHost {
   refresh: () => void;
   /** Show a folder, or a file in its folder, in the list. */
   show: (path: string, dir: boolean) => void;
+  focusList: () => void;
   /** The folder on screen. */
   folder: string;
 }
@@ -69,6 +71,19 @@ export function useZip(host: ZipHost): Zipping {
   useEffect(() => { setEnded(undefined); setMaking(undefined); }, [host.workspace, on]);
   useEffect(() => { if (!ended) return; const timer = setTimeout(() => setEnded(undefined), UNDO_MS); return () => clearTimeout(timer); }, [ended]);
   useEffect(() => { if (on && host.workspace) void import("./jobs").then((m) => m.clearParts(host.workspace)); }, [on, host.workspace]);
+
+  // A button that was pressed goes away or waits while a job runs: the keyboard goes on from the list beside it.
+  const had = useRef(false);
+  useEffect(() => {
+    if (!had.current && !running && !ended) return;
+    had.current = !!running || !!ended;
+    const frame = requestAnimationFrame(() => {
+      if (!focusFell()) return;
+      const { narrow, previewSeen, focusList } = now.current, side = document.querySelector<HTMLElement>(".zip-list") ?? (narrow ? document.querySelector<HTMLElement>(".preview-column") : null);
+      if (previewSeen && side) side.focus({ preventScroll: true }); else focusList();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [!!running, ended]);
 
   type Lib = typeof import("./jobs");
   const start = (first: Running, work: (lib: Lib, tools: { disk: ReturnType<Lib["workspaceDisk"]>; watch: { go: () => boolean; progress: (bytes: number, files: number) => void; words: (e: unknown) => string } }) => Promise<Omit<Ended, "what" | "zip">>) => {

@@ -104,10 +104,12 @@ z.close()`, at("From the printer.zip"), at("Archive scans.zip")]);
     await frame.getByRole("button", { name: "Take out all" }).click();
     await line(frame).getByText("Took out 10 files into “Lisbon trip”.").waitFor();
     assert.equal(Buffer.compare(readFileSync(at("Lisbon trip/Photos/Raw/IMG_2204.dng")), readFileSync(join(src, "Lisbon trip/Photos/Raw/IMG_2204.dng"))), 0);
+    await frame.locator(".zip-list:focus").waitFor({ timeout: 3000 });
     assert.ok(!on("Lisbon trip/Lisbon trip") && !on("Lisbon trip/.DS_Store"));
     await snap(page, "zip-out-done-light-wide");
     await line(frame).getByRole("button", { name: "Undo" }).click();
     await line(frame).getByText("Moved “Lisbon trip” to Trash.").waitFor();
+    await frame.locator(".zip-list:focus").waitFor({ timeout: 3000 });
     assert.ok(!on("Lisbon trip"));
   });
   await check("says in words what can't come out, and that a broken zip is broken", async () => {
