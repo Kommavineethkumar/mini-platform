@@ -207,7 +207,7 @@ export function NoteEditor({
                 <Icon name="history" size={13} /><span class="hist-label">History</span>
               </button>
               <EditorMore sel={sel} current={current} draft={draft} readOnly={readOnly} team={team} personalCopy={personalCopy} deleting={deleting} board={actionItems.length > 0 || !!ctx?.account}
-                surface={surface} copy={copy} files={files} find={find?.start} onShareBrief={onShareBrief} onPublish={onPublish} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onBoard={boardSend.start} onRunRecipe={runRecipe} />
+                surface={surface} copy={copy} files={files} find={find?.start} onShareBrief={onShareBrief} onPublish={onPublish} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onBoard={boardSend.start} />
               {followUp.sheet}
               {boardSend.sheet}
             </div>

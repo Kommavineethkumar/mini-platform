@@ -7,12 +7,13 @@ import { KEY, deviceTzOffset, formatWhen, runFailure, stepName } from "../core";
 import { type EarlierRun, earlierRuns } from "../earlierRuns";
 import { isLong, maskSecrets } from "../readable";
 import { keptOutput } from "../runDiff";
-import type { RoutineRow } from "./api";
+import type { ActionInfo, RoutineRow } from "./api";
 import { StatusPill, copyText } from "./parts";
+import { RunDid, changedOf } from "./RunDid";
 import { LongText, ReadableValue } from "./Readable";
 
 /** Drawn anew (`key`) for another workspace, so one's runs never show in the other. `ran`: the id of the run whose result the sheet shows now, so it is not here twice, and is read again after each run. */
-export function EarlierRuns({ recipeId, routines, ran }: { recipeId: string; routines: readonly RoutineRow[]; ran?: string }) {
+export function EarlierRuns({ recipeId, routines, ran, actions = [], onUndone }: { recipeId: string; routines: readonly RoutineRow[]; ran?: string; actions?: readonly ActionInfo[]; onUndone?: () => unknown }) {
   const [recent, setRecent] = useState<unknown>(null);
   useEffect(() => {
     let live = true;
@@ -40,7 +41,7 @@ export function EarlierRuns({ recipeId, routines, ran }: { recipeId: string; rou
                 <span class="er-when">{formatWhen(r.run.at, tz, now)}{r.routine ? <span class="rc-sub"> {r.routine}</span> : null}</span>
                 <StatusPill status={r.run.status} />
               </button>
-              {shown === r.run.id && <Body r={r} />}
+              {shown === r.run.id && <><RunBody r={r} />{changedOf(r.run, actions) && <div class="er-body"><RunDid run={r.run} actions={actions} onUndone={async () => { if (r.run.routineId) return onUndone?.(); setRecent(await mini.kv.get<unknown>(KEY.recent)); }} /></div>}</>}
             </li>
           ))}
         </ul>
@@ -49,7 +50,7 @@ export function EarlierRuns({ recipeId, routines, ran }: { recipeId: string; rou
   );
 }
 
-function Body({ r: { run } }: { r: EarlierRun }) {
+function RunBody({ r: { run } }: { r: EarlierRun }) {
   const text = maskSecrets(run.text?.trim() ?? "");
   const failed = run.status === "ok" ? null : runFailure(run);
   const gave = text ? [] : run.steps.filter((s) => s.status === "ok" && s.output !== undefined && s.output !== null);

@@ -1,10 +1,9 @@
 // Every open to-do (`notes.todos.open.v1`), through the worker.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Note, Revision } from "../src/core";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
 
-const HOUR = 3_600_000, DAY = 24 * HOUR;
+const DAY = 86_400_000;
 const START = Date.UTC(2026, 11, 1, 12);
 let now = START;
 const to = (ms: number) => { now = ms; vi.setSystemTime(now); };
