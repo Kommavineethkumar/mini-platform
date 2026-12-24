@@ -1,15 +1,15 @@
-// Where the Portal's main view is asked to open: one conversation, at a message in it, or one project, at a milestone of it. The inbox, a notification
+// Where the Portal's main view is asked to open: one conversation, at a message in it, or one project, at a milestone of it or a document under review in it. The inbox, a notification
 // and a link put in a message all say it with view params. Params are someone else's text: an id is read only when it can be one.
 const ID = /^[A-Za-z0-9_-]{1,100}$/;
 const id = (v: unknown): string | undefined => (typeof v === "string" && ID.test(v) ? v : undefined);
 
 export interface Place { section: "messages" | "projects"; params: Record<string, string> }
 
-/** `{ section: "messages", conversation, message? }` or `{ section: "projects", project, milestone? }`; the section may be left out, as a link does. */
+/** `{ section: "messages", conversation, message? }` or `{ section: "projects", project, milestone?, review? }`; the section may be left out, as a link does. */
 export function placeOf(params: unknown): Place | undefined {
-  const p = params && typeof params === "object" ? (params as { section?: unknown; conversation?: unknown; message?: unknown; project?: unknown; milestone?: unknown }) : {};
-  const conversation = id(p.conversation), message = id(p.message), project = id(p.project), milestone = id(p.milestone);
+  const p = params && typeof params === "object" ? (params as { section?: unknown; conversation?: unknown; message?: unknown; project?: unknown; milestone?: unknown; review?: unknown }) : {};
+  const conversation = id(p.conversation), message = id(p.message), project = id(p.project), milestone = id(p.milestone), review = id(p.review);
   if (conversation && (p.section === undefined || p.section === "messages")) return { section: "messages", params: { conversation, ...(message ? { message } : {}) } };
-  if (project && (p.section === undefined || p.section === "projects")) return { section: "projects", params: { project, ...(milestone ? { milestone } : {}) } };
+  if (project && (p.section === undefined || p.section === "projects")) return { section: "projects", params: { project, ...(milestone ? { milestone } : {}), ...(review ? { review } : {}) } };
   return undefined;
 }
