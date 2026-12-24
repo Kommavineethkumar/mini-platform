@@ -29,6 +29,7 @@ import { Reviews, parseReview, wrongProject, type Review } from "./review";
 import { GHOST_REDRAW_MS, ghostDraw, ghostDrawnText } from "./rewindGhost";
 import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
+import { useFileShown } from "./motion";
 import { type RecentFile, RecentStore } from "./recent";
 import { WelcomeFiles } from "./WelcomeFiles";
 import type { FindMemory } from "./findMemory";
@@ -2383,6 +2384,7 @@ export function App() {
   const onTreeOpen = useCallback((p: string) => { void openFile(p).catch(() => {}); if (compactRef.current) setShowTree(false); }, [openFile]);
   const hints = useMemo(() => folderHints(tabs.filter((t) => !t.draft).map((t) => t.path)), [tabs]);
   const dirtyTab = tab?.dirty;
+  useFileShown(bodyRef, host, tab?.path ?? "", shown);
   textShows.current = showEditor;
   /** "Spaces: 4" and "Python" in the status bar, which come with the text editor (./langs/KindItems.tsx). */
   const KindItems = loadedEditorCore()?.KindItems;

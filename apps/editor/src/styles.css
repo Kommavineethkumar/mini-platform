@@ -366,7 +366,16 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   display: flex;
   flex-direction: column;
   max-height: calc(100% - 40px);
+  transform-origin: top center;
+  animation: mini-pop var(--dur-overlay) var(--ease-settle);
+  --exit: on;
+  --exit-y: calc(var(--motion-shift) * -1);
+  --exit-scale: .98;
 }
+/* It takes keys from its first frame, and is gone at once: only a picture of it fades (exit.ts). The list beside the text is not centred by a transform. */
+.ed .qo.parts { animation-name: mini-pop-c; }
+:root[data-motion="reduced"] .ed .qo { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .ed .qo { animation-name: mini-fade; } }
 .ed .qo-in { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3); height: calc(38px * var(--text-scale)); flex: none; border-bottom: 1px solid var(--hair); color: var(--muted); }
 .ed .qo-in input { flex: 1; border: 0; background: transparent; outline: none; font-size: var(--fs-body); color: var(--ink); height: 100%; }
 .ed .qo-list { overflow: auto; padding: 5px; min-height: 0; }
