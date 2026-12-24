@@ -203,6 +203,7 @@ impl Relay {
 
     fn snapshot(&self, state: &S) -> anyhow::Result<Value> {
         let config = self.config(state)?;
+        let sign_in = gateway::sign_in_state(state);
         let runtime = self.runtime.lock().unwrap();
         let tunnel = runtime
             .as_ref()
@@ -237,6 +238,8 @@ impl Relay {
         Ok(json!({"config":config,"status": {
             "state":phase,"url":tunnel.as_ref().and_then(|s| s.public_url.clone()).or(direct),"error":error,
             "logs":tunnel.as_ref().map(|s| s.logs.clone()).unwrap_or_default(),
+            // What the sign-in page shows (gateway.rs `sign_in_state`), so `mini setup` can say what stands in the way.
+            "signIn":sign_in,
             "tokenConfigured":!self.token.lock().unwrap().is_empty(),
             "originPort":runtime.as_ref().map(|r| r.port).unwrap_or(config.origin_port),
             "sessions":self.sessions.lock().unwrap().count(),

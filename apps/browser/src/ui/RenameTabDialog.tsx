@@ -102,6 +102,7 @@ export function RenameTabDialog(props: {
     <Dialog title="Rename tab" sub="Only you see this name." width={420} onClose={dismiss}
       footer={<>
         {props.hasName && <Button kind="ghost" onClick={reset} disabled={busy}>Reset name</Button>}
+        <span style={{ flex: 1 }} />
         <Button kind="ghost" onClick={dismiss} disabled={busy}>Cancel</Button>
         <Button kind="primary" onClick={save} disabled={busy}>Save</Button>
       </>}>

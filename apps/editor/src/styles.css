@@ -34,7 +34,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 }
 .ed .tree-scrim { position: absolute; z-index: 20; /* style-ok: with the drawer it belongs to, which comes after it */ inset: 36px 0 0; padding: 0; border: 0; background: none; }
 .ed .tree-head {
-  min-height: calc(34px * var(--text-scale));
+  /* As tall as the bar beside it, so the lines under the two meet. */
+  min-height: max(36px, var(--hit));
   flex: none;
   display: flex;
   align-items: center;
@@ -71,6 +72,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .trow:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .ed .trow .chev { width: 10px; flex: none; display: flex; color: var(--faint); }
 .ed .trow .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A long file name gives way in its middle and keeps its ending (fileName.tsx). */
+.ed .fn { display: flex; min-width: 0; white-space: pre; }
+.ed .fn-a { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ed .fn-z { flex: none; }
 .ed .trow svg { color: var(--muted); flex: none; }
 .ed .trow[aria-current="true"] svg { color: var(--ink2); }
 .ed .dirty { width: 6px; height: 6px; border-radius: var(--r-round); background: var(--ink2); flex: none; }
@@ -183,6 +188,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 }
 .ed .tab button.name { min-width: 0; }
 .ed .tab button.name .tn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The folder, for open files that share a name. */
+.ed .tab button.name .td { flex: 0 4 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); }
 .ed .tab button.name svg { flex: none; color: var(--faint); }
 .ed .tab[aria-selected="true"] button.name svg { color: var(--ink2); }
 .ed .tab .x {
@@ -241,6 +248,12 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 @media (max-width: 560px) {
   .ed .cm-editor .cm-panel.cm-search > .cm-textfield { max-width: none; }
   .ed .cm-editor .cm-panel.cm-search .cm-button + label { margin-left: 0; }
+}
+/* In a narrow window a notice's buttons go under its words, which they had squeezed into a thin column. */
+@media (max-width: 560px) {
+  .ed .ed-ext { flex-wrap: wrap; }
+  .ed .ed-ext > .mini-banner-text { flex: 1 1 0; }
+  .ed .ed-ext > .mini-banner-actions { flex: 1 0 100%; max-width: none; justify-content: flex-start; padding: 0 0 var(--sp-1) calc(14px + var(--sp-25)); }
 }
 .ed .center { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
 .ed .ed-blocker { z-index: 50; background: var(--ground); }
@@ -348,11 +361,13 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .qo-list { overflow: auto; padding: 5px; min-height: 0; }
 .ed .qo .res { display: flex; align-items: center; gap: var(--sp-2); min-height: calc(28px * var(--text-scale)); padding: 0 9px; border-radius: var(--c-row-r, var(--r-sm)); font-size: calc(12.5px * var(--text-scale)); }
 .ed .qo .res[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
+/* The name comes first: a long folder gives way before it, from its far end, so the nearest folder stays. */
 .ed .qo .res .n { white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .ed .qo .res svg { flex: none; }
-.ed .qo .res .n b { font-weight: var(--fw-semibold); color: var(--ink); background: color-mix(in srgb, var(--warn) 24%, transparent); border-radius: var(--r-2xs); }
-.ed .qo .res .d { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ed .qo .res :is(.n, .d) b { font-weight: var(--fw-semibold); color: var(--ink); background: color-mix(in srgb, var(--warn) 24%, transparent); border-radius: var(--r-2xs); }
+.ed .qo .res .d { flex: 0 1000 auto; direction: rtl; color: var(--muted); font-size: calc(11.5px * var(--text-scale)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: min(64px, 30%); text-align: left; }
+.ed .qo .res .d bdi { direction: ltr; unicode-bidi: isolate; }
 .ed .qo .res svg { color: var(--muted); }
 .ed .qo-foot { border-top: 1px solid var(--hair); padding: var(--sp-15) var(--sp-3); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); display: flex; gap: var(--sp-15); align-items: center; flex-wrap: wrap; }
 
@@ -363,6 +378,11 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .fif-status:last-of-type:not(:has(~ .qo-list > *)) { padding-bottom: var(--sp-15); }
 .ed .fif-status.err { color: var(--danger-ink); }
 .ed .fif-file { display: flex; align-items: center; gap: var(--sp-2); min-height: calc(28px * var(--text-scale)); padding: 0 var(--sp-25); font-size: calc(12.5px * var(--text-scale)); border-radius: var(--c-row-r, var(--r-md)); margin-top: var(--sp-05); }
+/* The file a line is in stays in sight while its lines scroll under it. */
+.ed .fif-file.head { position: sticky; top: -5px; z-index: 1; /* style-ok: over its own lines only */ border-radius: 0; }
+/* It has the panel's own ground, handed down, so it is the same in every look. */
+.ed .fif :is(.qo-list, [role="group"], .fif-file.head) { background: inherit; }
+.ed .fif .qo-list { scroll-padding-top: calc(32px * var(--text-scale)); }
 .ed .fif-file svg { color: var(--muted); flex: none; }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .ed .fif-file .n { font-weight: var(--fw-semibold); white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -379,6 +399,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* Ask Agent about the selection */
 .ed .sel-actions { position: absolute; right: 14px; bottom: 12px; z-index: 15; font-size: calc(11.5px * var(--text-scale)); color: var(--agent-ink); }
 .ed .sel-actions.mini-toolbar { padding-left: var(--sp-2); }
+/* Solid: the lines behind it showed through its words. */
+.ed .sel-actions[data-surface] { background: linear-gradient(var(--raised), var(--raised)), var(--ground-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
 .ed .sel-actions .what { color: var(--muted); margin: 0 var(--sp-1); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ed .asking { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-body); }
 
@@ -387,6 +409,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .pane-bar { flex: none; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
 .ed .pane-bar .grow { flex: 1; }
 .ed .pane-bar .what { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ed .pane-bar .what:empty { display: none; }
+/* No room beside the switch: what is compared gets a line of its own instead of three letters. */
+@media (max-width: 560px) { .ed .pane-bar { flex-wrap: wrap; } .ed .pane-bar .what { order: 1; flex: 1 0 100%; } }
 .ed .pane-bar .num { flex: none; font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); }
 .ed .pane-bar .add { color: var(--ok-ink); }
 .ed .pane-bar .del { color: var(--danger-ink); }
@@ -394,14 +419,23 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 
 .ed .diff { min-width: max-content; padding: var(--sp-15) 0; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.55; outline-offset: -2px; }
 .ed .diff .dr { display: flex; white-space: pre; }
-.ed .diff .ln { flex: none; width: 44px; padding-right: var(--sp-2); text-align: right; color: var(--muted); user-select: none; font-variant-numeric: tabular-nums; }
-.ed .diff .sg { flex: none; width: 16px; text-align: center; user-select: none; }
+/* Numbers and sign stay in place while a long line scrolls. Solid, with the row's own tint over it. */
+.ed .diff .gut { position: sticky; left: 0; flex: none; display: flex; padding-left: var(--sp-1); background: var(--cover); }
+.ed .diff .ln { flex: none; width: calc(var(--digits, 4) * 1ch + var(--sp-25)); padding-right: var(--sp-15); text-align: right; color: var(--muted); user-select: none; font-variant-numeric: tabular-nums; }
+.ed .diff .sg { flex: none; width: 20px; text-align: center; user-select: none; }
 .ed .diff .tx { padding-right: var(--sp-4); }
 .ed .diff .add { background: var(--ok-wash); }
+.ed .diff .add .gut { background: linear-gradient(var(--ok-wash), var(--ok-wash)), var(--cover); }
 .ed .diff .add .sg { color: var(--ok-ink); }
 .ed .diff .del { background: var(--danger-wash); }
+.ed .diff .del .gut { background: linear-gradient(var(--danger-wash), var(--danger-wash)), var(--cover); }
+/* The words that changed inside a changed line. */
+.ed .diff .ch { border-radius: var(--r-2xs); }
+.ed .diff .add .ch { background: color-mix(in srgb, var(--ok) 24%, transparent); }
+.ed .diff .del .ch { background: color-mix(in srgb, var(--danger) 22%, transparent); }
 .ed .diff .del .sg { color: var(--danger-ink); }
-.ed .diff .gap { padding: 3px var(--sp-3); margin: var(--sp-05) 0; background: var(--fill2); color: var(--muted); font-size: calc(11.5px * var(--text-scale)); }
+.ed .diff .gap { padding: 3px var(--sp-3); margin: var(--sp-05) 0; background: var(--fill2); color: var(--muted); font-family: var(--sans); font-size: calc(11.5px * var(--text-scale)); }
+.ed .diff .gap > span { position: sticky; left: var(--sp-3); }
 /* A long line scrolls inside the change, so the bar and the facts stay where they are. */
 .ed .review .diff { display: grid; min-width: 0; overflow-x: auto; background: var(--ground); border-top: 1px solid var(--hair); }
 
@@ -409,17 +443,23 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .bar-dry-line code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink); }
 
 .mini-root .md { max-width: 760px; margin: 0 auto; padding: var(--sp-5) 28px var(--sp-10); font-size: var(--fs-title); line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; }
+/* A narrow window keeps its width for the words. */
+@media (max-width: 560px) { .mini-root .md { padding-left: var(--sp-4); padding-right: var(--sp-4); } }
 .mini-root .md.answer { padding: 0; font-size: var(--fs-body); }
 .mini-root .md > :first-child { margin-top: 0; }
 .mini-root .md h1, .mini-root .md h2, .mini-root .md h3, .mini-root .md h4, .mini-root .md h5, .mini-root .md h6 { margin: 1.4em 0 0.5em; line-height: 1.25; font-weight: 650; }
 .mini-root .md h1 { font-size: 1.7em; padding-bottom: 0.25em; border-bottom: 1px solid var(--hair); }
 .mini-root .md h2 { font-size: 1.35em; padding-bottom: 0.2em; border-bottom: 1px solid var(--hair); }
 .mini-root .md h3 { font-size: 1.15em; }
-.mini-root .md h4, .mini-root .md h5, .mini-root .md h6 { font-size: 1em; }
+.mini-root .md h4 { font-size: inherit; }
+.mini-root .md h5, .mini-root .md h6 { font-size: 0.92em; }
+.mini-root .md h6 { color: var(--muted); }
 .mini-root .md p, .mini-root .md ul, .mini-root .md ol, .mini-root .md pre, .mini-root .md blockquote, .mini-root .md table { margin: 0 0 0.9em; }
 .mini-root .md p { white-space: pre-line; }
 .mini-root .md ul, .mini-root .md ol { padding-left: 1.6em; }
 .mini-root .md li > ul, .mini-root .md li > ol { margin: 0.2em 0; }
+/* What follows an item's first line stands clear of it; it was drawn as if it were the next line of the same words. */
+.mini-root .md li > :is(p, pre, blockquote, table) { margin: var(--sp-2) 0; }
 .mini-root .md li.task { list-style: none; margin-left: -1.4em; }
 .mini-root .md li.task input { margin: -0.15em 0.5em 0 0; vertical-align: middle; }
 /* Task boxes in Preview, and the find bar's options: the system's own small boxes came out washed out when read-only and as
@@ -431,6 +471,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .cm-search input[type="checkbox"]:checked::before { background: var(--on-accent); }
 @media (forced-colors: active) { .mini-root .md li.task input, .ed .cm-search input[type="checkbox"] { appearance: auto; -webkit-appearance: auto; } }
 .mini-root .md a { color: var(--link); text-decoration: underline; text-underline-offset: var(--sp-05); }
+/* A picture is named, not loaded: a small picture sign says that is what the words stand for. */
+.mini-root .md .md-pic::before { --pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='3'/%3E%3Ccircle cx='9' cy='9' r='1.5'/%3E%3Cpath d='m21 15-4-4L6 21'/%3E%3C/svg%3E"); content: ""; display: inline-block; width: 1em; height: 1em; margin-right: var(--sp-1); vertical-align: -0.15em; background: currentColor; -webkit-mask: var(--pic) center / contain no-repeat; mask: var(--pic) center / contain no-repeat; }
+.mini-root .md span.md-pic { color: var(--muted); }
 .mini-root .md a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
 /* Stain (labs, round seventy-nine; stainMarks.ts): a value the Agent wrote here from a web page, as Notes marks it. */
 .mini-root .md .md-stain { background: none; color: inherit; text-decoration: underline dotted var(--warn); text-decoration-thickness: var(--bw-md); text-underline-offset: var(--sp-05); cursor: help; }
@@ -453,7 +496,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 
 @media (forced-colors: active) {
   .ed .qo { border: 1px solid CanvasText; }
-  .ed .trow[aria-current="true"], .ed .qo .res[aria-selected="true"], .ed .tab[aria-selected="true"] { outline: 1px solid Highlight; }
+  .ed .trow[aria-current="true"], .ed .qo .res[aria-selected="true"], .ed .fif [aria-selected="true"], .ed .tab[aria-selected="true"] { outline: 1px solid Highlight; }
+  .ed .dirty { background: CanvasText; }
 }
 @media (pointer: coarse) { .ed .tab { height: 40px; } .ed .trow { height: 40px; } }
 
@@ -468,7 +512,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 @media (max-width: 560px) { .ed-cmp { grid-template-columns: minmax(0, 1fr); } }
 
 /* Pre-mended (STA-17): a failed save as the three-part card, above the open file (saveFailure.ts). */
-.ed-save-fail { padding: var(--sp-2) var(--sp-3) 0; flex-shrink: 0; max-height: 50%; overflow: auto; }
+/* Clear of the line under it, and tall enough in a small window that its button is not cut off. */
+.ed-save-fail { padding: var(--sp-2) var(--sp-3); flex-shrink: 0; max-height: max(50%, min(340px, 75%)); overflow: auto; }
 
 /* The bar knows the pane: a dry run of a write or an open (BarDryRun.tsx). Drawn only; nothing here can be pressed. */
 .ed .tab.dry-mark { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -525,5 +570,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .welcome-recent { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-05); width: 100%; margin-top: var(--sp-3); text-align: left; }
 .ed .welcome-rh { margin: 0 0 var(--sp-05); padding: 0 var(--sp-2); font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--muted); }
 .ed .welcome-rf { justify-content: flex-start; gap: var(--sp-15); width: 100%; min-width: 0; }
-.ed .welcome-rn { flex: none; color: var(--ink); }
-.ed .welcome-rd { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+/* The name first, as in Quick open: a long one gives way in its middle, after its folder has. */
+.ed .welcome-rn { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--ink); }
+.ed .welcome-rf svg { flex: none; }
+.ed .welcome-rd { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }

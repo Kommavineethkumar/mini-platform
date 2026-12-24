@@ -24,8 +24,8 @@ export function needsPasteConfirm(text: string, opts: { guard: boolean; brackete
   return opts.guard && !opts.bracketed && lineCount(text) > 1;
 }
 
-/** First line (trimmed to `max`) for the confirmation dialog. */
-export function pastePreview(text: string, max = 400): string {
-  const t = text.replace(/\r\n?/g, "\n");
-  return t.length > max ? t.slice(0, max) + "…" : t;
+/** The lines to show in the question: the first `max`, very long ones cut with an ellipsis, and how many more there are. */
+export function pastePreview(text: string, max = 200, width = 2000): { lines: string[]; more: number } {
+  const all = text.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n");
+  return { lines: all.slice(0, max).map((l) => (l.length > width ? `${l.slice(0, width)}…` : l)), more: Math.max(0, all.length - max) };
 }

@@ -83,3 +83,10 @@
 
 /* Forget on a typed palette row (frame/recallPaletteForget.tsx), in the row's detail. */
 .pal-recall-forget { font-size: var(--fs-sm); }
+
+/* Forced colours: a chosen clue, place or result is a fill, which is dropped, so it is outlined; one that is only a maybe is dashed. */
+@media (forced-colors: active) {
+  .rcl-chip, .rcl-pane { border: 1px solid ButtonBorder; }
+  .rcl-chip[aria-pressed="true"], .rcl-pane[aria-pressed="true"], .rcl-opt[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .rcl-chip[aria-pressed="true"][data-level="maybe"] { outline-style: dashed; }
+}

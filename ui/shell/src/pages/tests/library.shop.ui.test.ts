@@ -37,6 +37,8 @@ describe("the Library card's awning", () => {
     expect(css).toMatch(/\.lib-grid \.lib-card\s*\{[^}]*padding:\s*var\(--lb-pad-top\) var\(--lb-pad-x\) var\(--sp-25\)/);
     expect(css).toMatch(/border-radius:\s*var\(--c-card-r, var\(--r-md\) var\(--r-md\) var\(--r-lg\) var\(--r-lg\)\)/);
     expect(css).toMatch(/--lb-aw-height:\s*16px/);
+    // Whole stripes only, an odd number of them, so both corners end in the same colour.
+    expect(css).toMatch(/--lb-aw-stripe:\s*calc\(100% \/ \d*[13579]\)/);
     expect(css).toMatch(/repeating-linear-gradient\(90deg/);
   });
 });

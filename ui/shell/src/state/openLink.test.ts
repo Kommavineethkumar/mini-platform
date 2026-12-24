@@ -115,7 +115,6 @@ describe("a link Mini refuses", () => {
     ["http://open?app=dev.mini.canvas", "not_a_link"],
     ["javascript:alert(1)//mini://open?app=dev.mini.canvas", "not_a_link"],
     ["mini:open?app=dev.mini.canvas", "not_a_link"],
-    ["mini://settings", "not_a_link"],
     ["mini://open", "not_a_link"],
     ["mini://open/extra?app=dev.mini.canvas", "not_a_link"],
     ["mini://open@evil.example?app=dev.mini.canvas", "not_a_link"],
@@ -245,12 +244,12 @@ describe("which text is a Mini link at all", () => {
 });
 
 describe("the list of params a link may carry", () => {
-  it("names Browser, Canvas and Creative only, with a pattern for each param", () => {
-    expect(Object.keys(LINK_PARAMS).sort()).toEqual(["dev.mini.browser", CANVAS, "dev.mini.creative"]);
+  it("names Agent, Browser, Canvas and Creative only, with a pattern for each param", () => {
+    expect(Object.keys(LINK_PARAMS).sort()).toEqual(["dev.mini.agent", "dev.mini.browser", CANVAS, "dev.mini.creative"]);
     expect(Object.keys(LINK_PARAMS[CANVAS] ?? {}).sort()).toEqual(["board", "go", "prj", "ws"]);
     expect(Object.keys(LINK_PARAMS["dev.mini.creative"] ?? {}).sort()).toEqual(["prj", "session", "ws"]);
     expect(Object.keys(LINK_PARAMS["dev.mini.browser"] ?? {})).toEqual(["tab"]);
-    expect(LINK_PLACE).toEqual({ [CANVAS]: { workspace: "ws", project: "prj" }, "dev.mini.creative": { workspace: "ws", project: "prj" } });
+    expect(LINK_PLACE).toEqual({ "dev.mini.agent": { workspace: "ws" }, [CANVAS]: { workspace: "ws", project: "prj" }, "dev.mini.creative": { workspace: "ws", project: "prj" } });
   });
 });
 

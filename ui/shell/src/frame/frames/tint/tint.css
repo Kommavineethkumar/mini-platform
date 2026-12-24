@@ -102,7 +102,7 @@
   :root[data-frame="tint"] .pane:is([data-pos="first"], [data-pos="mid"]) { padding-right: 5px; }
 }
 /* the handle shows on hover or focus */
-:root[data-frame="tint"] .grip:is(:hover, :focus-visible, .on)::after { content: ""; position: absolute; left: 50%; top: calc(50% + var(--tint-bar) / 2); width: 4px; height: 36px; margin: -18px 0 0 -2px; border-radius: var(--r-2xs); background: var(--muted); opacity: .5; transition: opacity .14s, height .22s var(--tint-spring), margin .22s var(--tint-spring), background var(--t-swap); }
+:root[data-frame="tint"] .grip:is(:hover, :focus-visible, .on)::after { content: ""; position: absolute; left: 50%; top: calc(50% + var(--tint-bar) / 2); width: 4px; height: 36px; margin: -18px 0 0 -2px; border-radius: var(--r-2xs); background: var(--muted); opacity: .8; transition: opacity .14s, height .22s var(--tint-spring), margin .22s var(--tint-spring), background var(--t-swap); }
 :root[data-frame="tint"] .grip.on::after { opacity: 1; background: var(--sys-accent); height: 56px; margin-top: -28px; }
 
 /* ───────────── the hit box: a control is a box of --hit with a shape of --draw ───────────── */
@@ -113,7 +113,7 @@
 :root[data-frame="tint"] .tint-ib:is(:hover, :focus-visible) { color: var(--ink); }
 :root[data-frame="tint"] .tint-ib:is(:hover, :focus-visible)::after { background: var(--tint-hover); }
 :root[data-frame="tint"] .tint-ib:active::after { background: var(--tint-press); }
-:root[data-frame="tint"] .tint-ib[aria-pressed="true"] { color: var(--sys-accent); }
+:root[data-frame="tint"] .tint-ib[aria-pressed="true"] { color: var(--accent-text); }
 :root[data-frame="tint"] .tint-ib[aria-pressed="true"]::after { background: var(--tint-sel); }
 /* A toggle that is on still answers the pointer: hover deepens its wash, a press deepens it again. */
 :root[data-frame="tint"] .tint-ib[aria-pressed="true"]:hover::after { background: color-mix(in srgb, var(--sys-accent) 24%, transparent); }
@@ -190,7 +190,7 @@
 :root[data-frame="tint"] .tint-lb { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-frame="tint"] .tint-lead .tint-lb { flex: none; max-width: 0; opacity: 0; overflow: hidden; transition: max-width .34s var(--tint-ease), opacity .22s, margin .34s var(--tint-ease); }
 :root[data-frame="tint"] .tint-hint { flex: none; max-width: 84px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; font-size: var(--tint-fs-meta); color: var(--faint); }
-:root[data-frame="tint"] .tint-row[data-st="working"] .tint-hint { color: var(--sys-accent); }
+:root[data-frame="tint"] .tint-row[data-st="working"] .tint-hint { color: var(--accent-text); }
 :root[data-frame="tint"] .tint-row[data-st="new"] .tint-lb { font-weight: var(--fw-semibold); color: var(--ink); }
 :root[data-frame="tint"] .tint-item kbd { flex: none; margin-left: auto; font: inherit; font-size: var(--tint-fs-meta); font-weight: var(--fw-medium); line-height: round(up, 1em, calc(1px * var(--text-scale, 1))); min-width: 20px; text-align: right; color: var(--faint); letter-spacing: .03em; } /* whole-pixel box at the usual text size */
 /* search, in the mock a pill: opens the palette */
@@ -205,10 +205,11 @@
   content: ""; position: absolute; z-index: 1; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: var(--r-round);
   background: var(--sys-accent); box-shadow: 0 0 0 2px var(--x-desk);
 }
-:root[data-frame="tint"] .tint-tile[data-st="working"]::before { background: var(--x-agent, var(--sys-accent)); }
+/* working is a ring and new is a solid dot, so the two do not rest on orange against the accent alone */
+:root[data-frame="tint"] .tint-tile[data-st="working"]::before { box-sizing: border-box; width: 8px; height: 8px; border: 2px solid var(--x-agent, var(--sys-accent)); background: var(--x-desk); }
 :root[data-frame="tint"] .tint-foot { display: flex; align-items: center; gap: var(--sp-05); }
 :root[data-frame="tint"] .tint-foot .tint-item { flex: 1 1 0; min-width: 0; }
-:root[data-frame="tint"] .tint-av { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-round); background: var(--sys-accent); color: var(--on-accent); font-size: calc(11px * var(--text-scale, 1)); font-weight: var(--fw-semibold); }
+:root[data-frame="tint"] .tint-av { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-round); background: var(--accent-fill); color: var(--on-accent); font-size: calc(11px * var(--text-scale, 1)); font-weight: var(--fw-semibold); }
 :root[data-frame="tint"] .tint-upd { flex: none; display: flex; align-items: center; }
 
 
@@ -351,7 +352,13 @@
 /* ───────────── forced colours ───────────── */
 @media (forced-colors: active) {
   :root[data-frame="tint"] :is(.tint-hit[aria-current="true"], .tint-row:has(.tint-hit[aria-current="true"]), .tint-tile[aria-current="true"]) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  /* the selected row is out of the forced palette, and so is what is in it: its icon, hint and close button take the row's ink */
+  :root[data-frame="tint"] .tint-hit[aria-current="true"] :is(.tint-ic, .tint-hint), :root[data-frame="tint"] .tint-row:has(.tint-hit[aria-current="true"]) .tint-x { color: HighlightText; }
+  :root[data-frame="tint"] .tint-tile[data-st]::before { box-sizing: border-box; width: 9px; height: 9px; border: 2px solid Highlight; box-shadow: none; }
+  :root[data-frame="tint"] .tint-tile[data-st="new"]::before { forced-color-adjust: none; background: Highlight; }
+  :root[data-frame="tint"] .tint-ib[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   :root[data-frame="tint"] .tint-glyph { forced-color-adjust: none; background: ButtonText; color: ButtonFace; }
+  :root[data-frame="tint"] .tint-strip[data-aside] .tint-lead .tint-glyph { background: ButtonFace; color: ButtonText; outline: 1px solid ButtonText; }
   :root[data-frame="tint"] :is(.pbody, .tint-field .bb-pill, .tint-search) { border: 1px solid CanvasText; }
   :root[data-frame="tint"] .grip:is(:hover, :focus-visible, .on)::after { background: CanvasText; }
 }

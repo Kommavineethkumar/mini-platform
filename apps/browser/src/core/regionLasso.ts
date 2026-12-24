@@ -23,7 +23,7 @@ export const MIN_REGION = 12;
 /** The picture's longest side, so the Agent gets a picture it can take (src/regionLasso.ts scales it down). */
 export const REGION_PICTURE_SIDE = 1600;
 
-export const REGION_TIP = "Drag to lasso · Esc cancels";
+export const REGION_TIP = "Drag over the part you want · Esc cancels";
 
 /** A tab whose page may be pictured for the person: not private, not the agent's, a web page. */
 export const canLassoRegion = (t: { url: string; private?: boolean; agent?: boolean } | null | undefined): boolean =>
