@@ -3,7 +3,7 @@
 import type { LauncherAnswer, LauncherItem, WidgetData } from "@mini/types";
 import { currencyOf } from "./currencies";
 import { dayInWords, dayName } from "./days";
-import { balancesOf, confirmed, type Cost, effectsOf, type Entry, forMe, type Group, isPayment, ME, newestFirst, type Person, type Split, tally, worthOf } from "./group";
+import { balancesOf, confirmed, type Cost, effectsOf, type Entry, forMe, type Group, isPayment, ME, newestFirst, type Person, type Share, type Split, tally, worthOf } from "./group";
 import { plainMoney, toDecimal } from "./money";
 import { type Move, settle } from "./split";
 import { called, capital, checkWords, confirmWords, forWords, groupState, needsCode, otherWords, paidWords, payWords, type Say, splitWords, stateWords, titleOf } from "./words";
@@ -30,6 +30,8 @@ export interface EntryOut {
   /** A teammate asked to check this cost: who, what they said, whether that was me, and whether I am the one to answer. `kept`: who said that it is right. */
   question?: { by: string; mine: boolean; toMe: boolean; text?: string; kept?: string; keptByMe?: boolean };
   note?: string;
+  /** The cost comes every month. `next`: when the next one does, on the last of its kind so far. */
+  monthly?: true; next?: string;
   /** The teammate who wrote it down, when that was not the person themselves. */
   addedBy?: string;
   /** My share was written into Spending. */
@@ -99,7 +101,7 @@ export function entryOut(e: Entry, g: Group): EntryOut {
     id: e.id, kind: "cost", date: e.date, what: e.what, about: aboutCost(e, g.people), amount: toDecimal(e.amount, code), currency: code, value: home(worthOf(e, g.currency)),
     paid: e.paid.map(([id, n]) => ({ person: nameOf(g, id), amount: toDecimal(n, code) })), split: e.split,
     shares: e.of.map(([id, n]) => ({ person: nameOf(g, id), value: e.split === "amounts" ? toDecimal(n, code) : e.split === "percent" ? n / 100 : n, part: home(effects.find((x) => x.person === id)?.part ?? 0) })),
-    ...(e.other ? { rate: e.other.rate, rateOtherWay: !!e.other.flipped } : {}), ...note, ...questionOut(e, g), ...(e.spent ? { inSpending: true as const } : {}),
+    ...(e.other ? { rate: e.other.rate, rateOtherWay: !!e.other.flipped } : {}), ...note, ...(e.monthly ? { monthly: true as const } : {}), ...questionOut(e, g), ...(e.spent ? { inSpending: true as const } : {}),
   };
 }
 
@@ -138,6 +140,14 @@ export function summary(g: Group, entries: readonly Entry[], withCosts: boolean,
 const FORMULA = /^\s*'*[=+\-@\t\r|]/;
 const cell = (text: string): string => `"${(FORMULA.test(text) ? `'${text}` : text).replaceAll('"', '""')}"`;
 
+/** The last column: how a cost is split, where the columns before it cannot say it. files.ts reads it back. */
+export const KEPT = "Kept by Mini";
+function keptOf(e: Entry, g: Group): string {
+  if (isPayment(e) || (e.split === "equally" && e.paid.length === 1 && !g.people.some((p) => p.name.includes(",")))) return "";
+  const named = (shares: readonly Share[]): [string, number][] => shares.map(([id, n]) => [nameOf(g, id), n]);
+  return cell(JSON.stringify({ paid: named(e.paid), split: e.split, of: named(e.of) }));
+}
+
 /** Every entry as one row, oldest first, with a column for each person: what it did to their balance. The columns add up to the balances. */
 export function toCsv(g: Group, entries: readonly Entry[]): string {
   const { digits } = currencyOf(g.currency), fixed = (n: number): string => toDecimal(n, g.currency).toFixed(digits);
@@ -148,10 +158,10 @@ export function toCsv(g: Group, entries: readonly Entry[]): string {
       e.date, isPayment(e) ? "Payment" : "Cost", cell(isPayment(e) ? "" : e.what), cell(isPayment(e) ? nameOf(g, e.from) : names(e.paid.map(([id]) => id))), cell(isPayment(e) ? nameOf(g, e.to) : names(e.of.map(([id]) => id))),
       fixed(isPayment(e) ? e.amount : worthOf(e, g.currency)), g.currency,
       ...(other && !isPayment(e) ? [toDecimal(e.amount, other.currency).toFixed(currencyOf(other.currency).digits), other.currency, cell(`1 ${other.flipped ? g.currency : other.currency} = ${other.rate} ${other.flipped ? other.currency : g.currency}`)] : ["", "", ""]),
-      cell(e.note ?? ""), ...g.people.map((p) => { const x = effects.find((y) => y.person === p.id); return fixed(x ? x.paid - x.part : 0); }),
+      cell(e.note ?? ""), ...g.people.map((p) => { const x = effects.find((y) => y.person === p.id); return fixed(x ? x.paid - x.part : 0); }), keptOf(e, g),
     ].join(",");
   });
-  const head = ["Date", "Kind", "What", "Paid by", "For", "Amount", "Currency", "Amount as paid", "Currency as paid", "Rate", "Note", ...g.people.map((p) => cell(p.name))].join(",");
+  const head = ["Date", "Kind", "What", "Paid by", "For", "Amount", "Currency", "Amount as paid", "Currency as paid", "Rate", "Note", ...g.people.map((p) => cell(p.name)), KEPT].join(",");
   // A byte-order mark, so a spreadsheet reads accents and currency signs as they are.
   return `\uFEFF${[head, ...rows].join("\r\n")}\r\n`;
 }
@@ -193,7 +203,7 @@ export function balancesScreen(groups: readonly { group: Group; entries: readonl
         actions: [
           { do: "open", title: "Open group", icon: "users", view: "main", params: { group: g.id } },
           // What a team shares is changed in the open app only.
-          ...(g.team ? [] : out.payments).slice(0, LAUNCHER_PAYMENTS).map((p) => ({ do: "run" as const, title: `Paid: ${p.text}`, icon: "check", action: "sharedcosts.payment.add.v1", input: { group: g.id, from: p.from, to: p.to, amount: p.amount }, after: "refresh" as const })),
+          ...(g.team ? [] : out.payments).slice(0, LAUNCHER_PAYMENTS).map((p) => ({ do: "run" as const, title: `Paid: ${p.text}`, icon: "check", action: "sharedcosts.payment.add.v1", input: { group: g.id, from: p.from, to: p.to, amount: p.amount, owed: true }, after: "refresh" as const })),
           ...(g.team?.unread ? [] : [{ do: "copy" as const, title: "Copy who pays whom", icon: "copy", text: summary(g, entries, false, g.team ? g.people.find((p) => p.me)?.name ?? ME : ME, today) }]),
         ],
       };

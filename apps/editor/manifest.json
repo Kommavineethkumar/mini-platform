@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.editor",
   "name": "Editor",
-  "version": "1.14.0",
+  "version": "1.17.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -459,6 +459,11 @@
       "view": "main"
     },
     {
+      "intent": "find.text",
+      "title": "Find in files",
+      "view": "main"
+    },
+    {
       "intent": "share.text",
       "title": "Edit as a draft",
       "view": "main"
@@ -849,7 +854,7 @@
       "key": "labsRunErrors",
       "type": "boolean",
       "title": "Labs: Errors from your last run, in the code",
-      "description": "When a command in Terminal fails and names lines in your files, those lines are marked here, and the status bar says how many errors there are. Press it, or F8, to go from one to the next, also in other files. Point at a mark to read what is wrong. The list behind it puts the command back at its prompt in Terminal, or takes the errors to the Agent. Off by default; also in Settings › Labs.",
+      "description": "When a command in Terminal fails and names lines in your files, those lines are marked here, and the status bar says how many errors there are. Press it, or F8, to go from one to the next, also in other files. Point at a mark to read what is wrong. The list behind it puts the command back at its prompt in Terminal, or takes the errors to the Agent. After a run of tests, each test in a file shows a check or a cross for how it went. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -892,6 +897,13 @@
       "type": "boolean",
       "title": "Labs: Where you left off in the code",
       "description": "When you come back to the Editor after a few hours or on a new day, a small card says where you stopped: the line you edited last, files not committed or not saved, and your pins. Carry on takes you to that line, and one button puts your changes in the Agent's box so it can catch you up. At most once a day. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsBranchWork",
+      "type": "boolean",
+      "title": "Labs: Files for each branch",
+      "description": "When you change branch, the Editor offers the files you had open on it, with the cursor where it was. Files that are not on the branch are left out, and files with unsaved changes always stay open. The branch in the status bar lists your other branches: choose one and the command that changes to it waits in Terminal, for you to start. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

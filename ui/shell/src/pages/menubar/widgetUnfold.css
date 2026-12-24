@@ -5,3 +5,4 @@
 .mb-unf-mark { display: inline-flex; color: var(--faint); transition: transform var(--dur-fast) var(--ease); }
 .mb-unf-mark[data-open] { transform: rotate(180deg); }
 :root[data-motion="reduced"] .mb-unf-mark { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .mb-unf-mark { transition: none; } }

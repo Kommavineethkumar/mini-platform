@@ -256,7 +256,8 @@ shell test suite.
   behind it ("Because your schedule has Work on weekdays 9:00 to 18:00.", "Because you chose it at 9:12. It stays until
   Friday 18:00, when your schedule brings Weekend."), and a quiet line in the first empty pane.
 - The schedule asks first: when a season's time comes the chip, the empty pane and one toast offer it ("It is Friday
-  18:10. Your schedule has Weekend on Fridays from 18:00.") with Change and Not now (Not now holds for that stretch). The
+  18:10. Your schedule has Weekend on Fridays from 18:00.") with Change and Not now (Not now holds for that stretch).
+  While the start page shows another suggestion, the chip's own words hold the offer back and its menu still has it. The
   person can let it change without asking; it then changes and says so, with Go back. A season chosen by hand, or gone
   back to, holds until the schedule's next change. Nothing is offered or changed while locked or presenting.
 - Changing season: the room through `enterRoom` (one undo step, old views parked, not closed), the pins through

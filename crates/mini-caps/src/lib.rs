@@ -12,6 +12,8 @@ pub use roots::file_within;
 pub mod agent_cli;
 pub mod agent_status;
 pub mod condense;
+pub mod confine;
+pub mod runtimes;
 mod docs;
 pub mod fg_proc;
 pub mod fs;
@@ -21,6 +23,7 @@ pub mod kv;
 pub mod model;
 pub mod net;
 pub mod notify;
+pub mod notify_live;
 pub mod process;
 pub mod pty;
 #[cfg(unix)]
@@ -36,12 +39,13 @@ pub mod totp;
 pub mod translate;
 mod vault_cap;
 mod veil;
+pub mod web_pdf;
 
 use mini_contract::Capability;
 use std::sync::Arc;
 
 /// All capabilities implemented here: `storage.kv`, `host.fs`, `host.git`, `host.pty`, `host.process`, `net.fetch`,
-/// `vault`, `model`, `condense`, `notify` and `speech`. (`host.webview` lives in `mini-desktop`.)
+/// `vault`, `model`, `condense`, `notify`, `speech` and `web.pdf`. (`host.webview` lives in `mini-desktop`.)
 pub fn default_capabilities() -> Vec<Arc<dyn Capability>> {
     // `condense` shortens text through the same model capability (one provider choice, one set of run limits).
     let model = Arc::new(model::ModelCap::default());
@@ -58,6 +62,7 @@ pub fn default_capabilities() -> Vec<Arc<dyn Capability>> {
         Arc::new(condense::CondenseCap::new(model)),
         Arc::new(notify::NotifyCap),
         Arc::new(speech::SpeechCap::default()),
+        Arc::new(web_pdf::WebPdfCap),
     ]
 }
 

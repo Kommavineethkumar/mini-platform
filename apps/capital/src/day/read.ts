@@ -28,7 +28,7 @@ export const HOUR_MS = 3600000;
 const DAY_LONG_MS = 20 * HOUR_MS;
 
 /** `title` is "" for an event only the person can see: Schedule sends its time and no words. */
-export interface DayEvent { title: string; start: number; end: number }
+export interface DayEvent { title: string; start: number; end: number; /** A meeting: an Only me event has nobody else in it, so it never is one. */ meeting?: true }
 
 /** The events of `schedule.events.list.v1`, soonest first, without those Schedule says are not the person's; none when the answer is not one. */
 export function readEvents(out: unknown): DayEvent[] {
@@ -37,7 +37,7 @@ export function readEvents(out: unknown): DayEvent[] {
   return events.flatMap((x): DayEvent[] => {
     const e = rec(x), start = localTime(e?.start), end = localTime(e?.end);
     if (!e || (e.mine ?? e.yours) === false || start === null || end === null || end <= start || end - start >= DAY_LONG_MS) return [];
-    return [{ title: e.busy === true ? "" : line(e.title), start, end }];
+    return [{ title: e.busy === true ? "" : line(e.title), start, end, ...(e.kind === "meeting" && e.private !== true ? { meeting: true as const } : {}) }];
   }).sort((a, b) => a.start - b.start || a.end - b.end);
 }
 

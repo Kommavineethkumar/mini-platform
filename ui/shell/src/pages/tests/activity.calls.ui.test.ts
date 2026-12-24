@@ -46,10 +46,10 @@ const page = async (open?: string) => {
 const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === text);
 
 describe("Activity as the call stream (Copy as call)", () => {
-  it("with the lab off, nothing changes: no Show calls, no line, no origin, and the catalog is not read", async () => {
+  it("with the lab off, nothing changes: no Show commands, no line, no origin, and the catalog is not read", async () => {
     noteWindowCall("inv_e1");
     const { actions } = await page("e1");
-    expect(button("Show calls")).toBeUndefined();
+    expect(button("Show commands")).toBeUndefined();
     expect(document.querySelector("[data-testid='activity-call']")).toBeNull();
     expect(document.querySelector("[data-call-origin]")).toBeNull();
     expect(actions).not.toHaveBeenCalled();
@@ -87,17 +87,17 @@ describe("Activity as the call stream (Copy as call)", () => {
     expect(document.querySelector("[data-testid='activity-call']")).toBeNull();
   });
 
-  it("Show calls writes each action call's line under it in the list and runs nothing; pressing again hides them", async () => {
+  it("Show commands writes each action call's line under it in the list and runs nothing; pressing again hides them", async () => {
     labCopyCall.value = true;
     const { invoke } = await page();
     expect(document.querySelectorAll("[data-testid='activity-call-line']").length).toBe(0);
-    act(() => { button("Show calls")?.click(); });
+    act(() => { button("Show commands")?.click(); });
     await flush();
     expect(callsToggled.value).toBe(true);
     const lines = [...document.querySelectorAll("[data-testid='activity-call-line']")].map((x) => x.textContent);
     expect(lines).toEqual([`mini call notes.tag.v1 '{"note":"<note>","color":"<red|blue>"}'`, `mini call notes.tag.v1 '{"note":"<note>","color":"<red|blue>"}'`]);
-    expect(button("Hide calls")?.getAttribute("aria-pressed")).toBe("true");
-    act(() => { button("Hide calls")?.click(); });
+    expect(button("Hide commands")?.getAttribute("aria-pressed")).toBe("true");
+    act(() => { button("Hide commands")?.click(); });
     await flush();
     expect(document.querySelectorAll("[data-testid='activity-call-line']").length).toBe(0);
     expect(invoke).not.toHaveBeenCalled();

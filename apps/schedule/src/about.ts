@@ -17,7 +17,7 @@ export const MAX_TASKS = 100;
 export const AHEAD_DAYS = 366;
 export const PER_TASK = 10;
 
-export interface PlannedEvents { events: { task: string; eventId: string; start: string; end: string }[]; incomplete?: boolean }
+export interface PlannedEvents { events: { task: string; eventId: string; start: string; end: string }[]; incomplete?: boolean; /** "Time for your dates" (Labs) is on: the app may offer to set time aside for its own dates. */ dates?: true }
 
 /** Who is asking, as the host says it (never as the input says it). */
 export interface Asker { kind: string; appId?: string | undefined }
@@ -86,12 +86,24 @@ export function plannedToday(events: Stored[], now: number, incomplete = false):
 
 // ------------------------------------------------------------------ in the event's dialog
 
-/** The apps whose tasks an event can open, as a person says their names. An event for any other app says nothing about it. */
-const APPS: Record<string, string> = { [BOARD_APP]: "Board" };
+/** The apps whose things an event can open, as a person says them. An event for any other app but Reader says nothing about it. */
+export const CANVAS_APP = "dev.mini.canvas";
+const APPS: ReadonlyMap<string, { thing: string; name: string }> = new Map([[BOARD_APP, { thing: "task", name: "Board" }], [CANVAS_APP, { thing: "note", name: "Canvas" }]]);
+
+/** What the event was set aside for, in one word: "task", "note" for a shape on a Canvas board, or "PDF" for one Reader made. */
+export const aboutThing = (about: Pick<EventAbout, "app"> | undefined): string => (about?.app === READER_APP ? "PDF" : about && APPS.get(about.app)?.thing) ?? "task";
+
+/** Reader's events are for several things, told apart by how their id begins (`<what>:<id>`). One not known here says nothing. */
+const READER_APP = "dev.mini.reader";
+const FROM_READER: Record<string, string> = { pass: "For words in Reader:", sit: "For reading in Reader:" };
 
 export const aboutSaid = (about: EventAbout | undefined): string | null => {
-  const app = about && APPS[about.app];
-  return app ? `For a task on ${app}:` : null;
+  if (about?.app === READER_APP) {
+    const what = about.task.slice(0, Math.max(0, about.task.indexOf(":")));
+    return Object.hasOwn(FROM_READER, what) ? FROM_READER[what] ?? null : null;
+  }
+  const app = about && APPS.get(about.app);
+  return app ? `For a ${app.thing} on ${app.name}:` : null;
 };
 
 /** The Board task a block of time is for, or null. */

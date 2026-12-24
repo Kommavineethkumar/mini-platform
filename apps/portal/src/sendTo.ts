@@ -47,7 +47,7 @@ export function sentItemOf(m: Pick<ChatMessage, "body" | "notice"> & { origin?: 
 }
 
 /** The same message with its words only, for the thread and the list. Anything else comes back as it is. */
-export function asRead<T extends ChatMessage>(m: T): T {
+export function asRead<T extends Pick<ChatMessage, "body" | "notice">>(m: T): T {
   const item = sentItemOf(m);
   return item ? { ...m, body: item.text } : m;
 }

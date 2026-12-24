@@ -360,13 +360,13 @@ describe("kept.items is read-only and asks nothing", () => {
     const m = manifest as { actions: { id: string }[]; provides?: unknown };
     const by = (id: string) => m.actions.find((a) => a.id === id);
     const base = by("browser.bookmarks.list.v1");
-    for (const id of ["browser.kept.list.v1", "browser.kept.about.v1"]) {
+    for (const id of ["browser.kept.list.v1", "browser.kept.about.v1", "browser.kept.item.v1"]) {
       expect(by(id), id).toMatchObject({ sideEffect: "none", handler: "worker" });
       expect(Object.keys(must(by(id), id)).sort()).toEqual(Object.keys(must(base, "the bookmarks list")).sort());
       expect(Object.keys(worker)).toContain(id);
     }
-    expect(m.provides).toEqual([{ id: "kept.items", version: "1.0.0", features: ["list", "about"] }]);
-    expect(m.actions.slice(-2).map((a) => a.id)).toEqual(["browser.kept.list.v1", "browser.kept.about.v1"]);
+    expect(m.provides).toEqual([{ id: "kept.items", version: "1.2.0", features: ["list", "about", "item"] }]);
+    expect(m.actions.slice(-3).map((a) => a.id)).toEqual(["browser.kept.list.v1", "browser.kept.about.v1", "browser.kept.item.v1"]);
     expect(checkManifest(m)).toEqual([]);
   });
 

@@ -111,7 +111,7 @@ describe("keeping one of your own together", () => {
   });
   it("tells you when somebody cheered you on, in the list and on the page", async () => {
     await run("habits.add.v1", { name: "Read" });
-    await open(); await press("More for Read"); await press("Keep it together"); await press("Keep it together"); await press("Read, done today");
+    await open(); await press("More for Read"); await press("Keep it together"); await press("Keep it together"); await press("Read, today");
     const id = team.entries().find((e) => e.id.startsWith("h:"))?.id.slice(2) ?? "";
     act(() => { team.put("asha", `m:${id}:t1:asha`, { name: "Asha", since: "2026-12-01", done: [] }); });
     await settle();
@@ -180,7 +180,7 @@ describe("a goal for the week", () => {
 
   it("is offered with others only, starts a little under everything, and counts all of you", async () => {
     await start(["2026-12-22"]);
-    await press("Set a goal for the week");
+    await press("More"); await press("Set a goal for the week");
     expect(field().value).toBe("11");
     expect(dialog()).toContain("If both of you do it every time, that is 14.");
     await type("3"); await press("Save goal");
@@ -205,17 +205,89 @@ describe("a goal for the week", () => {
   it("can be changed and removed, says when it was not saved, and goes with the habit", async () => {
     team.put("asha", "g:r1", { times: 5 });
     await start([]);
-    await press("Change goal"); await type("0"); await press("Save goal");
+    await press("More"); await press("Change goal"); await type("0"); await press("Save goal");
     expect(dialog()).toContain("Choose a whole number from 1 to 999.");
     team.state.refuse = new Error("no"); await type("6"); await press("Save goal");
     expect(dialog()).toContain("Your goal was not saved. Try again.");
     team.state.refuse = undefined; await press("Save goal");
     expect(goal()).toEqual({ times: 6 });
-    await press("Change goal"); await press("Remove goal");
+    await press("More"); await press("Change goal"); await press("Remove goal");
     expect(goal()).toBeUndefined();
     act(() => { team.put("asha", "g:r1", { times: 4 }); team.drop("m:r1:t1:asha"); }); await settle();
     await press("More"); await press("Stop keeping it together");
     expect(team.entries()).toEqual([]);
+  });
+});
+
+describe("a last day", () => {
+  const end = () => team.entries().find((e) => e.id === "u:r1")?.value, field = () => document.querySelector<HTMLInputElement>("[role=dialog] input") as HTMLInputElement;
+  const type = async (v: string) => { await act(async () => { field().value = v; field().dispatchEvent(new Event("input", { bubbles: true })); }); };
+  const start = async (o: object = {}) => {
+    asha(); team.put("asha", "m:r1:t1:asha", { name: "Asha", since: "2026-12-01", done: ["2026-12-22"], ...o });
+    await run("habits.add.v1", { name: "Read" }); await run("habits.tick.v1", { name: "Read" });
+    await open(); await press("Keep Read too"); await press("Keep it too"); await press("Read, ");
+  };
+
+  it("is agreed by anyone who keeps it, adds up what you all do, and can be changed and removed", async () => {
+    await start(); await press("More"); await press("Set a last day");
+    expect(field().value).toBe("2027-01-23");
+    await type(TODAY); await press("Save last day"); expect(dialog()).toContain("Choose a day that is still to come.");
+    await type("2028-02-01"); await press("Save last day"); expect(dialog()).toContain("Choose a day within a year."); expect(end()).toBeUndefined();
+    await type("2026-12-31"); team.state.refuse = new Error("no"); await press("Save last day"); expect(dialog()).toContain("It was not saved. Try again.");
+    team.state.refuse = undefined; await press("Save last day"); expect(dialog()).toBe("");
+    expect(end()).toEqual({ from: TODAY, until: "2026-12-31" }); expect(mine()?.sum).toEqual({ from: TODAY, days: 1 });
+    expect(text(".with-end")).toContain("Until Thursday 31 December, 7 days left. Done once between you so far.");
+    await run("habits.tick.v1", { name: "Read", done: false }); await emit("storage.changed", { appId: "dev.mini.habits" }); expect(mine()?.sum).toEqual({ from: TODAY, days: 0 }); expect(text(".with-end")).not.toContain("Done");
+    await press("More"); await press("Change last day"); await type("2027-01-10"); await press("Save last day"); expect(end()).toEqual({ from: TODAY, until: "2027-01-10" });
+    await press("Back"); expect(text(".habit-note")).toContain("with Asha, until 10 January"); await press("Read, ");
+    await press("More"); await press("Change last day"); await press("Remove last day"); expect(end()).toBeUndefined(); expect(mine()?.sum).toBeUndefined(); await press("More"); expect(names()).toContain("Set a last day");
+  });
+  it("says what it came to once it is over, never whose part was small, and goes on with one press", async () => {
+    team.put("asha", "u:r1", { from: "2026-12-10", until: "2026-12-23" });
+    await start({ sum: { from: "2026-12-10", days: 12 } });
+    expect(text(".with-end")).toContain("Done 12 times between you. You kept it together until Wednesday 23 December."); expect(document.body.textContent).not.toMatch(/missed|only|0 times/i);
+    await press("Keep it going"); expect(end()).toBeUndefined(); expect(root.querySelector(".with-end")).toBeNull();
+    await press("Undo"); expect(end()).toEqual({ from: "2026-12-10", until: "2026-12-23" });
+    await press("Set a new last day"); expect(names()).not.toContain("Remove last day"); await type("2026-12-30"); await press("Save last day");
+    expect(end()).toEqual({ from: "2026-12-10", until: "2026-12-30" }); expect(text(".with-end")).toContain("Done 13 times between you so far.");
+  });
+  it("is said to someone who may keep it too", async () => {
+    asha(); team.put("asha", "u:r1", { from: "2026-12-10", until: "2026-12-31" });
+    await open(); expect(text(".others")).toContain("Asha keeps it, until 31 December");
+    await press("Keep Read too"); expect(dialog()).toContain("Asha keeps it until 31 December. You can go on after that.");
+  });
+});
+
+describe("a time to do it together", () => {
+  const AT = new Date(2026, 11, 24, 17, 30).getTime();
+  const entry = (id: string) => team.entries().find((e) => e.id === id)?.value, plain = (sel?: string) => text(sel).replace(/\s?[AP]M/g, "").replace("17:", "5:");
+  const type = async (label: string, v: string) => { const f = [...document.querySelectorAll<HTMLInputElement>("[role=dialog] input")].find((x) => (x.labels?.[0]?.textContent ?? "").includes(label)) as HTMLInputElement; await act(async () => { f.value = v; f.dispatchEvent(new Event("input", { bubbles: true })); }); };
+  const confirm = async (name: string) => { await act(async () => { [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].find((b) => nameOf(b) === name)?.click(); }); await settle(); };
+  const start = async () => { asha(); await run("habits.add.v1", { name: "Read" }); await open(); await press("Keep Read too"); await press("Keep it too"); await press("Read, "); };
+
+  it("is suggested to those who keep it too, changed and called off by who suggested it, and offers to tell them", async () => {
+    await start(); await press("Suggest a time");
+    expect(dialog()).toContain("Do Read together"); expect(dialog()).toContain("People in Studio see it in Habits, on their own clock.");
+    await type("Time", "08:00"); await confirm("Suggest it"); expect(dialog()).toContain("Choose a time that is still to come.");
+    await type("Time", "17:30"); await type("Day", "2027-01-20"); await confirm("Suggest it"); expect(dialog()).toContain("Choose a day within a week."); expect(entry("t:r1:me1")).toBeUndefined();
+    await type("Day", TODAY); await type("Where", "  The library "); team.state.refuse = new Error("no"); await confirm("Suggest it"); expect(dialog()).toContain("It was not saved. Try again.");
+    team.state.refuse = undefined; await confirm("Suggest it"); expect(dialog()).toBe("");
+    expect(entry("t:r1:me1")).toEqual({ at: AT, place: "The library" });
+    expect(plain(".with-news")).toContain("Today at 5:30The libraryYou suggested it."); expect(names()).not.toContain("Suggest a time");
+    expect(document.body.textContent).toContain("Asha can see it in Habits."); await press("Tell them now"); expect(fake.asked).toBe(1);
+    act(() => { team.put("asha", "i:r1:me1:asha", { at: AT }); }); await settle(); expect(text(".with-news")).toContain("You suggested it, and Asha is in.");
+    await press("Change the time"); expect(dialog()).toContain("With another time, Asha can say again whether they are in."); await confirm("Call it off");
+    expect(entry("t:r1:me1")).toBeUndefined(); expect(names()).toContain("Suggest a time");
+  });
+  it("is answered with one press and back, on the page, and stands in the list", async () => {
+    await start(); act(() => { team.put("asha", "t:r1:asha", { at: AT }); }); await settle();
+    await press("Count me in"); expect(entry("i:r1:asha:me1")).toEqual({ at: AT }); expect(text(".with-news")).toContain("Asha suggested it, and you are in."); expect(plain("[role=status]")).toContain("You are in, today at 5:30.");
+    await press("Back"); expect(plain(".habit-note")).toContain("together today at 5:30 with Asha"); await press("Read, ");
+    await press("I cannot come"); expect(entry("i:r1:asha:me1")).toBeUndefined(); expect(text(".with-news")).toContain("Asha suggested it."); expect(document.body.textContent).not.toMatch(/not coming|declined/i);
+  });
+  it("is only read by somebody who may only look, and not offered while nobody else keeps it", async () => {
+    await run("habits.add.v1", { name: "Read" }); await open(); await press("Read, "); await press("More"); await press("Keep it together"); await press("Keep it together");
+    expect(names()).not.toContain("Suggest a time"); await press("More"); expect(names()).not.toContain("Set a goal for the week");
   });
 });
 
@@ -293,7 +365,7 @@ describe("when the workspace cannot be reached", () => {
     await act(async () => { team.setStatus("offline"); }); await settle();
     expect(text(".with")).toContain("Studio cannot be reached right now, so this may be behind.");
     const before = team.state.writes.length;
-    await press("Read, done today");
+    await press("Read, today");
     expect(team.state.writes).toHaveLength(before);
     await act(async () => { team.setStatus("live"); }); await settle();
     expect(mine()?.done).toEqual([TODAY]);

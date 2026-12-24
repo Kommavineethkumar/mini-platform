@@ -55,8 +55,8 @@ async function type(label: string, value: string) {
   return el;
 }
 const key = async (el: Element | null, k: string, more: KeyboardEventInit = {}) => { await act(async () => { el?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...more })); }); await settle(20); };
-const text = () => root.textContent?.replace(/\u00a0/g, " ") ?? "";
-const part = (title: string) => root.querySelector(`section[aria-label="${title}"]`)?.textContent?.replace(/\u00a0/g, " ") ?? "";
+const text = () => root.textContent?.replace(/\u00a0/g, " ").replaceAll(" · , ", " · ") ?? "";
+const part = (title: string) => root.querySelector(`section[aria-label="${title}"]`)?.textContent?.replace(/\u00a0/g, " ").replaceAll(" · , ", " · ") ?? "";
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 const save = async () => { await act(async () => { dialog()?.querySelector<HTMLElement>(".btn.primary")?.click(); }); await settle(20); };
 const focused = () => nameOf(document.activeElement ?? root);
@@ -166,13 +166,13 @@ describe("the plan", () => {
   it("adds line after line under a day, by keyboard", async () => {
     await mount({ trip: await tuscany() });
     expect(text()).toContain("Press Add beside a day");
-    await press("Add to Sat 15 May");
-    await type("Add to Sat 15 May", "13:00 lunch"); await key(document.activeElement, "Enter");
+    await press("Add to Saturday 15 May");
+    await type("Add to Saturday 15 May", "13:00 lunch"); await key(document.activeElement, "Enter");
     expect(document.activeElement?.tagName).toBe("INPUT");
-    await type("Add to Sat 15 May", "9:30 train to Pisa"); await key(document.activeElement, "Enter");
-    expect(part("Sat 15 May")).toMatch(/09:30Train to Pisa.*13:00Lunch/);
+    await type("Add to Saturday 15 May", "9:30 train to Pisa"); await key(document.activeElement, "Enter");
+    expect(part("Saturday 15 May")).toMatch(/09:30Train to Pisa.*13:00Lunch/);
     await key(document.activeElement, "Escape");
-    expect(focused()).toBe("Add to Sat 15 May");
+    expect(focused()).toBe("Add to Saturday 15 May");
     expect(document.querySelector("input")).toBeNull();
   });
   it("moves an item by menu, by keyboard and to Ideas, with a way back", async () => {
@@ -180,18 +180,18 @@ describe("the plan", () => {
     await run("trips.plan.add.v1", { trip: id, text: "Uffizi", day: "2027-05-15" });
     await mount({ trip: id });
     await press("More for Uffizi"); await press("Move to Sun 16 May");
-    expect(part("Sun 16 May")).toContain("Uffizi");
+    expect(part("Sunday 16 May")).toContain("Uffizi");
     expect(focused()).toBe("Uffizi");
     await key(document.activeElement, "ArrowUp", { altKey: true });
-    expect(part("Sat 15 May")).toContain("Uffizi");
+    expect(part("Saturday 15 May")).toContain("Uffizi");
     await press("More for Uffizi"); await press("Move to another day…"); await press("Fri 21 May");
-    expect(part("Fri 21 May")).toContain("Uffizi");
+    expect(part("Friday 21 May")).toContain("Uffizi");
     await press("More for Uffizi");
     expect(has("Move to Sat 22 May")).toBe(false);
     await press("Move to Ideas");
     expect(part("Ideas")).toContain("Uffizi");
     await press("Undo"); // the newest message is on top
-    expect(part("Fri 21 May")).toContain("Uffizi");
+    expect(part("Friday 21 May")).toContain("Uffizi");
   });
   it("edits in a form, and gives the keyboard to the next row after a delete", async () => {
     const id = await tuscany();
@@ -200,19 +200,19 @@ describe("the plan", () => {
     await press("10:00Uffizi");
     await type("Note", "Door 1"); await type("Time", "11:00");
     await save();
-    expect(part("Sat 15 May")).toContain("11:00UffiziDoor 1");
+    expect(part("Saturday 15 May")).toContain("11:00UffiziDoor 1");
     await press("More for Uffizi"); await press("Delete");
-    expect(part("Sat 15 May")).not.toContain("Uffizi");
+    expect(part("Saturday 15 May")).not.toContain("Uffizi");
     expect(focused()).toBe("More for Lunch");
   });
   it("opens at today while the trip is on, with the days before it folded", async () => {
     const id = await tuscany("2027-05-03", "2027-05-08");
     await run("trips.plan.add.v1", { trip: id, text: "Arrive", day: "2027-05-03" });
     await mount({ trip: id });
-    expect(part("Wed 5 May")).toContain("Today");
+    expect(part("Wednesday 5 May")).toContain("Today");
     const fold = button("2 earlier days");
     expect(fold.getAttribute("aria-expanded")).toBe("false");
-    expect(root.querySelector('section[aria-label="Mon 3 May"]')?.closest("[hidden]")).not.toBeNull();
+    expect(root.querySelector('section[aria-label="Monday 3 May"]')?.closest("[hidden]")).not.toBeNull();
   });
   it("keeps what falls outside new dates, and offers to move it", async () => {
     const id = await tuscany();
@@ -224,7 +224,7 @@ describe("the plan", () => {
     expect(part("Outside these dates")).toContain("Lucca20 May");
     expect(document.body.textContent).toContain("Outside the new dates: 1 thing");
     await press("Move Lucca to another day"); await press("Mon 17 May");
-    expect(part("Mon 17 May")).toContain("Lucca");
+    expect(part("Monday 17 May")).toContain("Lucca");
     expect(text()).not.toContain("Outside these dates");
   });
   it("takes the plan along when the whole trip moves, and says so first", async () => {
@@ -237,14 +237,14 @@ describe("the plan", () => {
     expect(field("Last day").value).toBe("2027-06-04"); // as long as it was
     expect(dialog()?.textContent).toContain("1 thing on the plan goes 14 days later. Bookings keep their dates.");
     await save();
-    expect(part("Sat 29 May")).toContain("10:15Train");
+    expect(part("Saturday 29 May")).toContain("10:15Train");
     await press("Undo");
-    expect(part("Sat 15 May")).toContain("10:15Train");
+    expect(part("Saturday 15 May")).toContain("10:15Train");
     // One day more in front is not another trip: the plan stays, unless the person says so.
     await press("More"); await press("Edit trip…"); await type("First day", "2027-05-13");
     expect(dialog()?.querySelector<HTMLInputElement>("input[type=checkbox]")?.checked).toBe(false);
     await save();
-    expect(part("Sat 15 May")).toContain("10:15Train");
+    expect(part("Saturday 15 May")).toContain("10:15Train");
   });
   it("copies the plan as text, with codes only when ticked", async () => {
     const id = await tuscany();
@@ -266,7 +266,7 @@ describe("the plan", () => {
     expect(field("First day").value).toBe("2027-05-14");
     await save();
     expect(text()).toContain("In 9 days · 14 to 16 May");
-    expect(part("Sat 15 May")).toContain("Uffizi");
+    expect(part("Saturday 15 May")).toContain("Uffizi");
   });
 });
 
@@ -284,7 +284,7 @@ describe("bookings", () => {
     expect(copied).toEqual(["HX7K2P"]);
     expect(button("Copy the code of Hotel Giotto").textContent).toBe("Copied");
     await act(async () => [...document.querySelectorAll<HTMLElement>('[role="tab"]')][0]?.click()); await settle(20);
-    expect(part("Fri 14 May")).toContain("Booking · Check in · Code HX7K2P");
+    expect(part("Friday 14 May")).toContain("Booking · Check in · Code HX7K2P");
     expect(has("More for Hotel Giotto")).toBe(false);
     await press("15:00Hotel Giotto");
     expect(focused()).toBe("Hotel Giotto");
@@ -341,7 +341,7 @@ describe("packing", () => {
     await press("Beach");
     await press("Add 3");
     expect(text()).toMatch(/0 of 3\d packed/);
-    expect(part("Clothes")).toContain("Underwear, × 8");
+    expect(part("Clothes")).toContain("Underwear, 8× 8");
     expect(part("Clothes")).toContain("Swimwear");
     await press("Undo");
     expect(text()).toContain("Nothing on the packing list yet");
@@ -368,7 +368,7 @@ describe("packing", () => {
     await mount({ trip: await tuscany(), tab: "packing" });
     await press("Write my own");
     await type("Add to Clothes", "3 socks"); await key(document.activeElement, "Enter");
-    expect(part("Clothes")).toContain("Socks, × 3");
+    expect(part("Clothes")).toContain("Socks, 3× 3");
     await type("Add to Clothes", "Socks"); await key(document.activeElement, "Enter");
     expect(part("Clothes")).toContain("“Socks” is on the list already.");
     expect(field("Add to Clothes").value).toBe("Socks");
@@ -391,6 +391,54 @@ describe("packing", () => {
     expect(dialog()?.textContent).toContain("Beach week2 things");
     await press("Add the list");
     expect(text()).toContain("0 of 2 packed");
+  });
+});
+
+describe("calendar files", () => {
+  const FILE = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a@x\r\nDTSTART:20270515T093000\r\nSUMMARY:Flight TP 12 Lisbon to Pisa\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:b@x\r\nDTSTART;VALUE=DATE:20270516\r\nSUMMARY:Market\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+  const choose = async (content: string, name = "trip.ics") => {
+    const input = document.querySelector<HTMLInputElement>("input[type=file]");
+    Object.defineProperty(input, "files", { configurable: true, value: [new File([content], name)] });
+    await act(async () => { input?.dispatchEvent(new Event("change", { bubbles: true })); });
+    await settle(20);
+  };
+  it("makes a trip from a file on the empty screen, opens it, and goes back to the list with Undo", async () => {
+    await mount();
+    await press("Import it");
+    await choose(FILE);
+    expect(dialog()?.textContent).toContain("1 booking and 1 thing on the plan to add.");
+    await press("Add 2 things");
+    expect(dialog()).toBeNull();
+    expect(text()).toContain("Trip in May 2027");
+    expect(text()).toContain("Flight TP 12 Lisbon to Pisa");
+    await press("Undo");
+    expect(text()).toContain("Where to next?");
+    expect(document.body.textContent).toContain("Took back the trip “Trip in May 2027”.");
+    await settle(120);
+    expect(document.body.textContent).not.toContain("not there any more");
+  });
+  it("adds to the open trip, and takes it back later from the window", async () => {
+    await mount({ trip: await tuscany() });
+    await press("More"); await press("Import a calendar file");
+    await choose("hello", "a.txt");
+    expect(dialog()?.textContent).toContain("This is not a calendar file.");
+    await choose(FILE);
+    await press("Add 2 things");
+    expect(text()).toContain("Market");
+    await press("More"); await press("Import a calendar file"); await press("Take them back");
+    expect(text()).not.toContain("Market");
+  });
+  it("exports with the codes left out until they are asked for", async () => {
+    const trip = await tuscany();
+    await run("trips.booking.add.v1", { trip, type: "stay", title: "Hotel", from: "2027-05-14", code: "HX7K2P" });
+    await mount({ trip });
+    await press("More"); await press("Export trip");
+    expect(dialog()?.querySelector<HTMLInputElement>("input[type=checkbox]")?.checked).toBe(false);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    await save();
+    expect(click).toHaveBeenCalledOnce();
+    click.mockRestore();
+    expect(document.body.textContent).toContain("Exported Tuscany.ics");
   });
 });
 
@@ -471,6 +519,7 @@ describe("Shared costs", () => {
     expect(text()).toContain("You get back €40");
     expect(text()).toContain("Only you see these costs");
     expect(part("Latest")).toContain("Dinner");
+    expect(root.querySelector('section[aria-label="Latest"] h2')).not.toBeNull();
     expect(text()).not.toMatch(/Rent|€900/);
     await press("Add a cost"); expect(tripAsked(asked())?.cost).toEqual({ what: "" });
     await press("Open in Shared costs"); expect(asked()).toEqual({ group: group.id });
@@ -546,7 +595,7 @@ describe("what moves", () => {
     expect(new Set(before).size).toBe(3);
     const was = row();
     await press("More for Climb the tower"); await press("Move to Sat 15 May");
-    expect(part("Sat 15 May")).toContain("Climb the tower");
+    expect(part("Saturday 15 May")).toContain("Climb the tower");
     expect(row()).toBe(was);
   });
   it("leaves the trips on screen while one is read, and settles it into place", async () => {

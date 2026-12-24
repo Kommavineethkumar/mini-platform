@@ -495,6 +495,8 @@ pub struct HostState {
     pub frame_source: std::sync::OnceLock<std::sync::Weak<crate::engines::chromium::Chromium>>,
     /// Finished downloads the person may keep a copy of in the workspace's folder (engines/kept_downloads.rs).
     pub kept_downloads: crate::engines::kept_downloads::KeptDownloads,
+    /// Helpers apps keep running (service.rs).
+    pub services: Arc<crate::service::Services>,
     /// Ids of requests that changed status (decided or expired).
     pub decided: broadcast::Sender<String>,
     pub caps: HashMap<String, Arc<dyn Capability>>,
@@ -542,8 +544,12 @@ pub struct HostState {
     pub widgets: crate::widgetrt::Hub,
     /// Services and background tasks: triggers, runs, budgets (bgwork.rs).
     pub bgwork: crate::bgwork::Hub,
+    /// The folders whose new files start a schedule (schedule/watching.rs).
+    pub watching: crate::schedule::Watching,
     /// Proactive top-bar activities: rate limits and what is live (proactive.rs, AK18).
     pub proactive: crate::proactive::Hub,
+    /// The live entries that are up, for a shell that starts or comes back (live_entries.rs).
+    pub live_entries: crate::live_entries::Hub,
     /// Remote control plane, shell mirror and mobile/relay pairing (`dev.mini.remote`, remote.rs).
     pub remote: crate::remote::Hub,
     pub event_sync_started: std::sync::atomic::AtomicBool,
@@ -606,6 +612,8 @@ impl HostState {
         ) {
             self.token_changed.notify_waiters();
         }
+        // Before it is sent, so whoever hears of a change finds it in the list too; and also when nobody listens.
+        self.live_entries.hear(&event);
         let has_wire = self.wire.has_receivers();
         let has_events = self.events.receiver_count() > 0;
         if !has_wire && !has_events {

@@ -1,6 +1,6 @@
 // "Words it gets wrong": the offer to remember a correction, above Recent, and the list with a line to add one, in Settings. In a team's
 // workspace the list there has two parts, the person's own and the ones the team shares, and one of theirs can be shared.
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Dialog, Icon, IconButton, Skeleton, Toggle, Waiting } from "@mini/kit";
 import { cleanFix, wordProblem, type TeamWord } from "../core/teamWords";
 import { FIX_TEXT_MAX, FIXES_MAX, wordKey, type WordFix } from "../core/wordFixes";
@@ -44,6 +44,8 @@ export function WordFixSettings({ fixes, team: t }: { fixes: WordFixes; /** The 
   const [done, setDone] = useState<WordFix | null>(null);
   useEffect(() => { if (done && (!document.activeElement || document.activeElement === document.body)) form.current?.closest("section")?.querySelector<HTMLElement>(`[data-heard="${CSS.escape(done.from)}"] button`)?.focus(); }, [done]);
   const team = t?.canWrite ? t.team : null;
+  // The question names one team: it does not go on over another.
+  useLayoutEffect(() => setSharing(null), [t?.team]);
   /** Shared already, by anyone, for this heard word: mine can go again with a new spelling. */
   const canShare = (f: WordFix) => { const s = t?.list.find((w) => wordKey(w.from) === wordKey(cleanFix(f).from)); return !!team && (!s || (s.mine && s.to !== cleanFix(f).to)); };
   const share = (f: WordFix) => { const why = wordProblem(cleanFix(f)); setMsg(why ?? ""); if (!why) setSharing(cleanFix(f)); };

@@ -520,6 +520,8 @@ pub enum ShellIpc {
     MenubarFiles,
     /// `{type:"menubar.picture.settings"}`: open the list where the system lets Mini record the screen.
     MenubarPictureSettings,
+    /// `{type:"menubar.picture.lab", on}`: the main window says how the switch for screen pictures on Windows stands (Labs).
+    MenubarPictureLab { on: bool },
     /// `{type:"menubar.action", op, params?}`: execute a quick action from the menu bar popover.
     MenubarAction { op: String, params: Option<Value> },
     /// `{type:"glance", model}`: the main shell's summary of what Mini is doing, for the menu bar popover and the notch island.
@@ -647,6 +649,7 @@ pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
         | ShellIpc::MenubarUnfolded
         | ShellIpc::MenubarPicture { .. }
         | ShellIpc::MenubarPictureSettings
+        | ShellIpc::MenubarPictureLab { .. }
         | ShellIpc::MenubarFiles
         | ShellIpc::MenubarAction { .. }
         | ShellIpc::IslandReady
@@ -724,6 +727,7 @@ pub fn kind_of(msg: &ShellIpc) -> &'static str {
         ShellIpc::MenubarUnfolded => "menubar.unfolded",
         ShellIpc::MenubarPicture { .. } => "menubar.picture",
         ShellIpc::MenubarPictureSettings => "menubar.picture.settings",
+        ShellIpc::MenubarPictureLab { .. } => "menubar.picture.lab",
         ShellIpc::MenubarFiles => "menubar.files",
         ShellIpc::MenubarAction { .. } => "menubar.action",
         ShellIpc::Glance { .. } => "glance",
@@ -1323,6 +1327,7 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             Ok(ShellIpc::MenubarPicture { want })
         }
         Some("menubar.picture.settings") => Ok(ShellIpc::MenubarPictureSettings),
+        Some("menubar.picture.lab") => v.get("on").and_then(|x| x.as_bool()).map(|on| ShellIpc::MenubarPictureLab { on }).ok_or_else(|| MiniError::invalid("on must be true or false.")),
         Some("menubar.files") => Ok(ShellIpc::MenubarFiles),
         Some("menubar.action") => {
             let op = v.get("op").and_then(|x| x.as_str()).filter(|s| is_id(s, false)).ok_or_else(|| MiniError::invalid("op is required."))?.to_string();
@@ -1432,6 +1437,17 @@ pub fn external_command(url: &str) -> (&'static str, Vec<String>) {
 /// Open an http(s) link in the system browser. No shell is involved.
 pub fn open_external(url: &str) -> MiniResult<()> {
     let url = validate_external_url(url)?;
+    #[cfg(windows)]
+    return crate::win::open_external(&url).map_err(|e| MiniError::internal(format!("Could not open the link: {e}")));
+    #[cfg(not(windows))]
+    open_with_command(&url)
+}
+
+/// Open a link pressed in this computer's own shell or in an app Mini came with: a web link in the system browser, a mail,
+/// phone or message link ([`crate::ops::validate_contact_url`]) in the app the system keeps for it. Another computer's
+/// shell gets web links only ([`remote_link_allowed`]), and so does the `openExternal` message.
+pub fn open_pressed_link(url: &str) -> MiniResult<()> {
+    let Ok(url) = crate::ops::validate_contact_url(url) else { return open_external(url) };
     #[cfg(windows)]
     return crate::win::open_external(&url).map_err(|e| MiniError::internal(format!("Could not open the link: {e}")));
     #[cfg(not(windows))]
@@ -2051,6 +2067,8 @@ mod tests {
             assert!(parse(&format!(r#"{{"type":"menubar.picture"{bad}}}"#)).is_err(), "{bad}");
         }
         assert_eq!(parse(r#"{"type":"menubar.picture.settings"}"#).unwrap(), ShellIpc::MenubarPictureSettings);
+        assert_eq!(parse(r#"{"type":"menubar.picture.lab","on":true}"#).unwrap(), ShellIpc::MenubarPictureLab { on: true });
+        assert!(parse(r#"{"type":"menubar.picture.lab"}"#).is_err());
         assert_eq!(parse(r#"{"type":"menubar.files"}"#).unwrap(), ShellIpc::MenubarFiles);
         assert_eq!(
             parse(r#"{"type":"menubar.action","op":"openApp","params":{"appId":"dev.mini.voice"}}"#).unwrap(),

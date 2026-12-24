@@ -4,12 +4,14 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Main } from "./Main";
 import { ready as init } from "../mini";
-import { boot, dispatch, tabs } from "../state";
+import { boot, dispatch, mutateBookmarks, tabs } from "../state";
 
 let root: HTMLElement;
 afterEach(() => { render(null, root); document.body.innerHTML = ""; });
 const open = async (url: string) => {
   await init(); await boot({ wipePrivate: false });
+  // Bookmarks has a search once there is something to find.
+  await mutateBookmarks((s) => ({ ...s, items: [{ id: "b1", url: "https://weather.example/", title: "Weather", folder: null, addedAt: 1 }] }));
   await dispatch({ type: "replace", state: { tabs: [], groups: [], activeId: null, rev: tabs.peek().rev } }, { type: "open", id: `t-${url}`, url, now: Date.now() });
   root = document.body.appendChild(document.createElement("div"));
   await act(async () => { render(h(Main, {}), root); await new Promise((r) => setTimeout(r, 50)); });

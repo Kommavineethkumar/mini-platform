@@ -289,9 +289,12 @@ describe("the Notebook tab", () => {
     });
   });
 
-  it("marks a struck line on the Items tab too", async () => {
-    await show(make({ labsNotebook: true }).ui);
-    await click([...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((b) => b.textContent?.startsWith("Items")));
-    expect(root.textContent).toContain("Struck out: not used");
+  it("keeps a struck line under Not in use, with the way back", async () => {
+    const { c, ui } = make({ labsNotebook: true });
+    await show(ui);
+    await click([...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((b) => b.textContent?.startsWith("Not in use")));
+    expect(root.textContent).toContain("Not used: you turned it off");
+    await click(button("Use again: I used to like long answers"));
+    expect(c.strikeMemory).toHaveBeenCalledWith("m_old", false);
   });
 });

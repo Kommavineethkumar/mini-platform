@@ -154,8 +154,8 @@ impl Native {
 
     fn exec_sync(&mut self, cmd: NativeCmd) -> MiniResult<Value> {
         match cmd {
-            NativeCmd::Create { id, app_id, view_instance: _, window, url, bounds, store, visible, third_party } => {
-                self.create(&id, &app_id, &window, &url, bounds, store, visible, third_party)?;
+            NativeCmd::Create { id, app_id, view_instance: _, window, url, bounds, store, visible, third_party, start_ground } => {
+                self.create(&id, &app_id, &window, &url, bounds, store, visible, third_party, start_ground.as_deref())?;
                 Ok(json!({ "id": id }))
             }
             NativeCmd::Adopt { id, app_id, view_instance, fence } => {
@@ -414,7 +414,7 @@ impl Native {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn create(&mut self, id: &str, app_id: &str, win: &str, url: &str, bounds: Bounds, store: Store, visible: bool, third_party: Option<CookiePolicy>) -> MiniResult<()> {
+    fn create(&mut self, id: &str, app_id: &str, win: &str, url: &str, bounds: Bounds, store: Store, visible: bool, third_party: Option<CookiePolicy>, start_ground: Option<&str>) -> MiniResult<()> {
         // The capability removes the registry entry when it gave up waiting; then there is nothing to build.
         if !self.registry.contains(id) {
             return Err(MiniError::new(ErrorCode::Conflict, "The page was cancelled before it opened."));
@@ -547,6 +547,9 @@ impl Native {
         let mut main_hooks = automation::hooks_script(&nonce, !Os::current().is_windows(), !crate::autostate::NETWORK_COMPLETE);
         if page_perf_enabled() {
             main_hooks.push_str(&page_perf_script(&nonce));
+        }
+        if let Some(ground) = start_ground {
+            main_hooks.push_str(&crate::scripts::dark_start_script(ground));
         }
         let mut frame_hooks = automation::subframe_press_script(&nonce);
         if let Some(event) = &keys_event {

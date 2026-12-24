@@ -22,6 +22,8 @@ describe("what the team is told", () => {
     await show(3, "Two", { changed: "A secret plan" }); expect(heard()).toEqual(["Asha, ua: showed version 3"]);
     await show(3, "Two"); expect(heard()).toEqual([]);
     await show(3, "Two", { question: "Is it clear?" }); expect(heard()).toEqual(["Asha, ua: asked the team about it"]);
+    // Undone and made another way: the same number, and another version.
+    await show(3, "Two, another way"); expect(heard()).toEqual(["Asha, ua: showed version 3"]);
     await show(4, "Three", { other: { number: 3, page: page("Two") } }); expect(heard()).toEqual(["Asha, ua: asked which version people prefer"]);
   });
   it("tells comments, answers and picks without a word of theirs, and not when they are taken back", async () => {
@@ -48,6 +50,11 @@ describe("what the team is told", () => {
     expect(heard()).toEqual(["Asha, ua: used a suggested version"]);
     await asha.offerHand(key, "I am on leave"); await ben.takeHand(key, "b2");
     expect(heard()).toEqual(["Asha, ua: asked who can carry on with it", "Ben, ua: carries on with it"]);
+    await asha.keepHand(key); expect(heard()).toEqual(["Asha, ua: carries on with it after all"]);
+    await asha.say(asha.list().find((x) => x.key === key) as never, "Sort by floor"); heard();
+    const todo = ben.comments(key).at(-1) as never;
+    await ben.takeWork(todo); expect(heard()).toEqual(["Ben, ua: is doing what a comment asks for"]);
+    await ben.leaveWork((todo as { id: string }).id); expect(heard()).toEqual([]);
   });
   it("says nothing of what did not reach the team", async () => {
     const { ben, show } = await two(), told: string[] = [];

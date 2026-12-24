@@ -3,7 +3,7 @@
 // without a press, the download itself stays where it was saved, and a private download never gets this far. The rules and the words
 // are in core/keepDownload.ts.
 import { signal } from "@preact/signals";
-import { projectHereNow } from "@mini/kit";
+import { projectHere } from "@mini/kit";
 import { downloadOpenData, type Download } from "./core/downloads";
 import { APP_NAME, appFor, canKeep, folderOf, folderWords, keepProblem, mimeFor, placeFor, readKeptPath, reasonOf, type Kept } from "./core/keepDownload";
 import { downloadsLandOn } from "./landing";
@@ -73,7 +73,7 @@ export async function keepAndOpen(d: Download, folder?: string): Promise<void> {
   try {
     say(row.id, "");
     const before = keptHere(row);
-    const to = folder ?? (before ? folderOf(before.path) : placeFor(row, projectHereNow()).folder);
+    const to = folder ?? (before ? folderOf(before.path) : placeFor(row, projectHere()).folder);
     let path: string | undefined;
     try {
       // Without an id only a copy from an earlier run is known: its app says if it is gone.
