@@ -52,6 +52,7 @@ import { sidebarTintFromSettings, type SidebarTint } from "./sidebarTint";
 import { layoutMode } from "./layoutModeModel";
 import { isTeamFrameReader } from "./teamFrameRoute";
 import { resolveContext, sameContext } from "./contextSwitch";
+import { innerIdOf, isOtherItem, otherPaneOf, paneIdOf } from "./otherWorkspaceModel";
 import { frameIdentities, frameIdentity, setFrameReuseCheck } from "./frameLru";
 import { hydrateSidebarPrefs, seedSidebar } from "./sidebar";
 import { firstRunAgent, firstRunChoices, firstRunForced, isTrueFirstRun, resumeSummary, type ResumeInfo } from "./resumeModel";
@@ -437,6 +438,7 @@ export function withPane(slots: readonly Slot[]): Slot[] {
 }
 
 export function itemTitle(item: ViewItem): { app: string; title: string; icon: string } {
+  if (isOtherItem(item)) return hooks.otherTitle(item);
   if (item.appId === CORE) { const t = pageTitle(item.viewId); return { app: t, title: "", icon: pageIcon(item.viewId) }; }
   const app = appById.value.get(item.appId);
   const view = app?.manifest.views.find((v) => v.id === item.viewId);
@@ -811,7 +813,7 @@ function commit(next: ShellLayout, closed: ViewItem[] = [], focus?: string | nul
     if (closed.length) {
       pushRecents(closed);
       const t = { ...titles.value };
-      for (const c of closed) delete t[c.id];
+      for (const c of closed) { delete t[c.id]; if (isOtherItem(c)) delete t[innerIdOf(c.id)]; }
       titles.value = t;
     }
     if (focus) focusedId.value = focus;
@@ -821,6 +823,8 @@ function commit(next: ShellLayout, closed: ViewItem[] = [], focus?: string | nul
 }
 
 export function focusView(id: string) {
+  // The frame of an app from another workspace asks for the pane that hosts it (D103).
+  if (!findItem(layout.value, id)) id = paneIdOf(id);
   const it = focusedId.value !== id ? findItem(layout.value, id) : null;
   if (!it) return;
   if (it.appId !== CORE) noteFrameAsk(it.id);
@@ -905,6 +909,8 @@ export function openView(req: OpenRequest): string | null {
       return req.params === undefined ? openItemOf(layout.peek(), q.appId, q.viewId)?.id ?? null : retargetOpenView(q.appId, q.viewId, req.params);
     }
   }
+  // An app shown from another workspace (D103) opens things in that workspace's own pane; the window stays where it is.
+  if (req.context && req.instance && otherPaneOf(layout.peek(), req.instance)) return hooks.openFromOther(req.instance, req);
   if (req.context) {
     if (!sameContext(resolveContext(contexts.value, req.context), activeContext.peek())) {
       // Another workspace is the main window's to open (it switches there); a runtime window asks the host.
@@ -2084,7 +2090,10 @@ export function closeIncomingReview(id: string, forget = false) {
 // ------------------------------------------------------------------ events
 export const hooks: { uiInvoke: (ev: MiniEvent) => void; afterApps: (appIds?: readonly string[]) => void; pushSettings: (appId: string | undefined, settings: unknown) => void; appChanged: (appId: string, change: string) => void;
   /** Frame lifecycle (state/frames.ts): the person closed these views; a parked frame that can take an open. */
-  framesClosed: (items: ViewItem[], appId?: string) => void; reuseFrame: (appId: string, viewId: string) => string | undefined } = { uiInvoke: () => {}, afterApps: () => {}, pushSettings: () => {}, appChanged: () => {}, framesClosed: () => {}, reuseFrame: () => undefined };
+  framesClosed: (items: ViewItem[], appId?: string) => void; reuseFrame: (appId: string, viewId: string) => string | undefined;
+  /** A pane from another workspace (state/otherWorkspace.ts): an open asked by the app it shows, and what the pane is called. */
+  openFromOther: (frameId: string, req: { appId: string; viewId?: string; params?: unknown }) => string | null; otherTitle: (item: ViewItem) => { app: string; title: string; icon: string } } = {
+  openFromOther: () => null, otherTitle: (item) => ({ app: pageTitle(item.viewId), title: "", icon: pageIcon(item.viewId) }), uiInvoke: () => {}, afterApps: () => {}, pushSettings: () => {}, appChanged: () => {}, framesClosed: () => {}, reuseFrame: () => undefined };
 const debounced: Record<string, ReturnType<typeof setTimeout>> = {};
 let changedAppSettings: Set<string> | null = new Set();
 function later(key: string, fn: () => Promise<unknown>, ms = 120) {

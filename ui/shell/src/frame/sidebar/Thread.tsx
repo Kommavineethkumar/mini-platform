@@ -26,16 +26,17 @@ import { firstOffer, noteInFront, notesBeside, resurfaceOfNote, resurfaceOfNotes
 import { eventsNow, resurfaceOfEvents } from "../../state/gravitySoon";
 import { frameById } from "../bridge";
 import { labGravity, labKin } from "../../state/labs";
+import { isOtherItem } from "../../state/otherWorkspaceModel";
 import { pageTitle } from "../../state/pages";
 import { filterLens } from "../../state/tabFilter";
 import { kinGraph, kinLabel, kinMarkLabel, kinRelLabel, kinThreadListed, type KinGraph } from "../../state/rooms";
 import { currentRoom, hiddenKinKeys, hideKin, kinSeenNames, kinShowsAll, kinShown, rooms, toggleKin } from "../../state/roomsStore";
-import { CORE } from "../../state/layout";
+import { CORE, type ViewItem } from "../../state/layout";
 import { appName, closedRows, sidebarLayoutEntries as entries, folded, lensFor, lensIsAuto, now, setLens, toggleFold } from "../../state/sidebar";
 import { clockLabel, closedToday, hourSpan, openAtHour, scrubAtPoint, scrubKey, type HourOpen } from "../../state/sidebarHistory";
 import { filterLine, tabMatches } from "../../state/tabFilter";
 import { TABS_SORTS, WEIGHT_WORD, daysSince, keyOf, pileSubtitle, splitEarlierEntries, weighLens, weightLevel, type Pile, type SbEntry, type TabsSort } from "../../state/sidebarModel";
-import { activeWorkspaceId, appById, focusView, focused, isRuntimeWindow, layout, resolvedTheme, sidebarFocused, sidebarSheet, sidebarWidth, toast } from "../../state/store";
+import { activeWorkspaceId, appById, focusView, focused, isRuntimeWindow, itemTitle, layout, resolvedTheme, sidebarFocused, sidebarSheet, sidebarWidth, toast } from "../../state/store";
 import {
   LENSES, NO_PILE, appContext, buildLensStacks, buildLensTabs, buildThread, isBack, onScreenApps, paneColumns, paneMap,
   type AppContext, type Bead, type Lens, type LensGroup, type PaneCell, type PaneMap, type RibbonHour,
@@ -67,7 +68,7 @@ interface View {
 /** A pane's name in the pane map: a core page goes by its own title ("Settings"), never "core". */
 /** Option on a Mac, Alt elsewhere: the key that makes New tab open in a split. */
 const ALT = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌥" : "Alt";
-const paneName = (appId: string, viewId: string) => (appId === CORE ? pageTitle(viewId) : appName(appId));
+const paneName = (appId: string, viewId: string, item?: ViewItem) => (item && isOtherItem(item) ? itemTitle(item).app : appId === CORE ? pageTitle(viewId) : appName(appId));
 
 /** The focused app, which apps are in front and the split. Reads signals: call it while rendering. */
 function viewOf(): View {
