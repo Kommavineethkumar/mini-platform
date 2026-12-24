@@ -25,6 +25,15 @@
 /* The words a comment is about, with the wash they have in the note. */
 .notes .nc-quote { align-self: flex-start; margin: 0; padding: 0 var(--sp-1); border-radius: var(--r-xs); background: var(--info-wash); color: var(--ink); line-height: 1.5; overflow-wrap: anywhere; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .notes .nc-new .nc-quote { width: fit-content; }
+/* A suggested change: what goes is struck through, what comes is underlined, so neither is told by colour alone. */
+.notes .nc-kind { color: var(--muted); font-size: var(--fs-meta); }
+.notes .nc-change { line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
+.notes .nc-change del { padding: 0 1px; border-radius: var(--r-xs); background: var(--danger-wash); color: var(--danger-ink); text-decoration: line-through; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.notes .nc-change ins { padding: 0 1px; border-radius: var(--r-xs); background: var(--ok-wash); color: var(--ok-ink); text-decoration: underline; text-underline-offset: 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.notes .nc-label { display: block; margin: var(--sp-2) 0 var(--sp-1); font-weight: var(--fw-medium); }
+.notes .nc-write > .nc-label:first-child { margin-top: 0; }
+.notes .nc-write > .nc-note:empty { display: none; }
+.notes .nc-why { width: 100%; box-sizing: border-box; }
 .notes .nc-peek { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; color: var(--ink2); line-height: 1.45; }
 .notes .nc-peek b { font-weight: var(--fw-medium); color: var(--ink); }
 .notes .nc-more { display: flex; align-items: center; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-meta); }
@@ -58,11 +67,20 @@
 .notes .find-layer.comment-layer { --find: color-mix(in srgb, var(--info) 16%, transparent); --find-here: color-mix(in srgb, var(--info) 34%, transparent); }
 ::highlight(note-comment), ::highlight(note-comment-page) { background-color: color-mix(in srgb, var(--info) 16%, transparent); }
 ::highlight(note-comment-here), ::highlight(note-comment-page-here) { background-color: color-mix(in srgb, var(--info) 34%, transparent); }
+/* Words with a suggested change: a dashed line under them, which tells them from a comment's without the colour. */
+.notes .find-layer.suggest-layer { --find: color-mix(in srgb, var(--ok) 12%, transparent); --find-here: color-mix(in srgb, var(--ok) 28%, transparent); }
+.notes .find-layer.suggest-layer i { box-sizing: border-box; border-bottom: 2px dashed var(--ok); }
+::highlight(note-suggest), ::highlight(note-suggest-page) { background-color: color-mix(in srgb, var(--ok) 12%, transparent); text-decoration: underline dashed 2px var(--ok); }
+::highlight(note-suggest-here), ::highlight(note-suggest-page-here) { background-color: color-mix(in srgb, var(--ok) 28%, transparent); text-decoration: underline dashed 2px var(--ok); }
 @media (pointer: coarse) { .notes .nc-person { min-height: var(--hit); } }
 @media (prefers-reduced-motion: reduce) { .nc-bubble { animation: none; } }
 @media (forced-colors: active) {
   .notes .find-layer.comment-layer { --find: Mark; --find-here: Highlight; }
   ::highlight(note-comment), ::highlight(note-comment-page) { background-color: Mark; }
   ::highlight(note-comment-here), ::highlight(note-comment-page-here) { background-color: Highlight; }
+  .notes .find-layer.suggest-layer { --find: transparent; --find-here: Highlight; }
+  .notes .find-layer.suggest-layer i { border-bottom-color: LinkText; }
+  ::highlight(note-suggest), ::highlight(note-suggest-page) { background-color: transparent; text-decoration-color: LinkText; }
+  ::highlight(note-suggest-here), ::highlight(note-suggest-page-here) { background-color: Highlight; text-decoration-color: LinkText; }
   .notes .nc-thread[data-on], .notes .nc-person[aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px; }
 }

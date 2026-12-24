@@ -1,13 +1,16 @@
 // "Find in your organisation" in Mini's launcher: who may ask, what a search finds and in which order, what a row can do, and
 // that every place a row opens is one the Portal's own view reads.
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ICONS } from "@mini/kit";
 import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherAction, type LauncherSection } from "@mini/types/launcher";
+import { discussionEntryId } from "@mini/types/itemDiscussion";
+import { parseItemLink } from "@mini/types/itemLink";
 import manifest from "../manifest.json";
-import { LAUNCHER_CAPS, LAUNCHER_SEARCH, STATUS_READS, asksAsPerson } from "./launcher";
+import { LAUNCHER_CAPS, LAUNCHER_SEARCH, STATUS_READS, TEAM_AT_ONCE, TEAM_WAIT_MS, asksAsPerson } from "./launcher";
 import { FRESH_MS, boardOf, launcherPlace } from "./launcherOpen";
 import { pageParam } from "./orgPages";
 import { placeOf } from "./place";
+import { TEAM_PLACES } from "./teamItems";
 import worker from "./worker";
 
 const PERSON = { kind: "user" };
@@ -41,7 +44,7 @@ const table = (o: Table = {}): Table => ({
   ...o,
 });
 
-/** `portal.api` answering from a table; a number is a status, an Error is thrown. Every call is kept. */
+/** `portal.api` answering from a table; a number is a status, an Error is thrown, a function or a promise is waited for. Every call is kept. */
 function run(input?: unknown, o: { actor?: unknown; task?: string; context?: unknown; table?: Table } = {}) {
   const t = o.table ?? table(), calls: { method: string; path: string; maxAgeMs?: number; account?: string }[] = [];
   const ctx = {
@@ -51,7 +54,7 @@ function run(input?: unknown, o: { actor?: unknown; task?: string; context?: unk
       expect([cap, op]).toEqual(["portal.api", "request"]);
       calls.push(args);
       const key = args.path.startsWith("orgs/org_9/people?") ? "people" : args.path.startsWith("orgs/org_9/snapshots?") ? "snapshots" : args.path;
-      const hit = t[key];
+      const said = t[key], hit = await (typeof said === "function" ? said() : said);
       if (hit instanceof Error) throw hit;
       if (typeof hit === "number") return { status: hit, body: {} };
       return hit === undefined ? { status: 404, body: {} } : { status: 200, body: structuredClone(hit) };
@@ -109,9 +112,22 @@ describe("what it finds", () => {
   });
   it("finds by workspace name, and names an unknown kind of share plainly", async () => {
     const r = await find("sales");
-    expect(r.titles.map(([t]) => t)).toEqual(["Projects", "People", "Shared"]);
+    expect(r.titles.map(([t]) => t)).toEqual(["Projects", "Workspaces", "People", "Shared"]);
     expect(r.items[0]?.title).toBe("Fair booth");
     expect(r.items.at(-1)).toMatchObject({ title: "Sales figures", subtitle: "Shared item" });
+  });
+  it("finds a workspace by its own name, says how many projects it has, and lists four at most", async () => {
+    const group = (r: Awaited<ReturnType<typeof find>>) => r.sections.find((s) => s.title === "Workspaces")?.items ?? [];
+    const [eng] = group(await find("engin"));
+    expect(eng).toMatchObject({ title: "Engineering", subtitle: "Workspace, 3 projects", icon: "layers" });
+    expect(eng?.actions?.map((a) => a.title)).toEqual(["Open workspace"]);
+    expect(placeOf(paramsOf(eng?.actions?.[0]))).toEqual({ section: "projects", params: { openWorkspace: "ws_1" } });
+    expect(group(await find("sales"))[0]?.subtitle).toBe("Workspace, 1 project");
+    // A project in it has a row of its own, and nothing typed lists projects alone.
+    for (const q of ["apollo", "", "engineering apollo"]) expect(group(await find(q)), q).toEqual([]);
+    const many = me({ workspaces: [...Array.from({ length: 6 }, (_, i) => ({ id: `w${i}`, name: `Team ${i}`, projects: [] })), { id: "../w", name: "Team bad" }, { id: "wx", name: "Team\n<b>\u202ex" }] });
+    const r = group(await find("team", { table: table({ me: many, people: 500 }) }));
+    expect(r.map((i) => [i.title, i.subtitle])).toEqual([["Team <b> x", "Workspace"], ["Team 0", "Workspace"], ["Team 1", "Workspace"], ["Team 2", "Workspace"]]);
   });
   it("reads once each, with GET, from the host's short memory, for this account and organisation", async () => {
     const { calls } = await find("a&b/c");
@@ -164,31 +180,145 @@ describe("what a row opens", () => {
   it("is always a place the Portal's view reads", async () => {
     const r = await find("apollo"), now = Date.now();
     const [project, , , admin, , self, page] = r.items;
-    expect(project?.actions?.map((a) => a.title)).toEqual(["Open project", "Open board"]);
+    expect(project?.actions?.map((a) => a.title)).toEqual(["Open project", "Open board", "Check in…"]);
     expect(placeOf(paramsOf(project?.actions?.[0]))).toEqual({ section: "projects", params: { project: "prj_1" } });
     expect(launcherPlace(paramsOf(project?.actions?.[1]), now)).toEqual({ section: "projects", params: { project: "prj_1", board: "1" } });
-    expect(admin?.actions?.map((a) => a.title)).toEqual(["Open person", "Write a message"]);
+    expect(launcherPlace(paramsOf(project?.actions?.[2]), now)).toEqual({ section: "projects", params: { project: "prj_1", checkin: "1" } });
+    expect(admin?.actions?.map((a) => a.title)).toEqual(["Open person", "Write a message", "Give a task…"]);
+    expect(launcherPlace(paramsOf(admin?.actions?.[2]), now)).toEqual({ section: "people", params: { person: "usr_2", give: "1" } });
     expect(launcherPlace(paramsOf(admin?.actions?.[0]))).toEqual({ section: "people", params: { person: "usr_2" } });
     expect(launcherPlace(paramsOf(admin?.actions?.[1]), now)).toEqual({ section: "messages", params: { to: "apo@acme.test" } });
     expect(self?.actions?.map((a) => a.title)).toEqual(["Open person"]);
     expect(pageParam(paramsOf(page?.actions?.[0]))).toBe("snap_1");
+  });
+  it("offers a check-in only where the person may post one", async () => {
+    const offered = async (o: Record<string, unknown> = {}, query = "apollo") => (await find(query, { table: table({ me: me(o) }) })).items.filter((i) => i.actions?.some((a) => a.title === "Check in…")).map((i) => i.title);
+    expect(await offered()).toEqual(["Apollo"]);
+    expect(await offered({ role: "admin" })).toEqual(["Apollo", "New Apollo site", "Old Apollo"]);
+    expect(await offered({ workspaces: [{ id: "ws_1", name: "Eng", role: "admin", projects: [{ id: "p1", name: "Apollo", role: null }] }] })).toEqual(["Apollo"]);
+    expect(await offered({ role: "guest" })).toEqual([]);
+    expect(await offered({ role: { a: 1 }, workspaces: [{ id: "ws_1", name: "Eng", role: ["admin"], projects: [{ id: "p1", name: "Apollo", role: {} }] }] })).toEqual([]);
+  });
+  it("offers no task for a guest", async () => {
+    const r = await find("gus", { table: table({ people: { people: [{ userId: "usr_9", name: "Gus", email: "gus@x.test", role: "guest" }] } }) });
+    expect(r.items[0]?.actions?.map((a) => a.title)).toEqual(["Open person", "Write a message"]);
   });
   it("a guest, who sees names only, writes to a person instead of opening a sheet they do not have", async () => {
     const r = await find("lena", { table: table({ me: me({ role: "guest" }), people: { people: [{ userId: "usr_1", name: "Lena" }] } }) });
     expect(r.items[0]?.actions?.map((a) => a.title)).toEqual(["Write a message", "Open People"]);
     expect(launcherPlace(paramsOf(r.items[0]?.actions?.[0]))?.params).toEqual({ to: "Lena" });
   });
-  it("params are read safely, and an old one neither writes nor goes on to Board", () => {
+  it("params are read safely, and an old one opens no form and does not go on to Board", () => {
     const now = 1_800_000_000_000, at = String(now - 1000), old = String(now - FRESH_MS - 1);
     for (const bad of [undefined, null, "people", {}, { section: "people" }, { section: "people", person: "a/b" }, { section: "people", person: { id: 1 } }, { person: "u1" },
       { section: "messages", to: "a@x.test" }, { section: "messages", to: "a@x.test", at: old }, { section: "messages", to: "a@x.test, b@x.test", at }, { section: "messages", to: "a\nb", at }, { section: "messages", to: "x".repeat(201), at }, { section: "messages", to: ["a"], at },
-      { section: "projects", project: "p1" }, { section: "projects", project: "p1", board: old }, { section: "projects", project: "p1", board: "1e99" }, { section: "projects", project: "../p", board: at }]) expect(launcherPlace(bad, now), JSON.stringify(bad)).toBeUndefined();
-    // The project itself still opens.
+      { section: "projects", project: "p1" }, { section: "projects", project: "p1", board: old }, { section: "projects", project: "p1", board: "1e99" }, { section: "projects", project: "../p", board: at },
+      { section: "projects", project: "p1", checkin: old }, { section: "projects", project: "p1", checkin: "yes" }, { section: "projects", project: "a/b", checkin: at }, { section: "projects", workspace: "w1", checkin: at }]) expect(launcherPlace(bad, now), JSON.stringify(bad)).toBeUndefined();
+    // The project and the person themselves still open.
+    for (const give of [old, "yes", 1, undefined]) expect(launcherPlace({ section: "people", person: "u1", give }, now)?.params).toEqual({ person: "u1" });
     expect(placeOf({ section: "projects", project: "p1", board: old })?.params).toEqual({ project: "p1" });
   });
   it("finds the board's workspace in the person's own tree only", () => {
     const tree = [{ id: "acct/ws_1", projects: [{ id: "acct/p1" }] }, { id: "ws_2" }];
     expect(boardOf("p1", tree)).toEqual({ workspaceId: "ws_1", projectId: "p1" });
     expect(boardOf("p9", tree)).toBeUndefined();
+  });
+});
+
+describe("what teams work from", () => {
+  const CANVAS = "dev.mini.canvas", NOTES = "dev.mini.notes", BOARD = "dev.mini.teamboard", PORTAL = "dev.mini.portal";
+  const HOUR = 3_600_000, now = Date.now();
+  type Entry = readonly [string, { seq: number; value: unknown }];
+  const room = (...e: Entry[]) => ({ head: 1, entries: Object.fromEntries(e) });
+  const shelf = (app: string, key: string, title: string, o: object = {}): Entry => [discussionEntryId(app, key), { seq: 1, value: { v: 1, app, key, title, by: "usr_3", byName: "Sara", at: now - 48 * HOUR, pos: 0, ...o } }];
+  const talk = (app: string, key: string, title: string, o: object = {}): Entry => [discussionEntryId(app, key), { seq: 1, value: { v: 1, app, key, title, conversation: "c1", count: 3, lastSeq: 3, lastAt: now - 2 * HOUR, lastBy: "usr_4", lastByName: "Priya", ...o } }];
+  const withMe = { with: { to: "usr_me", toName: "Mo", by: "usr_3", byName: "Sara", at: now - HOUR } };
+  const at = (place: string, name: "shelf" | "items") => `orgs/org_9/collab/${place}/core/${name}`;
+  const quiet = { people: { people: [] }, snapshots: { snapshots: [] } };
+  const teams = (r: Awaited<ReturnType<typeof find>>) => r.sections.find((s) => s.title === "With your teams")?.items ?? [];
+  const reads = (r: { calls: { path: string }[] }) => r.calls.filter((c) => c.path.includes("/collab/")).map((c) => c.path);
+  const linkOf = (i: { actions?: LauncherAction[] } | undefined) => { const a = i?.actions?.[0]; return a?.do === "link" ? parseItemLink(a.url) : null; };
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("lists a board by its name, says where it is and who kept it, and opens it in its own app and place", async () => {
+    const r = await find("storyboard", { table: table({ ...quiet, [at("project/prj_4", "shelf")]: room(shelf(CANVAS, "board 1/a&b", "Launch storyboard", { view: "board" }), shelf(NOTES, "n", "Budget")) }) });
+    expect(r.titles).toEqual([["With your teams", ["Launch storyboard"]]]);
+    expect(r.items[0]).toMatchObject({ subtitle: "Canvas · Fair booth, kept by Sara", actions: [{ do: "link", title: "Open in Canvas" }] });
+    expect(r.items[0]?.actions).toHaveLength(1);
+    expect(linkOf(r.items[0])).toEqual({ app: CANVAS, key: "board 1/a&b", view: "board", workspace: "ws_2", project: "prj_4" });
+  });
+  it("puts what is with the person first, then the nearest names, then the newest, and says one fact about each", async () => {
+    const r = await find("plan", { table: table({ ...quiet,
+      [at("workspace/ws_1", "shelf")]: room(shelf(NOTES, "a", "The plan", { note: "Start here" }), shelf(BOARD, "b", "Plan B"), shelf(NOTES, "e", "Reading list", { note: "Before the plan" })),
+      [at("workspace/ws_1", "items")]: room(talk(CANVAS, "c", "Floor plan"), talk(CANVAS, "done", "Old plan", { resolved: { by: "usr_3", byName: "Sara", at: now } })),
+      [at("project/prj_1", "items")]: room(talk(NOTES, "d", "Exit plan", { ...withMe, lastAt: now - 900 * HOUR })),
+    }) });
+    expect(teams(r).map((i) => [i.title, i.subtitle])).toEqual([
+      ["Exit plan", "Notes · Apollo, with you, from Sara"], ["Plan B", "Board · Engineering, kept by Sara"],
+      ["Floor plan", "Canvas · Engineering, 3 comments, last from Priya"], ["The plan", "Notes · Engineering · Start here"], ["Reading list", "Notes · Engineering · Before the plan"],
+    ]);
+    expect(linkOf(teams(r)[1])).toEqual({ app: BOARD, key: "b", workspace: "ws_1" });
+  });
+  it("takes the app and the place as help beside a name, never as the only match", async () => {
+    const t = table({ ...quiet, [at("project/prj_4", "shelf")]: room(shelf(CANVAS, "a", "Stand layout"), shelf(NOTES, "b", "Stand costs")) });
+    expect(teams(await find("stand canvas", { table: t })).map((i) => i.title)).toEqual(["Stand layout"]);
+    expect(teams(await find("fair stand", { table: t }))).toHaveLength(2);
+    for (const q of ["fair booth", "canvas"]) expect(teams(await find(q, { table: t })), q).toEqual([]);
+  });
+  it("does not list a found project a second time because it is discussed, unless it is with the person", async () => {
+    const said = (o: object = {}) => table({ [at("workspace/ws_1", "items")]: room(talk(PORTAL, "project:prj_1", "Apollo", o)) });
+    expect(teams(await find("apollo", { table: said() }))).toEqual([]);
+    expect(teams(await find("apollo", { table: said(withMe) })).map((i) => i.subtitle)).toEqual(["Portal · Engineering, with you, from Sara"]);
+  });
+  it("reads both rooms of each place once, with GET and the short memory, and nothing for one letter or none", async () => {
+    const r = await find("zz", { table: table(quiet) });
+    const places = ["workspace/ws_1", "project/prj_1", "project/prj_2", "project/prj_3", "workspace/ws_2", "project/prj_4"];
+    expect(reads(r).sort()).toEqual(places.flatMap((p) => [at(p, "items"), at(p, "shelf")]).sort());
+    expect(r.calls.every((c) => c.method === "GET" && c.maxAgeMs === 20_000 && c.account === "acct_1")).toBe(true);
+    for (const q of ["", "z", " z "]) expect(reads(await find(q)), q).toEqual([]);
+  });
+  it("stays small in a large organisation, a few places at a time, and says what it did not look in", async () => {
+    let open = 0, most = 0;
+    const many = room(...Array.from({ length: 20 }, (_, i) => shelf(NOTES, `n${i}`, `Plan ${i}`)));
+    const slow = async () => { most = Math.max(most, ++open); await new Promise((done) => setTimeout(done, 1)); open--; return many; };
+    const workspaces = Array.from({ length: 30 }, (_, i) => ({ id: `w${i}`, name: `W${i}`, projects: [] }));
+    const big = table({ ...quiet, me: me({ workspaces }), ...Object.fromEntries(workspaces.flatMap((w) => [[at(`workspace/${w.id}`, "shelf"), slow]])) });
+    const r = await find("plan", { table: big });
+    expect(teams(r)).toHaveLength(LAUNCHER_CAPS.team);
+    expect(reads(r)).toHaveLength(TEAM_PLACES * 2);
+    expect(most).toBe(TEAM_AT_ONCE);
+    expect((await find("zebra", { table: big })).empty).toEqual({ title: "Nothing found", text: "Try a shorter name. Boards and notes were looked for in the first 24 of your 30 workspaces and projects." });
+  });
+  it("shows the rest when a room fails, and says that some was not looked through", async () => {
+    const t = { [at("project/prj_1", "shelf")]: new Error("offline"), [at("project/prj_1", "items")]: room(talk(CANVAS, "c", "Apollo sketch")), [at("workspace/ws_1", "shelf")]: 500 };
+    const r = await find("apollo", { table: table(t) });
+    expect(r.titles.map(([title]) => title)).toEqual(["Projects", "With your teams", "People", "Shared", undefined]);
+    expect(teams(r).map((i) => i.title)).toEqual(["Apollo sketch"]);
+    expect(r.items.at(-1)?.title).toBe("Could not look through all of your teams' boards and notes");
+    expect((await find("zebra", { table: table({ ...t, people: 500, snapshots: 500 }) })).empty.title).toBe("Could not look through people, shared pages and all of your teams' boards and notes");
+    // A place that is not this person's, and a portal without these rooms, have nothing to show; that is no failure.
+    expect((await find("zebra", { table: table({ ...quiet, [at("workspace/ws_1", "shelf")]: 403 }) })).empty.title).toBe("Nothing found");
+  });
+  it("does not wait for a slow place: the answer comes with what is known, and asks for no more", async () => {
+    vi.useFakeTimers();
+    const never = new Promise(() => {}), slow = Object.fromEntries(["workspace/ws_1", "project/prj_1", "project/prj_2"].map((p) => [at(p, "shelf"), never]));
+    const answer = find("apollo", { table: table({ ...slow, [at("project/prj_3", "shelf")]: room(shelf(NOTES, "n", "Apollo notes")), [at("workspace/ws_2", "shelf")]: never }) });
+    await vi.advanceTimersByTimeAsync(TEAM_WAIT_MS);
+    const r = await answer;
+    expect(r.titles.map(([title]) => title)).toEqual(["Projects", "With your teams", "People", "Shared", undefined]);
+    expect(teams(r).map((i) => i.title)).toEqual(["Apollo notes"]);
+    expect(r.items.at(-1)?.title).toBe("Could not look through all of your teams' boards and notes");
+    expect(reads(r)).not.toContain(at("project/prj_4", "shelf"));
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it("takes nothing from a teammate that is not wholly right, and shows no text that looks like a key", async () => {
+    const [, right] = shelf(CANVAS, "x", "Apollo x"), secret = "sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    const r = await find("apollo", { table: table({ ...quiet, me: me({ workspaces: [{ id: "ws_1", name: "Engineering", projects: [] }] }),
+      [at("workspace/ws_1", "shelf")]: room(["other", right], shelf("core", "a", "Apollo core"), shelf("Not An App", "b", "Apollo app"), shelf(NOTES, "c", `Apollo ${secret}`), shelf(NOTES, "d", "comments:dev.mini.vault:apollo"),
+        shelf(NOTES, "e", "Apollo\n<b>\u202eplan", { note: secret }), shelf("com.acme.notes", "f", "Apollo f", { view: "../x" })),
+      [at("workspace/ws_1", "items")]: { entries: "x" },
+    }) });
+    expect(teams(r).map((i) => [i.title, i.subtitle])).toEqual([["Apollo f", "Notes (not from Mini) · Engineering, kept by Sara"], ["Apollo <b>plan", "Notes · Engineering"]]);
+    expect(teams(r).map(linkOf)).toEqual([{ app: "com.acme.notes", key: "f", workspace: "ws_1" }, { app: NOTES, key: "e", workspace: "ws_1" }]);
   });
 });

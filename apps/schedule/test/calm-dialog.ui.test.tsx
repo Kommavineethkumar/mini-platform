@@ -21,6 +21,7 @@ const group = () => document.querySelector<HTMLElement>(".known");
 const acts = () => [...document.querySelectorAll(".known-row button")].map((b) => b.textContent?.trim());
 const folds = () => [...document.querySelectorAll(".known-fold > .mini-disc-head")].map((b) => b.textContent);
 const menu = async () => { await press("More", dialog()); const items = buttons().filter((b) => b.getAttribute("role") === "menuitem"); return items; };
+const item = (items: Element[], name: string) => items.find((i) => i.textContent?.startsWith(name)) as HTMLElement | undefined;
 const names = (items: Element[]) => items.map((i) => need(i.querySelector(".t"), "its name").firstChild?.textContent);
 const moreOptions = () => need(document.querySelector<HTMLButtonElement>(".event-form > .mini-disc:last-of-type > .mini-disc-head, .event-form .mini-disc-head"), "More options");
 let notes: () => Promise<unknown>;
@@ -61,15 +62,15 @@ it("has every other button in the More menu, once, and each does what it did", a
   await start();
   await openEvent("Review");
   let items = await menu();
-  expect(names(items)).toEqual(["Duplicate", "Send to…", "Open 1 link in a new group", "Open its board", "Run a recipe on this…"]);
-  await click(items[3], "Open its board");
+  expect(names(items)).toEqual(["Duplicate", "Send to…", "Add to a task…", "Open 1 link in a new group", "Open its board", "Run a recipe on this…"]);
+  await click(item(items, "Open its board"), "Open its board");
   expect(lab.openView).toHaveBeenLastCalledWith(expect.objectContaining({ app: "dev.mini.canvas" }));
   items = await menu();
-  await click(items[4], "Run a recipe on this…");
+  await click(item(items, "Run a recipe on this…"), "Run a recipe on this…");
   expect(lab.openView).toHaveBeenLastCalledWith(expect.objectContaining({ app: "dev.mini.recipes" }));
   // Its question stands in the group, and Escape gives the keyboard back to the menu's button and leaves the dialog open.
   items = await menu();
-  await click(items[2], "Open 1 link");
+  await click(item(items, "Open 1 link"), "Open 1 link");
   expect(document.activeElement).toBe(button("Open", need(group(), "the group")));
   await press("Not now");
   expect(document.activeElement).toBe(button("More", dialog()));

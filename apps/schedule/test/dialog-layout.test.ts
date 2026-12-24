@@ -6,7 +6,7 @@ import { comingSaid, leadSaid, talkSaid } from "../src/foldSaid";
 import { newDraft } from "../src/form";
 import type { Attending, Turnout } from "../src/replies";
 
-const EVERY: ActId[] = ["recipe", "board", "links", "focus", "sendLeft", "followUp", "notes", "duplicate", "send", "askTimes", "several", "readyThere"];
+const EVERY: ActId[] = ["recipe", "board", "links", "focus", "sendLeft", "followUp", "notes", "duplicate", "send", "toTask", "askTimes", "several", "readyThere"];
 const draft = (o: object = {}) => ({ ...newDraft(new Date(2026, 11, 8, 10).getTime()), title: "Planning", ...o });
 
 describe("the row and the menu", () => {

@@ -2,9 +2,12 @@
 import { describe, expect, it } from "vitest";
 import type { DayState, HabitView } from "../src/core";
 import { dateText, parseDate } from "../src/days";
-import { awayNow, cheersFor, countFor, endWords, entryProblem, goalNow, goalWords, groups, lastDays, mostInWeek, linked, type Links, names, newsOf, noteWith, oftenOf, type Op, parseLinks, type RoomEntry, sharedOf, type SharedHabit, timesIn, unlinked, untilWords, wanted, weekDays, wordsOf } from "../src/together";
+import { firstTime, nextChange, whenWords } from "../src/meet";
+import { awayNow, cheersFor, countFor, endWords, entryProblem, goalNow, goalWords, groups, lastDays, meetsNow, meetWords, mostInWeek, linked, type Links, names, newsOf, noteWith, oftenOf, type Op, parseLinks, type RoomEntry, sharedOf, type SharedHabit, timesIn, unlinked, untilWords, wanted, weekDays, wordsOf } from "../src/together";
 
 const TODAY = parseDate("2026-12-24") as number, day = (back: number) => dateText(TODAY - back);
+/** Nine in the morning of that day. */
+const NOW = new Date(2026, 11, 24, 9).getTime(), HOUR = 3_600_000;
 const read: SharedHabit = { name: "Read", every: "day", days: [], times: 0, amount: 1, unit: "" };
 const h = (id: string, value: Partial<SharedHabit> = {}, by = "asha"): RoomEntry => ({ id: `h:${id}`, by, value: { ...read, ...value } });
 const m = (id: string, by: string, done: number[] = [], o: { tag?: string; name?: string; since?: number; as?: string } = {}): RoomEntry =>
@@ -12,6 +15,9 @@ const m = (id: string, by: string, done: number[] = [], o: { tag?: string; name?
 const c = (id: string, to: string, by: string, back = 0, as = by): RoomEntry => ({ id: `c:${id}:${to}:${as}`, by, value: { name: by, day: day(back) } });
 const goal = (id: string, times: number, by = "asha"): RoomEntry => ({ id: `g:${id}`, by, value: { times } });
 const n = (id: string, by: string, text: string, back = 0, as = by): RoomEntry => ({ id: `n:${id}:${as}`, by, value: { day: day(back), text } });
+/** A time to do it together, and that somebody is in for it. */
+const t = (id: string, by: string, at: number, place?: string, as = by): RoomEntry => ({ id: `t:${id}:${as}`, by, value: { at, ...(place ? { place } : {}) } });
+const i = (id: string, to: string, by: string, at: number, as = by): RoomEntry => ({ id: `i:${id}:${to}:${as}`, by, value: { at } });
 /** Kept together until `-until` days from now, agreed `from` days ago. */
 const end = (id: string, until: number, from = 10): RoomEntry => ({ id: `u:${id}`, by: "asha", value: { from: day(from), until: day(until) } });
 const counted = (e: RoomEntry, days: number, from = 10): RoomEntry => ({ ...e, value: { ...(e.value as object), sum: { from: day(from), days } } });
@@ -26,10 +32,10 @@ const links = (...list: Links["list"]): Links => ({ tag: "t1", list });
 const link = (habit: string, id: string, o: Partial<Links["list"][number]> = {}) => ({ habit, place: "p", id, since: day(30), made: false, ...o });
 
 describe("what may be in the room", () => {
-  it("takes the six kinds and nothing else", () => {
-    for (const e of [h("a"), h("a", { every: "days", days: ["mon"] }), h("a", { every: "week", times: 3 }), m("a", "x", [0, 1]), c("a", "x", "y"), goal("a", 12), n("a", "x", "Two chapters"), off("x", 1, -3)]) expect(entryProblem(e.id, e.value)).toBeNull();
+  it("takes the kinds it knows and nothing else", () => {
+    for (const e of [h("a"), h("a", { every: "days", days: ["mon"] }), h("a", { every: "week", times: 3 }), m("a", "x", [0, 1]), c("a", "x", "y"), goal("a", 12), n("a", "x", "Two chapters"), off("x", 1, -3), t("a", "x", NOW, "The gate"), t("a", "x", NOW), i("a", "x", "y", NOW)]) expect(entryProblem(e.id, e.value)).toBeNull();
     for (const [id, value] of [["x:a", read], ["h:a", { ...read, name: " " }], ["h:a", { ...read, every: "days" }], ["h:a", { ...read, every: "week" }], ["h:a", { ...read, amount: 0 }], ["h:a", { ...read, name: "x".repeat(61) }],
-      ["m:a:t:x", { name: "x", since: "soon", done: [] }], ["m:a:t:x", { name: "x", since: day(1), done: Array(8).fill(day(0)) }], ["m:a:t:x", { name: "x", since: day(1), done: ["2026-02-31"] }], ["c:a:x:y", { name: "x" }], ["n:a:x", { day: day(0), text: " " }], ["n:a:x", { day: day(0), text: "x".repeat(141) }], ["n:a:x", { day: "soon", text: "x" }], ["h:a", null], ["a:x", { name: "x", from: day(0), back: day(0) }], ["a:x", { name: "x", from: day(0) }], ["g:a", { times: 0 }], ["g:a", { times: 1000 }], ["g:a", { times: 2.5 }]] as const) expect(entryProblem(id, value), id).not.toBeNull();
+      ["m:a:t:x", { name: "x", since: "soon", done: [] }], ["m:a:t:x", { name: "x", since: day(1), done: Array(8).fill(day(0)) }], ["m:a:t:x", { name: "x", since: day(1), done: ["2026-02-31"] }], ["c:a:x:y", { name: "x" }], ["n:a:x", { day: day(0), text: " " }], ["n:a:x", { day: day(0), text: "x".repeat(141) }], ["n:a:x", { day: "soon", text: "x" }], ["h:a", null], ["a:x", { name: "x", from: day(0), back: day(0) }], ["a:x", { name: "x", from: day(0) }], ["g:a", { times: 0 }], ["g:a", { times: 1000 }], ["g:a", { times: 2.5 }], ["t:a:x", { at: "soon" }], ["t:a:x", { at: 1.5 }], ["t:a:x", { at: NOW, place: "x".repeat(61) }], ["i:a:x:y", {}]] as const) expect(entryProblem(id, value), id).not.toBeNull();
   });
 });
 
@@ -80,7 +86,7 @@ describe("what everyone sees", () => {
     const week = weekDays(g as never, TODAY);
     expect(week.map((d) => d.count)).toEqual([2, 0, 1, 1, 0, 0, 0]);
     expect(timesIn(week)).toBe(4);
-    expect(noteWith(g as never, TODAY)).toBe("with ben, 4 of 5 together this week");
+    expect(noteWith(g as never, TODAY, NOW)).toBe("with ben, 4 of 5 together this week");
     expect(goalWords(4, 5)).toBe("4 of 5 this week, between you");
     expect(goalWords(5, 5)).toBe("You reached 5 this week, between you");
     expect(goalWords(7, 5)).toBe("You reached 5 this week, between you, and went on to 7");
@@ -94,7 +100,7 @@ describe("what everyone sees", () => {
     // Back since today: Tuesday and Wednesday were still days away. Last week's do not count.
     expect(goalNow(g({}, 14, off("ben", 2, 0)), TODAY)).toBe(12); expect(goalNow(g({}, 14, off("ben", 9, 3)), TODAY)).toBe(14);
     expect(goalNow(g({ every: "days", days: ["mon", "fri"] }, 4, off("ben", 0, -4)), TODAY)).toBe(3); expect(goalNow(g({ every: "week", times: 7 }, 14, off("ben", 0, -4)), TODAY)).toBe(10);
-    expect(goalNow(g({}, 2, off("ben", 9, -9), off("me", 9, -9)), TODAY)).toBe(1); expect(noteWith(g({}, 14, off("ben", 0, -4)), TODAY)).toBe("with ben, 0 of 10 together this week");
+    expect(goalNow(g({}, 2, off("ben", 9, -9), off("me", 9, -9)), TODAY)).toBe(1); expect(noteWith(g({}, 14, off("ben", 0, -4)), TODAY, NOW)).toBe("with ben, 0 of 10 together this week");
   });
   it("adds up what they did until the last day they agreed on, and names nobody", () => {
     const g = (...e: RoomEntry[]) => groups([h("a"), counted(m("a", "me"), 4), counted(m("a", "ben"), 3), ...e], "me")[0] as never;
@@ -102,8 +108,8 @@ describe("what everyone sees", () => {
     expect(endWords(g(end("a", -7)), TODAY)).toEqual({ when: "Until Thursday 31 December, 7 days left.", came: "Done 7 times between you so far." });
     expect(endWords(g(end("a", -1)), TODAY)?.when).toBe("Until Friday 25 December, 1 day left."); expect(endWords(g(end("a", 0)), TODAY)?.when).toBe("Today is the last day.");
     expect(endWords(g(end("a", 1)), TODAY)).toEqual({ when: "You kept it together until Wednesday 23 December.", came: "Done 7 times between you." });
-    expect(noteWith(g(end("a", -7)), TODAY)).toBe("with ben, until 31 December"); expect(noteWith(g(end("a", 1)), TODAY)).toBe("with ben, done 7 times together");
-    expect(noteWith(g(end("a", -7), goal("a", 5)), TODAY)).toBe("with ben, 0 of 5 together this week");
+    expect(noteWith(g(end("a", -7)), TODAY, NOW)).toBe("with ben, until 31 December"); expect(noteWith(g(end("a", 1)), TODAY, NOW)).toBe("with ben, done 7 times together");
+    expect(noteWith(g(end("a", -7), goal("a", 5)), TODAY, NOW)).toBe("with ben, 0 of 5 together this week");
     // Counted from another day, it is not part of this. Nobody can have done it on more days than there were.
     expect(endWords(g(end("a", -7, 3)), TODAY)?.came).toBe(""); expect(endWords(g(end("a", 9), counted(m("a", "zoe"), 90)), TODAY)?.came).toBe("Done 6 times between you.");
     // A person's two computers are one person.
@@ -121,7 +127,7 @@ describe("what everyone sees", () => {
     expect(names(["Asha", "Ben", "Cara"])).toBe("Asha, Ben and Cara");
     expect(names(["Asha", "Ben", "Cara", "Dov", "Eve"])).toBe("Asha, Ben and 3 others");
     expect(oftenOf({ ...read, every: "days", days: ["fri", "mon"], amount: 20, unit: "pages" })).toBe("Mon and Fri, 20 pages");
-    const note = (...e: RoomEntry[]) => { const g = groups([h("a"), m("a", "me", [0]), ...e], "me")[0]; return g && noteWith(g, TODAY); };
+    const note = (...e: RoomEntry[]) => { const g = groups([h("a"), m("a", "me", [0]), ...e], "me")[0]; return g && noteWith(g, TODAY, NOW); };
     expect(note()).toBe("");
     expect(note(m("a", "Asha"))).toBe("with Asha");
     expect(note(m("a", "Asha"), c("a", "me", "Asha"))).toBe("Asha cheered you on");
@@ -211,5 +217,54 @@ describe("what is kept on this computer", () => {
     expect(l.list.map((x) => `${x.place}${x.id}`)).toEqual(["qa", "pb"]);
     expect(unlinked(l, link("h", "zzz"))).toBe(l);
     expect(unlinked(l, link("h", "b")).list).toHaveLength(1);
+  });
+});
+
+describe("a time to do it together", () => {
+  const base = [h("a"), m("a", "me"), m("a", "ben"), m("a", "cy")], at = NOW + 8 * HOUR;
+  const see = (...more: RoomEntry[]) => { const [g] = groups([...base, ...more], "me"); if (!g) throw new Error("no habit"); return g; };
+  const words = (...more: RoomEntry[]) => meetsNow(see(...more), NOW).map(meetWords);
+
+  it("says whose idea it was and who is in, and counts nobody for another time than the one that stands", () => {
+    expect(words(t("a", "ben", at))).toEqual(["ben suggested it."]);
+    expect(words(t("a", "ben", at), i("a", "ben", "cy", at))).toEqual(["ben suggested it, and cy is in."]);
+    expect(words(t("a", "ben", at), i("a", "ben", "cy", at), i("a", "ben", "me", at))).toEqual(["ben suggested it, and cy and you are in."]);
+    expect(words(t("a", "ben", at + HOUR), i("a", "ben", "cy", at))).toEqual(["ben suggested it."]);
+    expect(words(t("a", "me", at), i("a", "me", "ben", at), i("a", "me", "cy", at))).toEqual(["You suggested it, and ben and cy are in."]);
+  });
+  it("trusts who the Portal says wrote it, and shows only people who keep it", () => {
+    expect(words(t("a", "mallory", at, undefined, "ben"), t("a", "zoe", at))).toEqual([]);
+    expect(words(t("a", "ben", at), i("a", "ben", "mallory", at, "cy"), i("a", "ben", "zoe", at), i("a", "ben", "ben", at))).toEqual(["ben suggested it."]);
+    expect(see(t("a", "ben", at, "The \u202Egate\n")).meets[0]?.place).toBe("The gate");
+  });
+  it("comes soonest first, is gone an hour after it starts, and never shows one from far off", () => {
+    const all = see(t("a", "ben", at), t("a", "cy", NOW + HOUR), t("a", "me", NOW + 30 * 24 * HOUR));
+    expect(meetsNow(all, NOW).map((x) => x.name)).toEqual(["cy", "ben"]);
+    expect(meetsNow(all, NOW + 2 * HOUR - 1).map((x) => x.name)).toEqual(["cy", "ben"]);
+    expect(meetsNow(all, NOW + 2 * HOUR).map((x) => x.name)).toEqual(["ben"]);
+    expect(nextChange([at, NOW + HOUR], NOW)).toBe(NOW + HOUR); expect(nextChange([NOW + HOUR], NOW + HOUR)).toBe(NOW + 2 * HOUR); expect(nextChange([NOW + HOUR], NOW + 2 * HOUR)).toBeUndefined();
+  });
+  it("is said in words, on the person's own clock", () => {
+    const on = (d: number, hour: number) => whenWords(new Date(2026, 11, d, hour, 30).getTime(), NOW).replace(/\s?[AP]M/, "");
+    expect([on(24, 10), on(25, 7), on(28, 7), on(31, 7), on(24, 8)]).toEqual(["today at 10:30", "tomorrow at 7:30", "on Monday at 7:30", "on Thursday 31 December at 7:30", "since 8:30"]);
+  });
+  it("starts the dialog at a full hour that leaves time to get ready, and not at night", () => {
+    const first = (hour: number, minute: number) => { const d = new Date(firstTime(new Date(2026, 11, 24, hour, minute).getTime())); return [d.getDate(), d.getHours(), d.getMinutes()]; };
+    expect([first(9, 0), first(9, 40), first(20, 10), first(21, 0), first(23, 45), first(2, 0)]).toEqual([[24, 10, 0], [24, 11, 0], [24, 21, 0], [25, 9, 0], [25, 9, 0], [24, 9, 0]]);
+  });
+  it("stands in the list while it needs an answer or is near, before a cheer", () => {
+    const note = (...more: RoomEntry[]) => noteWith(see(m("a", "me", [0]), c("a", "me", "cy"), ...more), TODAY, NOW).replace(/\s?[AP]M/, "");
+    expect(note(t("a", "ben", at))).toBe("ben suggests doing it together today at 5:00");
+    expect(note(t("a", "ben", at), i("a", "ben", "me", at))).toBe("together today at 5:00 with ben");
+    expect(note(t("a", "me", at))).toBe("you suggested doing it together today at 5:00");
+    expect(note(t("a", "me", at), i("a", "me", "ben", at))).toBe("together today at 5:00 with ben");
+    expect(note(t("a", "ben", at + 72 * HOUR), i("a", "ben", "me", at + 72 * HOUR))).toBe("cy cheered you on");
+  });
+  it("leaves the room a day after it is over, with a time that is no more, or with the person who stops keeping it", () => {
+    const ops = (now: number, l = links(link("one", "a")), bens = at) => wanted({ entries: [...base, t("a", "me", at), t("a", "ben", bens), i("a", "ben", "me", at)], me: "me", name: "me", place: "p", links: l, habits: [view("one", [])], today: TODAY, now }).filter((o) => /^[ti]:/.test(o.id)).map((o) => [o.op, o.id]);
+    expect(ops(NOW)).toEqual([]);
+    expect(ops(at + 25 * HOUR)).toEqual([["del", "t:a:me"], ["del", "i:a:ben:me"]]);
+    expect(ops(NOW, undefined, at + HOUR)).toEqual([["del", "i:a:ben:me"]]);
+    expect(ops(NOW, links())).toEqual([["del", "t:a:me"], ["del", "i:a:ben:me"]]);
   });
 });

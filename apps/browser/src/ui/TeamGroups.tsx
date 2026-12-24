@@ -12,20 +12,21 @@ import { useOcclusion } from "../tabActions";
 import { askTeamGroup, followed, openTeamGroup, openTeamGroupPage, removeTeamGroupPage, seeTeamGroups, shareGroupRows, stopTeamGroup } from "../teamGroups";
 import { teamGroups, teamPicks, teamPlace } from "../teamPages";
 import { choosePage, pickPage } from "../teamPicks";
-import { SiteTile, placeOf } from "./common";
+import { Found, SiteTile, placeOf } from "./common";
 import { focusFell } from "./focusFell";
 import { addedWords } from "./teamWords";
 import "./TeamPages.css";
 
 const count = (n: number) => `${n} ${n === 1 ? "page" : "pages"}`;
 
-export function TeamGroups({ viewerId, heading }: { viewerId?: string; heading: RefObject<HTMLSpanElement> }) {
-  const rows = teamGroups.value, picks = teamPicks.value, { readOnly } = teamPlace.value;
+/** `rows`: all of them, or those that have the `words` searched for; `only`: the pages found in a group that was not found by its own name. */
+export function TeamGroups({ viewerId, heading, rows, only, words }: { viewerId?: string; heading: RefObject<HTMLSpanElement>; rows: readonly TeamGroupRow[]; only?: ReadonlyMap<string, ReadonlySet<string>>; words: readonly string[] }) {
+  const all = teamGroups.value, picks = teamPicks.value, { readOnly } = teamPlace.value;
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [stopping, setStopping] = useState<TeamGroupRow | null>(null);
   const [problem, setProblem] = useState("");
   const list = useRef<HTMLUListElement>(null);
-  useListMotion(list, rows.map((x) => x.id), { ready: true });
+  useListMotion(list, rows.map((x) => x.id), { ready: true, view: words.join(" ") });
   // Seeing the list is what the line on the new tab page is for. It is kept here, and nobody is told.
   useEffect(() => seeTeamGroups(), [rows]);
   // A row or a page that goes takes the button that was pressed with it.
@@ -34,14 +35,18 @@ export function TeamGroups({ viewerId, heading }: { viewerId?: string; heading: 
     if (!gone.current) return;
     gone.current = false;
     if (focusFell()) (list.current?.querySelector<HTMLElement>(".lnk") ?? heading.current)?.focus({ preventScroll: true });
-  }, [rows]);
+  }, [all]);
   const change = async (run: () => Promise<string | null>) => {
     setProblem("");
     gone.current = true;
     const sorry = await run();
     if (sorry) { gone.current = false; setProblem(sorry); }
   };
-  const fold = (id: string) => setOpen((was) => { const next = new Set(was); if (!next.delete(id)) next.add(id); return next; });
+  // A group found by its pages stands open at those, until it is folded or something else is searched for.
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
+  const asked = words.join(" ");
+  useEffect(() => setFolded(new Set()), [asked]);
+  const fold = (id: string) => (only?.has(id) ? setFolded : setOpen)((was) => { const next = new Set(was); if (!next.delete(id)) next.add(id); return next; });
   const rowKey = (e: KeyboardEvent) => {
     if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.defaultPrevented || e.isComposing || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
     const links = [...(list.current?.querySelectorAll<HTMLElement>(".lnk") ?? [])], at = links.indexOf(e.currentTarget as HTMLElement);
@@ -57,14 +62,14 @@ export function TeamGroups({ viewerId, heading }: { viewerId?: string; heading: 
       {problem && <p role="alert">{problem}</p>}
       <ul ref={list} class="hist-rows">
         {rows.map((x) => {
-          const shown = open.has(x.id), here = !!followed(x.id), more = shareGroupRows.value.get(x.id), picked = picks[x.id], chosen = picked?.chosen;
-          const about = [addedWords(x, now), count(x.pages.length), groupPickWords(x, picked), x.pending ? "Waiting to send" : ""].filter(Boolean).join(" · ");
+          const hits = only?.get(x.id), shown = hits ? !folded.has(x.id) : open.has(x.id), pages = hits ? x.pages.filter((p) => hits.has(p.id)) : x.pages, here = !!followed(x.id), more = shareGroupRows.value.get(x.id), picked = picks[x.id], chosen = picked?.chosen;
+          const about = [addedWords(x, now), hits ? `${hits.size} of ${count(x.pages.length)}` : count(x.pages.length), groupPickWords(x, picked), x.pending ? "Waiting to send" : ""].filter(Boolean).join(" · ");
           return (
             <li key={x.id} data-flip-key={x.id} class="tg-item">
               <div class="hist-row rl-row tp-row">
                 <span class={`tg-fold${shown ? " open" : ""}`} aria-hidden="true"><Icon name="right" size={12} /></span>
                 <button type="button" class="lnk" aria-expanded={shown} onKeyDown={rowKey} onClick={() => fold(x.id)} title={sitesWords(x.pages)}>
-                  <span class="ti" dir="auto">{x.name}</span>
+                  <span class="ti" dir="auto"><Found text={x.name} words={words} /></span>
                   <span class="ho">{about}</span>
                 </button>
                 <span class="row-acts rl-done"><Button size="sm" label={here ? `Go to the tabs of ${x.name}` : `Open ${x.name} as a tab group`} title={here ? "This group is among your tabs" : "Open as a tab group"} disabled={!x.pages.length} onClick={() => void openTeamGroup(x, viewerId)}>{here ? "Go to tabs" : "Open"}</Button></span>
@@ -72,14 +77,14 @@ export function TeamGroups({ viewerId, heading }: { viewerId?: string; heading: 
               {shown && (
                 <div class="tg-pages">
                   <ul>
-                    {x.pages.map((p) => {
+                    {pages.map((p) => {
                       const name = teamPageName(p), at = picked?.pages[p.id], n = pickCount(at), isChosen = chosen?.page === p.id;
                       const chosenBy = isChosen ? `Chosen by ${chosen.mine ? "you" : chosen.by.name || "someone"}` : "";
                       return (
                         <li key={p.id} class={isChosen ? "tg-chosen" : undefined}>
                           <button type="button" class="lnk tg-lnk" onKeyDown={rowKey} title={[p.url, `Shared by ${p.mine ? "you" : p.by.name || "a teammate"}`, chosenBy, pickedWords(at)].filter(Boolean).join("\n")} onClick={() => void openTeamGroupPage(x, p.url)}>
                             <SiteTile url={p.url} title={name} />
-                            <span class="ti" dir="auto">{name}</span>
+                            <span class="ti" dir="auto"><Found text={name} words={words} /></span>
                             {isChosen && <span class="tg-mark"><Icon name="check" size={12} />{chosenBy}</span>}
                             <span class="ho">{[pickedWords(at) || (p.mine ? "You" : p.by.name || "A teammate"), placeOf(p.url, name)].filter(Boolean).join(" · ")}</span>
                           </button>
