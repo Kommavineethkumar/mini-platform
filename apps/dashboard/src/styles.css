@@ -375,6 +375,8 @@ button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; t
 .w[data-size="m"] .greet .chips, .w[data-size="m"] .greet .g-date { display: none; }
 .w[data-size="m"] .greet { gap: var(--sp-15); }
 .w[data-size="m"] .g-hello { font-size: var(--fs-lg); }
+/* Beside the way back to what was open there is no room for a date that can be read: "Th…" says nothing. */
+@container (max-width: 420px) { .greet .g-top:has(> :nth-child(3)) .g-date { display: none; } }
 /* The greeting across a narrow grid has the same one row, so it keeps to a line for each: hello and the date, the box, one idea. */
 @container (max-width: 640px) {
   .w[data-size="xl"] .greet { gap: var(--sp-15); }
