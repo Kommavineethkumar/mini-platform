@@ -23,7 +23,7 @@ export function AheadDialog({ shared, today, onOpen, onClose }: { shared: Shared
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
             <ul role="list">{w.chores.map((c) => { const parts = turnParts(c, me.id, today).map((p, i) => ({ ...p, text: i ? p.text : capital(p.text) })); return (
               <li key={c.id}><ListRow wrap title={c.name} aria-label={`${c.name}: ${parts.map((p) => p.text).join(", ")}`} onClick={() => onOpen(c.id)}
-                sub={parts.map((p, i) => <Fragment key={i}><span class="ch-turn" data-yours={p.mine ? "" : undefined}>{p.text}{i < parts.length - 1 && " ·"}</span> </Fragment>)} /></li>
+                sub={parts.map((p, i) => <Fragment key={i}><span class="ch-turn" data-yours={p.mine ? "" : undefined}>{p.text}</span>{i < parts.length - 1 && " · "}</Fragment>)} /></li>
             ); })}</ul>
           </section>
         ))}
