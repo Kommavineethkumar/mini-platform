@@ -85,6 +85,8 @@ import { ME_KEY, readMeIds, remindersOn, withMe } from "./reminders";
 import { CHANGED, bindJoiner, joinOccurrence, pickJoinable, type JoinAnswer } from "./joinAction";
 import { RecipeThis } from "./RecipeThis";
 import { StripNotes, TakeNotes } from "./TakeNotes";
+import { OpenWith } from "./OpenWithLine";
+import { othersWith } from "./openWith";
 import { notesClient, type MeetingNotesUse } from "./useMeetingNotes";
 import { meetingFacts, meetingId, notesOf } from "./meetingNotes";
 import { bindNoter, type Noter } from "./aroundPress";
@@ -1731,8 +1733,12 @@ export function App() {
   /** "Take notes" on the event that is open. */
   const notesFor = (s: Stored, day: string): EventDialogProps["notesFor"] => {
     const use = notesUse(s, day);
-    return use && ((changed) => <TakeNotes {...use} changed={changed} shared={!s.private && scope.kind !== "personal"}
-      also={(alone) => <RecipeThis alone={alone} id={use.meeting.key} title={s.value.title} onlyMe={s.private || scope.kind === "personal"} />} />);
+    const team = scope.kind !== "personal", others = s.private && s.value.about ? [] : othersWith(s.value, me);
+    return use && ((changed) => <>
+      <TakeNotes {...use} changed={changed} shared={!s.private && team}
+        also={(alone) => <RecipeThis alone={alone} id={use.meeting.key} title={s.value.title} onlyMe={s.private || !team} />} />
+      {others.length > 0 && <OpenWith key={use.meeting.key} id={use.meeting.key} people={others} me={me} team={team} shared={!s.private && team} facts={use.facts} current={use.current} />}
+    </>);
   };
   /** What can be pressed for an event in Up next: Join, and the same notes beside it. Time set aside for a task has none of its own. */
   const stripActs = (o: Occurrence) => {

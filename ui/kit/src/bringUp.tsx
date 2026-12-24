@@ -12,7 +12,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { MenuItem, MenuSep, Popover } from "./components";
 import { BRING_UP, BRING_UP_UNDO, NEXT_MEETINGS, ONLY_YOU, bringUpInput, canBringUp, meetingSaid, readBroughtUp, readComing, readTakenBack, whenSaid, type BringUpThing, type ComingMeeting } from "./bringUpModel";
 
-export { canBringUp, type BringUpThing } from "./bringUpModel";
+/** For a meeting that is open already, where the press needs no menu (Schedule's event dialog). */
+export { BRING_UP, BRING_UP_UNDO, bringUpInput, canBringUp, readBroughtUp, readTakenBack, type BringUpThing } from "./bringUpModel";
 
 /** The part of an app's `mini` this uses. The kit never imports @mini/sdk. */
 export interface BringUpHost {

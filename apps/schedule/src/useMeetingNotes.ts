@@ -9,6 +9,10 @@ export const notesClient: NotesClient = {
   actions: () => mini.cap<unknown>("actions.invoke", "list", {}),
 };
 
+/** Whoever shows the notes of a meeting, told when a line was put on its list from beside them (OpenWithLine.tsx). */
+const watching = new Set<() => void>();
+export const listChanged = (): void => { for (const ask of watching) ask(); };
+
 export interface MeetingNotesUse {
   meeting: MeetingId;
   /** The saved event, read at the press; null when it does not happen that day any more. */
@@ -35,10 +39,11 @@ export function useMeetingNotes({ meeting, facts, current }: MeetingNotesUse): {
       void findNotes(notesClient, { key, ...(series ? { series } : {}), start }).then((f) => { if (live.current && n === asks.current && !working.current && here.current()) setFound(f); });
     };
     ask();
+    watching.add(ask);
     // Back from Notes: a to-do may be ticked, or the note in Trash.
     let off = () => {};
     try { off = mini.on("visibility", (v) => { if (v) ask(); }); } catch { /* not hosted: asked once */ }
-    return () => { live.current = false; off(); };
+    return () => { live.current = false; watching.delete(ask); off(); };
   }, [key, series, start]);
 
   const open = (noteId: string) => { if (here.current()) mini.ui.openView({ app: NOTES_APP, view: "main", params: { noteId } }); };
