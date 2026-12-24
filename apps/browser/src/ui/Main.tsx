@@ -60,6 +60,7 @@ import { CutQuick } from "./CutQuick";
 import { historyFor, identityOf, labelOf, sameIdentity, type LinkPlan } from "../core/identity";
 import { openIn, planFor, refreshProfiles } from "../profiles";
 import { handleOpenUrlIntent } from "../openUrlIntent";
+import { tabAgain } from "../viewHandoff";
 import { peekFromIntent } from "../peekLink";
 import type { OpenedBy } from "../core/kinOpened";
 import { APP_ID } from "../widgets";
@@ -139,6 +140,7 @@ import { startRegionLasso } from "../regionLasso";
 import { canLassoRegion } from "../core/regionLasso";
 import { markUp, markupOn } from "../markup/door";
 import { guideBegun, guideOn, makeGuide } from "../guide/door";
+import { codeOfPart, offersPartCode } from "../partcode/door";
 import { TabStrip } from "./TabStrip";
 import { EngineItems, EngineProgress } from "./EngineControl";
 import { HolePanel, HolePiece, holeLabel } from "./ExtHole";
@@ -177,7 +179,7 @@ import { DownloadLanding } from "./Landing";
 import { mayTranslate, translateOn, translateTab } from "../translateLab";
 import { AGENT_PAGE_TEXT_MAX, askParams, pageAskParams, shareData } from "../core/share";
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
-import { EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
+import { EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PART_CODE_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { postShell } from "../shell";
 import { signedInThrough } from "../signIns";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
@@ -664,7 +666,7 @@ export function Main() {
     // open.url (CONTRACT § 3.8): the shell opens this view with `{intent, data}`, or hands it to the running one.
     // A link that names a project opens in that project's profile, or asks; never in another profile's accounts.
     const offIntent = standalone ? () => {} : mini.on("intent", (i) => {
-      void handleOpenUrlIntent(i as { intent: string; data: unknown }, { appId: APP_ID, planFor, openIn, peekFromIntent, ask: setProfileDialog });
+      void handleOpenUrlIntent(i as { intent: string; data: unknown }, { appId: APP_ID, planFor, openIn, peekFromIntent, ask: setProfileDialog, again: tabAgain });
     });
     // Downloads in progress show as a status item in Mini's top band; clicking it opens the downloads list. One that takes a while
     // is a live entry with its progress and Cancel instead (downloadActivity.ts), so the count steps back while that is up.
@@ -1364,6 +1366,7 @@ export function Main() {
     downloadsBusy: busy, downloadsUnseen: unseen, closedCount: closed, inspectable, print: canSavePdf(engInfo, tab, info) ? printLabel(engInfo) : undefined, standalone, canShare: !!shareData(tab), teamPage: canAskTeamPage(tab),
     walkthroughOn: walkthroughOn(),
     designPick: canPointOut,
+    partCode: mode.value !== "iframe" && !covered && offersPartCode(tab),
     practice: canPractice,
     pageChecks: !settings.value.labsPageChecks ? undefined : web && !!tab && !tab.private && !tab.agent ? "record" : "list",
     translate: canTranslate,
@@ -1505,6 +1508,7 @@ export function Main() {
         case "menu:compare": await openCompare().catch(toastErr); break;
         case "menu:practice": if (tab && canPractice) void practise(tab.id); break;
         case "menu:liveCard": if (tab) void editCard(tab.id); break;
+        case PART_CODE_ITEM: case "menu:partCode": if (tab) void codeOfPart(tab.id); break;
         case "menu:designPick": if (tab && canPointOut) void pointOut(tab.id); break;
         case "menu:lassoRegion": if (tab && canLassoRegion(tab)) void startRegionLasso(tab.id); break;
         case "menu:markPage": if (tab) markUp(tab.id); break;
@@ -1683,6 +1687,7 @@ export function Main() {
         {web && zoomed !== 1 && <Chip class="zoom-chip" icon="search" label={`Zoom ${Math.round(zoomed * 100)} percent. Reset zoom`} title="Reset zoom" onClick={() => changePageZoom("reset")}>{Math.round(zoomed * 100)}%</Chip>}
         {rd?.state === "ready" && <Chip icon="reader" label="Reader settings" onClick={(e) => openReaderSettings(anchorBelow(e.currentTarget as Element, 280), true)}>Reader</Chip>}
         {rd && <IconButton icon="reader" label="Leave reader mode" active onClick={() => void toggleReader()} disabled={!web} />}
+        {tab && !standalone && mode.value !== "iframe" && !covered && offersPartCode(tab) && <IconButton icon="code" label="Open the code for a part of this page" onClick={() => void codeOfPart(tab.id)} />}
         {placeStep && web && <IconButton icon="pin" label={placeStep.label} active={placeStep.active} onClick={pressPlace} />}
         <IconButton icon="star" label={bookmarked ? "Edit bookmark" : "Bookmark this page"} active={!!bookmarked} color={bookmarked ? "var(--accent)" : undefined} onClick={() => void toggleBookmark()} disabled={!web} />
         {(unseen > 0 || busy > 0) && <span class="tb-dl">
@@ -1945,6 +1950,7 @@ export function Main() {
             }}>Open in system browser</MenuItem>
             {web && tab && !standalone && !tab.private && !tab.agent && <PipItem tabId={tab.id} onDone={() => setMenu(null)} />}
             {web && tab && !standalone && !tab.private && !tab.agent && <MenuItem icon="pip" onClick={() => { setMenu(null); void popElement(tab.id); }}>Pop out part of page…</MenuItem>}
+            {tab && !standalone && mode.value !== "iframe" && offersPartCode(tab) && <MenuItem icon="code" onClick={() => { setMenu(null); void codeOfPart(tab.id); }}>Open the code for a part…</MenuItem>}
             {tab && !standalone && canPointOut && <MenuItem icon="hand" onClick={() => { setMenu(null); void pointOut(tab.id); }}>Point out part of the page to the agent…</MenuItem>}
             {tab && web && !standalone && siteCardsOn.value && mayHaveCard(tab) && <MenuItem icon="eye" onClick={() => { setMenu(null); void editCard(tab.id); }}>Live card for this site…</MenuItem>}
             {tab && !standalone && canPractice && <MenuItem icon="wand" onClick={() => { setMenu(null); void practise(tab.id); }}>Practice copy of this page…</MenuItem>}

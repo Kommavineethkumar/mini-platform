@@ -91,6 +91,7 @@ import { LastRunStatus } from "./runerrors/LastRunStatus";
 import { useRunErrors } from "./runerrors/useRunErrors";
 import { useReplaceFiles } from "./replace/useReplaceFiles";
 import { backKey, forwardKey, useTrail } from "./trail/useTrail";
+import { useFromPage } from "./frompage/useFromPage";
 import { useLeftOff } from "./leftoff/useLeftOff";
 import type { Indent } from "./indent/detect";
 import { useGuides } from "./guides/useGuides";
@@ -131,6 +132,8 @@ const LazyChangesView = lazyModule(() => import("./commit/ChangesView").then((m)
 /** Run and fix (Labs, ./run): the list to pick from and the results load with the first press. */
 const LazyRunPicker = lazyModule(() => import("./run/RunPicker").then((m) => m.RunPicker));
 const LazyRunResults = lazyModule(() => import("./run/RunViews").then((m) => m.RunResults));
+/** From a part of a page to its code (./frompage): loads when a part arrives from the Browser. */
+const LazyFromPage = lazyModule(() => import("./frompage/FromPageCard").then((m) => m.FromPageCard));
 /** Where you left off in the code (Labs, ./leftoff): loads when there is something to say. */
 const LazyLeftOff = lazyModule(() => import("./leftoff/LeftOffCard").then((m) => m.LeftOffCard));
 /** The Markdown renderer serves only Preview and agent answers, so it loads with the first Markdown tab or question, not with the editor. */
@@ -1463,6 +1466,7 @@ export function App() {
     const p = params as { path?: unknown; line?: unknown; column?: unknown; draft?: unknown; review?: unknown } | null | undefined;
     if (p?.draft) { openDraft(p.draft); return; }
     if ((p as { changes?: unknown } | null | undefined)?.changes === true) { commits.show(); return; }
+    if ((p as { part?: unknown } | null | undefined)?.part) { void fromPage.show((p as { part?: unknown }).part); return; }
     if (p?.review !== undefined) {
       const seq = contextSeq.current;
       void showReview(p.review).catch((e) => {
@@ -1579,6 +1583,14 @@ export function App() {
     setFind(picked && picked.length <= 100 && !picked.includes("\n") ? picked : lastQuery.current);
   };
 
+  /** Every file of the workspace, walked once in a while. */
+  const walkOnce = async (stale: () => boolean) => {
+    const w = walked.current, ws = wsRef.current;
+    if (w && w.ws === ws && Date.now() - w.at < WALK_TTL_MS) return w.data;
+    const data = await walkFiles(undefined, undefined, () => !stale());
+    if (!stale()) walked.current = { at: Date.now(), ws, data };
+    return data;
+  };
   const runSearch = async (query: string, opts: SearchOptions, cancelled: () => boolean) => {
     // A folder taken back on the map is not searched (the results say so); a search begun before the word is dropped.
     const turn = folderTurns.current;
@@ -1594,17 +1606,17 @@ export function App() {
         if (!Array.isArray(out?.results)) return null;
         return { paths: out.results.filter((x) => x.kind === "file" && typeof x.path === "string").map((x) => x.path as string), truncated: !!out.truncated };
       },
-      walk: async () => {
-        const w = walked.current, ws = wsRef.current;
-        if (w && w.ws === ws && Date.now() - w.at < WALK_TTL_MS) return w.data;
-        const data = await walkFiles(undefined, undefined, () => !stale());
-        if (!stale()) walked.current = { at: Date.now(), ws, data };
-        return data;
-      },
+      walk: () => walkOnce(stale),
       read: (path) => (stale() ? Promise.reject(new Error("not read")) : fsx.read(path)),
       buffers: new Map(tabsRef.current.filter((t) => t.kind === "text").flatMap((t) => { const st = stateOf(t.path); return st ? [[t.path, st.doc.toString()] as [string, string]] : []; })),
     }, stale);
   };
+
+  const fromPage = useFromPage({
+    view, front: activeRef, workspace: () => wsRef.current, open: openFile, find: (words) => { openFind(); setFind(words); },
+    files: async () => { const ws = wsRef.current; return folderTaken() ? [] : (await walkOnce(() => ws !== wsRef.current || folderTaken())).files.map((f) => f.path); },
+    search: (q, cancelled) => runSearch(q, { caseSensitive: true }, cancelled),
+  });
 
   /** Replace in every file (Labs, ./replace): the open files' half of it, given to Find in files while the switch is on. */
   const replaceFiles = useReplaceFiles({
@@ -2750,6 +2762,7 @@ export function App() {
             </div></div>
           )}
 
+          {fromPage.now && <LazyFromPage from={fromPage} />}
           {tab && leftOff.about && <LazyLeftOff corner left={leftOff} allChanges={git.offered ? git.show : undefined} />}
           {tab && shown === "preview" && (
             <div class="ed-pane">

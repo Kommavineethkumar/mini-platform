@@ -38,6 +38,13 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 **Browser to Editor** (selected text): `params.draft = { text, title, sourceUrl }`.
 
+**Browser to Editor** ("Open the code for a part", Labs, a page served from this computer only): `params.part`, how the page names one
+of its parts (`apps/browser/src/partcode/core.ts` `PagePart`): the page's address without its query, the tag, id, classes, own words
+(160 characters), a fixed list of attributes, four elements it stands in, the components and the file a development build names, and
+where it stands. Never a value, a field's text or an area the person writes in; never from a private or an agent's tab. The Editor
+(`apps/editor/src/frompage`) opens nothing outside the workspace folder: a file is only a name to look for among its files. The way
+back is `open.url` with `again: true` and the part's words as `quote`. Tests: `partcode/live.test.ts`, `apps/editor/test/from-page.*`.
+
 **Browser to Notes** ("Kept about this page"): `params = { url, title }`, nothing else. Notes reads them as untrusted text (`apps/notes/src/about/match.ts` `aboutSubject`): only the known fields, cut to size, and `url` must be http(s).
 
 **Any app to Recipes** ("Run a recipe on this"): `params.forThing = { kind, title, id | url | path }`, `kind` one of `note` and `event` and `task` (with `id`), `page` (with `url`, http or https), `file` and `folder` (with `path`, inside the workspace). Recipes reads only these fields (`apps/recipes/src/forThing.ts` `readForThing`), cuts the title to 200 characters, drops what is malformed or of another kind, and offers the recipes with an input of that type. Nothing runs until the person presses Run.

@@ -122,6 +122,15 @@ async function applyFresh(url: string, opts: HandoffMeta) {
   if (!pages.value[mine.id]?.wvId) await takePageCommitted(mine.id);
 }
 
+/** `open.url` with `again`: the person's own tab that shows this page already, brought to the front at `quote`. False when none does. */
+export async function tabAgain(url: string, quote?: string): Promise<boolean> {
+  await refreshTabs();
+  const tab = tabShowing(url, tabs.value.tabs, null);
+  if (!tab) return false;
+  await handleViewParams({ tabId: tab.id, ...(quote ? { quote } : {}) });
+  return true;
+}
+
 /** Open a page at a passage: once the tab is up, its page is brought to the words. Not waited on: a page can take a while. */
 async function goToQuote(tabId: string | undefined, quote: string) {
   if (!tabId || !quote) return;

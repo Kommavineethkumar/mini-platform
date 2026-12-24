@@ -33,7 +33,9 @@ export const workKey = (workspace: string): string => `${WORK_PREFIX}${encodeURI
 
 /** A view asked to open a file (at a line): the same view and the same ask read the same. Undefined for a view opened for no file. */
 export function askMark(instance: string | undefined, params: unknown): string | undefined {
-  const p = params as { path?: unknown; line?: unknown; column?: unknown } | null | undefined;
+  const p = params as { path?: unknown; line?: unknown; column?: unknown; part?: unknown } | null | undefined;
+  // A part of a page (./frompage) is looked for once: the card it had is not news after a restart.
+  if (p?.part && typeof p.part === "object") return lineHash(`${instance ?? ""} ${JSON.stringify(p.part).slice(0, 4000)}`);
   return typeof p?.path === "string" && p.path ? lineHash(`${instance ?? ""} ${p.path} ${p.line ?? ""} ${p.column ?? ""}`) : undefined;
 }
 

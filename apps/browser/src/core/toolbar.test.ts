@@ -227,6 +227,13 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, designPick: true, web: false })).not.toContain("menu:designPick");
     expect(ids({ ...base, designPick: true, standalone: true })).not.toContain("menu:designPick");
   });
+  it("offers the code of a part only on a page of the person's own computer, in the main window", () => {
+    expect(ids(base)).not.toContain("menu:partCode");
+    expect(ids({ ...base, partCode: true })).toContain("menu:partCode");
+    expect(toolbarItems({ ...base, partCode: true }).find((x) => x.id === "partCode")).toMatchObject({ icon: "code", default: "band", title: "Open the code for a part of this page" });
+    expect(toolbarItems(base).some((x) => x.id === "partCode")).toBe(false);
+    for (const off of [{ web: false }, { standalone: true }]) { expect(ids({ ...base, partCode: true, ...off })).not.toContain("menu:partCode"); expect(toolbarItems({ ...base, partCode: true, ...off }).some((x) => x.id === "partCode")).toBe(false); }
+  });
   it("offers page checks only with their Labs switch on, and recording only on a page of the person's own", () => {
     expect(ids(base).filter((id) => /check/i.test(id))).toEqual([]);
     expect(ids({ ...base, pageChecks: "record" })).toEqual(expect.arrayContaining(["menu:pageChecks", "menu:recordCheck"]));

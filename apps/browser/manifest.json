@@ -4087,6 +4087,13 @@
       "default": false
     },
     {
+      "key": "labsPartCode",
+      "type": "boolean",
+      "title": "Labs: Open the code for this part",
+      "description": "On a page you are building, served from this computer, press the code button beside the address and then any part of the page. The Editor opens beside it at the lines that draw that part, and a small card says where it is styled and where its words come from. Nothing is sent anywhere, and what you typed into the page is not read. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsPractice",
       "type": "boolean",
       "title": "Labs: Practice copy",
