@@ -105,10 +105,11 @@ pub fn require_with(gate: Option<&dyn Gate>, on: bool, reason: &str) -> MiniResu
     }
 }
 
-/// The vault calls that let a secret out: filling a login into a page and reading a sign-in code. Listing, adding,
+/// The vault calls that let a secret out: filling a login into a page, reading a sign-in code and sending a saved key with
+/// a request. Listing, adding,
 /// changing and deleting items are asked on a card too, but hand nothing secret to whoever asked, so they do not add a
 /// fingerprint to it.
-const SECRET_CALLS: [&str; 2] = ["cap:vault.fill", "cap:vault.totpCode"];
+const SECRET_CALLS: [&str; 3] = ["cap:vault.fill", "cap:vault.totpCode", "cap:vault.send"];
 
 /// Does this decision need the owner's fingerprint first? Only a yes, to a waiting request that lets a saved login or a
 /// sign-in code out, pressed on this computer (`via`: the main window, the menu bar or the island). A phone shows its own
@@ -137,6 +138,8 @@ fn yes_reason(r: &ApprovalRequest) -> String {
     };
     if r.action.as_deref() == Some("cap:vault.totpCode") {
         format!("let {who} read a sign-in code")
+    } else if r.action.as_deref() == Some("cap:vault.send") {
+        format!("let {who} send a saved key or password")
     } else {
         format!("let {who} use a saved login")
     }

@@ -225,7 +225,7 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved, edits: draftEdits,
     }
     setProblems(bad);
     if (Object.keys(bad).length) { toast("Fix the highlighted settings first.", "error"); return; }
-    await commit(out, `Saved for ${scopeName ?? "this scope"}`, () => setEdits({}));
+    await commit(out, `Saved for ${scopeName ?? "this place"}`, () => setEdits({}));
   };
   const reset = async (def: OrgSetting) => {
     if (!writable || writing.current) return;
@@ -296,7 +296,7 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved, edits: draftEdits,
 
       {writable && (
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", position: "sticky", bottom: 0, padding: "var(--sp-25) 0", background: "var(--ground)" }}>
-          <Button kind="primary" disabled={!dirty || busy} onClick={() => void save()}>{busy ? "Saving…" : `Save for ${scopeName ?? "this scope"}`}</Button>
+          <Button kind="primary" disabled={!dirty || busy} onClick={() => void save()}>{busy ? "Saving…" : `Save for ${scopeName ?? "this place"}`}</Button>
           <Button disabled={!dirty || busy} onClick={() => { setEdits({}); setProblems({}); }}>Discard changes</Button>
           {dirty && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{Object.keys(pending).length} {Object.keys(pending).length === 1 ? "change" : "changes"} not saved</span>}
         </div>

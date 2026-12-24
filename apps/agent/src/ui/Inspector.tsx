@@ -10,8 +10,9 @@ import { downloadText } from "./export";
 // and the open bot's health.
 import { Button, Dialog, EmptyPanel, Icon, IconButton, LinkButton, MenuItem, Pill, Popover, Tabs, ago, useSettle, SETTLE_SM } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { ContextBreakdown, Conversation, Goal, PermissionDecision, RewindReviewedFile, Run, StepDiff } from "../core/types";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { guideCovers } from "../core/team/guide";
+import type { Conversation, Goal, PermissionDecision, RewindReviewedFile, Run, StepDiff } from "../core/types";
 import { runEnd } from "./run/summary";
 import { TodoList, dur, kTokens, openRun, openView } from "./common";
 import { leavesNothing } from "./firstChange";
@@ -28,6 +29,7 @@ import { DiffView } from "./DiffView";
 import { TimelinePane } from "./TimelinePane";
 import { PlanCard } from "./PlanReviewCards";
 import { ConsumedContextView } from "./ContextReviewPanel";
+import { MemorySection } from "./ChatMemory";
 import { TaskGraphCard } from "./TaskGraphCard";
 import { GraphProgressPreview } from "./GraphProgressPreview";
 import { SavedAgentProgress } from "./SavedAgentProgress";
@@ -37,6 +39,7 @@ import { agentsTabLabel, agentsTabWaiting, familyCounts, runFamily } from "./age
 import { issuesTabLabel } from "./runHealth";
 import { GraphProgressSenderReview } from "./GraphProgressSenderReview";
 import { NumbersMasked, shownMasked } from "./numbersShown";
+import { TeamDoor } from "./team/door";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const RUN_STATUS: Record<string, [string, "agent" | "ok" | "neutral" | "danger"]> = { running: ["Working", "agent"], waiting: ["Waiting for you", "agent"], done: ["Done", "ok"], stopped: ["Stopped", "neutral"], interrupted: ["Interrupted", "neutral"], error: ["Failed", "danger"] };
@@ -431,16 +434,8 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
   );
 }
 
-const CTX_PARTS: [keyof ContextBreakdown, string, string][] = [
-  ["system", "Instructions", "var(--ink2)"],
-  ["tools", "Tools", "var(--agent)"],
-  ["memory", "Memory", "var(--ok)"],
-  ["pinned", "Pinned", "var(--warn-ink)"],
-  ["history", "Messages", "var(--muted)"],
-  ["toolResults", "Tool results", "var(--danger)"],
-];
-
 function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiState; conv?: Conversation; scope: string; currentVisit: () => boolean }) {
+  const door = useContext(TeamDoor), guide = door && conv && guideCovers(conv, { project: door.scope.projectId }) ? door.kept : undefined;
   const [pin, setPin] = useState("");
   const pinEdit = useRef(0);
   const pinTarget = useMemo(() => ({}), [c, conv?.id, scope]);
@@ -453,9 +448,6 @@ function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiS
   const [pattern, setPattern] = useState("");
   const [everywhere, setEverywhere] = useState(false);
   const [decision, setDecision] = useState<PermissionDecision>("ask");
-  const m = c.contextMeter();
-  const b = m?.breakdown;
-  const total = b ? Math.max(1, CTX_PARTS.reduce((n, [k]) => n + (b[k] ?? 0), 0)) : 0;
   const fail = (e: unknown) => c.set({ error: errText(e) });
   const locked = s.session.running;
   const pins = conv?.pinnedContext ?? [];
@@ -488,35 +480,21 @@ function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiS
   };
   return (
     <>
-      <div class="ag-ctx-breakdown" role="group" aria-label="Context use">
-        {head("Context")}
-        {!m ? empty("Nothing is in the context yet.") : (
-          <>
-            <div style={{ fontSize: "var(--fs-sm)", margin: "var(--sp-1) 0" }}>{m.estimated ? "About " : ""}{kTokens(m.used)} of {kTokens(m.window)} tokens ({Math.min(100, Math.round(m.ratio * 100))}%){m.near ? " · older messages are summarized on the next send" : ""}</div>
-            {b ? (
-              <>
-                <div class="ag-ctx-bar" role="img" aria-label={CTX_PARTS.filter(([k]) => b[k] > 0).map(([k, l]) => `${l} ${Math.round((b[k] / total) * 100)}%`).join(", ")} style={{ display: "flex", height: 8, borderRadius: "var(--r-pill)", overflow: "hidden", background: "var(--wash)" }}>
-                  {CTX_PARTS.map(([k, , color]) => b[k] > 0 && <span style={{ width: `${(b[k] / total) * 100}%`, background: color }} />)}
-                </div>
-                <ul class="ag-ctx-legend" style={{ listStyle: "none", padding: 0 }}>
-                  {CTX_PARTS.map(([k, l, color]) => (
-                    <li data-part={k} style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", fontSize: "var(--fs-meta)" }}>
-                      <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "var(--r-2xs)", background: color, flex: "none" }} />
-                      <span style={{ flex: 1 }}>{l}</span>
-                      <span class="muted num">{kTokens(b[k] ?? 0)}</span>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : empty("The breakdown shows after the next run.")}
-            {conv && <Button size="sm" kind="ghost" icon="layers" disabled={locked || s.compacting} onClick={() => void c.compact()}>Summarize older messages</Button>}
-          </>
-        )}
-      </div>
+      <MemorySection c={c} s={s} />
       {conv && (
         <div>
           {head("Project instructions")}
-          {(conv.projectContext?.files.length ?? 0) === 0 ? (
+          {guide && (
+            <ul aria-label="Team guidelines" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0 }}>
+              <li class="ag-ctx-file">
+                <Icon name="users" size={12} />
+                <span style={{ flex: 1, minWidth: 0 }}>Team guidelines</span>
+                <span class="muted num">by {guide.by.name}</span>
+                <IconButton icon="popout" size={12} label="Open team guidelines" onClick={() => door?.guide()} />
+              </li>
+            </ul>
+          )}
+          {guide && !conv.projectContext?.files.length ? null : (conv.projectContext?.files.length ?? 0) === 0 ? (
             <>
               {empty("This chat has no project instructions.")}
               <div class="muted" style={{ fontSize: "var(--fs-meta)", marginTop: "var(--sp-05)" }}>They come from a file named AGENTS.md or .mini/AGENT.md in the project’s folder.</div>
@@ -648,7 +626,7 @@ function RulesTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; c
       {run.grantsUsed.length > 0 && (
         <div>
           {head("Allowed for this task")}
-          <div style={{ fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{run.grantsUsed.map((a) => a.replace(/\.v\d+$/, "")).join(", ")}</div>
+          <div style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-1)", overflowWrap: "anywhere" }}>{run.grantsUsed.map((a) => a.replace(/\.v\d+$/, "")).join(", ")}</div>
         </div>
       )}
       {lines.size > 0 && (

@@ -115,6 +115,14 @@ export function minutesOf(time: string): number | null {
   return m && h < 24 && min < 60 ? h * 60 + min : null;
 }
 
+/** The repeating plan a form describes, from its next time on; null while it has no time or no day. */
+export function repeatFrom(o: { time: string; days: readonly number[]; minutes: number; zone: string }, now: number): { repeat: Repeat; start: number } | null {
+  const at = minutesOf(o.time), days = [...o.days].sort((a, b) => a - b);
+  if (at === null || !isDays(days)) return null;
+  const repeat: Repeat = { at, days, zone: o.zone, first: wallAt(now, o.zone).date, minutes: o.minutes, skip: [] }, next = timesAt(repeat, now).next;
+  return next ? { repeat: { ...repeat, first: next.date }, start: next.start } : null;
+}
+
 // ------------------------------------------------------------------ the words
 
 export const WEEKDAYS: readonly number[] = [1, 2, 3, 4, 5];

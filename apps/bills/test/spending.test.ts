@@ -73,10 +73,43 @@ describe("a bill paid by hand", () => {
     spending.app.on = true;
     expect((await put(id)).message).toBe("Rent is in Spending already.");
   });
-  it("keeps the entries when the bill is deleted", async () => {
+  it("writes nothing into a Spending from before it could take payments", async () => {
+    // Spending 0.1.0: it takes an entry but not the key, so the entry could be written twice and never be taken out again.
+    const { "spending.add.v1": addThere, ...linked } = spending.actions;
+    for (const a of Object.keys(linked)) delete spending.actions[a];
+    spending.actions["spending.add.v1"] = (input, ctx) => { const { key: _key, currency: _currency, ...rest } = input as Record<string, unknown>; return addThere?.(rest, ctx); };
+    const id = await rent();
+    await run("bills.paid.v1", { id });
+    await expect(put(id)).rejects.toThrow("Spending is not installed here, or it is turned off.");
+    expect((await spending.run<{ entries: unknown[] }>("spending.search.v1", { query: "rent" })).entries).toEqual([]);
+    expect([...host.kv.keys()].filter((k) => k.startsWith("spent:"))).toEqual([]);
+  });
+  it("puts an entry right that Spending still has from before, so what is there is what was paid", async () => {
+    const id = await rent(), paid = await run("bills.paid.v1", { id });
+    await put(id);
+    spending.app.on = false;
+    await undo(paid.undo);
+    spending.app.on = true;
+    at(12, 26);
+    await run("bills.paid.v1", { id, amount: 26_000 });
+    expect((await put(id)).message).toBe("Rent is in Spending already.");
+    expect(await spending.rows()).toEqual(["2026-12-26 Rent 26000 Bills"]);
+  });
+  it("is there once after it was deleted there, added again here, and brought back there", async () => {
     const id = await rent();
     await run("bills.paid.v1", { id }); await put(id);
+    const [entry] = await spending.entries();
+    await spending.run("spending.delete.v1", { id: entry?.id });
+    await put(id);
+    await spending.run("spending.restore.v1", { id: entry?.id });
+    expect(await spending.rows()).toEqual(["2026-12-24 Rent 25000 Bills"]);
+  });
+  it("keeps the entries when the bill is deleted, and says so", async () => {
+    const id = await rent();
+    expect((await undo((await run("bills.delete.v1", { id })).undo)).spending).toBeUndefined();
+    await run("bills.paid.v1", { id }); await put(id);
     const gone = await run("bills.delete.v1", { id });
+    expect(gone.spending).toBe("What is in Spending stays there.");
     expect((await undo(gone.undo)).spending).toBeUndefined();
     await run("bills.delete.v1", { id });
     expect(await spending.rows()).toHaveLength(1);
@@ -123,6 +156,22 @@ describe("a bill that pays itself, with the switch on", () => {
     expect(await write()).toBe("2 payments written into Spending");
     expect(await write()).toBe("");
     expect(await spending.rows()).toEqual(["2026-12-24 Music 119 Bills", "2027-01-24 Music 119 Bills", "2027-02-24 Music 149 Bills"]);
+  });
+  it("takes its payment out again when adding the bill is undone, so adding it anew counts once", async () => {
+    const wrong = await run("bills.add.v1", { name: "Musik", amount: 119, howOften: "1 month", next: "2026-12-24", intoSpending: true });
+    await write();
+    expect(await undo(wrong.undo)).toMatchObject({ message: "Musik is removed again. It is taken out of Spending too." });
+    expect(await spending.rows()).toEqual([]);
+    expect([...host.kv.keys()].filter((k) => k.startsWith("spent:"))).toEqual([]);
+    await add("Music", 119, { next: "2026-12-24", intoSpending: true });
+    await write();
+    expect(await spending.rows()).toEqual(["2026-12-24 Music 119 Bills"]);
+  });
+  it("says that a payment stays there when adding the bill is undone and Spending is gone", async () => {
+    const wrong = await run("bills.add.v1", { name: "Musik", amount: 119, howOften: "1 month", next: "2026-12-24", intoSpending: true });
+    await write();
+    spending.app.on = false;
+    expect((await undo(wrong.undo)).spending).toBe("It stays as it is in Spending. Spending is not installed here, or it is turned off.");
   });
   it("does not write again what the person deleted there, nor what fell while the switch was off", async () => {
     const id = await add("Tea", 50, { howOften: "1 week", next: "2026-12-24", intoSpending: true });

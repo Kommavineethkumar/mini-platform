@@ -39,7 +39,7 @@ export const prevStep = (start: Start, step: Step, express = false): Step | unde
 export interface WelcomePath { v: Start; icon: string; title: string; sub: string; detail: string; lead?: true }
 /** Welcome's cards, lead first: For me is the large card, the two team paths sit beside it. */
 export const WELCOME_PATHS: WelcomePath[] = [
-  { v: "me", icon: "user", title: "For me", sub: "Your own workspace on this computer. Nothing leaves it.", detail: "Quick start sets everything up in one step: every built-in app, a model if Mini finds one on this computer, and your Dashboard.", lead: true },
+  { v: "me", icon: "user", title: "For me", sub: "Your own workspace on this computer. Nothing leaves it.", detail: "Quick start adds the starter apps and connects a model if this computer has one. Then you say what you want to do first.", lead: true },
   { v: "org", icon: "org", title: "Join my organisation", sub: "Use an invite, a link or your work email.", detail: "Next you name your personal workspace, then sign in. You see what your organisation manages before anything changes." },
   { v: "portal", icon: "server", title: "Set up a team portal", sub: "Start one on this computer in one click, or on your own server.", detail: "Next you name your personal workspace, then start the portal and create its first account." },
 ];
@@ -132,7 +132,7 @@ export function workspacePlan(name: string, local: { id: string; name: string }[
 }
 
 // ---------------------------------------------------------------- starter apps
-/** The full first-party starter pack, in sidebar order. Every bundled app is preselected so Mini is complete on day one. */
+/** The starter pack, in sidebar order: about half of the apps that come with Mini. The rest are in the Library, and a goal adds its own. */
 export const DEFAULT_APPS = ["dashboard", "browser", "agent", "notes", "editor", "terminal", "files", "sysmon", "recipes", "teamboard", "vault", "builder", "platform"];
 const base = (e: Pick<CatalogEntry, "packageId" | "name">) => (e.packageId.split(".").pop() ?? e.name).toLowerCase();
 
@@ -150,7 +150,7 @@ const APP_LINES: Record<string, string> = {
   editor: "Code and text files", terminal: "Command line, kept open", files: "Your folders", sysmon: "What Mini is using", recipes: "Tasks to run again",
   teamboard: "Tasks, yours or shared", vault: "Passwords and keys", builder: "Make your own app", platform: "Lets the Agent use Mini",
   canvas: "Sketch together", capital: "Plan your hours", checkin: "Project check-ins", creative: "Brainstorm and vote", focus: "A quiet timer",
-  island: "What is running, up top", people: "Your own contacts, on this device", moldable: "Look inside a system", portal: "Your organisations", reader: "Read PDFs", remote: "Controls for the app you use",
+  island: "What is running, up top", people: "Your own contacts, on this device", moldable: "Look inside a system", testing: "Check that web APIs answer right", portal: "Your organisations", reader: "Read PDFs", remote: "Controls for the app you use",
   schedule: "Your team's week", "theme-dusk": "A plum theme", voice: "Talk to Mini",
   habits: "Tick what you do regularly", chores: "When you last did a job, and what is due", spending: "Where the month's money goes", flashcards: "Learn words, names and facts",
   bills: "What is due, and what it costs a year", cookbook: "Dishes, the week and one shopping list", keepintouch: "Birthdays, and who to say hello to", belongings: "Warranties, serial numbers, who has it",
@@ -170,14 +170,6 @@ export function sortFirstParty(entries: CatalogEntry[]): CatalogEntry[] {
 
 /** The Dashboard's package id among installed app ids, if there is one. */
 export const dashboardId = (ids: string[]) => ids.find((id) => id.split(".").pop() === "dashboard");
-
-/** Split work into small batches, installed concurrently one batch at a time. */
-export function batches<T>(items: T[], size = 3): T[][] {
-  const n = Math.max(1, Math.floor(size));
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += n) out.push(items.slice(i, i + n));
-  return out;
-}
 
 export type RowState = "waiting" | "installing" | "installed" | "review" | "skipped" | "failed";
 /** Plain words for an install row. */

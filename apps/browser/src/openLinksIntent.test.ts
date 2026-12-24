@@ -44,7 +44,7 @@ describe("the first press", () => {
     expect(inGroup().map((t) => t.title)).toEqual(["Page 1", "Page 2", "Page 3"]);
     expect(inGroup().every((t) => !t.private && !t.agent)).toBe(true);
     expect(tabs.value.tabs.find((t) => t.id === before)?.group ?? null).toBeNull();
-    expect(said()).toEqual(["Opened 3 pages in Trip plan."]);
+    expect(said()).toEqual(["Opened 3 pages in Trip plan. The “…” menu takes you back."]);
     expect(group()?.from).toMatchObject({ appId: NOTES, view: "main", params: back.params, title: "Trip plan" });
   });
   it("leaves a tab that already shows one of the pages, a private tab in front and an agent's tab alone", async () => {

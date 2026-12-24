@@ -8,10 +8,15 @@ Labs switch: **Open links together** (core setting `labs.openlinks`, off by defa
 
 - **Notes:** "Open 8 links together" in the More menu of a saved note with two links or more.
 - **Schedule:** "Open 3 links together" in an event with two links or more in its notes. A single link, the Join link and an event not saved yet work as before.
-- **Browser:** the first page is in front and the others are asleep until visited. A short message says how many opened, with Undo. "Back to Trip plan" is in the group's menu, in a tab's own menu (the plain list of tabs has no group headings), in the "…" menu and in the command bar.
+- **Browser:** the first page is in front and the others are asleep until visited. A short message says how many opened, with Undo; for a new group it also says that the “…” menu takes you back. "Back to Trip plan" is in the group's menu, in a tab's own menu (the plain list of tabs has no group headings), in the "…" menu and in the command bar.
 - **Again from the same note:** its group comes forward, with only the links it lacks. A page that sent you on to another address still counts as open. Tabs open elsewhere are left alone.
 - **More than 20 links:** the first 20 open and the message says how many were left out.
 - **The app is gone or turned off:** the way back says so in one sentence. The group stays.
+
+## Beside other groups
+
+- **A group shared with the team** keeps its way back for the person who has it. Teammates get the group's name and its pages' addresses and titles from the dialog that lists them, never `from`: not which app or note the links came from, nor which tab was opened for which.
+- **"Have ready" in Schedule** is the person's own list of notes, files and pages for a meeting, with its own "Open all 3". The button for the links in the event's notes is one button: with the switch on it reads "Open 3 links together", with it off "Open 3 links in a new group".
 
 ## What crosses
 

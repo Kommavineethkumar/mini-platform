@@ -112,7 +112,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   cursor: text;
   border-radius: var(--r-pill);
   background: var(--field);
-  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
+  box-shadow: var(--c-field-sh, var(--field-ring));
   color: var(--faint);
 }
 .search-row:focus-within {
@@ -137,7 +137,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .quick-filters {
   display: flex;
   gap: var(--sp-05);
-  padding: 0 var(--sp-2) 7px;
+  /* The row scrolls sideways, so it clips: this keeps a chip's focus ring whole, where its top was cut. */
+  margin-top: calc(-1 * var(--sp-1));
+  padding: var(--sp-1) var(--sp-2) 7px;
   border-bottom: 1px solid var(--hair);
   overflow-x: auto;
   flex: none;
@@ -200,7 +202,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   font-size: calc(11.5px * var(--text-scale));
   color: var(--muted);
 }
-.row-meta.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+/* One right edge for the sizes and one for the dates before them: in the list's own type, a size no wider than "99.9 MB" keeps that room. */
+.row-size { min-width: 4.2em; /* style-ok: the width of the longest usual size, in its own type size */ text-align: end; font-variant-numeric: tabular-nums; }
 
 /* Empty / error states */
 .loading {
@@ -270,19 +273,17 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 .preview-content { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: auto; }
 
 .text-preview { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+/* As tall as its text: at the height of the pane, a long file lost the space under its last line. */
+.text-preview > pre { height: max-content; min-height: 100%; box-sizing: border-box; }
 .text-preview pre { flex: 1; min-width: 0; margin: 0; padding: var(--sp-4) 18px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.65; color: var(--ink2); }
 .text-preview pre.markdown { font-family: var(--sans); font-size: var(--fs-body); }
 .numbered-code { box-sizing: border-box; display: flex; flex: 1; align-self: flex-start; min-width: 0; min-height: 100%; padding: var(--sp-35) 0; }
 .numbered-code pre { margin: 0; padding-top: 0; padding-bottom: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.65; }
-.numbered-code .line-numbers { flex: none; min-width: 34px; padding-left: var(--sp-25); padding-right: var(--sp-25); border-right: 1px solid var(--hair); text-align: right; user-select: none; color: var(--faint); font-variant-numeric: tabular-nums; }
 .numbered-code .code { flex: 1; min-width: 0; padding-left: var(--sp-35); padding-right: 18px; color: var(--ink2); }
-/* Unwrapped lines scroll with the pane, both ways, so the numbers stay beside them. */
-.numbered-code .code.unwrapped { white-space: pre; }
-.numbered-code:has(.unwrapped) { min-width: max-content; }
-.numbered-code:has(.unwrapped) .line-numbers { position: sticky; left: 0; background: var(--ground); }
 
-/* A line of code carries its own number, so the two stay side by side when a long line wraps. */
+/* A line of code carries its own number, so the two stay side by side when a long line wraps. Only the parts near what is in sight are laid out (NumberedCode.tsx). */
 .numbered-code .lined { --gutter: calc(max(34px, var(--digits) * 1ch) + 2 * var(--sp-25)); counter-reset: line; padding-left: 0; background: linear-gradient(var(--hair), var(--hair)) var(--gutter) 0 / 1px 100% no-repeat; }
+.numbered-code .code-part { display: block; content-visibility: auto; }
 .numbered-code .code-line { display: block; position: relative; min-height: 1lh; padding-left: calc(var(--gutter) + 1px + var(--sp-35)); counter-increment: line; }
 .numbered-code .code-line::before { content: counter(line); position: absolute; left: 0; width: calc(var(--gutter) - var(--sp-25)); text-align: right; color: var(--faint); font-variant-numeric: tabular-nums; user-select: none; -webkit-user-select: none; }
 
@@ -302,6 +303,9 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 .json-truncated { display: block; padding: var(--sp-1) 0; color: var(--faint); font-family: var(--sans); font-size: calc(11.5px * var(--text-scale)); }
 .text-preview textarea { flex: 1; min-width: 0; min-height: 200px; resize: none; border: 0; outline: 0; padding: var(--sp-4) 18px; background: transparent; color: var(--ink); font: var(--fs-sm)/1.65 var(--mono); tab-size: 2; }
 .outline { display: flex; flex-direction: column; gap: 5px; width: min(180px, 32%); flex: none; overflow: auto; border-right: 1px solid var(--hair); padding: var(--sp-3); color: var(--muted); font-size: calc(11.5px * var(--text-scale)); }
+/* The line between the two is the text's, so it runs down the whole file and not just its first screen. */
+.text-preview > .outline { border-right: 0; }
+.text-preview > .outline + * { border-left: 1px solid var(--hair); }
 
 .csv-wrap { width: 100%; overflow: auto; padding: var(--sp-25); }
 /* Focusable so the keyboard can scroll them; the ring sits inside, where their own clipping cannot cut it. */
@@ -310,6 +314,7 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 /* Centred, the line stood over the middle of the whole table: out of sight when the table is wider than the pane. */
 .csv-wrap caption { padding: 0 var(--sp-2) var(--sp-2); color: var(--muted); text-align: left; }
 .csv-wrap th, .csv-wrap td { border-bottom: 1px solid var(--hair); padding: var(--sp-15) var(--sp-2); text-align: left; vertical-align: top; }
+.csv-wrap .fig { white-space: nowrap; font-variant-numeric: tabular-nums; } /* a date was broken at its hyphens */
 .csv-wrap th { position: sticky; top: 0; background: linear-gradient(var(--wash), var(--wash)), var(--cover); /* solid under every look: the rows pass under it */ color: var(--ink); font-weight: var(--fw-semibold); }
 
 .rewind-wrap { margin-bottom: var(--sp-3); }
@@ -324,7 +329,7 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
   padding: var(--sp-2) var(--sp-25);
   border-radius: var(--c-card-r, var(--r-md));
   background: var(--c-card-c, var(--raised));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
 }
 /* The card opens its checkpoint: it answers the pointer as a row does. Trash's cards open nothing, and stay still. */
 .checkpoint-card:has(> button.checkpoint-main:hover) { background-image: linear-gradient(var(--hover), var(--hover)); }
@@ -333,10 +338,11 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 .checkpoint-card .checkpoint-restore { opacity: 0; transition: opacity var(--dur-fast); }
 .checkpoint-card:hover .checkpoint-restore, .checkpoint-card:focus-within .checkpoint-restore, .checkpoint-card.inspected .checkpoint-restore { opacity: 1; }
 @media (hover: none) { .checkpoint-card .checkpoint-restore { opacity: 1; } }
-.checkpoint-main { display: flex; align-items: center; gap: var(--sp-2); flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
+.checkpoint-main { display: flex; align-items: center; gap: var(--sp-2); flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
 .checkpoint-main:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
 .checkpoint-main span { display: flex; flex-direction: column; min-width: 0; gap: var(--sp-05); }
-.checkpoint-main strong, .checkpoint-main small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The sheet is narrow: a label and where a file came from take a second line rather than losing their end. */
+.checkpoint-main strong, .checkpoint-main small { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .checkpoint-main small { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); }
 .diff-panel { margin-top: var(--sp-3); border-top: 1px solid var(--hair); padding-top: var(--sp-25); }
 .diff-panel > strong { font-size: var(--fs-sm); }
@@ -359,7 +365,7 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 }
 @media (pointer: coarse) { .file-row { min-height: 44px; contain-intrinsic-size: auto 44px; } }
 
-.name-input { width: 100%; box-sizing: border-box; margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--line, rgba(128,128,128,.35)); border-radius: var(--c-field-r, var(--r-md)); background: transparent; color: inherit; font: inherit; }
+.name-input { width: 100%; box-sizing: border-box; margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-25); border: 1px solid transparent; border-radius: var(--c-field-r, var(--r-md)); background: var(--field); box-shadow: var(--c-field-sh, var(--field-ring)); color: inherit; font: inherit; }
 
 
 /* ---- the bar knows the pane: a dry run drawn in the pane while the command bar is on one of Files' actions (BarDryRun.tsx).
@@ -409,7 +415,8 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 .row-date { color: var(--faint); }
 .file-row.selected .row-date { color: var(--muted); }
 .file-list { container-type: inline-size; }
-@container (max-width: 240px) { .row-date { display: none; } }
+/* In em: with larger text the date goes sooner, while the name still has room. */
+@container (max-width: 18.5em) { .row-date { display: none; } }
 
 /* The "/" keycap at the end of the filter says how to jump here; it steps aside while the field is in use. */
 .search-key { flex: none; display: inline-flex; }

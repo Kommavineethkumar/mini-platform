@@ -83,5 +83,7 @@ async function open(i: { data: unknown; from?: unknown }): Promise<void> {
   const only = ask.links.length === 1 ? ask.links[0] : undefined;
   if (only && !group) { await openTab(only.url); return; }
   const { ids, groupId, name } = await openPagesAsGroup({ name: ask.title, pages: ask.links, front: true, ...(from ? { from } : {}), ...(group ? { into: group.id } : {}) });
-  if (ids.length) sayOpened(`Opened ${count(ids.length)} in ${groupNameLine(name)}.${left}`, ids, groupId, !group);
+  // The first message of a new group also says where the way back is; what was left out is the more useful second sentence.
+  const back = from && !group && !left ? " The “…” menu takes you back." : "";
+  if (ids.length) sayOpened(`Opened ${count(ids.length)} in ${groupNameLine(name)}.${left}${back}`, ids, groupId, !group);
 }

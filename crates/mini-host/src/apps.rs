@@ -769,10 +769,14 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
                 None => "Run helper programs in the background".into(),
             }
         }
-        "net.fetch" => format!(
-            "Connect to {}",
-            c.constraints.get("hosts").map(|v| v.to_string()).unwrap_or_else(|| "the internet".into())
-        ),
+        "net.fetch" => {
+            let hosts = c.constraints.get("hosts").map(|v| v.to_string()).unwrap_or_else(|| "the internet".into());
+            if c.constraints.get("askLocal").and_then(|v| v.as_bool()) == Some(true) {
+                format!("Connect to {hosts} and, if you say yes each time, addresses on your own network")
+            } else {
+                format!("Connect to {hosts}")
+            }
+        }
         "host.webview" => "Show web pages".into(),
         "host.metrics" if c.constraints.get("manage").and_then(|v| v.as_bool()) == Some(true) => {
             "See how much memory, processor and disk space Mini itself uses (never other programs), open the folder of its caches and clear the ones it can rebuild".into()
@@ -1520,6 +1524,12 @@ fn finish_authorized_install(
             created_at: now_ms(),
             expires_at,
         });
+    }
+    // Own-network addresses and saved keys the person said always to: an update of the same app from the same place keeps them.
+    if previous.as_ref().is_some_and(|p| p.source == app.source) {
+        for g in old_grants.iter().filter(|g| crate::net_ask::kept_by_update(g, &app.manifest)) {
+            candidate_grants.push(Grant { id: new_id("gr"), ..g.clone() });
+        }
     }
     // AK18: the person's answer to the "alerts in the top bar" line, kept like a capability grant (`proactive.rs` reads it).
     if mini_contract::topbar_activities::has_triggers(&app.manifest) && !is_first_party(&app) {

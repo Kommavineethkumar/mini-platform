@@ -155,6 +155,25 @@ button.fact-page[aria-current="true"] { box-shadow: inset 0 0 0 1px var(--accent
 .tbl-grid th { position: sticky; top: 0; background: var(--sheet); font-weight: var(--fw-semibold); }
 @media print { .tbl-page, .reflow .tbl-under { display: none; } }
 
+/* Blanks in a form: a field's name in the list, and the light on the field that was gone to. */
+.field-name { font-weight: var(--fw-medium); }
+.fact-tag[data-tag="Required"] { background: var(--warn-wash); color: var(--warn-ink); }
+.field-group { display: flex; flex-direction: column; gap: var(--sp-1); }
+.field-group h3 { margin: var(--sp-1) var(--sp-1) 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.field-group .labs-note { margin-inline: var(--sp-1); }
+.field-lit { position: absolute; z-index: 2; box-sizing: border-box; border-radius: var(--r-xs); background: var(--mark); outline: 2px solid var(--accent); outline-offset: 2px; pointer-events: none; /* style-ok: over the page picture, under the page's buttons and the panels */ }
+@media (forced-colors: active) { .field-lit { background: transparent; outline-color: Highlight; } }
+@media print { .field-lit { display: none; } }
+
+/* Time left in this chapter: beside each chapter in Contents, and after what is left of the PDF, or under it where there is
+   no room for both on one line. */
+.outline .chapter-time { flex: none; white-space: nowrap; }
+@media (max-width: 760px) {
+  .readleft:has(.chapter-left) { border-radius: var(--r-md); text-align: end; }
+  .chapter-left { display: block; }
+  .chapter-dot { display: none; }
+}
+
 /* ---- Review notes on the page (labsReviewMarks; src/reviewMarks/): a passage with comments is underlined, never covered,
    and its numbered marker stands in the margin. The one being looked at has a heavier line and a filled marker. ------- */
 .note-marks { position: absolute; inset: 0; pointer-events: none; }

@@ -2,7 +2,8 @@
 //
 // The front and back of a line are split at a tab, a dash with space around it, a colon, a semicolon or a comma. A tab or such a
 // dash splits any line that has one. A colon, semicolon or comma is ordinary punctuation too, so one of those counts only when
-// the list as a whole is written with it, and a comma only when every line has exactly one.
+// the list as a whole is written with it, and a comma only when every line has exactly one. Questions and answers on lines of their
+// own ("Q: …" and under it "A: …") are read as they stand.
 import { type Pair, pairProblem, tidy } from "./decks";
 
 export type Mark = "tab" | "dash" | "colon" | "semicolon" | "comma";
@@ -49,9 +50,12 @@ function split(text: string, mark: Mark): Pair | null {
   return front && back ? { front, back } : null;
 }
 
+/** One line of a paste; `cells` when its front and back are known already. */
+interface Row { line: number; text: string; cells?: string[] }
+
 /** The lines of a paste. A cell in quotes may hold line breaks and tabs, as a spreadsheet copies it (and as `deckText` writes it). */
-function linesOf(text: string): { line: number; text: string; cells?: string[] }[] {
-  const out: { line: number; text: string; cells?: string[] }[] = [];
+function linesOf(text: string): Row[] {
+  const out: Row[] = [];
   const src = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   let i = 0, line = 1;
   while (i < src.length) {
@@ -77,16 +81,39 @@ function linesOf(text: string): { line: number; text: string; cells?: string[] }
   return out.filter((l) => l.text.trim());
 }
 
-/** A bullet or a number in front of every line belongs to the list, not to the cards. */
-const LEAD = /^\s*(?:[-–•*‣◦]|\d{1,4}[.)])\s+/;
+/** A bullet or a number in front of the lines belongs to the list, not to the cards. */
+const LEAD = /^\s*(?:[-–•*‣◦]|(\d{1,4})[.)])\s+/;
+
+/** Lines without what counts them: when each has a bullet or a number, and also when half of them or more have numbers that go up one by one. */
+function withoutLead(lines: readonly Row[]): Row[] {
+  const led = lines.filter((l) => !l.cells && LEAD.test(l.text)), numbers = led.map((l) => Number(LEAD.exec(l.text)?.[1]));
+  const all = led.length === lines.length, counted = led.length * 2 >= lines.length && numbers.every((n, i) => i === 0 || n === (numbers[i - 1] ?? 0) + 1);
+  return led.length > 1 && (all || counted) ? lines.map((l) => (l.cells ? l : { ...l, text: l.text.replace(LEAD, "") })) : [...lines];
+}
+
+const ASKS = /^\s*(?:\d{1,4}[.)]\s*)?\**(?:q|question|front)\s*\d*\s*[:：]\**\s*(.*)$/i;
+const ANSWERS = /^\s*\**(?:a|answer|back)\s*\d*\s*[:：]\**\s*(.*)$/i;
+/** "Q: …" with "A: …" under it as one row of two cells. Lines right under either belong to it. Without such a pair, nothing changes. */
+function askedAndAnswered(lines: readonly Row[]): Row[] {
+  const out: Row[] = [];
+  let paired = false, last = 0, sides: string[] | null = null;
+  for (const l of lines) {
+    const asks = l.cells ? null : ASKS.exec(l.text), answers = l.cells ? null : ANSWERS.exec(l.text), open = out[out.length - 1], under = l.line === last + 1;
+    last = l.line;
+    if (asks) { sides = [asks[1] ?? ""]; out.push({ line: l.line, text: l.text, cells: sides }); continue; }
+    if (sides && open && answers && sides.length === 1) { sides.push(answers[1] ?? ""); paired = true; }
+    else if (sides && open && under && !l.cells) sides.push(`${sides.pop()}\n${l.text}`);
+    else { sides = null; out.push(l); continue; }
+    open.text += `\n${l.text}`;
+  }
+  return paired ? out : [...lines];
+}
 
 /** Read a pasted list. `use` is the mark the person chose; without it the one that splits most lines is taken. */
 export function parseList(text: string, use?: Mark): List {
-  const raw = linesOf(text);
-  const led = raw.length > 1 && raw.every((l) => LEAD.test(l.text) && !l.cells);
-  const lines = led ? raw.map((l) => ({ ...l, text: l.text.replace(LEAD, "") })) : raw;
-  const hits = new Map(ORDER.map((mark) => [mark, lines.filter((l) => split(l.text, mark)).length]));
-  const oneComma = lines.length > 0 && lines.every((l) => l.text.split(SPLIT.comma).length === 2);
+  const lines = withoutLead(askedAndAnswered(linesOf(text))), plain = lines.filter((l) => !l.cells);
+  const hits = new Map(ORDER.map((mark) => [mark, plain.filter((l) => split(l.text, mark)).length]));
+  const oneComma = plain.length > 0 && plain.every((l) => l.text.split(SPLIT.comma).length === 2);
   const marks = ORDER.filter((mark) => hits.get(mark));
   let best: Mark | null = null;
   for (const mark of marks) if ((mark !== "comma" || oneComma) && (best === null || (hits.get(mark) ?? 0) > (hits.get(best) ?? 0))) best = mark;

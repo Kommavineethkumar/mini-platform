@@ -9,6 +9,7 @@ import { readGroupFrom } from "./groupFrom";
 import { isWebUrl } from "./url";
 import { isFoundBy } from "./kinFound";
 import { isOpenedBy } from "./kinOpened";
+import { missingTabs } from "./teamGroups";
 
 /** The item at a position the caller already knows is inside the list. A missing item is a broken assumption, so it throws instead of passing undefined along. */
 function nth<T>(list: readonly T[], i: number): T {
@@ -315,8 +316,11 @@ function restoreTab(raw: unknown): Tab | null {
 /** `from` as a group keeps it: only when it reads (core/groupFrom.ts). */
 const groupFrom = (raw: unknown): Pick<Group, "from"> => { const from = raw === undefined ? undefined : readGroupFrom(raw); return from ? { from } : {}; };
 
+/** Page ids a group remembers having been handed. The oldest go first, long after their pages have left the team's set. */
+const TEAM_HAD_MAX = 200;
 const restoreGroup = (raw: unknown): Group | null =>
-  isObj(raw) && str(raw.id) && raw.id ? { id: raw.id, name: str(raw.name) ? raw.name : "", color: str(raw.color) ? raw.color : GROUP_COLORS[0], collapsed: raw.collapsed === true, ...(raw.autoNamed === true ? { autoNamed: true as const } : {}), ...groupFrom(raw.from) } : null;
+  isObj(raw) && str(raw.id) && raw.id ? { id: raw.id, name: str(raw.name) ? raw.name : "", color: str(raw.color) ? raw.color : GROUP_COLORS[0], collapsed: raw.collapsed === true, ...(raw.autoNamed === true ? { autoNamed: true as const } : {}),
+    ...(Array.isArray(raw.team) ? { team: raw.team.filter(str).slice(0, TEAM_HAD_MAX) } : {}), ...groupFrom(raw.from) } : null;
 
 // UTF-8 takes at most three bytes per UTF-16 code unit. Only allocate a byte buffer near the host limit.
 function fitsStorage(raw: unknown): boolean {
@@ -402,6 +406,14 @@ export type TabAction =
   | { type: "setGroupColor"; id: string; color: string }
   | { type: "toggleGroup"; id: string }
   | { type: "removeGroup"; id: string }
+  /**
+   * The group follows a tab group the team shares: these pages are handed to it (core/teamGroups.ts). A page it was handed before is
+   * left alone, and one a tab of the group shows gets no second tab; the others come as sleeping tabs. A group whose tabs were all
+   * closed is handed nothing. `follow` starts it, or opens the whole set again.
+   */
+  | { type: "teamPages"; groupId: string; pages: readonly { id: string; url: string; title: string }[]; follow?: true; profile?: string; now: number }
+  /** The group no longer follows the team's: its tabs stay. */
+  | { type: "leaveTeam"; groupId: string }
   | { type: "move"; id: string; beforeId: string | null }
   | { type: "touch"; id: string; now: number }
   | { type: "sleep"; id: string }
@@ -965,6 +977,19 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       }
       return bump(s, { groups: [...s.groups, g], tabs });
     }
+    case "teamPages": {
+      const g = s.groups.find((x) => x.id === a.groupId);
+      if (!g || (!a.follow && (!g.team || !s.tabs.some((t) => t.group === g.id)))) return s;
+      const had = new Set(a.follow ? [] : g.team), fresh = a.pages.filter((p) => !had.has(p.id));
+      if (!fresh.length && !a.follow) return s;
+      const team = [...had, ...fresh.map((p) => p.id)].slice(-TEAM_HAD_MAX);
+      const next = bump(s, { groups: s.groups.map((x) => (x.id === g.id ? { ...x, team } : x)) });
+      const items = missingTabs(fresh, g.id, s.tabs).map((p) => ({ id: `tm_${p.id}`, url: p.url, title: p.title, group: g.id, sleeping: true, now: a.now, ...(a.profile ? { profile: a.profile } : {}) }));
+      return tabsReducer(next, { type: "openMany", items, activateLast: false });
+    }
+    case "leaveTeam":
+      if (!s.groups.some((g) => g.id === a.groupId && g.team)) return s;
+      return bump(s, { groups: s.groups.map((g) => { if (g.id !== a.groupId) return g; const { team: _, ...rest } = g; return rest; }) });
     case "renameGroup":
       // A name the person gives is theirs: the group stops following its tabs, even when the text is the same.
       return bump(s, { groups: s.groups.map((g) => { if (g.id !== a.id) return g; const { autoNamed: _, ...rest } = g; return { ...rest, name: a.name.trim() || g.name }; }) });

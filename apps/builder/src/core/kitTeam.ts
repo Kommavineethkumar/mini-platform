@@ -53,7 +53,7 @@ export async function openKitTeam(collab: Pick<MiniCollab, "scope" | "room">): P
 }
 /** Why the team's shelf did not take it, for the screen. */
 const said = (e: unknown): Error => {
-  const code = String((e as { code?: unknown } | null)?.code ?? "");
+  const code = String((e as { collabCode?: unknown } | null)?.collabCode ?? "");
   if (code === "collab_forbidden") return new Error("You can look at this team's kits, but not change them. Ask someone who manages it.");
   if (code === "collab_too_large") return new Error("The team's shelf is full, or this kit is too big for it. Take a kit back, or take out an object or a scene.");
   return new Error("The team's kits could not be changed. Check your connection and try again.");

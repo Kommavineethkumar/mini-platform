@@ -43,6 +43,10 @@ body { background: var(--ground); color: var(--ink); }
 .rows .mini-lr-title { font-size: var(--fs-title); font-weight: var(--fw-medium); }
 .sentinel { height: 1px; }
 
+/* Who would like one of the team's dishes, or when it comes. One's own wish stands out in weight, not only in colour. */
+.wished { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; margin-top: var(--sp-05); color: var(--ink2); font-size: var(--fs-sm); }
+.wished[data-mine] { font-weight: var(--fw-semibold); }
+
 /* ---------------------------------------------------------------- one dish */
 .about { display: grid; margin-top: calc(-1 * var(--sp-2)); }
 .from { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; white-space: nowrap; }
@@ -70,7 +74,7 @@ body { background: var(--ground); color: var(--ink); }
 .cook-needs li[data-ticked] .words { color: var(--muted); text-decoration: line-through; }
 .cook-steps { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .cook-choice { display: flex; }
-.cook-one { display: grid; align-content: start; gap: var(--sp-2); min-height: calc(150px * var(--text-scale)); }
+.cook-one { scroll-margin-block: var(--sp-4) 96px; display: grid; align-content: start; gap: var(--sp-2); min-height: calc(150px * var(--text-scale)); }
 .cook-text { font-size: calc(var(--fs-head) * 1.35); line-height: var(--lh); font-weight: var(--fw-medium); letter-spacing: var(--track-title); text-wrap: pretty; }
 .cook-all { list-style: none; counter-reset: step; display: grid; gap: var(--sp-5); font-size: var(--fs-head); line-height: var(--lh); }
 .cook-all li { counter-increment: step; display: grid; grid-template-columns: calc(32px * var(--text-scale)) minmax(0, 1fr); }
@@ -116,9 +120,18 @@ body { background: var(--ground); color: var(--ink); }
 /* Who cooks, on the shared week. One's own turn stands out in weight, not only in colour. */
 .meal-cooks { display: inline-flex; align-items: center; align-self: center; gap: var(--sp-15); color: var(--ink2); font-size: var(--fs-sm); }
 .meal-cooks[data-mine] { color: var(--ink); font-weight: var(--fw-semibold); }
+.meal-eats { align-self: center; color: var(--ink2); font-size: var(--fs-sm); }
+/* Someone does not eat something in it. */
+.meal-not, .not-for li { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ink2); font-size: var(--fs-sm); }
+.meal-not { align-self: center; }
+.meal-not > svg, .not-for svg { flex: none; }
+.not-for { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); }
+.eaters { display: grid; gap: var(--sp-2); }
+.eaters li { overflow-wrap: anywhere; }
 .faces { display: inline-flex; gap: var(--sp-05); }
 
 /* ---------------------------------------------------------------- planning */
+.ticks.options { padding: var(--sp-05) var(--sp-2); }
 .options { max-height: min(280px, calc(38 * var(--dvh))); overflow-y: auto; margin-inline: calc(-1 * var(--sp-2)); }
 .picked { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 
@@ -138,6 +151,7 @@ body { background: var(--ground); color: var(--ink); }
 .item-amount { color: var(--ink2); }
 .item-got { color: var(--muted); font-size: var(--fs-sm); }
 .panel > .mini-seg { align-self: flex-start; }
+.mini-seg .side-place { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
 .mini-seg .to-buy { margin-inline-start: var(--sp-05); }
 .items > li[data-ticked] .item-text > :not(.item-got) { color: var(--muted); text-decoration: line-through; }
 .item-open { color: var(--muted); }

@@ -3,7 +3,7 @@ body { overflow: hidden; background: var(--ground); }
 .boot-error { margin: var(--sp-6); color: var(--muted); max-width: 420px; }
 
 /* One centred column; from 760 px the month's numbers stand beside its entries. */
-.page { container: page / inline-size; box-sizing: border-box; height: 100%; overflow-y: auto; padding-block: var(--sp-4) var(--sp-12); }
+.page { container: page / inline-size; box-sizing: border-box; height: 100%; overflow-y: auto; padding-block: var(--sp-2) var(--sp-12); scroll-padding-block: calc(var(--hit-lg) + var(--sp-6)) calc(var(--sp-12) * 2); }
 .column { max-width: 920px; margin-inline: auto; padding-inline: var(--sp-3); }
 :where(.page, .mini-dialog) :where(p, h2, h3, ul) { margin: 0; padding: 0; }
 .page ul, .cats, .left { list-style: none; }
@@ -12,11 +12,12 @@ body { overflow: hidden; background: var(--ground); }
 .waiting { display: grid; gap: var(--sp-4); }
 
 /* ---------------------------------------------------------------- the entry line */
-.entry { position: relative; z-index: var(--z-sticky, 1); }
+/* It stays in reach while a long month scrolls under it. */
+.entry { position: sticky; top: calc(-1 * var(--sp-2)); z-index: var(--z-sticky, 1); padding-block: var(--sp-2); background: var(--ground); }
 .entry-line { display: flex; gap: var(--sp-2); }
 .entry-inp { flex: 1; min-width: 0; min-height: var(--hit-lg); height: auto; font-size: max(var(--field-fs), var(--fs-lead)); text-overflow: ellipsis; }
 /* It lies over the month while the person types, so nothing under it moves. */
-.entry-panel { position: absolute; inset-inline: 0; top: calc(100% + var(--sp-15)); display: grid; gap: var(--sp-25); padding: var(--sp-3); border-radius: var(--c-pop-r, var(--r-lg)); background: var(--pop); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
+.entry-panel { position: absolute; inset-inline: 0; top: calc(100% - var(--sp-05)); display: grid; gap: var(--sp-25); padding: var(--sp-3); border-radius: var(--c-pop-r, var(--r-lg)); background: var(--pop); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
 .entry-read { font-size: var(--fs-body); overflow-wrap: anywhere; }
 .entry-read b { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
 .entry-day::before { content: "· "; }
@@ -25,7 +26,7 @@ body { overflow: hidden; background: var(--ground); }
 .entry > .entry-help { padding-top: var(--sp-2); }
 
 /* ---------------------------------------------------------------- the month */
-.month-bar { display: flex; align-items: center; gap: var(--sp-1); margin-top: var(--sp-4); min-height: var(--hit); }
+.month-bar { display: flex; align-items: center; gap: var(--sp-1); margin-top: var(--sp-2); min-height: var(--hit); }
 .month-bar h2 { font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-title); }
 .month-bar > .ib:first-child { margin-inline-start: calc(-1 * var(--sp-15)); }
 .month-bar > span { display: flex; }

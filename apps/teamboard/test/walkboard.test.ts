@@ -124,7 +124,7 @@ describe("the summary", () => {
     expect([s.seen, s.away]).toEqual([["Ana"], ["Zoe"]]);
     expect(summaryText(s, { where: "Team · Launch", date: "Wed, Mar 11, 2026", elapsed: 754_000, since: "yesterday" })).toBe([
       "Stand-up, Team · Launch, Wed, Mar 11, 2026", "Time: 12 min", "Went through: Ana", "Away: Zoe", "In progress: 0", "Blocked or overdue: 2",
-      "Done, changed since yesterday: 1", "Next: 1", "", "Blocked or overdue:", "- Fix login now (Ana): waits on “API keys”; overdue 2 d", "- Ship (Zoe): blocked",
+      "Done, changed since yesterday: 1", "Next: 1", "", "Blocked or overdue:", "- Fix login now (Ana): waits on “API keys”; overdue 2 days", "- Ship (Zoe): blocked",
     ].join("\n"));
   });
   it("says less when there is less", () => {

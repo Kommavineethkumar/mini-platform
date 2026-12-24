@@ -64,7 +64,8 @@ function Cell({ term, c, undo, extra }: { term: string; c: CardCell; undo?: Undo
       <dd>
         <span class="ac-head" title={c.text}>
           {undo && <span class={`ac-glyph ${UNDO_TONE[undo.state]}`} aria-hidden="true">{UNDO_GLYPH[undo.state]}</span>}
-          {c.text}
+          {/* An address breaks before its port and after `://`, never inside a number someone has to read. */}
+          {c.text.replace("://", "://\n").replace(/:\d{1,5}$/, "\n$&").split("\n").map((part, i) => (i ? <Fragment key={i}><wbr />{part}</Fragment> : part))}
         </span>
         {c.sub && <span class="ac-sub">{c.sub}</span>}
         {c.source === "agent" && <span class="ac-from">as the agent says</span>}

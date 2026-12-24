@@ -50,6 +50,12 @@ it("goes to the next sign-off when one is removed, and to the field when none is
   await press(button("Add sign-off"));
   expect(button("Remove Smoke")).toBeTruthy();
   expect(document.activeElement).toBe(field);
+  // Enter in the field adds what is typed, as its button does.
+  await act(async () => { field.value = "Release notes"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  await flush();
+  expect(button("Remove Release notes")).toBeTruthy();
+  expect(document.activeElement).toBe(field);
 });
 
 const check = { id: "chk1", title: "Weekly check", owner: { userId: "u1", name: "Olive" }, status: "active", schedule: { weekday: 1, time: "09:00", timeZone: "Europe/Berlin" }, scope: { project: "prj_1", audience: [{ userId: "u1", name: "Olive" }] } };

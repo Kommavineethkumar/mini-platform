@@ -2,6 +2,7 @@
 import { BusyButton, Button, DateField, Dialog, ErrorNote, Field } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { addDays } from "./days";
+import { onEnter } from "./parts";
 import type { Entry } from "./worker";
 import { explain } from "./useChores";
 
@@ -23,9 +24,9 @@ export function EntryDialog({ name, entry, today, onSave, onRemove, onClose }: {
         <Button onClick={onClose}>Cancel</Button>
         <BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{entry ? "Save changes" : "Mark done"}</BusyButton>
       </>}>
-      <form class="ch-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <form class="ch-form" onSubmit={(e) => e.preventDefault()} onKeyDown={onEnter(() => void save())}>
         <DateField label="Day it was done" value={date} max={today} onInput={setDate} width={170} />
-        <Field label="Note (optional)" value={note} onInput={setNote} placeholder="What was used, who did it, a meter reading" onEnter={() => void save()} />
+        <Field label="Note (optional)" value={note} onInput={setNote} placeholder="What was used, who did it, a meter reading" />
         <ErrorNote error={error} />
       </form>
     </Dialog>

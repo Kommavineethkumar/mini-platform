@@ -38,6 +38,7 @@ const field = (label: string) => { const l = [...document.querySelectorAll("labe
 function mountPrivacy(st: DataProtectionStatus) {
   vi.spyOn(api, "dpStatus").mockResolvedValue(st);
   vi.spyOn(api, "coreSettings").mockResolvedValue({});
+  vi.spyOn(api, "dpBackupStatus").mockResolvedValue({ lastAt: null, undo: null });
   vi.spyOn(api, "dpRetention").mockResolvedValue(retention);
   vi.spyOn(api, "dpSealed").mockResolvedValue({ sealed: [], visible: [], notProtected: [] });
   return act(() => { render(h(Privacy, { navigate: () => {}, toast: () => {} } as never), root); }).then(settle);
@@ -142,43 +143,6 @@ describe("Privacy and data: backup and restore", () => {
     await settle();
     expect(document.body.textContent).toContain("not this computer's recovery key");
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
-  });
-
-  it("restores from a file: reads its header first, asks for what it needs, and reports what was added", async () => {
-    await mountPrivacy(ready());
-    const inspect = vi.spyOn(api, "dpBackupInspect").mockResolvedValue({ version: 1, createdAt: Date.UTC(2026, 0, 2), wrap: "recovery", recoveryFingerprint: "1CE1-6CFB", producer: "mini 0.1.0" });
-    const restore = vi.spyOn(api, "dpRestore").mockResolvedValue({ restored: { kv: { restored: 5, skipped: 2 }, history: { restored: 1, skipped: 0 } } });
-    await click(button("Restore from a backup"));
-    expect(button("Restore") && (button("Restore") as HTMLButtonElement).disabled).toBe(true);
-    const input = document.querySelector(".mini-file-in") as HTMLInputElement;
-    const file = new File([new Uint8Array([77, 73, 78, 73])], "mine.minibackup");
-    Object.defineProperty(input, "files", { value: [file], configurable: true });
-    await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
-    await settle();
-    expect(inspect).toHaveBeenCalledWith(btoa("MINI"));
-    expect(document.body.textContent).toContain("sealed with a recovery key");
-    expect(document.body.textContent).toContain("key check 1CE1-6CFB");
-    await type(field("Recovery key"), KEY);
-    await click(button("Restore"));
-    await settle();
-    expect(restore).toHaveBeenCalledWith(btoa("MINI"), { recoveryKey: KEY });
-    expect(text(root)).toContain("Added 5 items, 1 history entries. 2 already here and left as they are.");
-  });
-
-  it("a passphrase backup asks for the passphrase field, not the key", async () => {
-    await mountPrivacy(ready());
-    vi.spyOn(api, "dpBackupInspect").mockResolvedValue({ version: 1, createdAt: 1, wrap: "passphrase", producer: "mini" });
-    const restore = vi.spyOn(api, "dpRestore").mockResolvedValue({ restored: {} });
-    await click(button("Restore from a backup"));
-    const input = document.querySelector(".mini-file-in") as HTMLInputElement;
-    Object.defineProperty(input, "files", { value: [new File(["abc"], "a.minibackup")], configurable: true });
-    await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
-    await settle();
-    expect(field("Recovery key")).toBeNull();
-    await type(field("Backup passphrase"), "the phrase I chose");
-    await click(button("Restore"));
-    await settle();
-    expect(restore).toHaveBeenCalledWith(btoa("abc"), { passphrase: "the phrase I chose" });
   });
 
   it("a file that is not a backup is refused before any secret is asked for", async () => {

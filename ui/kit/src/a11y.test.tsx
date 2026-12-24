@@ -6,7 +6,7 @@ import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { readFileSync } from "node:fs";
-import { Checkbox, CollabStatusPill, Field, IconButton, PeerCursor, PeerSelection, PresenceStack, Segmented, Sheet, Table, Tabs, Toggle, rovingNext, type CollabPeerLike, type CollabScopeLike } from "./index";
+import { Checkbox, CollabStatusPill, Dialog, Field, IconButton, PeerCursor, PeerSelection, PresenceStack, Segmented, Sheet, Table, Tabs, Toggle, rovingNext, type CollabPeerLike, type CollabScopeLike } from "./index";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
@@ -49,6 +49,35 @@ describe("Sheet", () => {
     key(document.activeElement!, "Escape");
     expect(root.querySelector(".mini-sheet")).toBeNull();
     expect(document.activeElement).toBe(opener);
+  });
+  it("leaves the keyboard on a newer control that took it before the panel closed", () => {
+    mount(<><button type="button" id="newer">Newer</button><Host modal={false} /></>);
+    const opener = must(root.querySelector<HTMLButtonElement>("#opener"));
+    opener.focus();
+    act(() => { opener.click(); });
+    const newer = must(root.querySelector<HTMLButtonElement>("#newer"));
+    act(() => { newer.focus(); });
+    key(newer, "Escape");
+    expect(root.querySelector(".mini-sheet")).toBeNull();
+    expect(document.activeElement).toBe(newer);
+  });
+  it("asks a dialog's mayRestore as it closes, and leaves the opener alone on false", () => {
+    for (const same of [true, false]) {
+      let shut = () => {};
+      const Ask = () => {
+        const [open, setOpen] = useState(false);
+        shut = () => setOpen(false);
+        return <div><button type="button" id="opener" onClick={() => setOpen(true)}>Open</button>{open && <Dialog title="Name" onClose={shut} mayRestore={() => same}><input id="name" /></Dialog>}</div>;
+      };
+      mount(<Ask />);
+      const opener = must(root.querySelector<HTMLButtonElement>("#opener"));
+      opener.focus();
+      act(() => { opener.click(); });
+      expect(document.activeElement?.id).toBe("name");
+      act(() => { shut(); });
+      expect(document.activeElement === opener).toBe(same);
+      act(() => { render(null, root); });
+    }
   });
   it("leaves Escape to the page while a mounted panel is inert and resumes on reveal", () => {
     let closed = 0;

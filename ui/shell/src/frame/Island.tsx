@@ -21,6 +21,7 @@ import { useStainPlaces } from "./useStainPlaces";
 import { placesCountLine, readStainPlaces, rereadStainPlaces } from "../state/stainPlaces";
 import { glanceAudience } from "../state/glanceSafeStore";
 import { presenter } from "../state/islandWire";
+import { askSentence, askerOf } from "../state/askWords";
 import { appById, dismissedRequests, islandEntries, islandOpen, launchable, livePending, reviewRequestId, navigate, topbarVoiceButton } from "../state/store";
 import { labTide, labTideSnooze } from "../state/labSignals";
 import { expiryText, snoozeLabel, snoozeRequest } from "../state/requestSnooze";
@@ -193,7 +194,7 @@ function Card() {
   /** Snooze never runs past the request's expiry ("Snooze 6 min"), and is not offered when it expires too soon. */
   // Read from the wall clock: the activity clock only moves with activity.
   const snoozeWords = (r: { expiresAt?: number | null }) => snoozeLabel(Date.now(), r.expiresAt);
-  const seenOf = (r: { summary: string; appId?: string | null; kind: string }) => glanceRequest({ summary: r.summary, actor: r.appId ? nameOf(r.appId) : "Mini", kindLabel: r.kind }, glanceAudience.value);
+  const seenOf = (r: ApprovalRequest) => glanceRequest({ summary: askSentence(r), actor: askerOf(r) ?? (r.appId ? nameOf(r.appId) : "Mini"), kindLabel: r.kind }, glanceAudience.value);
   /** Tide: how soon a request expires, once that is near, as the toast says it (it only shows; not while someone else may
    *  be looking, as in the toast). */
   /** Labs Stain: "Carries a value from …" under a request that carries a value a page showed (never while someone else may

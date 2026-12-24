@@ -2,7 +2,7 @@
 // under a point, a decision of its own, a next step, and the small form for one.
 import { Fragment } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Field, IconButton, MenuItem, MenuSep, Popover, Select } from "@mini/kit";
+import { Button, Field, IconButton, MenuItem, MenuSep, Popover, Select, formatShortcut } from "@mini/kit";
 import { dueSaid, lineProblem, type Decided, type NextStep } from "./cameOfIt";
 import { OWN_ESCAPE } from "./EditLine";
 import type { Person } from "./model";
@@ -32,7 +32,7 @@ export function RowMenu({ label, name, groups }: { label: string; name: string; 
           {shown.map((items, g) => (
             <Fragment key={items[0]?.words}>
               {g > 0 && <MenuSep />}
-              {items.map((i) => <MenuItem key={i.words} icon={i.icon} shortcut={i.shortcut} onClick={() => { setOpen(null); i.run(); }}>{i.words}</MenuItem>)}
+              {items.map((i) => <MenuItem key={i.words} icon={i.icon} shortcut={i.shortcut && formatShortcut(i.shortcut)} onClick={() => { setOpen(null); i.run(); }}>{i.words}</MenuItem>)}
             </Fragment>
           ))}
         </Popover>

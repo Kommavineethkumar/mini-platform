@@ -126,6 +126,10 @@ describe("a note chosen for a recipe", () => {
     expect(withNotesOf(noted("note_mine"), noted()).inputs[0]?.default).toBe("note_mine");
     expect(withNotesOf(noted(), noted()).inputs[0]?.default).toBeUndefined();
     expect(withNotesOf(noted("note_mine"), make()).inputs).toEqual(make().inputs);
+    for (const type of ["task", "event"] as const) {
+      const chosen = (d?: string) => make({ inputs: [{ name: "it", label: "For", type, ...(d ? { default: d } : {}) }] });
+      expect(withNotesOf(chosen("mine-1"), chosen()).inputs[0]?.default).toBe("mine-1");
+    }
   });
 });
 

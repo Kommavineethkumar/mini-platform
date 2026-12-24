@@ -238,7 +238,7 @@ function ProjectCard({ row, today, news, countsStatus, onOpen, onBoard }: { row:
           shown.overdue > 0 && <Pill key="overdue" kind="danger">{plural(row.overdue, "overdue task")}</Pill>,
           !closed && row.blocked > 0 && <Pill key="blocked" kind="warn">{row.blocked} blocked</Pill>,
           row.mineOpen > 0 && <Pill key="yours" kind="progress">{row.mineOpen} yours</Pill>,
-          !closed && row.nextMilestone && <Pill key="milestone" kind="neutral" icon="flag">Milestone {dueText(row.nextMilestone, today).toLowerCase()}</Pill>,
+          !closed && row.nextMilestone && <Pill key="milestone" kind="neutral" icon="flag">Milestone {dueText(row.nextMilestone, today).replace(/^D/, "d")}</Pill>,
           !closed && !row.nextMilestone && row.nextDue && row.overdue === 0 && <Pill key="due" kind="neutral">{dueText(row.nextDue, today)}</Pill>,
         ].filter(Boolean).slice(0, 3)}
       </div>

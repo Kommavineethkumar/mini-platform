@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { CLOSE_GROUP_ACTION, COMPARE_ACTION, COPY_LINKS_GROUP_ACTION, GROUP_BACK_ACTION, GROUP_MENU_HEADER_ONLY, UNGROUP_ACTION, comparable, groupMenuOf } from "./groupMenu";
+import { BOARD_GROUP_ACTION, CLOSE_GROUP_ACTION, COMPARE_ACTION, COPY_LINKS_GROUP_ACTION, GROUP_BACK_ACTION, GROUP_MENU_HEADER_ONLY, READ_GROUP_LATER_ACTION, SHARE_GROUP_ACTION, UNGROUP_ACTION, comparable, groupMenuOf } from "./groupMenu";
 import type { SbEntry } from "./sidebarModel";
 
 const B = "dev.mini.browser";
 const ALL = [
   { id: "renameGroup", label: "Rename group…" },
   { id: COPY_LINKS_GROUP_ACTION, label: "Copy links for this group" },
+  { id: BOARD_GROUP_ACTION, label: "Put this group on a board" },
   { id: UNGROUP_ACTION, label: "Ungroup" },
   { id: CLOSE_GROUP_ACTION, label: "Close group", destructive: true },
 ];
@@ -14,11 +15,12 @@ const tab = (id: string, extra: Partial<SbEntry> = {}): SbEntry => ({ appId: B, 
 const kinds = (rows: readonly SbEntry[], fold?: { key: string; open: boolean }) => groupMenuOf(rows, { fold })?.items.map((i) => i.kind);
 
 describe("groupMenuOf", () => {
-  it("lists Rename, Copy links, Ungroup and Close group in that order, with Close group last and in danger", () => {
+  it("lists Rename, Copy links, Put on a board, Ungroup and Close group in that order, with Close group last and in danger", () => {
     const m = groupMenuOf([tab("a"), tab("b")]);
     expect(m?.items.map((i) => [i.kind, i.label, i.sep, !!i.danger])).toEqual([
       ["rename", "Rename group…", false, false],
       ["copy", "Copy links", true, false],
+      ["board", "Put on a board", false, false],
       ["ungroup", "Ungroup", false, false],
       ["close", "Close group", true, true],
     ]);
@@ -62,15 +64,23 @@ describe("groupMenuOf", () => {
     expect(groupMenuOf([{ appId: B, id: "a", kind: "tab", title: "A", actions: ALL }])).toBeNull();
   });
 
+  it("puts sharing with the team above Ungroup, in the Browser's own words", () => {
+    const share = { id: SHARE_GROUP_ACTION, label: "Share 2 more with the team…" };
+    const m = groupMenuOf([tab("a"), tab("b", { actions: [...ALL, share] })]);
+    expect(m?.items.map((i) => i.kind)).toEqual(["rename", "copy", "board", "share", "ungroup", "close"]);
+    expect(m?.items[3]).toMatchObject({ label: "Share 2 more with the team…", action: SHARE_GROUP_ACTION, entry: { id: "b" }, sep: false });
+  });
+
   it("names the actions only a header shows", () => {
-    expect(GROUP_MENU_HEADER_ONLY).toEqual([UNGROUP_ACTION, COMPARE_ACTION]);
+    expect(GROUP_MENU_HEADER_ONLY).toEqual([UNGROUP_ACTION, READ_GROUP_LATER_ACTION, BOARD_GROUP_ACTION, COMPARE_ACTION]);
+    expect(groupMenuOf([tab("a", { actions: [{ id: READ_GROUP_LATER_ACTION, label: "Read this group later" }, { id: UNGROUP_ACTION, label: "Ungroup" }] })])?.items.map((i) => i.label)).toEqual(["Read this group later", "Ungroup"]);
   });
 
   it("puts the way back first, in the Browser's own words, only when a member offers it", () => {
     const back = { actions: [{ id: GROUP_BACK_ACTION, label: "Back to Trip plan" }, ...ALL] };
     const a = tab("a"), b = tab("b", back);
     const m = groupMenuOf([a, b]);
-    expect(m?.items.map((i) => [i.label, i.sep])).toEqual([["Back to Trip plan", false], ["Rename group…", true], ["Copy links", true], ["Ungroup", false], ["Close group", true]]);
+    expect(m?.items.map((i) => [i.label, i.sep])).toEqual([["Back to Trip plan", false], ["Rename group…", true], ["Copy links", true], ["Put on a board", false], ["Ungroup", false], ["Close group", true]]);
     expect(m?.items[0]).toMatchObject({ kind: "back", entry: b, action: GROUP_BACK_ACTION });
     expect(kinds([a])).not.toContain("back");
     expect(groupMenuOf([tab("p", { ...back, private: true }), a])?.items[0]?.kind).toBe("rename");
@@ -80,7 +90,7 @@ describe("groupMenuOf", () => {
     const can = { actions: [...ALL, { id: COMPARE_ACTION, label: "Compare pages" }] };
     const a = tab("a", can), b = tab("b", can), odd = tab("n");
     const m = groupMenuOf([a, odd, b]);
-    expect(m?.items.map((i) => i.label)).toEqual(["Rename group…", "Copy links", "Compare these pages", "Ungroup", "Close group"]);
+    expect(m?.items.map((i) => i.label)).toEqual(["Rename group…", "Copy links", "Put on a board", "Compare these pages", "Ungroup", "Close group"]);
     expect(m?.items.find((i) => i.kind === "compare")).toMatchObject({ entry: a, rows: [a, b] });
     expect(kinds([a, odd])).not.toContain("compare");
     // Private and agent tabs never count, even if an entry said so.

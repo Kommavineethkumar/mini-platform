@@ -94,7 +94,8 @@
 .bb-addr { position: fixed; z-index: 61; } /* style-ok: one above .bb-start-cover, over native pages */
 .bb-addr.centered {
   --bb-top: max(44px, calc(.30 * var(--vvh)));
-  left: 50%; transform: translateX(-50%); top: var(--bb-top);
+  /* `translate`, not `transform`: the box cut out of the live page for this panel reads a transform as an entrance and made room for the panel to its right too. */
+  left: 50%; translate: -50%; top: var(--bb-top);
   width: min(640px, calc(100vw - 32px)); overflow: hidden;
   background: var(--raised); border-radius: var(--c-dlg-r, var(--r-2xl));
   box-shadow: var(--pop-shadow), 0 0 0 1px var(--hair2);

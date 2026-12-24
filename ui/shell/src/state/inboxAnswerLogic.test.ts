@@ -1,0 +1,131 @@
+import { expect, it } from "vitest";
+import { handoverBody } from "@mini/briefs/handover";
+import type { MailItem, Message, OrgNotification } from "@mini/types";
+import { discussionTitle } from "@mini/types/itemDiscussion";
+import { handoverBody as itemHandover } from "./itemThreadLogic";
+import { itemLine } from "@mini/sdk/conversations";
+import { answerBody, answersFor, arrived, commentTarget, givenTarget, handedOver, haveBody, linesOfTalk, linesOfTask, messageTarget, plainWords, saidIn } from "./inboxAnswerLogic";
+
+const base = { id: "n1", sender: "Ana", title: "Plan", workspaceId: "ws_1", projectId: null, createdAt: 100, readAt: null };
+type Msg = Extract<OrgNotification, { kind: "message" }>;
+type Task = Extract<OrgNotification, { kind: "task" }>;
+const msg = (body: string, title = "general"): Msg => ({ ...base, kind: "message", conversationId: "cv_1", messageId: "ms_1", title, body });
+const task = (body: string): Task => ({ ...base, kind: "task", taskId: "t_1", commentId: "c_1", body });
+const given = { ...base, kind: "task_assigned", taskId: "t_1", assignee: "user:me", body: "" } as unknown as OrgNotification;
+const conv = (o: Partial<MailItem> = {}): MailItem => ({ id: "cv_1", org: "o", kind: "channel", scope: { kind: "org", id: "o" }, members: ["user:me", "user:ana"], createdBy: "user:ana", createdAt: 0, head: 1, lastAt: 0, mine: [], unread: 0, title: "general", names: { "user:ana": "Ana Diaz" }, ...o });
+const wrote = (from: string): Message => ({ id: "ms_1", conversation: "cv_1", seq: 1, from, body: "", mentions: [], hops: 0, at: 1 }) as Message;
+const comment = (id: string, by: string, body: string, o: { createdAt?: number; from?: string | null; thread?: { parentId: string | null } | null } = {}) => ({ id, author: { id: by, name: by === "ana" ? "Ana Diaz" : "Me" }, from: null, body, createdAt: 50, thread: null, ...o });
+
+it("shows names, never ids", () => {
+  expect(plainWords("@{user:me} ask @{bot:x} or\n@{zed}", "me")).toBe("@you ask @bot or @teammate");
+  expect(plainWords("@{user:zed} hi", "me", () => "Zed")).toBe("@Zed hi");
+  const card = itemLine({ kind: "task", id: "tsk_1" });
+  expect(plainWords(`@{user:me}\n${card}`, "me")).toBe("@you Shared a task");
+  expect(plainWords(`@{user:me} can you look?\n${card}`, "me")).toBe("@you can you look?");
+});
+
+it("knows an item handed over in its discussion, and only when it is for the reader", () => {
+  const title = discussionTitle("dev.mini.notes", "n_1");
+  expect(handedOver(msg(itemHandover("me", "Numbers are in"), title), "me")).toEqual({ note: "Numbers are in" });
+  expect(handedOver(msg(itemHandover("me", ""), title), "me")).toEqual({ note: "" });
+  expect(handedOver(msg(itemHandover("zed", "cc @{user:me}"), title), "me")).toBeNull();
+  expect(handedOver(msg(itemHandover("me", "Look"), "general"), "me")).toBeNull(); // the same words in a channel are just words
+  expect(handedOver(msg(itemHandover("me", "Look"), title), undefined)).toBeNull();
+});
+
+it("knows a task handed over with a note", () => {
+  const n = task(handoverBody("me", { stands: "Half done", next: "Send it" }));
+  expect(handedOver(n, "me")?.note).toContain("Half done");
+  expect(handedOver(n, "zed")).toBeNull();
+  expect(saidIn(n, "me")).toBe("Where it stands: Half done What is next: Send it");
+});
+
+it("offers a reply to words and I have this for what was given", () => {
+  expect(answersFor(msg("hi"), "me")).toEqual({ reply: true, take: false, back: false });
+  expect(answersFor(given, "me")).toEqual({ reply: true, take: true, back: false });
+  expect(answersFor(given, "zed")).toEqual({ reply: false, take: false, back: false });
+  expect(answersFor({ ...given, kind: "review_requested" } as OrgNotification, "me")).toEqual({ reply: false, take: false, back: false });
+  expect(answersFor(msg("hi"), undefined).reply).toBe(false);
+  expect(answersFor(task("Can I have this back? @{me}"), "me")).toEqual({ reply: true, take: true, back: true });
+  expect(answersFor(task("Can I have this back? @{zed}"), "me").back).toBe(false);
+  const nod = (body: string) => answersFor(task(body), "me").nod;
+  expect([nod("@{me} the room is booked"), nod("Finished. @{me}\nIt is printed")]).toEqual(["Got it", "Thanks"]);
+  for (const asks of ["Can I have this back? @{me}", "Ready for review. @{me}", "Handed over to @{me}.", "I have this. @{me}", "Giving this back. @{me}"]) expect(nod(asks), asks).toBeUndefined();
+  expect(answersFor(msg("hi"), "me").nod).toBeUndefined();
+});
+
+it("names the writer in a channel, not in a direct message, and says who can read it", () => {
+  const n = msg("hi"), t = messageTarget(n, conv(), [wrote("user:ana")], "me");
+  expect(t).toEqual({ to: { id: "ana", name: "Ana Diaz" }, closed: undefined, reads: "Ana Diaz is told. Everyone in general can read it." });
+  expect(answerBody(n, t, " Yes \n")).toBe("@{user:ana} Yes");
+  const dm = messageTarget(n, conv({ kind: "dm" }), [wrote("user:ana")], "me");
+  expect(dm).toMatchObject({ to: undefined, reads: "Ana reads it in your direct messages." });
+  expect(answerBody(n, dm, "Yes")).toBe("Yes");
+});
+
+it("does not mention a bot, someone who left, or a writer it cannot see", () => {
+  for (const said of [[wrote("bot:helper")], [wrote("user:gone")], []]) expect(messageTarget(msg("hi"), conv(), said, "me").to).toBeUndefined();
+});
+
+it("says when a conversation goes to another organization, and when it cannot be written in", () => {
+  expect(messageTarget(msg("hi"), conv({ members: ["user:me", "user:ana", "user:joe@other.example"] }), [wrote("user:ana")], "me").reads).toContain("It also goes to other.example.");
+  expect(messageTarget(msg("hi"), conv({ members: ["user:ana"] }), [wrote("user:ana")], "me").closed).toBe("You can read this conversation but not write in it.");
+  expect(messageTarget(msg("hi", discussionTitle("dev.mini.notes", "n_1")), conv({ title: discussionTitle("dev.mini.notes", "n_1") }), [wrote("user:ana")], "me").reads).toBe("Ana Diaz is told. Everyone who can open the item can read it.");
+});
+
+it("answers a comment under it, and says so when the comment is gone", () => {
+  const n = task("hi @{me}"), t = commentTarget(n, [comment("c_1", "ana", "hi @{me}")], "me");
+  expect(t).toMatchObject({ to: { id: "ana", name: "Ana Diaz" }, parentId: "c_1", taken: false });
+  expect(answerBody(n, t, "On it")).toBe("@{ana} On it");
+  expect(commentTarget(n, [], "me").closed).toBe("This comment is no longer on the task.");
+});
+
+it("I have this answers a request for the task back only when it was said after it", () => {
+  const n = task("Can I have this back? @{me}"), asked = { ...comment("c_1", "ana", n.body), createdAt: 5 };
+  const have = (at: number) => ({ ...comment("c_2", "me", "I have this. @{ana}"), createdAt: at });
+  expect(commentTarget(n, [have(1), asked], "me").taken).toBe(false);
+  expect(commentTarget(n, [asked, have(9)], "me").taken).toBe(true);
+  expect(haveBody(n, commentTarget(n, [asked], "me"))).toBe("I have this. @{ana}");
+});
+
+it("takes a task only while it is still the reader's", () => {
+  const t = givenTarget(given, { assignee: "user:me", assignedBy: "user:ana" }, [], "me");
+  expect(t).toMatchObject({ to: { id: "ana", name: "Ana" }, taken: false });
+  expect(haveBody(given, t)).toBe("I have this. @{ana}");
+  expect(givenTarget(given, { assignee: "user:zed", assigneeLabel: "Zed" }, [], "me").closed).toBe("Zed has this task now.");
+  expect(givenTarget(given, { assignee: null }, [], "me").closed).toBe("This task is no longer with you.");
+  expect(givenTarget(given, { assignee: "user:me", assignedBy: "user:me" }, [], "me").to).toBeUndefined();
+});
+
+it("answers the hand-over note where there is one, and knows it was already taken", () => {
+  const note = comment("c_1", "ana", handoverBody("me", { next: "Send it" }), { createdAt: 101 });
+  const task = { assignee: "user:me", assignedBy: "user:ana" };
+  expect(givenTarget(given, task, [note], "me")).toMatchObject({ parentId: "c_1", taken: false });
+  expect(givenTarget(given, task, [note, comment("c_2", "me", "I have this. @{ana}", { createdAt: 120, thread: { parentId: "c_1" } })], "me").taken).toBe(true);
+});
+
+it("finds an answer that arrived although its reply was lost", () => {
+  const sent = { body: "@{ana} Yes", known: ["c_1"] };
+  expect(arrived([comment("c_2", "me", "@{ana} Yes")], "me", sent)).toBe(true);
+  expect(arrived([comment("c_1", "me", "@{ana} Yes")], "me", sent)).toBe(false); // said before, not this one
+  expect(arrived([comment("c_2", "ana", "@{ana} Yes")], "me", sent)).toBe(false);
+});
+
+it("shows the lines around the one answered: three before, two after, no notices, nothing when it stands alone", () => {
+  const say = (seq: number, from: string, body: string, o = {}): Message => ({ ...wrote(from), id: `ms_${seq}`, seq, body, ...o }) as Message;
+  const talk = [say(7, "user:ana", "g"), say(1, "user:me", "a"), say(2, "user:ana", "b @{user:me}"), say(3, "system:federation", "not delivered", { notice: { code: "not_delivered", message: "ms_2", to: [], reasons: [] } }), say(4, "user:zed", "d"), say(5, "bot:zed/helper", ""), say(6, "user:ana", "f"), say(8, "user:me", "h"), say(9, "user:me", "i")];
+  const at = { ...msg(""), messageId: "ms_6" };
+  expect(linesOfTalk(at, conv(), talk, "me")).toEqual([
+    { id: "ms_1", who: "You", words: "a" }, { id: "ms_2", who: "Ana Diaz", words: "b @you" }, { id: "ms_4", who: "Someone", words: "d" },
+    { id: "ms_6", who: "Ana Diaz", words: "f", here: true }, { id: "ms_7", who: "Ana Diaz", words: "g" }, { id: "ms_8", who: "You", words: "h" },
+  ]);
+  expect(linesOfTalk(at, conv(), [talk[6]], "me")).toEqual([]);
+  expect(linesOfTalk({ ...at, messageId: "ms_gone" }, conv(), talk, "me")).toEqual([]);
+});
+
+it("shows a task's last comments, or those around the one that names the reader", () => {
+  const all = [comment("c_2", "me", "two", { createdAt: 2 }), comment("c_1", "ana", "one", { createdAt: 1 }), comment("c_3", "ana", "@{me} three", { createdAt: 3 }), comment("c_4", "me", "done", { createdAt: 4, from: "bot:me/helper" })];
+  expect(linesOfTask(all, "me").map((l) => `${l.who}: ${l.words}`)).toEqual(["You: two", "Ana Diaz: @you three", "Me: done"]);
+  expect(linesOfTask(all, "me", "c_3").map((l) => [l.words, !!l.here])).toEqual([["one", false], ["two", false], ["@you three", true], ["done", false]]);
+  expect(linesOfTask([], "me")).toEqual([]);
+});

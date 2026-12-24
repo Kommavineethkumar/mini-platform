@@ -24,6 +24,8 @@ import {
   defaultCatchUp,
 } from "../core";
 
+import { chainProblem, mayOf } from "../chain";
+import { FINISHED } from "../events";
 import { type DeletedItem, deletedItems, deletedReason } from "../recentlyDeleted";
 import { KEPT_RECIPE, type KeptRoutine } from "../undo";
 import { type EarlierVersion, earlierVersions } from "../versions";
@@ -158,6 +160,11 @@ export const api = {
       // Rows carry their history and host entry for display; only the routine itself is stored.
       const { history: _h, host: _s, ...r } = row as Routine & { history?: unknown; host?: unknown };
       if (r.enabled) delete r.pausedReason;
+      // Checked against what is there now, whatever the sheet knew: another window may have made the other half of a circle.
+      if (r.enabled && r.triggerOnEvent === FINISHED) {
+        const circle = chainProblem(r, await api.routines(), mayOf(await api.list()));
+        if (circle) throw new Error(circle);
+      }
       const before = await mini.kv.get<Routine>(KEY.routine + r.id).catch(() => {
         throw new Error("Could not check the saved routine. No schedule was changed.");
       });

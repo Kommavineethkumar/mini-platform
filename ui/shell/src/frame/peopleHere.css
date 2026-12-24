@@ -16,8 +16,20 @@ button.tb-presence:focus-visible { outline: 2px solid var(--focus-ring); outline
 .people-name, .people-place { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .people-place { font-size: var(--fs-sm); color: var(--muted); }
 .people-note { color: var(--ink2); }
+/* What someone says of themselves: their words, a step above what they have open. */
+.people-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--ink2); }
+.people-old { margin: var(--sp-2) var(--sp-3); font-size: var(--fs-sm); color: var(--muted); }
+.tb-presence-quiet { display: inline-flex; color: var(--muted); }
+/* The person's own: a teammate's row with their picture first, or the form in its place. */
+.people-me { flex: none; padding: 0 var(--sp-3) var(--sp-15); }
+.people-me-row { display: flex; align-items: center; gap: var(--sp-25); min-height: var(--hit); }
+.people-me-row .people-status { white-space: normal; overflow-wrap: anywhere; }
+.people-me-form { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) 0; }
+.people-me-form p { margin: 0; }
+.people-me-who { font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.people-me-do { display: flex; justify-content: flex-end; gap: var(--sp-15); }
 /* Asking teammates to come here: one button, or whom to ask and why. */
-.people-ask { flex: none; padding: var(--sp-1) var(--sp-3) 0; }
+:is(.people-ask, .people-who) { flex: none; padding: var(--sp-1) var(--sp-3) 0; }
 .people-ask p { margin: 0 0 var(--sp-15); font-size: var(--fs-sm); color: var(--ink2); overflow-wrap: anywhere; }
 .people-ask-do { display: flex; gap: var(--sp-15); }
 .people-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: var(--hit); margin-top: var(--sp-1); padding: var(--sp-15) var(--sp-3) 0; border-top: var(--bw) solid var(--hair); font-size: var(--fs-sm); color: var(--ink2); }

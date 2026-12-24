@@ -1026,7 +1026,7 @@ pub fn decide_from_seen(state: &HostState, id: &str, decision: Decision, limits:
                         scope: pane.as_ref().and_then(|(_, scope, _)| scope.clone()),
                         source: "local".into(),
                         created_at: now,
-                        expires_at: Some(now + lasting.ms),
+                        expires_at: lasting.ms.map(|ms| now + ms),
                         created_from: Some(RuleOrigin { request_id: Some(r.id.clone()), via: via.map(String::from) }),
                         kind: Some(lasting.kind),
                         risk: pane.as_ref().map(|_| lasting.risk),
@@ -1046,7 +1046,7 @@ pub fn decide_from_seen(state: &HostState, id: &str, decision: Decision, limits:
                         // An explicit "always allow" from a request (not an install review).
                         granted_by: GRANTED_BY_REQUEST.into(),
                         created_at: now,
-                        expires_at: Some(now + lasting.ms),
+                        expires_at: lasting.ms.map(|ms| now + ms),
                     };
                     state.store.grant_insert(&grant)?;
                     trust::created(state, &format!("grant:{}", grant.id), &format!("cap:{cap}"), &r);
@@ -1094,9 +1094,10 @@ pub(crate) fn is_harness_ask(r: &ApprovalRequest) -> bool {
     r.kind == RequestKind::Action && r.action.is_none() && r.capability.is_none()
 }
 
-/// What an Always yes makes: a rule (or grant) that ends after `ms`, bound to `place` (`*` or a place).
+/// What an Always yes makes: a rule (or grant) that ends after `ms` (`None`: once the person takes it back), bound to
+/// `place` (`*` or a place).
 struct Lasting {
-    ms: i64,
+    ms: Option<i64>,
     place: String,
     kind: ActionKind,
     /// The risk the yes was given at (a guest's pane scope covers nothing riskier).
@@ -1158,6 +1159,15 @@ fn check_trust_limits(r: &ApprovalRequest, decision: Decision, limits: Option<&V
     let risk = trust_model::effective_risk(r, kind);
     let limit = |k: &str| limits.map(|l| &l[k]).filter(|v| !v.is_null());
     let task_yes = matches!(decision, Decision::AllowTask | Decision::AllowTaskSite | Decision::AllowTaskWhere);
+    // One own-network address, or one saved item to one server (`net_ask`): the request itself names all a lasting yes
+    // covers, so it may last until the person takes it back, although sending a key is high risk.
+    if crate::net_ask::asked_here(r) {
+        if task_yes {
+            return Err(trust_refusal("Allow this once, or always.", "task_yes_not_offered"));
+        }
+        let ms = limit("expiresInMs").and_then(Value::as_i64).filter(|ms| *ms > 0);
+        return Ok((decision == Decision::AllowAlways && !by.starts_with("org:")).then_some(Lasting { ms, place: "*".into(), kind, risk }));
+    }
     // The card's own limits (TRUST-HOST.md Part 2): a blocked card (pay with no stated amount) has only Don't allow, and a
     // stained request only Allow once and Don't allow.
     if crate::card::of(r).is_some_and(|c| c.blocked.is_some()) {
@@ -1202,7 +1212,7 @@ fn check_trust_limits(r: &ApprovalRequest, decision: Decision, limits: Option<&V
         (None, Some(w)) if limit("where").and_then(Value::as_str) == Some("site") => w.to_string(),
         _ => "*".to_string(),
     };
-    Ok(Some(Lasting { ms, place, kind, risk: crate::card::of(r).map_or(risk, |c| c.risk.max(risk)) }))
+    Ok(Some(Lasting { ms: Some(ms), place, kind, risk: crate::card::of(r).map_or(risk, |c| c.risk.max(risk)) }))
 }
 
 fn decision_label(d: Decision) -> &'static str {

@@ -356,3 +356,41 @@ describe("the tool machine with snapping", () => {
     expect(step(mode, { type: "up" }, ctx()).effects).toEqual([{ type: "resize", id: "a:1", rect: { x: 0, y: 0, w: 110, h: 100 }, final: true }]);
   });
 });
+
+describe("settling on a neighbour's size", () => {
+  // B is 137 wide and 91 tall, far off to the side, so none of its lines are where A's sides are dragged.
+  const sized = (o: Partial<BoxShape> = {}) => need(beginResize(board({ "a:1": {}, "a:2": { x: 1003, y: 1003, w: 137, h: 91 }, "a:3": { x: 5003, y: 5003, w: 137, h: 60 }, ...(Object.keys(o).length ? { "a:4": o } : {}) }), "a:1" as ShapeId));
+
+  it("a side stops where the shape is as wide or as tall as one beside it, with a quiet mark on both", () => {
+    const r = snapResize(sized(), "se", 34, -12, 1);
+    expect([r.dx, r.dy]).toEqual([37, -9]);
+    const wide = r.guides.filter(horizontal), tall = r.guides.filter(vertical);
+    expect(wide.map((g) => [g.x1, g.x2, g.gap, g.near])).toEqual([[0, 137, 137, true], [1003, 1140, 137, true]]);
+    expect(tall.map((g) => [g.y1, g.y2, g.gap, g.near])).toEqual([[0, 91, 91, true], [1003, 1094, 91, true]]);
+  });
+
+  it("from the left and the top as well", () => {
+    const r = snapResize(sized(), "nw", -35, 10, 1);
+    expect([r.dx, r.dy]).toEqual([-37, 9]);
+  });
+
+  it("a neighbour's line comes first, a turned shape has no size to match, and past the reach it is the grid", () => {
+    expect(snapResize(sized({ x: 133, y: 700 }), "e", 34, 0, 1).dx).toBe(33);
+    expect(snapResize(sized({ x: 700, y: 700, w: 180, h: 40 }), "e", 78, 0, 1).dx).toBe(80);
+    expect(snapResize(sized({ x: 700, y: 700, w: 180, h: 40, rot: 0.4 }), "e", 78, 0, 1).dx).toBe(76);
+    // As wide as a neighbour to begin with: a small change is still the grid's.
+    expect(snapResize(sized({ x: 700, y: 700 }), "e", 5, 0, 1).dx).toBe(4);
+    expect(snapResize(sized(), "e", 54, 0, 1)).toEqual({ dx: 52, dy: 0, guides: [] });
+  });
+
+  it("not with the grid alone, and not while Shift or Alt decides the size", () => {
+    expect(snapResize(sized(), "e", 34, 0, 1, "grid").guides).toEqual([]);
+    expect(snapResize(sized(), "e", 34, 0, 1, "all", false).guides).toEqual([]);
+    const l = board({ "a:1": {}, "a:2": { x: 1003, y: 1003, w: 137, h: 91 } }), snap = createSnapper();
+    const ctx: Ctx = { tool: "select", selection: ["a:1" as ShapeId], viewport: { x: 0, y: 0, zoom: 1 }, now: 0, readOnly: false, rectOf: (id) => l.turned(id), within: () => [], snap: snap.bind(l, 1, "all") };
+    const held = step({ kind: "idle" }, { type: "down", at: { x: 100, y: 50 }, screen: { x: 100, y: 50 }, hit: null, handle: "e", shift: false, pan: false }, ctx).mode;
+    const to = (o: object) => { const m = step(held, { type: "move", at: { x: 134, y: 50 }, screen: { x: 134, y: 50 }, ...o }, ctx).mode; return m.kind === "resizing" ? m.rect.w : 0; };
+    expect(to({})).toBe(137);
+    expect(to({ alt: true })).toBe(172);
+  });
+});

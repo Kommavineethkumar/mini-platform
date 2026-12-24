@@ -13,6 +13,7 @@ internet and the AI model live in `apps/builder/src/core/app/reach.ts`.
 | `await mini.fetch("https://api.example.com/path", { method, headers, body })` | `net.fetch` | Yes, each site by name |
 | `await mini.ask("question", { system })` | `model` | Yes |
 | `await mini.open("https://site.example/page")` | none | Yes, each time, in Mini's own dialog (see "Opening a website") |
+| `await mini.send("task", { title, notes, due })` (Labs) | none | Yes, each time, in Mini's own dialog (see [builder-app-sends.md](builder-app-sends.md)) |
 
 `mini.fetch` resolves to a small response: `ok`, `status`, `url`, `headers.get(name)`, `await text()`, `await json()`.
 A `body` that is not text is sent as JSON. `mini.ask` resolves to the model's answer as plain text (one request to the
@@ -135,7 +136,10 @@ come from something the agent read. A page laid out with blocks, and a copy of B
 `await mini.print(element, title)` prints one part of the page, or saves it as a PDF from the computer's print window
 (`core/app/print.ts`). Everything around the element is hidden for the print, the paper is white in dark mode too, and buttons and
 anything marked `data-no-print` stay out. It needs no permission: the print window is the person's own. In the test run a press on
-Print counts as printed and opens nothing. Where a page cannot print (no `beforeprint` follows), the same part is saved as an HTML file.
+Print counts as printed and opens nothing. Where a page cannot print (no `beforeprint` follows), the same part is saved as an HTML file. That file carries the app's own styles
+without the theme bridge, and light values of its own, so it looks the same on any computer. The answer comes once the print window
+is closed (`afterprint`): an app that draws its page again on the answer would otherwise print that page. Where a browser never says
+so, the next press or key in the page counts as closed, or five minutes.
 
 ## Opening a website
 
@@ -164,13 +168,16 @@ reads other apps' data, or its own records, could build such an address, and one
 the whole address so the person can see this, but people do not always read a long one, and data can be encoded so that
 it looks like an ordinary code. No list of sites limits `mini.open`, unlike `mini.fetch`.
 
-**What is not a fence.** The dialog is Mini's and an app cannot draw over it or press it. The rules in step 2, and
-`choose: true` itself, are in the app's own page, where a hostile script can go round them. It can send the same bridge
-message without `choose`, and Mini then opens the address at once when only one app opens web links (the usual case), or
-when the person chose "Always use this". It needs no press. **This was already so before `mini.open`:** any app's page
-can send that message, and locking `window.open` did not stop it. Neither the checks nor the lock should be read as
-proof that an app cannot send data out.
+**What the shell enforces.** The rules in step 2, and `choose: true` itself, are in the app's own page, where a hostile script
+can go round them. So Mini's shell does not rely on them for an app that did not come with Mini (the host's `firstParty: false`):
 
-**What would close it.** The shell, not the page, would have to always ask for apps made in Builder (or for every app
-that reads other apps' data), whatever the message says. That changes the bridge for more than Builder, so it is left as
-a separate decision.
+- `open.url` for a website asks every time, whatever the message says or the person once remembered (`asksForSite`).
+- The app's frame has no `allow-popups`, so `window.open`, a `target="_blank"` link and a form to a new window open nothing
+  (`frameSandbox`).
+- The shell's own page is sent with `frame-src 'self'`, so an app cannot send its own frame to a website.
+
+Before this, each of the three opened a website with no press and no question: tried in a running Mini on 2026-12-24.
+
+**What is still not a fence.** The person can press Open without reading the address. An app allowed to reach a site with
+`mini.fetch` can send anything there. An added app that was granted `shell.views` or the Browser's actions can open the Browser at an
+address without the dialog; Builder never asks for either. Apps that come with Mini are not asked about.

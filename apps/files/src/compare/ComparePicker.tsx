@@ -4,6 +4,7 @@ import { mini } from "@mini/sdk";
 import { Button, Dialog, Icon } from "@mini/kit";
 import { api, explain } from "../api";
 import { fileIcon, fileTone, formatBytes, relativeTime } from "../core";
+import { useRowKeys } from "../focus";
 import { parentPath } from "../policy";
 import { nameLikeness } from "./compare";
 import "./compare.css";
@@ -21,6 +22,7 @@ export function ComparePicker({ path, onPick, onClose }: { path: string; onPick:
   const [turn, setTurn] = useState(0);
   const words = query.trim();
   const list = useRef<HTMLElement>(null), field = useRef<HTMLInputElement>(null);
+  const keys = useRowKeys(list, "button.file-row"); // one Tab stop, and Home and End; `step` below also goes to the field and back
 
   useEffect(() => {
     const workspace = mini.context?.workspace;
@@ -69,13 +71,13 @@ export function ComparePicker({ path, onPick, onClose }: { path: string; onPick:
   const row = (item: Choice, where: boolean) => <button key={item.path} type="button" class={`file-row${where ? " with-sub" : ""}`} title={item.path} onKeyDown={step} onClick={() => onPick(item.path)}>
     <span class={`ficon tone-${fileTone({ kind: "file", name: item.name })}`} aria-hidden="true"><Icon name={fileIcon({ kind: "file", name: item.name })} size={14} /></span>
     {where ? <span class="file-text"><span class="file-name">{item.name}</span><span class="file-sub">{parentPath(item.path) || "Workspace"}</span></span> : <span class="file-name">{item.name}</span>}
-    {relativeTime(item.mtime) && <span class="row-meta cmp-when">{relativeTime(item.mtime)}</span>}<span class="row-meta mono">{formatBytes(item.size)}</span>
+    {relativeTime(item.mtime) && <span class="row-meta cmp-when">{relativeTime(item.mtime)}</span>}<span class="row-meta row-size">{formatBytes(item.size)}</span>
   </button>;
   const place = folder ? leaf(folder) : "Workspace";
   return <Dialog title={`Compare ${name} with…`} sub="Nothing is changed in either file." width={480} onClose={onClose} footer={<Button onClick={onClose}>Cancel</Button>}>
     <div class="cmp-pick">
       <label class="search-row"><Icon name="search" size={14} /><input ref={field} onKeyDown={step} value={query} onInput={(e) => setQuery(e.currentTarget.value)} placeholder="Search every folder…" aria-label="Search for the other file" /></label>
-      <section ref={list} class="picker-list" aria-label="Files to compare with">
+      <section ref={list} {...keys} class="picker-list" aria-label="Files to compare with">
         {near.length > 0 && <h3 class="cmp-group">In {place}</h3>}
         {near.slice(0, SHOWN).map((item) => row(item, false))}
         {far.length > 0 && <h3 class="cmp-group">In other folders</h3>}

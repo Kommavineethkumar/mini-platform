@@ -508,5 +508,7 @@ export function usePlaces(d: PlacesDeps) {
       return known || (read.workspace === workspaceNow() && read.state !== "checking") ? known : undefined;
     },
     readPins: () => refresh(false),
+    /** The pins were changed in storage (a renamed PDF's pin went along with it): read them and show them again. */
+    reread: () => refresh(),
   };
 }

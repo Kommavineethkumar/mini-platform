@@ -2,18 +2,19 @@
 // external agents and this app's own UI all go through the same code. Storage is `storage.kv`, one key per note.
 import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
 import type { DocumentFacet, DocumentOrder, WorkerActions, WorkerCtx } from "@mini/sdk/worker";
-import { APP_ID, KEY_PREFIX, LISTED, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, changedSince, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoRestore, undoText, undoTrash } from "./core";
+import { APP_ID, KEY_PREFIX, LISTED, LISTED_MOST, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, changedSince, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoRestore, undoText, undoTrash } from "./core";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
-import { sentKey } from "./board/send";
+import { sentKey, wayKey } from "./board/send";
 import { ALL_NOTES_ROW, onlyOpenIds, withOpenRows } from "./openRow";
 import { LAUNCHER_NOTES, searchScreen } from "./launcherScreen";
 import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf, type SidebarEntry } from "@mini/types";
 import { relayedSource } from "./capture/relay";
 import { aboutLookup, aboutTerms } from "./about/match";
 import { aboutSource } from "./about/source";
-import { findMeeting, startMeeting, type MeetingStore } from "./meeting/serve";
+import { addToMeeting, findMeeting, startMeeting, undoAdd, type MeetingStore } from "./meeting/serve";
 import { dateOf, datedTodos, dayOf, todosIn, type DatedTodo, type Todo } from "./todos/model";
+import { rewordIn, undoReword } from "./todos/move";
 import { TODO_NOTE_KEY, WIDGET_LINES_TEXT, WIDGET_NOTES, WIDGET_TEXT, newTodoNote, tickIn, todoWords, todosWidget, undoTick, withTodo } from "./todos/widget";
 import { mayHoldTicked, tickedSince, type TickedTodo } from "./todos/ticked";
 import { openAnswer, openAsk, openTodos, type OpenTodo } from "./todos/list";
@@ -21,6 +22,7 @@ import { appendAsk, appendText, foldName, foldedTitle, newRunningNote } from "./
 import { copiedText, copyAsk } from "./copyNote";
 import { type UnchangedNote, unchangedAnswer, unchangedAsk, unchangedIn } from "./unchanged";
 import { backupAsk, backupPage } from "./backup";
+import { exportAll, importAdd, importCheck, importUndo, type BringStore } from "./bring/serve";
 import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
 
 /** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
@@ -159,6 +161,7 @@ async function eachWindow(read: ReturnType<typeof manyReader>, { keys, have }: O
   }
 }
 
+// region storage
 const kv = {
   get: async (ctx: WorkerCtx, id: string, expectedWorkspace?: string): Promise<Note | null> => {
     const r = await ctx.cap<{ value?: Note | null }>("storage.kv", expectedWorkspace === undefined ? "get" : "getGuarded", { key: KEY_PREFIX + id, expectedWorkspace });
@@ -166,6 +169,7 @@ const kv = {
   },
   set: (ctx: WorkerCtx, n: Note, expectedWorkspace?: string) => ctx.cap("storage.kv", expectedWorkspace === undefined ? "set" : "setGuarded", { key: KEY_PREFIX + n.id, value: n, expectedWorkspace }),
 };
+// endregion
 
 /** Which notes a list shows and in what order: the live ones by `recent` or `title`, or the ones in `trash`. */
 type Listing = "recent" | "title" | "trash";
@@ -449,9 +453,11 @@ async function forgetSpot(ctx: WorkerCtx, id: string) {
   try { await ctx.cap("storage.kv", "delete", { key: placesKey(id) }); } catch (e) { ctx.log("places not removed", String((e as Error)?.message ?? e)); }
 }
 
-/** A note deleted for good takes with it the Agent's edits its pane was holding (Baton, labs) and what it sent to Board. */
+/** A note deleted for good takes with it the Agent's edits its pane was holding (Baton, labs) and what it sent to Board and where it came from. */
 async function forgetHeld(ctx: WorkerCtx, id: string) {
-  try { await ctx.cap("storage.kv", "delete", { key: sentKey(id) }); } catch (e) { ctx.log("board record not removed", String((e as Error)?.message ?? e)); }
+  for (const key of [sentKey(id), wayKey(id)]) {
+    try { await ctx.cap("storage.kv", "delete", { key }); } catch (e) { ctx.log("board record or way back not removed", String((e as Error)?.message ?? e)); }
+  }
   try { await ctx.cap("storage.kv", "delete", { key: heldKey(id) }); } catch (e) { ctx.log("held edits not removed", String((e as Error)?.message ?? e)); }
 }
 
@@ -461,6 +467,7 @@ async function forgetHeld(ctx: WorkerCtx, id: string) {
  * every row, so the marks are read first and put back; `set` and not `upsert`, which would list a new note last. Called
  * after every change to a note, so the rows follow the list. Never fails the action: the sidebar is a view, not the data.
  */
+// region sidebar
 async function publishSidebar(ctx: WorkerCtx) {
   try {
     const pinned = (await indexedLive(ctx, "pinnedOnly", SIDEBAR_LIMIT, false)) ?? (await newestLive(ctx, SIDEBAR_LIMIT, true));
@@ -488,11 +495,26 @@ async function publishSidebar(ctx: WorkerCtx) {
     await ctx.cap("shell.sidebar", "set", { entries: total > rows.length ? [...rows, ALL_NOTES_ROW] : rows });
   } catch (e) { ctx.log("sidebar not updated", String((e as Error)?.message ?? e)); }
 }
+// endregion
 
 /** What a meeting's notes read and write through (meeting/serve.ts): the same notes, versions and rows as every action here. */
 const meetingStore = (ctx: WorkerCtx): MeetingStore => ({
   read: async (ids) => new Map([...await readMany(ctx, ids.map((id) => KEY_PREFIX + id))].flatMap(([key, n]) => (isNote(n) ? [[key.slice(KEY_PREFIX.length), n]] : []))),
   keep: async (note, nextText) => { await revs.keep(ctx, note, nextText, ctx.context.workspace, true); },
+  publish: () => publishSidebar(ctx),
+});
+
+/** What bringing notes in and taking all of them out reads and writes through (bring/serve.ts). */
+const bringStore = (ctx: WorkerCtx): BringStore => ({
+  each: async (look) => eachWindow(manyReader(ctx), await opening(ctx), (rows) => look(rows.map((row) => row.value).filter(isNote))),
+  after: async (id, take) => {
+    const read = manyReader(ctx), keys = (await listKeys(ctx)).filter((key) => key > KEY_PREFIX + (id ?? "")).sort();
+    for (let i = 0; i < keys.length; i += SEARCH_WINDOW) {
+      const window = keys.slice(i, i + SEARCH_WINDOW), got = await read(window);
+      for (const n of liveIn(window.map((key) => ({ key, value: got.get(key) })))) if (!take(n)) return;
+    }
+  },
+  read: (keys) => readMany(ctx, keys),
   publish: () => publishSidebar(ctx),
 });
 
@@ -549,6 +571,7 @@ async function noteTitled(ctx: WorkerCtx, title: string): Promise<Note | undefin
 }
 
 const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
+  // region create
   async "notes.create.v1"(input, ctx) {
     if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
     // A capture (an intent with a source) keeps where it came from as a citation footer.
@@ -574,17 +597,24 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
     await publishSidebar(ctx);
     return { id: note.id, note: view(note), undo: undoCreate(note) };
   },
+  // endregion
 
   async "notes.list.v1"(input, ctx) {
-    const limit = clampLimit(input?.limit, LISTED, 500);
+    const limit = clampLimit(input?.limit, LISTED, LISTED_MOST);
     const by = ctx.settings?.sort === "title" ? "title" : "recent";
     const pinnedOnly = input?.pinned === true;
     const kind = optionalKind(input?.kind);
     // The index orders by recency only, so a title sort ranks the library itself. It can narrow to a kind, so that
     // `limit` counts the notes of that kind and not the newest notes of any kind; where it cannot (an older host),
     // `indexedLive` says so and the library is ranked here, to the same answer.
-    const indexed = by === "recent" ? await indexedLive(ctx, pinnedOnly ? "pinnedOnly" : "pinnedFirst", limit, true, kind) : undefined;
-    return { notes: (indexed?.notes ?? (await listNotes(ctx, by, limit, pinnedOnly, kind))).map(view) };
+    // The index answers at most 500 rows; a longer list is ranked here too.
+    const order = pinnedOnly ? "pinnedOnly" : "pinnedFirst";
+    const indexed = by === "recent" && limit <= 500 ? await indexedLive(ctx, order, limit, true, kind) : undefined;
+    const notes = indexed?.notes ?? (await listNotes(ctx, by, limit, pinnedOnly, kind));
+    if (input?.total !== true) return { notes: notes.map(view) };
+    // How many there are in all, so that a list can say it is not all of them.
+    const total = indexed?.total ?? (notes.length < limit ? notes.length : (await indexedLive(ctx, order, 1, false, kind))?.total ?? (kind ? undefined : (await newestLive(ctx, 1, pinnedOnly)).total));
+    return { notes: notes.map(view), ...(total === undefined ? {} : { total }) };
   },
 
   async "notes.search.v1"(input, ctx) {
@@ -618,6 +648,8 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
   },
   "notes.meeting.find.v1": (input, ctx) => findMeeting(input, ctx, meetingStore(ctx)),
   "notes.meeting.start.v1": (input, ctx) => startMeeting(input, ctx, meetingStore(ctx)),
+  "notes.meeting.add.v1": (input, ctx) => addToMeeting(input, ctx, meetingStore(ctx)),
+  "notes.meeting.undo.v1": (input, ctx) => undoAdd(input, ctx, meetingStore(ctx)),
   /** To-dos ticked since a moment, as far as the notes' kept versions prove it (todos/ticked.ts), for Check-ins to offer. Read only. */
   async "notes.todos.ticked.v1"(input, ctx) {
     const since = input?.since;
@@ -759,6 +791,17 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
     // The note's own update keeps the version before, says who wrote it and refuses a note that changed since this read.
     const { note } = await worker["notes.update.v1"]({ id, text, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
     return { note, undo: undoTick(input, text) };
+  },
+
+  /** Change the words of one open to-do, found by what it said: how the widget moves its date to another day, and moves it back. */
+  async "notes.todo.reword.v1"(input, ctx) {
+    const id = requireId(input?.id);
+    const cur = await kv.get(ctx, id, input.expectedWorkspace);
+    if (!cur) throw new Error("That note is no longer here.");
+    if (isTrashed(cur)) throw new Error(IN_TRASH);
+    const text = rewordIn(cur.text, input);
+    const { note } = await worker["notes.update.v1"]({ id, text, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
+    return { note, undo: undoReword(input, text) };
   },
 
   /** One more to-do in the note kept for them; that note is made on the first one, and again if it was put in Trash. */
@@ -914,6 +957,12 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
     }
     return page.answer();
   },
+
+  // Notes from other tools, read from their files by the window (bring/), and every note out in a form that comes back the same.
+  "notes.import.check.v1": (input, ctx) => importCheck(input, ctx, bringStore(ctx)),
+  "notes.import.add.v1": (input, ctx) => importAdd(input, ctx, bringStore(ctx)),
+  "notes.import.undo.v1": (input, ctx) => importUndo(input, ctx, bringStore(ctx)),
+  "notes.export.all.v1": (input, ctx) => exportAll(input, bringStore(ctx)),
 
   // `.md` files as new plain notes (portable.ts). Every file ends as a note or in `skipped` with a reason; no note is
   // ever written over. A file whose text is already a note here is skipped and named, unless `duplicates` is "keep".

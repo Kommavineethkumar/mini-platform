@@ -11,7 +11,7 @@ import { bare, fmtTime, plural } from "../util";
 import { BlockedEscalation } from "./BlockedEscalation";
 import { WorkspaceAccessRequests } from "./WorkspaceAccessRequests";
 import type { AgentRequest, Device } from "../types";
-import { defaultKind, findDecided, jointToDecide, oldestFirst, reasonError, pendingDevices, totalWaiting, waitingLine, type QueueCounts, type QueueKind } from "../approvalsQueue";
+import { defaultKind, findDecided, jointToDecide, oldestFirst, reasonError, pendingDevices, waitingLine, type QueueCounts, type QueueKind } from "../approvalsQueue";
 import { DeviceRows, JointRows, ListingDecision, ListingRows, ProjectAccessRows, QueueChips, QueueKeys } from "./ApprovalsQueue";
 import { Fold } from "../fold";
 import { stepTo, useDecline, usePageKeys } from "../approvalKeys";
@@ -152,13 +152,13 @@ export function Approvals() {
   return (
     <div ref={queue} class="adm-queue">
       <div class="adm-queue-list">
-        <div style={{ padding: "var(--sp-5) var(--sp-4) var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
+        <div class="adm-queue-head">
           <div class="pt-queue-head">
             {/* The line below says the count in words, so the head does not show it a second time. */}
             <PageHead title="Approvals" />
-            <p class="muted pt-queue-count">{projectRows ? waitingLine(counts)
-              : `${totalWaiting(counts)} shown in other categories. Project access not yet checked.`}</p>
-            {walks && tab === "waiting" && <QueueKeys yes={kind === "agent" ? "Allow once" : "Approve"} no={kind === "agent" ? "Don’t allow" : "Send back"} />}
+            <p class="muted pt-queue-count">{waitingLine(counts, projectRows ? "known" : project.error ? "failed" : "checking")}</p>
+            {((walks && tab === "waiting") || (kind === "devices" && deviceList.length > 0) || (kind === "project" && projectList.length > 0)) &&
+              <QueueKeys yes={kind === "agent" ? "Allow once" : "Approve"} no={kind === "agent" ? "Don’t allow" : kind === "listings" ? "Send back" : "Deny"} />}
           </div>
           {/* The kind chips and Waiting/Decided only matter when more than one kind waits or a filter is set; otherwise the
               queue already shows the one kind with something in it, and the filters stay folded (still in the page). */}
@@ -178,7 +178,7 @@ export function Approvals() {
         <Async res={res} rows={4} isEmpty={() => list.length === 0} empty={tab === "decided" && decided.length > 0 ? <EmptyState icon="search" title="No decisions match" sub="Try a person, a word from the request or what was decided." action={<Button onClick={() => setFind("")}>Show all decisions</Button>} />
           : <EmptyState icon={tab === "waiting" ? "check" : "history"} title={tab === "waiting" ? "Nothing waiting" : "Nothing decided yet"} sub={tab === "waiting" ? "Requests your policies route to admins appear here." : "Decisions you and other approvers make appear here."} />}>
           {() => (
-            <Rows as="div" keys={list.map((r) => r.id)} view={tab} role="list" aria-label="Requests" style={{ display: "flex", flexDirection: "column", padding: "0 var(--sp-2) var(--sp-3)" }}>
+            <Rows as="div" keys={list.map((r) => r.id)} view={tab} role="list" aria-label="Requests" class="adm-queue-rows">
               {list.map((r) => (
                 <button key={r.id} type="button" role="listitem" data-queue-row="" aria-current={cur?.id === r.id ? "true" : undefined} onClick={() => setSel(r.id)}
                   style={{ all: "unset", cursor: "pointer", display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-25)", borderRadius: "var(--r-lg)", boxShadow: cur?.id === r.id ? "var(--pill-shadow)" : "none", background: cur?.id === r.id ? "var(--raised)" : "transparent" }}>
@@ -200,7 +200,7 @@ export function Approvals() {
           : kind === "devices" ? <DeviceRows now={now} list={deviceList} onDecided={after(devices)} />
           : kind === "joint" ? <JointRows list={jointList} />
           : projectRows ? <ProjectAccessRows now={now} list={projectList} onDecided={after(project)} />
-          : <div style={{ padding: "var(--sp-4)" }}>
+          : <div class="adm-queue-find">
               {project.loading || !project.error ? <p role="status">Checking project access requests…</p>
                 : <Note icon="warn">Couldn’t check project access requests.{" "}
                     <Button size="sm" onClick={() => void retryProject()}>Retry project access</Button>
@@ -328,7 +328,7 @@ function Detail({ r, now, onDecided, getCheck, setCheck, box }: {
   };
 
   return (
-    <div ref={box} style={{ padding: "22px 26px", display: "flex", flexDirection: "column", gap: "var(--sp-4)", minHeight: "100%", boxSizing: "border-box" }}>
+    <div ref={box} class="adm-queue-detail">
       <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "flex-start" }}>
         <Tile icon="agent" size={36} color="var(--agent-ink)" />
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -365,7 +365,7 @@ function Detail({ r, now, onDecided, getCheck, setCheck, box }: {
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-3)" }}>
         <div style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-lg)", padding: "var(--sp-3)" }}>
           <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Why it came to you</div>
-          <div style={{ fontSize: "var(--fs-body)" }}>Your policies route high-risk agent actions to {r.routedToRole === "admin" ? "organisation admins" : "approvers and admins"}.</div>
+          <div style={{ fontSize: "var(--fs-body)" }}>Your policies send high-risk agent actions to {r.routedToRole === "admin" ? "organisation admins" : "approvers and admins"}.</div>
         </div>
         <div style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-lg)", padding: "var(--sp-3)" }}>
           <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Timing</div>
@@ -375,7 +375,7 @@ function Detail({ r, now, onDecided, getCheck, setCheck, box }: {
 
       {pending ? (
         <>
-          {needsAdmin && <Note icon="lock">This request is routed to admins. An owner or admin needs to decide it.</Note>}
+          {needsAdmin && <Note icon="lock">An owner or admin needs to decide this one.</Note>}
           <Note icon="info">{noLineSentence(who, taskOffered)}</Note>
           {(check || checked) && <p role="status">
             {check?.notice ?? "The same request is still pending. Review it before deciding again."}

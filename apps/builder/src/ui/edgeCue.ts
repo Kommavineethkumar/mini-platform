@@ -27,7 +27,8 @@ export function revealCurrent(el: HTMLElement, inset = 32): void {
   markEdges(el);
 }
 
-export function useEdgeCue(ref: RefObject<HTMLElement>, current?: unknown): void {
+/** `shown`: whether the strip is on screen now. One that comes later (the code pages, opened from the chat) is followed from then on. */
+export function useEdgeCue(ref: RefObject<HTMLElement>, current?: unknown, shown = true): void {
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -37,10 +38,10 @@ export function useEdgeCue(ref: RefObject<HTMLElement>, current?: unknown): void
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(mark) : null;
     ro?.observe(el);
     return () => { el.removeEventListener("scroll", mark); ro?.disconnect(); };
-  }, [ref]);
+  }, [ref, shown]);
   // The item that became current (a click near an end, "Publish…" jumping to Ship, a restored view) must be in plain sight.
   useEffect(() => {
     const el = ref.current;
     if (el) revealCurrent(el);
-  }, [ref, current]);
+  }, [ref, current, shown]);
 }

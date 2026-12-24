@@ -92,12 +92,12 @@ export function toldText(app: string, changes: { added: readonly string[]; gone:
   return text.length > LIMITS.text ? `${text.slice(0, LIMITS.text - 1).trimEnd()}…` : text;
 }
 
-/** The entries that make a card people's: a vote, a reaction, a place in a stack or a stack's name. */
+/** The entries that make a card people's: a vote, a reaction, an answer, a task, a place in a stack or a stack's name. */
 export function takenUp(entries: Iterable<{ id: string; value: unknown }>, card: string): boolean {
   for (const e of entries) {
     const v = rec(e.value);
     if (!v) continue;
-    if ((v.t === "vote" || v.t === "react" || v.t === "stack" || v.t === "stackname" || v.t === "answer") && (v.card === card || v.onto === card)) return true;
+    if ((v.t === "vote" || v.t === "react" || v.t === "stack" || v.t === "stackname" || v.t === "answer" || v.t === "task") && (v.card === card || v.onto === card)) return true;
   }
   return false;
 }

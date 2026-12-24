@@ -12,6 +12,10 @@ export interface TeamShelfProps {
   apps: readonly TeamApp[];
   /** How many comments there are on an app, how many of them its maker has not read, how many say that this version looks good, and how many versions are suggested. */
   said: (key: string) => Said;
+  /** Its maker looks for someone to carry on with it, and nobody has yet. */
+  waits?: (key: string) => boolean;
+  /** False for someone who may only look: nothing is asked of them that they can't do. */
+  canWrite: boolean;
   onOpen: (app: TeamApp) => void;
 }
 
@@ -21,7 +25,7 @@ export function shelfLine(a: Pick<TeamApp, "by" | "mine" | "at">, { all, fresh, 
   return [a.by, `${since?.version ? "new version " : ""}${since?.version ? ago(a.at).toLowerCase() : ago(a.at)}`, versions ? `${versions} suggested ${versions === 1 ? "version" : "versions"}` : "", said, good ? `${good} ${good === 1 ? "says" : "say"} it looks good` : ""].filter(Boolean).join(" · ");
 }
 
-export function TeamShelf({ team, apps, said, onOpen }: TeamShelfProps) {
+export function TeamShelf({ team, apps, said, waits, canWrite, onOpen }: TeamShelfProps) {
   if (!apps.length) return null;
   return (
     <section class="bd-apps bd-team-shelf" aria-labelledby="bd-team-shelf-h">
@@ -33,12 +37,12 @@ export function TeamShelf({ team, apps, said, onOpen }: TeamShelfProps) {
           const count = said(a.key);
           return (
             <li key={a.key} class="bd-team-card">
-              <button type="button" class="bd-app-open" onClick={() => onOpen(a)} title={a.mine ? "Open your app" : `Try ${a.name} and say what you think`}>
+              <button type="button" class="bd-app-open" onClick={() => onOpen(a)} title={a.mine ? "Open your app" : canWrite ? `Try ${a.name} and say what you think` : `Try ${a.name}`}>
                 <FaceTile face={faceFrom({ id: a.key, name: a.name, ...(a.mark ? { mark: a.mark } : {}) })} size={32} />
                 <span class="bd-app-text">
                   <span class="bd-app-title"><span class="bd-app-name">{a.name}</span></span>
                   <span class="bd-app-meta muted small num" {...((a.mine && count.fresh) || count.since?.replies || count.since?.version ? { "data-new": "" } : {})}>{shelfLine(a, count)}</span>
-                  {a.question && !a.mine && <span class="bd-team-card-ask small">{a.question}</span>}
+                  {!a.mine && waits?.(a.key) ? <span class="bd-team-card-ask small">{canWrite ? "Can you carry on with this app?" : `${a.by} is looking for someone to carry on with it`}</span> : (a.question || a.other) && !a.mine && <span class="bd-team-card-ask small">{a.question || "Which of two versions do you prefer?"}</span>}
                 </span>
               </button>
             </li>

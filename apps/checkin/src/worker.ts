@@ -1,9 +1,11 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { collabScopeKey } from "@mini/types";
+import { askedOf, askProblem, type Need, needsOf } from "./askHelp";
 import { awayId, dayNow, daysProblem, KEY, REMIND_BEFORE, ROOM as DAYS_ROOM, type DaysEntry, type DaysValue } from "./checkinDays";
-import { bare, type Context, type Health, personal, readiness, type Signoff } from "./core";
+import { bare, type Context, type Health, personal, readiness, type Signoff, type Update } from "./core";
 import { dropReminder, readReminder, type RemindInput, setReminder, SHOW } from "./dayReminder";
 import { reminderWords } from "./dayStatus";
+import { openBlockers, type RoomEntry, type RoomValue, ROOM as WAY_ROOM, wayProblem } from "./openBlockers";
 import { written } from "./round";
 import { board, guardedInvoke, makeDraft, milestones, post, signs, updates, type Client } from "./service";
 import { approveRun, listCheckIds, listChecks, loadCheck, loadRuns, previewCheck, removeCheck, runCheck, saveCheckFromPreview, setPaused, type CheckEnv } from "./projectcheck-service";
@@ -93,10 +95,27 @@ type Actions = {
   "checkin.post.v1": { input: { done?: string; next?: string; blockers?: string; health: Health }; output: { update: unknown } };
   "checkin.widget.latest.v1": { input: Record<string, never>; output: CheckinWidget };
 };
+/**
+ * The blockers a teammate asked this person about and that still wait for a word from them (askHelp.ts), as far as this device's
+ * copy of the project's list knows. The check-ins are read fresh, so what they no longer list is not waited for.
+ */
+async function needsHere(ctx: WorkerCtx, client: Client, c: Context, feed: Update[], now: number): Promise<Need[]> {
+  const read = (wanted: (id: string) => boolean): Promise<RoomEntry[] | null> => roomCopy<RoomValue>(ctx, c, WAY_ROOM, wanted, (id, v) => wayProblem(id, v) && askProblem(id, v));
+  const ids: string[] = [];
+  if (!await read(id => { if (id.startsWith("q:")) ids.push(id); return false; }) || !ids.length) return [];
+  const me = bare((await client.request<{ user?: { id?: string } }>("GET", "me")).user?.id);
+  // A key has no "~" in it (wayKey), and after it comes whose entry it is.
+  const mine = new Set(me ? ids.filter(id => id.endsWith(`~${me}`)).map(id => id.slice(2, -me.length - 1)) : []);
+  if (!mine.size) return [];
+  const entries = await read(id => mine.has(id.slice(2).split("~")[0] ?? ""));
+  return entries ? needsOf(openBlockers(feed, entries, me, () => undefined, now).open, b => askedOf(b, entries, me, () => undefined)) : [];
+}
 /** How far the next release is, for the widget. A board that cannot be read costs that one line, not the check-ins. */
 async function releaseOf(ctx: WorkerCtx, client: Client, c: Context): Promise<Release | undefined> {
-  const [tasksOf, next] = await Promise.all([board(client, c).catch(() => null), milestones(client, c).then((ms) => ms[0], () => undefined)]);
+  // The board is read only when there is a release to say something of: for most people there is none.
+  const next = await milestones(client, c).then((ms) => ms[0], () => undefined);
   if (!next) return undefined;
+  const tasksOf = await board(client, c).catch(() => null);
   if (!tasksOf) return { id: next.id, title: next.title, words: "Its tasks can't be read right now" };
   const tasks = personal(c) ? tasksOf.tasks : tasksOf.tasks.filter((t) => t.milestoneId === next.id);
   const mine = personal(c), list = mine ? await signs(client, c, next.id) : await sharedCopy(ctx, c, next.id).catch(() => null);
@@ -127,8 +146,10 @@ export default defineWorker<Actions>({
   async "checkin.draft.v1"(_input, ctx) { return makeDraft(clientFor(ctx), ctx.context as Context); },
   async "checkin.post.v1"(input, ctx) { return { update: await post(clientFor(ctx), ctx.context as Context, { done: input.done ?? "", next: input.next ?? "", blockers: input.blockers ?? "", health: input.health }) }; },
   async "checkin.widget.latest.v1"(_input, ctx) {
-    const c = ctx.context as Context, client = clientFor(ctx), shared = !personal(c) && !!c.project;
+    // Asked for directly: `guardedInvoke` first reads every action installed, which alone takes most of a widget run's 50 ms.
+    const c = ctx.context as Context, client: Client = { ...clientFor(ctx), invoke: <T>(action: string, input: unknown) => ctx.invoke<T>(action, input) }, shared = !personal(c) && !!c.project;
     const [feed, release, weekly] = await Promise.all([updates(client, c), releaseOf(ctx, client, c), weeklyHere(client, c)]);
-    return checkinWidget({ feed, shared, weekly, release, now: Date.now() });
+    const now = Date.now(), needs = shared ? await needsHere(ctx, client, c, feed, now).catch(() => []) : [];
+    return checkinWidget({ feed, shared, needs, weekly, release, now });
   },
 });

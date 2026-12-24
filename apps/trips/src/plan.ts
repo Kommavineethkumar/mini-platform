@@ -1,6 +1,7 @@
 // The plan of a trip, day by day: its own items and, on their days, the bookings. Pure.
-import { capital, type Booking, type BookingType, type Contents, type Trip, type TripRow } from "./core";
+import { capital, type Booking, type BookingType, type Contents, type PlanItem, type Trip, type TripRow } from "./core";
 import { addDays, dayTitle, isTime } from "./days";
+import { names } from "./people";
 
 export const TYPE_NAMES: Record<BookingType, string> = { flight: "Flight", train: "Train", bus: "Bus", car: "Car", stay: "Stay", ticket: "Ticket", other: "Other" };
 /** What happens at the start of a booking, and at its end. */
@@ -18,26 +19,52 @@ export interface Entry {
   /** What happens with a booking then: "Check in", "Leaves, arrives 12:40". */
   what?: string;
   code?: string; place?: string;
+  /** On a shared trip: a booking that nobody made yet. */
+  open?: true;
+  /** On a shared trip, for a booking that is not for everyone: whether it is for the person, and the names of the others it is for. */
+  forYou?: true; forOthers?: string[];
+  /** On a shared trip, the teammate who put it on the plan. */
+  addedBy?: string;
+  /** On a shared trip, for an idea: whether the person wants to do it, and the names of the others who do. */
+  iWant?: true; wants?: string[];
 }
 export interface Day { day: string; title: string; number: number; today: boolean; past: boolean; entries: Entry[] }
 export interface Layout { days: Day[]; /** With a day that is not one of the trip's. */ outside: Entry[]; ideas: Entry[] }
 
-function bookingEntries(b: Booking): Entry[] {
+function bookingEntries(b: Booking, self: string | undefined): Entry[] {
   if (!b.from) return [];
   const [starts, ends] = MOMENTS[b.type];
-  const base = { kind: "booking" as const, id: b.id, text: b.title, type: b.type, ...(b.code ? { code: b.code } : {}), ...(b.place ? { place: b.place } : {}) };
+  const base = { kind: "booking" as const, id: b.id, text: b.title, type: b.type, ...(b.code ? { code: b.code } : {}), ...(b.place ? { place: b.place } : {}), ...(b.open ? { open: true as const } : {}), ...whom(b, self) };
   // A ticket for one day needs no "starts": its time says so.
   const happens = [b.to || !["ticket", "other"].includes(b.type) ? starts : "", !b.to && b.toTime ? `${ends} ${b.toTime}` : ""].filter(Boolean).join(", ");
   const first: Entry = { ...base, day: b.from, ...(b.fromTime ? { time: b.fromTime } : {}), ...(happens ? { what: capital(happens) } : {}) };
   return b.to ? [first, { ...base, day: b.to, ...(b.toTime ? { time: b.toTime } : {}), what: capital(ends) }] : [first];
 }
 
+/** Who a booking is for, as `self` reads it. Nothing for one that is for everyone. */
+function whom(b: Booking, self: string | undefined): Pick<Entry, "forYou" | "forOthers"> {
+  if (!b.for || !self) return {};
+  const others = b.for.filter((p) => p.id !== self).map((p) => p.name);
+  return { ...(others.length < b.for.length ? { forYou: true as const } : {}), ...(others.length ? { forOthers: others } : {}) };
+}
+/** "For you and Ben", or nothing when it is for everyone. */
+export const forText = ({ forYou, forOthers = [] }: Pick<Entry, "forYou" | "forOthers">): string => (forYou || forOthers.length ? `For ${names([...(forYou ? ["you"] : []), ...forOthers])}` : "");
+
 /** By time; what has none comes after, in the order it was added. */
 const byTime = (a: Entry, b: Entry): number => { const x = a.time ?? "99", y = b.time ?? "99"; return x < y ? -1 : x > y ? 1 : 0; };
 const byDay = (a: Entry, b: Entry): number => { const x = a.day ?? "", y = b.day ?? ""; return x < y ? -1 : x > y ? 1 : byTime(a, b); };
 
-export function layOut(trip: Pick<Trip, "from" | "to">, c: Pick<Contents, "plan" | "bookings">, today: string): Layout {
-  const all: Entry[] = [...c.bookings.flatMap(bookingEntries), ...c.plan.map((p): Entry => ({ kind: "item", ...p }))];
+/** Who wants an idea, as `self` reads it. Once it is on a day, that is settled. */
+function wantedBy({ day, wants = [] }: PlanItem, self: string | undefined): Pick<Entry, "iWant" | "wants"> {
+  if (day || !self) return {};
+  const others = wants.filter((w) => w.id !== self).map((w) => w.name);
+  return { ...(others.length < wants.length ? { iWant: true as const } : {}), ...(others.length ? { wants: others } : {}) };
+}
+export const wanting = (e: Pick<Entry, "iWant" | "wants">): number => (e.wants?.length ?? 0) + (e.iWant ? 1 : 0);
+
+/** `self`: who the person is on a shared trip. The ideas that most of them want come first. */
+export function layOut(trip: Pick<Trip, "from" | "to">, c: Pick<Contents, "plan" | "bookings">, today: string, self?: string): Layout {
+  const all: Entry[] = [...c.bookings.flatMap((b) => bookingEntries(b, self)), ...c.plan.map((item): Entry => { const { by, wants: _wants, ...p } = item; return { kind: "item", ...p, ...(by ? { addedBy: by.name } : {}), ...wantedBy(item, self) }; })];
   const on = new Map<string, Entry[]>();
   const outside: Entry[] = [], ideas: Entry[] = [];
   const { from, to } = trip;
@@ -50,7 +77,7 @@ export function layOut(trip: Pick<Trip, "from" | "to">, c: Pick<Contents, "plan"
   for (let day = from, number = 1; day && to && day <= to; day = addDays(day, 1), number++) {
     days.push({ day, title: dayTitle(day), number, today: day === today, past: day < today, entries: (on.get(day) ?? []).sort(byTime) });
   }
-  return { days, outside: outside.sort(byDay), ideas };
+  return { days, outside: outside.sort(byDay), ideas: ideas.sort((a, b) => wanting(b) - wanting(a)) };
 }
 
 /** What comes next from `today`, `now` on: the next time of today, else something of today without one, else the first of a later day. */
@@ -93,7 +120,7 @@ function eventOf(title: string, day?: string, time?: string, end?: string): Trip
 }
 export const itemEvent = (e: Pick<Entry, "text" | "day" | "time">): TripEvent | null => { const until = /, until ([\d:]{5})$/.exec(e.text); return eventOf(until ? e.text.slice(0, until.index) : e.text, e.day, e.time, until?.[1]); };
 /** Where a booking has two ends, its event is about the first one: "Hotel Giotto: check in". */
-export const bookingEvent = (b: Booking): TripEvent | null => eventOf(b.type === "stay" || b.type === "car" ? `${b.title}: ${MOMENTS[b.type][0]}` : b.title, b.from, b.fromTime, b.to || b.type === "car" ? undefined : b.toTime);
+export const bookingEvent = (b: Omit<Booking, "who" | "for">): TripEvent | null => eventOf(b.type === "stay" || b.type === "car" ? `${b.title}: ${MOMENTS[b.type][0]}` : b.title, b.from, b.fromTime, b.to || b.type === "car" ? undefined : b.toTime);
 
 /** The plan as plain text to send to someone. A booking says what, when and where; its code only when asked, its phone and note never. */
 export function planText(row: Pick<TripRow, "name" | "dates" | "when" | "status" | "places">, l: Layout, codes: boolean): string {

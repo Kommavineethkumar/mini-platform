@@ -58,7 +58,7 @@ async function type(label: string, value: string) {
 }
 const key = async (el: Element | null, k: string) => { await act(async () => { el?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await settle(); };
 const text = () => (document.body.textContent ?? "").replace(/\u00a0/g, " ");
-const rows = (heading = "All things") => [...([...root.querySelectorAll("section")].find((s) => s.querySelector("h2")?.textContent === heading)?.querySelectorAll("li") ?? [])].map((li) => (li.querySelector("button")?.textContent ?? "").replace(/\u00a0/g, " "));
+const rows = (heading = "All things") => [...([...root.querySelectorAll("section")].find((s) => s.querySelector("h2")?.textContent === heading)?.querySelectorAll("li") ?? [])].map((li) => (li.querySelector("button")?.textContent ?? "").replace(/\u00a0/g, " ").replace(" · , ", " · "));
 async function mount(params = {}) { shell.view.params = params; await act(async () => { render(<App />, root); }); await settle(); }
 
 /** The browser parts happy-dom has not: a picture is "read" when its file says it is one, and drawn as a JPEG of a set size. */
@@ -140,6 +140,27 @@ describe("writing a thing down", () => {
     await press("Add thing", top() ?? document);
     expect(top()?.textContent).toContain("Say when it was bought");
     expect(field("What is it").value).toBe("Sofa");
+  });
+  it("asks before Escape or a press outside throws away what was typed", async () => {
+    await mount();
+    await press("Laptop");
+    await key(field("What is it"), "Escape");
+    expect(top()).toBeNull();
+    await press("Laptop"); await type("Serial number", "PF-4K");
+    await key(field("What is it"), "Escape");
+    expect(top()?.textContent).toContain("What you typed here will be lost.");
+    await press("Keep editing");
+    expect(field("Serial number").value).toBe("PF-4K");
+    await key(field("What is it"), "Escape"); await press("Discard"); await settle(40);
+    expect(top()).toBeNull();
+    expect(nameOf(document.activeElement ?? root)).toBe("Laptop");
+  });
+  it("takes the keyboard to the field that is wrong", async () => {
+    await mount();
+    await press("Add thing"); await press("Add thing", top() ?? document);
+    expect(document.activeElement).toBe(field("What is it"));
+    await type("What is it", "Sofa"); await type("Price (€)", "a lot"); await press("Add thing", top() ?? document);
+    expect(document.activeElement).toBe(field("Price (€)"));
   });
   it("edits, and the undo puts everything back", async () => {
     const { thing } = await run("belongings.add.v1", { name: "Sofa", place: "Hall", bought: "2026-01-10", warrantyMonths: 24 });
@@ -291,8 +312,46 @@ describe("photos", () => {
     await mount({ thing: thing.id });
     await paste(png("bad.tiff", "image/tiff"), png("good.png"));
     await settle(20);
-    expect(text()).toContain("“bad.tiff” cannot be read as a picture. Try a JPEG or PNG");
+    expect(text()).toContain("“bad.tiff” cannot be opened here. Try a JPEG or PNG, or paste a screenshot.");
     expect(document.querySelectorAll(".bl-photo")).toHaveLength(1);
+  });
+  it("names several unreadable files in one message, and does not count them as photos", async () => {
+    drawing();
+    const { thing } = await run("belongings.add.v1", { name: "Fridge" });
+    await mount({ thing: thing.id });
+    await paste(png("IMG_1.HEIC", ""), png("good1.png"), png("a very long name from a camera or a chat 0042.HEIC", ""), png("good2.png"), png("good3.png"));
+    await settle(30);
+    expect(text()).toContain("“IMG_1.HEIC” and 1 more cannot be opened here.");
+    expect(text()).not.toContain("left out");
+    expect(text()).toContain("3 photos added: Fridge");
+    expect(document.querySelectorAll(".bl-photo")).toHaveLength(3);
+    await paste(png("good4.png"), png("good5.png"));
+    await settle(30);
+    expect(text()).toContain("A thing can have 4 photos, so 1 was left out.");
+    await press("Undo");
+    expect(document.querySelectorAll(".bl-photo")).toHaveLength(3);
+    await press("Undo"); // of the three together
+    expect(document.querySelectorAll(".bl-photo")).toHaveLength(0);
+  });
+  it("says so in the form of a new thing, and what was typed stays", async () => {
+    drawing();
+    await mount();
+    await press("Add thing"); await type("What is it", "Fridge");
+    await paste(png("a very long name from a camera or a chat 0042.HEIC", ""), png("good.png"));
+    await settle(20);
+    expect(top()?.querySelector('[role="alert"]')?.textContent).toBe("“a very long name fr…at 0042.HEIC” cannot be opened here. Try a JPEG or PNG, or paste a screenshot.");
+    expect(field("What is it").value).toBe("Fridge");
+    expect(top()?.querySelectorAll(".bl-picked")).toHaveLength(1);
+  });
+  it("are saved to a file, and Mini says where it went", async () => {
+    drawing();
+    const saved: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { saved.push(this.download); });
+    await mount({ thing: (await run("belongings.add.v1", { name: "TV / radio" })).thing.id });
+    await paste(png("good.png")); await settle(20);
+    await press("Open photo 1 of TV / radio"); await press("Save to a file");
+    expect(saved).toEqual(["TV - radio.jpg"]);
+    expect(text()).toContain("Saving “TV - radio.jpg” to your downloads.");
   });
   it("can come with a new thing, and are not read again to show the list", async () => {
     drawing();
@@ -323,6 +382,9 @@ describe("under More", () => {
     expect(top()?.textContent).toContain("€799 for 1 thing. 1 more has no price.");
     await press("Copy list");
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining("- Sofa; €799"));
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    await press("Save as a spreadsheet file");
+    expect(text()).toContain("Saving “Belongings 2026-12-24.csv” to your downloads.");
   });
   it("changes the currency without touching the numbers", async () => {
     await run("belongings.add.v1", { name: "Sofa", price: 799 });

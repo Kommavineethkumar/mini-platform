@@ -187,8 +187,10 @@ export function giveBack(t: Thing, on: unknown, mistake: boolean, today: string)
 
 /** Letters without case or accents, so “kuhlschrank” finds “Kühlschrank”. */
 export const fold = (s: string): string => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+/** With its numbers padded, so “Box 2” stands before “Box 10”. */
+const inOrder = (name: string): string => fold(name).replace(/\d+/g, (n) => n.padStart(12, "0"));
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-export const compareNames = (a: { name: string; id: string }, b: { name: string; id: string }): number => byText(fold(a.name), fold(b.name)) || byText(a.id, b.id);
+export const compareNames = (a: { name: string; id: string }, b: { name: string; id: string }): number => byText(inOrder(a.name), inOrder(b.name)) || byText(a.id, b.id);
 
 /** The thing a person means by `name`: the exact name, else the only one whose name, maker and model hold every word of it. */
 export function findByName(things: readonly Thing[], name: unknown): Thing {

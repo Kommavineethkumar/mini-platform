@@ -3,9 +3,9 @@
 import { useEffect, useRef } from "preact/hooks";
 
 export type NavRequest =
-  | { surface: "notebook"; pageId: string; /** Make an empty page with this id. */ fresh?: boolean }
+  | { surface: "notebook"; pageId: string; /** Make an empty page with this id. */ fresh?: boolean; /** A teammate's link asked for it: say so when it is not there. */ linked?: boolean }
   | { surface: "examples"; name: string }
-  | { surface: "tools"; toolId: string }
+  | { surface: "tools"; /** A view of the person's own, or the key of a shared one. */ toolId: string }
   | { surface: "code"; path: string; line?: number }
   | { surface: "play" };
 

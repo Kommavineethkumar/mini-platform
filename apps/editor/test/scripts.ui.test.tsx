@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// Scripts in the project's own files, through the app: a Run beside each one, and More for the keyboard. Both only hand the command to
-// Terminal, which puts it at the prompt.
+// Scripts in the project's own files and the tests of a test file, through the app: a Run beside each one, and More for the keyboard.
+// Both only hand the command to Terminal, which puts it at the prompt; with Run and fix on (Labs) they run it.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -8,10 +8,10 @@ import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
 import { WORKSPACE } from "../src/paths";
 
-const mocks = vi.hoisted(() => ({ stat: vi.fn(), read: vi.fn(), list: vi.fn(), watch: vi.fn(), write: vi.fn(), send: vi.fn(), request: vi.fn(), toast: vi.fn(), files: {} as Record<string, string> }));
+const mocks = vi.hoisted(() => ({ stat: vi.fn(), read: vi.fn(), list: vi.fn(), watch: vi.fn(), write: vi.fn(), send: vi.fn(), request: vi.fn(), toast: vi.fn(), call: vi.fn(async (_action: string, _input: unknown): Promise<unknown> => new Promise(() => {})), settings: {} as Record<string, unknown>, files: {} as Record<string, string> }));
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  fs: mocks, context: { workspace: "ws-scripts" }, handle: () => () => {}, view: {}, settings: {}, request: mocks.request, intents: { send: mocks.send },
+  fs: mocks, context: { workspace: "ws-scripts" }, handle: () => () => {}, view: {}, get settings() { return mocks.settings; }, call: mocks.call, request: mocks.request, intents: { send: mocks.send },
   ui: { setTitle: () => {}, toast: mocks.toast, toastError: mocks.toast }, on: () => () => {},
 } }));
 
@@ -31,16 +31,21 @@ const open = async (...path: string[]) => {
 };
 // Without focus: happy-dom reports a selection change in the middle of a CodeMirror update, which a focused editor refuses.
 const caret = async (words: string) => { const v = view(); v.contentDOM.blur(); await act(async () => { v.dispatch({ selection: { anchor: v.state.doc.toString().indexOf(words) } }); }); };
-const more = async () => {
+const more = async (words = "Put this script in Terminal") => {
   await act(async () => { root.querySelector<HTMLElement>('button[aria-label="More"]')?.click(); });
-  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent?.includes("Put this script in Terminal"));
+  // With more rows than fit, the rarer ones wait behind More….
+  await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent?.startsWith("More…"))?.click(); });
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent?.includes(words));
 };
 const shut = async () => { await act(async () => { root.querySelector<HTMLElement>('button[aria-label="More"]')?.click(); }); };
 const PKG = '{\n  "name": "web",\n  "scripts": {\n    "dev": "vite",\n    "test": "vitest"\n  }\n}\n';
 
+const CART = 'import { describe, it } from "vitest";\ndescribe("cart", () => {\n  it("adds up", () => {\n    total([]);\n  });\n  it(name, () => {});\n});\n';
+
 beforeEach(async () => {
   localStorage.clear();
-  mocks.files = { "package.json": '{"packageManager":"pnpm@9"}', "web/package.json": PKG, Makefile: "build:\n\tcc a.c\n", "notes.txt": "build:\n" };
+  mocks.files = { "package.json": '{"packageManager":"pnpm@9"}', "web/package.json": PKG, Makefile: "build:\n\tcc a.c\n", "notes.txt": "build:\n", "shop/package.json": '{"devDependencies": {"vitest": "3"}}', "shop/cart.test.ts": CART };
+  mocks.settings = {}; mocks.call.mockClear();
   mocks.list.mockImplementation(async (p: string) => {
     const start = rel(p) ? `${rel(p)}/` : "";
     const names = new Map(Object.keys(mocks.files).filter((x) => x.startsWith(start)).map((x) => { const rest = x.slice(start.length); return [rest.split("/")[0], rest.includes("/") ? "dir" : "file"]; }));
@@ -106,4 +111,40 @@ it("without Terminal there is nothing to press", async () => {
   expect(runs()).toHaveLength(0);
   await caret("build");
   expect(await more()).toBeUndefined();
+});
+
+it("a test file has one at each test, each group and its first line, for the project's own runner in its own folder", async () => {
+  await open("shop", "shop/cart.test.ts");
+  await vi.waitFor(() => expect(runs()).toHaveLength(3), { timeout: 5000 });
+  expect(runs().map((r) => `${r.closest(".cm-line")?.textContent?.trim().slice(0, 10)} | ${r.textContent}`)).toEqual(['import { d | Run file', 'describe(" | Run', 'it("adds u | Run']);
+  expect(runs()[2]?.title).toBe("Puts the command for this test at the prompt of a new terminal. Press Enter there to run it.\npnpm exec vitest run cart.test.ts -t '^ ?cart adds up$'");
+  await act(async () => { runs()[2]?.click(); });
+  expect(mocks.send).toHaveBeenCalledExactlyOnceWith({ intent: "open.terminal", data: { cwd: `${WORKSPACE}/shop`, command: "pnpm exec vitest run cart.test.ts -t '^ ?cart adds up$'" } });
+});
+
+it("from the keyboard, the caret anywhere in a test offers that test, and elsewhere the whole file", async () => {
+  await open("shop", "shop/cart.test.ts");
+  await vi.waitFor(() => expect(runs()).toHaveLength(3), { timeout: 5000 });
+  await caret("import");
+  expect((await more("Put the tests in this file in Terminal"))?.textContent).toContain("cart.test.ts, to run with Enter");
+  await shut();
+  await caret("total(");
+  const row = await more("Put this test in Terminal");
+  expect(row?.textContent).toContain("adds up, to run with Enter");
+  await act(async () => { row?.click(); });
+  expect(mocks.send).toHaveBeenCalledExactlyOnceWith({ intent: "open.terminal", data: { cwd: `${WORKSPACE}/shop`, command: "pnpm exec vitest run cart.test.ts -t '^ ?cart adds up$'" } });
+});
+
+it("with Run and fix on, a press runs it there, and nothing is left at a prompt", async () => {
+  mocks.settings = { labsRun: true };
+  act(() => render(null, root));
+  await act(async () => { render(<App />, root); });
+  await open("shop", "shop/cart.test.ts");
+  await vi.waitFor(() => expect(runs()).toHaveLength(3), { timeout: 5000 });
+  expect(runs()[2]?.title).toContain("Runs this test in Terminal and marks what failed here.");
+  await act(async () => { runs()[2]?.click(); });
+  await vi.waitFor(() => expect(mocks.call).toHaveBeenCalledWith("terminal.task.run.v1", { command: "pnpm exec vitest run cart.test.ts -t '^ ?cart adds up$'", cwd: `${WORKSPACE}/shop` }), { timeout: 5000 });
+  expect(mocks.send).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(root.querySelector(".status .ed-run")?.textContent).toContain("“adds up”"));
+  expect((await more("Run the tests in this file"))?.textContent).toContain("cart.test.ts");
 });

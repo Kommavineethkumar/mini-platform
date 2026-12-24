@@ -85,6 +85,14 @@ describe("what is typed on one line", () => {
     expect(read("10:00 - 12:30 Uffizi")).toEqual(["10:00", "Uffizi, until 12:30"]);
     expect(read("08:00: iPad to the repair shop")).toEqual(["08:00", "iPad to the repair shop"]);
   });
+  it("finds the one time among the words", () => {
+    const read = (s: string) => { const { time, text } = parsePlanLine(s); return [time, text]; };
+    expect(read("lunch 13:00 at Mario")).toEqual(["13:00", "Lunch at Mario"]);
+    expect(read("train to Pisa at 9:30")).toEqual(["09:30", "Train to Pisa"]);
+    expect(read("dinner with Ana, 8pm")).toEqual(["20:00", "Dinner with Ana"]);
+    expect(read("Uffizi from 9:00 to 11:00, tickets are booked")).toEqual(["09:00", "Uffizi, tickets are booked, until 11:00"]);
+    for (const s of ["Check out by 11:00", "Bus 9:10 or 9:40", "Boat trip 2:30 hours", "Ticket 9.50 euro", "Hike 5h", "Museum free until 18:00", "Gate 4 closes before 7 am", "Ratio 1:2", "Room 25:00"]) expect(parsePlanLine(s)).toEqual({ text: s });
+  });
   it("leaves other numbers alone", () => {
     for (const s of ["12 oranges", "9 apples", "2 pm", "25:00 nothing", "1.5 hours by boat", "12.05.2027 call home", "3 museums", "09:30"]) expect(parsePlanLine(s)).toEqual({ text: s });
     expect(leadingTime("13pm")).toBeNull();
@@ -164,6 +172,6 @@ describe("what is stored", () => {
     expect(readTrip({ id: "a", name: "A", from: "2027-05-20", to: "2027-05-10", places: 3 })).toEqual({ v: 1, id: "a", name: "A" });
     expect(readContents("junk")).toEqual(emptyContents());
     expect(readContents({ plan: [{ id: "1", text: "A", day: "never", time: "9" }, { id: "2" }, 7], bookings: [{ id: "3", title: "B", type: "boat", toTime: "10:00" }], packing: [{ id: "4", name: "C", amount: -2, packed: "yes" }], removed: [{}, null] }))
-      .toEqual({ v: 1, plan: [{ id: "1", text: "A" }], bookings: [{ id: "3", title: "B", type: "other" }], packing: [{ id: "4", name: "C", group: "Other", amount: 1, packed: false }], removed: [] });
+      .toEqual({ v: 1, plan: [{ id: "1", text: "A" }], bookings: [{ id: "3", title: "B", type: "other" }], packing: [{ id: "4", name: "C", group: "Other", amount: 1, packed: false }], bring: [], dates: [], removed: [] });
   });
 });

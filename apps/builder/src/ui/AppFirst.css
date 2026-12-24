@@ -65,6 +65,7 @@
 .bd-docked .bd-thread-log:empty { display: none; }
 .bd-docked[data-open="false"] :is(.bd-thread-log, .bd-notes-line, .bd-notes-offer) { display: none; }
 .bd-docked .bd-thread-composer { margin: 0; border: 0; border-radius: 0; background: none; }
+.bd-docked .bd-thread-composer, .bd-docked .bd-thread-composer:focus-within { box-shadow: none; }
 .bd-docked .bd-thread-composer { padding: 0 var(--sp-1); }
 .bd-docked .bd-thread-composer textarea.inp { display: block; min-height: 0; }
 .bd-docked .bd-thread-send { padding: 0 var(--sp-1) var(--sp-2) var(--sp-2); }
@@ -75,7 +76,7 @@
 .bd-docked .bd-turn-ask { display: none; }
 /* The words of what is being made stay in sight until it is done: the box is empty by then. */
 .bd-docked :is(.bd-turn-question, .bd-asked, .bd-turn-unsent, .bd-turn[aria-busy="true"]) .bd-turn-ask { display: block; align-self: flex-start; max-width: 100%; padding: 0; background: none; color: var(--muted); font-size: var(--fs-sm); }
-.bd-docked .bd-turn-run { padding-left: 0; }
+.bd-docked :is(.bd-turn-run, .bd-turn-quiet) { padding-left: 0; }
 .bd-dock-turn { display: flex; align-items: flex-start; gap: var(--sp-2); padding-bottom: var(--sp-2); border-bottom: 1px solid var(--hair); }
 .bd-dock-turn > .bd-turn-say { flex: 1; min-width: 0; margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .bd-turn-mark.ok { color: var(--ok-ink); }

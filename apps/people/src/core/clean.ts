@@ -3,6 +3,7 @@
 import { LIMITS, type Contact, type Detail, type Draft, type NamedDay, type YearDay } from "../types";
 import { isRealDay } from "./days";
 import { fold } from "./keys";
+import { zoneOf } from "./zones";
 
 /** Control characters, and the invisible marks a number copied from another app carries. The joiners inside words stay. */
 const HIDDEN = /[^\P{Cc}\n]|[\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/gu;
@@ -89,6 +90,12 @@ function fromOf(v: unknown): NonNullable<Contact["from"]> {
   return { kind, name: oneLine(name).slice(0, LIMITS.name) };
 }
 
+function zoneKept(v: unknown): string {
+  const id = words(v, "time zone", LIMITS.short), zone = id && zoneOf(id);
+  if (zone === null) throw new Error("Mini does not know that time zone. Choose a city or country from the list.");
+  return zone;
+}
+
 /** One tag as it is kept: one line, without the "#". Empty when there is nothing in it. */
 export const cleanTag = (v: unknown): string => words(v, "tag", LIMITS.tag, (s) => oneLine(oneLine(s).replace(/^#+/, "")));
 
@@ -113,7 +120,7 @@ export function cleanDraft(value: unknown): Draft {
   const nickname = words(get("nickname"), "nickname", LIMITS.short);
   const role = words(get("role"), "role", LIMITS.short);
   const about = words(get("about"), "note about them", LIMITS.about, (s) => unhidden(s).trim());
-  const birthday = get("birthday"), starred = get("starred"), from = get("from");
+  const birthday = get("birthday"), starred = get("starred"), from = get("from"), zone = zoneKept(get("zone"));
   if (starred !== undefined && typeof starred !== "boolean") throw new Error("The star is either on or off.");
   return {
     name,
@@ -127,6 +134,7 @@ export function cleanDraft(value: unknown): Draft {
     tags: tagsOf(get("tags")),
     ...(birthday === undefined ? {} : { birthday: yearDay(birthday, "birthday") }),
     dates: namedDays(get("dates")),
+    ...(zone ? { zone } : {}),
     ...(starred ? { starred } : {}),
     ...(from === undefined ? {} : { from: fromOf(from) }),
   };

@@ -5,9 +5,10 @@ import { activityNow, activityState, buildPresented } from "./islandActivities";
 import { audienceContext } from "./audience";
 import { glanceRequest, shields } from "./glanceSafe";
 import { glanceAudience } from "./glanceSafeStore";
-import { appById, islandEntries, livePending } from "./store";
+import { appWords, askerOf } from "./askWords";
+import { islandEntries, livePending } from "./store";
 
-export const nameOf = (id: string) => (id.startsWith("core") ? "Mini" : appById.value.get(id)?.manifest.name ?? id);
+export const nameOf = (id: string) => (id.startsWith("core") ? "Mini" : appWords(id));
 
 /** While anyone else may be looking, a request says only who asks, and an app's own line (a page title, a step, a file) is just the app's
  *  name. Mini's own lines and the count of several requests stay: they carry no words from an app. */
@@ -19,7 +20,7 @@ export function forGlance(list: PresentedActivity[]): PresentedActivity[] {
       const id = a.legacy.requestId;
       if (!id) return a;
       const r = livePending.value.find((x) => x.id === id);
-      return { ...a, title: glanceRequest({ summary: a.title, actor: nameOf(r?.appId ?? a.appId), kindLabel: r?.kind ?? "Request" }, who).text, subtitle: undefined };
+      return { ...a, title: glanceRequest({ summary: a.title, actor: (r && askerOf(r)) ?? nameOf(r?.appId ?? a.appId), kindLabel: r?.kind ?? "Request" }, who).text, subtitle: undefined };
     }
     return a.appId.startsWith("core") ? a : { ...a, title: nameOf(a.appId), subtitle: undefined };
   });

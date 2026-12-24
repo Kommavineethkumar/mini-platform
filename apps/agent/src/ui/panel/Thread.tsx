@@ -6,6 +6,7 @@
 import { Button, Icon, LinkButton, Pill, Spinner, ago } from "@mini/kit";
 import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/hooks";
+import { withoutBlock } from "../../core/compare";
 import type { Conversation, Run, Step } from "../../core/types";
 import { AfterChanges } from "../afterChanges";
 import { AgentFaceStack } from "../agents/AgentFace";
@@ -16,6 +17,7 @@ import { starterLive } from "../bots/startedWork";
 import { botName } from "../bots/Thread";
 import { answeredLine, childRequest, shownRunStatus, type ChildRequest } from "../childRequests";
 import { dur } from "../common";
+import { ReplyWithTable } from "../CompareCard";
 import type { Controller, UiState } from "../controller";
 import { useFlowedText } from "../flow";
 import { Markdown } from "../markdown";
@@ -264,7 +266,8 @@ export function ReplyBy({ s, conv, live }: { s: UiState; conv: Conversation | un
 export function StreamingReply({ c, run }: { c: Controller; run: Run }) {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => (typeof c.subscribeRun === "function" ? c.subscribeRun(run.id, () => redraw(undefined)) : undefined), [c, run.id]);
-  const text = liveReply(c.state?.runs?.[run.id] ?? run);
+  const now = c.state?.runs?.[run.id] ?? run;
+  const text = now.comparing ? withoutBlock(liveReply(now), true) : liveReply(now);
   const shown = useFlowedText(text, true);
   if (!text) return null;
   return <div class="msg-agent pn-reply" data-live=""><Markdown text={shown} caret /></div>;
@@ -369,7 +372,7 @@ export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState
       {writing && [...answered].map(([id, lines]) => <Answered key={id} lines={lines} />)}
       {writing && <StreamingReply c={c} run={run} />}
       {pieces.map((p, i) => ("text" in p
-        ? <div key={i} class="msg-agent pn-reply"><Markdown text={p.text} /></div>
+        ? <div key={i} class="msg-agent pn-reply"><ReplyWithTable run={run} text={run.comparing ? withoutBlock(p.text, false) : p.text} c={c} words={(t) => <Markdown text={t} />} /></div>
         : <Fragment key={p.stepId}><Answered lines={answered.get(p.stepId)} />{p.stepId === agentAt && used}</Fragment>))}
       {(writing || !agentAt || !placed.has(agentAt)) && used}
       {!writing && [...answered].filter(([id]) => !placed.has(id)).map(([id, lines]) => <Answered key={id} lines={lines} />)}

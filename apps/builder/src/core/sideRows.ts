@@ -35,13 +35,22 @@ export interface ThisView {
   news: boolean;
 }
 
-type Row = Pick<SidebarEntry, "id" | "kind" | "title" | "icon" | "subtitle" | "lastActiveAt" | "state" | "ownerInstance">;
+type Row = Pick<SidebarEntry, "id" | "kind" | "title" | "icon" | "subtitle" | "lastActiveAt" | "state" | "ownerInstance" | "order" | "actions">;
+/** A row's menu, in the words Start uses for the same app. Mini draws a pin on a row that offers `unpin` (CONTRACT § 3.4). */
+export const PIN = "pin", UNPIN = "unpin", NAME = "name";
+const menu = (pinned: boolean) => [pinned ? { id: UNPIN, label: "Unpin" } : { id: PIN, label: "Pin to top" }, { id: NAME, label: "Name and icon…" }];
 const titled = (name: string | undefined): string => (name?.trim() || "New app").slice(0, TITLE_MAX);
 
-/** The changes that bring `have` (this app's rows as Mini has them) in line with the kept apps and this view. */
-export function rowChanges(have: readonly SidebarEntry[], projects: readonly ProjectInfo[], view: ThisView, now: number): { upsert: Row[]; remove: string[] } {
+/** The kept apps that another view of Builder is building now, by its rows. */
+export const buildingIn = (have: readonly SidebarEntry[], now: number): ReadonlySet<string> =>
+  new Set(have.filter((e) => e.state?.loading && now - (e.lastActiveAt ?? 0) <= DEAD_MS).flatMap((e) => projectOfRow(e.id) ?? []));
+
+/** The changes that bring `have` (this app's rows as Mini has them) in line with the kept apps, the ones pinned on Start and this view. */
+export function rowChanges(have: readonly SidebarEntry[], projects: readonly ProjectInfo[], view: ThisView, now: number, pins: readonly string[] = []): { upsert: Row[]; remove: string[] } {
   const was = new Map(have.map((e) => [e.id, e]));
-  const kept = projects.filter((p) => !p.id.startsWith("legacy:")).sort((a, b) => b.updatedAt - a.updatedAt);
+  const byTime = projects.filter((p) => !p.id.startsWith("legacy:")).sort((a, b) => b.updatedAt - a.updatedAt);
+  const on = new Set(pins), top = byTime.filter((p) => on.has(p.id));
+  const kept = [...top, ...byTime.filter((p) => !on.has(p.id))];
   const listed = kept.filter((p, i) => i < MAX_ROWS || p.id === view.project);
   const upsert: Row[] = [];
   for (const p of listed) {
@@ -54,13 +63,16 @@ export function rowChanges(have: readonly SidebarEntry[], projects: readonly Pro
     const theirs = others && !dead;
     const state = mine ? { active: true, ...(view.building ? { loading: true } : {}), ...(view.asks || view.news ? { unread: true } : {}) } : theirs ? old?.state ?? {} : {};
     const subtitle = mine ? (view.asks ? "Needs your answer" : view.building ? "Building" : undefined) : theirs ? old?.subtitle : undefined;
-    const title = titled(mine ? view.name ?? p.name : p.name || (theirs ? old?.title : undefined));
+    const said = subtitle ?? (!theirs && p.ask !== undefined && !(mine && view.mark) ? "Not made yet" : undefined);
+    const title = titled(mine ? view.name ?? p.name : p.name || (theirs ? old?.title : undefined) || p.ask);
     const mark = (mine ? view.mark : undefined) ?? p.mark;
     const row: Row = {
-      id, kind: "item", title, ...(mark ? { icon: faceUrl(faceFrom({ id: p.id, name: title, mark })) } : {}), ...(subtitle ? { subtitle } : {}), state,
+      id, kind: "item", title, ...(mark ? { icon: faceUrl(faceFrom({ id: p.id, name: title, mark })) } : {}), ...(said ? { subtitle: said } : {}), state,
       lastActiveAt: mine && view.building ? now : Math.max(p.updatedAt, theirs ? old?.lastActiveAt ?? 0 : 0),
       // Mini keeps an owner it is not given, so letting go of a row is said out loud.
       ownerInstance: mine ? view.me : theirs ? old?.ownerInstance ?? "" : "",
+      // Only the pinned rows have a place of their own, before the others.
+      ...(on.has(p.id) ? { order: top.indexOf(p) } : {}), actions: menu(on.has(p.id)),
     };
     if (!old || differs(old, row, mine && view.building)) upsert.push(row);
   }
@@ -70,5 +82,5 @@ export function rowChanges(have: readonly SidebarEntry[], projects: readonly Pro
 
 function differs(old: SidebarEntry, row: Row, beat: boolean): boolean {
   return beat || old.title !== row.title || (old.icon ?? "") !== (row.icon ?? "") || (old.subtitle ?? "") !== (row.subtitle ?? "") || (old.ownerInstance ?? "") !== (row.ownerInstance ?? "")
-    || (old.lastActiveAt ?? 0) !== (row.lastActiveAt ?? 0) || (["active", "loading", "unread"] as const).some((k) => !!old.state?.[k] !== !!row.state?.[k]);
+    || (old.lastActiveAt ?? 0) !== (row.lastActiveAt ?? 0) || old.order !== row.order || old.actions?.[0]?.id !== row.actions?.[0]?.id || (["active", "loading", "unread"] as const).some((k) => !!old.state?.[k] !== !!row.state?.[k]);
 }

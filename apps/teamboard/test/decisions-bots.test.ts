@@ -236,7 +236,7 @@ describe("board", () => {
     // the picker offers my bots and people, and nothing device-local
     const labels = await whoLabels();
     expect(labels.filter((l) => l.startsWith("Bot"))).toEqual(["Bot: Scout · triage · id_one", "Bot: Scout · triage · id_two"]);
-    expect(labels).toContain("You (you)");
+    expect(labels).toContain("You");
     await whoPick("Bot: Scout · triage · id_two");
     await click(btn("Save"));
     const saved = await vi.waitFor(() => {
@@ -278,7 +278,7 @@ describe("board", () => {
     expect(two?.getAttribute("style")).not.toBe(oneStyle);
     const old = await faceOf("Bot: Old");
     expect(old?.style.getPropertyValue("--bot-h")).toBe(String(botLook("id_old").hue));
-    expect(await faceOf("You (you)")).toBeNull();
+    expect(await faceOf("You")).toBeNull();
   });
 
   it("ignores a bot kept on this device before bot assignees were addresses: the portal's register moves those tasks", async () => {

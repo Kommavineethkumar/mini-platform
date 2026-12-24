@@ -6,7 +6,7 @@ import worker from "../src/worker";
 import manifest from "../manifest.json";
 import { fakePortal } from "./fake-portal";
 
-const list = worker["teamboard.today.list.v1"], widget = worker["teamboard.widget.today.v1"], create = worker["teamboard.task.create.v1"];
+const list = worker["teamboard.today.list.v1"], widget = worker["teamboard.widget.today.v1"], pick = worker["teamboard.today.pick.v1"], create = worker["teamboard.task.create.v1"];
 const DAY = "2026-12-24";
 const on = { labsPlanToday: true };
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 24, 9) }); });
@@ -63,6 +63,36 @@ describe("teamboard.today.list.v1", () => {
   });
 });
 
+describe("teamboard.today.pick.v1", () => {
+  const dashboard = (ctx: WorkerCtx): WorkerCtx => ({ ...ctx, actor: { kind: "app", appId: "dev.mini.dashboard" } });
+  const NEXT = "2026-12-25";
+  it("carries tasks to a later day with the time they had, once, and takes back only what it is asked to", async () => {
+    const kv = new Map<string, unknown>([["teamboard.today.workspace", picks("tsk_a", "tsk_b")]]), ctx = dashboard(personal(kv));
+    expect(await pick({ day: NEXT, add: ["tsk_b", "tsk_c"] }, ctx)).toEqual({ day: NEXT, added: ["tsk_b", "tsk_c"], removed: [] });
+    expect(await pick({ day: NEXT, add: ["tsk_a", "tsk_b"] }, ctx)).toEqual({ day: NEXT, added: ["tsk_a"], removed: [] });
+    expect((kv.get("teamboard.today.workspace") as { days: object }).days).toEqual({ [DAY]: picks("tsk_a", "tsk_b").days[DAY], [NEXT]: { picks: [{ id: "tsk_b", minutes: 60 }, { id: "tsk_c", minutes: 30 }, { id: "tsk_a", minutes: 30 }] } });
+    expect(await pick({ day: NEXT, remove: ["tsk_b", "tsk_zz"] }, ctx)).toEqual({ day: NEXT, added: [], removed: ["tsk_b"] });
+    // Monday of next week, looked at that morning.
+    await pick({ day: "2026-12-28", add: ["tsk_a"] }, ctx);
+    vi.setSystemTime(new Date(2026, 11, 28, 9));
+    expect(picksOnDay(kv, "2026-12-28")).toEqual(["tsk_a"]);
+  });
+  it("is refused for an agent, a run, a recipe and any other app, before anything is read", async () => {
+    const kv = new Map<string, unknown>(), base = personal(kv);
+    const who = [{ ...base, actor: { kind: "agent", appId: "dev.mini.agent" } }, { ...base, actor: { kind: "external", name: "Cursor" } }, { ...base, actor: { kind: "app", appId: "dev.mini.recipes" } }, { ...dashboard(base), task: "run_1" }, { ...base, task: "run_1" }] as WorkerCtx[];
+    for (const ctx of who) await expect(pick({ day: NEXT, add: ["tsk_a"] }, ctx)).rejects.toMatchObject({ code: "forbidden" });
+    expect(kv.size).toBe(0);
+    await expect(pick({ day: NEXT, add: ["tsk_a"] }, base)).resolves.toMatchObject({ added: ["tsk_a"] });
+  });
+  it("takes only a day from today to a week ahead and task ids, and nothing while Plan today is off", async () => {
+    const kv = new Map<string, unknown>(), ctx = dashboard(personal(kv));
+    for (const bad of [{ day: "2026-12-23" }, { day: "2027-01-01" }, { day: "soon" }, { day: NEXT, add: ["x y"] }, { day: NEXT, add: "tsk_a" }]) await expect(pick(bad as never, ctx)).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(pick({ day: NEXT, add: ["tsk_a"] }, dashboard(personal(kv, {})))).rejects.toMatchObject({ code: "conflict" });
+    expect(kv.size).toBe(0);
+  });
+});
+const picksOnDay = (kv: Map<string, unknown>, day: string) => (kv.get("teamboard.today.workspace") as { days: Record<string, { picks: { id: string }[] }> }).days[day]?.picks.map((p) => p.id);
+
 describe("the Today's tasks widget", () => {
   it("shows the picks in order with how long each takes, and opens Plan today", async () => {
     const kv = new Map<string, unknown>(), ctx = personal(kv);
@@ -77,7 +107,7 @@ describe("the Today's tasks widget", () => {
     const empty = await widget(undefined, personal(new Map())), off = await widget(undefined, personal(new Map(), {}));
     expect([checkWidgetData(empty), checkWidgetData(off)]).toEqual([null, null]);
     expect(empty.empty?.text).toBe("Nothing is picked for today. On the board, open More, then Plan today.");
-    expect(off.empty?.text).toBe("Plan today is off. Turn it on in Settings › Labs.");
+    expect(off.empty?.text).toBe("Plan today is off. Turn it on in Settings, under Labs.");
     expect(checkWidgetData(manifest.widgets.find((w) => w.id === "today")?.preview)).toBeNull();
   });
 });

@@ -4,13 +4,16 @@ import { readNumber } from "./amount";
 import { type DishFields, LIMITS, oneLine, readLink, readTags, tidyStep } from "./dish";
 import { readIngredient, tidyLine } from "./ingredient";
 
-type Part = "top" | "ingredients" | "steps" | "notes";
+/** `skip`: what a page puts after a recipe, up to the next heading. */
+type Part = "top" | "ingredients" | "steps" | "notes" | "skip";
 
 const HEADINGS: [RegExp, Part][] = [
   [/^(?:the )?ingredients?(?: list)?$|^(?:what )?you(?:'ll|’ll| will)? need$|^shopping list$/i, "ingredients"],
   [/^(?:the )?(?:method|directions?|instructions?|steps|preparation|procedure|how to make(?: it)?|to make|cooking (?:method|instructions?|steps))$/i, "steps"],
   [/^(?:(?:cook|chef|recipe)(?:'s|’s)? )?(?:notes?|tips?|serving suggestions?|storage|to store)$/i, "notes"],
 ];
+/** Headings of what follows a recipe on a page and is no part of it. */
+const AFTER = /^(?:nutrition(?:al)?(?: (?:facts?|information|info|values?))?(?: \(?per serving\)?)?|(?:\d+ )?(?:comments?|reviews?)|leave a (?:comment|reply)|did you make this(?: recipe)?\??|you (?:may|might) also like|(?:more|related) recipes?)$/i;
 /** Lines a page puts around a recipe that say nothing about the food. */
 const NOISE = /^(?:print|save|share|pin|jump to recipe|print recipe|rate this recipe|advertisement|equipment|nutrition.*|\d+(?:\.\d+)? (?:from|stars?|votes?|reviews?|comments?).*|(?:prep|preparation|cook|cooking|total|active|resting?) time|servings?|yields?|1x\s*2x\s*3x.*|us customary.*|metric)$/i;
 
@@ -25,7 +28,7 @@ function servesIn(line: string): number | null {
 }
 
 /** "1 hour 15 minutes", "1h 15m", "45 min" as minutes. */
-function readMinutes(text: string): number | null {
+export function readMinutes(text: string): number | null {
   const h = /(\d+(?:[.,]\d+)?|\d+\s+\d\/\d|\d*\s?[½¼¾])\s*(?:h|hrs?|hours?)\b/i.exec(text), m = /(\d+)\s*(?:m|mins?|minutes?)\b/i.exec(text);
   const all = Math.round((h?.[1] ? readNumber(h[1]) ?? 0 : 0) * 60) + Number(m?.[1] ?? 0);
   return all >= 1 && all <= LIMITS.minutes ? all : null;
@@ -86,6 +89,8 @@ export function readWhole(text: string, title = ""): Pasted {
     if (!t) { gap = true; continue; }
     const heading = headingOf(t);
     if (heading) { part = heading; gap = false; continue; }
+    if ((part === "steps" || part === "notes" || part === "skip") && AFTER.test(bare(t))) { part = "skip"; continue; }
+    if (part === "skip") continue;
     // "Ingredients: 2 eggs, 100 g flour" on one line.
     const inline = /^ingredients?\s*:\s*(.+)$/i.exec(bare(t));
     if (inline?.[1]) { part = "ingredients"; out.ingredients.push(...inline[1].split(/,\s*(?=[\d½⅓⅔¼¾])|;\s*/).map(tidyLine).filter(Boolean)); continue; }

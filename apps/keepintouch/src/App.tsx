@@ -6,10 +6,10 @@ import { byHello, fold, matches, wordsOf, type Gift, type Note, type PersonRow, 
 import { writeTable } from "./csv";
 import { dateText } from "./days";
 import { DeletedDialog } from "./DeletedDialog";
-import { GiftDialog, NoteDialog, PlanDialog, TalkDialog } from "./FormDialog";
+import { GiftDialog, NoteDialog, PlanDialog, SaidDialog, TalkDialog } from "./FormDialog";
 import { ImportDialog } from "./ImportDialog";
 import type { Contact } from "./incoming";
-import { comingKeys, ComingList, EveryoneList, HelloList, moveRows, type Held } from "./PeopleList";
+import { comingKeys, ComingList, EveryoneList, HelloList, moveRows, PassedList, type Held } from "./PeopleList";
 import { PersonForm, type FormValues } from "./PersonForm";
 import { PersonMenu, type MenuAsk, type MenuAt } from "./PersonMenu";
 import { PersonPage } from "./PersonPage";
@@ -32,7 +32,7 @@ const FIRST = [{ circle: "Family", label: "Someone in your family" }, { circle: 
 
 const NONE: readonly string[] = [];
 
-type Open = { kind: "add"; circle?: string } | { kind: "edit"; person: PersonOut } | { kind: "another-day"; row: PersonRow } | { kind: "entry"; row: PersonRow; entry: { talk: Talk } | { note: Note } | { gift: Gift } } | { kind: "plan"; row: PersonRow } | { kind: "import" } | { kind: "remind" } | { kind: "deleted" };
+type Open = { kind: "add"; circle?: string } | { kind: "edit"; person: PersonOut } | { kind: "another-day"; row: PersonRow } | { kind: "said"; row: PersonRow } | { kind: "entry"; row: PersonRow; entry: { talk: Talk } | { note: Note } | { gift: Gift } } | { kind: "plan"; row: PersonRow } | { kind: "import" } | { kind: "remind" } | { kind: "deleted" };
 
 const personOf = (params: unknown): string | null => {
   const id = (params as { person?: unknown } | null | undefined)?.person;
@@ -62,7 +62,6 @@ export function App() {
   const [circle, setCircle] = useState("");
   const [allCircles, setAllCircles] = useState(false);
   const toastId = useRef(0), lists = useRef<HTMLDivElement>(null);
-  useKeepFocus(lists);
 
   useEffect(() => mini.on("params", (p) => { const id = personOf(p); if (id) setOpenId(id); }), []);
   useEffect(() => {
@@ -80,12 +79,18 @@ export function App() {
   const quotes = new Map([...inside].filter(([id]) => !found.some((r) => r.id === id && matches(r, words))));
   const hello = useMemo(() => inCircle.map((r) => held.get(r.id) ?? r).filter((r) => r.hello).sort(byHello).map((r) => people.find((p) => p.id === r.id) ?? r), [inCircle, held, people]);
   const coming = useMemo(() => { const ids = new Set(inCircle.map((r) => r.id)); return (home?.coming ?? []).filter((c) => ids.has(c.id)); }, [home, inCircle]);
+  const passed = useMemo(() => { const ids = new Set(inCircle.map((r) => r.id)); return (home?.passed ?? []).filter((p) => ids.has(p.id)); }, [home, inCircle]);
   const open = people.find((r) => r.id === openId);
+  // The page opens after the whole list, so a person opened with the keyboard takes it along; Escape brings it back.
+  const beside = useRef<HTMLElement>(null), along = useRef(false);
+  useEffect(() => { if (along.current) beside.current?.focus(); along.current = false; }, [openId]);
   // The list moves aside for the person opened beside it, and back; the first person takes the place of the empty page.
   const all = useRef<HTMLElement>(null), first = useRef<HTMLDivElement>(null);
+  // On what is there from the first render: the lists are not.
+  useKeepFocus(all);
   useListMotion(all, wide && open ? ["list", "beside"] : ["list"], { selector: ":scope > :is(.kt-main, .kt-beside)", ready: !!home });
   useListMotion(first, NONE, { view: people.length ? "" : "none", ready: !!home });
-  useListMotion(lists, [...comingKeys(coming), ...hello.map((r) => `hello ${r.id}`), ...found.map((r) => `all ${r.id}`)], { view: `${query}|${here}` });
+  useListMotion(lists, [...comingKeys(coming), ...passed.map((p) => `passed ${p.id}`), ...hello.map((r) => `hello ${r.id}`), ...found.map((r) => `all ${r.id}`)], { view: `${query}|${here}` });
 
   const hold = (id: string, row?: PersonRow) => setHeld((all) => { const next = new Map(all); if (row) next.set(id, row); else next.delete(id); return next; });
   function drop(id: StackToast["id"]) {
@@ -93,7 +98,8 @@ export function App() {
     if (holds) hold(holds);
     setToasts((all) => all.filter((t) => t.id !== id));
   }
-  function say(text: string, sub?: string, undo?: Undo, holds?: string) {
+  /** `more`: another thing to do about it, before Undo. */
+  function say(text: string, sub?: string, undo?: Undo, holds?: string, more?: { label: string; run: () => void }) {
     const id = ++toastId.current;
     const back = undo && (async () => {
       try { await mini.call(undo.action, undo.input); } catch (e) { failed(e); }
@@ -101,7 +107,7 @@ export function App() {
       setToasts((all) => all.filter((t) => t.id !== id));
       await reload();
     });
-    setToasts((all) => [...all, { id, text, duration: TOAST_MS, ...(sub ? { sub } : {}), ...(holds ? { holds } : {}), ...(back ? { actions: [{ label: "Undo", run: back }] } : {}) }]);
+    setToasts((all) => [...all, { id, text, duration: TOAST_MS, ...(sub ? { sub } : {}), ...(holds ? { holds } : {}), ...(back ? { actions: [...(more ? [{ label: more.label, run: () => { setToasts((l) => l.filter((t) => t.id !== id)); more.run(); } }] : []), { label: "Undo", run: back }] } : {}) }]);
   }
   const failed = (e: unknown) => setToasts((all) => [...all, { id: ++toastId.current, text: explain(e), kind: "warn", duration: TOAST_MS }]);
   /** Runs a change made outside a dialog, where a problem has no form to show in. */
@@ -121,7 +127,7 @@ export function App() {
       try {
         const r = await keep.call("keepintouch.talked.v1", { id: row.id });
         await reload();
-        say(r.already ? `Already noted: ${row.name}` : `Talked to ${row.name} today`, undefined, r.undo, row.id);
+        say(r.already ? `Already noted: ${row.name}` : `Talked to ${row.name} today`, undefined, r.undo, row.id, { label: "Add what was said", run: () => { hold(row.id); setDialog({ kind: "said", row }); } });
       } catch (e) { hold(row.id); throw e; }
     });
   }
@@ -153,6 +159,9 @@ export function App() {
     await reload();
     // Where there is room their page opens, for what comes to mind first.
     if (wide) setOpenId(r.person.id);
+    // Whatever was looked for before, the new one is in sight.
+    setQuery("");
+    if (!r.person.circles?.includes(here)) setCircle("");
     say(`Added: ${r.person.name}`, undefined, r.undo);
   }
   function entryDialog(row: PersonRow, entry: { talk: Talk } | { note: Note } | { gift: Gift }) {
@@ -191,6 +200,7 @@ export function App() {
   const dialogs = dialog && (
     dialog.kind === "add" || dialog.kind === "edit" ? <PersonForm {...(dialog.kind === "edit" ? { person: dialog.person } : { circle: dialog.circle })} known={circles.map((c) => c.name)} names={names} today={today} onSave={(v) => savePerson(v, dialog.kind === "edit" ? dialog.person : undefined)} onClose={() => setDialog(null)} />
     : dialog.kind === "another-day" ? <TalkDialog name={dialog.row.name} today={today} onSave={(v) => change(`Talk noted: ${dialog.row.name}`, () => keep.call("keepintouch.talked.v1", { id: dialog.row.id, ...v }))} onClose={() => setDialog(null)} />
+    : dialog.kind === "said" ? <SaidDialog name={dialog.row.name} onSave={(note) => change(`Talk noted: ${dialog.row.name}`, () => keep.call("keepintouch.talked.v1", { id: dialog.row.id, date: today, note }))} onClose={() => setDialog(null)} />
     : dialog.kind === "entry" ? entryDialog(dialog.row, dialog.entry)
     : dialog.kind === "import" ? <ImportDialog names={new Set(names.map(fold))} circles={circles.map((c) => c.name)} today={today} onAdd={addAll} onClose={() => setDialog(null)} />
     : dialog.kind === "plan" ? <PlanDialog name={dialog.row.name} today={today} onClose={() => setDialog(null)} onSave={async (v) => { await addToSchedule({ title: `Talk to ${dialog.row.name}`, ...v }); setDialog(null); say(`Added to Schedule: ${dateText(v.date, today)}, ${clock(v.time)}`); }} />
@@ -205,7 +215,7 @@ export function App() {
     <main ref={all} class="mini-root keepintouch" data-beside={wide && open ? "" : undefined} data-page-scroll>
       <h1 class="sr-only">{TITLE}</h1>
       {!home ? (error ? <ErrorNote error={error} /> : <div class="kt-main" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
-        : <div ref={first} class="kt-main">
+        : <div ref={first} class="kt-main" onClickCapture={(e) => { along.current = e.detail === 0; }}>
           {error && <ErrorNote error={error} />}
           {people.length === 0 ? (
             <EmptyPanel fill level={2} icon="users" title="Who do you want to keep in touch with?" body="Keep their birthdays, when you last talked, and the small things worth remembering. It stays on this device, and nothing is sent to anyone."
@@ -226,10 +236,13 @@ export function App() {
                 {chips.length < circles.length && <Chip onClick={() => setAllCircles(true)}>{`${circles.length - chips.length} more`}</Chip>}
               </ChipGroup>}
             </div>}
+            {/* Nobody found is said by the panel below. */}
+            <p class="sr-only" role="status">{(searching || here) && found.length > 0 ? `${peopleWord(found.length)} found` : ""}</p>
             {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys only move between the buttons inside */}
             <div ref={lists} class="kt-groups" onKeyDown={moveRows}>
               {found.length === 0 ? <EmptyPanel size="compact" icon="search" announce title={`Nobody fits “${query.trim()}”`} action={{ label: "Show everyone", onClick: () => { setQuery(""); setCircle(""); } }} /> : <>
                 {!searching && coming.length > 0 && <ComingList coming={coming} today={today} openId={on.openId} onOpen={setOpenId} />}
+                {!searching && passed.length > 0 && <PassedList passed={passed} openId={on.openId} onOpen={setOpenId} />}
                 {!searching && hello.length > 0 && <HelloList people={hello} {...on} />}
                 <EveryoneList people={found} found={quotes} title={searching ? "Found" : here || "Everyone"} resetKey={`${query}|${here}`} {...on} />
               </>}
@@ -238,7 +251,7 @@ export function App() {
         </div>}
       {wide && open && (
         // Escape puts the person away, as it does the sheet a narrow pane shows them in.
-        <aside class="kt-beside" aria-label={open.name} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) close(); }}>
+        <aside ref={beside} tabIndex={-1} class="kt-beside" aria-label={open.name} onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing && !e.defaultPrevented) close(); }}>
           <BesideCard id={open.id}><header class="kt-beside-head"><Avatar name={open.name} size={36} /><h2>{open.name}</h2><IconButton icon="x" label="Close" onClick={close} /></header>
           {page}</BesideCard>
         </aside>

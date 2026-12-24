@@ -3,7 +3,7 @@ import type { Actor, ApprovalRequest, Decision, QuestionAnswer, QuestionDetail, 
 import { actorIcon, actorLabel, actorSub, type AppNames } from "../common/actors";
 import { dayHeading } from "../common/format";
 import { numbersMasked } from "../../state/stainNumber";
-import { cardFor, hostCard } from "../../state/trustModel";
+import { cardFor, hostCard, isNetAsk } from "../../state/trustModel";
 import { capabilityInfo } from "../common/capabilities";
 
 export type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
@@ -65,6 +65,8 @@ export interface DecisionButton { decision: Decision; label: string; primary?: b
 /** Deny is never primary; the safest useful option is (A3 note 7). It reads "Don't allow", as on the approval card (LIB-04). */
 export const DONT_ALLOW = "Don't allow";
 export function decisionsFor(kind: RequestKind, r?: ApprovalRequest): DecisionButton[] {
+  // One own-network address or one saved key: the buttons of the host's card, in its words.
+  if (r && isNetAsk(r) && hostCard(r)) return cardFor(r).offers.map((o) => ({ decision: o.decision, label: o.label, ...(o.primary ? { primary: true } : {}) }));
   switch (kind) {
     case "question":
       return []; // answered with the question form, or cancelled with its own button
@@ -268,7 +270,7 @@ export function scalar(v: unknown, depth = 0): string {
 }
 
 /** Rows Mini keeps for its own books (ids, the card it draws the request from): true, but no help in deciding. */
-const TECHNICAL = new Set(["card", "context", "bind", "invocation", "whereKind", "kinFrom", "runId"]);
+const TECHNICAL = new Set(["card", "context", "bind", "invocation", "whereKind", "kinFrom", "runId", "via"]);
 const TECHNICAL_LABELS = new Set([...TECHNICAL].flatMap((k) => [label(k), `${label("input")} · ${label(k)}`]));
 /** The rows a person decides by, and the ones that wait under Technical details. Nothing is left out. */
 export function splitDetailRows(rows: DetailView["rows"]): { plain: DetailView["rows"]; technical: DetailView["rows"] } {
@@ -297,6 +299,7 @@ export function detailView(detail: unknown): DetailView {
     if (connect && k === "name") continue; // the heading and the chain already name it
     if (SKIP.has(k) || v === null || v === undefined || v === "") continue;
     if (SECRET.test(k)) continue;
+    if (d.whereKind === "address" && (k === "constraints" || k === "where")) { tech.push([label(k), scalar(v)]); continue; } // the card says both in words
     if (k === "input" || k === "args" || k === "item" || k === "constraints") {
       if (v && typeof v === "object" && !Array.isArray(v)) {
         for (const [ik, iv] of Object.entries(v as Record<string, unknown>)) {
@@ -544,7 +547,7 @@ export const toggleFacet = (f: RequestFilter, c: Pick<FacetChip, "kind" | "key">
 export type RowLead = { kind: "app"; appId: string; name: string } | { kind: "agent"; seed: string; name: string } | { kind: "kind"; icon: string };
 export function rowLead(r: Pick<ApprovalRequest, "actor" | "kind">, apps: AppNames): RowLead {
   const a = r.actor;
-  if (a.kind === "app") return { kind: "app", appId: a.appId, name: apps[a.appId] ?? actorLabel(a, apps) };
+  if (a.kind === "app") return { kind: "app", appId: a.appId, name: actorLabel(a, apps) };
   if (a.kind === "agent") return { kind: "agent", seed: a.appId, name: apps[a.appId] ?? "Agent" };
   if (a.kind === "external") return { kind: "agent", seed: `ext:${a.agentId}`, name: a.name || "External agent" };
   return { kind: "kind", icon: KIND_META[r.kind].icon };

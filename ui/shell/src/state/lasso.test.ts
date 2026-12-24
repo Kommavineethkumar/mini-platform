@@ -219,6 +219,12 @@ describe("runLasso", () => {
     expect(d.sendIntent).toHaveBeenCalledWith("dev.mini.notes", "share.text", { text: "Hello brave world", title: "A page", sourceTitle: "A page", url: "https://example.com/a", app: "Notes" }, "dev.mini.notes/view:capture");
     expect(lassoSelection.value).toBeNull();
   });
+  it("Send to… always asks which app, with the words and where they came from", async () => {
+    const d = deps();
+    await runLasso(act("send-to"), d);
+    expect(d.sendIntent).toHaveBeenCalledExactlyOnceWith("dev.mini.notes", "share.text", { text: "Hello brave world", title: "A page", sourceTitle: "A page", url: "https://example.com/a", app: "Notes" }, undefined, undefined, undefined, true);
+    expect(lassoSelection.value).toBeNull();
+  });
   it("Save to Notes never makes a title up from the text", async () => {
     setLassoSelection(sel({ url: undefined, title: undefined }));
     const d = deps();

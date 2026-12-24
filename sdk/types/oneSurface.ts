@@ -59,7 +59,9 @@ export interface SurfaceView {
   id: string;
   text: string;
   rev: number;
-  here: { scope: string; item: string; rev: number; base?: string; long?: true }[];
+  here: { scope: string; item: string; rev: number; base?: string; long?: true;
+    /** Kept by the app only, never sent: `rev` and `base` are what it told the shell last (`surface.seen`), newer than the shell's own. */
+    said?: true }[];
   elsewhere: { app: string; appName: string; where: string; long?: true }[];
   others?: { where: string; text: string }[];
   /** An app it is on its way to (the person pressed "Put on …" and that app has not taken it yet). */
@@ -279,6 +281,8 @@ export interface SurfaceSync {
   base: ReadonlyMap<string, string>;
   /** Per item: text being written into it now; the item is left alone until it reads that. */
   applying: ReadonlyMap<string, string>;
+  /** How this app's item reads once it shows a text, where that is not the text itself (a card tidies its title). */
+  reads?: (text: string) => string;
   /** An item to leave alone now (its text is being typed and not saved yet). */
   hold?: (item: string) => boolean;
 }
@@ -286,8 +290,9 @@ export interface SurfaceSync {
 /**
  * The steps that bring this app's items in `scope` in line with the objects. An item the app cannot read now (`textOf` gives
  * undefined) is left alone: being absent is not read as a delete here (`surfaceMissing`). When both changed since they last
- * agreed, the change made here is sent and shows, as the newest, and the shell keeps the one it overtook for the person to
- * choose. An item longer than SURFACE_TEXT_MAX is never sent.
+ * agreed, the change made here is sent; the shell joins the two when they are clearly apart, and otherwise shows this one, as the
+ * newest, and keeps the one it overtook for the person to choose. An item that shows exactly what the shell last heard from it
+ * (`base`) has nothing left to send, so it takes the object's text, which its own words are already in. An item longer than SURFACE_TEXT_MAX is never sent.
  */
 export function surfaceSteps(objects: readonly SurfaceView[], scope: string, textOf: (item: string) => string | undefined, sync: SurfaceSync): SurfaceStep[] {
   const out: SurfaceStep[] = [];
@@ -300,7 +305,9 @@ export function surfaceSteps(objects: readonly SurfaceView[], scope: string, tex
       if (writing !== undefined && local !== writing) continue;
       if (local === o.text) { if (h.rev < o.rev) out.push({ kind: "seen", id: o.id, item: h.item, rev: o.rev }); continue; }
       const base = sync.base.get(o.id) ?? h.base;
-      const mineChanged = h.rev >= o.rev || (base !== undefined && local !== base);
+      // What the shell last heard this item shows. Anything else here is not in the object's text yet (it may be on its way).
+      const heard = h.base === undefined ? undefined : sync.reads ? sync.reads(h.base) : h.base;
+      const mineChanged = heard !== undefined ? local !== heard : h.rev >= o.rev || (base !== undefined && local !== base);
       if (!mineChanged) out.push({ kind: "apply", id: o.id, item: h.item, text: o.text, rev: o.rev });
       else if (local.length <= SURFACE_TEXT_MAX) out.push({ kind: "push", id: o.id, item: h.item, text: local });
     }
@@ -345,8 +352,12 @@ export function afterSteps(s: SurfaceState, steps: readonly SurfaceStep[]): Surf
       let v = o;
       for (const st of steps) {
         if (st.id !== o.id) continue;
-        if (st.kind === "push") v = { ...v, text: st.text, rev: v.rev + 1, here: v.here.map((h) => (h.item === st.item ? { ...h, rev: v.rev + 1 } : h)) };
-        else v = { ...v, here: v.here.map((h) => (h.item === st.item ? { ...h, rev: st.rev } : h)) };
+        // After a push only the shell can say when it has heard it, so no `base` stands until then. Once an item shows the
+        // object's text the shell is told so before anything else, and `base` is that text.
+        const at = st.kind === "push" ? v.rev + 1 : st.rev;
+        const shows = st.kind === "push" ? undefined : st.kind === "apply" ? st.text : v.text;
+        const here = v.here.map((h) => { if (h.item !== st.item) return h; const { base: _b, said: _s, ...rest } = h; return { ...rest, rev: at, ...(shows === undefined ? {} : { base: shows, said: true as const }) }; });
+        v = st.kind === "push" ? { ...v, text: st.text, rev: at, here } : { ...v, here };
       }
       return v;
     }),
@@ -356,7 +367,8 @@ export function afterSteps(s: SurfaceState, steps: readonly SurfaceStep[]): Surf
 /**
  * The shell's newer state, over what this app has done since (`cur`). A state can cross an edit or a `seen` on its way: it then
  * says this app's item is further behind than it is, and following it would write an older text over words just sent. The
- * item's own progress is kept; the object's text is always the newest heard.
+ * item's own progress is kept; the object's text is always the newest heard, and so is what the shell knows this item shows
+ * (`base`), unless the item has said it shows something else since.
  */
 export function surfaceHeard(cur: SurfaceState, next: SurfaceState): SurfaceState {
   if (!cur.on || !next.on) return next;
@@ -364,9 +376,8 @@ export function surfaceHeard(cur: SurfaceState, next: SurfaceState): SurfaceStat
     const was = cur.objects.find((x) => x.id === o.id);
     return !was ? o : { ...o, here: o.here.map((h) => {
       const mine = was.here.find((x) => x.scope === h.scope && x.item === h.item);
-      if (!mine || mine.rev <= h.rev) return h;
-      const { base: _, ...rest } = h;
-      return { ...rest, rev: mine.rev };
+      if (mine?.said) return { ...h, rev: mine.rev, base: mine.base, said: true as const };
+      return !mine || mine.rev <= h.rev ? h : { ...h, rev: mine.rev };
     }) };
   }) };
 }

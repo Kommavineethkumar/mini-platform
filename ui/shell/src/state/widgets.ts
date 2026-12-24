@@ -4,7 +4,7 @@
 // Refresh is the host's: this file only says which widgets are on screen (`watch`, per holder) and reads their state; a widget nobody
 // watches is not refreshed (hiding a placement stops its refresh). `widget.changed` events carry the news, so there is no polling here
 // besides a clock that keeps "Updated 14 min ago" honest.
-import { computed, effect, signal, untracked } from "@preact/signals";
+import { batch, computed, effect, signal, untracked } from "@preact/signals";
 import { PLACEMENT_LABEL, type MiniEvent, type WidgetState } from "@mini/types";
 import { api, explain, HostError } from "../api/client";
 import { sameContext } from "./contextSwitch";
@@ -17,6 +17,7 @@ import {
   TRAY,
 } from "./widgetsModel";
 import { SIDEBAR_STACK_KEY } from "./widgetNow";
+import { MY_SETS_KEY, NO_SETS, parseMySets, type MySets } from "./mySets";
 import { unfold, WIDGETS_FOLD } from "./sidebar";
 import { visibleInterval } from "./visibleInterval";
 import { labTouch } from "./labSignals";
@@ -28,6 +29,8 @@ export const DASHBOARD_APP = "dev.mini.dashboard";
 export const sidebarWidgets = signal<SidebarWidget[]>([]);
 /** The sidebar shows its widgets one at a time, the one that matters now in front (state/widgetNow.ts). Off: every card in the list. */
 export const sidebarStack = signal(false);
+/** The sets the person kept of the sidebar's widgets (state/mySets.ts); changed through state/mySetsStore.ts. */
+export const mySets = signal<MySets>(NO_SETS);
 /** The person's top-bar widgets, in order (at most `TOPBAR_WIDGETS_MAX`). */
 export const topbarWidgets = signal<SidebarWidget[]>([]);
 /** The last state the shell has seen of each widget instance on screen, by `instanceKey`. */
@@ -182,6 +185,8 @@ let reloadAfterSidebarSave = false;
 let sidebarSaveQueue = Promise.resolve();
 let confirmedSidebarWidgets: SidebarWidget[] = [];
 const SYSMON_MIGRATED = "sysmonSummaryMigrated";
+/** The settings were read once, so an empty list is the person's and not one still on its way. */
+export const sidebarLoaded = signal(false);
 export async function loadSidebarWidgets(): Promise<void> {
   if (pendingSidebarSaves) { reloadAfterSidebarSave = true; return; }
   const generation = ++settingsGeneration;
@@ -209,6 +214,9 @@ export async function loadSidebarWidgets(): Promise<void> {
     if (JSON.stringify(side) !== JSON.stringify(sidebarWidgets.peek())) sidebarWidgets.value = side;
     if (JSON.stringify(top) !== JSON.stringify(topbarWidgets.peek())) topbarWidgets.value = top;
     sidebarStack.value = readSetting<unknown>(settings, SIDEBAR_STACK_KEY, false) === true;
+    const sets = parseMySets(readSetting<unknown>(settings, MY_SETS_KEY, null));
+    if (JSON.stringify(sets) !== JSON.stringify(mySets.peek())) mySets.value = sets;
+    sidebarLoaded.value = true;
   } catch { /* offline: keep what is shown */ }
 }
 
@@ -219,14 +227,34 @@ function save(next: SidebarWidget[]): void {
   queueSidebarSave(next);
 }
 
+const sidebarSetting = (items: SidebarWidget[]) => ({ [SIDEBAR_WIDGETS_KEY]: { ...serializeSidebarWidgets(items), [SYSMON_MIGRATED]: true } });
+
 function queueSidebarSave(next: SidebarWidget[]): void {
+  queueSave(sidebarSetting(next), () => { confirmedSidebarWidgets = next; }, () => { if (sidebarWidgets.peek() === next) sidebarWidgets.value = confirmedSidebarWidgets; });
+}
+
+/** One save after the other, whatever part of the sidebar's widgets it holds. */
+function queueSave(settings: Record<string, unknown>, saved: () => void, refused: () => void): void {
   ++pendingSidebarSaves;
-  sidebarSaveQueue = sidebarSaveQueue.then(() => api.saveCoreSettings({ [SIDEBAR_WIDGETS_KEY]: { ...serializeSidebarWidgets(next), [SYSMON_MIGRATED]: true } }))
-    .then(() => { confirmedSidebarWidgets = next; }, (e) => {
-      if (sidebarWidgets.peek() === next) sidebarWidgets.value = confirmedSidebarWidgets;
-      failToast(e);
-    })
+  sidebarSaveQueue = sidebarSaveQueue.then(() => api.saveCoreSettings(settings))
+    .then(saved, (e) => { refused(); failToast(e); })
     .finally(() => { if (--pendingSidebarSaves === 0 && reloadAfterSidebarSave) { reloadAfterSidebarSave = false; void loadSidebarWidgets(); } });
+}
+
+/** Change the person's sets and, with `show`, the sidebar's whole list, as one save: neither is ever kept without the other. */
+export function saveMySets(sets: MySets, show?: { items: SidebarWidget[]; one: boolean }): void {
+  ++settingsGeneration;
+  if (!pendingSidebarSaves) confirmedSidebarWidgets = sidebarWidgets.peek();
+  const was = { sets: mySets.peek(), one: sidebarStack.peek() };
+  // Read back as the next load will read it, so the same sets are not taken for changed ones.
+  const next = parseMySets(sets);
+  batch(() => { mySets.value = next; if (show) { sidebarWidgets.value = show.items; sidebarStack.value = show.one; } });
+  queueSave({ [MY_SETS_KEY]: next, ...(show ? { ...sidebarSetting(show.items), [SIDEBAR_STACK_KEY]: show.one } : {}) },
+    () => { if (show) confirmedSidebarWidgets = show.items; },
+    () => batch(() => {
+      if (mySets.peek() === next) mySets.value = was.sets;
+      if (show && sidebarWidgets.peek() === show.items) { sidebarWidgets.value = confirmedSidebarWidgets; sidebarStack.value = was.one; }
+    }));
 }
 
 function saveTopbar(next: SidebarWidget[]): void {
@@ -277,11 +305,32 @@ export const resizeInSidebar = (id: string, size: "s" | "m") => save(sidebarWidg
 /** Install the app of a catalogue-only widget through the Library's flow; resolves when it is installed. Set by the page that owns the dialog. */
 export interface PlaceRequest { widget: GalleryWidget; target: Target; size: "s" | "m" | "l" | "xl" }
 
-/** The Dashboard (an app) turns these into tiles: the shell asks its headless action, which queues them in its inbox. */
-async function addToDashboard(r: PlaceRequest): Promise<void> {
+/** The Dashboard (an app) turns these into tiles: the shell asks its headless action, which queues them in its inbox. Answers the tile's id. */
+async function addToDashboard(r: Pick<PlaceRequest, "widget" | "size">): Promise<string | undefined> {
   const res = await api.invoke({ action: "dashboard.tile.add.v1", input: { kind: "widget", app: r.widget.appId, widget: r.widget.widget, size: r.size } });
   if (res.status === "denied") throw new Error(res.error.message);
   if (res.status === "pending") throw new Error("The Dashboard needs your approval first. Check Requests.");
+  const id = (res.output as { id?: unknown } | undefined)?.id;
+  return typeof id === "string" ? id : undefined;
+}
+const TILE_REMOVE = "dashboard.tile.remove.v1";
+/** Several can go to the Dashboard as one step: it is here, and it can take them back. */
+export const dashboardTakesSets = (): boolean => (appById.value.get(DASHBOARD_APP)?.manifest.actions ?? []).some((a) => a.id === TILE_REMOVE);
+/** Add several, one after the other so they keep their order. Answers the ids for the one Undo, and what stopped it part way. */
+export async function addAllToDashboard(ws: Pick<PlaceRequest, "widget" | "size">[]): Promise<{ ids: string[]; error?: unknown }> {
+  const ids: string[] = [];
+  for (const w of ws) {
+    try { const id = await addToDashboard(w); if (id) ids.push(id); } catch (error) { return { ids, error }; }
+  }
+  return { ids };
+}
+/** Take out exactly these; one that was on the Dashboard before stays. */
+export async function takeOffDashboard(ids: string[]): Promise<void> {
+  try {
+    const res = await api.invoke({ action: TILE_REMOVE, input: { ids } });
+    if (res.status === "denied") throw new Error(res.error.message);
+    if (res.status === "pending") throw new Error("The Dashboard needs your approval first. Check Requests.");
+  } catch (e) { failToast(e); }
 }
 
 /** The active organisation, when the person may change its team layout (D4: the portal's Dashboard layout). */
@@ -367,7 +416,7 @@ export function wireWidgets(): void {
       }
     } else if (ev.type === "settings.changed") {
       const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
-      if (!keys.length || keys.includes(SIDEBAR_WIDGETS_KEY) || keys.includes(TOPBAR_WIDGETS_KEY) || keys.includes(SIDEBAR_STACK_KEY)) void loadSidebarWidgets();
+      if (!keys.length || keys.includes(SIDEBAR_WIDGETS_KEY) || keys.includes(TOPBAR_WIDGETS_KEY) || keys.includes(SIDEBAR_STACK_KEY) || keys.includes(MY_SETS_KEY)) void loadSidebarWidgets();
     } else if (ev.type === "apps.changed") {
       for (const w of watchedWidgets().values()) void readWidget(w);
     }

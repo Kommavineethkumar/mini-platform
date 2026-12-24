@@ -18,7 +18,7 @@
 // Keyboard: the verbs are ordinary buttons in Tab order. There is no shortcut for a yes or a no; Escape is left to the
 // host (a dialog closes without deciding). Mod+Enter is Review, as in the thread card, when there is a Review action.
 // The `compact` variant is the thread form (5.11): no because line, sub lines or preview, and no decision verbs (only
-// Review and `actions`). Composition: Icon from the kit's components.tsx, modPressed/isApplePlatform from platform.ts.
+// Review, its primary button, and `actions`). Composition: Icon from the kit's components.tsx, modPressed/isApplePlatform from platform.ts.
 // CSS in approvalCard.css (.mini-approval*). A press dispatched by the remote hand (the paired phone's cursor) decides only
 // Don't allow: every other verb ignores it (`handPressing`).
 import type { ComponentChildren, JSX } from "preact";
@@ -297,7 +297,7 @@ export function ApprovalCard(props: ApprovalCardProps) {
             <ApprovalVerb key={d} d={d} label={decisionLabel(d, scope)} primary={d === primary} busy={busy === d} inert={inert(d)} onClick={() => decide(d)} />
           ))}
           {onReview && (
-            <button type="button" class="btn ghost sm" data-action="review" aria-keyshortcuts={isApplePlatform() ? "Meta+Enter" : "Control+Enter"} onClick={() => onReview()}>
+            <button type="button" class={`btn ${compact ? "primary" : "ghost"} sm`} data-action="review" aria-keyshortcuts={isApplePlatform() ? "Meta+Enter" : "Control+Enter"} onClick={() => onReview()}>
               <Icon name="eye" size={14} />
               {reviewLabel}
             </button>

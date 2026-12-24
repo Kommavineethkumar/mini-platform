@@ -59,7 +59,7 @@ it("with every app installed, shows no Get button and no Connected pill; the til
 it("when no actions are listed for an app, offers Get without claiming it is uninstalled", async () => {
   const dialog = await show(new Set([AGENT_APP]));
   expect(buttonTexts(dialog)).toContain("Get Notes");
-  expect(dialog.textContent).toContain("No actions from Notes are listed here.");
+  expect(dialog.textContent).toContain("It needs Notes, which is not ready here.");
   expect(dialog.textContent).not.toContain("Install Notes to use this recipe.");
 });
 

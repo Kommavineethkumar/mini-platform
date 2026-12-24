@@ -25,16 +25,17 @@ function moveFrom(at: number, key: string, length: number): number | null {
 
 function Calendar({ history, habit, today, onDay }: { history: HistoryView; habit: HabitView; today: number; onDay: OnDay }) {
   const days = sinceStart(history), last = days.length - 1;
-  const [stop, setStop] = useState(last);
+  /** The day the keyboard was on last. By its date, since earlier weeks come in before it. */
+  const [stop, setStop] = useState("");
   const { open, menu } = useDayMenu(habit, (date) => days.find((d) => d.date === date), onDay);
-  const at = Math.min(stop, last), table = useRef<HTMLTableElement>(null);
+  const found = days.findIndex((d) => d.date === stop), at = found < 0 ? last : found, table = useRef<HTMLTableElement>(null);
   // More weeks, asked for with a press: the calendar settles as a whole.
   useListMotion(table, [], { view: days[0]?.date });
   const onKeyDown = (e: KeyboardEvent) => {
     const to = e.altKey || e.ctrlKey || e.metaKey ? null : moveFrom(at, e.key, days.length);
     if (to === null) return;
     e.preventDefault();
-    setStop(to);
+    setStop(days[to]?.date ?? "");
     (e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>("button")[to]?.focus();
   };
   return (
@@ -50,7 +51,7 @@ function Calendar({ history, habit, today, onDay }: { history: HistoryView; habi
                 <th scope="row">{first === undefined ? "" : shortMonth(first)}</th>
                 {week.map((d, i) => {
                   const words = dayWords(d, habit, today), n = parseDate(d.date) ?? 0;
-                  return <td key={d.date}><button type="button" class="cell num" data-state={d.state} data-today={n === today ? "" : undefined} aria-label={words} title={words} aria-haspopup="menu" tabIndex={w * 7 + i === at ? 0 : -1} onFocus={() => setStop(w * 7 + i)} onClick={open(d)}>{dateOfMonth(n)}</button></td>;
+                  return <td key={d.date}><button type="button" class="cell num" data-state={d.state} data-today={n === today ? "" : undefined} aria-label={words} title={words} aria-haspopup="menu" tabIndex={w * 7 + i === at ? 0 : -1} onFocus={() => setStop(d.date)} onClick={open(d)}>{dateOfMonth(n)}</button></td>;
                 })}
               </tr>
             );
@@ -62,7 +63,7 @@ function Calendar({ history, habit, today, onDay }: { history: HistoryView; habi
   );
 }
 
-export function HabitPage({ habit, version, today, onBack, onTick, onDay, onCommand, together, children }: { habit: HabitView; version: number; today: number; together?: "can" | "is"; /** Who it is kept with. */ children?: ComponentChildren; onBack: () => void; onTick: OnTick; onDay: OnDay; onCommand: OnCommand }) {
+export function HabitPage({ habit, version, today, onBack, onTick, onDay, onCommand, together, away, children }: { habit: HabitView; version: number; today: number; together?: "can" | "is"; away?: boolean; /** Who it is kept with. */ children?: ComponentChildren; onBack: () => void; onTick: OnTick; onDay: OnDay; onCommand: OnCommand }) {
   const [weeks, setWeeks] = useState(WEEKS), [history, setHistory] = useState<HistoryView | null>(null), [error, setError] = useState("");
   // Read again after every change, here or elsewhere: an old day put right may change none of the habit's own numbers.
   useEffect(() => {
@@ -77,15 +78,16 @@ export function HabitPage({ habit, version, today, onBack, onTick, onDay, onComm
     <>
       <header class="head">
         <IconButton icon="left" label="Back" onClick={onBack} />
-        <div class="head-text"><h1 class="t-head" tabIndex={-1}>{habit.name}</h1><p class="muted">{habit.howOften}, from {longDate(parseDate(habit.from) ?? today, today)}</p></div>
+        <div class="head-text"><h1 class="t-head" tabIndex={-1}>{habit.name}</h1><p class="muted">{habit.howOften}, from {longDate(parseDate(habit.from) ?? today, today)}</p>{habit.ticksWith && !stopped && <p class="muted">{habit.ticksWith.text}</p>}</div>
         <span class="head-acts">
           {stopped || status === "paused" ? <Button kind="primary" onClick={() => onCommand(habit, stopped ? "restart" : "resume")}>Start again</Button> : status === "active" && <Button title="Pause until I start again" onClick={() => onCommand(habit, "pause")}>Pause</Button>}
           {!stopped && <Button onClick={() => onCommand(habit, "edit")}>Edit</Button>}
-          <HabitMenu page habit={habit} onCommand={onCommand} together={together} />
+          <HabitMenu page habit={habit} onCommand={onCommand} together={together} away={away} />
         </span>
       </header>
       <div class="now card">
         <p class="num"><Counted text={todayWords(habit)} /></p>
+        {status === "active" && habit.amount > 1 && <Button haspopup="dialog" onClick={() => onCommand(habit, "amount")}>Enter an amount</Button>}
         {status === "active" && <Tick habit={habit} onTick={onTick} />}
       </div>
       {children}
@@ -100,7 +102,8 @@ export function HabitPage({ habit, version, today, onBack, onTick, onDay, onComm
           {history ? <>
             {history.more && <Button kind="ghost" size="sm" onClick={() => setWeeks(weeks + WEEKS)}>Show earlier weeks</Button>}
             <Calendar history={history} habit={history.habit} today={today} onDay={onDay} />
-            <ul class="legend">{LEGEND.filter(([s]) => seen.has(s)).map(([s, plain]) => [s, s === "off" && habit.every === "week" ? "Not done" : plain] as const).map(([s, words]) => <li key={s}><span class="cell num" data-state={s} aria-hidden="true">7</span>{words}</li>)}</ul>
+            {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+            <ul class="legend" role="list">{LEGEND.filter(([s]) => seen.has(s)).map(([s, plain]) => [s, s === "off" && habit.every === "week" ? "Not done" : plain] as const).map(([s, words]) => <li key={s}><span class="cell num" data-state={s} aria-hidden="true">7</span>{words}</li>)}</ul>
           </> : slow && <Skeleton height={240} radius={10} />}
         </section>
       </div>

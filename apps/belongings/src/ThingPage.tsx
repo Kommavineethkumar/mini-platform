@@ -19,7 +19,7 @@ export interface ThingPageProps {
   /** The team in front, and what it sees of this thing when it is shared: "Ben has it since 3 Dec". Left out in a personal workspace. */
   team?: { name: string; can: boolean; sees?: string; onShare: () => void; onOpen: () => void };
   onEdit: (row: ThingRow) => void; onLend: (row: ThingRow) => void; onBack: (row: ThingRow) => void; onGone: (row: ThingRow, gone: boolean) => void; onDelete: (row: ThingRow) => void;
-  onPictures: (row: ThingRow, files: File[]) => void; onFirst: (row: ThingRow, photo: string) => void; onRemovePhoto: (row: ThingRow, photo: string) => void; onFail: (message: string) => void;
+  onPictures: (row: ThingRow, files: File[]) => void; onFirst: (row: ThingRow, photo: string) => void; onRemovePhoto: (row: ThingRow, photo: string) => void; onSaved: (words: string) => void; onFail: (message: string) => void;
 }
 
 function CopySerial({ serial, onFail }: { serial: string; onFail: (message: string) => void }) {
@@ -46,7 +46,7 @@ function notes(r: ThingRow, today: string): string[] {
   ].filter((s): s is string => !!s);
 }
 
-export function ThingPage({ row, today, version, currency, adding, team, onEdit, onLend, onBack, onGone, onDelete, onPictures, onFirst, onRemovePhoto, onFail }: ThingPageProps) {
+export function ThingPage({ row, today, version, currency, adding, team, onEdit, onLend, onBack, onGone, onDelete, onPictures, onFirst, onRemovePhoto, onSaved, onFail }: ThingPageProps) {
   const { photos, lost } = usePhotos(row.id, row.photos, version);
   const [past, setPast] = useState<PastLoan[] | null>(null);
   const [large, setLarge] = useState<number | null>(null);
@@ -95,7 +95,8 @@ export function ThingPage({ row, today, version, currency, adding, team, onEdit,
       </section>
       {loans.length > 0 && <section>
         <h3 class="bl-group">Lent before</h3>
-        <ul class="bl-past">{loans.map((l, i) => <li key={loanKey(loans.length - i)} data-flip-key={loanKey(loans.length - i)} class="bl-loan"><span>{l.to}</span><span class="muted">{l.since === l.returned ? fullDate(l.since) : `${dateText(l.since, l.returned)} to ${fullDate(l.returned)}`}</span></li>)}</ul>
+        {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+        <ul role="list" class="bl-past">{loans.map((l, i) => <li key={loanKey(loans.length - i)} data-flip-key={loanKey(loans.length - i)} class="bl-loan"><span>{l.to}</span><span class="muted">{l.since === l.returned ? fullDate(l.since) : `${dateText(l.since, l.returned)} to ${fullDate(l.returned)}`}</span></li>)}</ul>
       </section>}
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${row.name}`} onClose={() => setMenu(null)}>
         {row.lent && !row.gone && <><MenuItem icon="edit" onClick={pick(() => onLend(row))}>Change the loan…</MenuItem><MenuSep /></>}
@@ -104,7 +105,7 @@ export function ThingPage({ row, today, version, currency, adding, team, onEdit,
         <MenuItem icon="trash" danger onClick={pick(() => onDelete(row))}>Delete</MenuItem>
       </Popover>}
       {large !== null && photos && photos.length > 0 && <PhotoDialog name={row.name} photos={photos} start={large} onClose={() => setLarge(null)}
-        onFirst={(p) => onFirst(row, p)} onRemove={(p) => { setLarge(null); onRemovePhoto(row, p); }} />}
+        onFirst={(p) => onFirst(row, p)} onRemove={(p) => { setLarge(null); onRemovePhoto(row, p); }} onSaved={onSaved} />}
     </div>
   );
 }

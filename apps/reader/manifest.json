@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.reader",
   "name": "Reader",
-  "version": "1.7.1",
+  "version": "1.11.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -723,6 +723,13 @@
       "default": false
     },
     {
+      "key": "labsFormBlanks",
+      "type": "boolean",
+      "title": "Labs: Blanks in a form",
+      "description": "Use More › Blanks in this form to list the fields of a PDF form that are still empty, the required ones first, each with its name and page. Press one to go to it. The list goes by what is saved in the file. To type in a form, use Fill in and sign (Labs). Read on this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsReferences",
       "type": "boolean",
       "title": "Labs: See what a reference points to",
@@ -730,10 +737,17 @@
       "default": false
     },
     {
+      "key": "labsChapterTime",
+      "type": "boolean",
+      "title": "Labs: Time left in this chapter",
+      "description": "Next to the time left in the whole PDF, see how long the chapter you are reading still takes, and in Contents how long each chapter takes. Chapters come from the PDF's own outline, or from its headings when it has none. Worked out on this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsReviewMarks",
       "type": "boolean",
       "title": "Labs: Review notes on the page",
-      "description": "While a review is open, each passage with a comment is underlined, with a numbered marker in the margin, in the pages and in the reading view. Choose a marker to open its comment, or a comment to see its mark. Comments on the same passage share one. A comment on a whole page, or on words that are not found exactly, has its marker at the top of the page. Off by default; also in Settings › Labs.",
+      "description": "While a review is open, each passage with a comment is underlined, with a numbered marker in the margin, in the pages and in the reading view. Choose a marker to open its comment, or a comment to see its mark. Comments on the same passage share one. A comment on a whole page, or on words that are not found exactly, has its marker at the top of the page. In a team, whoever shared a review can also ask teammates to look at it: each person says whether a revision looks good or needs changes, and everyone in the project sees who has looked. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -741,6 +755,20 @@
       "type": "boolean",
       "title": "Labs: Team highlights",
       "description": "In a team workspace, share the passages you highlight in a PDF, and your notes on them. Teammates who have the same file and share theirs see each other's highlights on the page, in the reading view and in the Study panel, each in the person's colour with a mark of its own, and can reply. What came since you last looked is marked new. Nothing is sent until you choose to share, and the file itself never is. PDFs only. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFillSign",
+      "type": "boolean",
+      "title": "Labs: Fill in and sign",
+      "description": "Fill in a form or a contract on its own pages: type in its boxes, or on the lines and in the squares a page only draws, tick, put today's date, and add your signature, drawn, typed or taken from a picture. A filled copy is saved beside the original, which is never changed. What you have filled in so far is kept on this device, your signature only when you ask, and your name, email, phone and address when you choose to be offered them again; no app and no agent can read them. The signature is a picture, not a certified digital signature. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsReadAloud",
+      "type": "boolean",
+      "title": "Labs: Read a PDF aloud",
+      "description": "More › Read aloud reads a PDF to you from the page you are on, or from the words you selected, and marks the sentence being read. The page follows until you scroll away. Pause, go back or forward one sentence, and choose the speed and the voice. It uses only a voice on this computer, never an online one, so the PDF's words stay here. A scanned page has no words to read. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],
@@ -755,7 +783,14 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Remember your recent PDFs, reading position, the PDFs you pin and where you were in them, and reading preferences on this device"
+      "reason": "Remember your recent PDFs, where on the web each came from, reading position, the PDFs you pin and where you were in them, reading preferences, forms you are filling in, and the details and signature you ask it to keep, on this device"
+    },
+    {
+      "id": "actions.invoke",
+      "actions": [
+        "files.pdf.keep.v1"
+      ],
+      "reason": "Save a filled copy of a form beside the original, through the Files app, when you press Save a filled copy (Labs)"
     },
     {
       "id": "portal.api",
@@ -763,7 +798,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Open Notes when you choose Save PDF to Notes, Notes about this PDF or Send to Notes, and Canvas when you map a study"
+      "reason": "Open Notes when you choose Save PDF to Notes, Notes about this PDF or Send to Notes, Canvas when you map a study or put excerpts on a board, and the Browser when you choose Open the web page"
     },
     {
       "id": "shell.sidebar",

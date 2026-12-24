@@ -57,6 +57,7 @@ pub mod logfile;
 mod logs_api;
 pub mod mcp_client;
 pub mod metrics;
+pub mod net_ask; // `net.fetch`: own-network addresses and saved keys, asked about one by one
 pub mod own_apps; // Labs "Fledge": a Mini app opened as an app of its own, with its own launcher (docs/design/fledge.md)
 pub mod os; // the operating system as a value, so product code branches at run time instead of with `#[cfg]`
 mod acp_registration;
@@ -78,6 +79,7 @@ pub mod orgdata;
 pub mod personscope;
 pub mod policy;
 pub mod portal;
+mod people_here;
 pub mod portal_reads; // a short, opt-in memory of `portal.api` GET answers (CHANGE_REQUESTS portal-kept-PK1)
 pub mod portal_gateway; // the org model gateway summary cached per org, lent to `ModelCap` through `org_policy`
 pub mod proactive; // AK18: proactive top-bar activities, the trigger engine
@@ -89,6 +91,7 @@ pub mod release;
 pub mod channels;
 pub mod relay;
 pub mod remote;
+pub mod restore; // Bringing a backup back: preview, restore, undo (docs/design/data-protection.md § 9)
 pub mod retention;
 pub mod schedule;
 pub mod service;
@@ -404,6 +407,7 @@ impl HostBuilder {
             ended_tasks: Mutex::new(Default::default()),
             moving: Default::default(),
             app_sessions: Mutex::new(Default::default()),
+            net_asks: Default::default(),
             task_owners: Mutex::new(Default::default()),
             guest_sessions: Mutex::new(Default::default()),
             stain_origins: Mutex::new(Default::default()),
@@ -413,6 +417,7 @@ impl HostBuilder {
             ui_dir: self.ui_dir.clone(),
             org_cache: Mutex::new(Default::default()),
             portal_reads: Mutex::new(Default::default()),
+            people_here: Mutex::new(Default::default()),
             cross_reads: Mutex::new(Default::default()),
             mcp: mcp_client::McpHub::new(&self.profile_dir),
             background: background::Shared::default(),
@@ -610,6 +615,7 @@ impl Host {
             .merge(dataapi::router(state.clone()))
             .merge(logs_api::router(state.clone()))
             .merge(backup::router(state.clone()))
+            .merge(restore::router(state.clone()))
             .merge(widgetrt::router(state.clone()))
             .merge(proactive::router(state.clone()))
             .merge(bgwork::router(state.clone()))

@@ -1,8 +1,8 @@
 // What a person's own chores and the shared ones both draw: one chore beside the list or over it, the search above it, and the
 // messages that take a change back.
-import { EmptyPanel, Field, IconButton, markActed, Select, Sheet, ToastStack, useListMotion, type StackToast } from "@mini/kit";
+import { EmptyPanel, Field, IconButton, markActed, Select, Sheet, ToastStack, useKeepFocus, useListMotion, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Beside } from "./Beside";
 import { ChoreList, type Held, type ListedChore, type RowActions } from "./ChoreList";
 import { Counted, useSettled } from "./motion";
@@ -14,6 +14,9 @@ const TOAST_MS = 8000;
 const SEARCH_FROM = 11;
 
 export const focusRow = (id: string) => document.querySelector<HTMLElement>(`li[data-id="${CSS.escape(id)}"] button`)?.focus();
+
+/** Enter saves from any box of a form, the number and date ones too. */
+export const onEnter = (save: () => void) => (e: KeyboardEvent) => { if (e.key === "Enter" && !e.isComposing && !e.repeat && e.target instanceof HTMLInputElement && e.target.type !== "radio") { e.preventDefault(); save(); } };
 
 export function useMessages() {
   const [held, setHeld] = useState<Held>(new Map());
@@ -60,8 +63,8 @@ export function Summary({ due, text, next, children }: { due: number; text: stri
   );
 }
 
-/** `above`: the words over the list, which push it when they come or go. */
-export function FilteredList({ rows, places, above, held, openId, ...on }: RowActions & { above: string; rows: readonly ListedChore[]; places: readonly string[]; held: Held; openId: string | null }) {
+/** `added`: the newest one added, which is shown whatever was looked for before. `above`: the words over the list, which push it when they come or go. */
+export function FilteredList({ rows, places, added, above, held, openId, ...on }: RowActions & { added: string; above: string; rows: readonly ListedChore[]; places: readonly string[]; held: Held; openId: string | null }) {
   const [query, setQuery] = useState("");
   const [place, setPlace] = useState("");
   const here = places.includes(place) ? place : "";
@@ -69,6 +72,8 @@ export function FilteredList({ rows, places, above, held, openId, ...on }: RowAc
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     return rows.filter((r) => (!here || r.place?.toLowerCase() === here.toLowerCase()) && words.every((w) => `${r.name} ${r.place ?? ""} ${r.notes ?? ""}`.toLowerCase().includes(w)));
   }, [rows, query, here]);
+  const there = rows.some((r) => r.id === added);
+  useEffect(() => { if (there && !shown.some((r) => r.id === added)) { setQuery(""); setPlace(""); } }, [added, there]);
   const search = rows.length >= SEARCH_FROM || !!query;
   return (
     <>
@@ -76,6 +81,7 @@ export function FilteredList({ rows, places, above, held, openId, ...on }: RowAc
         {search && <Field ariaLabel="Search chores" type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} />}
         {places.length > 1 && <Select ariaLabel="Place" width={140} value={here} onChange={setPlace} options={[{ value: "", label: "All places" }, ...places.map((p) => ({ value: p, label: p }))]} />}
       </div>}
+      <p class="sr-only" role="status">{(query.trim() || here) && shown.length ? `${shown.length} ${shown.length === 1 ? "chore fits" : "chores fit"}` : ""}</p>
       {shown.length === 0
         ? <EmptyPanel size="compact" icon="search" announce title="No chores fit" action={{ label: "Show all", onClick: () => { setQuery(""); setPlace(""); } }} />
         : <ChoreList rows={shown} view={here} above={above} held={held} openId={openId} showPlace={!here} {...on} />}
@@ -87,6 +93,10 @@ export function FilteredList({ rows, places, above, held, openId, ...on }: RowAc
  *  list is here, then which page of it shows. */
 export function Frame({ wide, view, open, page, onClose, children, rest }: { wide: boolean; view: string | undefined; open?: { id: string; name: string }; page: ComponentChildren; onClose: () => void; children: ComponentChildren; rest: ComponentChildren }) {
   const root = useRef<HTMLElement>(null), main = useRef<HTMLDivElement>(null);
+  // The page opens after the whole list, so a chore opened with the keyboard takes it along; Escape brings it back.
+  const beside = useRef<HTMLElement>(null), along = useRef(false);
+  useEffect(() => { if (along.current) beside.current?.focus(); along.current = false; }, [wide && open?.id]);
+  useKeepFocus(main);
   // The first chore, and the last one gone: another page. Rows are moved by the list (ChoreList.tsx).
   useListMotion(main, [], { view, ready: !!view });
   // A chore opens beside the list: the list slides to the side it makes room on.
@@ -94,14 +104,15 @@ export function Frame({ wide, view, open, page, onClose, children, rest }: { wid
   return (
     <main ref={root} class="mini-root chores" data-beside={wide && open ? "" : undefined} data-page-scroll>
       <h1 class="sr-only">Chores</h1>
-      <div ref={main} class="ch-main">{children}</div>
+      <div ref={main} class="ch-main" onClickCapture={(e) => { along.current = e.detail === 0; }}>{children}</div>
       {wide && open && (
         // Escape puts the chore away, as it does the sheet a narrow pane shows it in.
-        <aside class="ch-beside" aria-label={open.name} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) onClose(); }}>
+        <aside ref={beside} tabIndex={-1} class="ch-beside" aria-label={open.name} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) onClose(); }}>
           <Beside id={open.id}><header class="ch-beside-head"><h2>{open.name}</h2><IconButton icon="x" label="Close" onClick={onClose} /></header>
           {page}</Beside>
         </aside>
       )}
+      <p class="sr-only" role="status">{wide && open ? `${open.name} is open beside the list` : ""}</p>
       {!wide && open && <Sheet title={open.name} width={420} scrim onClose={onClose}>{page}</Sheet>}
       {rest}
     </main>

@@ -24,6 +24,7 @@ vi.mock("../mini", () => ({
 
 const live = await import("../live");
 const { DownloadsPopover } = await import("./Downloads");
+const { copyAndToast } = await import("../tabActions");
 
 const row = (name: string, i: number, state: Download["state"] = "completed"): Download => ({ id: `r${i}`, name, url: `https://files.example/${name}`, state, startedAt: 9000 - i, endedAt: 9500 - i });
 const names = () => [...document.body.querySelectorAll(".dl-name")].map((n) => n.textContent);
@@ -74,4 +75,21 @@ it("never saves a private tab's download when it is put back", async () => {
   await press(button("Undo"));
   expect(names()).toEqual(["secret.pdf", "a.pdf"]);
   await vi.waitFor(() => expect(savedNames()).toEqual(["a.pdf"]));
+});
+
+it("copies from a row's menu where a file came from, and gives the keyboard back to the row", async () => {
+  await open([row("a.pdf", 1), { ...row("b.png", 2, "failed"), url: "blob:https://made.example/1", pageUrl: "https://made.example/page" }, { ...row("c.zip", 3), url: "data:text/plain,hi" }]);
+  const items = () => [...document.body.querySelectorAll<HTMLElement>(".dl-more button")];
+  await press(button("More for a.pdf"));
+  expect(items().map((i) => i.textContent)).toEqual(["Copy address it came from"]);
+  await press(items()[0] as HTMLElement);
+  expect(vi.mocked(copyAndToast).mock.lastCall?.slice(0, 2)).toEqual(["https://files.example/a.pdf", "Address copied"]);
+  expect(items()).toEqual([]);
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("More for a.pdf");
+  // A file the page made itself has no address of its own: the page it was on is copied.
+  await press(button("More for b.png"));
+  await press(items()[0] as HTMLElement);
+  expect(vi.mocked(copyAndToast).mock.lastCall?.[0]).toBe("https://made.example/page");
+  // With nothing to copy there is no menu.
+  expect(() => button("More for c.zip")).toThrow();
 });

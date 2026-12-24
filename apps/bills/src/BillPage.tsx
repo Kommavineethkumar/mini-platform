@@ -3,9 +3,9 @@
 import { Button, ErrorNote, IconButton, ListRow, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Amount, sayAmount, useMoney } from "./amounts";
-import { dateText, fullDate } from "./days";
+import { dateText, fullDate, spokenDates } from "./days";
 import { Figures, useChanged } from "./motion";
-import { type BillOut, type BillPage as Page, capital, type PastPayment, paymentsWord } from "./outlook";
+import { type BillOut, type BillPage as Page, capital, nextText, type PastPayment, paymentsWord } from "./outlook";
 import { bills, explain } from "./useBills";
 import type { Spending } from "./useSpending";
 
@@ -15,7 +15,7 @@ export interface PageActs {
   onPaid: (b: BillOut) => void; onEdit: (b: BillOut) => void; onResume: (b: BillOut) => void; onMenu: (at: MenuAt) => void; onPayment: (b: BillOut, p: PastPayment) => void;
 }
 
-const headline = (b: BillOut): string => (b.group === "over" || b.waiting ? capital(b.when) : `Next payment ${b.when}`);
+const headline = (b: BillOut): string => (b.group === "over" ? capital(b.when) : nextText(b));
 
 export function BillPage({ bill, today, version, spending, onPaid, onEdit, onResume, onMenu, onPayment }: PageActs & { bill: BillOut; today: string; version: number; spending: Spending }) {
   const m = useMoney();
@@ -46,8 +46,8 @@ export function BillPage({ bill, today, version, spending, onPaid, onEdit, onRes
   const facts = ([
     ["Kind", bill.kind],
     ["Paid with", bill.paidWith],
-    ["In a year", say(bill.perYear, bill.changesEachTime)],
-    ["So far this year", year && (year.count ? `${say(year.amount, year.estimated)} in ${paymentsWord(year.count)}${counted}` : `Nothing yet${counted}`)],
+    ["In a year", bill.howOften !== "once" && say(bill.perYear, bill.changesEachTime)],
+    ["So far this year", year && bill.howOften !== "once" && (year.count ? `${say(year.amount, year.estimated)} in ${paymentsWord(year.count)}${counted}` : `Nothing yet${counted}`)],
     ["Free trial", bill.freeTrial && `Until ${dateText(bill.next ?? today, today)}`],
     ["Cancel by", bill.cancelBy && `${dateText(bill.cancelBy, today)}${bill.cancelDaysBefore === undefined ? "" : bill.cancelDaysBefore === 0 ? ", the day of a payment" : bill.cancelDaysBefore === 1 ? ", a day before a payment" : `, ${bill.cancelDaysBefore} days before a payment`}`],
     ["Ends", bill.ends && `${dateText(bill.ends, today)}${bill.paymentsLeft ? `, ${paymentsWord(bill.paymentsLeft)} left` : ""}`],
@@ -80,18 +80,20 @@ export function BillPage({ bill, today, version, spending, onPaid, onEdit, onRes
         {page.prices.length > 0 && (
           <section>
             <h3 class="bi-group">Prices</h3>
-            <ul class="bi-prices">{[...page.prices].reverse().map((p) => <li key={p.from} data-flip-key={`price ${p.from}`}><span>{`From ${fullDate(p.from)}`}</span><Amount value={p.amount} of={page.prices.map((x) => x.amount)} /></li>)}</ul>
+            {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+            <ul class="bi-prices" role="list">{[...page.prices].reverse().map((p) => <li key={p.from} data-flip-key={`price ${p.from}`}><span>{`From ${fullDate(p.from)}`}</span><Amount value={p.amount} of={page.prices.map((x) => x.amount)} /></li>)}</ul>
           </section>
         )}
         {payments.length > 0 && (
           <section>
             <h3 class="bi-group">Past payments</h3>
-            <ul class="bi-past">{shown.map((p) => {
+            {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+            <ul class="bi-past" role="list">{shown.map((p) => {
               const paid = p.paid === undefined ? "" : !p.paid ? "Not marked as paid" : p.paidOn === p.date || !p.paidOn ? "Paid" : `Paid ${dateText(p.paidOn, today)}`;
               const state = [paid, p.inSpending && "in Spending"].filter(Boolean).join(", ").replace(/^i/, "I");
               return (
                 <li key={p.date} data-flip-key={`paid ${p.date}`}><ListRow title={fullDate(p.date)} sub={state || undefined} trail={<Amount value={p.amount} of={payments.map((x) => x.amount)} estimated={p.estimated} />}
-                  aria-label={`Change the payment of ${fullDate(p.date)}, ${say(p.amount, p.estimated)}${state ? `, ${state}` : ""}`} onClick={() => onPayment(bill, p)} /></li>
+                  aria-label={spokenDates(`Change the payment of ${fullDate(p.date)}, ${say(p.amount, p.estimated)}${state ? `, ${state}` : ""}`)} onClick={() => onPayment(bill, p)} /></li>
               );
             })}</ul>
             {payments.length > SHOWN && !all && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{page.more ? `Show the last ${payments.length}` : `Show all ${payments.length}`}</Button>}

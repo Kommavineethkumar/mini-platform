@@ -1,15 +1,23 @@
 // What the menu bar popover shows: what is placed there (widgets, quick actions) and which apps may show activities and status items
 // there. Its home is Settings › Menu bar in the main window (pages/settings/MenuBar.tsx, flow VOI-13), where the popover's "Customize…"
 // leads; the same controls also make up this dialog. The saved choices live in state/menubarPrefs.ts. Changes apply at once.
+import { useEffect } from "preact/hooks";
 import { Button, Checkbox, Dialog, Icon } from "@mini/kit";
 import { GLANCE_ACTIONS_MAX, GLANCE_WIDGETS_MAX } from "../state/glanceModel";
 import {
   addMenubarWidget, customizeRows, isMenubarDefault, menubarActionsFull, menubarPrefs, menubarChoices, menubarWidgetsFull, pinMenubarAction,
   removeMenubarWidget, resetMenubar, saveMenubar, setMenubarAppShown, unpinMenubarAction,
 } from "../state/menubarPrefs";
+import { menubarNote, readForNotes } from "../state/menubarNote";
 import { appById, apps } from "../state/store";
 import "./topbarActions.css";
 import "./menubarCustomize.css";
+
+/** What the row says now, or that it waits until there is something to say. */
+function WidgetNote({ w }: { w: { app: string; widget: string } }) {
+  const note = menubarNote(w);
+  return note ? <p class="mbc-note">{note}</p> : null;
+}
 
 /** The three parts, shared by Settings › Menu bar and the dialog. Each part carries a `data-setting` id so search can land on it. */
 export function MenubarCustomizeBody() {
@@ -17,6 +25,8 @@ export function MenubarCustomizeBody() {
   const rows = customizeRows(p, apps.value);
   const wFull = menubarWidgetsFull(p);
   const aFull = menubarActionsFull(p);
+  const offered = rows.widgets.map((w) => `${w.app}/${w.widget}`).join();
+  useEffect(() => { let gone = false; void readForNotes(rows.widgets, () => gone); return () => { gone = true; }; }, [offered]);
   return (
     <>
       <section class="mbc-sec" aria-label="Widgets" data-setting="menubar-widgets">
@@ -30,6 +40,7 @@ export function MenubarCustomizeBody() {
                 <span class="tb-cust-t">
                   <Checkbox checked={w.on} disabled={!w.on && wFull} label={<>{w.title}<span class="mbc-from"> {w.appName}</span></>}
                     onChange={(on) => void saveMenubar(on ? addMenubarWidget(menubarPrefs.peek(), w) : removeMenubarWidget(menubarPrefs.peek(), w, appById.peek()))} />
+                  <WidgetNote w={w} />
                 </span>
               </li>
             ))}

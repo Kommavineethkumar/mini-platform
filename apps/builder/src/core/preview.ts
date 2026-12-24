@@ -15,6 +15,8 @@ import { appCapabilities, draftToManifest } from "./generate";
 import { bootPointer } from "./point";
 import { bootWatch } from "./watchWork";
 import { bootPointAt, findParts, partWords, readPointAt } from "./pointAt";
+import { bootSpots, MAX_SPOTS } from "./teamSpots";
+import { bootTogether } from "./teamTry";
 import { bootWhere, MAX_MARKS, MAX_STOPS } from "./whereChanged";
 import { bootFit, MAX_PART_WORDS, MIN_TAP } from "./sizes";
 import { bootWords, MAX_WORDS } from "./words";
@@ -25,7 +27,7 @@ import type { AppDraft, Draft } from "./types";
 import preactSrc from "../../node_modules/preact/dist/preact.min.umd.js?raw";
 import hooksSrc from "../../node_modules/preact/hooks/dist/hooks.umd.js?raw";
 import { usesActions } from "./app/crossApp";
-import { appKitStyle } from "./app/kit";
+import { appKitStyle, blocksFor } from "./app/kit";
 import tokensCss from "../../node_modules/@mini/kit/src/tokens.css?raw";
 
 export interface PreviewOptions {
@@ -172,6 +174,10 @@ export interface AppPreviewOptions {
   look?: boolean;
   /** Show where it changed (Labs `labsWhereChanged`): add the script that notes the app's parts and walks through what changed (whereChanged.ts). */
   where?: boolean;
+  /** A teammate's app: add the numbered marks on the parts that people commented on (teamSpots.ts). */
+  spots?: boolean;
+  /** A teammate's app that is tried together: its records are the ones that everyone who tries it adds to, by way of Builder (teamTry.ts). */
+  together?: { id: string; name: string };
   /** Watch it work (Labs `labsWatchWork`): add the script that shows where a change is landing while it is written (watchWork.ts). */
   watch?: boolean;
   /** Point at the part (Trail, Labs `labsTrail`): add the overlay that outlines the part a note is about (pointAt.ts). */
@@ -192,6 +198,9 @@ export interface AppPreviewOptions {
 /** How long a copy waits before its first picture, for an app that reads what it kept, and after opening each screen. */
 const SHOT_SETTLE_MS = 350;
 const SHOT_WAIT_MS = 120;
+
+/** How long an app that is tried together waits for the records before it starts without. */
+const TOGETHER_WAIT_MS = 4000;
 
 /** What the preview reports (as an `app-error`) when it stops showing an app's dialogs. */
 export const DIALOG_LOOP_MESSAGE = "The app kept opening dialogs without a click in between, so the preview stopped showing them.";
@@ -220,11 +229,13 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
     sampleNote: o.smoke ? "" : PREVIEW_SAMPLE_NOTE,
   };
   const reach = `(${inScript(previewReach.toString())})(window, ${asJson(reachConfig)})`;
-  const preview = `(${inScript(bootAppPreview.toString())})(window, ${asJson(config)}, ${reach})`;
+  const together = o.together && !o.smoke ? `, (${inScript(bootTogether.toString())})(window, ${asJson({ channel, me: o.together, waitMs: TOGETHER_WAIT_MS })})` : "";
+  const preview = `(${inScript(bootAppPreview.toString())})(window, ${asJson(config)}, ${reach}${together})`;
   const pointer = o.point && !o.smoke ? `\n(${inScript(bootPointer.toString())})(window, ${asJson({ channel })});` : "";
   const words = o.words && !o.smoke ? `\n(${inScript(bootWords.toString())})(window, ${asJson({ channel, max: MAX_WORDS })});` : "";
   const look = o.look && !o.smoke ? `\n(${inScript(bootLook.toString())})(window, ${asJson({ channel })});` : "";
   const where = o.where && !o.smoke ? `\n(${inScript(bootWhere.toString())})(window, ${asJson({ channel, max: MAX_MARKS, stops: MAX_STOPS })});` : "";
+  const spots = o.spots && !o.smoke ? `\n(${inScript(bootSpots.toString())})(window, ${asJson({ channel, max: MAX_SPOTS })});` : "";
   const watch = o.watch && !o.smoke ? `\n(${inScript(bootWatch.toString())})(window, ${asJson({ channel })});` : "";
   const pointAt = o.pointAt && !o.smoke
     ? `\n(${inScript(bootPointAt.toString())})(window, ${asJson({ channel })}, ${inScript(partWords.toString())}, ${inScript(readPointAt.toString())}, ${inScript(findParts.toString())});`
@@ -233,7 +244,7 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const screens = { channel, max: MAX_SCREENS, nameMax: MAX_SCREEN_NAME };
   const views = o.views && !o.smoke ? `\n(${inScript(bootViews.toString())})(window, ${asJson(screens)}, ${inScript(screenTabs.toString())});` : "";
   const shots = o.shots && !o.smoke ? `\n(${inScript(bootShots.toString())})(window, ${asJson({ ...screens, settle: SHOT_SETTLE_MS, wait: SHOT_WAIT_MS })}, ${inScript(screenTabs.toString())});` : "";
-  const boot = `${inScript(appBootSource(surfacesOf(page), page))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${watch}${pointAt}${fit}${views}${shots}`;
+  const boot = `${inScript(appBootSource(surfacesOf(page), page))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${spots}${watch}${pointAt}${fit}${views}${shots}`;
   return appPage(page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page)}\n<script>${boot}</script>\n`);
 }
 
@@ -255,7 +266,9 @@ export function appPage(page: string, head: string): string {
   const before = `${page.slice(0, cut)}${head}${page.slice(cut, script.start)}<script${script.module ? ' type="module"' : ""}>__mb.start(function(localStorage,sessionStorage,mini){\n`;
   // The model's script sat inside a <script> already, so it holds no closing tag of its own.
   const map = `{at:${lineAt(before, before.length)},from:${lineAt(page, script.bodyStart)}}`;
-  return `${before}${script.body}\n},${map})</script>${page.slice(script.end)}`;
+  // The blocks it calls (an edit form, a board, a calendar; app/blocks.ts), after its own lines so those keep their numbers.
+  const blocks = blocksFor(script.body);
+  return `${before}${script.body}\n${blocks ? `${blocks}\n` : ""}},${map})</script>${page.slice(script.end)}`;
 }
 
 /** 1-based line of offset `i` in `text`. */
@@ -266,10 +279,10 @@ const lines = (text: string) => text.split("\n").length - 1;
  * Serialised into an html app's preview after the runtime: storage, theme, and a guard against dialogs in a loop. Returns the
  * in-frame store, for `AppPreviewOptions.smoke`.
  */
-function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" | "dark"; channel: string; kv: Record<string, unknown>; notify: boolean; use?: boolean; uses: string[]; loop: string }, reach?: unknown) {
-  const mb = win.__mb as { kv(host: unknown, opts: { notify: boolean; reach?: unknown; use?: boolean; uses: string[] }): unknown; memory(seed: Record<string, unknown>, sampleUse?: unknown): unknown };
+function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" | "dark"; channel: string; kv: Record<string, unknown>; notify: boolean; use?: boolean; uses: string[]; loop: string }, reach?: unknown, share?: unknown) {
+  const mb = win.__mb as { kv(host: unknown, opts: { notify: boolean; reach?: unknown; use?: boolean; uses: string[] }): unknown; memory(seed: Record<string, unknown>, sampleUse?: unknown): object };
   const store = mb.memory(cfg.kv, (reach as { sampleUse?: unknown } | undefined)?.sampleUse);
-  mb.kv(store, { notify: cfg.notify, reach, use: cfg.use, uses: cfg.uses });
+  mb.kv(share ? { ...store, share } : store, { notify: cfg.notify, reach, use: cfg.use, uses: cfg.uses });
   const root = win.document.documentElement;
   const setTheme = (theme: "light" | "dark") => {
     root.classList.toggle("dark", theme === "dark");

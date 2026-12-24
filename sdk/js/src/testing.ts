@@ -24,7 +24,7 @@ export interface TestHostOptions extends TestCaller {
    * The app's `manifest.json`. Its `capabilities` become what the app declares, so a test fails when the worker uses one the
    * manifest leaves out. Without it the app is "Test app" and declares `storage.kv` and whatever `caps` answers.
    */
-  manifest?: { id?: string; name?: string; capabilities?: readonly { id: string }[] };
+  manifest?: { id?: string; name?: string; capabilities?: readonly { id: string; actions?: readonly string[] }[]; actions?: readonly { id: string }[] };
   /** Capability ids the app declares, in place of the manifest's list. */
   capabilities?: readonly string[];
   /** Capability ids the person has allowed. Default: every declared one. Change later with `grant` and `revoke`. */
@@ -219,7 +219,9 @@ function kvCall(store: Map<string, unknown>, workspace: string, op: string, a: u
 export function createTestHost(options: TestHostOptions = {}): TestHost {
   const appName = options.manifest?.name ?? "Test app";
   const handlers = options.caps ?? {};
-  const declared = new Set<string>(options.capabilities ?? options.manifest?.capabilities?.map((c) => c.id) ?? ["storage.kv", ...Object.keys(handlers)]);
+  const declared = new Set<string>(options.capabilities ?? options.manifest?.capabilities?.map((c) => c.id) ?? ["storage.kv", ...(options.actions ? ["actions.invoke"] : []), ...Object.keys(handlers)]);
+  const own = new Set(options.manifest?.actions?.map((a) => a.id));
+  const reach = options.capabilities ? undefined : options.manifest?.capabilities?.find((c) => c.id === "actions.invoke")?.actions;
   const granted = new Set<string>(options.grants ?? declared);
   const without = options.kvWithout ?? [];
   const defaults = {
@@ -270,6 +272,14 @@ export function createTestHost(options: TestHostOptions = {}): TestHost {
     return new MiniApiError("capability_not_granted", `${appName} has not been allowed to use ${capability}.`, 403);
   };
 
+  /** Another app's action needs `actions.invoke`, and one it lists when it lists `actions` (dispatch.rs `check_invoke_scope`). */
+  const checkInvoke = (action: string) => {
+    if (own.has(action)) return null;
+    const refused = check("actions.invoke");
+    if (refused || !reach || reach.some((p) => (p.startsWith("*.") ? action.endsWith(p.slice(1)) : p === action))) return refused;
+    return new MiniApiError("forbidden", `${appName} may only use some actions of other apps, and ${action} is not one of them.`, 403, { reason: "action_not_declared", action });
+  };
+
   const ctxFor = (caller: TestCaller = {}): WorkerCtx => {
     const context = caller.context ?? defaults.context;
     const task = caller.task ?? defaults.task;
@@ -292,6 +302,8 @@ export function createTestHost(options: TestHostOptions = {}): TestHost {
         invoked.push({ action, input, at: time });
         const handler = options.actions?.[action];
         if (!handler) throw new MiniApiError("not_found", `No installed app provides ${action} here.`, 404);
+        const refused = checkInvoke(action);
+        if (refused) throw refused;
         return (await handler(input, ctx)) as T;
       },
     };

@@ -16,7 +16,8 @@ import { shareableUrl } from "./walkthrough";
 export const TEAM_PAGES_ROOM = "team-pages";
 export const TEAM_PAGES_MAX = 200;
 export const WHY_MAX = 200;
-const TITLE_MAX = 200, NAME_MAX = 200, ID_MAX = 128;
+export const TITLE_MAX = 200;
+const NAME_MAX = 200, ID_MAX = 128;
 
 export interface Person { id: string; name: string }
 export interface TeamPage { v: 1; url: string; title: string; why?: string; at: number; by: Person }
@@ -77,10 +78,10 @@ export const cleanWhy = (s: string): string => laterTitle(s, "").slice(0, WHY_MA
 
 // ---------------------------------------------------------------- what is believed
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const isText = (v: unknown, max: number): v is string => typeof v === "string" && v.length <= max;
-const isPerson = (v: unknown): v is Person => isObj(v) && isText(v.id, ID_MAX) && v.id !== "" && isText(v.name, NAME_MAX);
-const isTime = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
+export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+export const isText = (v: unknown, max: number): v is string => typeof v === "string" && v.length <= max;
+export const isPerson = (v: unknown): v is Person => isObj(v) && isText(v.id, ID_MAX) && v.id !== "" && isText(v.name, NAME_MAX);
+export const isTime = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
 const PAGE_ID = /^p:[A-Za-z0-9_-]{4,64}$/;
 
 function isPage(v: unknown): v is TeamPage {
@@ -141,12 +142,12 @@ export const markedReads = (old: TeamReads | undefined, me: Person, id: string, 
 };
 
 export const teamPageName = (r: Pick<TeamPage, "title" | "url">): string => r.title || displayUrl(r.url) || r.url;
-/** "Read by Ben", "Read by Ben and Asha", "Read by Ben, Asha and 3 others". Empty when nobody has. */
-export function readersWords(readers: readonly Person[]): string {
-  const names = readers.map((p) => p.name || "Someone");
-  if (!names.length) return "";
-  if (names.length === 1) return `Read by ${names[0]}`;
-  if (names.length === 2) return `Read by ${names[0]} and ${names[1]}`;
-  if (names.length === 3) return `Read by ${names[0]}, ${names[1]} and ${names[2]}`;
-  return `Read by ${names[0]}, ${names[1]} and ${names.length - 2} others`;
+/** "Ben", "Ben and Asha", "Ben, Asha and Vic", "Ben, Asha and 3 others". Empty for nobody. */
+export function peopleWords(names: readonly string[]): string {
+  const [a = "", b, c] = names;
+  if (!b) return a;
+  if (!c) return `${a} and ${b}`;
+  return names.length === 3 ? `${a}, ${b} and ${c}` : `${a}, ${b} and ${names.length - 2} others`;
 }
+/** "Read by Ben and Asha". Empty when nobody has. */
+export const readersWords = (readers: readonly Person[]): string => (readers.length ? `Read by ${peopleWords(readers.map((p) => p.name || "Someone"))}` : "");

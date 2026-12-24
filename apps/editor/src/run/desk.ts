@@ -227,6 +227,8 @@ export function makeDesk(host: () => DeskHost) {
     /** What was run here before, the last one first. */
     before: async (): Promise<Remembered[]> => { await loadList(); return list ?? []; },
     project: () => host().project(),
+    /** Another run finished after this one, started in Terminal: its errors are the ones to look at now. The command stays, to run again. */
+    overtaken: () => { if (!isGoing(state.phase) && state.phase !== "idle") set({ phase: "idle", result: null, tail: [], note: "", exit: null, cut: false }); },
     /** Another workspace: nothing of the one that was left shows or runs again here. A running command goes on in Terminal. */
     leave: () => { turn++; press++; waiting = false; clearTimeout(timer); sessions.clear(); list = null; set({ ...START, said: state.said }); },
     close: () => { closed = true; turn++; press++; clearTimeout(timer); fns.clear(); },

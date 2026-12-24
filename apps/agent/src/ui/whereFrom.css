@@ -1,0 +1,46 @@
+/* "Where does this come from?" (WhereFrom.tsx): a panel by the selected words, or at the foot of the thread for a whole answer. */
+.ag-where { position: fixed; z-index: 35; /* style-ok: with the message menu it opens from */ width: min(400px, calc(100vw - var(--sp-4))); display: flex; flex-direction: column; box-sizing: border-box; border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); color: var(--ink); font-size: var(--fs-sm); outline: none; animation: mini-fade var(--dur-fast) var(--ease); }
+.ag-where[data-kind="answer"] { width: min(620px, calc(100vw - var(--sp-4))); }
+.ag-where:focus-visible { outline: 2px solid var(--focus-ring); }
+.wf-top { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-1) var(--sp-3); }
+.wf-top h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.wf-body { min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: 0 var(--sp-3) var(--sp-3); }
+.wf-body p, .wf-body ul, .wf-body blockquote, .wf-head { margin: 0; }
+.wf-body ul { list-style: none; padding: 0; width: 100%; }
+/* The words asked about, short enough that the passages stay in view. */
+.wf-claim { color: var(--ink2); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; padding-inline-start: var(--sp-2); border-inline-start: 2px solid var(--hair2); }
+.wf-body .wf-claim { flex: none; }
+.wf-say { line-height: 1.45; }
+.wf-line, .wf-foot { color: var(--muted); font-size: var(--fs-meta); line-height: 1.45; overflow-wrap: anywhere; }
+.wf-wait { display: flex; align-items: center; gap: var(--sp-2); padding-block: var(--sp-1); }
+.wf-head { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--ink2); padding-top: var(--sp-1); }
+.wf-hits { display: flex; flex-direction: column; gap: var(--sp-3); }
+.wf-hit { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
+.wf-from { width: 100%; display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-meta); }
+.wf-from > img, .wf-from > svg { flex: none; }
+.wf-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); }
+.wf-how { flex: none; margin-inline-start: auto; color: var(--muted); }
+.wf-words { width: 100%; box-sizing: border-box; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill2); color: var(--ink2); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-line; }
+.wf-words > mark { background: var(--agent-wash); color: var(--ink); font-weight: var(--fw-semibold); border-radius: var(--r-2xs); box-shadow: 0 0 0 1px var(--agent-line); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.wf-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); padding-top: var(--sp-05); }
+.wf-places { display: flex; flex-direction: column; gap: var(--sp-1); }
+.wf-places > li { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-meta); }
+.wf-places > li > .sources-row, .wf-places > li > span:not(.muted) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-places .muted { flex: none; }
+.wf-sentences { display: flex; flex-direction: column; gap: var(--sp-05); }
+.wf-sentence { display: flex; flex-direction: column; gap: var(--sp-1); }
+.wf-sentence > button { width: calc(100% + var(--sp-4)); margin-inline: calc(var(--sp-2) * -1); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; line-height: 1.45; text-align: start; overflow-wrap: anywhere; }
+.wf-sentence > button:hover, .wf-sentence > button[aria-expanded="true"] { background: var(--hover); }
+.wf-sentence > button:focus-visible, .wf-found > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.wf-sentence > .wf-line { margin-top: calc(var(--sp-2) * -1); padding-bottom: var(--sp-1); }
+.wf-sentence > .wf-hits { padding: var(--sp-05) 0 var(--sp-2); }
+.wf-found { width: 100%; }
+.wf-found > summary { cursor: pointer; padding: var(--sp-1) 0; border-radius: var(--r-sm); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--ink2); }
+.wf-foot { border-top: var(--bw) solid var(--hair); padding-top: var(--sp-2); width: 100%; }
+.wf-found > summary::marker { color: var(--muted); font-size: .8em; /* style-ok: the marker, by the size of its own line */ }
+/* The one sentence the person went to from the list. */
+::highlight(ag-where) { background-color: color-mix(in srgb, var(--agent) 26%, transparent); color: var(--ink); }
+:root[data-motion="reduced"] .ag-where { animation: none; }
+@media (prefers-reduced-motion: reduce) { .ag-where { animation: none; } }
+@media (pointer: coarse) { .wf-sentence > button, .wf-found > summary { min-height: 40px; } }
+@media (forced-colors: active) { .ag-where, .wf-words { border: 1px solid CanvasText; } }

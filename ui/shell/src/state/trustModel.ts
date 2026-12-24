@@ -6,6 +6,8 @@
 import type { ActionKind, ApprovalRequest, ContextsTree, Decision, RequestBind, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
 import { cardMasked, numberKind, numberMasked, numbersMasked } from "./stainNumber";
 import { mcpStart, type McpStart } from "./mcpConsentWords";
+import { askSentence, askingApp } from "./askWords";
+import { looksLikeSecret } from "./secretWords";
 
 // ---------------------------------------------------------------- types (spec 5.2)
 
@@ -289,8 +291,7 @@ export function middleEllipsis(s: string, max = 40): string {
   return `${t.slice(0, keep - tail)}…${t.slice(t.length - tail)}`;
 }
 
-const SECRET_RE = /\b(?:sk-[A-Za-z0-9_-]{16,}|sk_(?:live|test)_[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:pass(?:word|code)?|pin|otp|2fa|secret|token|api[ _-]?key)\b\s*[:=]/i;
-export const looksLikeSecret = (text: string): boolean => SECRET_RE.test(text);
+export { looksLikeSecret };
 export const SECRET_HIDDEN = "(looks like a secret, hidden)";
 /** A value for a cell or a preview: never a secret. */
 export const safeText = (text: string): string => (looksLikeSecret(text) ? SECRET_HIDDEN : text);
@@ -338,8 +339,11 @@ export const UNDO_TONE: Record<UndoState, "ok" | "warn" | "danger" | "neutral"> 
 /** An action on the person's own tabs (Browser: tidy tabs into groups) is about no one site. */
 export const isTabAction = (action?: string): boolean => /^browser\.tabs\./.test(action ?? "");
 
-/** The kind's words for the review dialog: a tab action is not "Open site". */
-export const kindTitleFor = (kind: ActionKind, action?: string): string => (kind === "site" && isTabAction(action) ? "Your tabs" : KIND_TITLE[kind]);
+/** Whether an edit is of a file: Files, the Editor, or a harness's own tool (which names no action). Any other app changes its own things. */
+const editsFile = (action?: string): boolean => !action || /^(?:files|editor|cap:|mcp)\b/.test(action) || !/\.v\d+$/.test(action);
+/** The kind's words for the review dialog: a tab action is not "Open site", and a new task on Board is not "Edit file". */
+export const kindTitleFor = (kind: ActionKind, action?: string): string =>
+  (kind === "site" && isTabAction(action) ? "Your tabs" : kind === "edit" && !editsFile(action) ? "Make a change" : KIND_TITLE[kind]);
 
 const tabUndo = (action: string): UndoCell | undefined => {
   if (!isTabAction(action)) return undefined;
@@ -425,7 +429,8 @@ function whoOf(r: Pick<ApprovalRequest, "actor" | "via">, appName?: string): App
   const a = (r.actor ?? { kind: "system" }) as ApprovalRequest["actor"];
   if (a.kind === "external") return { kind: "external", name: a.name || "An external agent" };
   if (a.kind === "agent") return { kind: r.via === "mcp" ? "external" : "agent", name: "Agent" };
-  if (a.kind === "app") return { kind: "app", name: appName ?? a.appId };
+  // The app that asks, never the one it asks (`detail.appName` is the action's own app).
+  if (a.kind === "app") return { kind: "app", name: askingApp(a.appId) };
   if (a.kind === "user") return { kind: "app", name: "You" };
   return { kind: "app", name: appName ?? "Mini" };
 }
@@ -728,18 +733,29 @@ function withPrimary(offers: Offer[]): Offer[] {
 }
 
 /**
+ * One own-network address, or one saved key sent to one server (`net.fetch`, crates/mini-host/src/net_ask.rs). The request names
+ * everything a yes covers, so the host offers Always at any risk, with no end and no place to pick: its own card decides.
+ */
+export const isNetAsk = (r: Pick<ApprovalRequest, "capability" | "action">): boolean =>
+  (r.capability === "net.fetch.local" || r.capability === "vault.send") && r.action === `cap:${r.capability}`;
+
+/**
  * The card to show. A host card is used as the host built it, except that offers are never wider than the matrix allows
  * for its kind and risk (the shell can only narrow), and a stain on the request flags it `stained` even if the host card did
  * not. Without one, the shell builds a card from what the request carries for the kinds whose cells it can state, and falls
  * back to `cardFromLegacy` for the rest.
  */
-export function cardFor(r: ApprovalRequest): ApprovalCard {
+export function cardFor(asked: ApprovalRequest): ApprovalCard {
+  // The asking app by name, not by id, wherever the card reads the summary (./askWords.ts).
+  const r = asked.actor?.kind === "app" ? { ...asked, summary: askSentence(asked) } : asked;
   const stain = stainOf(r);
-  const host = hostCard(r);
+  const built = hostCard(r);
+  const host = built && askedByApp(built, r);
   if (host) {
     const risk = displayedRisk(host.kind, maxRisk(host.risk, r.risk));
     const flags: CardFlag[] = stain && !host.flags.includes("stained") ? [...host.flags, "stained"] : host.flags;
     const card: ApprovalCard = { ...hostShown(host), risk, flags, ...(stain ? { stain } : {}) };
+    if (isNetAsk(r) && !stain) return { ...card, offers: card.offers.filter((o) => o.id !== "task") };
     return { ...card, offers: narrowHostOffers(card, risk) };
   }
   const kind = kindOf(r);
@@ -747,6 +763,18 @@ export function cardFor(r: ApprovalRequest): ApprovalCard {
   if (!stain) return card;
   const flags: CardFlag[] = card.flags.includes("stained") ? card.flags : [...card.flags, "stained"];
   return { ...card, flags, stain, offers: withPrimary(card.offers.filter((o) => o.id === "once" || o.id === "deny")) };
+}
+
+/**
+ * A host card for a request another app raised. The host names the action's own app as who asks (`who_of` in card.rs reads
+ * `detail.appName`), so the asker is named here from the request's actor, which the host vouches for. A title that only repeats
+ * the action's says who wants what instead ("Check-ins wants to add a task to your Board: “…”"); one the host worded itself
+ * ("Send an email to …") stays, and so does every cell.
+ */
+function askedByApp(c: ApprovalCard, r: ApprovalRequest): ApprovalCard {
+  if (r.actor?.kind !== "app") return c;
+  const title = r.kind === "action" && r.summary && c.title === c.what.text ? safeText(r.summary) : c.title;
+  return { ...c, title, who: whoOf(r) };
 }
 
 /** A host cell as the card shows it (`numbersMasked`): the host already cut it, so only what it kept can be masked. */
@@ -961,12 +989,13 @@ export function guestBadge(c: Pick<ApprovalCard, "who" | "via">): string | undef
 
 /**
  * Whether a compact surface (a toast, the island, the menu bar) may allow once in place: a card whose cells are all known,
- * risk below high, a once offer, nothing blocked or flagged (spec 5.11).
+ * risk below high, a once offer, nothing blocked or flagged (spec 5.11). Where the lasting yes leads (an own-network address, asked
+ * about once), once in place would ask again at every call, so the full card is shown.
  */
 export function inPlace(c: ApprovalCard): boolean {
   if (c.risk === "high" || c.blocked || c.flags.length) return false;
   if ([c.what, c.where, c.cost, c.undo].some((x) => x.unknown)) return false;
-  return c.offers.some((o) => o.id === "once");
+  return c.offers.some((o) => o.id === "once") && !c.offers.some((o) => o.id === "always" && o.primary);
 }
 
 /** Cells as a screen reader hears them (spec 5.10). */
@@ -1135,6 +1164,14 @@ export function sentenceFor(l: { decision: TrustLine["decision"]; who: string; k
   if (l.kind === "connect" && l.action === "connect" && l.decision === "allow") return `Let ${l.who} connect as a guest`;
   const pane = /^([a-z0-9_-]+)\.\*$/i.exec(l.action);
   if (l.kind === "guest" && pane && l.decision === "allow") return `Let ${l.who} edit in ${pane[1].charAt(0).toUpperCase()}${pane[1].slice(1)}`;
+  // One own-network address, or a saved key to one server (net_ask.rs): the place is what the yes is about.
+  const at = l.whereLabel === "Anywhere" ? "" : l.whereLabel;
+  const can = l.decision === "ask" ? "can " : "";
+  if (l.action === "cap:vault.send") {
+    const named = /^(\S+) \((“.+”)\)$/u.exec(at);
+    return `${lead} ${l.who} ${can}send ${named ? `your saved ${named[2]} to ${named[1]}` : `a saved key or password${at && ` to ${at}`}`}`;
+  }
+  if (l.action === "cap:net.fetch.local") return `${lead} ${l.who} ${can}reach ${at || "addresses"} on your own network`;
   const obj = objectOf(l.action);
   const verb = l.kind === "other" || obj.startsWith("anything") ? (obj.startsWith("anything") ? `do ${obj}` : `use ${obj}`) : `${VERB[l.kind]} (${obj})`;
   // "Anywhere" is said by the place chip beside the sentence; the sentence names a place only when there is one.

@@ -98,6 +98,9 @@ pub struct ShellMirror {
     pub status_items: Vec<Value>,
     #[serde(default)]
     pub presenting: bool,
+    /// The team's items on show, for the person's own agent (`portal.api` `openItems`). Never part of what a phone is sent.
+    #[serde(default, skip_serializing)]
+    pub shared: Vec<Value>,
     pub follow_host_apps: Option<bool>,
     pub updated_at: Option<i64>,
 }
@@ -240,6 +243,17 @@ impl Default for Hub {
 }
 
 impl Hub {
+    /// The team's items Mini's own window shows, or None when no window has said anything lately.
+    pub(crate) fn shared_on_show(&self, now: i64) -> Option<Vec<Value>> {
+        let shell = self.shell.lock().unwrap_or_else(|e| e.into_inner());
+        shell.as_ref().filter(|m| m.updated_at.is_some() && m.is_fresh(now)).map(|m| m.shared.clone())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn show_for_test(&self, shared: Vec<Value>, at: i64) {
+        *self.shell.lock().unwrap() = Some(ShellMirror { shared, updated_at: Some(at), ..Default::default() });
+    }
+
     /// Take this after subscribing to the bus so new updates can reach the stream immediately.
     pub(crate) fn state_reader(&self) -> StateReader<'_> {
         self.state_readers.fetch_add(1, Ordering::AcqRel);
@@ -4059,7 +4073,8 @@ mod tests {
         let mirror = json!({
             "activeAppId": "dev.mini.notes",
             "focusedItemId": "p1",
-            "openViews": [{ "id": "p1", "appId": "dev.mini.notes", "viewId": "main", "slot": "pane", "focused": true }]
+            "openViews": [{ "id": "p1", "appId": "dev.mini.notes", "viewId": "main", "slot": "pane", "focused": true }],
+            "shared": [{ "app": "dev.mini.notes", "view": "main", "key": "n1", "title": "Only for my agent", "account": "a", "org": "o", "workspace": "a/w" }]
         });
         let snapshot = || async {
             client
@@ -4080,7 +4095,10 @@ mod tests {
         // PUT then DELETE: the host shell's copy is gone and the snapshot falls back to the stored layout.
         assert_eq!(send(client.put(&shell_state).json(&mirror), host_tok).await, 200);
         assert_eq!(snapshot().await["shell"]["activeAppId"], "dev.mini.notes");
+        assert_eq!(host.state.remote.shared_on_show(now_ms()).unwrap()[0]["key"], "n1");
+        assert!(!snapshot().await.to_string().contains("Only for my agent"), "what a phone is sent does not hold it");
         assert_eq!(send(client.delete(&shell_state), host_tok).await, 200);
+        assert!(host.state.remote.shared_on_show(now_ms()).is_none());
         let snap = snapshot().await;
         assert_ne!(snap["shell"]["activeAppId"], "dev.mini.notes");
         assert_eq!(snap["shell"]["openViews"], json!([]));

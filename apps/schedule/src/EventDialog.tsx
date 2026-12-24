@@ -3,7 +3,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CollabConflictError, openLinksLabel } from "@mini/sdk";
-import { Button, Checkbox, Dialog, Disclosure, ErrorNote, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
+import { Button, Checkbox, Dialog, Disclosure, ErrorNote, Field, Icon, IconButton, MenuItem, Popover, Segmented, Select, TextArea } from "@mini/kit";
 import { countProblem, dateInput, endsNextDay, eventOf, everyProblem, minuteOfInput, timeInput, untilProblem, type Draft, type Visibility } from "./form";
 import { shortLength } from "./lengths";
 import { oneOf, shiftDate } from "./oneDate";
@@ -11,6 +11,8 @@ import { endBefore, fromDate } from "./laterDates";
 import { meetingLinks, type MeetingLinks } from "./meetingLinks";
 import type { EndEarly } from "./endEarly";
 import { useEndEarly } from "./EndEarlyNote";
+import { OriginLine } from "./OriginLine";
+import type { AppHere, Origin } from "./origin";
 import { escapeIsDialogs } from "./TalkView";
 import { openLinksMessage, type OpenedLinks } from "./openLinks";
 import { KINDS, KIND_ICON, KIND_LABEL, DAY_MINUTES, LIMITS, MINUTE, REPEATS, REPEAT_LABEL, REPEAT_UNIT, addDays, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isJoinLink, minuteOfDay, type Person, type ScheduleEvent, type Span } from "./model";
@@ -76,6 +78,8 @@ export interface EventDialogProps {
   asksFirst?: boolean;
   /** What to talk about (TalkView.tsx), above the form too and saved at once, like the answers. */
   talk?: ComponentChildren;
+  /** "Have things ready" (BringList.tsx, Labs), above the form too: only this person's, and saved at once. */
+  bring?: ComponentChildren;
   /** What Only me means here, and the choice to share when this person is busy (BusyView.tsx). Left out, nothing is shared. */
   onlyMeNote?: ComponentChildren;
   /** "Find a time" (Labs), or without it who shares that they are busy then: what to show for the people on the event. `pick` fills in the date, the start and the end. */
@@ -90,9 +94,21 @@ export interface EventDialogProps {
   notesFor?: ((changed: boolean) => ComponentChildren) | undefined;
   /** "Ask which time suits" (WhichTimeView.tsx): leave the form for it, with what it holds. Left out where nobody can be asked. */
   onAskTimes?: ((draft: Draft) => void) | undefined;
-  /** What the time was set aside for in another app: the words, its title there, and what opens it. */
-  about?: { said: string; title: string; open: () => void; /** How the task stands ("Fit my tasks", Labs). */ more?: ComponentChildren } | undefined;
+  /** What the time was set aside for in another app: the words, its title there and what opens it (left out where `more` lists several), and how it stands ("Fit my tasks", Labs). */
+  about?: { said: string; title?: string; open?: () => void; more?: ComponentChildren } | undefined;
+  /** What the date and the times were read from, when another app sent words and not a time. Gone once they are changed. */
+  said?: string | undefined;
+  /** The apps here, for the name of the one an event came from. */
+  apps?: AppHere[] | null;
+  /** Opens the thing the event was made from. */
+  onOpenOrigin?: (origin: Origin) => void;
+  /** What it was made from can go beside a meeting that is there already ("Have things ready", Labs): asks which, with the form as it is. */
+  onReadyThere?: ((draft: Draft) => void) | undefined;
+  /** "Send to…": the event as the form shows it, to an app the person picks. */
+  onSend?: ((value: ScheduleEvent) => void) | undefined;
 }
+/** The dialog's More menu, in pixels. */
+const MORE_WIDTH = 220;
 
 const KIND_ITEMS = KINDS.map((k) => ({ value: k, label: <span class="kind-item"><Icon name={KIND_ICON[k]} size={12} />{KIND_LABEL[k]}</span> }));
 const REPEAT_OPTIONS = REPEATS.map((r) => ({ value: r, label: REPEAT_LABEL[r] }));
@@ -118,7 +134,7 @@ const hasExtras = (d: Draft): boolean =>
   d.repeat !== "none" || !!d.people.trim() || !!d.link.trim() || d.live || !!d.notes.trim();
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, linksTogether, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, talk, onlyMeNote, finder, elsewhere, early, blank, notesFor, onAskTimes, about }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, linksTogether, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, talk, bring, onlyMeNote, finder, elsewhere, early, blank, notesFor, onAskTimes, about, said, apps = null, onOpenOrigin, onReadyThere, onSend }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is. Or from that date on: then it is that of a series starting there.
   const [which, setWhich] = useState<Which>("all");
@@ -179,7 +195,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
   }, [confirming, discard]);
   // The answers stand above the form. Someone who came to change the event still starts in its title. (The dialog has placed focus by now.)
   useEffect(() => {
-    if ((replies || talk) && !asksFirst) form.current?.querySelector<HTMLElement>("input:not(:disabled)")?.focus({ preventScroll: true });
+    if ((replies || talk || bring) && !asksFirst) form.current?.querySelector<HTMLElement>("input:not(:disabled)")?.focus({ preventScroll: true });
   }, []);
   const active = useRef(true);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
@@ -396,6 +412,24 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
   const finding = finder && !readOnly && value && value.attendees.length > 0
     ? finder(value, (span) => patch({ date: dateInput(span.start), start: timeInput(span.start), end: timeInput(span.end) }), series && draft.repeat !== "none") : null;
 
+  // More: what can be done with an event that is already there. It closes back onto its button.
+  const [moreAt, setMoreAt] = useState<{ x: number; y: number } | null>(null);
+  const moreWrap = useRef<HTMLSpanElement>(null);
+  const closeMore = () => { setMoreAt(null); moreWrap.current?.querySelector("button")?.focus({ preventScroll: true }); };
+  const sendable = value && !clockError && !eventProblem(value) ? value : base;
+  const more = (onDuplicate || onSend && sendable) && <span class="more-wrap" ref={moreWrap}>
+    <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreAt} disabled={busy !== null} onClick={(e) => {
+      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      setMoreAt(moreAt ? null : { x: r.left, y: r.top - 4 });
+    }} />
+    {moreAt && <Popover x={moreAt.x} y={moreAt.y} up width={MORE_WIDTH} label="More" onClose={closeMore}>
+      {onDuplicate && <MenuItem icon="copy" onClick={() => { closeMore(); duplicate(); }}>Duplicate</MenuItem>}
+      {onSend && sendable && <MenuItem icon="send" onClick={() => { closeMore(); onSend(sendable); }}>Send to…</MenuItem>}
+    </Popover>}
+  </span>;
+  // What was read from the text is said while the form still holds it.
+  const stillSaid = said && draft.date === initial.date && draft.start === initial.start && draft.end === initial.end ? said : undefined;
+
   const notesId = useId(), timesId = useId(), askId = useId();
   // Show the already-open shared notes as readable text, not an editor. A role change must not present a private draft as shared.
   const showSharedNotes = readOnly && sharedEvent && mode === "edit" && draft.notes === openingDraft.current.notes && !!draft.notes.trim();
@@ -418,10 +452,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
           <span class="confirm" id={askId}>Discard unsaved changes to this event?</span>
           <button ref={keep} type="button" class="btn" aria-describedby={askId} onClick={() => settleDiscard(discard, false)}>Keep editing</button>
           <Button kind="danger" onClick={() => settleDiscard(discard, true)}>Discard draft</Button>
-        </> : readOnly ? <>
-          {onDuplicate && <><Button kind="ghost" icon="copy" onClick={duplicate}>Duplicate</Button><span class="grow" /></>}
-          <Button onClick={dismiss}>Close</Button>
-        </> : confirming ? (
+        </> : readOnly ? <>{more}<span class="grow" /><Button onClick={dismiss}>Close</Button></> : confirming ? (
           <>
             <span class={`confirm${series ? " which" : ""}`} id={askId}>
               {series ? (hasEarlier ? `Delete only ${occurrence ?? "this one"}, this and every later one, or every time it happens?` : `Delete only ${occurrence ?? "this one"}, or every time it happens?`)
@@ -435,7 +466,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
         ) : (
           <>
             {onDelete && <Button kind="ghost" icon="trash" onClick={() => { if (active.current && !writing.current && !composing.current && !currentDiscard.current) setDeleteReview(true); }} disabled={busy !== null}>Delete</Button>}
-            {onDuplicate && <Button kind="ghost" icon="copy" onClick={duplicate} disabled={busy !== null}>Duplicate</Button>}
+            {more}
             <span class="grow" />
             <Button onClick={dismiss} disabled={busy !== null}>Cancel</Button>
             <Button kind="primary" onClick={() => void save()} disabled={busy !== null}>{busy === "save" ? "Saving…" : mode === "new" ? "Create event" : "Save"}</Button>
@@ -445,6 +476,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
     >
       {replies}
       {talk}
+      {bring}
       <form ref={form} class="event-form"
         onFocusCapture={e => { if (e.target instanceof HTMLElement) lastField.current = e.target; }}
         onCompositionStart={() => { composing.current = true; }}
@@ -473,11 +505,15 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
           {/* No autofocus attribute: the kit's Dialog already focuses the first field, and browsers refuse the attribute
               inside an app's frame (it is cross-origin to the shell) with a console error. */}
           <Field label="Title" value={draft.title} onInput={(title) => patch({ title })} placeholder="What is it?" error={titleProblem} disabled={readOnly} name="schedule-title" />
+          {/* After the title, so the title keeps the first focus. */}
+          {draft.from && <OriginLine origin={draft.from} apps={apps} beside={draft.title} shared={!audience.startsWith("Only")} onOpen={(o) => onOpenOrigin?.(o)}
+            onRemove={readOnly ? undefined : () => { patch({ from: undefined }); form.current?.querySelector("input")?.focus(); }} />}
+          {draft.from && onReadyThere && <p class="when-said ask-times">Is there a meeting for it already? <button type="button" onClick={() => onReadyThere(currentDraft.current)}>Have it ready there</button></p>}
           <div class="kind-row">
             <span class="lbl" id="schedule-kind">Kind</span>
             {readOnly
               ? <span class="kind-item"><Icon name={KIND_ICON[draft.kind]} size={12} />{KIND_LABEL[draft.kind]}</span>
-              : <Segmented label="Kind" items={KIND_ITEMS} value={draft.kind} onChange={(kind) => patch({ kind })} />}
+              : <Segmented kind="choice" label="Kind" items={KIND_ITEMS} value={draft.kind} onChange={(kind) => patch({ kind })} />}
           </div>
           {readOnly && selectedOccurrence && <section aria-label="This date" class="when-said" role="status">
             {selectedOccurrence === "unavailable" ? "This date’s time can’t be confirmed here." :
@@ -485,7 +521,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
           </section>}
           {canOnly && <div class="kind-row">
             <span class="lbl">Change</span>
-            <Segmented label="Change" value={which} onChange={choose}
+            <Segmented kind="choice" label="Change" value={which} onChange={choose}
               items={[{ value: "all" as Which, label: "Every time" }, ...(onwards ? [{ value: "later" as Which, label: "This and later" }] : []), { value: "one" as Which, label: `Only ${occurrence ?? "this date"}` }]} />
             {/* The date below is the first day of the series, which is often long before the day that was pressed. */}
             <p class="when-said">{later ? `The dates before ${occurrence ?? "this one"} stay as they are.${replies ? " Everyone is asked again whether they are coming." : ""}`
@@ -497,13 +533,14 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
             <Field label="Ends" type="time" value={draft.end} onInput={(end) => { ending.settle(); patch({ end }); }} disabled={readOnly} hint={endHint} invalid={timesRefused} describedBy={timesId} />
           </div>
           {when && <p class="when-said" aria-live="polite">{when}</p>}
+          {stillSaid && <p class="when-said">{stillSaid}</p>}
           {when && value && elsewhere && <p class="when-said">{elsewhere(value)}{draft.repeat !== "none" ? ", on its first day" : ""}</p>}
           {ending.note}
           {onAskTimes && when && draft.visibility === "everyone" && draft.repeat === "none" && (
             <p class="when-said ask-times">Not sure when? <button type="button" onClick={() => onAskTimes(currentDraft.current)}>Ask which time suits</button></p>
           )}
           {!moreOpen && finding}
-          {about && <p class="when-said about-line">{about.said} <button type="button" class="about-open" onClick={about.open}>{about.title}</button></p>}
+          {about && <p class="when-said about-line">{about.said}{about.open && <> <button type="button" class="about-open" onClick={about.open}>{about.title}</button></>}</p>}
           {about?.more}
           {savedTiming && draft.visibility === initial.visibility && <section aria-label="Saved timing changes" class="when-said" role="status">
             {savedTiming === "unavailable" ? <p>The latest saved time can’t be confirmed here.</p> : <>
@@ -518,7 +555,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
               <span class="lbl">Who can see it</span>
               {readOnly
                 ? <span class="kind-item"><Icon name={draft.visibility === "me" ? "lock" : "users"} size={12} />{draft.visibility === "me" ? "Only me" : "Everyone here"}</span>
-                : <Segmented label="Who can see it" items={VISIBILITY_ITEMS} value={draft.visibility} onChange={(visibility) => patch({ visibility })} />}
+                : <Segmented kind="choice" label="Who can see it" items={VISIBILITY_ITEMS} value={draft.visibility} onChange={(visibility) => patch({ visibility })} />}
               {/* "Everyone here" needs no sentence: the dialog's sub line already names who can see it. */}
               {draft.visibility === "me" && (onlyMeNote ?? <p class="when-said">Stays on this device. It is not shared and not synced to anyone.</p>)}
             </div>

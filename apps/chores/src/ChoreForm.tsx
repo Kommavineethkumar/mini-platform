@@ -1,16 +1,17 @@
 // Adding a chore, and changing one. The optional fields wait under "More details", open when one of them is filled in.
 import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, NumberField, Segmented, Select, TextArea } from "@mini/kit";
-import { useState } from "preact/hooks";
-import { parseRhythm, type ChoreRow } from "./core";
+import { useRef, useState } from "preact/hooks";
+import { parseRhythm, type ChoreFields, type ChoreRow } from "./core";
 import { addDays, MONTHS, type Unit } from "./days";
 import type { Idea } from "./ideas";
+import { onEnter } from "./parts";
 import { explain } from "./useChores";
 
 export interface FormValues { name: string; rhythm: string; place: string; notes: string; months: number[]; lastDone?: string }
 type Last = "unknown" | "today" | "date";
 const PLACES_SHOWN = 6;
 
-export function ChoreForm({ row, idea, sub, places, today, onSave, onClose }: { row?: ChoreRow; idea?: Idea; /** Who sees it, for a shared one. */ sub?: string; places: readonly string[]; today: string; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
+export function ChoreForm({ row, idea, sub, places, today, onSave, onClose }: { row?: ChoreRow; idea?: Idea; /** Who sees it, for a shared one. */ sub?: string; places: readonly string[]; today: string; /** `changed`: only what the person changed, for a chore that others change too. */ onSave: (v: FormValues, changed: ChoreFields) => Promise<void>; onClose: () => void }) {
   const from: Partial<ChoreRow> & { name: string; every: number; unit: Unit } = row ?? (idea ? { ...idea, ...parseRhythm(idea.rhythm) } : { name: "", every: 1, unit: "month" });
   const [name, setName] = useState(from.name);
   const [every, setEvery] = useState<number | null>(from.every);
@@ -20,16 +21,19 @@ export function ChoreForm({ row, idea, sub, places, today, onSave, onClose }: { 
   const [place, setPlace] = useState(from.place ?? "");
   const [notes, setNotes] = useState(from.notes ?? "");
   const [months, setMonths] = useState<number[]>(from.months ?? []);
+  const [start] = useState({ name, rhythm: `${every} ${unit}`, place, notes, months });
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(""), [nameError, setNameError] = useState("");
+  const form = useRef<HTMLFormElement>(null);
 
   async function save() {
     if (busy) return;
-    if (!name.trim()) { setError("Give the chore a name, like “Change the water filter”."); return; }
+    if (!name.trim()) { setNameError("Give the chore a name, like “Change the water filter”."); form.current?.querySelector("input")?.focus(); return; }
     if (every === null) { setError("Say how often, as a number of days, weeks, months or years."); return; }
     setBusy(true); setError("");
     try {
-      await onSave({ name, rhythm: `${every} ${unit}`, place, notes, months, ...(row ? {} : { lastDone: last === "date" ? date : last }) });
+      const v = { name, rhythm: `${every} ${unit}`, place, notes, months };
+      await onSave({ ...v, ...(row ? {} : { lastDone: last === "date" ? date : last }) }, Object.fromEntries(Object.entries(v).filter(([k, x]) => String(x) !== String(start[k as keyof typeof start]))));
     } catch (e) { setError(explain(e)); setBusy(false); }
   }
   const flip = (m: number) => setMonths((all) => (all.includes(m) ? all.filter((x) => x !== m) : [...all, m].sort((a, b) => a - b)));
@@ -38,19 +42,19 @@ export function ChoreForm({ row, idea, sub, places, today, onSave, onClose }: { 
   return (
     <Dialog title={row ? "Edit chore" : "Add chore"} sub={sub} width={440} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{row ? "Save changes" : "Add chore"}</BusyButton></>}>
-      <form class="ch-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <Field label="What needs doing" value={name} onInput={setName} placeholder="Change the water filter" onEnter={() => void save()} autoFocus />
+      <form ref={form} class="ch-form" onSubmit={(e) => e.preventDefault()} onKeyDown={onEnter(() => void save())}>
+        <Field label="What needs doing" value={name} error={nameError || undefined} onInput={(v) => { setName(v); setNameError(""); }} placeholder="Change the water filter" autoFocus />
         <fieldset class="ch-field">
           <legend class="lbl">How often</legend>
           <div class="ch-every">
             <span aria-hidden="true">Every</span>
-            <NumberField ariaLabel="Every how many" value={every} onInput={setEvery} min={1} max={365} steppers width={84} />
+            <NumberField ariaLabel="Every how many" value={every} onInput={setEvery} min={1} max={365} steppers width={84} invalid={!!error && every === null} describedBy="ch-says" />
             <Select ariaLabel="Days, weeks, months or years" value={unit} onChange={setUnit} width={112}
               options={(["day", "week", "month", "year"] as const).map((u) => ({ value: u, label: every === 1 ? u : `${u}s` }))} />
           </div>
         </fieldset>
         {!row && <div class="ch-field">
-          <span class="lbl" id="ch-last">Last done</span>
+          <span class="lbl" aria-hidden="true">Last done</span>
           <Segmented kind="choice" label="Last done" value={last} onChange={setLast} items={[{ value: "unknown", label: "I don't know" }, { value: "today", label: "Today" }, { value: "date", label: "Earlier" }]} />
           {last === "date" ? <DateField ariaLabel="The day it was last done" value={date} max={today} onInput={setDate} width={170} />
             : <p class="hint">{last === "today" ? "The next date counts from today." : "It starts under Due, as not done yet."}</p>}
@@ -58,18 +62,18 @@ export function ChoreForm({ row, idea, sub, places, today, onSave, onClose }: { 
         <Disclosure title="More details" defaultOpen={!!(from.place || from.notes || from.months)}>
           <div class="ch-form">
             <div class="ch-field">
-              <Field label="Place or group" value={place} onInput={setPlace} placeholder="Kitchen" onEnter={() => void save()} />
+              <Field label="Place or group" value={place} onInput={setPlace} placeholder="Kitchen" />
               {known.length > 0 && <ChipGroup label="Places you use">{known.map((p) => <Chip key={p} size="sm" onClick={() => setPlace(p)}>{p}</Chip>)}</ChipGroup>}
             </div>
             <TextArea label="Notes" value={notes} onInput={setNotes} rows={3} placeholder="Part number, how to do it" />
             <fieldset class="ch-field">
               <legend class="lbl">Only in these months</legend>
-              <ChipGroup label="Only in these months" class="ch-months">{MONTHS.map((m, i) => <Chip key={m} size="sm" pressed={months.includes(i + 1)} label={m} onClick={() => flip(i + 1)}>{m.slice(0, 3)}</Chip>)}</ChipGroup>
+              <ChipGroup class="ch-months">{MONTHS.map((m, i) => <Chip key={m} size="sm" pressed={months.includes(i + 1)} label={m} onClick={() => flip(i + 1)}>{m.slice(0, 3)}</Chip>)}</ChipGroup>
               <p class="hint">Leave them all off for a chore you do all year.</p>
             </fieldset>
           </div>
         </Disclosure>
-        <ErrorNote error={error} />
+        <ErrorNote id="ch-says" error={error} />
       </form>
     </Dialog>
   );

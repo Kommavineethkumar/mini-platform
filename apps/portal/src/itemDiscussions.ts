@@ -22,7 +22,8 @@ const LINKS_MS = 30;
 const SETTLE_MS = 1_200;
 
 type Channel = Pick<Conversation, "kind" | "open" | "title" | "scope">;
-type Place = Extract<Conversation["scope"], { kind: "workspace" | "project" }>;
+/** The workspace or project an item is in. */
+export type Place = Extract<Conversation["scope"], { kind: "workspace" | "project" }>;
 
 /** The item a channel is about, or null. Only an open channel counts: anyone can give a channel of their own such a title. */
 export function itemRefOf(c: Channel): (DiscussionRef & { place: Place }) | null {
@@ -46,11 +47,30 @@ export function itemsIn(room: unknown): ReadonlyMap<string, SharedItem> {
   return out;
 }
 
-export interface AppHere { name: string; on: boolean }
+export interface AppHere { name: string; on: boolean; /** The view it opens with, where the list says so. */ view?: string }
+/** The view an app opens with, from its manifest: "main", or its first when none is called that. */
+function viewOf(manifest: unknown): string | undefined {
+  const views = isObj(manifest) && Array.isArray(manifest.views) ? manifest.views : [];
+  const ids = views.flatMap((v) => (isObj(v) && typeof v.id === "string" && /^[\w.-]{1,64}$/.test(v.id) ? [v.id] : []));
+  return ids.includes("main") ? "main" : ids[0];
+}
 /** The apps of a workspace by id, or null for an answer that is no list. */
 export function appsIn(raw: unknown): ReadonlyMap<string, AppHere> | null {
   if (!Array.isArray(raw)) return null;
-  return new Map(raw.flatMap((a): [string, AppHere][] => (isObj(a) && typeof a.id === "string" ? [[a.id, { name: typeof a.name === "string" ? a.name.trim().slice(0, 80) : "", on: a.enabled !== false }]] : [])));
+  return new Map(raw.flatMap((a): [string, AppHere][] => {
+    if (!isObj(a) || typeof a.id !== "string") return [];
+    const view = viewOf(a.manifest);
+    return [[a.id, { name: typeof a.name === "string" ? a.name.trim().slice(0, 80) : "", on: a.enabled !== false, ...(view ? { view } : {}) }]];
+  }));
+}
+
+/** An item's title when it is a name for people, or null when it reads as one of Mini's own channel titles. */
+export const nameOfItem = (title: string): string | null => (conversationWords(title) === null ? title : null);
+
+/** What an app is called in a workspace or project, and why nothing opens in it there; `off` is null when it can, or when that is not known yet. */
+export function appAt(appId: string, apps: ReadonlyMap<string, AppHere> | null | undefined, where: Place["kind"]): { app: string; off: string | null } {
+  const here = apps?.get(appId), app = here?.name || appWords(appId);
+  return { app, off: apps && !here ? `${app} is not installed in this ${where}` : here && !here.on ? `${app} is turned off in this ${where}` : null };
 }
 
 /** What is known of a workspace or project; null for what could not be read yet. */
@@ -74,12 +94,8 @@ export function aboutChannel(c: Channel, known: Known | undefined): About | null
   const ref = itemRefOf(c);
   if (!ref) return null;
   const item = known?.items?.get(c.title ?? ""), key = ref.key ?? item?.key ?? null;
-  const here = known?.apps?.get(ref.appId), app = here?.name || appWords(ref.appId);
-  // A name that itself reads as one of Mini's own titles is no name for a person.
-  const name = item && conversationWords(item.title) === null ? item.title : null;
-  const where = ref.place.kind;
-  const closed = known?.apps && !here ? `${app} is not installed in this ${where}, so this item cannot be opened here.`
-    : here && !here.on ? `${app} is turned off in this ${where}, so this item cannot be opened here.`
+  const { app, off } = appAt(ref.appId, known?.apps, ref.place.kind), name = item ? nameOfItem(item.title) : null;
+  const closed = off ? `${off}, so this item cannot be opened here.`
     : !key && known?.items ? "Mini cannot tell which item this is about, so it cannot be opened from here." : null;
   return { appId: ref.appId, key, name, app, closed, place: ref.place };
 }
@@ -102,13 +118,13 @@ export function titleRefusal(title: string): string | null {
 }
 
 /** Open the item in its app, in the workspace or project it is in. Mini says so when the app is not there. */
-export function openItem(s: Pick<Session, "account" | "org">, a: About): void {
+export function openItem(s: Pick<Session, "account" | "org">, a: Pick<About, "appId" | "key" | "place">): void {
   if (!a.key) return;
   const p = a.place;
   mini.shared.openItem({ app: a.appId, key: a.key, context: boardContext(s.account, s.org.id, p.kind === "project" ? p.workspaceId : p.id, p.kind === "project" ? p.id : null) });
 }
 
-const placeId = (p: Place): string => `${p.kind}/${p.id}`;
+export const placeId = (p: Place): string => `${p.kind}/${p.id}`;
 
 // ---------------------------------------------------------------- links to items
 
@@ -127,7 +143,7 @@ export function linkPlace(s: Orgs, l: ItemLink): { org: string; place: Place } |
 /** What a link is called here. The name is the index's or the shelf's, each checked; the link itself brings none. */
 export function linkWords(l: ItemLink, known: Known | undefined): { words: string; label: string } {
   const at = discussionTitle(l.app, l.key), item = known?.items?.get(at) ?? known?.shelf?.get(at);
-  return itemLinkWords(item && conversationWords(item.title) === null ? item.title : null, known?.apps?.get(l.app)?.name || appWords(l.app));
+  return itemLinkWords(item ? nameOfItem(item.title) : null, known?.apps?.get(l.app)?.name || appWords(l.app), l.key);
 }
 
 /** Open what a link names, in the workspace or project it is in. Answers why not when that is none of this person's. */

@@ -8,19 +8,27 @@ const isDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
 /** Another day's plan begins looking here. */
 const MORNING = 9;
 
-/** Whether an hour from `start` runs into one already on the plan. */
-const taken = (hours: readonly Row[], start: number, except?: string) => hours.some(h => {
+/** Something that takes time, in ms: an event as day/read.ts reads it from Schedule. */
+export interface Span { start: number; end: number }
+export const overlapsHour = (start: number, e: Span): boolean => e.start < start + HOUR_MS && e.end > start;
+/** The hour already on the plan that an hour from `start` runs into. */
+export const plannedAt = (hours: readonly Row[], start: number, except?: string): Row | undefined => hours.find(h => {
   const at = h.id === except ? null : hourStart(h);
   return at !== null && Math.abs(at - start) < HOUR_MS;
 });
 
-/** The first full hour of `date` with nothing on it: from the next one today, from 09:00 on another day. Null when the day has none left. */
-export function freeTime(hours: readonly Row[], date: string, now: Date, except?: string): string | null {
+/**
+ * The first full hour of `date` with nothing on it, neither an hour of the plan (but `except`, the one being moved) nor one of
+ * `events`: from the next one today, from 09:00 on another day, or from the time `from`. Null when the day has none left.
+ */
+export function freeTime(hours: readonly Row[], date: string, now: Date, { except, events = [], from }: { except?: string; events?: readonly Span[]; from?: string } = {}): string | null {
   if (!isDay(date)) return null;
-  const first = date === dayOf(now) ? now.getHours() + (now.getMinutes() || now.getSeconds() ? 1 : 0) : MORNING;
+  const [fromHour = 0, fromMinute = 0] = (from ?? "").split(":").map(Number);
+  const asked = from ? fromHour + (fromMinute ? 1 : 0) : null;
+  const first = date === dayOf(now) ? Math.max(now.getHours() + (now.getMinutes() || now.getSeconds() ? 1 : 0), asked ?? 0) : asked ?? MORNING;
   for (let h = first; h < 24; h++) {
-    const time = `${pad(h)}:00`;
-    if (!taken(hours, new Date(`${date}T${time}:00`).getTime(), except)) return time;
+    const time = `${pad(h)}:00`, start = new Date(`${date}T${time}:00`).getTime();
+    if (!plannedAt(hours, start, except) && !events.some(e => overlapsHour(start, e))) return time;
   }
   return null;
 }
@@ -29,7 +37,7 @@ export function freeTime(hours: readonly Row[], date: string, now: Date, except?
 export function lastPlan(hours: readonly Row[], now: Date): { date: string; hours: Row[] } | null {
   const today = dayOf(now), clock = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
   const date = hours.reduce((best, h) => (typeof h.date === "string" && isDay(h.date) && h.date < today && h.date > best ? h.date : best), "");
-  const again = hours.filter(h => h.date === date && String(h.startTime ?? "") > clock && !taken(hours, new Date(`${today}T${String(h.startTime)}:00`).getTime()))
+  const again = hours.filter(h => h.date === date && String(h.startTime ?? "") > clock && !plannedAt(hours, new Date(`${today}T${String(h.startTime)}:00`).getTime()))
     .sort((a, b) => String(a.startTime).localeCompare(String(b.startTime)));
   return date && again.length ? { date, hours: again } : null;
 }

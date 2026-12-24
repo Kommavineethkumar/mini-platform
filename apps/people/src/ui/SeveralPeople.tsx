@@ -1,9 +1,11 @@
 // Several people at once: how many, who, and what can be done with all of them. Beside the list it takes the page's place; in
 // one column it is a bar under the list. Adding a tag is the one main button. Everything here can be undone in one step.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, Button, BusyButton, Chip, ChipGroup, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { Button, BusyButton, Chip, ChipGroup, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { fold } from "../core/keys";
 import { LIMITS } from "../types";
+import { Face } from "./Photo";
+import { TheirTimes } from "./TheirTime";
 import type { Picks } from "./usePicks";
 import { type CopyKind, namesInSight, oneEach } from "./several";
 import { knownTags, peopleSaid, shownName, tagsOf } from "./words";
@@ -91,18 +93,19 @@ export function SeveralPeople({ picks, shown, hiddenBy, tags, bar, onTag, onCopy
       {bar ? (
         <section class="pp-several-bar" ref={root} aria-label="Selected people">
           <div class="pp-several-head"><h2 class="num">{title}</h2>{more}<IconButton icon="x" label="Stop selecting" onClick={onClose} /></div>
-          {who}{note}{acts}
+          {who}{note}<TheirTimes people={picked} brief />{acts}
         </section>
       ) : (
         <div class="pp-page pp-several" ref={root}>
           <header class="pp-page-head"><span class="pp-back"><IconButton icon="x" label="Stop selecting" onClick={onClose} /></span><h1 class="num">{title}</h1></header>
           {n > 0 && (
             <div class="pp-faces" aria-hidden="true">
-              {names.slice(0, FACES).map((name, i) => <span key={picked[i]?.id}><Avatar name={name} size={40} /></span>)}
+              {names.slice(0, FACES).map((name, i) => <span key={picked[i]?.id}><Face name={name} size={40} photo={picked[i]?.photo} /></span>)}
               {n > FACES && <span class="pp-faces-more num">+{n - FACES}</span>}
             </div>
           )}
           {who}{note}{acts}
+          <TheirTimes people={picked} brief={false} />
         </div>
       )}
       {open?.what === "tag" && (

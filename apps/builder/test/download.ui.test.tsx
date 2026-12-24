@@ -72,8 +72,8 @@ describe("Download a copy", () => {
     expect(files).toEqual([]);
     expect(toast()).toBe("Couldn't download team-tally.minipkgThe app is too large to save.");
     await press("Download");
+    await vi.waitFor(() => expect(toast()).toContain("Downloaded team-tally.minipkg"), 5000);
     expect(root.querySelectorAll(".mini-toast")).toHaveLength(1);
-    expect(toast()).toContain("Downloaded team-tally.minipkg");
   });
 
   it("does not come up again after the person has been to Start", async () => {

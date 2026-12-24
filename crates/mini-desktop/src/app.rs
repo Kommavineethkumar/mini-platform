@@ -10,6 +10,7 @@ use crate::magnet;
 use crate::native::{MainView, MakeIpc, Native, NativeNote, Notify, PopClosed, Reply};
 use crate::native::{MenubarAsk, MENUBAR_WINDOW};
 use crate::registry::{Registry, MAIN_WINDOW};
+use crate::unsaved::{self, Unsaved};
 use crate::window_state::{EnvironmentId, MonitorRect, WindowState, MIN_HEIGHT, MIN_WIDTH};
 use crate::{scripts, DesktopOptions};
 use anyhow::Context as _;
@@ -199,6 +200,32 @@ fn push_magnet(native: &Native, pushes: impl IntoIterator<Item = magnet::Push>) 
     }
 }
 
+/// Whether a window's close button closes it now. With changes in it that are not saved, its shell asks first (`closeWindow`).
+fn may_close(native: &Native, unsaved: &mut Unsaved, id: &str) -> bool {
+    match unsaved.close(id, Instant::now()) {
+        unsaved::Close::Now => true,
+        unsaved::Close::Ask => {
+            native.run_in_shell_of(id, &scripts::shell_command_script("closeWindow"));
+            false
+        }
+        unsaved::Close::Wait => false,
+    }
+}
+
+/// Whether Quit quits now. Each window with changes in it that are not saved is shown and asks first (`quitUnsaved`), one at a time.
+fn may_quit(native: &Native, unsaved: &mut Unsaved) -> bool {
+    unsaved.only(|id| native.has_window(id));
+    match unsaved.quit(Instant::now()) {
+        (unsaved::Close::Ask, Some(id)) => {
+            native.focus_window(&id);
+            native.run_in_shell_of(&id, &scripts::shell_command_script("quitUnsaved"));
+            false
+        }
+        (unsaved::Close::Wait, _) => false,
+        _ => true,
+    }
+}
+
 /// A window is gone (closed, or the main window hidden): end a magnetic offer it was part of, and fail the transfers
 /// that were on their way to it.
 fn window_gone(native: &Native, magnet: &mut magnet::Tracker, pending: &mut PendingSends, id: &str) {
@@ -279,6 +306,8 @@ pub(crate) enum UserEvent {
     TrayPopover { x: f64, y: f64, w: f64, h: f64 },
     /// The picture of the screen the menu bar window asked for was taken, or there is none.
     ScreenPicture(crate::screen_picture::Want, crate::screen_picture::Outcome),
+    /// The file dialog the menu bar window asked for closed: the first of [`crate::menubar_files::answers`], then one for each file.
+    MenubarFiles(serde_json::Value),
     /// The host's active workspace changed (`context.changed`): swap the pop-out windows to that workspace's.
     WorkspaceChanged(String),
     /// The OS memory pressure settled at a new level: at Warning or worse, hidden auxiliary webviews go at once.
@@ -937,6 +966,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     let mut menu = crate::platform::SystemMenu::default();
     let mut magnet_state = magnet::Tracker::default();
     let mut pending_sends = PendingSends::default();
+    let mut unsaved = Unsaved::default();
     let mut shortcuts: Option<crate::shortcuts::Shortcuts> = None;
     let mut next_tick = Instant::now() + TICK;
     // Fledge: a standalone app was seen open in this run (the engine may end once the last one closes).
@@ -1218,6 +1248,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         }
                         ShellIpc::WebviewSlide { from_x, to_x, duration_ms, hold } => native.slide_pages_in_window(&win, from_x, to_x, duration_ms, hold),
                         ShellIpc::Window(WindowOp::Title(t)) => native.set_window_title(&win, &t),
+                        ShellIpc::Window(WindowOp::Unsaved(on)) => unsaved.set(&win, on),
                         ShellIpc::Window(WindowOp::Float(on)) => native.set_pop_float(&win, on),
                         ShellIpc::Window(WindowOp::FullScreen(on)) => native.set_full_screen(&win, on),
                         ShellIpc::Window(WindowOp::PageKeyboard(instance)) => native.focus_page_of(&win, &instance),
@@ -1325,11 +1356,11 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         // Only the menu bar window may ask for a picture of the screen, one press at a time.
                         ShellIpc::MenubarPicture { want } if win == crate::native::MENUBAR_WINDOW => {
                             use crate::screen_picture::{self as picture, Outcome};
-                            if !picture::offered().contains(&want) {
+                            if !native.pictures_offered().contains(&want) {
                                 native.answer_picture(want, &Outcome::Failed);
                             } else if !picture::ask_permission() {
                                 native.answer_picture(want, &Outcome::NotAllowed);
-                            } else if let Some(screen) = native.hide_for_picture(target) {
+                            } else if let Some(screen) = native.step_aside(target) {
                                 let tx = proxy.clone();
                                 picture::take(want, screen, move |outcome| {
                                     let _ = tx.send_event(UserEvent::ScreenPicture(want, outcome));
@@ -1340,7 +1371,23 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                             native.hide_menubar();
                             crate::screen_picture::open_permission_settings();
                         }
-                        ShellIpc::MenubarPicture { .. } | ShellIpc::MenubarPictureSettings => tracing::debug!(%win, "a picture asked for by a window that is not the menu bar's"),
+                        // Labs is the main window's to speak for.
+                        ShellIpc::MenubarPictureLab { on } if win == crate::registry::MAIN_WINDOW => native.set_picture_lab(on),
+                        ShellIpc::MenubarPictureLab { .. } => tracing::debug!(%win, "the switch for screen pictures from a window that is not the main one"),
+                        ShellIpc::MenubarFiles if win == crate::native::MENUBAR_WINDOW => {
+                            if native.step_aside(target).is_some() {
+                                let tx = proxy.clone();
+                                crate::picker::pick_alone(Box::new(move |paths| {
+                                    // Read off the main thread: a file may be on a slow disk or a network drive.
+                                    std::thread::spawn(move || {
+                                        for answer in crate::menubar_files::answers(&paths) {
+                                            let _ = tx.send_event(UserEvent::MenubarFiles(answer));
+                                        }
+                                    });
+                                }));
+                            }
+                        }
+                        ShellIpc::MenubarPicture { .. } | ShellIpc::MenubarPictureSettings | ShellIpc::MenubarFiles => tracing::debug!(%win, "a picture or files asked for by a window that is not the menu bar's"),
                         // Only the island's own page shapes the island.
                         ShellIpc::IslandReady if win == crate::native::ISLAND_WINDOW => native.push_island_state(),
                         ShellIpc::IslandExpand { expanded } if win == crate::native::ISLAND_WINDOW => native.set_island_expanded(expanded),
@@ -1560,6 +1607,8 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         native.close_inspector(&id);
                     } else if native.is_aux(&id) {
                         native.hide_aux(&id);
+                    } else if !may_close(&native, &mut unsaved, &id) {
+                        // Its shell asks, and closes the window on the person's press.
                     } else if close_pop_window(&mut native, &mut bgrt, &proxy, &delivery, &id).is_some() {
                         window_gone(&native, &mut magnet_state, &mut pending_sends, &id);
                     }
@@ -1576,6 +1625,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 }
                 crate::notifications::report_windows(&delivery, native.main_visible(), native.pop_count(), false);
             }
+            Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } if native.window_id_of(window_id) == Some(MAIN_WINDOW) && !may_close(&native, &mut unsaved, MAIN_WINDOW) => {}
             Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } if native.window_id_of(window_id) == Some(MAIN_WINDOW) => {
                 match bgrt.close_main(&mut native) {
                     CloseDecision::Quit => {
@@ -1589,6 +1639,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             // The person quit Mini: it ends, or, while standalone apps use its engine, it steps back. Its pop-outs close the
             // way their close buttons close them, the main window hides (its place saved as a quit saves it), the Dock icon
             // goes, and the engine stays until the last standalone app has closed.
+            Event::UserEvent(UserEvent::UserQuit) if !may_quit(&native, &mut unsaved) => {}
             Event::UserEvent(UserEvent::UserQuit) => {
                 let standalone = bgrt.standalone();
                 match background::user_quit(standalone) {
@@ -1679,6 +1730,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 }
             }
             Event::UserEvent(UserEvent::ScreenPicture(want, outcome)) => native.picture_taken(target, want, &outcome),
+            Event::UserEvent(UserEvent::MenubarFiles(answer)) => native.files_picked(target, &answer),
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
                 if let Some((n, over)) = wakes.note(Instant::now()) {
                     tracing::debug!(timer_wakes = n, secs = over.as_secs(), "main-thread timer wake-ups");

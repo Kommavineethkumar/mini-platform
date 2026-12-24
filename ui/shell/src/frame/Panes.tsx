@@ -39,6 +39,8 @@ import { layoutMode, modeInfo, setLayoutMode } from "../state/layoutMode";
 import { surfaceAppFor, type LayoutMode } from "../state/layoutModeModel";
 import { tabDrag, setTabDrag } from "../state/tabDrag";
 import { tabDropRequest, type TabDropTarget } from "../state/tabDrop";
+import { handPages, pageTakers, pagesOfDrag, pointInView, TAKE_ICON, TAKE_WORDS } from "../state/pageTakers";
+import type { PagesInto } from "@mini/types/pageDrop";
 import { skinTarget } from "../state/stageModeModel";
 import { appSlotsOf } from "../state/launcherArrange";
 import { occlude } from "../state/occlusion";
@@ -59,7 +61,7 @@ import { SeamReach } from "./SeamReach";
 import { CablePorts } from "./CablePorts";
 import { paneNameGestures } from "./useShellGestures";
 import { CableLayer } from "./CableLayer";
-import { externalPaneDrag, externalPaneHover, lastAttached, paneDropHint } from "./sidebar/dnd";
+import { externalPaneDrag, externalPaneHover, lastAttached, paneDropHint, sbDragAll } from "./sidebar/dnd";
 import { CorePage } from "./CorePage";
 import { isOtherItem } from "../state/otherWorkspaceModel";
 import { OtherWorkspacePane } from "./OtherWorkspacePane";
@@ -493,6 +495,24 @@ function TabDropZone({ target, label }: { target: TabDropTarget; label: string }
     }}>{label}</div>;
 }
 
+const TakeWords = ({ into }: { into: PagesInto | undefined }) => (into ? <span class="take-words"><Icon name={TAKE_ICON[into]} size={16} />{TAKE_WORDS[into]}</span> : null);
+
+/** Over a pane whose app takes pages (state/pageTakers.ts): the tab stays open where it is, and its page goes into what the pane shows. */
+function PageDropZone({ item }: { item: ViewItem }) {
+  const [hot, setHot] = useState(false);
+  const into = pageTakers.value.get(item.id);
+  if (!into) return null;
+  return <div role="presentation" class={`tab-drop-zone take${hot ? " hot" : ""}`} data-tab-drop={TAKE_WORDS[into]}
+    onDragOver={(e) => { if (!tabDrag.value) return; e.preventDefault(); e.stopPropagation(); setHot(true); if (e.dataTransfer) e.dataTransfer.dropEffect = "move"; }}
+    onDragLeave={() => setHot(false)}
+    onDrop={(e) => {
+      e.preventDefault(); e.stopPropagation();
+      const tab = tabDrag.value, pages = pagesOfDrag(tab, sbDragAll.value);
+      setTabDrag(null); setHot(false);
+      if (tab && pages.length) void handPages(item, pages, { source: tab.sourceInstance, at: pointInView(item.id, e.clientX, e.clientY) });
+    }}><TakeWords into={into} /></div>;
+}
+
 // ---------------------------------------------------------------- the grid
 /**
  * The grid's tracks for `l` showing `n` columns: one `fr` track per column slot (empty slots take the average weight)
@@ -900,6 +920,9 @@ export function Panes() {
   const xh = (key: string) => (externalPaneHover.value === key ? " hot" : "");
   const extInsert = extOn && !sparse && cols.length > 0 && cols.length < Math.min(3, maxPanes.value);
   const extDock = !!extApp && appSlotsOf(extApp).includes("dock");
+  // A tab may go into what a pane shows (state/pageTakers.ts) instead of beside it or in its place. None for a private tab.
+  const carriesPage = !!tabDrag.value && pageTakers.value.size > 0 && pagesOfDrag(tabDrag.value, sbDragAll.value).length > 0;
+  const takes = (it: ViewItem | null | undefined): it is ViewItem => carriesPage && !!it && it.id !== tabDrag.value?.sourceInstance && pageTakers.value.has(it.id);
   const colPos = (i: number) => (vis < 2 ? undefined : i === 0 ? "first" as const : i >= vis - 1 ? "last" as const : "mid" as const);
   // The slot of the Agent panel when it sits clear on the plane (agentPlane.ts); the pane and grip before it are marked here, and
   // styles.css only acts on them while that pane really is clear.
@@ -973,17 +996,20 @@ export function Panes() {
           onDblClick={() => setLayout(setDockHeight(layout.value, dockFor(dock.appId)))}><span class="grip-hit" aria-hidden="true" /></div>
       )}
 
-      {tabDrag.value && Array.from({ length: vis }, (_, i) => {
+      {/* Not under the slots of a row out of the sidebar, which say the same places in their own words. */}
+      {tabDrag.value && !extOn && Array.from({ length: vis }, (_, i) => {
         const drag = tabDrag.value;
         const item = slots[i];
         const full = allCols.length >= 3;
         const canTransfer = Boolean(drag && item && item.appId === drag.appId && item.id !== drag.sourceInstance);
         return <div key={`tab-${i}`} class="tab-drop-panel" style={place(i)}>
           <TabDropZone target={full ? { window: true } : { index: i }} label={full ? "New Window" : "Left Split"} />
-          {canTransfer && item ? <TabDropZone target={{ instance: item.id }} label="Move tab here" /> : <div class="tab-drop-spacer" />}
+          {canTransfer && item ? <TabDropZone target={{ instance: item.id }} label="Move tab here" /> : takes(item) ? <PageDropZone item={item} /> : <div class="tab-drop-spacer" />}
           <TabDropZone target={full ? { window: true } : { index: i + 1 }} label={full ? "New Window" : "Right Split"} />
         </div>;
       })}
+
+      {tabDrag.value && !extOn && takes(dock) && <div class="tab-drop-panel" style={dockStyle}><PageDropZone item={dock} /></div>}
 
       <SnapTicks />
 
@@ -1039,9 +1065,12 @@ export function Panes() {
           {Array.from({ length: vis }, (_, i) => i).flatMap((i) => {
             if (!slots[i]) return cols.length === 0 && n === 1 ? [] : [<div key={`xs${i}`} class={`zone xz${xh(`slot:${i}`)}`} data-drop={`slot:${i}`} data-pos={colPos(i)} style={place(i)} aria-hidden="true">Place in Slot {i + 1}</div>];
             const last = i === vis - 1;
+            const into = takes(slots[i]) ? pageTakers.value.get(slots[i]?.id ?? "") : undefined;
             const out = [
-              <div key={`xw${i}`} class={`zone xz${xh(`swap:${i}`)}`} data-drop={`swap:${i}`} data-pos={extInsert ? undefined : colPos(i)} style={{ ...place(i), marginLeft: extInsert && i === 0 ? "26%" : 0, marginRight: extInsert ? "26%" : 0 }} aria-hidden="true">Replace {nameOf(i)}</div>,
+              <div key={`xw${i}`} class={`zone xz${into ? " under-take" : ""}${xh(`swap:${i}`)}`} data-drop={`swap:${i}`} data-pos={extInsert ? undefined : colPos(i)} style={{ ...place(i), marginLeft: extInsert && i === 0 ? "26%" : 0, marginRight: extInsert ? "26%" : 0 }} aria-hidden="true">Replace {nameOf(i)}</div>,
             ];
+            // Above "Replace", which keeps the middle of the pane as it was.
+            if (into) out.push(<div key={`xt${i}`} class={`zone xz take${xh(`take:${i}`)}`} data-drop={`take:${i}`} style={{ ...place(i), marginLeft: extInsert && i === 0 ? "26%" : 0, marginRight: extInsert ? "26%" : 0 }} aria-hidden="true"><TakeWords into={into} /></div>);
             if (extInsert && i === 0) out.push(<div key="xi0" class={`zone xz ins-x${xh("insert:0")}`} data-drop="insert:0" style={{ ...place(i), justifySelf: "start", width: "24%" }} aria-hidden="true">Left</div>);
             if (extInsert) out.push(<div key={`xi${i + 1}`} class={`zone xz ins-x${xh(`insert:${i + 1}`)}`} data-drop={`insert:${i + 1}`} style={{ ...place(i), justifySelf: "end", width: "24%" }} aria-hidden="true">{last ? "Right" : "Between"}</div>);
             return out;
@@ -1050,6 +1079,7 @@ export function Panes() {
             <div class={`zone xz${xh("dock")}`} data-drop="dock" aria-hidden="true"
               style={dock ? { ...dockStyle, zIndex: 48 } : { gridColumn: "1 / -1", gridRow: 1, alignSelf: "end", height: "24%", margin: 0, zIndex: 48 }}>Bottom dock</div>
           )}
+          {takes(dock) && <div class={`zone xz take${xh("take:dock")}`} data-drop="take:dock" aria-hidden="true" style={{ ...dockStyle, zIndex: 49 /* style-ok: one above the dock zones it lies on (48) */ }}><TakeWords into={pageTakers.value.get(dock.id)} /></div>}
           <div class={`tear-rim${xh("tear")}`} aria-hidden="true">
             {rims.map((r) => <i key={r} data-rim={r} data-drop="tear" />)}
           </div>

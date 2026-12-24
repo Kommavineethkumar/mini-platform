@@ -4,7 +4,8 @@ import * as api from "../portal";
 import { isForbidden, toPortalError } from "../host";
 import { Async, EmptyState, Page, Who, useResource } from "../kitx";
 import { useSession } from "../session";
-import { ROLE_LABEL, canOpenSection } from "../perms";
+import { ROLE_LABEL, can, canOpenSection } from "../perms";
+import { jointToDecide, pendingDevices } from "../approvalsQueue";
 import { bare, firstName, greeting, plural } from "../util";
 import { PackageIcon } from "../PackageIcon";
 import { ago } from "@mini/kit";
@@ -16,12 +17,14 @@ import { memberNews, snapshotIcon, snapshotLabel, snapshotWhere } from "../colla
 import { AccessNotices } from "./AccessNotices";
 import { isNeededTask } from "../whatNeedsMe";
 import { CollaborationInbox, type InboxLayoutProps } from "./CollaborationInbox";
+import { Elsewhere } from "./Elsewhere";
 import { OutsideMail } from "./FederationSettings";
 import { openBoard } from "./Projects";
 import { PolicyYouCanRead, usePolicyReadSwitch } from "./PolicyRead";
 import { FloorOnHome } from "./Floor";
 import { Fold } from "../fold";
 import { GaveOut } from "./GaveOut";
+import { WithYourTeams } from "./TeamItems";
 
 /** Who Home greets: the first name, or the whole name when the first word is the organisation's ("Acme Admin" in Acme), so it never reads as greeting the company. */
 export function greetName(name: string | undefined, email: string | undefined, orgName: string): string {
@@ -90,9 +93,10 @@ export function Home() {
   return <CollaborationInbox layout={HomeContent} />;
 }
 
-// Home, top to bottom: the greeting, "Needs you" (one list: approvals, decisions, due tasks and the inbox), "Your work",
-// "Your workspaces and projects", then "More on Home": one closed fold holding the rest (apps, shared, team skills,
-// news, the catalog and outside mail), which opens by itself when something in it failed or a workspace was chosen.
+// Home, top to bottom: the greeting, "Needs you" (one list: approvals, decisions, due tasks and the inbox), "In your
+// other organisations" (only when something waits there), "Your work", "Work you gave out", "With your teams", "Your
+// workspaces and projects", then "More on Home": one closed fold holding the rest (apps, shared, team skills, news,
+// the catalog and outside mail), which opens by itself when something in it failed or a workspace was chosen.
 function HomeContent({ needs }: InboxLayoutProps) {
   const s = useSession();
   const org = bare(s.org.id);
@@ -156,9 +160,14 @@ function HomeContent({ needs }: InboxLayoutProps) {
   const canApprove = canOpenSection("approvals", s.role, s.isOperator);
   const waiting = useResource(async () => {
     if (!canApprove) return undefined;
-    const [agent, listings] = await Promise.all([api.agentRequests(org, "pending"), api.pendingListings(org)]);
-    return agent.length + listings.length;
-  }, [org, canApprove], false, ["catalog"]);
+    // The same kinds the Approvals page lists. A kind that cannot be read is left out, as it is there.
+    const some = async <T,>(read: Promise<T[]>): Promise<T[]> => { try { return await read; } catch { return []; } };
+    const [agent, listings, devices, joint, project] = await Promise.all([
+      api.agentRequests(org, "pending"), api.pendingListings(org),
+      can(s.role, "members.manage") ? some(api.devices(org)) : [], some(api.jointRuns(s.account, org)), some(api.projectAccessToDecide(org, s.account)),
+    ]);
+    return agent.length + listings.length + pendingDevices(devices, true).length + jointToDecide(joint).length + project.length;
+  }, [org, canApprove, s.account, s.role], false, ["catalog", "members"]);
   // Policy you can read (Labs): the same published policy, as sentences.
   const readable = usePolicyReadSwitch();
   const appsScope = JSON.stringify([s.account, s.me.user.id, org, wsId, workspaceUnavailable]);
@@ -220,13 +229,14 @@ function HomeContent({ needs }: InboxLayoutProps) {
         tasks: tasks.data, dueTaskCheck: tasks.error ? "unavailable" : tasks.loading ? "checking" : undefined,
         today, approvals: canApprove ? waiting.data : undefined, onApprovals: canApprove ? () => s.go("approvals") : undefined,
       })}
+      <Elsewhere ready={!tasks.loading && !waiting.loading && !effective.loading && !catalog.loading} />
 
-      <Section title="Your work" sub={visibleWork.data ? `${work.open} open` : undefined} right={<Button size="sm" icon="kanban" onClick={() => s.go("projects")}>All projects</Button>}>
+      <Section title="Your work" sub={visibleWork.data && work.open > 0 ? `${work.open} open` : undefined} right={<Button size="sm" icon="kanban" onClick={() => s.go("projects")}>All projects</Button>}>
         <Async res={visibleWork} rows={3}>
           {() => (
             <div aria-live="polite">
-              {work.open === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Nothing is assigned to you. Tasks people give you on a board show up here.</div>
-                : later.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Everything assigned to you is due this week or overdue. It is listed under Needs you.</div> : (
+              {work.open === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Nothing is assigned to you.</div>
+                : later.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>All of it is under Needs you.</div> : (
                 <ul class="portal-list" aria-label="Your next tasks">
                   {later.map((t) => (
                     <li key={t.id} class="portal-row">
@@ -248,6 +258,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
       </Section>
 
       <GaveOut today={today} />
+      <WithYourTeams />
 
       <Section title="Your workspaces and projects" sub={wsList.length ? `${wsList.length}` : undefined}>
         {wsList.length === 0 ? <EmptyState icon="layers" title="No workspaces yet" sub="You have not been added to a workspace. Ask an admin to add you from Members or Workspaces." /> : (

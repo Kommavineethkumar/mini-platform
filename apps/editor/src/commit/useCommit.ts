@@ -13,7 +13,7 @@ const GIT_CAP = "host.git";
 const SETTLE_MS = 300;
 
 /** The person's ticks and the file they were on, kept while the view is closed, for the workspace they are in. */
-export interface ViewMemory { ticks: Ticks; at: string | null }
+export interface ViewMemory { ticks: Ticks; at: string | null; /** Opens with the keyboard in the message. */ write?: boolean }
 
 export interface CommitView {
   on: boolean;
@@ -25,6 +25,8 @@ export interface CommitView {
   /** Folders with changed files, to follow with the open files' own. */
   folders: string[];
   show(): void;
+  /** The view with the keyboard in the message: what was looked at goes on to the commit. */
+  write(): void;
   /** Put the view away, for something else that was asked for. */
   leave(): void;
   /** Something changed on disk. */
@@ -110,7 +112,8 @@ export function useCommit(side: EditorSide & { taken: boolean; covered: boolean;
   const onRef = useRef(on);
   onRef.current = on;
   const show = useCallback(() => { if (onRef.current) setOpen(true); }, []), leave = useCallback(() => setOpen(false), []);
-  return { on, open: shown, host, memory: memory.current, marks: running ? marked.marks : undefined, folders: running ? marked.folders : NONE, show, leave, look: running ? look : nothing };
+  const write = useCallback(() => { memory.current.write = true; show(); }, [show]);
+  return { on, open: shown, host, memory: memory.current, marks: running ? marked.marks : undefined, folders: running ? marked.folders : NONE, show, write, leave, look: running ? look : nothing };
 }
 const NONE: string[] = [];
 const nothing = () => {};

@@ -254,3 +254,13 @@ it("beside Only what changed, Wrap up and Look closer: a waiting tile is not com
   expect([calm("a"), calm("c")]).toEqual([null, "same"]);
   expect(root.querySelector(".calm-line")?.textContent).toMatch(/^No changes seen/);
 });
+
+it("Edit widget takes the keyboard when it opens: a panel of choices, not a menu without rows", async () => {
+  await mount({ settings: {} });
+  await edit(true);
+  await press("Edit widget one");
+  const panel = document.querySelector('[data-testid="edit-widget"]')?.closest<HTMLElement>(".mini-menu");
+  expect(panel?.getAttribute("role")).toBe("dialog");
+  await settle();
+  expect(panel?.contains(document.activeElement)).toBe(true);
+});

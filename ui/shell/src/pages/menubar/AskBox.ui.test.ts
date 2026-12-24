@@ -7,6 +7,7 @@ import type { GlanceAskTo } from "../../state/glanceChat";
 import { GLANCE_FILES_MAX, GLANCE_PASTE_LONG } from "../../state/glanceFiles";
 import * as presenter from "../../state/glancePresenter";
 import { ATTACH_WORDS, attachCopied, type Attachment } from "./attach";
+import { filesPending, forgetPickedFiles, receiveMenubarFiles } from "../../state/pickedFiles";
 import { forgetPicture, pictureOffers, picturePending, receiveMenubarPicture } from "../../state/screenPicture";
 import { AskBox } from "./AskBox";
 
@@ -151,9 +152,9 @@ describe("a picture of the screen, with a message to Mini", () => {
     await mount();
     expect(button("Add what you copied")).toBeNull();
     await press(button("Add to your message"));
-    expect(items().map((x) => x.textContent?.trim())).toEqual(["What you copied", "Picture of a window", "Picture of part of the screen", "Picture of the whole screen"]);
+    expect(items().map((x) => x.textContent?.trim())).toEqual(["Files", "What you copied", "Picture of a window", "Picture of part of the screen", "Picture of the whole screen"]);
     expect(sentToDesktop).toEqual([]);
-    await press(items()[2]);
+    await press(items()[3]);
     expect(sentToDesktop).toEqual(['{"type":"menubar.picture","what":"area"}']);
     expect(items()).toEqual([]);
   });
@@ -196,10 +197,108 @@ describe("a picture of the screen, with a message to Mini", () => {
     expect(root.querySelector("[role='alert']")?.textContent).toBe(ATTACH_WORDS.screen);
   });
 
-  it("where no picture can be taken, the box has the plain copy button", async () => {
+  it("where no picture can be taken, the + has files and the last copy; outside the desktop app there is only the copy button", async () => {
     pictureOffers.value = [];
+    await mount();
+    await press(button("Add to your message"));
+    expect(items().map((x) => x.textContent?.trim())).toEqual(["Files", "What you copied"]);
+    await act(() => render(null, root));
+    delete (window as { ipc?: unknown }).ipc;
     await mount();
     expect(button("Add what you copied")).not.toBeNull();
     expect(button("Add to your message")).toBeNull();
+  });
+});
+
+describe("files, with a message to Mini", () => {
+  const drop = async (files: File[], items: unknown[] = []) => {
+    const at = (type: string) => { const e = new Event(type, { bubbles: true, cancelable: true }); Object.defineProperty(e, "dataTransfer", { value: { types: ["Files"], files, items } }); return e; };
+    // Let go beside the box, not on it.
+    const over = at("dragover"), let_go = at("drop");
+    await act(() => { document.body.dispatchEvent(over); });
+    const lit = root.querySelector(".mb-ask")?.hasAttribute("data-over");
+    await act(() => { document.body.dispatchEvent(let_go); });
+    await wait(); await wait();
+    return { lit, kept: over.defaultPrevented && let_go.defaultPrevented };
+  };
+  const text = (name: string, body = "Hello") => new File([body], name);
+  const err = () => root.querySelector(".mb-err")?.textContent ?? "";
+  const notes = () => [...root.querySelectorAll(".mb-file-s")].map((x) => x.textContent);
+  const settle = async (ok: () => boolean) => { for (let i = 0; i < 100 && !ok(); i++) await wait(); };
+
+  it("several dropped anywhere on the window wait in the order they came, and their words go with the message", async () => {
+    await mount("notes");
+    expect(await drop([text("plan.md", "# Plan"), text("data.csv", "a,b\n1,2")])).toEqual({ lit: true, kept: true });
+    await settle(() => chips().length === 2);
+    expect(chips()).toEqual(["plan.md", "data.csv"]);
+    expect(notes()).toEqual(["6 characters", "7 characters"]);
+    expect(root.querySelector("form")?.getAttribute("data-mode")).toBe("agent");
+    expect(root.querySelector(".mb-ask")?.hasAttribute("data-over")).toBe(false);
+    expect(box().placeholder).toBe("What should Mini do with them?");
+    await type("Compare");
+    await submit();
+    expect(send).toHaveBeenCalledWith({ kind: "ask", to: "agent", text: "Compare", files: [{ name: "plan.md", mimeType: "text/plain", data: btoa("# Plan") }, { name: "data.csv", mimeType: "text/plain", data: btoa("a,b\n1,2") }] });
+  });
+
+  it("each one that cannot be added is named with its reason, and the others are added", async () => {
+    await mount();
+    await drop([text("empty.txt", ""), new File([new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0])], "song.mp3"), text("ok.txt"), text("Trip")], [{ kind: "file", webkitGetAsEntry: () => ({ isDirectory: true, name: "Trip" }) }]);
+    await settle(() => err().split("\n").length === 3);
+    expect(chips()).toEqual(["ok.txt"]);
+    expect(err().split("\n")).toEqual([
+      "empty.txt: This file is empty.",
+      "song.mp3: Mini can't read this kind of file here. Pictures, PDFs, Word, Excel, PowerPoint and text files work.",
+      `Trip: ${ATTACH_WORDS.folder}`,
+    ]);
+    await type("x");
+    expect(err()).toBe("");
+  });
+
+  it("takes three, and names the ones left out", async () => {
+    await mount();
+    await drop([1, 2, 3, 4, 5].map((n) => text(`${n}.txt`)));
+    await settle(() => !!err());
+    expect(chips()).toEqual(["1.txt", "2.txt", "3.txt"]);
+    expect(err()).toBe("One message takes up to 3 files. Not added: 4.txt, 5.txt.");
+  });
+
+  it("a file copied in a folder window is added by a paste; its name is not typed", async () => {
+    await mount();
+    expect(await paste({ files: [text("report.txt")], text: "report.txt" })).toBe(true);
+    await settle(() => chips().length === 1);
+    expect(chips()).toEqual(["report.txt"]);
+    // A picture file too: it keeps its own name.
+    expect(await paste({ files: [new File([png()], "chart.png", { type: "image/png" })], text: "/home/me/chart.png" })).toBe(true);
+    await settle(() => chips().length === 2);
+    expect(chips()).toEqual(["report.txt", "chart.png"]);
+  });
+
+  it("picked ones come from the system's dialog, asked for by a press", async () => {
+    const sentToDesktop: string[] = [];
+    Object.assign(window, { __MINI__: { desktop: true }, ipc: { postMessage: (m: string) => sentToDesktop.push(m) } });
+    await mount();
+    await act(() => { button("Add to your message")?.click(); });
+    await act(() => { [...document.querySelectorAll<HTMLElement>("[role='menuitem']")].find((x) => x.textContent?.trim() === "Files")?.click(); });
+    expect(sentToDesktop).toEqual(['{"type":"menubar.files"}']);
+    expect(filesPending.value).toBe(true);
+    const tell = (m: unknown) => act(() => { receiveMenubarFiles(m); });
+    await tell({ count: 4 });
+    await tell({ name: "a.txt", data: btoa("Hi") });
+    await tell({ name: "film.mov", reason: "too_large" });
+    await tell({ name: "gone.txt", reason: "unreadable" });
+    expect(chips()).toEqual([]);
+    await tell({ name: "b.txt", reason: "too_many" });
+    expect(filesPending.value).toBe(false);
+    await settle(() => !!err());
+    expect(chips()).toEqual(["a.txt"]);
+    expect(err().split("\n")).toEqual([`film.mov: ${ATTACH_WORDS.heavy}`, `gone.txt: ${ATTACH_WORDS.file}`, "One message takes up to 3 files. Not added: b.txt."]);
+    forgetPickedFiles();
+    expect(receiveMenubarFiles({ count: 1 })).toBe(false); // nobody asked
+    // On Linux the desktop hands over what was let go on the window.
+    await tell({ over: true });
+    expect(root.querySelector(".mb-ask")?.hasAttribute("data-over")).toBe(true);
+    await tell({ over: false }); await tell({ count: 1, dropped: true }); await tell({ name: "c.txt", data: btoa("Yo") });
+    await settle(() => chips().length === 2);
+    expect(chips()).toEqual(["a.txt", "c.txt"]);
   });
 });

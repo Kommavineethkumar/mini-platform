@@ -1,9 +1,9 @@
 // Command bar actions for the Browser's tab menus: Close unpinned tabs, Tidy inactive tabs, Mute or unmute this site, Let agents only read this page, Copy page
-// link as Markdown, Back to the pinned page, New tab in this group, Reopen closed tabs, Switch to your last tab, Bookmark all tabs, Bookmark this group, Read page later, Pause or resume playing tabs, Translate page, Compare pages, Back to where this group came from. They are
+// link as Markdown, Back to the pinned page, New tab in this group, Reopen closed tabs, Switch to your last tab, Bookmark all tabs, Bookmark this group, Read page later, Read this group later, Pause or resume playing tabs, Translate page, Compare pages, Back to where this group came from. They are
 // manifest actions answered by the Browser view (ui/Main.tsx) and run what the menu rows run, so the Undo and Bring back toasts, the
 // planner's refusals for private and agent tabs, and the double-press guards are the same. Nothing here reads or names a page.
 import { MiniApiError, type UiHandlerCtx } from "@mini/sdk";
-import { BOOKMARK_TABS_GROUP, BOOKMARK_TABS_WINDOW, REOPEN_ALL_ACTION, TIDY_ACTION } from "./core/sidebar";
+import { BOOKMARK_TABS_GROUP, BOOKMARK_TABS_WINDOW, READ_GROUP_LATER_ACTION, REOPEN_ALL_ACTION, TIDY_ACTION } from "./core/sidebar";
 import { canCompare, compareOn, openCompare } from "./compareOpen";
 import { goBackFrom, openLinksOn } from "./groupBack";
 import { closedTabsOn } from "./closedTabsLab";
@@ -24,7 +24,7 @@ import { translateOn, translateTab } from "./translateLab";
 export const PALETTE_ACTION_IDS = [
   "browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.agentsRead.v1", "browser.page.copyMarkdownLink.v1",
   "browser.tabs.reopenAll.v1", "browser.tabs.recent.v1", "browser.tabs.bookmarkAll.v1", "browser.tabs.bookmarkGroup.v1", "browser.tabs.backToPin.v1",
-  "browser.tabs.newInGroup.v1", "browser.media.control.v1", "browser.page.readLater.v1", "browser.page.translate.v1", "browser.tabs.compare.v1", "browser.tabs.groupBack.v1",
+  "browser.tabs.newInGroup.v1", "browser.media.control.v1", "browser.page.readLater.v1", "browser.tabs.readGroupLater.v1", "browser.page.translate.v1", "browser.tabs.compare.v1", "browser.tabs.groupBack.v1",
 ] as const;
 type PaletteActionId = (typeof PALETTE_ACTION_IDS)[number];
 
@@ -76,6 +76,11 @@ export async function runPaletteAction(id: PaletteActionId, ctx?: UiHandlerCtx):
       if (tab?.private) throw refuse(PRIVATE_REFUSED);
       if (!canReadLater(tab)) throw refuse("Open a web page first.");
       return { ok: await saveTabForLater(tab?.id) };
+    case "browser.tabs.readGroupLater.v1":
+      if (tab?.private) throw refuse(PRIVATE_REFUSED);
+      if (!tab?.group) throw refuse("Put this tab in a group first.");
+      await handleSidebarCommand("sidebar.action", { id: tab.id, action: READ_GROUP_LATER_ACTION });
+      return { ok: true };
     case "browser.media.control.v1":
       await toggleAllMedia();
       return { ok: true };

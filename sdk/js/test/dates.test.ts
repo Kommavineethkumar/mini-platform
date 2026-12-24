@@ -1,0 +1,68 @@
+// `dates.items` v1: the boundary parsers Schedule and every provider share.
+import { describe, expect, it } from "vitest";
+import { DATES_LIMITS, dayNumber, datesInRange, findDatesProviders, mayReadDates, parseDateItem, parseDatesInput, parseDatesList, type DateItem } from "../src/dates";
+import * as sdk from "../src/index";
+
+const date = (o: Record<string, unknown> = {}) => ({ id: "t1", title: "Tuscany", day: "2027-05-14", open: { view: "main", params: { trip: "t1" } }, ...o });
+
+describe("one date", () => {
+  it("comes through as it was, without what the spec does not name", () => {
+    expect(parseDateItem(date({ until: "2027-05-21", detail: "Florence", secret: 1 }))).toEqual(date({ until: "2027-05-21", detail: "Florence" }));
+    expect(parseDateItem(date({ time: "09:40", minutes: 95 }))).toEqual(date({ time: "09:40", minutes: 95 }));
+  });
+  it("is dropped, never mended, when it would stand on the wrong day or open the wrong thing", () => {
+    for (const bad of [{ day: "2027-02-30" }, { day: "14 May" }, { day: undefined }, { until: "2027-05-13" }, { until: "2029-05-14" }, { until: "soon" }, { time: "25:00" }, { time: 9 }, { time: "09:00", until: "2027-05-15" }, { id: "" }, { id: " a " }, { id: "x".repeat(129) }, { title: "  " }, { open: {} }, { open: { view: "main", params: { a: () => 1 } } }]) {
+      expect(parseDateItem(date(bad)), JSON.stringify(bad)).toBeNull();
+    }
+    expect(parseDateItem(null)).toBeNull();
+    expect(parseDateItem(new Proxy({}, { getOwnPropertyDescriptor() { throw new Error("no"); } }))).toBeNull();
+  });
+  it("cuts words to one line, and leaves out a length that is not one", () => {
+    const d = parseDateItem(date({ title: "A\n  long\u202e title ".repeat(30), detail: 7, time: "10:00", minutes: 2 }));
+    expect(d?.title.length).toBeLessThanOrEqual(DATES_LIMITS.title);
+    expect(d?.title).not.toMatch(/[\n\u202e]/);
+    expect(d).not.toHaveProperty("detail");
+    expect(d).not.toHaveProperty("minutes");
+    expect(parseDateItem(date({ until: "2027-05-14" }))).not.toHaveProperty("until");
+  });
+});
+
+describe("an answer", () => {
+  it("keeps the usable dates, once each and at most 300", () => {
+    expect(parseDatesList({ dates: [date(), date({ title: "Again" }), date({ id: "t2", day: "x" }), date({ id: "t3" })], icon: "map" })).toEqual({ dates: [date(), date({ id: "t3" })], icon: "map" });
+    expect(parseDatesList({ dates: Array.from({ length: 5000 }, (_, i) => date({ id: `d${i}` })) })?.dates).toHaveLength(DATES_LIMITS.dates);
+    expect(parseDatesList({ dates: [], icon: "<svg>" })).toEqual({ dates: [] });
+  });
+  it("is null when it is not one", () => { for (const x of [null, [], "x", {}, { dates: {} }]) expect(parseDatesList(x)).toBeNull(); });
+});
+
+describe("who offers dates", () => {
+  const action = (o: Record<string, unknown> = {}) => ({ appId: "dev.mini.trips", appName: "Trips", id: "trips.dates.list.v1", sideEffect: "none", handler: "worker", ...o });
+  it("is read from the catalogue: read-only, answered by the worker, one per app, by name", () => {
+    expect(findDatesProviders({ actions: [action(), action({ appId: "dev.mini.bills", appName: "Bills", id: "bills.dates.list.v1" }), action({ id: "a.dates.list.v1" })] }))
+      .toEqual([{ appId: "dev.mini.bills", appName: "Bills", list: "bills.dates.list.v1" }, { appId: "dev.mini.trips", appName: "Trips", list: "a.dates.list.v1" }]);
+    for (const no of [{ sideEffect: "local" }, { handler: "ui" }, { id: "trips.dates.list.v2" }, { id: "trips.list.v1" }, { appId: "../x" }]) expect(findDatesProviders([action(no)])).toEqual([]);
+    expect(findDatesProviders([action()], { exclude: "dev.mini.trips" })).toEqual([]);
+    expect(findDatesProviders("nonsense")).toEqual([]);
+  });
+});
+
+describe("a provider's side", () => {
+  it("answers Schedule and the person, and nobody working for them", () => {
+    expect(mayReadDates({ kind: "user" }, undefined)).toBe(true);
+    expect(mayReadDates({ kind: "app", appId: "dev.mini.schedule" }, undefined)).toBe(true);
+    expect(mayReadDates({ kind: "app", appId: "dev.mini.schedule" }, "run_1")).toBe(false);
+    expect(mayReadDates({ kind: "user" }, "run_1")).toBe(false);
+    for (const actor of [undefined, { kind: "agent", appId: "dev.mini.agent" }, { kind: "app", appId: "dev.mini.notes" }, { kind: "agent", appId: "dev.mini.schedule" }]) expect(mayReadDates(actor, undefined)).toBe(false);
+  });
+  it("takes a range of real days in order, at most 400", () => {
+    expect(parseDatesInput({ from: "2027-01-01", to: "2027-01-01", more: 1 })).toEqual({ from: "2027-01-01", to: "2027-01-01" });
+    for (const bad of [undefined, {}, { from: "2027-01-02", to: "2027-01-01" }, { from: "2027-01-01", to: "2028-02-05" }, { from: "2027-1-1", to: "2027-01-03" }]) expect(() => parseDatesInput(bad)).toThrow("at most 400 days");
+  });
+  it("gives what touches the range, soonest first", () => {
+    const all = [date({ id: "late", day: "2027-05-20" }), date({ id: "noon", day: "2027-05-14", time: "12:00" }), date({ id: "over", day: "2027-05-10", until: "2027-05-14" }), date({ id: "gone", day: "2027-05-13" }), date({ id: "whole" })] as DateItem[];
+    expect(datesInRange(all, { from: "2027-05-14", to: "2027-05-19" }).map((d) => d.id)).toEqual(["over", "whole", "noon"]);
+  });
+  it("knows a real day", () => { expect([dayNumber("1970-01-02"), dayNumber("2028-02-29"), dayNumber("2027-02-29"), dayNumber("2027-13-01"), dayNumber(20270101)]).toEqual([1, 21243, null, null, null]); });
+  it("is exported from the package root", () => { expect(sdk.parseDatesList).toBe(parseDatesList); });
+});

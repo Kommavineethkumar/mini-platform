@@ -74,7 +74,7 @@ try {
     assert.deepEqual(group.map((x) => x.url), [1, 2, 3, 4, 5, 6, 7].map(at));
     assert.equal(group.find((x) => x.active)?.url, at(1));
     assert.deepEqual(group.map((x) => !!x.sleeping), [false, true, true, true, true, true, true]);
-    await until("the toast", () => viewOf(BROWSER).getByText("Opened 7 pages in Trip plan.").isVisible());
+    await until("the toast", () => viewOf(BROWSER).getByText("Opened 7 pages in Trip plan. The “…” menu takes you back.").isVisible());
     await snap(page, "2-group-light");
     // The sidebar's list of tabs has no heading for a group, so a tab's own menu has the way back too.
     await bar.getByText("Boat hire", { exact: true }).first().click({ button: "right" });

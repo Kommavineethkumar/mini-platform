@@ -14,6 +14,7 @@ vi.mock("../api/client", async (orig) => {
 });
 const { IntentChooser, intentAsk, sendIntent, sendOwn } = await import("./IntentChooser");
 const { apps, layout } = await import("../state/store");
+const { noteHandler } = await import("../state/intentLast");
 
 const app = (id: string, name: string, kind: "view" | "action" = "view"): IntentHandler => ({ id: `dev.mini.${id}/${kind === "view" ? "view:main" : "x.do.v1"}`, appId: `dev.mini.${id}`, appName: name, title: `Open in ${name}`, intent: "share.text", kind, ...(kind === "view" ? { view: "main" } : { action: "x.do.v1" }), icon: "/i.svg" });
 const FEW = [app("agent", "Agent"), app("editor", "Editor"), app("notes", "Notes")];
@@ -82,6 +83,15 @@ describe("the list", () => {
     await vi.waitFor(() => expect(delivered.at(-1)?.handler).toBe(FEW[1]?.id));
   });
 
+  it("keeps a number for itself: the shell's own ⌘1 to ⌘3 set the panes", async () => {
+    const shell = vi.fn(); window.addEventListener("keydown", shell);
+    await start();
+    await press("9", { ctrlKey: true }); await press("2", { ctrlKey: true });
+    window.removeEventListener("keydown", shell);
+    expect(shell).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(delivered).toHaveLength(1));
+  });
+
   it("shows the field from the start with more than five apps", async () => {
     installed = MANY;
     await start();
@@ -110,17 +120,52 @@ describe("the app used last", () => {
     act(() => must(rows()[2]).click());
     await vi.waitFor(() => expect(delivered).toHaveLength(1));
     await start();
-    expect(names()).toEqual(["Notes · Used last", "Agent", "Editor"]);
+    expect(names()).toEqual(["Notes", "Agent", "Editor"]);
+    expect(rows().map((r) => r.querySelector(".ic-last")?.textContent)).toEqual(["Used last", undefined, undefined]);
     await press("Escape");
     await start({ url: "https://a.example/", title: "A" }, "share.url");
     expect(names()).toEqual(["Agent", "Editor", "Notes"]);
     expect(JSON.stringify({ ...localStorage })).not.toMatch(/Departs|Trip|example/);
   });
 
+  it("is followed by the ones used often, set apart from the rest", async () => {
+    installed = MANY;
+    for (const id of [5, 5, 3, 3, 3, 1]) noteHandler("share.text", must(MANY[id]).id);
+    await start();
+    expect(names()).toEqual(["Editor", "Canvas", "Reader", "Agent", "Notes", "Mail"]);
+    expect(root.querySelector(".ic-sep")?.previousElementSibling).toBe(rows()[2]);
+    await type("a");
+    expect(root.querySelector(".ic-sep")).toBeNull();
+  });
+
   it("is not changed by a send that was cancelled", async () => {
     await start(); await press("ArrowDown"); await press("Escape");
     await vi.waitFor(() => expect(intentAsk.value).toBeNull());
     expect(localStorage.length).toBe(0);
+  });
+});
+
+describe("the window", () => {
+  it("says what the menu row said, names each app with what it does, and offers nothing to remember when Mini asks every time", async () => {
+    const done = sendIntent("dev.mini.schedule", "share.text", { text: "```js\nlet a;\n```" }, true);
+    await vi.waitFor(() => expect(document.activeElement).toBe(field()));
+    expect(root.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe("Send to…: choose an app");
+    expect(root.textContent).toContain("Send to…");
+    expect(rows()[2]?.querySelector(".ic-does")?.textContent).toBe("Open in Notes");
+    expect(root.querySelector('[role="switch"]')).toBeNull();
+    expect(root.querySelector(".ic-line.code")?.textContent).toBe("let a;");
+    await press("Escape"); await done;
+    await start();
+    expect(root.textContent).toContain("Always use this for sharing text");
+  });
+
+  it("keeps the verb for opening, and says Send to… for a new task the person asked to send", async () => {
+    await start({ path: "a/b.txt" }, "open.file");
+    expect(root.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe("Open with: choose an app");
+    await press("Escape");
+    const done = sendIntent("dev.mini.schedule", "create.task", { title: "Call" }, true);
+    await vi.waitFor(() => expect(root.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe("Send to…: choose an app"));
+    await press("Escape"); await done;
   });
 });
 
@@ -163,4 +208,13 @@ describe("the person's own words", () => {
     expect(delivered).toEqual([]);
     expect(layout.value.items.find((i) => i.appId === "dev.mini.notes")?.params).toEqual({ intent: "share.text", data: { text: "buy milk" } });
   });
+});
+
+it("says Open for an app that only shows what came, and Send for one that acts on it", async () => {
+  installed = [app("agent", "Agent"), app("notes", "Notes", "action")];
+  await start();
+  expect(button("Open")).toBeTruthy();
+  expect(button("Send")).toBeUndefined();
+  await press("ArrowDown");
+  expect(button("Send")).toBeTruthy();
 });

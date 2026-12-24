@@ -12,6 +12,7 @@ import { anchorIn, evalIn, owners, pages } from "./pages";
 import { ownerOf } from "./core/ownership";
 import { Button, ErrorNote, watchProjectHere } from "@mini/kit";
 import { Main, mainMounted } from "./ui/Main";
+import { laterPageOf } from "./readLater";
 import { loadAlways, loadEngines, loadRules } from "./engines/registry";
 import { KV } from "./core/types";
 import { loadOrgPolicy, startOrgPolicy } from "./orgPolicy";
@@ -133,7 +134,7 @@ async function start() {
     render(<Main />, root);
     watchSeams();
     placeSeams();
-    watchReaderSelection(mini);
+    watchReaderSelection(mini, laterPageOf);
     watchPointParts();
     startOrgPolicy();
     startSiteLayout();

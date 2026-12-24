@@ -34,6 +34,7 @@ pub mod vault;
 pub mod totp;
 pub mod translate;
 mod vault_cap;
+mod veil;
 
 use mini_contract::Capability;
 use std::sync::Arc;

@@ -33,7 +33,7 @@ export function Durations(props: { presets: readonly Preset[]; index: number; di
         setAt(at ? null : { x: Math.max(8, b.right - MENU_WIDTH), y: b.bottom + 4 });
       }} />}
     {at && rest.length > 0 && <Popover x={at.x} y={at.y} width={MENU_WIDTH} label="More durations" onClose={() => setAt(null)}>
-      {rest.map(({ p, i }) => <MenuItem key={i} check={i === index} sub={`${p.minutes}m`} onClick={() => { setAt(null); onChoose(p); }}>{p.title}</MenuItem>)}
+      {rest.map(({ p, i }) => <MenuItem key={i} check={i === index} shortcut={`${p.minutes}m`} onClick={() => { setAt(null); onChoose(p); }}>{p.title}</MenuItem>)}
     </Popover>}
   </div>;
 }

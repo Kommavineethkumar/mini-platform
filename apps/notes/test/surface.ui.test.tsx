@@ -58,10 +58,10 @@ const alsoOn = async (name: string) => { if (!menuRows("Also on").length) await 
 const closeMenus = async () => { await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }); await tick(); };
 const deleteNote = async () => { await openMore(); await act(async () => { need(moreRow("Delete note"), "Delete note").click(); }); };
 
-/** The open note as the shell sees it on a canvas: object rev `rev`, Notes' place last saw `seenRev`. */
-const linked = (text: string, rev = 1, seenRev = rev): SurfaceState => ({
+/** The open note as the shell sees it on a canvas: object rev `rev`, Notes' place last saw `seenRev` (and showed `base`). */
+const linked = (text: string, rev = 1, seenRev = rev, base?: string): SurfaceState => ({
   on: true,
-  objects: [{ id: "obj_abcd1", text, rev, here: [{ scope: "local:ws_1", item: "n_1", rev: seenRev }], elsewhere: [{ app: "dev.mini.canvas", appName: "Canvas", where: "Launch canvas" }] }],
+  objects: [{ id: "obj_abcd1", text, rev, here: [{ scope: "local:ws_1", item: "n_1", rev: seenRev, ...(base === undefined ? {} : { base }) }], elsewhere: [{ app: "dev.mini.canvas", appName: "Canvas", where: "Launch canvas" }] }],
 });
 
 describe("One surface in Notes", () => {
@@ -175,6 +175,41 @@ describe("One surface in Notes", () => {
     await state(linked("Plan\ntheirs", 2, 1));
     expect(textarea().value).toBe("Plan\nmine");
     expect(apiMocks.update).not.toHaveBeenCalledWith("n_1", { text: "Plan\ntheirs" }, "local:ws_1");
+  });
+
+  it("follows a text its own words are already in (two edits joined), and the caret stays with the words it was at", async () => {
+    await state(linked(PLAN.text));
+    const ta = textarea();
+    ta.value = "Plan, June\nfirst line";
+    await act(async () => { ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { leave(ta); });
+    await tick();
+    ta.setSelectionRange(10, 10); // after "June"
+    // The canvas's edit crossed it: that text is older than what was just sent, so it is not taken.
+    await state(linked("Shopping\nPlan\nfirst line", 2, 1, PLAN.text));
+    expect(textarea().value).toBe("Plan, June\nfirst line");
+    const edits = sent("surface.edit").length;
+    await state(linked("Shopping\nPlan, June\nfirst line", 3, 1, "Plan, June\nfirst line"));
+    expect(textarea().value).toBe("Shopping\nPlan, June\nfirst line");
+    expect(textarea().selectionStart).toBe("Shopping\nPlan, June".length);
+    expect(sent("surface.seen").at(-1)).toEqual({ id: "obj_abcd1", rev: 3 });
+    expect(sent("surface.edit")).toHaveLength(edits);
+  });
+
+  it("words typed while a newer text is being written here are sent as written from the older one, never as having seen it", async () => {
+    await state(linked(PLAN.text));
+    let written!: () => void;
+    apiMocks.update.mockImplementationOnce(async (id, patch) => { await new Promise<void>((r) => { written = r; }); return { id, text: patch.text ?? "", title: "", pinned: false, createdAt: 1, updatedAt: 4_000 }; });
+    await state(linked("Plan\nchanged on the canvas", 2, 1, PLAN.text));
+    const ta = textarea();
+    ta.value = `${PLAN.text}, mine`;
+    await act(async () => { ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    written(); await tick();
+    expect(textarea().value).toBe(`${PLAN.text}, mine`);
+    await act(async () => { leave(ta); });
+    await tick();
+    expect(sent("surface.seen")).toEqual([]);
+    expect(sent("surface.edit")).toEqual([{ id: "obj_abcd1", text: `${PLAN.text}, mine` }]);
   });
 
   it("a newer text that could not be saved here is not answered with the old one, and is taken when it comes again", async () => {

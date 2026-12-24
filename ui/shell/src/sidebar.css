@@ -42,6 +42,9 @@
   color: var(--sb-label);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  /* The root says these about the top band, the page card and the toasts, and says them anew as apps and pages change. Nothing in the
+     sidebar reads them, so they stop here: passed on, each change made the browser work out the style of every row again. */
+  --tb-right-w: initial; --card-strip: initial; --card-ink: initial; --card-ink-muted: initial; --card-right: initial; --toast-lift: initial;
 }
 .dark .sidebar {
   --sb-label: var(--ink, rgba(255, 255, 255, .94));
@@ -64,6 +67,9 @@
   :root:where([data-platform="windows"]:not(.dark)) .sidebar { --sb-selshadow: inset 0 0 0 1px color-mix(in srgb, var(--sel-strong-line) 65%, transparent); }
   .dark:where([data-platform="windows"]) .sidebar { --sb-selshadow: inset 0 0 0 1px color-mix(in srgb, var(--sel-strong-line) 65%, transparent), inset 0 1px 0 var(--highlight); }
 }
+/* Under a theme pack the plane is the pack's own, often tinted, and a share of the ink does not hold 4.5:1 on it. Its muted ink does: every
+   pack is checked for it on the sidebar (state/themePack.ts, checkContrast). */
+:root[data-theme-pack] .sidebar { --sb-dim: var(--muted); }
 /* Increase Contrast (the system setting or Mini's own): the selected row's keyline goes from a half pixel to a full
    hairline in --sel-strong-line, which the kit raises to --hair3 in both contrast blocks. */
 @media (prefers-contrast: more) { :root .sidebar { --sb-selshadow: inset 0 0 0 1px var(--sel-strong-line); } }
@@ -117,7 +123,7 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
   display: flex; overflow-x: auto; align-items: center; padding: var(--sp-1) var(--sp-05);
   scroll-snap-type: x proximity;
 }
-.sidebar.l-browser .sb-pins > :where(.sb-pin, .sb-pinw, .app-wrap) {
+.sidebar.l-browser .sb-pins > :where(.sb-pin, .sb-pinw, .app-wrap, .sb-allapps-tile) {
   flex: 0 0 max(36px, var(--hit, 28px)); scroll-snap-align: start;
 }
 /* In Classic the tiles keep one place whichever app is in front. More than two lines of them scroll when the list is for tabs. */
@@ -191,7 +197,6 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 @keyframes sb-needs-ping { 0% { opacity: .9; transform: scale(.85); } 70%, 100% { opacity: 0; transform: scale(1.25); } }
 :root[data-motion="reduced"] .sb-item.needs .sb-fw::after { animation: none; opacity: .6; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-item.needs .sb-fw::after { animation: none; opacity: .6; } }
-.sb-item.dim .t, .sb-r.dim .t { color: var(--sb-label2); }
 .sb-item.dim .sb-fw { opacity: .8; }
 .sb-right { display: flex; align-items: center; gap: var(--sp-15); flex: none; visibility: var(--sb-meta-visibility, inherit); }
 .sb-meta { color: var(--sb-label3); font-size: var(--fs-meta); flex: none; font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
@@ -255,8 +260,10 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sb-dayh { padding: 0 var(--sp-15) var(--sp-25); }
 .sb-dayh .d1 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: -.02em; line-height: 1.2; }
 .sb-dayh .d2 { font-size: var(--fs-meta); color: var(--sb-label2); margin-top: 1px; }
-.sb-slot { display: grid; grid-template-columns: 44px minmax(0, 1fr); flex: none; }
-.sb-slot .tm { font-size: var(--fs-meta); color: var(--sb-label3); text-align: right; padding: var(--sp-25) var(--sp-15) 0 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Not a grid: an hour can hold hundreds of rows, and WebKit lays out and draws all that a grid cell holds again when one row in it changes. */
+.sb-slot { display: flex; flex: none; }
+.sb-slot > .bd { flex: 1; }
+.sb-slot .tm { flex: 0 0 44px; font-size: var(--fs-meta); color: var(--sb-label3); text-align: right; padding: var(--sp-25) var(--sp-15) 0 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sb-slot .bd { position: relative; padding: var(--sp-05) 0 var(--sp-1); min-width: 0; }
 .sb-slot .bd::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: var(--sb-sep); }
 .sb-slot .sb-item { margin-left: var(--sp-15); margin-right: var(--sp-2); }
@@ -285,6 +292,8 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sb-th > img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .sb-th .sb-fw { position: absolute; right: 3px; bottom: 3px; width: 8px; height: 8px; }
 .sb-pilerow:hover .sb-th { left: calc(var(--i) * 7px); }
+/* One thing is not a pile: it stands flat, in the middle of the pile's room, not turned at its left edge. */
+.sb-th:only-child { margin-left: 6px; transform: none; }
 .sb-loose { display: flex; align-items: center; gap: var(--sp-2); min-height: max(36px, var(--row, 28px)); margin: var(--sp-15) var(--sp-2) 0; padding: 0 var(--sp-15) 0 var(--sp-2); border-radius: var(--r-lg); flex: none; color: var(--sb-label2); }
 /* The button fills the row (its hit area is the whole row height, never just the text line); a button centres its text vertically itself. */
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */

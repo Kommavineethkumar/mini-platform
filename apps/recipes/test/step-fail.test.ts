@@ -237,7 +237,7 @@ describe("a routine", () => {
   it("a step that failed for good does count", async () => {
     const { error, toast } = await fire([{ ...SEARCH, onFail: "retry" }], { "notes.search.v1": [fail("Down"), fail("Down"), fail("Down")] });
     expect(error?.message).toBe("Failed: Down");
-    expect(toast).toBe("Morning did not finish: Failed: Down");
+    expect(toast).toBe("Morning did not finish: Down");
   });
 });
 
