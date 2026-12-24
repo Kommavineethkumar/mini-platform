@@ -17,7 +17,7 @@ import { goingPorts } from "./answerPorts";
 
 export function SayHow({ it, n, s, mark, reading, keep, done, children }: RowProps & { n: Extract<OrgNotification, { kind: "task" }>; s: Session }) {
   const me = bare(s.me.user.id), id = answerKey(s, `say-how:${n.taskId}`);
-  const a = useAnswer(id, n.createdAt), { at } = useFollow(a), ports = goingPorts(s.account, n.taskId);
+  const a = useAnswer(id, n.createdAt), { at } = useFollow(a), ports = goingPorts(s.account, n.taskId, true);
   const answering = holds(a) || !!a.moved, told = a.phase === "done";
   const read = useResource(() => ports.read(), [id, n.createdAt], !isWaiting(it) && !answering, ["tasks"]);
   useKeep(keep, answering);

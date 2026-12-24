@@ -4,7 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { OrgNotification } from "@mini/types";
-import { askHowBody, handoverBody, stuckBody, takeBody, trackBody } from "@mini/briefs/handover";
+import { askHowBody, handoverBody, movedBody, stuckBody, takeBody, trackBody } from "@mini/briefs/handover";
 import { CollaborationInbox } from "./sections/CollaborationInbox";
 import { ProjectHome } from "./sections/ProjectHome";
 import { SessionProvider, type Session } from "./session";
@@ -56,6 +56,7 @@ const portal = async (_account: string, method: string, path: string, body: Reco
     notices = notices.filter(n => n.kind !== "review_requested");
     return { task };
   }
+  if (/\/board\?assignee=me$/.test(path)) return { board: { columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }] } };
   if (path.endsWith("/portfolios")) return { portfolios: [] };
   if (path.includes("/snapshots")) return { snapshots: [] };
   throw new Error(`Unexpected ${method} ${path}`);
@@ -86,7 +87,7 @@ const notice = (o: Partial<OrgNotification> & { kind: string }): OrgNotification
   ({ id: "n1", title: "Launch page", body: "Launch page", sender: "Ana Ruiz", workspaceId: "w", projectId: "p", createdAt: 100, readAt: null, taskId: "t1", ...o }) as OrgNotification;
 beforeEach(() => {
   clock = 200; comments = []; calls = []; on = () => undefined; world.messages = undefined;
-  task = { id: "t1", title: "Launch page", notes: "Ship it with the new prices", workspaceId: "w", projectId: "p", assignee: "user:ben", assigneeLabel: "Ben Oduya", assignedBy: "user:ana", createdBy: ANA, updatedAt: 150, approvalStatus: "none", labels: [] };
+  task = { id: "t1", title: "Launch page", notes: "Ship it with the new prices", workspaceId: "w", projectId: "p", column: "doing", assignee: "user:ben", assigneeLabel: "Ben Oduya", assignedBy: "user:ana", createdBy: ANA, updatedAt: 150, approvalStatus: "none", labels: [] };
   world.request.mockReset().mockImplementation(portal);
   openBoard.mockReset(); clearPortalGetCache(); forgetAnswers();
   root = document.body.appendChild(document.createElement("div"));
@@ -438,7 +439,7 @@ it("answers how a task is going with one press, as a reply that tells whoever as
   expect(names()).toEqual(["Open thread", "On track", "Stuck…", "Need more time…"]);
   expect(text()).toContain("Ana Ruiz is told. Everyone on the board can read it.");
   await press("On track", 2);
-  expect(comments.slice(1)).toMatchObject([{ body: trackBody("ana"), thread: { parentId: q.id } }]);
+  expect(comments.slice(1)).toMatchObject([{ body: trackBody("ana", "Doing"), thread: { parentId: q.id } }]);
   expect(posts()).toHaveLength(1);
   expect(text()).toContain("Told Ana Ruiz");
   expect(calls).toContain("POST /orgs/one/notifications/n1/read");
@@ -456,7 +457,7 @@ it("says what is in the way, and keeps the words when that was refused", async (
   expect(field().value).toBe("waiting for the printer");
   on = () => undefined;
   await press("Tell Ana Ruiz");
-  expect(comments.at(-1)?.body).toBe(stuckBody("ana", "waiting for the printer"));
+  expect(comments.at(-1)?.body).toBe(stuckBody("ana", "waiting for the printer", "Doing"));
 });
 
 it("moves the due date and tells both days, but not over a date somebody changed meanwhile", async () => {
@@ -474,7 +475,7 @@ it("moves the due date and tells both days, but not over a date somebody changed
   expect([task.due, posts().length]).toEqual(["2099-01-07", 0]);
   await press("Move it and tell Ana Ruiz");
   expect(task.due).toBe("2099-01-09");
-  expect(comments.at(-1)?.body).toBe("New due date. @{ana}\nMoved to Friday 9 January, was Wednesday 7");
+  expect(comments.at(-1)?.body).toBe(movedBody("ana", "2099-01-07", "2099-01-09", "Doing"));
 });
 
 it("says that the date moved and nobody was told yet, and then only tells", async () => {
@@ -487,7 +488,7 @@ it("says that the date moved and nobody was told yet, and then only tells", asyn
   on = () => undefined;
   await press("Tell Ana Ruiz");
   expect(calls.filter(c => c.startsWith("PATCH"))).toHaveLength(1);
-  expect(comments.at(-1)?.body).toContain("Moved to Friday 9 January, was Monday 5");
+  expect(comments.at(-1)?.body).toContain("moved to Friday 9 January, was Monday 5");
   expect(text()).toContain("Told Ana Ruiz");
 });
 
