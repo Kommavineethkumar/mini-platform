@@ -54,7 +54,7 @@ export interface BoardCopy {
   table?: CopyColumns;
   /** A fingerprint of what the board showed then (a picture, slides). */
   drawn?: string;
-  /** Only a part of the note was laid out on the board (noteToBoard.ts): the frames that hold all of their heading. */
+  /** Only a part of the note or table was laid out on the board (layPlan.ts): the frames that hold all of what they are named after. */
   part?: ShapeId[];
 }
 

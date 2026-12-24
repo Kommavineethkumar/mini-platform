@@ -218,7 +218,7 @@ describe("The table's mark and panel", () => {
       expect(can("copies.table.changes", ["f:1"])).toBe(false);
     };
     size = 5_000_000;
-    await says("The table is over 900 KB now");
+    await says("The table is over 900 KB");
     size = 0;
     files.set(PLAN, "a\0b");
     await says("save it as “CSV UTF-8”");

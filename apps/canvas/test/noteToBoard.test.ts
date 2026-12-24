@@ -6,7 +6,8 @@ import { editNote, noteSide, readNote, sameInNote } from "../src/copyNote";
 import { COPIES_KEY, readCopies, type CopyLine } from "../src/copies";
 import { NOTE_WORDS, rowSub } from "../src/copyWords";
 import { boardEdits, changeCount, changeSign, compare, firstPicks, nextBase, otherEdits, type Picks } from "../src/inStep";
-import { headingsOf, inPart, LAY_LIMITS, layNote, planEmpty, planNote, planSize, readForBoard } from "../src/noteToBoard";
+import { inPart, LAY_LIMITS, layPlan, planEmpty, planSize } from "../src/layPlan";
+import { headingsOf, planNote, readForBoard } from "../src/noteToBoard";
 import { transact, type BoxShape, type Doc, type Rect, type Shape, type ShapeId } from "../src/model";
 import { Layout } from "../src/spatial";
 
@@ -19,7 +20,7 @@ const plan = (text: string, only: string | null = null) => planNote(reading(text
 function lay(text: string, only: string | null = null, on: Doc = new Map()) {
   const layout = new Layout(on), kids = (layout.tree.children.get("root") ?? []).flatMap((s) => layout.bounds(s) ?? []);
   const beside: Rect | null = kids.length ? { x: Math.min(...kids.map((b) => b.x)), y: Math.min(...kids.map((b) => b.y)), w: Math.max(...kids.map((b) => b.x + b.w)) - Math.min(...kids.map((b) => b.x)), h: 100 } : null;
-  const p = plan(text, only), laid = layNote(p, { doc: on, tree: layout.tree, beside, anchor: { x: 0, y: 0 }, nextId });
+  const p = plan(text, only), laid = layPlan(p, { doc: on, tree: layout.tree, beside, anchor: { x: 0, y: 0 }, nextId });
   return { p, laid, doc: transact(on, laid.ops).doc };
 }
 function look(d: Doc, scope: ShapeId, base: readonly CopyLine[], text: string, part?: readonly ShapeId[]) {

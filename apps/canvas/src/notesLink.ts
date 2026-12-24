@@ -8,7 +8,7 @@ import { appAway, rec, sentence as words, type CopyWay, type OtherNow, type Othe
 import { NOTE_WORDS } from "./copyWords";
 import { APP_ID, APP_NAME } from "./handoff";
 import { compare, nextBase, otherEdits } from "./inStep";
-import { inPart } from "./noteToBoard";
+import { inPart } from "./layPlan";
 
 export const NOTE_CREATE = "notes.create.v1", NOTE_GET = "notes.get.v1", NOTE_UPDATE = "notes.update.v1";
 const NOTE_MS = 15_000;

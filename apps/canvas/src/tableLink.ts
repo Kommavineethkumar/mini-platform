@@ -12,6 +12,7 @@ import { compareTable, editTable, firstRows, nextLines, overSticky, PLAIN_COLUMN
 import { appAway, rec, sentence, type CopyWay, type OtherLook, type OtherMade, type OtherNow, type OtherWrite } from "./copyWay";
 import { TABLE_WORDS } from "./copyWords";
 import { otherEdits } from "./inStep";
+import { inPart } from "./layPlan";
 
 export const FILE_CREATE = "files.create.v1", FILE_READ = "files.read.v1", FILE_WRITE = "files.write.v1", TEXT_READ = "editor.read.v1";
 export const FILES_APP = "dev.mini.files", EDITOR_APP = "dev.mini.editor", TABLES_APP = "dev.mini.tables";
@@ -31,7 +32,7 @@ export function tableName(title: string, n = 1): string {
   const plain = [...title.normalize("NFC").replace(/[\p{Cc}\p{Cf}<>:"|?*\\/]+/gu, " ").replace(/\s+/g, " ").trim().replace(/^[.\s]+/, "")].slice(0, 60).join("").replace(/[.\s]+$/, "") || "Board";
   return `${DEVICE.test(plain.split(".")[0]?.trim() ?? "") ? `${plain.split(".")[0]?.trim()} table` : plain}${n > 1 ? ` ${n}` : ""}.csv`;
 }
-const titleOf = (path: string): string => (path.split("/").at(-1) ?? path).replace(/\.csv$/i, "").slice(0, 200);
+const titleOf = (path: string): string => (path.split("/").at(-1) ?? path).replace(/\.(?:csv|tsv)$/i, "").slice(0, 200);
 
 // ------------------------------------------------------------------ the file
 
@@ -46,8 +47,8 @@ export async function lookAtTable(path: string, workspace: string): Promise<Othe
   let asked = "Files";
   try {
     const file = rec(await mini.call<unknown>(FILE_READ, { path, maxBytes: TABLE_BYTES, trackRecent: false, source: true }, { timeoutMs: FILE_MS })), shown = rec(file?.preview);
-    if (shown?.kind === "oversize") return { is: "closed", why: `The table is over ${TABLE_BYTES / 1000} KB now, which is too large to compare with the board.` };
-    if (shown?.kind === "binary") return { is: "closed", why: "The file is not text Canvas can read any more. In the app you saved it with, save it as “CSV UTF-8”." };
+    if (shown?.kind === "oversize") return { is: "closed", why: `The table is over ${TABLE_BYTES / 1000} KB, which is too large to keep in step with a board.` };
+    if (shown?.kind === "binary") return { is: "closed", why: "The file is not text Canvas can read. In the app it comes from, save it as “CSV UTF-8”." };
     if (!shown || typeof file?.revision !== "string" || !REVISION.test(file.revision)) return { is: "unknown", why: STRANGE };
     let text = shown.source;
     if (typeof text !== "string") {
@@ -131,8 +132,8 @@ export const tableWay: CopyWay = {
   beside(copy, now, read, holds) {
     const table = tableOf(copy, now);
     if (!table) return { trouble: `The table has no “${copy.table?.words ?? PLAIN_COLUMNS.words}” column any more, so what changed cannot be told. Put it back, or make a new table.` };
-    if (tooLong(table)) return { trouble: `The table has more than ${TABLE_ROWS.toLocaleString()} rows now, which is too many to compare with the board.` };
-    const step = compareTable(table, { base: copy.lines, read, top: copy.frame, holds });
+    if (tooLong(table)) return { trouble: `The table has more than ${TABLE_ROWS.toLocaleString()} rows, which is too many to keep in step with a board.` };
+    const step = inPart(compareTable(table, { base: copy.lines, read, top: copy.frame, holds, crowd: !!copy.part }), copy.part);
     return {
       step, words: [], rows: firstRows(table, 4, 3), over: (was, next) => overSticky(table, was, next), after: (picks, made) => nextLines(step, picks, made),
       edit: (picks) => { const out = editTable(table, otherEdits(step, picks)); return { text: out.text, table: out.columns }; },

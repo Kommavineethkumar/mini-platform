@@ -1,4 +1,4 @@
-// The person's notes to choose from (Labs, `labsOutAndBack`; LayNote.tsx): the newest, or those that have the words typed, asked of Notes
+// The person's notes to choose from (Labs, `labsOutAndBack`; LayOut.tsx): the newest, or those that have the words typed, asked of Notes
 // only while the dialog is open. Of what comes back only a name, the first words and a time are kept, cut to a row's length; the note
 // itself is read again, alone, when it is chosen (notesLink.ts). Notes leaves its Trash out of both answers.
 import { mini } from "@mini/sdk";

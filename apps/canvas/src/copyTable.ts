@@ -156,6 +156,34 @@ const headKey = (s: string): string => tidy(s).toLowerCase();
 /** A heading may stand under a few lines of title. */
 const HEAD_ROWS = 20;
 
+/** Where the file's own first row starts, behind the mark in front and Excel's line that names the separator, and what that line names. */
+function startOf(text: string): { start: number; named: string | null } {
+  const start = text.charCodeAt(0) === 0xfeff ? 1 : 0, line = /^"?sep=([^\r\n])"?(?:\r\n|\r|\n)/i.exec(text.slice(start, start + 12));
+  return { start: start + (line?.[0].length ?? 0), named: line?.[1] ?? null };
+}
+
+/** A file nobody told us about: its headings and every cell under them, to choose from which columns a board is made (tableToBoard.ts). */
+export interface TableLook { delim: string; /** The row of headings. */ head: number; heads: string[]; rows: string[][] }
+export function lookOver(text: string): TableLook | null {
+  const { start, named } = startOf(text);
+  let best: { delim: string; rows: Row[]; score: number } | null = null;
+  // A tie goes to the separator a person is least likely to write inside a cell, as in ui/tables: "1,5;2,5" is two numbers and not three.
+  for (const delim of named ? [named] : ["\t", ";", "|", ","]) {
+    const rows = rowsIn(text, start, delim), first = rows.filter((r) => r.full).slice(0, 100), times = new Map<number, number>();
+    for (const r of first) if (r.cells.length > 1) times.set(r.cells.length, (times.get(r.cells.length) ?? 0) + 1);
+    const even = Math.max(0, ...times.values()), some = [...times.values()].reduce((a, b) => a + b, 0), score = even + (some - even) / 2;
+    // A mark in a few rows only is punctuation.
+    if (delim === "," || named ? !best || score > best.score : score > (best?.score ?? 0) && score >= first.length * 0.3) best = { delim, rows, score };
+  }
+  if (!best) return null;
+  const { rows, delim } = best, cells = (r: Row) => r.cells.map((c) => unguard(unquoted(text.slice(c.from, c.to)))), full = rows.flatMap((r, i) => (r.full ? [i] : []));
+  // A title over the table fills one cell; the headings fill most.
+  const near = full.slice(0, HEAD_ROWS).map((i) => ({ i, filled: cells(rows[i] as Row).filter((c) => c.trim()).length })), most = Math.max(0, ...near.map((n) => n.filled));
+  const head = near.find((n) => n.filled * 2 >= most)?.i;
+  return head === undefined ? null : { delim, head, heads: cells(rows[head] as Row).map(tidy), rows: full.filter((i) => i > head).map((i) => cells(rows[i] as Row)) };
+}
+export const headingKey = headKey;
+
 export interface TableRead {
   text: string; delim: string; eol: string;
   rows: readonly Row[];
@@ -170,16 +198,12 @@ export interface TableRead {
  * heading is not found is known by it. `top` is the frame the table is about, whose own lines name no group.
  */
 export function readTable(text: string, columns: CopyColumns, base: readonly CopyLine[], top: ShapeId | null): TableRead | null {
-  let start = text.charCodeAt(0) === 0xfeff ? 1 : 0;
-  // Excel's own way to name the separator, in a line before the first.
-  const named = /^"?sep=([^\r\n])"?(?:\r\n|\r|\n)/i.exec(text.slice(start, start + 12));
-  if (named) start += named[0].length;
-  const names = new Set(columns.parts.map((p) => p.name)), wanted = [columns.words, columns.group, ...columns.parts.map((p) => p.head)];
+  const { start, named } = startOf(text), names = new Set(columns.parts.map((p) => p.name)), wanted = [columns.words, columns.group, ...columns.parts.map((p) => p.head)];
   const split = base.filter((l) => l.shape !== l.frame).map((l) => ({ ...apart(l.words, names), frame: l.frame })), title = new Map(base.filter((l) => l.shape === l.frame).map((l) => [l.shape, l.words]));
   /** What stood in each of those columns. */
   const held = [split.map((l) => l.rest), columns.group === null ? [] : split.flatMap((l) => (l.frame && l.frame !== top ? title.get(l.frame) ?? [] : [])), ...columns.parts.map((p) => split.flatMap((l) => l.values.get(p.name) ?? []))].map((list) => list.map(sameInTable).filter(Boolean));
   let best: { read: TableRead; found: number } | null = null;
-  for (const delim of named ? [named[1] as string] : MARKS) {
+  for (const delim of named ? [named] : MARKS) {
     const rows = rowsIn(text, start, delim), full = rows.flatMap((r, i) => (r.full ? [i] : [])), at = (i: number, c: number) => { const p = rows[i]?.cells[c]; return p ? unquoted(text.slice(p.from, p.to)) : ""; };
     const headings = (i: number) => (rows[i]?.cells ?? []).map((_, c) => headKey(unguard(at(i, c)))), near = full.slice(0, HEAD_ROWS);
     const head = near.find((i) => headings(i).includes(headKey(columns.words))) ?? near.find((i) => headings(i).some((h) => h && wanted.some((w) => w !== null && headKey(w) === h))) ?? full[0];
@@ -230,7 +254,8 @@ export const tooLong = (t: TableRead): boolean => bodyRows(t).length > TABLE_ROW
 /** The group a row stands in: "" for none, and for the frame the table is about. */
 const TOP = "g0";
 const groupIn = (t: TableRead, row: number, top: string | null): string => { const g = tidy(cellAt(t, row, t.group)); return g === top ? "" : g; };
-function sideOf(t: TableRead, top: string | null): OtherSide {
+/** The table's lines and groups as they are compared; `top` is the name of the frame it is about, whose rows stand in no group. */
+export function tableSide(t: TableRead, top: string | null): OtherSide {
   const groups = new Map<string, string>(), lines = lineRows(t).map((i) => { const g = groupIn(t, i, top); if (g) groups.set(g, `g:${g}`); return { key: `r${i}`, group: g ? `g:${g}` : TOP, words: wordsIn(t, i) }; });
   return { groups: [{ key: TOP, title: null }, ...[...groups].map(([title, key]) => ({ key, title }))], lines };
 }
@@ -244,19 +269,19 @@ export const firstRows = (t: TableRead, rows: number, cols: number): string[][] 
 // ------------------------------------------------------------------ what is different
 
 /** What is different between the board and its table, told apart by what both had when they were last the same. */
-export function compareTable(t: TableRead, i: { base: readonly CopyLine[]; read: Pick<BoardRead, "lines">; top: ShapeId | null; holds?: (frame: ShapeId) => number }): InStep {
-  const { top, holds } = i, titles = titlesOf(i.read.lines, i.base, top), line = (l: CopyLine): CopyLine => ({ ...l, words: settled(t, l.words) });
+export function compareTable(t: TableRead, i: { base: readonly CopyLine[]; read: Pick<BoardRead, "lines">; top: ShapeId | null; holds?: (frame: ShapeId) => number; crowd?: boolean }): InStep {
+  const { top, holds, crowd } = i, titles = titlesOf(i.read.lines, i.base, top), line = (l: CopyLine): CopyLine => ({ ...l, words: settled(t, l.words) });
   const board = i.read.lines.map((l) => (l.shape === l.frame ? { ...l, words: titles.get(l.shape) ?? l.words } : line(l))), base = i.base.map((l) => (l.shape === l.frame ? l : line(l)));
-  let side = sideOf(t, top ? titles.get(top) ?? null : null);
+  let side = tableSide(t, top ? titles.get(top) ?? null : null);
   if (t.group === null && t.columns.group !== null) {
     // The column that said the frames is gone, so a line stands where the board has it: taking a column away moves nothing. Which line is
     // which is found first, as if there were no frames at all.
     const flat = (lines: readonly CopyLine[]) => lines.flatMap((l) => (l.shape !== l.frame ? [{ ...l, frame: top }] : l.shape === top ? [l] : [])), frameOf = new Map(board.map((l) => [l.shape, l.frame]));
-    const found = compare({ base: flat(base), board: flat(board), other: side, top, same: sameInTable }).inner, at = new Map([...found.pairs.flatMap((p) => (p.other ? [[p.other.key, p.base.shape] as const] : [])), ...found.twins.map((w) => [w.key, w.board.shape] as const)]);
+    const found = compare({ base: flat(base), board: flat(board), other: side, top, same: sameInTable, crowd }).inner, at = new Map([...found.pairs.flatMap((p) => (p.other ? [[p.other.key, p.base.shape] as const] : [])), ...found.twins.map((w) => [w.key, w.board.shape] as const)]);
     const spot = (key: string) => { const s = at.get(key), f = s && frameOf.get(s); return f && f !== top ? `f:${f}` : TOP; };
     side = { groups: [{ key: TOP, title: null }, ...[...titles].flatMap(([id, title]) => (id === top ? [] : [{ key: `f:${id}`, title }]))], lines: side.lines.map((l) => ({ ...l, group: spot(l.key) })) };
   }
-  const step = compare({ base, board, other: side, top, same: sameInTable, ...(holds ? { holds } : {}) });
+  const step = compare({ base, board, other: side, top, same: sameInTable, crowd, ...(holds ? { holds } : {}) });
   // A frame with nothing in it has no row, so its going says nothing by itself: only the rows do.
   const held = new Set(board.filter((l) => l.shape !== l.frame).map((l) => l.frame)), empty = (c: Change) => c.kind === "gone" && c.about === "group" && (c.to === "other" || !held.has(c.shape as ShapeId));
   // Nor is a group that no row names any more a heading taken away from lines that stay: each of them was given its new one.

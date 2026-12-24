@@ -36,6 +36,11 @@ export interface InStepInput {
   same?: (words: string) => string;
   /** How many things without words a frame holds (a picture, a drawing): one that holds any is never offered to be removed. */
   holds?: (frame: ShapeId) => number;
+  /**
+   * The other side holds many lines the board never had, as with a table of which only the first rows were laid out. One of those may be
+   * more alike to an edited line than the line itself is ("Seat 12" and "Seat 112"), so an edited line is only looked for right where it was.
+   */
+  crowd?: boolean;
 }
 
 /** A new line longer than this is a text and not a note: it is offered, not ticked. */
@@ -79,7 +84,7 @@ export interface Change {
   blocked?: "long";
   /** Gone from one side, while the other changed its words since. */
   edited?: boolean;
-  /** New in a part of the note that was not laid out on the board (noteToBoard.ts `inPart`). */
+  /** New in a part of the other side that was not laid out on the board (layPlan.ts `inPart`). */
   outside?: boolean;
 }
 
@@ -178,7 +183,7 @@ function by<T>(list: readonly T[], key: (x: T) => string): Map<string, T[]> {
 
 type Placed = OtherLine & { place: PlaceId };
 /** Which line of the other side each base line is now. */
-function pairLines(base: readonly Line[], other: readonly Placed[], boardNow: ReadonlyMap<ShapeId, Line>, same: (w: string) => string): Map<ShapeId, Placed> {
+function pairLines(base: readonly Line[], other: readonly Placed[], boardNow: ReadonlyMap<ShapeId, Line>, same: (w: string) => string, crowd = false): Map<ShapeId, Placed> {
   const out = new Map<ShapeId, Placed>(), taken = new Set<string>();
   const put = (b: Line, o: Placed) => { out.set(b.shape, o); taken.add(o.key); };
   const keyB = new Map(base.map((b) => [b.shape, same(b.words)])), keyO = new Map(other.map((o) => [o.key, same(o.words)]));
@@ -202,15 +207,15 @@ function pairLines(base: readonly Line[], other: readonly Placed[], boardNow: Re
   for (const [place, bs] of baseIn) {
     const os = otherIn.get(place) ?? [], at = new Map(os.map((o, i) => [o.key, i]));
     let gap: Line[] = [], from = -1;
-    const close = (to: number) => { byLikeness(gap, leftO(os.slice(from + 1, to)), EDITED.between, put); gap = []; };
+    const close = (to: number) => { byLikeness(gap, leftO(os.slice(from + 1, crowd ? Math.min(to, from + 1 + gap.length) : to)), EDITED.between, put); gap = []; };
     for (const b of bs) {
       const i = at.get(out.get(b.shape)?.key ?? "") ?? -1;
       if (i > from) { close(i); from = i; } else if (!out.has(b.shape)) gap.push(b);
     }
     close(os.length);
-    byLikeness(leftB(bs), leftO(os), EDITED.near, put);
+    if (!crowd) byLikeness(leftB(bs), leftO(os), EDITED.near, put);
   }
-  byLikeness(leftB(), leftO(), EDITED.far, put);
+  if (!crowd) byLikeness(leftB(), leftO(), EDITED.far, put);
   return out;
 }
 
@@ -281,7 +286,7 @@ export function compare(i: InStepInput): InStep {
   };
   for (const id of [...heads.keys(), ...baseHeads.keys(), ...groupPlace.values(), ...board.map((l) => l.place)]) place(id);
 
-  const found = pairLines(baseText.map((l) => ({ shape: l.shape, place: placeOf(l.frame), words: l.words })), other, boardNow, same);
+  const found = pairLines(baseText.map((l) => ({ shape: l.shape, place: placeOf(l.frame), words: l.words })), other, boardNow, same, i.crowd);
   const pairs: Pair[] = baseText.map((l) => ({ base: { shape: l.shape, place: placeOf(l.frame), words: l.words }, board: boardNow.get(l.shape) ?? null, other: found.get(l.shape) ?? null }));
   const known = new Set(baseText.map((l) => l.shape)), taken = new Set([...found.values()].map((o) => o.key));
   const spare = by(other.filter((o) => !taken.has(o.key)), (o) => `${o.place}\n${same(o.words)}`);

@@ -124,8 +124,8 @@ export interface BoardViewProps {
   tasks?: Pick<import("./MakeTask").BoardTasks, "row" | "dialog">;
   /** A frame or the board kept as a note or a table (useCopies.tsx, Labs): its sheet, notice and quiet line, and the Export rows. */
   copies?: import("./useCopies").Copies;
-  /** "Lay out a note…" (useLayNote.tsx, Labs): its row in More and its dialog. */
-  layNote?: import("./useLayNote").LayNoteParts;
+  /** "Lay out a note or table…" (useLayOut.tsx, Labs): its row in More and its dialog. */
+  layOut?: import("./useLayOut").LayOutParts;
   /** Asking a teammate to look (useAsks.ts), and what the board has to say since you last looked (SinceLine.tsx). */
   asks?: import("./useAsks").Asks | null;
   boardSince?: { key: string; node: JSX.Element; going: boolean } | null;
@@ -799,7 +799,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     { label: "Zoom out", icon: "minus", run: () => zoomBy(1 / 1.25) },
   ] : [];
   if (selection.length) moreRest.unshift(...starting);
-  if (p.layNote?.row) moreRest.push(p.layNote.row);
+  if (p.layOut?.row) moreRest.push(p.layOut.row);
   // One row for both: what is selected, or the whole board when nothing is. The words beside it say which.
   if (p.addToTask && room && !nav.presenting) { const add = p.addToTask, what = selection.length > 0 ? "selection" : "board"; moreRest.push({ label: ADD_WORK_LABEL, icon: ADD_WORK_ICON, sub: what === "board" ? "This board" : "Selection", run: () => add(what) }); }
   if (p.overview) { const ov = p.overview; moreRest.push({ label: "Overview", icon: "map", check: ov.on, run: () => ov.set(!ov.on) }); }
@@ -1199,7 +1199,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {nav.overlay}
       {p.tasks?.dialog}
       {p.copies?.dialog}
-      {p.layNote?.dialog}
+      {p.layOut?.dialog}
       {p.saveFiles?.dialog}
       {mermaid.overlay}
       {past.overlay}

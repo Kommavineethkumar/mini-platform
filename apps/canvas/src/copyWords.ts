@@ -70,7 +70,7 @@ export function rowSub(c: Change, w: KindWords): string {
     const what = c.about === "group" ? (c.to === "board" ? "Also remove this empty frame from the board" : `Also remove this heading from the ${w.one}`) : c.to === "board" ? "Also remove it from the board" : w.removes;
     return c.edited ? `${what}. It was changed there since` : what;
   }
-  if (c.kind === "new" && c.outside) return `In a part of the note that is not on the board, so it is not ticked${c.where ? `. It stands under ${place(c.where)}` : ""}`;
+  if (c.kind === "new" && c.outside) return `In a part of the ${w.one} that is not on the board, so it is not ticked${c.where ? `. It stands under ${place(c.where)}` : ""}`;
   if (c.kind === "new" && c.quiet) return `Long, so it is not ticked. It would be one sticky note${c.where ? ` in ${place(c.where)}` : ""}`;
   if (c.about === "group") return c.to === "board" ? "The frame’s name" : w.heading;
   if (c.what === "place") return "";

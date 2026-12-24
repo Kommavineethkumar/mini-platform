@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// "Lay out a note" (Labs, `labsOutAndBack`; useLayNote.tsx, LayNote.tsx, noteList.ts): the whole Canvas over a faked host, with Notes played
-// by a few lines. Choosing with the mouse and the keyboard, searching, answers that come late, what would come, the press and its Undo and
+// "Lay out a note or table" (Labs, `labsOutAndBack`; useLayOut.tsx, LayOut.tsx, layList.ts): the whole Canvas over a faked host, with Notes
+// and Files played by a few lines. Choosing with the mouse and the keyboard, searching, answers that come late, what would come, the press and its Undo and
 // Redo, and every way it cannot go on.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
@@ -49,8 +49,21 @@ const gates = new Map<string, Promise<void>>();
 const view = (n: Note) => ({ id: n.id, title: n.text.split("\n").find((l) => l.trim())?.replace(/^#+\s+/, "") ?? "Untitled", text: n.text, updatedAt: n.updatedAt });
 const asked = (action: string) => mocks.call.mock.calls.filter(([a]) => a === action).length;
 const write = (id: string, text: string) => { const n = notes.get(id); if (n) { n.text = text; n.updatedAt = ++clock; } };
+/** The workspace's folder: each file's text and when it was changed. */
+const files = new Map<string, { text: string; at: number }>();
+const revision = (text: string) => { let h = 7; for (const c of text) h = (Math.imul(h, 31) + (c.codePointAt(0) ?? 0)) >>> 0; return h.toString(16).padStart(16, "0"); };
+function filesAnswer(action: string, input: Record<string, unknown>) {
+  if (!installed.some((a) => a.id === "dev.mini.files" && a.enabled !== false)) throw new Error("No app offers that action.");
+  const wire = ([path, f]: [string, { text: string; at: number }]) => ({ path, name: path.split("/").at(-1), kind: "file", size: f.text.length, mtime: f.at }), path = String(input.path), file = files.get(path);
+  if (action === "files.list.v1") return { path: "", name: "", entries: [...files].filter(([p]) => !p.includes("/")).map(wire) };
+  if (action === "files.search.v1") return { results: [...files].filter(([p]) => p.split("/").at(-1)?.toLowerCase().includes(String(input.query).toLowerCase())).map((f) => ({ ...wire(f), match: "name" })), bytesScanned: 0, truncated: false };
+  if (!file) throw Object.assign(new Error(`${path} no longer exists.`), { code: "not_found" });
+  if (action === "files.write.v1") { if (input.expectedRevision !== revision(file.text)) throw Object.assign(new Error("changed since"), { code: "conflict" }); file.text = String(input.content); return { path, bytes: 1, revision: revision(file.text) }; }
+  return { path, size: 1, preview: { kind: "csv", size: 1, rows: [], source: file.text }, revision: revision(file.text) };
+}
 async function notesAnswer(action: string, input: Record<string, unknown>) {
   before?.(action);
+  if (action.startsWith("files.")) return filesAnswer(action, input);
   if (!action.startsWith("notes.")) return {};
   if (!installed.some((a) => a.id === "dev.mini.notes" && a.enabled !== false)) throw new Error("No app offers that action.");
   if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== "ws_1") throw new Error("Workspace changed; return to the original workspace to save.");
@@ -89,7 +102,7 @@ const can = (id: string, selection: string[]) => { const c = command(id); return
 const run = async (id: string, selection: string[]) => { if (!can(id, selection)) throw new Error(`${id} is not offered`); await act(async () => { command(id)?.run(ctx(selection)); }); await tick(); };
 const mark = () => el.querySelector<HTMLButtonElement>(".copy-mark");
 const dialog = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((d) => (d.getAttribute("aria-label") ?? document.getElementById(d.getAttribute("aria-labelledby") ?? "")?.textContent ?? "").includes(name)) ?? null;
-const sheet = () => dialog("Lay out a note");
+const sheet = () => dialog("Lay out a note or table");
 const button = (name: string, within: ParentNode = document) => { const b = [...within.querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent?.trim() === name); if (!b) throw new Error(`no "${name}" button`); return b; };
 const press = async (b: HTMLElement) => { await act(async () => { b.click(); }); await tick(40); };
 const field = () => sheet()?.querySelector<HTMLInputElement>('input[role="combobox"]') as HTMLInputElement;
@@ -101,7 +114,7 @@ const bar = () => sheet()?.querySelector(".copy-bar")?.textContent ?? "";
 const type = async (words: string, ms = 260) => { await act(async () => { field().value = words; field().dispatchEvent(new Event("input", { bubbles: true })); }); await tick(ms); };
 const key = async (k: string) => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await tick(); };
 const add = (id: string, text: string, at = ++clock, more: Partial<Note> = {}) => { notes.set(id, { id, text, updatedAt: at, ...more }); };
-const start = async () => { await run("copies.note.lay", []); await eventually(() => expect(options().length + (says()?.match(/no notes|not |off/) ? 1 : 0)).toBeGreaterThan(0)); };
+const start = async () => { await run("copies.lay", []); await eventually(() => expect(options().length + (says()?.match(/no notes|not |off/) ? 1 : 0)).toBeGreaterThan(0)); };
 const choose = async (name: string) => { const o = options().find((x) => x.querySelector(".lay-name")?.textContent === name); if (!o) throw new Error(`no "${name}" in ${names()}`); await press(o); await eventually(() => expect(bar()).not.toContain("Reading the note")); };
 const frames = () => [...docNow()].filter(([, s]) => s.kind === "frame").map(([, s]) => (s as { text?: string }).text);
 const stickies = () => [...docNow()].filter(([, s]) => s.kind === "sticky").map(([, s]) => (s as { text?: string }).text);
@@ -118,9 +131,9 @@ beforeEach(async () => {
   const shapes = Object.entries({ "r:1": box("sticky", 900, 0, "On its own") });
   await ben(async (r) => { for (const [id, s] of shapes) await r.update(id, s as never); });
   kv = fakeKv();
-  notes.clear(); gates.clear();
+  notes.clear(); gates.clear(); files.clear();
   add("n_plan", PLAN); add("n_shop", "Shopping\n\n- milk\n- eggs\n");
-  installed = [{ id: "dev.mini.notes" }];
+  installed = [{ id: "dev.mini.notes" }, { id: "dev.mini.files" }, { id: "dev.mini.tables" }];
   before = null;
   Object.assign(mocks, { kv, settings: { labsOutAndBack: true } });
   mocks.call.mockReset().mockImplementation(notesAnswer);
@@ -133,14 +146,14 @@ describe("Choosing a note", () => {
   it("off: no row, no command, nothing asked", async () => {
     mocks.settings = {};
     await open();
-    expect([can("copies.note.lay", []), await moreOffers("Lay out a note…", el)]).toEqual([false, false]);
+    expect([can("copies.lay", []), await moreOffers("Lay out a note or table…", el)]).toEqual([false, false]);
     expect(asked("notes.list.v1")).toBe(0);
   });
 
   it("from More: the field has the keyboard, the newest notes stand under it, and nothing was asked before", async () => {
     await open();
     expect(asked("notes.list.v1")).toBe(0);
-    await boardAction("Lay out a note…", el);
+    await boardAction("Lay out a note or table…", el);
     await eventually(() => expect(names()).toEqual(["Shopping", "Launch plan"]));
     expect(document.activeElement).toBe(field());
     expect(options()[1]?.textContent).toContain("We open at nine. Shortlist Town hall The old mill");
@@ -181,7 +194,7 @@ describe("Choosing a note", () => {
     expect(names()).toEqual(["Shopping"]);
     await type("zebra");
     expect(options()).toHaveLength(0);
-    expect(says()).toBe("No note has “zebra”. Try another word.");
+    expect(says()).toBe("No note or table has “zebra”. Try another word.");
     await type("");
     await eventually(() => expect(names()).toEqual(["Shopping", "Launch plan"]));
   });
@@ -206,7 +219,7 @@ describe("Choosing a note", () => {
     notes.clear();
     await open();
     await start();
-    expect(says()).toBe("There are no notes yet. Write one in Notes, then lay it out here.");
+    expect(says()).toBe("There are no notes or tables yet. Write a note in Notes, or save a CSV file in this workspace’s folder.");
     await press(button("Open Notes"));
     expect(mocks.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.notes" }));
     expect(sheet()).toBeNull();
@@ -326,7 +339,7 @@ describe("What would come, and putting it there", () => {
     await lay("Shopping");
     expect(sheet()?.querySelector("select")).toBeNull();
     expect(bar()).toContain("1 frame with 2 sticky notes");
-    await press(button("Choose another note"));
+    await press(button("Choose another one"));
     await eventually(() => expect(document.activeElement).toBe(field()));
     await eventually(() => expect(options()).toHaveLength(2));
     await choose("Launch plan");
@@ -365,9 +378,9 @@ describe("What would come, and putting it there", () => {
 
   it("a board one may only look at has no row and no command", async () => {
     await open(teamScope("viewer"));
-    const c = command("copies.note.lay");
+    const c = command("copies.lay");
     expect(c?.enabled?.({ ...ctx([]), readOnly: true })).toBe(false);
-    expect(await moreOffers("Lay out a note…", el)).toBe(false);
+    expect(await moreOffers("Lay out a note or table…", el)).toBe(false);
     // Asked for all the same, nothing opens.
     await act(async () => { c?.run({ ...ctx([]), readOnly: true }); });
     expect(sheet()).toBeNull();
@@ -379,7 +392,7 @@ describe("What would come, and putting it there", () => {
     await lay("Article");
     expect(bar()).toContain("Nothing here fits on a sticky note, so it all stays in the note.");
     expect(button("Put on the board").disabled).toBe(true);
-    await press(button("Choose another note"));
+    await press(button("Choose another one"));
     await eventually(() => expect(options()).toHaveLength(3));
     (notes.get("n_plan") as Note).trashed = true;
     await choose("Launch plan");
@@ -387,7 +400,7 @@ describe("What would come, and putting it there", () => {
     (notes.get("n_plan") as Note).trashed = false;
     await press(button("Try again"));
     await eventually(() => expect(bar()).toContain("2 frames"));
-    await press(button("Choose another note"));
+    await press(button("Choose another one"));
     await eventually(() => expect(options()).toHaveLength(3));
     notes.delete("n_shop");
     await choose("Shopping");
@@ -406,12 +419,141 @@ describe("What would come, and putting it there", () => {
   });
 });
 
+describe("A table", () => {
+  const TASKS = "\ufeffTask,Status,Owner,Price\r\nBook the venue,To do,Ann,\"1,200\"\r\nCall the caterer,Doing,Ben,\r\nPrint the badges,To do,Ann,20\r\nHire a band,,,\r\n";
+  const lay = async (name = "Tasks") => { await start(); await choose(name); };
+  const select = (label: string) => { const l = [...(sheet()?.querySelectorAll("label") ?? [])].find((x) => x.textContent === label); return document.getElementById(l?.getAttribute("for") ?? "") as HTMLSelectElement; };
+  const pick = async (label: string, option: string) => { const s = select(label); await act(async () => { s.value = [...s.options].find((o) => o.textContent === option)?.value ?? "?"; s.dispatchEvent(new Event("change", { bubbles: true })); }); await tick(); };
+  const shown = (label: string) => [...select(label).options].find((o) => o.selected)?.textContent;
+  const kinds = () => options().map((o) => `${o.querySelector(".lay-name")?.textContent}: ${o.querySelector(".canvas-cmd-recent")?.textContent?.split(" · ")[0]}`);
+  const back = () => act(async () => { const now = Date.now(); vi.spyOn(Date, "now").mockReturnValue(now + 10_000); window.dispatchEvent(new Event("focus")); vi.mocked(Date.now).mockRestore(); });
+  beforeEach(() => { files.set("work/Tasks.csv", { text: TASKS, at: clock + 5 }); });
+
+  it("stands in the one list with the notes, newest first, each with a word for its kind; other files do not", async () => {
+    for (const p of ["Old.tsv", "read me.txt", "~$Tasks.xlsx", ".hidden.csv", "Budget.xlsx", "x.csv.bak"]) files.set(p, { text: "a\nb\n", at: 1 });
+    await open();
+    expect(mocks.call.mock.calls.filter(([a]) => String(a).startsWith("files."))).toEqual([]);
+    await start();
+    expect(kinds()).toEqual(["Tasks: Table", "Shopping: Note", "Launch plan: Note", "Old: Table"]);
+    expect(options()[0]?.textContent).toContain("work");
+    // By name alone: nothing asks Files to open one.
+    for (const [a, i] of mocks.call.mock.calls) if (a === "files.search.v1") expect(i).toMatchObject({ since: 0, byteBudget: 1 });
+    expect(asked("files.read.v1")).toBe(0);
+  });
+
+  it("is found by its name, an Excel file too, which says what to do and opens in Tables", async () => {
+    files.set("Budget.xlsx", { text: "", at: 1 });
+    await open();
+    await start();
+    expect(names()).not.toContain("Budget.xlsx");
+    await type("tas");
+    expect(kinds()).toEqual(["Tasks: Table"]);
+    await type("budget");
+    expect(kinds()).toEqual(["Launch plan: Note", "Budget.xlsx: Excel file"].sort((a, b) => Number(a.startsWith("Launch")) - Number(b.startsWith("Launch"))));
+    await press(options()[0] as HTMLElement);
+    expect(bar()).toContain("This is an Excel file. Save it as CSV in Tables first, then choose that file here.");
+    expect(document.activeElement?.textContent).toBe("Open in Tables");
+    await press(button("Open in Tables"));
+    expect(mocks.openView).toHaveBeenCalledWith({ app: "dev.mini.tables", view: "main", slot: "pane", params: { path: "Budget.xlsx" } });
+    expect([sheet(), asked("files.read.v1")]).toEqual([null, 0]);
+  });
+
+  it("says what would come with both choices filled in, and again when another is chosen", async () => {
+    await open();
+    await lay();
+    expect(bar()).toContain("Tasks2 frames with 4 sticky notes");
+    expect(bar()).toContain("Everyone on this board will see them.");
+    expect([shown("Words from"), shown("Frames from")]).toEqual(["Task", "Status"]);
+    expect([...select("Frames from").options].map((o) => o.textContent)).toEqual(["No frames", "Status", "Owner", "Price"]);
+    expect([...(sheet()?.querySelectorAll(".copy-cells > i[data-head]") ?? [])].map((c) => c.textContent)).toEqual(["Task", "Status", "Owner"]);
+    await pick("Frames from", "No frames");
+    expect(bar()).toContain("1 frame with 4 sticky notes");
+    // The column the frames came from cannot be both.
+    await pick("Frames from", "Owner"); await pick("Words from", "Owner");
+    expect([shown("Words from"), shown("Frames from")]).toEqual(["Owner", "No frames"]);
+    expect(sheet()?.textContent).toContain("1 row with nothing under “Owner” stays in the table.");
+    expect([(await kept()).length, asked("files.write.v1")]).toEqual([0, 0]);
+  });
+
+  it("one press, then in step as a table: a Status in the file moves the sticky, and a sticky moved is a Status in the file", async () => {
+    await open();
+    await lay();
+    await press(button("Put on the board"));
+    await eventually(() => expect(mark()?.textContent).toBe("In Tables"));
+    expect(frames().sort()).toEqual(["Doing", "Tasks", "To do"]);
+    expect(stickies()).toEqual(expect.arrayContaining(["Book the venue\nOwner: Ann\nPrice: 1,200", "Hire a band"]));
+    const [c] = await kept();
+    expect(c).toMatchObject({ kind: "table", ref: "work/Tasks.csv", title: "Tasks", stamp: revision(TASKS), table: { words: "Task", group: "Status", parts: [{ name: "Owner", head: "Owner" }, { name: "Price", head: "Price" }] } });
+    expect(JSON.stringify([net.log, [...net.entries]])).not.toContain("Tasks.csv");
+    expect(mocks.toast).toHaveBeenCalledWith("“Tasks” is on the board: 2 frames with 4 sticky notes.");
+
+    const at = (words: string) => [...docNow()].find(([, s]) => (s as { text?: string }).text?.split("\n")[0] === words) as [string, { parent: { id: string } }], under = (words: string) => (docNow().get(at(words)[1].parent.id as ShapeId) as { text?: string }).text;
+    const [band, s] = at("Hire a band");
+    await ben(async (r) => { await r.update(band, { ...s, parent: { id: at("Doing")[0], pos: "z" } } as never); });
+    (files.get("work/Tasks.csv") as { text: string }).text = TASKS.replace("badges,To do", "badges,Doing");
+    await back();
+    await eventually(() => expect(mark()?.textContent).toBe("In Tables · 2 changes"));
+    await press(mark() as HTMLElement); await press(button("See the changes"));
+    await press(button("Bring up to date"));
+    await eventually(() => expect(mark()?.textContent).toBe("In Tables"));
+    expect(files.get("work/Tasks.csv")?.text).toBe(TASKS.replace("badges,To do", "badges,Doing").replace("band,,", "band,Doing,"));
+    expect(under("Print the badges")).toBe("Doing");
+  });
+
+  it("one that is here already is shown, never put twice", async () => {
+    await open();
+    await lay();
+    await press(button("Put on the board"));
+    await eventually(() => expect(mark()).toBeTruthy());
+    const size = docNow().size;
+    await lay();
+    expect(bar()).toContain("This table is on this board already.");
+    expect(select("Words from")).toBeNull();
+    await press(button("Show it"));
+    expect([sheet(), docNow().size]).toEqual([null, size]);
+  });
+
+  it("gone, too large, not text, and without headings each say so", async () => {
+    files.set("Bare.csv", { text: "Task,Status\n", at: 2 });
+    files.set("Many.csv", { text: `Task\n${"x\n".repeat(2001)}`, at: 2 });
+    await open();
+    await lay("Bare");
+    expect(bar()).toContain("This table has no headings with rows under them.");
+    expect(button("Put on the board").disabled).toBe(true);
+    await press(button("Choose another one"));
+    await eventually(() => expect(options().length).toBeGreaterThan(0));
+    await choose("Many");
+    expect(bar()).toContain("This table has more than 2,000 rows");
+    await press(button("Choose another one"));
+    await eventually(() => expect(options().length).toBeGreaterThan(0));
+    files.delete("work/Tasks.csv");
+    await choose("Tasks");
+    expect(bar()).toContain("This table was moved, renamed or deleted. Choose another one.");
+    const real = mocks.call.getMockImplementation() as (a: string, i: Record<string, unknown>) => Promise<unknown>;
+    for (const [kind, says] of [["oversize", "The table is over 900 KB"], ["binary", "save it as “CSV UTF-8”"]] as const) {
+      mocks.call.mockImplementation(async (a: string, i: Record<string, unknown>) => (a === "files.read.v1" ? { path: i.path, size: 1, preview: { kind, size: 1 } } : real(a, i)));
+      await press(button("Choose another one"));
+      await eventually(() => expect(options().length).toBeGreaterThan(0));
+      await choose("Bare");
+      expect(bar()).toContain(says);
+    }
+  });
+
+  it("without Files the notes still stand there, and it says what is missing", async () => {
+    installed = installed.filter((a) => a.id !== "dev.mini.files");
+    await open();
+    await start();
+    expect(names()).toEqual(["Shopping", "Launch plan"]);
+    expect(says()).toBe("Files is not installed here. Install it from the Library, then try again.");
+  });
+});
+
 describe("The dialog alone", () => {
   it("a board that becomes view only while it is open says so and adds nothing", async () => {
-    const { LayNote } = await import("../src/LayNote");
+    const { LayOut } = await import("../src/LayOut");
     el = document.createElement("div"); el.className = "canvas-app"; document.body.append(el);
-    const put = vi.fn(), show = (readOnly: boolean) => act(async () => { render(<LayNote readOnly={readOnly} shared shapes={1} find={async () => ({ is: "found", rows: [{ id: "n", title: "T", words: "", at: 1 }], more: false })}
-      look={async () => ({ is: "read", note: { id: "n", title: "T", text: "# T\n- a\n", updatedAt: 1 } })} here={async () => null} put={put} show={() => {}} openNotes={() => {}} onClose={() => {}} />, el); });
+    const put = vi.fn(), show = (readOnly: boolean) => act(async () => { render(<LayOut readOnly={readOnly} shared shapes={1} find={async () => ({ is: "found", rows: [{ kind: "note", id: "n", title: "T", words: "", at: 1 }], more: false })}
+      look={async () => ({ is: "read", now: { ref: "n", title: "T", text: "# T\n- a\n", stamp: "1" } })} here={async () => null} put={put} show={() => {}} openNotes={() => {}} openTable={() => {}} onClose={() => {}} />, el); });
     await show(false);
     await tick();
     await choose("T");
