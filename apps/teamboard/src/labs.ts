@@ -2,6 +2,8 @@
 
 /** Walk the board: a stand-up run from the board (walk.ts, WalkBoard.tsx). */
 export const WALK_LAB = "labsWalkBoard";
+/** Stand-up to check-in: the end of a walk as a check-in to post (walkPost.ts, useWalkPost.ts, WalkCheckin.tsx). Only inside Walk the board. */
+export const CHECKIN_LAB = "labsWalkCheckin";
 /** Who has room: how the board's open tasks are spread (room.ts, WhoHasRoom.tsx). */
 export const ROOM_LAB = "labsWhoHasRoom";
 /** Cards gone quiet: started cards that have not changed for a while (quiet.ts, QuietCards.tsx). */
@@ -20,6 +22,10 @@ export const DUE_LAB = "labsDueAhead";
 export const PLAN_LAB = "labsPlanToday";
 /** The week on the board: tasks by the day they are due (week.ts, WeekBoard.tsx). */
 export const WEEK_LAB = "labsWeekBoard";
+/** Is it here already?: tasks with nearly the same title, while a new one is typed (hereAlready.ts, HereAlreadyList.tsx). */
+export const HERE_LAB = "labsHereAlready";
+/** Tasks that come round: work that comes back every week or month (comesRound.ts, useRounds.ts, ComesRoundView.tsx). */
+export const ROUND_LAB = "labsComesRound";
 
 /** Conversations as briefs: the Inbox's list, letters and answers to one line (@mini/briefs). */
 export const INBOX_LAB = "labsInboxBrief";

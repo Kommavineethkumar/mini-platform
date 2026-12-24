@@ -2,20 +2,22 @@
 // for project managers, workspace admins and org admins (PORTAL_API § Project management, migration 9).
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, DateField, Dialog, Field, IconButton, KV, Pill, RadioGroup, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago } from "@mini/kit";
+import { Button, DateField, Dialog, Field, IconButton, KV, LinkButton, Pill, RadioGroup, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { looksLikeSecret } from "../approvalCard";
 import { addHappened, foundAny, happenedWords, healthHint, wordingAsk, whatHappened } from "../checkinDraft";
 import { mini, toPortalError } from "../host";
 import { Async, EmptyState, MoreMenu, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
+import { milestoneDay, milestoneEvent, targetDay, targetEvent } from "../projectDates";
 import { projectDid, useSharedProject } from "../sharedProject";
 import {
   HEALTH, HEALTH_FROM_LABEL, HEALTH_KIND, HEALTH_LABEL, PROJECT_STATUSES, STATUS_KIND, STATUS_LABEL, canDeleteUpdate, canEditProject, canPostUpdate, dueText, isClosed,
   isBotTask, isHealth, isOverdue, milestoneErrors, milestoneOverdue, milestonePct, projectPatch, sortMilestones, updateErrors, UPDATE_MAX_BODY, type ProjectRow,
 } from "../projects";
 import { byMe } from "../sinceLooked";
-import { fmtDate, fmtTime, plural } from "../util";
+import { bare, fmtDate, fmtTime, plural } from "../util";
+import { useAddToSchedule } from "./addToSchedule";
 import { ProjectAccess } from "./ProjectAccess";
 import { MembershipEditor } from "./Memberships";
 import { ExportProjectDialog } from "./ProjectMove";
@@ -41,6 +43,16 @@ function assigneeName(t: OrgTask): string {
   return isBotTask(t) ? `${t.assigneeLabel ?? "A bot"} (bot)` : t.assigneeLabel || "Someone";
 }
 
+/** Links to a milestone that were followed already: closing the project and opening it again starts on its Home. */
+const followed = new WeakSet<object>();
+/** The milestone a link to this project names (the way back from an event), once for each time the link is followed. A press here that asked for a tab comes first. */
+function useLinkedMilestone(row: ProjectRow, asked: boolean): string | undefined {
+  const { nav } = useSession();
+  const [link] = useState(() => (!asked && nav.params.milestone && nav.params.project === bare(row.projectId) && !followed.has(nav.params) ? nav.params : undefined));
+  useEffect(() => { if (link) followed.add(link); }, [link]);
+  return link?.milestone;
+}
+
 type ProjectSheetProps = { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; initialTab?: string; initialMilestone?: string; onClose: () => void; onChanged: () => Promise<void> };
 export function ProjectSheet(props: ProjectSheetProps) {
   const s = useSession();
@@ -51,7 +63,8 @@ function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose,
   const s = useSession();
   const isProject = row.kind === "project" && !!row.projectId;
   useSharedProject(row, s);
-  const [tab, setTab] = useState<Tab>(isProject ? tabFrom(initialTab) ?? "home" : "overview");
+  const linkedMilestone = useLinkedMilestone(row, !!initialTab);
+  const [tab, setTab] = useState<Tab>(isProject ? tabFrom(initialTab) ?? (linkedMilestone ? "milestones" : "home") : "overview");
   const [editing, setEditing] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [sending, setSending] = useState(false);
@@ -88,7 +101,7 @@ function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose,
         : visibleTab === "reviews" && row.projectId ? <ExternalReviews projectId={row.projectId} projectName={row.name} manages={row.manages} />
         : visibleTab === "updates" ? <CheckIns row={row} tasks={tasks} today={today} onChanged={onChanged} />
         : visibleTab === "access" && row.projectId ? <ProjectAccess projectId={row.projectId} onChanged={onChanged} />
-        : <Milestones row={row} today={today} fromRoadmap={initialMilestone} onChanged={onChanged} />}
+        : <Milestones row={row} today={today} fromRoadmap={initialMilestone} fromLink={linkedMilestone} onChanged={onChanged} />}
       </Panel>
       {editing && <EditProject row={row} onClose={() => setEditing(false)} onSaved={onChanged} />}
       {sending && item && <SendTo item={item} onClose={() => setSending(false)} />}
@@ -99,6 +112,8 @@ function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose,
 
 function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string }) {
   const s = useSession();
+  const addToSchedule = useAddToSchedule();
+  const target = targetDay(row, today);
   const countsKnown = tasks !== undefined || row.countsFrom === "server";
   const open = [...(tasks ?? [])].filter((t) => !t.done).sort((a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999") || a.title.localeCompare(b.title));
   return (
@@ -115,7 +130,10 @@ function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | u
           ["Assigned to you", <span class="num">{row.mineOpen}</span>] as [string, ComponentChildren],
         ] : []),
         ...(row.blocked ? [["Blocked", <span class="num">{row.blocked}</span>] as [string, any]] : []),
-        ...(row.targetDate ? [["Target date", <span class="num" style={{ color: row.targetDate < today && row.open ? "var(--danger-ink)" : undefined }}>{day(row.targetDate)}</span>] as [string, any]] : []),
+        ...(row.targetDate ? [["Target date", <span style={{ display: "inline-flex", flexWrap: "wrap", columnGap: "var(--sp-3)" }}>
+          <span class="num" style={{ color: row.targetDate < today && row.open ? "var(--danger-ink)" : undefined }}>{day(row.targetDate)}</span>
+          {target && <LinkButton tone="muted" icon="cal" onClick={() => void addToSchedule(targetEvent(row, target))}>Add to Schedule</LinkButton>}
+        </span>] as [string, any]] : []),
         ...(row.leadName ? [["Lead", <Who name={row.leadName} size={18} />] as [string, any]] : []),
         ...(row.memberCount !== null ? [["Members", <span class="num">{row.memberCount}</span>] as [string, any]] : []),
       ]} />
@@ -524,15 +542,17 @@ function MilestoneBar({ m }: { m: Milestone }) {
   );
 }
 
-function Milestones({ row, today, fromRoadmap, onChanged }: { row: ProjectRow; today: string; fromRoadmap?: string; onChanged: () => Promise<void> }) {
+function Milestones({ row, today, fromRoadmap, fromLink, onChanged }: { row: ProjectRow; today: string; fromRoadmap?: string; fromLink?: string; onChanged: () => Promise<void> }) {
   const res = useResource(() => api.milestones(row.projectId!), [row.projectId], false, ["tasks", "tree"]);
   const [unpinnedId, setUnpinnedId] = useState<string>();
-  const linked = fromRoadmap ? res.data?.find(m => m.id === fromRoadmap) : undefined;
+  const wanted = fromRoadmap ?? fromLink;
+  const linked = wanted ? res.data?.find(m => m.id === wanted) : undefined;
   const first = !!linked && linked.id !== unpinnedId;
-  const latestListMissing = fromRoadmap && !res.loading && !res.error && res.data !== undefined && !linked;
+  const latestListMissing = wanted && !res.loading && !res.error && res.data !== undefined && !linked;
   const [editing, setEditing] = useState<{ m?: Milestone } | null>(null);
   const [busy, wrap] = useBusy();
   const may = row.manages;
+  const addToSchedule = useAddToSchedule();
   const signal = useProjectConfirmationScope();
   const missing = res.error && api.isMissingRoute(res.error);
   const after = async () => { await res.reload(); await onChanged(); };
@@ -558,7 +578,7 @@ function Milestones({ row, today, fromRoadmap, onChanged }: { row: ProjectRow; t
         <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)" }}>Checkpoints with a due date. Tasks are linked to a milestone on the board.</span>
         {may && <Button kind="primary" icon="plus" size="sm" onClick={() => setEditing({})}>New milestone</Button>}
       </div>
-      {latestListMissing && <Note icon="info">The milestone you opened from the roadmap isn't in this list.</Note>}
+      {latestListMissing && <Note icon="info">{fromRoadmap ? "The milestone you opened from the roadmap isn't in this list." : "The milestone you opened isn't in this list. It may have been deleted."}</Note>}
       {linked && <div><Button size="sm" kind="ghost" pressed={first}
         onClick={() => setUnpinnedId(first ? linked.id : undefined)}>Selected milestone first</Button></div>}
       <Async res={res} rows={3} isEmpty={(d) => d.length === 0}
@@ -568,13 +588,13 @@ function Milestones({ row, today, fromRoadmap, onChanged }: { row: ProjectRow; t
           return (
           <Rows keys={shown.map((m) => m.id)} class="portal-list" aria-label={`Milestones for ${row.name}`}>
             {shown.map((m) => {
-              const late = milestoneOverdue(m, today);
+              const late = milestoneOverdue(m, today), due = milestoneDay(m, today);
               return (
                 <li key={m.id} class="portal-row" style={{ alignItems: "flex-start", padding: "var(--sp-25) 0" }}>
                   <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", minWidth: 0, flexWrap: "wrap" }}>
                       <b class="ell" style={{ fontWeight: "var(--fw-semibold)", textDecoration: m.status === "closed" ? "line-through" : undefined }}>{m.title}</b>
-                      {m === linked && <Pill kind="progress">From roadmap</Pill>}
+                      {fromRoadmap && m === linked && <Pill kind="progress">From roadmap</Pill>}
                       {m.status === "closed" ? <Pill kind="ok" icon="check">Closed</Pill> : late ? <Pill kind="danger">Overdue</Pill> : null}
                       {m.dueDate && <span class="num muted" style={{ fontSize: "var(--fs-meta)", color: late ? "var(--danger-ink)" : undefined }}>{m.status === "closed" ? `Due ${day(m.dueDate)}` : dueText(m.dueDate, today)}</span>}
                     </div>
@@ -586,10 +606,12 @@ function Milestones({ row, today, fromRoadmap, onChanged }: { row: ProjectRow; t
                       <Button size="sm" disabled={busy} onClick={() => toggle(m)}>{m.status === "closed" ? "Reopen" : "Close"}</Button>
                       <MoreMenu label={`More for ${m.title}`} items={[
                         { label: "Edit", icon: "edit", onClick: () => setEditing({ m }) },
+                        ...(due ? [{ label: "Add to Schedule", icon: "cal", onClick: () => void addToSchedule(milestoneEvent(m, due, row)) }] : []),
                         { label: "Delete", icon: "trash", danger: true, sep: true, onClick: () => void remove(m) },
                       ]} />
                     </span>
                   )}
+                  {!may && due && <IconButton icon="cal" label={`Add ${m.title} to Schedule`} onClick={() => void addToSchedule(milestoneEvent(m, due, row))} />}
                 </li>
               );
             })}
