@@ -162,8 +162,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The four kinds on an empty list: what each is for, one line each, and one press starts a session of that kind.
    Secondary cards: the form's "Open session" stays the one primary button. */
 /* The kit's empty state centres its action at its own width; the guide's row stretches so the cards take two columns. */
-.creative-app.home > .mini-empty > .ea { align-self: stretch; }
-.creative-app .kinds-guide { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--sp-15); width: min(560px, 100%); margin-top: var(--sp-2); text-align: start; }
+.creative-app .kinds-guide { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); margin: var(--sp-25) 0 0; padding: 0; list-style: none; }
+@media (max-width: 860px) { .creative-app .kinds-guide { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .creative-app .kinds-guide { grid-template-columns: minmax(0, 1fr); } .creative-app .kind-start { min-height: 0; } }
 .creative-app .kind-guide { display: flex; animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
 .creative-app .kind-start { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); min-height: 112px; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-inline-start: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); color: var(--ink); font: inherit; text-align: start; cursor: pointer; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .creative-app .kind-start:hover:not(:disabled) { border-color: var(--k); box-shadow: var(--hover-shadow); }
@@ -173,7 +174,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .kind-guide:nth-child(2) { animation-delay: calc(var(--dur-enter) / 4); }
 .creative-app .kind-guide:nth-child(3) { animation-delay: calc(var(--dur-enter) / 2); }
 .creative-app .kind-guide:nth-child(4) { animation-delay: calc(var(--dur-enter) * .75); }
-.creative-app .kind-hint { color: var(--muted); font-size: var(--fs-sm); }
+.creative-app .kind-hint { color: var(--ink2); font-size: var(--fs-sm); }
+.creative-app .kind-example { padding-bottom: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); }
+/* An empty list: the four ways to begin, in the form's own column under it. */
+.creative-app .first-session { box-sizing: border-box; max-width: var(--home-measure); margin: var(--sp-3) max(var(--sp-3), calc((100% - var(--home-measure)) / 2)); }
+.creative-app .first-session > h2 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.creative-app .first-session > p { margin: var(--sp-05) 0 0; text-wrap: pretty; }
 /* A row at rest: its menu button shows when the row is pointed at or holds focus. */
 .creative-app .row-tools { display: inline-flex; opacity: 0; transition: opacity var(--dur-fast, 120ms) var(--ease, ease); }
 .creative-app .session-row:hover .row-tools, .creative-app .session-row:focus-within .row-tools, .creative-app .session-row.menu-open .row-tools { opacity: 1; }
