@@ -71,6 +71,16 @@ The attachment told again holds this run only: its errors, "(new)" beside one th
 | `commit.message` | `{ text, ref? }` | the Editor puts it in the message box of Review and commit (above). Used once, like `open.terminal` |
 | `find.text` | `{ text }` | the Editor opens Find in files with the text filled in (`apps/editor/src/commandsout/findAsked.ts`). Sent by Terminal's right-click menu for a selection of one short line that names no place in a file (`apps/terminal/src/findInFiles.ts`). Used once, like `open.terminal` |
 
+**Terminal to Files, Tables and Notes** (Labs, "A card for the last command", `apps/terminal/src/runcard`; each only on the person's press, with values that look like secrets covered whatever the settings say):
+
+| Press | What crosses | What the receiver does |
+|---|---|---|
+| Open in Tables | to Files: `files.create.v1` with `{ path, content }`, a CSV file at the top of the workspace folder named after the command and the time. | Files writes a new file and refuses a name that is taken, so Terminal tries "… 2.csv" next |
+| | then to Tables: `{ app: "dev.mini.tables", view: "main", params: { path } }`, not `open.file`, because other apps open a CSV file too and the button names Tables | Tables opens the file |
+| Save to Notes | `{ view: "capture", params: { capture: { title, text, app: "Terminal", prefer: "page" } } }`: the command, how it ended, and its table (100 rows at most) or its last 200 lines, as Markdown | Notes shows its "Save to Notes" sheet; nothing is kept before Save there |
+
+Tested in `apps/terminal/test/run-card.ui.test.tsx` (what crosses, a name that is taken, an app that is missing), `run-card-apps.test.ts` (Files' rule for names, Tables' reader and Notes' sheet on what was handed over) and `tools/e2e/labs-runcard.e2e.mjs`.
+
 **Browser to Editor** (selected text): `params.draft = { text, title, sourceUrl }`.
 
 **Browser to Notes** ("Where you used this page"): `params = { url, title }`, nothing else. Notes reads them as untrusted text (`apps/notes/src/about/match.ts` `aboutSubject`): only the known fields, cut to size, and `url` must be http(s).
@@ -79,11 +89,24 @@ The attachment told again holds this run only: its errors, "(new)" beside one th
 
 **Any app to Recipes** ("Run a recipe on these 7"): `params.forThings = { things: [forThing, …], more?: [forThing, …], left?: [{ why, n }] }`, made with `several()` of `@mini/sdk/run-on-several`: at most 50 things, and in `more` the next ones (at most 50 too), which Recipes offers to run on after those, each exactly what one alone is, and how many were left out and why (`private`, `closed`, `shared`, `runs`, `elsewhere`, `unsaved`, or `over` for the ones after the first 50). The sending app's own rules hold for every item. Recipes (`apps/recipes/src/forThings.ts` `readForThings`) checks each as one alone, counts what it can't use, says what was left out in its own words, and offers only the recipes that take all of them: in one run when the recipe has an input for several (`multiline`) of that kind, else once for each, one after another, under the rules of "Run for a list". Contents never travel, and nothing runs until the person presses Run.
 
+**Any app to Terminal** ("Work through it in Terminal", Labs, off by default): `params.steps = { noteId }`, nothing else. Terminal takes exactly that shape (`apps/terminal/src/steps/useNoteSteps.tsx` `stepsParam`, `apps/terminal/test/note-steps.test.ts`), reads the note itself and lists its commands as steps. A command goes to the prompt on the person's press, never Enter. With the switch off nothing opens: one line says it is an experiment, with a button that turns it on. Notes sends it from a note's More menu, only for a note with a command in it (one reader for both, `ui/kit/src/noteSteps.ts`), never for a team's shared note, and only while `terminal.steps.ready.v1` answers `{ on: true }` (`apps/notes/src/runs/stepsThis.ts`, `apps/notes/test/stepsThis.ui.test.tsx`; that action answers no agent).
+
+**Terminal to Notes** (the same lab), through Notes' own actions and only while its panel is used:
+
+| Action | When | What crosses |
+|---|---|---|
+| `notes.list.v1` `{ limit }`, `notes.get.v1` `{ id }` | the panel is opened, a note is picked, Terminal comes back to the front | the notes are read; nothing of them is kept but how far each one is: a digest of each command that was dealt with and how it ended, for the 20 used last, on this device. A command that looks like a secret has no digest |
+| `notes.append.v1` `{ id, text, heading: "Runs", at: "top" }` | only on "Save the results to the note" | the time, how many steps were done and how long the commands took, and a line for each step that failed, was stopped, skipped or changed, with the command that ran. Values that look like secrets are covered whatever the person's setting is; never what a command printed (`apps/terminal/src/steps/noteRuns.ts`) |
+| the `undo` that append answers (`notes.append.undo.v1`) | only on "Undo save" | what that answer says to take out again: the note's id and version, and where the entry stands |
+
+The whole way, with a real shell and the real Notes: `apps/terminal/test/note-steps.integration.test.tsx` (needs `MINI_E2E_BINARY`).
+
 **Apps to Recipes** ("When something happens"): `recipes.trigger.event.v1` with `{ event, payload }`, sent with `@mini/sdk/routineEvents` (`sdk/js/src/routineEvents.ts`) after the action is saved. Names, ids and addresses only, never the text of a note, a task or a page:
 
 | Event | Sent when | Payload |
 |---|---|---|
 | `browser.bookmarked` | a page is newly bookmarked, from its sheet or `browser.bookmark.add.v1` (not an edit, an import or "Bookmark all") | `{ url, title }`. Nothing for a private tab (`apps/browser/src/tellRoutines.ts`, `tellRoutines.test.ts`) |
+| `browser.page.changed` | a page the person watches has the news they asked for (a `match` of the page watcher, [page-watch.md](page-watch.md)), looked at on its schedule or by the person | `{ watchId, title, url, setBy }`, `setBy` one of `you`, `agent`, `app`. Never what the page says or what changed (`apps/browser/src/watch/recipes.ts`, `recipes.test.ts`); Recipes drops anything else. Its own rules: [recipes-page-change.md](recipes-page-change.md) |
 | `focus.session.ended` | a focus block is ended or runs out (not a cancelled one) | `{ title, minutes }`, `minutes` the ones really spent |
 | `schedule.event.starting` | the meeting reminder's own minute check shows its card, so only while reminders are on | `{ eventId, title, startsAt }`; for a private event `{ title, startsAt }`, where `title` is "A private event", as its card says, unless the person turned on Schedule's “Let recipes and routines read my Only me events” (`recipesReadPrivate`, off by default; a yes to Chat, `chatReadsPrivate`, gives a routine nothing) |
 | `platform.item.handed` | a teammate hands the person a shared item. Mini's own window tells it (`ui/shell/src/state/handedRoutines.ts`), once for each time it is handed, also what came while Mini was closed (the ten newest) | `{ title, from, link }`: the item's name, the teammate's, and the item's link. Never the note |
@@ -93,6 +116,7 @@ The attachment told again holds this run only: its errors, "(new)" beside one th
 
 - *Who counts.* Only what the person did: themselves, or through the app's own view or timer (`startsRoutines`). A recipe's step, an agent and another app send nothing, so a routine never starts itself again; Recipes also refuses an event from its own steps and a known event from any app but its own (`apps/recipes/src/eventStart.ts`). What ends later by itself remembers who began it: a focus block a recipe or an agent started is not told. An event a recipe put in Schedule cannot be told apart, so a recipe that may use `schedule.event.create.v1` is refused for `schedule.event.starting` (`causes` in `apps/recipes/src/events.ts`).
 - *What a teammate did.* `platform.item.handed` is the one event the person did not make. The routine's quote says it came from a teammate, the run is held to Ask as any app's firing is, and a recipe that may hand something over is refused for it, so two people's routines cannot pass an item to and fro. It has no cooldown: when a run is still going the answer says so (`busy`), and the window tells it again when the run is over.
+- *What a page did.* `browser.page.changed` comes on a clock, not from a press. What the person did is to ask for it: "any page" takes only the pages they set up to watch themselves, and one that an agent or an app watches counts only when the person chose it in the routine. Its words are a stranger's (`outside` in `events.ts`): quoted for the agent, never in a command. Each page has a cooldown of its own (`each`) and at most 24 starts a day.
 - *Best effort.* The action is saved first; the message is waited for at most 1.5 s and its failure is dropped. Recipes only keeps what happened beside the routine and asks the host to run it, so nothing waits for the run. In a worker it must be awaited: the host drops a call the worker left behind.
 - *Bursts.* One run at a time per routine, and none again within `cooldownSec` (60 for the noisy ones unless the person says otherwise). What happens in between is left out, and the sheet says so.
 - *What the run gets.* An answer of the recipe can be taken from the payload (`eventInputs: { input: key }`): `url` for a page, `title` cut to one line of 200 characters, and so on; a missing one ends the run in words, before any step. A recipe with a part for the agent also gets the payload quoted as data from its sender (`eventContextBlock`), and that part runs no looser than Ask.
@@ -1118,6 +1142,23 @@ Schedule as above, so it is right when the person comes back to it. What crosses
 
 Schedule's screen also keeps who the person is on each shared schedule it opens (`schedule.person.v1/<scope>`: `{ id, name }`, on this
 device), because its worker is told the workspace and not the person. Until it is there, every event of that schedule counts as busy.
+
+## Terminal and Schedule: a time for a command
+
+"Plan the last command…" in Terminal's More (Labs, `labsRunTime`) puts a command on the person's own Schedule at an open time. It uses
+the same `about` as "Plan time" above, with Terminal's own plan as the task. The plan (command, folder, when) stays in Terminal's
+storage; the event is an Only me event. A press on the event opens Terminal, which puts the command at the prompt in its folder and
+never presses Enter. Of Schedule's actions Terminal may call these four (its manifest lists them), only on the person's
+press. A command that looks like it holds a secret is refused before anything is asked.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/terminal/src/runtime/PlanDialogs.tsx` `PlanDialog`, `schedule.time.open.v1` | the dialog opens, or another length is chosen | `{ minutes, limit }` | Schedule | the command and the folder | `apps/terminal/test/run-time-app.ui.test.tsx` |
+| `apps/terminal/src/runtime/plan.ts` `eventInput`, `schedule.event.create.v1` | Add to Schedule | `{ title: "Run <command>", date, time, minutes, about: { app, task, title }, notes? }`; `notes` is "In the folder <name>." and the title is cut to 120 | Schedule, the Only me events only | the folder's path, output, how long earlier runs took | `apps/terminal/test/run-time.test.ts`, `run-time-app.ui.test.tsx` |
+| `apps/terminal/src/runtime/useRunTime.tsx` `takeBack`, `schedule.event.undo.v1` | Undo on the message, or Remove in Planned commands | `{ id, version }`; an event changed since stays, and that is said | Schedule | nothing else is read or named | `run-time-app.ui.test.tsx` |
+| the same file `rows`, `schedule.about.list.v1` | "Planned commands…" opened | `{ app, tasks }`, Terminal's own plan ids | Schedule | the commands | `run-time-app.ui.test.tsx` |
+| the same file `pressed`, `openDay` | Show on the message | view params `{ day, at }` | Schedule | as above | `run-time-app.ui.test.tsx` |
+| `apps/schedule/src/App.tsx` `forTask` | "For a command in Terminal: <title>" in the event's dialog | view params `{ task, at }`; Terminal answers a press once, and drops one older than two minutes, since params come back with a restored window | Terminal | the event's time, title and notes: the command comes from Terminal's own plan | `apps/schedule/test/about.test.ts`, `run-time-app.ui.test.tsx` |
 
 ## Schedule, Notes and Focus: time for a to-do
 

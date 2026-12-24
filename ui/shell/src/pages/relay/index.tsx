@@ -145,7 +145,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(calc(112px * var(--text-scale)), 1fr))", gap: "var(--sp-15)" }}>
             {prog.steps.map((step) => {
               const color = step.state === "done" ? "var(--ok)" : step.state === "error" ? "var(--danger)" : step.state === "active" ? "var(--accent)" : "var(--muted)";
-              const icon = step.state === "done" ? "check" : step.state === "error" ? "x" : step.state === "active" ? "refresh" : "dot";
+              const icon = step.state === "done" ? "check" : step.state === "error" ? "x" : step.state === "active" ? "refresh" : "clock";
               return (
                 <div key={step.id} style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-15)", minWidth: 0 }}>
                   <span aria-hidden="true" style={{ color, marginTop: "var(--sp-05)", flex: "none" }}><Icon name={icon} size={12} /></span>

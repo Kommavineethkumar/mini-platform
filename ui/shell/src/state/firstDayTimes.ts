@@ -2,6 +2,7 @@
 // Schedule's own "Find a time" goes by, from what the team's schedule and the busy times people share say. Pure, and read only with
 // the dialog.
 import { AHEAD_DAYS, busyProblem, readBusy, type BusyEntry } from "../../../../apps/schedule/src/busy";
+import { allHours } from "../../../../apps/schedule/src/crewTimes";
 import { goesBy, slotLabel, timesThatSuit, unknownHere } from "../../../../apps/schedule/src/findTime";
 import type { WorkHours } from "../../../../apps/schedule/src/workHours";
 import { MINUTE, addDays, eventProblem, expandEvents, startOfDay, type Person, type ScheduleEvent, type Span, type Stored } from "../../../../apps/schedule/src/model";
@@ -16,8 +17,6 @@ type Meets = Person & { /** What they wrote as their usual hours ("Meet your tea
 
 export const hour12 = (): boolean => new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 !== false;
 const weekdays = (from: number, to: number): WorkHours => ({ days: [0, 1, 2, 3, 4, 5, 6].map((d) => (d % 6 ? { from: from * 60, to: to * 60 } : null)), lunch: null });
-/** When a person wrote their own hours, the hours of Schedule do not count. */
-export const allHours: WorkHours = weekdays(0, 24);
 
 /** The next times when neither is busy, in the usual hours of both where they wrote them, and otherwise in ordinary working hours. */
 export function helloTimes(o: { events: readonly { id: string; value: unknown }[]; busy: readonly BusyEntry[]; me: Meets; them: Meets; now: number; minutes?: number }): Times {

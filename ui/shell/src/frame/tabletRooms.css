@@ -34,7 +34,7 @@ html:root[data-tablet-rooms] { --hit: 44px; --hit-sm: 44px; --hit-lg: 48px; --ic
 .tr-band-btn:hover, .tr-band-btn[aria-expanded="true"] { background: var(--fill, var(--wash)); }
 
 /* The band's pill is centred after this button too (styles.css centres it between the buttons in a narrow window). */
-@media (max-width: 900px) { html[data-tablet-rooms] .shell.nosb:not(.traffic) .topband:not(:has(.tb-title.solo)) .tb-center { inset-inline-start: 150px; } }
+@media (max-width: 900px) { html[data-tablet-rooms] .shell.nosb:not(.traffic) .topband:not(:has(.tb-title.solo, .bb-left)) .tb-center { inset-inline-start: 150px; } }
 
 /* The Rooms sheet: rises from the bottom, cards in rows, above the panes and their frames. */
 .tr-scrim { position: fixed; inset: 0; background: var(--scrim-dark); z-index: var(--z-sheet-scrim); animation: mini-fade var(--t-quick) var(--e-quick); } /* the sidebar sheet's layer: under .tr-sheet (45) */
