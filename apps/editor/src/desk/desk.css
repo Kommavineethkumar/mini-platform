@@ -31,3 +31,13 @@
 .ed .find-where .mini-seg { max-width: 100%; }
 .ed .find-where-n { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed .find-else { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) var(--sp-35) var(--sp-3); font-size: var(--fs-meta); color: var(--muted); }
+
+/* The file list of a project (TreeHomeViews.tsx): its name where "Files" stands gives way before the control beside it does. */
+.ed .tree-head .tree-home { min-width: 0; display: flex; align-items: center; gap: var(--sp-15); color: var(--ink); }
+.ed .tree-home-n, .ed .tree-other-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed .tree-head .tree-other { flex: 0 1 auto; min-width: 0; padding: 0 var(--sp-15); color: var(--muted); font-weight: var(--fw-regular); }
+.ed .tree-head .tree-other:hover { color: var(--ink); }
+.ed .tree-head .tree-home + .tree-other { flex-shrink: 0; }
+.ed .tree-gone .tree-note { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.ed .tree-gone p { flex: 1 0 100%; margin: 0 0 var(--sp-1); }
+.ed .tree-gone b { display: block; color: var(--ink); font-weight: var(--fw-semibold); }

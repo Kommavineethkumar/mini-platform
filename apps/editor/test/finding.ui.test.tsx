@@ -82,7 +82,8 @@ it("a file in a project's folder says so on its tab and among the recent files, 
   await click(await vi.waitFor(() => one('.trow[title="shop"]'))); await click(one('.trow[title="shop/cart.ts"]')); await click(one('.trow[title="notes.md"]'));
   expect(all(".tab").map((t) => [t.title, !!t.querySelector(".mini-project-tile")])).toEqual([["shop/cart.ts · In Shop", true], ["notes.md · In Bare", true]]);
   await go("trip");
-  expect(all(".welcome-rf").map((b) => b.title)).toEqual(["notes.md · In Bare", "shop/cart.ts · In Shop"]);
+  // Nothing of Trip was opened yet: what is in its folder comes first (desk/treeHome.ts).
+  expect(all(".welcome-rf").map((b) => b.title)).toEqual(["trip/map.ts", "trip/package.json", "notes.md · In Bare", "shop/cart.ts · In Shop"]);
   await go("shop"); await press("p", window, mod); await type(field("Go to file"), "cart"); await press("Enter", field("Go to file"));
   expect([names(), one(".tab").title, one(".tab").querySelector(".mini-project-tile")]).toEqual([["shop/cart.ts"], "shop/cart.ts", null]);
 });

@@ -114,6 +114,11 @@ Trip among the Diff view's choices compares the two, and "Bring over" puts the o
 the other file is only read, and only then. A file that is in no other project can be copied to one, never over a file that is there, and
 not when its name says that it may hold passwords or keys (`desk/twins.ts`, `useTwins.ts`).
 
+The file list on the left is the project's: its folder is the top level, under the project's name and tile. "Show all" in its head shows the
+whole workspace and "Only Shop" goes back, kept for each project while the Editor is open and not tied to the choice in Find in files. Every
+project, and everything outside, has a list that comes back as it was left. A file outside the folder opens without changing the list; "Show all"
+then brings it into sight. A folder that is not there is said in the list, and nothing is made (`desk/treeHome.ts`, `useTreeHome.ts`).
+
 "Compare how projects are set up" in More shows the well-known setup files (`package.json`, `tsconfig.json`, lint, formatting, CI; the list is
 in `desk/setupNames.ts`, and `.env` and `.npmrc` are never in it) with a column a project: Same, Differs, Missing or Only here, held against the
 project the person is in or the one whose name is pressed. A row of JSON settings opens to what differs, by key; "Differs" goes to the comparison

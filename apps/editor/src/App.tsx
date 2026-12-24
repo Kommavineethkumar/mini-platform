@@ -45,8 +45,10 @@ import { useFinding } from "./desk/useFinding";
 import { TwinActs, twinChoices, TwinMenuView, TwinPlace, TwinRow, TwinSides } from "./desk/TwinViews";
 import { type TwinBase, twinBase, useTwins } from "./desk/useTwins";
 import { useSetup } from "./desk/useSetup";
+import { newFileIn } from "./desk/treeHome";
+import { TreeHomeGone, TreeHomeHead } from "./desk/TreeHomeViews";
+import { useTreeHome } from "./desk/useTreeHome";
 import { COMMENT_KEY, useComments } from "./comments/useComments";
-import { folderFiles } from "./folderFiles";
 import { useTogether } from "./together/useTogether";
 import type { FindMemory } from "./findMemory";
 import { pathWithLine, useNeighbours } from "./handOff";
@@ -72,7 +74,7 @@ import { useGravityPlace } from "./placePane";
 import { useGravityFront } from "./gravityFront";
 import { useFrontLink } from "./frontLink";
 import { kinMoves, madeMoved, movedPath, placesMoved, type KinMove } from "./kinMoves";
-import { moveKeys, moveSet, renameProblem } from "./rename";
+import { moveKeys, renameProblem } from "./rename";
 import { RenameDialog } from "./RenameDialog";
 import { type ClosedFile, ClosedFiles, putAt } from "./closed";
 import { CLOSE_FILE, fileRows } from "./openRows";
@@ -268,8 +270,6 @@ export function App() {
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [dirs, setDirs] = useState<Record<string, DirState>>({});
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [selectedDir, setSelectedDir] = useState("");
   const [noWorkspace, setNoWorkspace] = useState(false);
   const [fatal, setFatal] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -756,15 +756,17 @@ export function App() {
     }, { fresh, stale: () => seq !== contextSeq.current });
   }, [flights]);
 
+  /** The file list on the left: the workspace's, or the one of the project shown (Labs, ./desk), each with what is open in it. */
+  const fileList = useTreeHome({ desks, workspace: wsRef, front: activeRef, dirs, read: loadDir });
+  const { expanded } = fileList;
   const toggle = useCallback((path: string) => {
-    setExpanded((s) => { const n = new Set(s); n.has(path) ? n.delete(path) : n.add(path); return n; });
+    fileList.toggle(path);
     setDirs((d) => { if (!d[path]?.entries) void loadDir(path); return d; });
   }, [loadDir]);
 
   /** List the folder and every expanded one again. `fresh`: a change just happened here, so a listing already running is not enough. */
-  const reloadTree = useCallback((fresh: boolean) => { void loadDir("", fresh); expandedRef.current.forEach((p) => void loadDir(p, fresh)); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; }, [loadDir]);
+  const reloadTree = useCallback((fresh: boolean) => { void loadDir("", fresh); for (const p of fileList.open()) void loadDir(p, fresh); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; }, [loadDir]);
   const refreshTree = useCallback(() => reloadTree(true), [reloadTree]);
-  const expandedRef = useRef(expanded); expandedRef.current = expanded;
 
   /** Read a tab from disk, preserving a recovery draft even when the disk version is no longer readable. */
   const loadTabRecord = useCallback(async (path: string, seq: number, silent = false): Promise<Tab | null> => {
@@ -846,14 +848,7 @@ export function App() {
   }, [store]);
 
   const revealInTree = useCallback((path: string) => {
-    const parts = dirname(path).split("/").filter(Boolean);
-    let acc = "";
-    for (const p of parts) {
-      acc = join(acc, p);
-      const a = acc;
-      setExpanded((s) => (s.has(a) ? s : new Set(s).add(a)));
-      setDirs((d) => { if (!d[a]?.entries) void loadDir(a); return d; });
-    }
+    for (const a of fileList.reveal(path)) setDirs((d) => { if (!d[a]?.entries) void loadDir(a); return d; });
   }, [loadDir]);
 
   // The welcome screen offers the last files opened here, read again whenever it comes back (no tab open, folder listed).
@@ -1369,7 +1364,7 @@ export function App() {
   const openNewFile = () => {
     if (newFileJob.current) return;
     setNewFileError(null);
-    setNewFile({ name: "", dir: selectedDir });
+    setNewFile({ name: "", dir: fileList.into });
   };
   const closeNewFile = () => { if (!newFileJob.current) setNewFile(null); };
 
@@ -1450,8 +1445,7 @@ export function App() {
       });
       if (isEdited(now.path)) { saver.schedule(ws, now.path, () => draftSource(ws, now.path)); if (autosaveOn()) autosaver.touch(now.path); }
     });
-    expandedRef.current = moveSet(expandedRef.current, from, to); setExpanded(expandedRef.current);
-    setSelectedDir((dir) => movedPath(dir, from, to) ?? dir);
+    fileList.moved(from, to);
     setDirs((all) => Object.fromEntries(Object.entries(all).filter(([dir]) => movedPath(dir, from, to) === null)));
     refreshTree();
     void recentFiles.moved(ws, from, to);
@@ -2424,7 +2418,7 @@ export function App() {
       askSeq.current++;
       desks.every().forEach((t) => { states.current.delete(t.path); }); desks.clear(); saved.current.clear(); changes.clear(); indents.now()?.clear(); closed.current.clear(); trail.clear(); dropped.current = null; lastRename.current = null; rowAfter.current = null; setRenaming(null); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
       flights.clear(); // work of the workspace being left must not be shared with the new one
-      setDirs({}); setExpanded(new Set()); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; lastQuery.current = ""; findPlace.current = null; namesRef.current.clear();
+      setDirs({}); fileList.clear(); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; lastQuery.current = ""; findPlace.current = null; namesRef.current.clear();
       pinKnown.current.clear(); // what pinned files were found to be belongs to the workspace being left
       setFind(null); setQuick(false); setParts(null); setVersions(null); setAskMenu(null); setMoreMenu(null); setAddOnMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit");
       setSaveAs(null); setConfirmClose(null); setDiskReview(null);
@@ -2502,7 +2496,7 @@ export function App() {
   // Edits made elsewhere (the agent, a terminal) show up as they happen: the host reports changes in the folders of the open
   // files, the workspace root and the expanded tree folders, and the same pass that runs on returning to the app reads them. The pass is the one the person would otherwise
   // have to trigger by switching away and back.
-  const followedFolders = useMemo(() => JSON.stringify([...new Set([...followSet([...tabs.filter((t) => t.kind === "text" && !t.draft).map((t) => dirname(t.path)), ...two.folder, ...twins.folder, ...setup.folder, ...(git.look.file ? [dirname(git.look.file.path)] : [])], expanded), ...commits.folders])]), [tabs, expanded, two.folder, twins.folder, setup.folder, commits.folders, git.look.file?.path]);
+  const followedFolders = useMemo(() => JSON.stringify([...new Set([...followSet([...tabs.filter((t) => t.kind === "text" && !t.draft).map((t) => dirname(t.path)), ...two.folder, ...twins.folder, ...setup.folder, ...(git.look.file ? [dirname(git.look.file.path)] : [])], fileList.followed), ...commits.folders])]), [tabs, fileList.followed, two.folder, twins.folder, setup.folder, commits.folders, git.look.file?.path]);
   const liveWatches = useRef<ReturnType<typeof watchFolders> | null>(null);
   /** `listingMoved`: a file appeared or went in a watched folder, so the tree and the file index are stale too. */
   const onWatched = useRef<(listingMoved: boolean) => void>(() => {});
@@ -2656,7 +2650,7 @@ export function App() {
     const near = (sel: string) => rootRef.current?.querySelector<HTMLElement>(sel);
     const row = near('.tabs .tab:not([data-exit]) .name[tabindex="0"]');
     if (gone.closest(".tab") && row) row.focus();
-    else if (gone.closest(".tree") && near(".tree")) (near('.trow[tabindex="0"]') ?? near(".tree-head button"))?.focus();
+    else if (gone.closest(".tree, .tree-other") && near(".tree")) (near('.trow[tabindex="0"]') ?? near(".tree-gone button") ?? near(".tree-head button"))?.focus();
     else if (showEditor && view.current) view.current.focus();
     else if (shown === "table") gridLink.focus(true);
     else (row ?? near(".welcome .btn.primary") ?? near('.phead button[aria-label="More"]'))?.focus();
@@ -2878,11 +2872,11 @@ export function App() {
       {showTree && compact && <button type="button" class="tree-scrim" tabIndex={-1} aria-label="Close the file list" onClick={() => setShowTree(false)} />}
       {showTree && (
         <aside class="tree-col" onKeyDown={(e) => { if (compact && e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); setShowTree(false); } }} aria-label="File explorer" onContextMenu={fileMenu.onMenu} onKeyDownCapture={fileMenu.onMenuKey} data-mini-region="file-tree" data-mini-region-label="File explorer">
-          <div class="tree-head" data-mini-region="file-tree/header" data-mini-region-label="Explorer header"><span class="grow">Files</span>
+          <div class="tree-head" data-mini-region="file-tree/header" data-mini-region-label="Explorer header"><TreeHomeHead list={fileList} />
             <IconButton icon="plus" label="New file" onClick={openNewFile} size={14} />
             <IconButton icon="refresh" label="Refresh files" onClick={refreshTree} size={14} />
           </div>
-          {dirs[""]?.entries ? <Tree dirs={dirs} expanded={expanded} active={active} dirty={dirtyPaths} selectedDir={selectedDir} onToggle={toggle} onRetry={loadDir} onOpen={onTreeOpen} onBeside={two.on ? two.keep : undefined} onSelectDir={setSelectedDir} marks={commits.marks ?? clash.marks} keep={rowAfter.current} /> : <div class="tree-note" style={{ padding: "var(--sp-3)" }}><Spinner color="var(--muted)" /> Loading files…</div>}
+          {fileList.gone !== null ? <TreeHomeGone list={fileList} onRetry={loadDir} /> : dirs[""]?.entries ? <Tree key={fileList.home.key} root={fileList.home.root} label={fileList.words.list} place={fileList.place} dirs={dirs} expanded={expanded} active={active} dirty={dirtyPaths} selectedDir={fileList.dir} onToggle={toggle} onRetry={loadDir} onOpen={onTreeOpen} onBeside={two.on ? two.keep : undefined} onSelectDir={fileList.pick} marks={commits.marks ?? clash.marks} keep={rowAfter.current} /> : <div class="tree-note" style={{ padding: "var(--sp-3)" }}><Spinner color="var(--muted)" /> Loading files…</div>}
         </aside>
       )}
 
@@ -2970,7 +2964,7 @@ export function App() {
                 <Button kind="ghost" size="sm" onClick={places.ask}>Paste an error</Button>
                 {setup.bare && <Button kind="ghost" size="sm" icon="columns" onClick={setup.show}>Set up like another project…</Button>}
                 {!tabs.length && !storageTaken && recentShown?.ws === wsRef.current && (
-                  <WelcomeFiles recent={recentShown.files.map((f) => f.path)} desk={finding} folder={folderFiles(rootEntries)} onOpen={(path) => void openFile(path).catch(() => {})}
+                  <WelcomeFiles recent={recentShown.files.map((f) => f.path)} desk={finding} folder={fileList.files()} onOpen={(path) => void openFile(path).catch(() => {})}
                     onFolder={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "workspaces" } })} />
                 )}
               </>}
@@ -3142,7 +3136,7 @@ export function App() {
       )}
       {renaming && <RenameDialog key={renaming.path} path={renaming.path} folder={renaming.folder} onRename={(name) => finishRename(renaming.path, name)} onClose={() => setRenaming(null)} />}
       {newFile !== null && (
-        <Dialog title="New file" sub={newFile.dir ? `in ${newFile.dir}/` : "in the workspace folder"} width={400} onClose={closeNewFile}
+        <Dialog title="New file" sub={newFileIn(newFile.dir, fileList.gone !== null && newFile.dir === fileList.home.root)} width={400} onClose={closeNewFile}
           footer={<><Button disabled={creatingFile} onClick={closeNewFile}>Cancel</Button><Button kind="primary" onClick={() => void createFile()} disabled={creatingFile || !newFile.name.trim()}>{creatingFile ? "Creating…" : "Create"}</Button></>}>
           <Field label="File name" disabled={creatingFile} value={newFile.name} onInput={(name) => setNewFile({ ...newFile, name })} placeholder="notes.md or plans/launch.md" onEnter={() => void createFile()} />
           {newFileError && <ErrorNote error={newFileError} />}

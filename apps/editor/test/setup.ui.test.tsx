@@ -233,7 +233,7 @@ it("without the desk's word, or with one project that has a folder, nothing is o
   expect([menuRows().filter((r) => /project/i.test(r)), h.lists.filter(Boolean)]).toEqual([[], []]);
   await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }); await flush();
   await go("shop", [PROJECTS[0], PROJECTS[2]]); await more();
-  expect([menuRows().includes(ROW), h.lists.filter(Boolean)]).toEqual([false, []]);
+  expect([menuRows().includes(ROW), h.lists.filter(Boolean)]).toEqual([false, ["shop"]]); // read by the file list alone
   // The panel goes with the word.
   await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }); await flush();
   await go("shop"); await show(); expect(dialog()).not.toBeNull();
