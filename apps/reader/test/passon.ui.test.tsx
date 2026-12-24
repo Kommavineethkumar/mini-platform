@@ -230,6 +230,22 @@ describe("beside the other tools", () => {
     expect(ribbon()).not.toBeNull();
     expect(fx.calls.filter((c) => !c.id.endsWith("list.v1"))).toEqual([]);
   });
+  it("all of it waits while a form is filled in, whose pages are for writing on", async () => {
+    await import("../src/sitting/Sitting");
+    fx.disk.set(PATH, synthPdf([...PAGES, ...Array.from({ length: 6 }, (_, i) => [`More about part ${i + 3}.`])].map((lines) => ({ lines }))));
+    fx.settings = { labsPassOn: true, labsReadTo: true, labsFillSign: true };
+    await tell("settings", fx.settings);
+    keep(mark({}));
+    await open();
+    await vi.waitFor(() => expect([notes().length, !!host.querySelector(".sit-ribbon")]).toEqual([1, true]));
+    await press(host.querySelector('button[aria-label="More"]'));
+    await press([...document.querySelectorAll('[role="menuitem"]')].find((b) => words(b) === "Fill in and sign"));
+    await vi.waitFor(() => expect(host.querySelector(".fill-bar")).not.toBeNull(), { timeout: 8000 });
+    await select(SEND);
+    expect([notes().length, host.querySelector(".sit"), host.querySelector(".pass-pill")]).toEqual([0, null, null]);
+    await tell("settings", (fx.settings = { labsPassOn: true, labsReadTo: true }));
+    await vi.waitFor(() => expect([notes().length, !!host.querySelector(".sit-ribbon")]).toEqual([1, true]));
+  });
 });
 
 describe("what leaves the Reader", () => {

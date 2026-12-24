@@ -98,7 +98,8 @@ import { pickUpItems, pickUpOf, placePickUp } from "./palette/pickUp";
 import { RECIPES_HERE_ID, namesRecipes, placeRecipesHere, useRecipesHere } from "./palette/recipesHere";
 import { PlaceChip, usePlaceFilter } from "./palette/PlaceFilter";
 import { PLACES_GROUP_KEY, PLACE_ROWS, WIDEN_ID, offerRows, offeredBy, offeredPlaces, placeSays, widenRow } from "./palette/typedPlace";
-import { entries as sidebarEntries } from "../state/sidebar";
+import { liveAppOn } from "../state/liveSessions";
+import { entries as sidebarEntries, freshSearchRows, searchRows, sidebarEntries as allRows } from "../state/sidebar";
 import { sidebarCommand } from "./sidebar/commands";
 import { BUILTIN_SNIPPETS, SYMBOLS, expandSnippet, latestClipboard, readSnippets, saveSnippets, snippetFields, symbolMatches, type Snippet, type SymbolEntry } from "./palette/content";
 import { codePoint, symbolWords } from "./palette/symbols";
@@ -152,6 +153,7 @@ import { bothFailed, useGlance } from "./palette/useGlance";
 import { byTimeOf, byTimeVerb } from "./palette/byTime";
 import { useByTime } from "./palette/useByTime";
 import { SEND_TO_KEY, sendToAction } from "./palette/sendTo";
+import { wentRows } from "./wentToOpen";
 import { placeQuickAdd, quickAddItems, quickForm, quickFromForm, quickInput, quickOf, quickRow, quickVerb } from "./palette/quickAdd";
 import { QuickAddDetail } from "./palette/QuickAddDetail";
 import { nowNewActions, nowNewVerb, runNowNew, useNowNew } from "./palette/nowNew";
@@ -690,6 +692,17 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useEffect(() => { void loadUsage(); }, []);
   // First week: which step, if any, to suggest. Not in a window of its own, which never shows the group.
   useEffect(() => { if (!standalone) void refreshWeek(); }, [standalone]);
+  // Creative's sessions are found among the sidebar's rows. Where this window does not follow those (the floating launcher), they
+  // are read as it is shown, and what is typed by then is looked for once more. Nothing is read while Creative is off.
+  const [rowsRead, setRowsRead] = useState(0);
+  const readRows = !locked && liveAppOn((id) => appById.value.get(id)?.enabled === true);
+  useEffect(() => {
+    if (!readRows) return;
+    let live = true;
+    const had = allRows.peek();
+    void freshSearchRows().then(() => { if (live && allRows.peek() !== had) setRowsRead((n) => n + 1); });
+    return () => { live = false; };
+  }, [readRows, ws, session.seq]);
   useEffect(() => {
     const query = q.trim();
     if (locked || scope !== "all" || query.length < CROSS_MIN_CHARS || !actions.length || source === "themes") { setCross({ q: "", workspace: ws, hits: [], failed: [] }); return; }
@@ -703,9 +716,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       keepSelected();
       setCross({ ...r, q: query, source, place: only?.word });
     };
-    const t = setTimeout(() => { void searchFound(query, actions, api.invoke, contexts.value?.active, kinds, accept, only ? PLACE_ROWS : undefined, wordsToFind(query, !!only || reelFocus || scopedOn, all, opened)).then(accept); }, 180);
+    const t = setTimeout(() => { void searchFound(query, actions, api.invoke, contexts.value?.active, kinds, accept, only ? PLACE_ROWS : undefined, wordsToFind(query, !!only || reelFocus || scopedOn, all, opened), searchRows()).then(accept); }, 180);
     return () => { live = false; clearTimeout(t); };
-  }, [q, scope, actions, locked, ws, source, stops, only]);
+  }, [q, scope, actions, locked, ws, source, stops, only, rowsRead]);
   // Bots' own pictures, once their rows are shown. They are kept while the palette is open (a picture is asked for once, not
   // per keystroke) and forgotten when it closes or the workspace changes.
   useEffect(() => {
@@ -1443,7 +1456,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
    * closed tab, a moved file or a deleted chat says so instead of opening something else (P8).
    */
   const openChecked = async (h: CrossHit, check = checkHit) => {
-    const r = await check(h, { actions, invoke: api.invoke, context: () => contexts.value?.active, installed });
+    const r = await check(h, { actions, invoke: api.invoke, context: () => contexts.value?.active, installed, rows: freshSearchRows });
     if (!r.ok) { if (r.gone) forgetOpened(h.id, h.workspace ?? ws); toast(r.message, { icon: "warn" }); return; }
     noteOpened(h, ws);
     if (standalone) { dispatchPalettePayload({ kind: "view", appId: r.target.appId, ...(r.target.viewId ? { viewId: r.target.viewId } : {}), params: r.target.params }); return; }
@@ -1722,6 +1735,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (q.trim() && agent) out.push({ id: "ask", title: "Ask the agent instead", icon: "agent", key: "Mod+Enter", run: askTyped });
     if (here.items[0] && !isAnswerRow(it)) out.push({ id: "here", title: here.items[0].title, icon: "chat", key: ANSWER_KEY, run: () => answerHere(here.items[0]) });
     const send = sendTo(it); if (send) out.push(send);
+    if (!locked && !standalone) out.push(...wentRows(foundOf(it)?.data as CrossHit | undefined, close));
     out.push(...ownWord, ...found.filter((a) => a.danger)); // What takes the thing away is last.
     return locked ? out : [...out, ...commands.rowActions(it, {
       pinned: custom.pins.includes(it.id) || pinIds.includes(it.id), flipPin: () => flipPin(it),
@@ -1944,7 +1958,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         else openUrl(m.url);
         return;
       }
-      case "tab": case "recent": case "chat": case "event": case "document": case "notebook": case "capital": case "session": case "routine": {
+      case "tab": case "recent": case "chat": case "event": case "document": case "notebook": case "capital": case "session": case "routine": case "live": {
         close();
         void openChecked(item.data as CrossHit);
         return;

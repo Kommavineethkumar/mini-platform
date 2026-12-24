@@ -19,7 +19,7 @@ no Reader installed Files says so and loses nothing else.
 ## How it is put together
 
 ```
-manifest.json        17 actions, widget, topbar, intents open.file + open.pdf + open.review, capabilities host.fs (read only) + storage.kv + portal.api (optional, reviews) + actions.invoke (exact ids of other apps, for the Labs tools that ask them)
+manifest.json        17 actions, widget, topbar, intents open.file + open.pdf + open.review, capabilities host.fs (read only) + storage.kv + actions.invoke (exact ids of other apps, for the Labs tools that ask them) + portal.api (optional, reviews)
 src/pdf.ts           the ONLY file that touches vendored pdf.js (blob worker, password errors, typed surface)
 src/session.ts       one open document: bytes -> pdf.js -> reading model, position, resume
 src/reading/model.ts the reflow engine: text runs -> typed blocks (pure, no DOM, no pdf.js import)
@@ -37,6 +37,7 @@ src/passon/          words turned into a task, event or card (Labs), and the pen
 src/neighbours/      which of Mini's other apps' actions are here, and one time-boxed read of one
 src/sitting/         Read to here (Labs): the ribbon at the page to stop at, its ruler, and a time for it
 src/paper/           put a PDF where it belongs (Labs): a tag on a bill, receipt, booking or recipe that adds it to another app
+src/fill/            fill in and sign (Labs): finding lines and boxes, the drafts, the signature, and the writer of the filled copy (fill/pdf/)
 src/reviewMarks/     review notes on the page (Labs): underlined passages and their numbered markers
 src/stage/           present from your phone (Labs): the pad on the paired phone, and the black screen
 src/worker.ts        library, progress, preferences, widget (QuickJS worker, no pdf.js)
@@ -115,6 +116,12 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   passages the person keeps in Study, and their notes, with teammates who have the same file. Theirs show on the pages, in the
   reading view and in the Study panel, with replies, and what came since the person last looked is marked New. PDFs only. Loaded only with the switch on and in a team; Study's own tools come with it. See
   [docs/design/reader-team-highlights.md](../../docs/design/reader-team-highlights.md).
+* **Fill in and sign** (`labsFillSign`, `src/fill/`). More › **Fill in and sign**, or the one line shown on a PDF with form fields or
+  that looks like a form. Real fields are typed in; on a page with only drawn lines, boxes and little squares (`drawn.ts`, `blanks.ts`)
+  a press lands on them. The original is never changed: `save.ts` appends to its bytes (field values by pdf.js, page content and
+  letters Helvetica lacks by `pdf/write.ts`) and Files keeps the result as a new file beside it (`files.pdf.keep.v1`). Drafts, details
+  from earlier forms and a signature the person chose to keep live in `storage.kv`; a draft never holds a signature, card, bank, ID,
+  health and password fields are never kept, and no action, tool or context reaches any of it. Scripts in fields are never run.
 * **Read a PDF aloud** (`labsReadAloud`, `src/aloud/`). More › Read aloud starts at the page being read, or at the selection. A bar at
   the foot holds Pause, back and forward one sentence, speed and voice, and Stop.
   * **The words stay on this device.** Only the browser's own `speechSynthesis`, and only a voice with `localService === true`. The list
@@ -153,7 +160,8 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   checks each against its app): where an app has no other way back, the message opens the thing there.
 * **The margins of a page.** Review markers and Study's dots stand where their passage is. The paper tag looks for a place clear of
   them, and the notes of made things go under all of these (`view/onPage.ts`). The ribbon of Read to here stands back while a slip or
-  the back of a tag is open, and a press beside its silk goes to what is under it.
+  the back of a tag is open, and a press beside its silk goes to what is under it. While a form is filled in, the pages are the form's: the tag, the ribbon,
+  the notes of made things and the pill wait.
 * **Words selected.** One pill: with Turn words into… on, Study's Excerpt is a button in it.
 
 ## Read to here (Labs: `labsReadTo`, `src/sitting/`)

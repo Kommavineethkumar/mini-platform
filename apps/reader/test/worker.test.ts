@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { FILES_KEEP } from "../src/fill/open";
 import { WANTED } from "../src/passon/apps";
 import { ASKED } from "../src/sitting/time";
 import { ACTIONS as PAPER } from "../src/paper/places";
@@ -82,19 +83,20 @@ describe("manifest and code agree", () => {
     expect(Object.keys(handlers).sort()).toEqual(declared);
   });
   it("is read-only on files and asks for nothing else but the optional Portal reach for reviews, its own sidebar rows and named actions of other apps", () => {
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.fs", "storage.kv", "portal.api", "shell.views", "shell.sidebar", "actions.invoke"]);
-    expect(manifest.capabilities[2]!.reason).toMatch(/reading PDFs works without it/);
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.fs", "storage.kv", "actions.invoke", "portal.api", "shell.views", "shell.sidebar"]);
+    expect(manifest.capabilities[3]!.reason).toMatch(/reading PDFs works without it/);
     expect(manifest.capabilities[0]).toMatchObject({ roots: ["${workspace}"], mode: "r" });
     // Save PDF to Notes and Notes about this PDF open Notes, which needs the person's say-so like any other view.
-    expect(manifest.capabilities[3]?.reason).toMatch(/Open Notes when you choose/);
+    expect(manifest.capabilities[4]?.reason).toMatch(/Open Notes when you choose/);
     // Pinned PDFs (Pins as places) are the person's own rows, private like the Editor's pinned files.
-    expect(manifest.capabilities[4]).toMatchObject({ id: "shell.sidebar", privacy: "private" });
+    expect(manifest.capabilities[5]).toMatchObject({ id: "shell.sidebar", privacy: "private" });
     // Each action of another app by its exact id: what the Labs tools that use one name in their code, and no more.
-    expect([...(manifest.capabilities[5] as { actions?: string[] }).actions ?? []].sort()).toEqual([...new Set<string>([...WANTED, ...ASKED, ...PAPER])].sort());
+    const { actions = [] } = manifest.capabilities[2] as { actions?: string[] };
+    expect([...actions].sort()).toEqual([...new Set<string>([FILES_KEEP, ...WANTED, ...ASKED, ...PAPER])].sort());
     // None of them deletes: an app of Mini's that has such an action marks it destructive.
     const apps = new URL("../../", import.meta.url), manifests = readdirSync(apps).map((app) => new URL(`${app}/manifest.json`, apps)).filter((file) => existsSync(file));
     const does = new Map(manifests.flatMap((file) => (JSON.parse(readFileSync(file, "utf8")) as { actions?: { id: string; sideEffect?: string }[] }).actions ?? []).map((a) => [a.id, a.sideEffect]));
-    for (const id of (manifest.capabilities[5] as { actions?: string[] }).actions ?? []) expect([id, does.get(id)]).toEqual([id, expect.stringMatching(/^(none|local|external)$/)]);
+    for (const id of actions) expect([id, does.get(id)]).toEqual([id, expect.stringMatching(/^(none|local|external)$/)]);
   });
   it("only writes through actions that say so, and never destroys", () => {
     const se = Object.fromEntries(manifest.actions.map((a) => [a.id, a.sideEffect]));
