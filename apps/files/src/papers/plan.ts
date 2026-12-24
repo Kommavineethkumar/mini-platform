@@ -99,6 +99,12 @@ export const lookOf = (pages: readonly Page[]): Look | undefined => { const [fir
 
 const PLACES = /^(downloads?|desktop|photos?|pictures?|images?|camera( roll)?|dcim|\d+[a-z]*|documents?|files?|new folder.*|untitled.*|inbox|uploads?|temp|tmp|misc|workspace)$/i;
 
+/** The folder's own name, when somebody gave it one that says something: "Flat application", not "Downloads". */
+export function folderTitle(folder: string): string {
+  const last = folder.split("/").at(-1) ?? "";
+  return last && !PLACES.test(last) && !weakStem(last) ? last : "";
+}
+
 /** The start all names share, when somebody wrote it: "Lease" of "lease page 1" and "lease page 2". */
 export function sharedName(names: readonly string[]): string {
   const stems = names.map((name) => splitEnding(name, "file")[0]), [first = ""] = stems;
@@ -117,7 +123,7 @@ export function pdfName(photos: readonly string[], folder: string, inFolder: rea
   const free = (stem: string) => splitEnding(nextFreeName(`${stem}.pdf`, inFolder), "file")[0];
   const shared = sharedName(photos);
   if (shared) return free(shared);
-  const last = folder.split("/").at(-1) ?? "", good = last && !PLACES.test(last) && !weakStem(last) ? last : "";
+  const good = folderTitle(folder);
   // A folder that says its own day needs no second one.
   const title = good || "Scanned pages", dated = day && !(good && dayInName(good)) ? { day, dayWanted: "must" as const } : {};
   const { all } = suggest([{ path: folder ? `${folder}/scan.pdf` : "scan.pdf", name: "scan.pdf", kind: "file" }], new Map([[folder ? `${folder}/scan.pdf` : "scan.pdf", { title, from: "", ...dated }]]), new Map([[folder, inFolder]]));
