@@ -838,7 +838,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .heading .origin { color: var(--muted); }
 .creative-app .heading .origin-back { margin-left: var(--sp-1); }
 /* The Board tasks it is on (OnTasks.tsx): as quiet as the words beside it and no taller, cut when the line is short. */
-.creative-app .on-tasks { max-width: 100%; }
+.creative-app .on-tasks { max-width: 100%; vertical-align: middle; }
 .creative-app :is(.btn.on-tasks, .on-tasks .btn) { color: var(--muted); font-weight: var(--fw-regular); }
 .creative-app .btn.on-tasks { min-width: 0; justify-content: flex-start; }
 .creative-app .on-tasks-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1170,8 +1170,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- warm-ups (Labs, WarmPanel.tsx) */
 /* One panel above the board: it drops in with a little bounce, everyone's picks move it as they happen, and its result
    leaves for the board when it is over. Accent, so it never reads as the writing round's amber. */
-.creative-app .warm { position: relative; flex: none; display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3) var(--sp-3); border-radius: var(--r-lg); background: radial-gradient(140% 120% at 0% 0%, color-mix(in srgb, var(--accent) 14%, var(--raised)), var(--raised) 70%); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 22%, var(--hair)), var(--card-shadow); overflow: hidden; animation: creative-warm-in var(--dur-enter) var(--ease-pop, var(--ease)) both; transform-origin: 50% 0; }
-.creative-app .warm.over { background: var(--raised); box-shadow: 0 0 0 1px var(--hair); }
+/* Only the panel itself: smaller things say "warm" too, such as a warm-up step on a template or a step running over. */
+.creative-app section.warm { position: relative; flex: none; display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3) var(--sp-3); border-radius: var(--r-lg); background: radial-gradient(140% 120% at 0% 0%, color-mix(in srgb, var(--accent) 14%, var(--raised)), var(--raised) 70%); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 22%, var(--hair)), var(--card-shadow); overflow: hidden; animation: creative-warm-in var(--dur-enter) var(--ease-pop, var(--ease)) both; transform-origin: 50% 0; }
+.creative-app section.warm.over { background: var(--raised); box-shadow: 0 0 0 1px var(--hair); }
 .creative-app .warm-head { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; font-size: var(--fs-sm); }
 .creative-app .warm-badge { display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05, 2px) var(--sp-2); border-radius: var(--r-pill, 999px); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-weight: var(--fw-semibold); font-size: var(--fs-meta); }
 .creative-app .warm.on .warm-badge > :first-child { animation: creative-warm-glint calc(var(--dur-slow) * 6) var(--ease-in-out, ease-in-out) infinite; }
@@ -1276,7 +1277,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    it came to fades in. The arrow opens it again. */
 .creative-app .warm-fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--dur-layout) var(--ease-in-out, var(--ease)), opacity var(--dur-base) var(--ease); }
 .creative-app .warm-fold-in { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; overflow: hidden; }
-.creative-app .warm.folded { gap: var(--sp-1); padding-bottom: var(--sp-2); }
+.creative-app section.warm.folded { gap: var(--sp-1); padding-bottom: var(--sp-2); }
 .creative-app .warm.folded .warm-fold { grid-template-rows: 0fr; opacity: 0; }
 .creative-app .warm-summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); margin: 0; font-size: var(--fs-sm); color: var(--ink); animation: creative-fade var(--dur-base) var(--ease) both; }
 .creative-app .warm-summary > :first-child { align-self: center; color: var(--ok-ink); }
@@ -1313,5 +1314,5 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :root[data-motion="reduced"] .creative-app .warm-fly { display: none; }
 :root[data-motion="reduced"] .creative-app :is(.warm-line, .warm-knot, .warm-bar, .warm-goal-fill, .warm-pen, .warm-turns li, .warm-fold) { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app :is(.warm, .warm-face, .warm-word-in, .warm-dealt, .warm-side-n, .warm-opt-n, .warm-knot, .warm-side.won, .warm-opt.won, .warm-badge > :first-child, .warm-clock, .warm-goal.cheer, .warm-dot, .warm-goal-n, .warm-tally-n, .warm-pen, .warm-line-in, .warm-dots i, .warm-offer, .warm-summary) { animation: none; } :root:not([data-motion="full"]) .creative-app .warm-fly { display: none; } :root:not([data-motion="full"]) .creative-app :is(.warm-line, .warm-knot, .warm-bar, .warm-goal-fill, .warm-pen, .warm-turns li, .warm-fold) { transition: none; } }
-@media (forced-colors: active) { .creative-app .warm { border: 1px solid CanvasText; } .creative-app :is(.warm-side, .warm-opt) { border-color: ButtonText; } .creative-app :is(.warm-side.mine, .warm-opt.mine) { outline: 2px solid Highlight; } .creative-app :is(.warm-line, .warm-knot) { background: Highlight; } .creative-app .warm-bar { background: Highlight; opacity: .35; } .creative-app :is(.warm-goal-fill, .warm-pen) { background: Highlight; } .creative-app .warm-turns li.now { outline-color: Highlight; } }
+@media (forced-colors: active) { .creative-app section.warm { border: 1px solid CanvasText; } .creative-app :is(.warm-side, .warm-opt) { border-color: ButtonText; } .creative-app :is(.warm-side.mine, .warm-opt.mine) { outline: 2px solid Highlight; } .creative-app :is(.warm-line, .warm-knot) { background: Highlight; } .creative-app .warm-bar { background: Highlight; opacity: .35; } .creative-app :is(.warm-goal-fill, .warm-pen) { background: Highlight; } .creative-app .warm-turns li.now { outline-color: Highlight; } }
 @media (max-width: 520px) { .creative-app .warm-pair { grid-template-columns: 1fr; } .creative-app .warm-or { justify-self: center; } }

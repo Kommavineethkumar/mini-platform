@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { HabitView } from "./core";
 import { dateText, mondayOf, parseDate } from "./days";
 import { type Away, awayId, type Cheer, cheerId, cleanPerson, countFor, type End, endId, entryProblem, type Goal, goalId, type Group, groups, isAwayOn, linked, LINKS, type Link, type Member, type Op, type Person, newsOf, ROOM, type SharedHabit, type Sum, unlinked, wanted, type Words, wordsId } from "./together";
+import { type In, inId, type Meet, meetId, type Suggested } from "./meet";
 import { newTag, useKept, useTeam, useTeamRoom } from "./teamRoom";
 import { mini } from "@mini/sdk";
 import type { Lists } from "./useHabits";
@@ -12,7 +13,7 @@ import type { Actions } from "./worker";
 
 const actions = mini.typed<Actions>();
 
-type Value = SharedHabit | Member | Cheer | Goal | End | Words | Away;
+type Value = SharedHabit | Member | Cheer | Goal | End | Words | Away | Suggested | In;
 /** A write that was refused is tried again when the room is next live, or the page next shown; never in a circle. */
 const nothing = "[]";
 
@@ -41,6 +42,10 @@ export interface Together {
   setAway: (back: number | null) => Promise<boolean>;
   /** What the person says about the newest day they did it, or "" to take it back. */
   say: (group: Group, text: string) => Promise<boolean>;
+  /** Suggests a time to do it together, in place of the one the person suggested before, or with null none. */
+  meet: (group: Group, suggested: Suggested | null) => Promise<boolean>;
+  /** Says that the person is in for that time, or is not any more. */
+  join: (group: Group, meet: Meet, on: boolean) => Promise<boolean>;
   /** How often in a week they want to do it, everyone added up, or null for no goal. */
   setGoal: (group: Group, times: number | null) => Promise<boolean>;
   /** The last day they keep it together, or null for none. What was counted up to now goes on counting. */
@@ -90,6 +95,8 @@ export function useTogether(lists: Lists | null): Together | undefined {
 
   if (!team || !place || !links || rs.status === "access-removed") return undefined;
   const here = links.list.filter((l) => l.place === place);
+  /** What two people set at the same moment does not pass for both: the entry has to be as it was read. */
+  const asRead = (id: string): { ifSeq?: number } => { const e = room?.get(id); return e?.pending ? {} : { ifSeq: e?.seq ?? 0 }; };
   const self = all.flatMap((g) => g.people).find((p) => p.me), off = self && today !== undefined && isAwayOn(self, today) ? self.away : undefined;
   return {
     place: placeName(team),
@@ -125,14 +132,26 @@ export function useTogether(lists: Lists | null): Together | undefined {
       const id = wordsId(group.id, me);
       try { await room.batch([text ? { op: "set", id, value: { day: news.day, text } } : { op: "del", id }]); return true; } catch { return false; }
     },
+    meet: async (group, suggested) => {
+      if (!room || !me) return false;
+      const id = meetId(group.id, me);
+      try { await room.batch([suggested ? { op: "set", id, value: suggested } : { op: "del", id }]); return true; } catch { return false; }
+    },
+    join: async (group, { from, at }, on) => {
+      if (!room || !me) return false;
+      const id = inId(group.id, from, me);
+      try { await room.batch([on ? { op: "set", id, value: { at } } : { op: "del", id }]); return true; } catch { return false; }
+    },
     setGoal: async (group, times) => {
       if (!room || (times ?? undefined) === group.goal) return !!room;
-      try { await room.batch([times === null ? { op: "del", id: goalId(group.id) } : { op: "set", id: goalId(group.id), value: { times } }]); return true; } catch { return false; }
+      const id = goalId(group.id), at = asRead(id);
+      try { await room.batch([times === null ? { op: "del", id, ...at } : { op: "set", id, value: { times }, ...at }]); return true; } catch { return false; }
     },
     setEnd: async (group, end) => {
       if (!room) return false;
-      const id = endId(group.id);
-      try { await room.batch([end ? { op: "set", id, value: { from: dateText(end.from), until: dateText(end.until) } } : { op: "del", id }]); return true; } catch { return false; }
+      const id = endId(group.id), at = asRead(id);
+      if (!room.get(id) !== !group.end) return false;
+      try { await room.batch([end ? { op: "set", id, value: { from: dateText(end.from), until: dateText(end.until) }, ...at } : { op: "del", id, ...at }]); return true; } catch { return false; }
     },
   };
 }

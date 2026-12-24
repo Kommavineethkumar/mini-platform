@@ -53,8 +53,8 @@ export interface ShareRoom extends RunbookRoom, SuggestRoom {
   list(): TeamShare[];
   /** My own that sharing this much more takes off the list. */
   makesWay(bytes: number): TeamShare[];
-  /** True when it waits for a connection. */
-  share(what: Outgoing): Promise<boolean>;
+  /** Share one, at `key`. True when it waits for a connection. */
+  share(what: Outgoing, key?: string): Promise<boolean>;
   /** The oldest first: a new one comes at the end, as in a person's own list. */
   snippets(): TeamSnippet[];
   /** Share a snippet, or change the one of mine at `key`, which keeps its place. True when it waits for a connection. */
@@ -147,9 +147,9 @@ export async function openShareRoom(collab: Pick<MiniCollab, "scope" | "room">):
     canWrite: () => room.capabilities.canWrite && room.status !== "closed" && room.status !== "access-removed",
     list: () => fair(allShares(), MINE_MOST),
     makesWay,
-    share: (what) => does(async () => {
+    share: (what, key = shareKey(me)) => does(async () => {
       const value: SharedCommand = { v: 1, kind: "command", by: name, at: Date.now(), command: plainText(what.command).trim(), output: plainText(what.output), left: what.left, run: what.run, note: plainWords(what.note, NOTE_MAX) };
-      const go = [...makesWay(stored(value)).map((s) => s.key), ...oldReplies(), ...leftovers(), ...oldTips()], key = shareKey(me);
+      const go = [...makesWay(stored(value)).map((s) => s.key), ...oldReplies(), ...leftovers(), ...oldTips()];
       // In one piece: when the new one is refused, the old ones stay.
       await room.batch([...go.map((id) => ({ op: "del" as const, id })), { op: "set", id: key, value }]);
       return !!room.get(key)?.pending;

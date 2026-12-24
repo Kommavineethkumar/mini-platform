@@ -245,7 +245,7 @@ function TerminalView({ step, masked }: { step: Step; masked?: boolean }) {
   return (
     <div class="term-view" style={{ borderRadius: "var(--r-md)", background: "var(--term-bg)", color: "var(--term-ink)", padding: "var(--sp-2) var(--sp-25)", display: "flex", flexDirection: "column", gap: "var(--sp-15)", minWidth: 0 }}>
       <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)" }}>
-        <code style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-meta)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><span aria-hidden="true" style={{ opacity: 0.6 }}>$ </span>{command || shortAction(step.action)}</code>
+        <code style={{ flex: 1, minWidth: 0, paddingBlock: "var(--sp-1)", fontSize: "var(--fs-meta)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><span aria-hidden="true" style={{ opacity: 0.6 }}>$ </span>{command || shortAction(step.action)}</code>
         {code !== undefined && <Pill kind={code === 0 ? "ok" : "danger"}>exit {code}</Pill>}
         {(command || out) && <IconSwapButton icon="copy" activeIcon="check" label={out ? "Copy command and output" : "Copy command"} activeLabel="Copied" size={13} onClick={() => copyText(out ? [command && `$ ${command}`, out].filter(Boolean).join("\n") : `$ ${written}`)} />}
       </div>
@@ -281,7 +281,7 @@ function ReadView({ step, masked }: { step: Step; masked?: boolean }) {
         <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)", color: "var(--muted)", minWidth: 0 }}>
           <Icon name="search" size={12} />
           {target && <span style={{ fontFamily: "var(--mono)", color: "var(--ink)", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={target}>{target}</span>}
-          {count && <span style={{ flex: "none" }}>{count}</span>}
+          {count && <span style={{ flex: "none", fontFamily: "var(--sans)" }}>{count}</span>}
         </div>
       )}
       {img ? <ResultView value={step.output} /> : step.output !== undefined && step.output !== null && <div class="result" style={{ display: "flex", flexDirection: "column" }}><Clip text={masked ? linesMasked(asText(valueMasked(step.output))) : asText(step.output)} lines={READ_LINES} /></div>}
@@ -744,7 +744,7 @@ export function TrustMarkRow({ mark, c }: { mark: TrustMark; c: Controller }) {
   const words = markWords(mark);
   return (
     <div class="step-mark">
-      <button type="button" class="lnk" aria-label={`${words}. Open it in the Trust ledger`} title="Open it in the Trust ledger"
+      <button type="button" class="lnk" aria-label={`${words}. Open it in What you've allowed`} title="Open it in What you've allowed"
         onClick={() => openView(c, { app: "core", view: "settings", params: ledgerParams(mark) })}>
         <Icon name="shield" size={11} />{words}
       </button>
