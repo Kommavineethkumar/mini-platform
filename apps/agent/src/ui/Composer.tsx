@@ -1113,6 +1113,19 @@ export function unknownSlash(text: string, skills: SkillInfo[] = [], templates: 
 }
 
 /** `to` is the bot this composer writes to, by name: the box is labelled and, while nothing is running, hinted with it. */
+/** How long a chat's saved draft may take to read before the composer says that it waits for it. */
+const DRAFT_WAIT_MS = 700;
+
+/** Reading the saved draft is quick: only a slow one is said, so opening a chat never flashes a line and moves the box. */
+function DraftWait() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), DRAFT_WAIT_MS);
+    return () => clearTimeout(t);
+  }, []);
+  return slow ? <div class="ag-slash-unknown ag-draft-wait" role="status">Checking the saved draft…</div> : null;
+}
+
 export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c: Controller; s: UiState; compact?: boolean; placeholder?: string; to?: string; onTasks?: () => void; hero?: ComposerHero }) {
   const [text, setText] = useState("");
   /** What the box holds as of the last render, for a callback that runs later (a chat that could not be brought). */
@@ -1939,7 +1952,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
           {draftLocked && (draftFailure || checkingDraftRetry ? <div class="ag-slash-unknown" role={checkingDraftRetry ? "status" : "alert"}>
             <span>{checkingDraftRetry ? "Checking the saved draft…" : "Could not read this chat’s saved draft. Retry before editing it."}</span>
             <Button size="sm" kind="ghost" busy={checkingDraftRetry} onClick={retryDraft}>Retry saved draft</Button>
-          </div> : <div class="ag-slash-unknown" role="status">Checking the saved draft…</div>)}
+          </div> : <DraftWait key={convId} />)}
           <label class="visually-hidden" for="ag-input">{to ? `Message ${to}` : "Message the agent"}</label>
           <textarea
             id="ag-input"
