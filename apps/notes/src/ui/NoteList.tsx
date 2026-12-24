@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type Dispatch, type StateUpdater } from "p
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Kbd, Skeleton, type CollabRoomState, Waiting } from "@mini/kit";
-import { scopeName, type NotesArrangement, type NotesRoom } from "../collab";
+import type { NotesArrangement, NotesRoom } from "../collab";
 import type { Note, NoteKind, NoteView, SearchHit } from "../core";
 import { ALL_KINDS_LABEL, KIND_PLURAL, type KindFilter } from "../kinds";
 import { TAG_LIMIT, visibleTags } from "./tagChips";
@@ -43,6 +43,8 @@ export interface NoteListProps {
   /** The shared notes a teammate changed since this person last read them (since/). */
   changedSince: ReadonlySet<string>;
   peerByNote: Map<string, Peer>; pickRow: (n: NoteView, trash: boolean) => void;
+  /** The empty library's ways to begin, for a narrow pane that shows the list alone. */
+  firstNote?: ComponentChildren;
   /** The row the keyboard (or the open note) was last on, kept while a narrow pane shows the note in the list's place. */
   lastRow: Ref<{ id: string; at: number; trash: boolean }>;
   /** The sources rail is beside the list: it holds the kind filters, so the chips are not drawn. */
@@ -155,7 +157,7 @@ export function NoteListNotices({ todayRow, inTrash, railOn, kinds, kind, setKin
 }
 
 /** Inside the scrolling region: the rows, by section, or the skeleton or empty state that stands in for them. */
-export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, room, readOnly, compact, startNew, tag, setTag, kind, setKind, quick, setQuick, sections, sel, peerByNote, changedSince, pickRow, lastRow, sortBy, pick }: NoteListProps) {
+export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, room, readOnly, compact, firstNote, tag, setTag, kind, setKind, quick, setQuick, sections, sel, peerByNote, changedSince, pickRow, lastRow, sortBy, pick }: NoteListProps) {
   // Most recent first is what a list of notes is expected to be; the other order says so over the rows.
   const byTitle = !inTrash && !query.trim() && sortBy() === "title";
   // One Tab stop for the whole list: the row last on, else the row that took its place, else the open note's.
@@ -178,7 +180,8 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, 
       ) : !inTrash && room?.status === "offline" && notes?.length === 0 && !error && !listError ? (
         <Empty icon="note" title="No cached notes to show" sub="Reconnect to check the shared library." />
       ) : !inTrash && notes?.length === 0 && !error && !listError ? (
-        <Empty icon="note" title="No notes yet" sub={team && !personalCopy && scope ? `Notes here are shared with everyone in ${scopeName(scope)}.` : "Capture a thought, a link or a to-do. Notes stay on this device, and your agent can read them."} action={readOnly || !compact ? undefined : <Button kind="primary" icon="plus" onClick={startNew}>New note</Button>} />
+        // One invitation, not two: beside the editor's (FirstNote.tsx) the list only says that it is empty.
+        compact && !readOnly && firstNote ? firstNote : <p class="list-none">No notes yet</p>
       ) : shown.length === 0 && query.trim() && !error && !listError ? (
         <Empty icon="search" title="No matches" sub={kind ? `Nothing in your ${KIND_PLURAL[kind].toLowerCase()}${tag ? ` tagged #${tag}` : ""} has “${query.trim()}”.` : tag ? `Nothing tagged #${tag} has “${query.trim()}”.` : `Nothing in your notes has “${query.trim()}”.`} />
       ) : shown.length === 0 && quick && !error && !listError ? (
