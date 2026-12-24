@@ -207,7 +207,7 @@ export function pageFailure(input: PageFailureInput): PageFailure {
   if (DNS.test(raw)) {
     return {
       kind: "dns", tone: "error", title: `${Site} can’t be found`,
-      happened: `Mini could not look up the address of ${site}, so the page did not open.`,
+      happened: `Mini could not find a site at the address ${site}, so the page did not open.`,
       safe: nothingSent,
       todo: "Check the spelling of the address, or try again once your connection is back.",
       action: retry, details: withCode(details),

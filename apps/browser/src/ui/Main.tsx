@@ -1821,7 +1821,7 @@ export function Main() {
           {info?.starting && !info.failed && !info.wvId && web && !covered && <StartingNote engineName={info.starting} />}
           {info?.failed && !stopped && web && !covered && tab && (
             <FailedNote failed={info.failed} engineName={info.failedEngine ? shortName(engineById(info.failedEngine)) : undefined} url={tab.url} crashedAgain={crashedAgain(tab.id)}
-              offerBuiltIn={!!info.failedEngine && info.failedEngine !== "system"} onRetry={() => recoverFailedPage(retryPage)} onBuiltIn={() => recoverFailedPage(useBuiltIn)} />
+              offerBuiltIn={!!info.failedEngine && info.failedEngine !== "system"} onEditAddress={focusAddress} onRetry={() => recoverFailedPage(retryPage)} onBuiltIn={() => recoverFailedPage(useBuiltIn)} />
           )}
           {info?.askEngine && web && !covered && tab && (
             <EngineAskNote host={info.askEngine.host} engineName={shortName(engineById(info.askEngine.engine))} privateTab={!!tab.private}
