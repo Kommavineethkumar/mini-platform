@@ -9,6 +9,7 @@ import { api } from "../api";
 import { basename, hostPath, WORKSPACE } from "../policy";
 import { hostRead } from "../ranged";
 import type { DocState, ReaderSession } from "../session";
+import { offerAction } from "../toastActions";
 import { moveBookmarks } from "../bookmarks";
 import { moveCite } from "../cite/kept";
 import { pathId, type PlaceKv } from "../filePlace";
@@ -20,7 +21,7 @@ export interface HomeDeps {
   session: ReaderSession;
   /** The Study lab is on: excerpts are read and carried only then. */
   study: boolean;
-  tell(text: string, action?: string): void;
+  tell(text: string): void;
   /** The PDF at `from` is not there any more: a sidebar row that would open it has nothing to open. */
   left(from: string): void;
   /** The pins changed in storage. */
@@ -45,14 +46,7 @@ export interface HomeApi {
   stopFinding(): void;
   /** The missing PDF being looked for is the one at `to`. Resolves with whether it was put right. */
   isHere(to: string): Promise<boolean>;
-  /** A press of a button on one of Mini's messages (`toast.action`): true when it was the Undo of the last line said here. */
-  pressed(action: unknown): boolean;
-  /** Another message with an Undo of its own is shown: the next press is for that one. */
-  endUndo(): void;
 }
-
-/** How long the line's Undo is answered: longer than the line shows. */
-const UNDO_MS = 20_000;
 
 const kvNow = (): CarryKv | undefined => { try { return mini.kv as unknown as CarryKv; } catch { return undefined; } };
 const workspaceNow = (): string | undefined => { try { return mini.context?.workspace || undefined; } catch { return undefined; } };
@@ -91,7 +85,7 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
   const [moves, setMoves] = useState(0);
   const [hunt, setHunt] = useState<Hunt | null>(null);
   const huntNow = useRef(0);
-  const undoing = useRef<{ undo(): Promise<void>; until: number } | null>(null);
+  const endUndo = useRef(() => {});
   /** The opening that "This PDF was renamed" was said for. */
   const said = useRef(-1);
   const known = home.ws === workspace ? home.home : EMPTY_HOME;
@@ -122,19 +116,11 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
     return () => { session.renamedTo = undefined; };
   }, []);
 
-  // The Undo of the last line said here: answered once, for as long as it can be on screen, and not after another line's.
+  // Only the last of these lines can be undone: what an earlier one moved may have been moved on since.
   const say = useCallback((text: string, undo: () => Promise<void>) => {
-    undoing.current = { undo, until: Date.now() + UNDO_MS };
-    deps.current.tell(text, "Undo");
+    endUndo.current();
+    endUndo.current = offerAction(text, "Undo", () => void undo().catch(() => deps.current.tell("That could not be undone. Nothing was lost.")));
   }, []);
-  const pressed = useCallback((action: unknown): boolean => {
-    const last = undoing.current;
-    if (action !== "Undo" || !last || Date.now() > last.until) return false;
-    undoing.current = null;
-    void last.undo().catch(() => deps.current.tell("That could not be undone. Nothing was lost."));
-    return true;
-  }, []);
-  const endUndo = useCallback(() => { undoing.current = null; }, []);
 
   /** What was kept at `from` goes to `to`, and `from` leads there from now on. The line to say about it, with its Undo. */
   const bring = useCallback(async (ws: string, kv: CarryKv, from: string, to: string): Promise<{ excerpts: number; pin: boolean; page: number; bookmarks: number; left: number; undo(): Promise<void> }> => {
@@ -253,5 +239,5 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
   useEffect(() => stopFinding, [workspace, stopFinding]);
 
   const web = ready ? webOf(s.path) : null;
-  return useMemo(() => ({ web, webOf, arrived, forgetWeb, moves, hunt, find, stopFinding, isHere, pressed, endUndo }), [web, webOf, arrived, forgetWeb, moves, hunt, find, stopFinding, isHere, pressed, endUndo]);
+  return useMemo(() => ({ web, webOf, arrived, forgetWeb, moves, hunt, find, stopFinding, isHere }), [web, webOf, arrived, forgetWeb, moves, hunt, find, stopFinding, isHere]);
 }
