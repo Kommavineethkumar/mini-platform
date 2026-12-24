@@ -1,6 +1,7 @@
 // Fill in and sign (Labs): the filled copy as a file. It is made with the real pdf.js and the real writer, then read back.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import * as pdfjsModule from "../vendor/pdfjs/pdf.min.mjs";
 import "./pdf-node"; // starts pdf.js's own worker in this thread
@@ -35,6 +36,13 @@ const lease = async (bytes: Uint8Array): Promise<Filled> => {
   return { values: {}, items: [{ ...textFor(name, 1), text: "Zoë Łukasz" }, { ...textFor(address, 1), text: "5 தமிழ் हिन्दी 日本" }, signFor(sign, sign, 1, ink, "signature", page)] };
 };
 
+/** What the added streams say to anyone who only unpacks them: all of it in a plain file, nothing in an encrypted one. */
+const readable = (added: Uint8Array): string[] => {
+  const all = Buffer.from(added), out: string[] = [];
+  for (let at = all.indexOf("stream\n"); at >= 0; at = all.indexOf("stream\n", at + 7)) if (all.subarray(at - 3, at).toString() !== "end") try { out.push(inflateSync(all.subarray(at + 7)).toString("latin1")); } catch { /* coded, as it should be in an encrypted file */ }
+  return out;
+};
+
 describe("words and a signature on a page with no fields", () => {
   it("are real words after everything that was in the file, which is not touched", async () => {
     const before = fixture("form-lease.pdf"), out = await make(before, await lease(before));
@@ -44,6 +52,7 @@ describe("words and a signature on a page with no fields", () => {
     const added = latin(out.subarray(before.length));
     expect(added).toContain("/BaseFont /Helvetica");
     expect(added).toContain("/Subtype /Type3");
+    expect(readable(out.subarray(before.length)).join("")).toContain("1 0 0 -1 ");
     expect(added).not.toContain("/Annot"); // on the page, not notes laid over it
   });
   it("stand where they were put, on a page turned on its side too", async () => {
@@ -57,7 +66,7 @@ describe("words and a signature on a page with no fields", () => {
   it.each(["rc4", "aes128", "aes256"])("are encrypted as the rest of the file is (%s)", async (how) => {
     const before = fixture(`form-lease-${how}.pdf`), out = await make(before, await lease(fixture("form-lease.pdf")));
     expect(await lookOver(before)).toMatchObject({ problem: null, encrypted: true });
-    expect(latin(out.subarray(before.length))).not.toMatch(/ rg \|/F\w+ [\d.]+ Tf/); // long enough that no chance run of coded bytes spells it
+    expect(readable(out.subarray(before.length))).toEqual([]);
     expect(await wordsOf(out)).toContain("Zoë Łukasz");
   });
   it("go into a file whose list of objects is broken, which is then written again whole", async () => {
