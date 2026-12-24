@@ -2114,7 +2114,7 @@
       "key": "labsFormat",
       "type": "boolean",
       "title": "Labs: Format the words you choose",
-      "description": "Choose some words in an open note and a small bar beside them offers bold, italic, strikethrough, code, a link, a heading, a list or to-dos. The usual keys work too: Cmd+B, Cmd+I and Cmd+K, with Ctrl on Windows and Linux. Pressing one again takes it off, and Undo works as always. Off by default; also in Settings › Labs.",
+      "description": "Choose some words in an open note and a small bar beside them offers bold, italic, strikethrough, code, a link, a heading, a list or to-dos. The usual keys work too: Cmd+B, Cmd+I and Cmd+Shift+X, with Ctrl on Windows and Linux. Cmd+U makes a link, since Cmd+K searches Mini. Pressing one again takes it off, and Undo works as always. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

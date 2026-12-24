@@ -60,6 +60,12 @@ export function rowsIn(text: string, from: number, to: number): Row[] {
   return out;
 }
 
+/**
+ * Whether `row` is the note's title, its first line with words. With more lines chosen (all of the note, say) it is left as it
+ * is: other notes link to it by its letters, so stars around it would break them.
+ */
+export const isTitle = (text: string, row: Row): boolean => !text.slice(0, row.from).trim();
+
 /** `from`..`to` without the space at its ends. */
 export function trimmed(text: string, from: number, to: number): Piece {
   let a = from, b = to;

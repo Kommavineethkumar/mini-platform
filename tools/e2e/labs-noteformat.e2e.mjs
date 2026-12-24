@@ -211,6 +211,20 @@ try {
       await n.page.close();
     }
   });
+  await check("beside the table's own buttons, with neither on the other, and Tab through cells brings no bar", async () => {
+    const m = await t.open(APP, { params: { noteId: id }, settings: { ...on, labsNoteTables: true, labsQuickInsert: true }, w: 1100, h: 700 });
+    await m.frame.waitForSelector("textarea.body");
+    for (const words of ["Item", "Bread and coffee"]) {
+      await drag(m.page, m.frame, words); await bar(m.frame).waitFor(); await clear(m.page, m.frame, words);
+      const a = await bar(m.frame).boundingBox(), b = await m.frame.locator(".table-bar").boundingBox();
+      assert.ok(a.y >= b.y + b.height || a.y + a.height <= b.y || a.x >= b.x + b.width || a.x + a.width <= b.x, `the bars meet: ${JSON.stringify({ a, b })}`);
+      if (words === "Item") await snap(m.page, "wide-light-table");
+    }
+    await m.page.keyboard.press("Tab"); await m.page.waitForTimeout(400);
+    assert.equal(await chosen(m.frame), "Theo");
+    assert.equal(await bar(m.frame).count(), 0);
+    await m.page.close();
+  });
   await check("everything chosen in a long note: the bar stays in sight, and the note does not jump", async () => {
     const long = await act("notes.create.v1", { text: `# Stock\n\n${Array.from({ length: 600 }, (_x, i) => `Shelf ${i + 1}: paper, size ${i % 5}`).join("\n")}\n` });
     const l = await t.open(APP, { params: { noteId: long.id }, settings: on, w: 900, h: 560 });

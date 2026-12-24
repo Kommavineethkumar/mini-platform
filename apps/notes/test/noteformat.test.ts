@@ -13,7 +13,9 @@ const show = (text: string, e: Edit | null): string | null => {
   const now = text.slice(0, e.from) + e.insert + text.slice(e.to);
   return `${now.slice(0, e.selFrom)}‹${now.slice(e.selFrom, e.selTo)}›${now.slice(e.selTo)}`;
 };
-const on = (s: string, mark: Mark) => { const { text, from, to } = read(s); return show(text, toggle(text, from, to, mark)); };
+/** In a note with a title over it, which is left out of what is shown. */
+const TITLE = "Title\n";
+const on = (s: string, mark: Mark) => { const { text, from, to } = read(TITLE + s), now = show(text, toggle(text, from, to, mark)); expect(now?.startsWith(TITLE) ?? true).toBe(true); return now && now.slice(TITLE.length); };
 const bold = (s: string) => on(s, "bold"), italic = (s: string) => on(s, "italic"), strike = (s: string) => on(s, "strike"), code = (s: string) => on(s, "code");
 const linked = (s: string, t: Target | null) => { const { text, from, to } = read(s); return show(text, link(text, from, to, t)); };
 const into = (s: string, b: Block) => { const { text, from, to } = read(s); return show(text, turnInto(text, from, to, b)); };
@@ -24,7 +26,7 @@ const key = (s: string, mark: "bold" | "italic" | "strike" = "bold") => {
   expect(e.selTo).toBe(e.selFrom);
   return `${now.slice(0, e.selFrom)}|${now.slice(e.selFrom)}`;
 };
-const state = (s: string) => { const { text, from, to } = read(s); return stateOf(text, from, to); };
+const state = (s: string) => { const { text, from, to } = read(TITLE + s); return stateOf(text, from, to); };
 
 describe("putting a mark on words and taking it off", () => {
   it.each([
@@ -106,6 +108,15 @@ describe("across lines", () => {
     expect(bold(table)).toBe("| **‹Item** | **Who** |\n| --- | --- |\n| **Bread** | **Theo›** |");
     expect(bold("‹one\n```\ntwo\n```\n---\nthree›")).toBe("**‹one**\n```\ntwo\n```\n---\n**three›**");
     expect(bold("```\n‹two›\n```")).toBeNull();
+  });
+  it("with more lines the title keeps its letters, which other notes link to; on its own it is like any other line", () => {
+    const { text, from, to } = read("‹# Stock\n\nPaper\nInk›");
+    expect(show(text, toggle(text, from, to, "bold"))).toBe("# Stock\n\n**‹Paper**\n**Ink›**");
+    expect(show(text, toggle(text, from, to, "code"))).toBe("# Stock\n\n```\n‹Paper\nInk›\n```");
+    expect(show(text, turnInto(text, from, to, "todo"))).toBe("‹# Stock\n\n- [ ] Paper\n- [ ] Ink›");
+    expect(blockOf(text, from, to)).toBe("plain");
+    expect(show("# Stock", toggle("# Stock", 2, 7, "bold"))).toBe("# **‹Stock›**");
+    expect(show("Milk\nInk", turnInto("Milk\nInk", 0, 8, "bullets"))).toBe("- ‹Milk\n- Ink›");
   });
   it("Windows line ends stay", () => { expect(bold("‹one\r\ntwo›\r\n")).toBe("**‹one**\r\n**two›**\r\n"); });
 });

@@ -5,7 +5,7 @@
 // made to what is on each word, and the part of the line it touches is written anew. Then it is read again: only an edit that
 // shows every word as meant is made, so a bar never leaves loose stars in a note.
 import type { Edit } from "../insert/rules";
-import { chosen, join, rowsIn, trimmed, type Change, type Piece } from "./lines";
+import { chosen, isTitle, join, rowsIn, trimmed, type Change, type Piece } from "./lines";
 import { BOLD, CODE, ITALIC, STRIKE, letters, parse, same, seen, type Leaf, type Letter, type Line } from "./parse";
 
 export type Mark = "bold" | "italic" | "strike" | "code";
@@ -234,7 +234,8 @@ const partsOf = (text: string, from: number, to: number) => {
     const line = text.slice(piece.from, piece.to), a = words.from - piece.from, b = words.to - piece.from;
     return { piece, line, a, b, bits: bitsOf(line, a, b) };
   }).filter((p): p is typeof p & { bits: number } => p.bits !== null);
-  return { rows, parts };
+  const title = rows.find((r) => r.kind !== "blank"), rest = title && isTitle(text, title) ? parts.filter((p) => p.piece.from > title.to) : parts;
+  return { rows, parts: rest.length ? rest : parts };
 };
 type Part = ReturnType<typeof partsOf>["parts"][number];
 
@@ -272,7 +273,7 @@ function code(text: string, from: number, to: number, parts: readonly Part[]): E
     const less = start - open.from, sel = trimmed(text, from, to);
     return join(text, [{ from: open.from, to: close ? close.to : text.length, insert: text.slice(start, Math.max(start, end)) }], { from: sel.from - less, to: sel.to - less });
   }
-  const lines = rowsIn(text, from, to);
+  const lines = rowsIn(text, parts[0]?.piece.from ?? from, to);
   if (parts.length > 1 && !lines.some((r) => r.kind === "table") && !parts.every((p) => p.bits & CODE)) {
     // Several lines of code are a block of it.
     const a = lines.find((r) => r.kind !== "blank"), b = [...lines].reverse().find((r) => r.kind !== "blank");
@@ -333,7 +334,8 @@ export function link(text: string, from: number, to: number, target: Target | nu
       return { from, to, insert, selFrom: from + insert.length, selTo: from + insert.length };
     }
   }
-  const { rows, parts } = partsOf(text, a, b);
+  const all = trimmed(text, a, b), { rows, parts } = partsOf(text, a, b);
+  if (text.slice(all.from, all.to).includes("\n")) return null;
   // In a table the "|" of a note link with words of its own would start a new cell.
   if (parts.length !== 1 || (rows[0]?.kind === "table" && "note" in target && parts[0]?.line.slice(parts[0].a, parts[0].b) !== target.note)) return null;
   return changeAll(text, parts, { link: target });

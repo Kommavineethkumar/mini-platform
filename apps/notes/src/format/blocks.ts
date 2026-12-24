@@ -1,7 +1,7 @@
 // "Turn into" on the format bar (labs): the lines the selection touches as headings, a list, to-dos, a quote or plain text.
 // The words of a line are never changed, only what stands before them. No view.
 import type { Edit } from "../insert/rules";
-import { join, rowsIn, type Change, type Row } from "./lines";
+import { isTitle, join, rowsIn, type Change, type Row } from "./lines";
 
 export type Block = "plain" | "h1" | "h2" | "h3" | "bullets" | "numbers" | "todo" | "quote";
 export const BLOCKS: readonly { id: Block; label: string; key?: string }[] = [
@@ -15,11 +15,12 @@ export const BLOCKS: readonly { id: Block; label: string; key?: string }[] = [
 const inner = (r: Row): Block | null =>
   r.heading ? (r.heading === 1 ? "h1" : r.heading === 2 ? "h2" : r.heading === 3 ? "h3" : null) : !r.item ? "plain" : r.item.box ? "todo" : r.item.num === null ? "bullets" : "numbers";
 const kindOf = (r: Row): Block | null => { const k = inner(r); return k === "plain" && r.quote ? "quote" : k; };
-const wordy = (rows: readonly Row[]) => rows.filter((r) => r.kind === "words");
+/** The lines to turn. A heading that is the note's title stays one while the lines under it become a list. */
+const wordy = (text: string, rows: readonly Row[]) => { const all = rows.filter((r) => r.kind === "words"), first = all[0]; return first?.heading && all.length > 1 && isTitle(text, first) ? all.slice(1) : all; };
 
 /** What every chosen line is, or null when they differ; "none" where there is no line to turn into anything (code, a table). */
 export function blockOf(text: string, from: number, to: number): Block | null | "none" {
-  const kinds = new Set(wordy(rowsIn(text, from, to)).map(kindOf));
+  const kinds = new Set(wordy(text, rowsIn(text, from, to)).map(kindOf));
   return !kinds.size ? "none" : kinds.size === 1 ? [...kinds][0] ?? null : null;
 }
 
@@ -31,7 +32,7 @@ function nextNumber(text: string, row: Row): { num: number; delim: string } {
 
 /** Turn the chosen lines into `block`. Lines that are all that already go back to plain text. */
 export function turnInto(text: string, from: number, to: number, want: Block): Edit | null {
-  const rows = rowsIn(text, from, to), mine = wordy(rows), first = mine[0], end = mine[mine.length - 1];
+  const rows = rowsIn(text, from, to), mine = wordy(text, rows), first = mine[0], end = mine[mine.length - 1];
   if (!first || !end) return null;
   const block = want !== "plain" && mine.every((r) => kindOf(r) === want) ? "plain" : want;
   const changes: Change[] = [], counts = new Map<string, { num: number; delim: string }>();
@@ -46,7 +47,7 @@ export function turnInto(text: string, from: number, to: number, want: Block): E
       shift += 1 - (r.to - r.from);
       continue;
     }
-    if (r.kind !== "words") continue;
+    if (r.kind !== "words" || r.from < first.from) continue;
     const indent = r.item?.indent ?? "", quote = kindOf(r) === "quote" ? "" : r.quote, listed = `${quote}${indent}`;
     if (block === "quote") head = r.quote ? text.slice(r.from, words) : `> ${text.slice(r.from, words).trimStart()}`;
     else if (block === "bullets") head = `${listed}- `;

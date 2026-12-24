@@ -237,6 +237,7 @@ export function FormatBar({ taRef, text, notes, noteId, blocked }: FormatBarProp
       {shown && (
         <Portal>
           {held.map((b, i) => <div key={i} class="format-held" aria-hidden="true" style={b} />)}
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: it has a role, held in a variable the check cannot read */}
           {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is "toolbar" or "dialog" and each takes a label; the check cannot read a role held in a variable */}
           <div ref={bar} class={`format-bar${place?.over ? " over" : ""}${asking ? " asks" : ""}`} role={asking ? "dialog" : "toolbar"} aria-label={asking ? "Link" : "Format"} tabIndex={-1} style={{ left: place?.left ?? 0, top: place?.top ?? 0, visibility: place ? undefined : "hidden" }}
             onPointerDown={(e) => { if (!asking) e.preventDefault(); }} onMouseDown={(e) => { if (!(e.target as Element).closest("input")) e.preventDefault(); }} onKeyDown={onBarKey}

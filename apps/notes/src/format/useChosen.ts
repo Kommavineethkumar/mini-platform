@@ -38,7 +38,8 @@ export function useChosen(taRef: Ref<HTMLTextAreaElement | null>, { blocked, kee
       if (away !== key()) away = "";
       if (ta.selectionStart === ta.selectionEnd) { person = false; none(); return; }
       if (touch) person = true;
-      if (person) rest(REST);
+      // Chosen by the app: not words to put a bar at, and no longer the ones it was at.
+      if (person) rest(REST); else none();
     };
     const onDown = (e: PointerEvent) => { if (e.button === 0) { down = true; person = true; away = ""; none(); } };
     const onUp = () => { if (down) { down = false; rest(0); } };

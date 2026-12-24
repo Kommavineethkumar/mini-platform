@@ -131,8 +131,9 @@ describe("when the bar is there", () => {
     await key("Escape");
     expect(bar()).toBeNull();
     expect(document.querySelector(".table-bar")).not.toBeNull();
-    // Tab chooses the next cell, and no bar jumps up at it.
-    await key("Tab"); await wait(260);
+    // Tab chooses the next cell: the bar goes from the last one, and none jumps up at this one.
+    await drag("Bread"); expect(bar()).not.toBeNull();
+    await key("Tab"); await act(async () => { document.dispatchEvent(new Event("selectionchange")); }); await wait(260);
     expect(chosen()).toBe("Theo");
     expect(bar()).toBeNull();
   });
