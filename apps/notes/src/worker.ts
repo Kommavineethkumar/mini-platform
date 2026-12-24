@@ -7,6 +7,7 @@ import { withWholeText } from "@mini/sdk/wholeText";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
 import { backKey } from "./bringback/model";
+import { goKey } from "./gothrough/model";
 import { sentKey, wayKey } from "./board/send";
 import { decisionOrigin } from "./board/origin";
 import { ALL_NOTES_ROW, onlyOpenIds, withOpenRows } from "./openRow";
@@ -14,6 +15,7 @@ import { LAUNCHER_NOTES, searchScreen } from "./launcherScreen";
 import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf, type SidebarEntry } from "@mini/types";
 import { relayedSource } from "./capture/relay";
 import { aboutLookup, aboutTerms } from "./about/match";
+import { readsEchoes } from "./about/echoes";
 import { isPageLinksActor } from "@mini/sdk/page-links";
 import { notePageLinks } from "./about/pageLinks";
 import { aboutSource } from "./about/source";
@@ -462,13 +464,14 @@ async function forgetSpot(ctx: WorkerCtx, id: string) {
   try { await ctx.cap("storage.kv", "delete", { key: placesKey(id) }); } catch (e) { ctx.log("places not removed", String((e as Error)?.message ?? e)); }
 }
 
-/** A note deleted for good takes with it the Agent's edits its pane was holding (Baton, labs) and what it sent to Board, where it came from and the day it was to come back on. */
+/** A note deleted for good takes with it the Agent's edits its pane was holding (Baton, labs) and what it sent to Board, where it came from, the day it was to come back on and the times its list was gone through. */
 async function forgetHeld(ctx: WorkerCtx, id: string) {
   for (const key of [sentKey(id), wayKey(id)]) {
     try { await ctx.cap("storage.kv", "delete", { key }); } catch (e) { ctx.log("board record or way back not removed", String((e as Error)?.message ?? e)); }
   }
   try { await ctx.cap("storage.kv", "delete", { key: heldKey(id) }); } catch (e) { ctx.log("held edits not removed", String((e as Error)?.message ?? e)); }
   try { await ctx.cap("storage.kv", "delete", { key: backKey(id) }); } catch (e) { ctx.log("day to come back not removed", String((e as Error)?.message ?? e)); }
+  try { await ctx.cap("storage.kv", "delete", { key: goKey(id) }); } catch (e) { ctx.log("times through the list not removed", String((e as Error)?.message ?? e)); }
 }
 
 /**
@@ -1132,7 +1135,8 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
   // "Kept about this" (about/match.ts): what is kept about a web page, an Agent chat or a document. A document is
   // looked up through the index (a note cites it by writing its path); a page or a chat reads the whole library a
   // window at a time, as a search does without the index: the index knows a note's words and kind, not the address
-  // it was kept from or the chat that made it. Only the rows it answers with are held.
+  // it was kept from or the chat that made it. Only the rows it answers with are held. The Reader, and no other caller,
+  // also hears what each note quotes from the document it asks about (about/echoes.ts).
   async "notes.about.v1"(input, ctx) {
     return aboutLookup(input, async (each, subject) => {
       const read = manyReader(ctx);
@@ -1147,7 +1151,7 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
         const got = await read(window);
         each(window.map((key) => got.get(key)));
       }
-    });
+    }, readsEchoes(ctx.actor, ctx.task));
   },
 
   // Which pages the notes name (about/pageLinks.ts), for the Browser alone: the whole library a window at a time, as above.

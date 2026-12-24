@@ -240,17 +240,23 @@ export function tally(group: Pick<Group, "people" | "currency">, entries: readon
       out.named[i] = (out.named[i] ?? 0) + 1;
       if (!isPayment(e)) out.total += x.part;
     }
-    if (!isPayment(e)) out.costs++;
+    if (!isPayment(e)) {
+      out.costs++;
+      // Someone who had a thing so cheap that no cent of it is theirs is still named on the bill.
+      const counted = new Set([...e.paid, ...e.of].map(([p]) => p));
+      for (const p of new Set(e.items?.flatMap((x) => x.for))) { const i = at.get(p); if (i !== undefined && !counted.has(p)) out.named[i] = (out.named[i] ?? 0) + 1; }
+    }
   }
   return out;
 }
 export const balancesOf = (group: Pick<Group, "people" | "currency">, entries: readonly Entry[]): number[] => tally(group, entries).balances;
 
-/** Whether everyone was even at the end of `day`, or of any day after it that has an entry. */
+/** Whether everyone was even at the end of `day` or at any moment after it. A payment that evened things out on the day itself counts too, whatever was added later that day. */
 function evenSince(group: Pick<Group, "people" | "currency">, entries: readonly Entry[], day: string): boolean {
-  const left = new Map<string, number>(), sorted = [...entries].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const left = new Map<string, number>(), sorted = [...entries].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.at - b.at));
   for (const [i, e] of sorted.entries()) {
-    if (e.date > day && (i === 0 || (sorted[i - 1]?.date ?? "") < e.date) && !left.size) return true;
+    const last = sorted[i - 1];
+    if (!left.size && (e.date > day || (last?.date === day && isPayment(last)))) return true;
     for (const x of effectsOf(e, group.currency)) { const n = (left.get(x.person) ?? 0) + x.paid - x.part; if (n) left.set(x.person, n); else left.delete(x.person); }
   }
   return !left.size;

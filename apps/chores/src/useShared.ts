@@ -4,7 +4,7 @@ import type { CollabScope } from "@mini/sdk";
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { nameTaken, newChore, parseLater, parseNote, parsePast, problem, putOffTo, withFields, type ChoreFields, type PutOffBy } from "./core";
 import {
-  awayId, awayOf, awayTimes, checkRoom, doneId, doneOps, entryProblem, factsBack, factsId, factsOf, goneOps, handId, keyOf, myName, noteId, partners, partsId, readParts, readShared, ROOM, thanksId, turnId,
+  awayId, awayOf, awayTimes, checkRoom, doneId, doneOps, entryProblem, factsBack, factsId, factsOf, goneOps, handId, keyOf, myName, noteId, onItId, partners, partsId, readParts, readShared, ROOM, thanksId, turnId,
   type Away, type AwayValue, type DoneValue, type FactsValue, type PartsValue, type Person, type SharedChore, type SharedEntry, type SharedOp, type SharedValue, type TurnValue,
 } from "./shared";
 import { told } from "./told";
@@ -48,6 +48,8 @@ export interface Shared {
   askForHand(c: SharedChore, note: string | null): Promise<Back>;
   /** Does it this time for whoever asked, or after all not. */
   help(c: SharedChore, yes: boolean): Promise<Back>;
+  /** Says that this person is doing it now, or after all not. */
+  onIt(c: SharedChore, yes: boolean): Promise<Back>;
   /** The days this person is away, now or soon. */
   away?: Away;
   /** This person takes turns on something here. */
@@ -219,6 +221,16 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
       if (!at?.asks) throw problem(at?.helps ? `${at.turn?.name} does it already.` : "Nobody asks for a hand with this any more.", "conflict");
       const back = await put(id, { name: me.name, for: at.asks.by.id, round: at.round });
       told(c.chore.id, "does it this time", "does a chore for someone");
+      return back;
+    },
+    onIt: async (c, yes) => {
+      const id = onItId(c.chore.id, me.id);
+      if (!yes) return take(id);
+      // The page may be a moment behind: someone else has begun.
+      const at = (room && readShared(room.entries() as SharedEntry[], me.id, today).find((x) => x.chore.id === c.chore.id)) || c;
+      if (at.on && at.on.id !== me.id) throw problem(`${at.on.name} is on it already.`, "conflict");
+      const back = await put(id, { name: me.name, day: today, round: at.round });
+      told(c.chore.id, "is on it", "is on a chore");
       return back;
     },
     leaveNote: async (c, words) => {

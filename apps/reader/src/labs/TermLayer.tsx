@@ -5,8 +5,12 @@
 import type { JSX } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, placeCard } from "@mini/kit";
+import { lazyPanel } from "../lazyPanel";
+import { useKnown } from "../learn/known";
 import type { Definition, Term, TermIndex, TermUse } from "./terms";
 import type { LabsApi } from "./useReaderLabs";
+
+const LearnLayer = lazyPanel(() => import("../learn/LearnLayer").then((m) => m.LearnLayer));
 
 /** How long the pointer rests on a term before its card comes, and how long the card waits once it has left. */
 const OPEN_MS = 350, CLOSE_MS = 250;
@@ -201,6 +205,7 @@ export function TermLayer({ api, index, stage, root }: { api: LabsApi; index: Te
   // Beside the term, inside the pane; measured once it is drawn, before it is seen.
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const box = root.current?.getBoundingClientRect();
+  const known = useKnown(), doc = api.deps.session.state;
   const width = Math.min(CARD_W, Math.max(200, (box?.width || CARD_W + 2 * EDGE) - 2 * EDGE));
   useLayoutEffect(() => {
     const el = cardRef.current, r = card?.spot.rects[0], b = root.current?.getBoundingClientRect();
@@ -214,14 +219,18 @@ export function TermLayer({ api, index, stage, root }: { api: LabsApi; index: Te
   const go = (t: Term, d: Definition) => { const block = card?.spot.block; close(); api.visit(definitionTarget(t, d), t.reference ? "references" : "terms", block); stage.current?.focus({ preventScroll: true }); };
   return (
     <>
-      {spot && box && !spot.el && spot.rects.map((r, i) => <span key={i} class="term-under" aria-hidden="true" style={{ left: `${r.x - box.left}px`, top: `${r.y - box.top + r.h}px`, width: `${r.w}px` }} />)}
+      {spot && box && !spot.el && spot.rects.map((r, i) => <span key={i} class="term-under" aria-hidden="true" data-known={known.steps.get(spot.term.key)} style={{ left: `${r.x - box.left}px`, top: `${r.y - box.top + r.h}px`, width: `${r.w}px` }} />)}
       {card && (
         <div ref={cardRef} class="term-card" role="dialog" aria-label={card.spot.term.reference ? `What ${card.spot.term.term} points to` : `${card.spot.term.term}, as this PDF defines it`} data-mini-region="term" data-mini-region-label={card.spot.term.reference ? "Reference" : "Definition"}
           style={{ width: `${width}px`, left: `${at?.x ?? 0}px`, top: `${at?.y ?? 0}px`, visibility: at ? undefined : "hidden" }}
           onPointerEnter={() => clearTimeout(timer.current)} onPointerLeave={() => { if (card.how === "rest") later(() => close(), CLOSE_MS); }}
           onFocusOut={(e) => { const to = e.relatedTarget; if (to instanceof Node && !cardRef.current?.contains(to) && to !== card.spot.el) close(); }}>
           <TermCard term={card.spot.term} onGo={(d) => go(card.spot.term, d)} />
+          {api.learn?.card(card.spot.term)}
         </div>
+      )}
+      {api.on.learn && api.terms && typeof api.terms === "object" && (
+        <LearnLayer key={doc.generation} api={api} index={api.terms.index} path={doc.path} title={doc.title || doc.name} onLoadFailed={() => api.deps.problem("Couldn’t load the tool for learning words. Your PDF is still open.")} />
       )}
       {api.back && (
         <div class="term-back" data-mini-region="way-back" data-mini-region-label="Way back">

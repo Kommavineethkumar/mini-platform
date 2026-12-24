@@ -295,6 +295,19 @@ describe("platform worker", () => {
       await run("platform.reminder.set.v1", { text: "Renew", at: "2027-03-05T09:00+01:00", repeats: "year" }, set.c);
       expect(set.calls[0]?.args).toMatchObject({ value: { again } });
     });
+    it("keeps what it is about, gives it to the notice, and takes nothing that cannot be opened", async () => {
+      const about = { app: "dev.mini.notes", params: { noteId: "n1" }, workspace: "local:ws_1" }, set = ctx();
+      expect(await run("platform.reminder.set.v1", { id: "mum", text: "Budget", at: "2026-12-24T17:00Z", about }, set.c)).toMatchObject({ when: "Once", about });
+      const value = (set.calls[0]?.args as { value: Record<string, unknown> }).value;
+      expect(value.about).toEqual(about);
+      vi.setSystemTime(AT + 2_000);
+      const { c, calls } = timer({ "storage.kv/get": () => ({ value }), "schedule/list": () => ({ schedules: [{ id: "reminder-mum", action: "platform.reminder.fire.v1", input: { id: "mum" } }] }) });
+      expect(await run("platform.reminder.list.v1", {}, c)).toMatchObject({ reminders: [{ id: "mum", about }] });
+      await run("platform.reminder.fire.v1", { id: "mum" }, c);
+      expect(calls.find((x) => x.op === "toast")?.args).toEqual({ text: "Reminder: Budget", deliver: true, view: { viewId: "reminder", params: { about } } });
+      for (const bad of ["x", {}, { app: "dev.mini.notes" }, { app: "dev.mini.browser", url: "javascript:alert(1)" }, { app: "a b", params: {} }, { app: "dev.mini.notes", params: { x: "y".repeat(5_000) } }])
+        await refused(run("platform.reminder.set.v1", { text: "x", inMinutes: 5, about: bad }, ctx().c));
+    });
     it("refuses a repeat it does not know, or one with no first time", async () => {
       for (const x of [{ at: "2026-12-25T09:00Z", repeats: "decade" }, { inMinutes: 5, repeats: "month" }, { daily: "09:00", repeats: "month" }, { at: "2026-12-25T09:00Z", repeats: "month", timeZone: "Mars/Base" }, { at: "2026-12-25T09:00Z", repeats: "month", day: 32 }])
         await refused(run("platform.reminder.set.v1", { text: "x", ...x }, ctx().c));
