@@ -1,6 +1,6 @@
 // The page scripts of Compare pages, run on whole pages (test-support/compare): the same facts under the names each shop gives them,
 // what is never read, and what a hostile page can't do.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fixture, pageFrom, type FixtureName, type FixturePage } from "../test-support/comparePages";
 import { pageFacts, type PageFacts } from "./compareFacts";
 import { LOOK, comparePageScript, showValueScript } from "./compareScript";
@@ -78,7 +78,10 @@ describe("a page that is not to be trusted", () => {
     let deep: unknown = "x"; for (let i = 0; i < 500; i++) deep = { a: deep };
     const rows = Array.from({ length: 2000 }, (_, i) => `<tr><th>Row ${i} name</th><td>${"v".repeat(5000)}</td></tr>`).join("");
     const p = pageFrom(html(`<table>${rows}</table>`, ld({ "@type": "Product", name: "n".repeat(9000), color: deep, additionalProperty: Array.from({ length: 5000 }, (_, i) => ({ name: `p${i}`, value: i })), offers: { price: "1e999", priceCurrency: "EUR" } }) + ld("[".repeat(100_000)) + ld(`{"x":"${"y".repeat(500_000)}"}`)));
-    const raw = p.run(comparePageScript()) as { pairs: { v: string }[]; bad: number };
+    // With the clock held still: this is about what is kept of the page, and on a busy computer the script's own time limit came first.
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    let raw: { pairs: { v: string }[]; bad: number };
+    try { raw = p.run(comparePageScript()) as typeof raw; } finally { clock.mockRestore(); }
     expect(raw.pairs.length).toBeLessThanOrEqual(LOOK.pairs);
     expect(Math.max(...raw.pairs.map((x) => x.v.length))).toBeLessThanOrEqual(LOOK.value);
     expect(raw.bad).toBe(2);
