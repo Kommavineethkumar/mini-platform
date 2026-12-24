@@ -1,0 +1,17 @@
+import { Dialog, Kbd } from "@mini/kit";
+const KEYS: [string[], string][] = [
+  [["J", "K"], "Next and previous post"],
+  [["↓", "↑"], "Move through the list"],
+  [["↵"], "Read the post"],
+  [["esc"], "Back to the list"],
+  [["S"], "Save, or remove from Saved"],
+  [["O"], "Open the page in the Browser"],
+  [["R"], "Look for new posts"],
+  [["+", "-"], "Text size"],
+  [["?"], "Show these shortcuts"],
+];
+export const Shortcuts = ({ onClose }: { onClose: () => void }) => (
+  <Dialog title="Keyboard shortcuts" width={360} onClose={onClose}>
+    <dl class="keys">{KEYS.map(([keys, what]) => <div key={what}><dt>{keys.map((k) => <Kbd key={k}>{k}</Kbd>)}</dt><dd>{what}</dd></div>)}</dl>
+  </Dialog>
+);

@@ -1,0 +1,214 @@
+// What the screens show and what a press does to it. The worker keeps the truth; a change shows at once and is put back when it fails.
+import type { StackToast } from "@mini/kit";
+import { useEffect, useReducer } from "preact/hooks";
+import { call, explain, noConnection } from "../api";
+import type { Block, Post, SavedPage, Site } from "../core/types";
+import { savePage } from "../view/savePage";
+import { plural } from "./words";
+
+export interface State {
+  /** The first lists are here (or could not be read: `error`). */
+  ready: boolean;
+  error: string | null;
+  sites: Site[];
+  /** The edition: unread posts, and the ones read in this visit. */
+  news: Post[];
+  /** Posts that came while the person was reading, waiting to be shown. */
+  waiting: Post[] | null;
+  saved: SavedPage[];
+  looking: boolean;
+  offline: boolean;
+  /** Every kept post of the sites asked about, newest first. */
+  bySite: Record<string, Post[]>;
+  /** Pages being saved now, by address: how many of their pictures are kept. */
+  saving: Record<string, { pictures: number; of: number } | null>;
+  toasts: StackToast[];
+  said: string;
+}
+
+const FRESH: State = { ready: false, error: null, sites: [], news: [], waiting: null, saved: [], looking: false, offline: false, bySite: {}, saving: {}, toasts: [], said: "" };
+const AT_ONCE = 3;
+const AGAIN_AFTER = 10 * 60_000;
+
+export class Store {
+  state: State = FRESH;
+  private readonly heard = new Set<() => void>();
+  /** Read in this visit: they stay in New, dimmed, until the next one. */
+  private readonly keep = new Set<string>();
+  private readonly asked = new Set<string>();
+  private queue: string[] = [];
+  private running = 0;
+  private toastId = 0;
+  private loadedAt = 0;
+
+  set(patch: Partial<State>): void { this.state = { ...this.state, ...patch }; for (const f of this.heard) f(); }
+  listen(f: () => void): () => void { this.heard.add(f); return () => { this.heard.delete(f); }; }
+
+  say(said: string): void { this.set({ said }); }
+  toast(t: Omit<StackToast, "id">): void { this.set({ toasts: [...this.state.toasts.slice(-2), { duration: 5000, ...t, id: ++this.toastId }] }); }
+  dismiss(id: StackToast["id"]): void { this.set({ toasts: this.state.toasts.filter((t) => t.id !== id) }); }
+  failed(what: string, e: unknown): void { this.toast({ text: what, sub: noConnection(e) ? "There is no connection right now." : explain(e), kind: "danger", icon: "warn", duration: 7000 }); }
+
+  private latest(): Promise<Post[]> { return call("articles.posts.list.v1", { scope: "new", keep: [...this.keep] }).then((r) => r.posts); }
+
+  async load(): Promise<void> {
+    try {
+      const [{ sites }, news, { pages }] = await Promise.all([call("articles.sites.list.v1", {}), this.latest(), call("articles.saved.list.v1", {})]);
+      this.loadedAt = Date.now();
+      this.set({ ready: true, error: null, sites, news, saved: pages });
+    } catch (e) { this.set({ ready: true, error: explain(e) }); }
+  }
+
+  /** Looks for new posts. `quietly`: nobody pressed anything, so nothing on screen moves under the person (`settled` says if it may). */
+  async look(quietly = false, settled: () => boolean = () => true): Promise<void> {
+    if (this.state.looking || !this.state.sites.length) return;
+    this.set({ looking: true, ...(quietly ? {} : { said: "Looking for new posts" }) });
+    try {
+      const { added } = await call("articles.refresh.v1", quietly ? {} : { force: true });
+      const { sites } = await call("articles.sites.list.v1", {});
+      const news = await this.latest();
+      const offline = noConnection();
+      const had = new Set(this.state.news.map((p) => p.id));
+      const more = news.filter((p) => !had.has(p.id)).length;
+      this.loadedAt = Date.now();
+      if (added) this.forgetSitePosts();
+      this.set({ sites, offline, looking: false, ...(quietly && more && !settled() ? { waiting: news } : { news, waiting: null }), ...(quietly ? {} : { said: more ? plural(more, "new post") : "Nothing more is new" }) });
+    } catch (e) {
+      const offline = noConnection(e);
+      this.set({ looking: false, offline });
+      if (!quietly && !offline) this.failed("Could not look for new posts.", e);
+      else if (!quietly) this.say("There is no connection right now");
+    }
+  }
+  showWaiting(): void { if (this.state.waiting) this.set({ news: this.state.waiting, waiting: null }); }
+  /** The view came back on screen after a while: posts that the hourly look brought are shown or offered. */
+  async back(settled: () => boolean): Promise<void> {
+    if (!this.state.ready || Date.now() - this.loadedAt < AGAIN_AFTER) return;
+    if (settled()) this.keep.clear();
+    await this.look(true, settled);
+  }
+
+  private forgetSitePosts(): void { this.asked.clear(); this.set({ bySite: {} }); }
+  /** Asks for a site's kept posts once, a few sites at a time. */
+  want(siteId: string): void {
+    if (this.asked.has(siteId)) return;
+    this.asked.add(siteId);
+    this.queue.push(siteId);
+    this.drain();
+  }
+  private drain(): void {
+    while (this.running < AT_ONCE) {
+      const id = this.queue.shift();
+      if (id === undefined) return;
+      this.running++;
+      call("articles.posts.list.v1", { scope: "site", siteId: id })
+        .then(({ posts }) => this.set({ bySite: { ...this.state.bySite, [id]: [...posts].sort((a, b) => b.at - a.at) } }))
+        .catch(() => { this.asked.delete(id); })
+        .finally(() => { this.running--; this.drain(); });
+    }
+  }
+
+  private change(ids: ReadonlySet<string>, f: (p: Post) => Post): void {
+    const each = (list: Post[]) => list.map((p) => (ids.has(p.id) ? f(p) : p));
+    this.set({ news: each(this.state.news), bySite: Object.fromEntries(Object.entries(this.state.bySite).map(([k, v]) => [k, each(v)])) });
+  }
+  async mark(posts: Pick<Post, "id" | "siteId">[], read: boolean): Promise<void> {
+    if (!posts.length) return;
+    const ids = new Set(posts.map((p) => p.id));
+    if (read) for (const id of ids) this.keep.add(id);
+    const at = Date.now();
+    const turn = (on: boolean) => this.change(ids, ({ readAt: _was, ...p }) => (on ? { ...p, readAt: at } : p));
+    turn(read);
+    try { await call("articles.posts.mark.v1", { items: posts.map(({ siteId, id }) => ({ siteId, id })), read }); }
+    catch (e) { turn(!read); this.failed(read ? "Could not mark it as read." : "Could not mark it as unread.", e); }
+  }
+  async markAll(): Promise<void> {
+    const unread = this.state.news.filter((p) => !p.readAt);
+    if (!unread.length) return;
+    await this.mark(unread, true);
+    this.toast({ text: unread.length === 1 ? "Marked 1 post as read." : `Marked ${unread.length} posts as read.`, duration: 8000, actions: [{ label: "Undo", run: () => this.mark(unread, false) }] });
+  }
+
+  // -------------------------------------------------------------- saved pages
+  private keepPage(page: SavedPage): void {
+    this.set({ saved: [page, ...this.state.saved.filter((p) => p.id !== page.id)].sort((a, b) => b.savedAt - a.savedAt) });
+  }
+  async save(input: { url: string; title?: string; post?: Post; blocks?: Block[] }): Promise<SavedPage | null> {
+    const { url, post } = input;
+    if (url in this.state.saving) return null;
+    const step = (now: { pictures: number; of: number } | null) => this.set({ saving: { ...this.state.saving, [url]: now } });
+    step(null);
+    try {
+      const page = await savePage({ url, ...(input.title ? { title: input.title } : {}), ...(input.blocks ? { blocks: input.blocks } : {}), ...(post ? { fromPost: { siteId: post.siteId, id: post.id } } : {}) }, step);
+      this.keepPage(page);
+      if (post) this.change(new Set([post.id]), (p) => ({ ...p, savedId: page.id }));
+      this.say(`Saved ${page.title}`);
+      return page;
+    } catch (e) { this.failed("Could not save the page.", e); return null; }
+    finally { const { [url]: _done, ...rest } = this.state.saving; this.set({ saving: rest }); }
+  }
+  async remove(page: SavedPage): Promise<void> {
+    const was = this.state;
+    const linked = new Set([...was.news, ...Object.values(was.bySite).flat()].filter((p) => p.savedId === page.id).map((p) => p.id));
+    const unlink = () => this.change(linked, ({ savedId: _gone, ...p }) => p);
+    this.set({ saved: was.saved.filter((p) => p.id !== page.id) });
+    unlink();
+    try { await call("articles.saved.remove.v1", { id: page.id }); }
+    catch (e) { this.keepPage(page); this.change(linked, (p) => ({ ...p, savedId: page.id })); this.failed("Could not remove the page.", e); return; }
+    this.toast({ text: "Removed from this device.", sub: page.title, duration: 8000, actions: [{ label: "Undo", run: async () => {
+      try { this.keepPage((await call("articles.saved.restore.v1", { id: page.id })).page); this.change(linked, (p) => ({ ...p, savedId: page.id })); }
+      catch (e) { this.failed("Could not put the page back.", e); }
+    } }] });
+  }
+  async progress(id: string, progress: number, finished: boolean): Promise<void> {
+    try { const { page } = await call("articles.saved.progress.v1", { id, progress, ...(finished ? { finished } : {}) }); this.set({ saved: this.state.saved.map((p) => (p.id === id ? page : p)) }); }
+    catch { /* the next scroll says it again */ }
+  }
+
+  // -------------------------------------------------------------- sites
+  async follow(feed: { feed: string; home?: string; title?: string }): Promise<Site | null> {
+    try {
+      const { site } = await call("articles.site.follow.v1", feed);
+      const news = await this.latest().catch(() => this.state.news);
+      this.asked.delete(site.id);
+      this.set({ sites: [...this.state.sites.filter((s) => s.id !== site.id), site], news });
+      const brought = news.filter((p) => p.siteId === site.id).length;
+      this.toast({ text: `You follow ${site.title} now.`, ...(brought ? { sub: brought === 1 ? "Its latest post is under New." : `Its ${brought} latest posts are under New.` } : {}), kind: "ok" });
+      return site;
+    } catch (e) { this.failed("Could not follow the site.", e); return null; }
+  }
+  async updateSite(id: string, change: { title?: string; offline?: boolean }): Promise<void> {
+    const was = this.state.sites;
+    const swap = (site: Site) => this.set({ sites: this.state.sites.map((s) => (s.id === id ? site : s)) });
+    const old = was.find((s) => s.id === id);
+    if (!old) return;
+    swap({ ...old, ...change });
+    try { swap((await call("articles.site.update.v1", { id, ...change })).site); } catch (e) { swap(old); this.failed("Could not change the site.", e); }
+  }
+  async checkSite(site: Site): Promise<void> {
+    try {
+      const { added } = await call("articles.refresh.v1", { id: site.id });
+      const { sites } = await call("articles.sites.list.v1", {});
+      this.asked.delete(site.id);
+      this.set({ sites, news: await this.latest() });
+      this.want(site.id);
+      this.toast({ text: added ? `${plural(added, "new post")} from ${site.title}.` : `Nothing more from ${site.title}.` });
+    } catch (e) { this.failed("Could not check the site.", e); }
+  }
+  async unfollow(site: Site): Promise<void> {
+    const { sites, news } = this.state;
+    this.set({ sites: sites.filter((s) => s.id !== site.id), news: news.filter((p) => p.siteId !== site.id) });
+    try { await call("articles.site.unfollow.v1", { id: site.id }); }
+    catch (e) { this.set({ sites, news }); this.failed("Could not unfollow the site.", e); return; }
+    this.toast({ text: `You no longer follow ${site.title}.`, duration: 8000, actions: [{ label: "Undo", run: async () => {
+      try { const back = (await call("articles.site.restore.v1", { id: site.id })).site; this.asked.delete(site.id); this.set({ sites: [...this.state.sites.filter((s) => s.id !== back.id), back], news: await this.latest() }); }
+      catch (e) { this.failed("Could not follow the site again.", e); }
+    } }] });
+  }
+}
+
+export function useStore(store: Store): State {
+  const [, again] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => store.listen(() => again(0)), [store]);
+  return store.state;
+}

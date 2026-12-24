@@ -1,0 +1,193 @@
+// The article: site and date, title, byline, the text at a comfortable measure, and a way on to the next post.
+import { BusyButton, Button, ErrorNote, Icon, MenuItem, MenuSep, useDelayed } from "@mini/kit";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { explain, noConnection, openAddress } from "../api";
+import { minutesFor } from "../core/cadence";
+import type { Post } from "../core/types";
+import { wholePost } from "../view/savePage";
+import { readArticle, withoutTitle, type Article, type Short } from "./article";
+import { Blocks } from "./Blocks";
+import { Sun } from "./marks";
+import { MoreMenu } from "./Menu";
+import { growTitle, type From } from "./motion";
+import type { Reading } from "./params";
+import { ArticleSkeleton } from "./Skeletons";
+import type { State, Store } from "./store";
+import { fullDate, iso, plural } from "./words";
+
+/** What the bar's buttons and the keyboard do to the open article. */
+export interface ArticleActs { save: () => void; open: () => void; focus: () => void }
+
+const WHY: Record<Short, string> = {
+  partial: "This site sends only the start of each post.",
+  gone: "The text of this post is not kept here.",
+  cut: "This post is very long, and only its first part is kept.",
+};
+const DONE = 0.97;
+/** How far down the text the pane is, 0 to 1. A text that fits is read. */
+export function progressOf(el: { scrollTop: number; scrollHeight: number; clientHeight: number }): number {
+  const way = el.scrollHeight - el.clientHeight;
+  return way <= 4 ? 1 : Math.min(1, Math.max(0, el.scrollTop / way));
+}
+
+export interface ArticlePaneProps {
+  store: Store; state: State; reading: Reading;
+  /** Beside the list, or over it with a Back button. */
+  beside: boolean;
+  /** Too narrow for every button: Open page is under More. */
+  tight: boolean;
+  from: From | null;
+  next: Post | null;
+  /** This was the last unread post of the edition. */
+  last: boolean;
+  textStep: number;
+  onTextStep: (by: number) => void;
+  onBack: () => void;
+  onNext: () => void;
+  acts: { current: ArticleActs | null };
+}
+
+export function ArticlePane({ store, state, reading, beside, tight, from, next, last, textStep, onTextStep, onBack, onNext, acts }: ArticlePaneProps) {
+  const known = reading.kind === "post" ? state.news.find((p) => p.id === reading.id) ?? state.bySite[reading.siteId]?.find((p) => p.id === reading.id) : undefined;
+  const [got, setGot] = useState<Article | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [fetching, setFetching] = useState(false);
+  const [notWhole, setNotWhole] = useState<string | null>(null);
+  const [scrolled, setScrolled] = useState(false);
+  const scroller = useRef<HTMLElement>(null), title = useRef<HTMLHeadingElement>(null), bar = useRef<HTMLElement>(null);
+  const slow = useDelayed(!got && !error);
+
+  const post = known ?? got?.post;
+  const page = reading.kind === "page" ? state.saved.find((p) => p.id === reading.id) ?? got?.page : post?.savedId ? state.saved.find((p) => p.id === post.savedId) ?? got?.page : undefined;
+  const site = post && state.sites.find((s) => s.id === post.siteId);
+  const name = post?.title ?? page?.title ?? "", url = post?.url ?? page?.url ?? "";
+  const words = got?.page?.words ?? post?.words ?? page?.words ?? 0;
+  const savedHere = got?.pageId;
+
+  const load = useCallback(() => {
+    setError(null);
+    let live = true;
+    readArticle(reading).then((a) => { if (live) setGot(a); }, (e) => { if (live) setError(noConnection(e) ? "There is no connection, and this post is not kept on this device." : explain(e)); });
+    return () => { live = false; };
+  }, []);
+  useEffect(load, [load]);
+
+  useLayoutEffect(() => {
+    title.current?.focus({ preventScroll: true });
+    if (title.current && from) growTitle(title.current, from, beside);
+  }, []);
+
+  // -------------------------------------------------- where the person is in a saved page
+  const place = useRef({ at: 0, told: 0, timer: 0 });
+  const tell = useCallback(() => {
+    const p = place.current;
+    clearTimeout(p.timer);
+    if (!savedHere || Math.abs(p.at - p.told) < 0.01) return;
+    p.told = p.at;
+    void store.progress(savedHere, p.at, p.at >= DONE);
+  }, [savedHere]);
+  useLayoutEffect(() => {
+    const el = scroller.current, start = got?.page?.progress ?? 0;
+    if (!savedHere || !el) return;
+    if (!got?.page?.finishedAt && start > 0.02 && start < DONE) el.scrollTop = start * (el.scrollHeight - el.clientHeight);
+    place.current.at = place.current.told = start;
+    if (bar.current) bar.current.style.transform = `scaleX(${progressOf(el) === 1 && start < DONE ? start : progressOf(el)})`;
+    return tell;
+  }, [savedHere]);
+  const onScroll = () => {
+    const el = scroller.current;
+    if (!el) return;
+    setScrolled(el.scrollTop > 96);
+    if (!savedHere) return;
+    const p = place.current;
+    p.at = progressOf(el);
+    if (bar.current) bar.current.style.transform = `scaleX(${p.at})`;
+    clearTimeout(p.timer);
+    p.timer = window.setTimeout(tell, 900);
+  };
+
+  // -------------------------------------------------- what can be done with it
+  const saving = url in state.saving ? state.saving[url] ?? { pictures: 0, of: 0 } : null;
+  const isSaving = url in state.saving;
+  const save = () => {
+    if (isSaving || !url) return;
+    if (page) { void store.remove(page); if (reading.kind === "page") onBack(); return; }
+    // The start of a post is not worth keeping: without its text the whole page is fetched and saved.
+    void store.save({ url, title: name, ...(post ? { post } : {}), ...(got && !got.short ? { blocks: got.blocks } : {}) });
+  };
+  const open = () => { void openAddress(url).catch((e) => store.failed("Could not open the page.", e)); };
+  acts.current = { save, open, focus: () => title.current?.focus() };
+  useEffect(() => () => { acts.current = null; }, []);
+  const getWhole = async () => {
+    setFetching(true); setNotWhole(null);
+    try {
+      const w = await wholePost(url);
+      if (!w.blocks.length) throw new Error("The page has no text that can be shown here. Open the page to read it.");
+      setGot((a) => ({ ...(a?.post ? { post: a.post } : {}), blocks: withoutTitle(w.blocks, name) }));
+      store.say("The whole post is here");
+    } catch (e) { setNotWhole(noConnection(e) ? "There is no connection right now. Try again later." : explain(e)); }
+    finally { setFetching(false); }
+  };
+  const copy = async () => { try { await navigator.clipboard.writeText(url); store.toast({ text: "Link copied." }); } catch { store.toast({ text: "Could not copy the link.", kind: "danger", icon: "warn" }); } };
+
+  return (
+    <section class="pane" aria-label="Article" data-text={textStep}>
+      <div class="bar" data-scrolled={scrolled ? "" : undefined}>
+        {!beside && <Button kind="ghost" icon="left" onClick={onBack}>Back</Button>}
+        <span class="bar-title ell" aria-hidden="true">{name}</span>
+        <Button kind="ghost" icon={page && !isSaving ? "check" : "bookmark"} pressed={!!page && !isSaving} disabled={isSaving || !url} onClick={save} title={page ? "Remove from Saved" : "Keep this on your device"}>
+          {isSaving ? (saving?.of ? `Saving ${saving.pictures} of ${saving.of}` : "Saving…") : page ? "Saved" : "Save"}
+        </Button>
+        {!tight && <Button kind="ghost" icon="globe" disabled={!url} onClick={open}>Open page</Button>}
+        <MoreMenu label="More for this article">{(close) => <>
+          {tight && <MenuItem icon="globe" shortcut="O" disabled={!url} onClick={() => { close(); open(); }}>Open page</MenuItem>}
+          {post && <MenuItem icon="mail" onClick={() => { close(); void store.mark([post], !post.readAt); }}>{post.readAt ? "Mark as unread" : "Mark as read"}</MenuItem>}
+          <MenuItem icon="link" onClick={() => { close(); void copy(); }}>Copy link</MenuItem>
+          {savedHere && <MenuItem icon="up" onClick={() => { close(); scroller.current?.scrollTo({ top: 0 }); }}>Back to the start</MenuItem>}
+          <MenuSep />
+          <MenuItem icon="plus" shortcut="+" disabled={textStep >= 3} onClick={() => onTextStep(1)}>Larger text</MenuItem>
+          <MenuItem icon="minus" shortcut="-" disabled={textStep <= -1} onClick={() => onTextStep(-1)}>Smaller text</MenuItem>
+        </>}</MoreMenu>
+        {savedHere && <span class="reached" aria-hidden="true"><i ref={bar} /></span>}
+      </div>
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the text scrolls, so the keyboard needs to reach it */}
+      <section class="scroll" ref={scroller} onScroll={onScroll} tabIndex={0} aria-label="Article text">
+        <article class="art">
+          <header>
+            <p class="art-from">
+              <span>{site?.title ?? page?.site}</span>
+              {post ? <time dateTime={iso(post.at)}>{fullDate(post.at)}</time> : page && <span>{`Saved ${fullDate(page.savedAt)}`}</span>}
+            </p>
+            <h1 ref={title} tabIndex={-1} dir="auto">{name}</h1>
+            <p class="art-by">{(post?.author || page?.byline) && <span dir="auto">{post?.author || page?.byline}</span>}{words > 0 && !got?.short && <span>{plural(minutesFor(words), "minute")}</span>}</p>
+          </header>
+          {error && <div class="art-error"><ErrorNote error={error} /><Button onClick={() => void load()}>Try again</Button></div>}
+          {!got && !error && slow && <ArticleSkeleton />}
+          {got && (
+            <div class="art-body" key={got.short ?? "whole"}>
+              <Blocks blocks={got.blocks} pageId={got.pageId} />
+            </div>
+          )}
+          {got?.short && (
+            <aside class="short">
+              <p>{WHY[got.short]}</p>
+              {notWhole && <ErrorNote error={notWhole} />}
+              <BusyButton icon="download" busy={fetching} busyLabel="Getting the page…" onClick={() => void getWhole()}>Get the whole post</BusyButton>
+            </aside>
+          )}
+          {got && next && (
+            <footer class="next">
+              <button type="button" class="next-go" onClick={onNext}>
+                <span class="next-k">Next</span>
+                <span class="next-t" dir="auto">{next.title}</span>
+                <span class="next-s">{state.sites.find((s) => s.id === next.siteId)?.title}</span>
+                <Icon name="right" size={16} />
+              </button>
+            </footer>
+          )}
+          {got && !next && last && <p class="last"><Sun done={1} /><span>That's everything new.</span></p>}
+        </article>
+      </section>
+    </section>
+  );
+}
