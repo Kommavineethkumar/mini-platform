@@ -202,6 +202,22 @@ describe("one table, several people", () => {
     expect([row("rice").c0, host.toasts.at(-1)?.text]).toEqual(["Wild rice", "It was changed again since, so it was left as it is."]);
   });
 
+  it("leaves a row that a teammate brings back, or types in, just as Undo is pressed", async () => {
+    lunch(); await mount(); await open();
+    await act(async () => { document.querySelector(".tb-row .tb-cell")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); }); await wait();
+    await press("Remove row"); await wait(40);
+    team.state.first = () => team.put("table-lunch", "asha", "r:dal0", { o: "a", c0: "Dal", c1: "Ravi" });
+    await act(async () => host.press()); await wait(40);
+    expect([row("dal0"), host.did.at(-1)?.words]).toEqual([{ o: "a", c0: "Dal", c1: "Ravi" }, "took back a change"]);
+
+    await press("Add a row");
+    const added = team.all("table-lunch").find((e) => !["r:dal0", "r:rice", "r:cake"].includes(e.id));
+    await act(async () => { grid().focus(); });
+    team.state.first = () => team.put("table-lunch", "asha", added?.id ?? "", { ...added?.value, c0: "Soup" });
+    await key("z", grid(), { ctrlKey: true });
+    expect([rows().at(-1), rows().length]).toEqual(["Soup ", 4]);
+  });
+
   it("takes back what was done last, also when Undo is pressed before the Portal has answered", async () => {
     lunch(); await mount(); await open();
     await act(async () => { grid().focus(); });
