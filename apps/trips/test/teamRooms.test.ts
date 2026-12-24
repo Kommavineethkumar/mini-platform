@@ -200,6 +200,17 @@ describe("sitting something out", () => {
     const copy = await ben.run("trips.duplicate.v1", { trip: lisbon, name: "Again", from: "2031-09-12" });
     expect(JSON.stringify(await ben.full(copy.trip.id))).not.toMatch(/sitOut/i);
   });
+  it("comes back also when the person said it of something else in between", async () => {
+    await ben.trips.sitOut(lisbon, boat, true);
+    await fresh();
+    const gone = await asha.here("trips.remove.v1", { trip: lisbon, items: [boat] });
+    await fresh();
+    await ben.trips.sitOut(lisbon, tram, true);
+    await fresh();
+    await asha.undo(gone.undo);
+    await fresh();
+    expect(await plan(asha)).toEqual([["Tram 28", false, ["Ben"]], ["Boat trip", false, ["Ben"]]]);
+  });
   it("is not said of who does not go any more, and only who goes can say it", async () => {
     await ben.trips.sitOut(lisbon, boat, true);
     await ben.trips.going(lisbon, false);

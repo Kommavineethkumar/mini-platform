@@ -105,6 +105,12 @@ describe("someone's details sent to People are used once", () => {
   });
 });
 
+it("a change suggested to a shared app opens Builder's box once, not each time its pane starts again", () => {
+  const sent = { intent: "builder.suggest", data: { app: "dev.mini.built.a1" }, from: "dev.mini.built.a1" };
+  expect(withoutHandoff("dev.mini.builder", sent)).toBeUndefined();
+  expect(restingParams("dev.mini.builder", { ...sent, project: "p1" })).toEqual({ project: "p1" });
+});
+
 describe("a link to put on a task is asked about once", () => {
   const BOARD = "dev.mini.teamboard";
   const link = { intent: "task.link", data: { title: "plan.md", back: { view: "main", params: { path: "docs/plan.md" } } }, from: "dev.mini.files" };

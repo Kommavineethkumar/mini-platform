@@ -7,6 +7,7 @@ import { act } from "preact/test-utils";
 import type { CollabRole } from "@mini/types";
 
 type Ev = { task: string; eventId: string; start: string; end: string };
+type TeamEv = { back: { view: string; params: Record<string, string> }; eventId: string; day: string; start: string; end: string; past?: true };
 type Asked = { app: string; tasks: string[]; id: string; version: number; minutes: number; date: string; time: string; about: { app: string; task: string; title: string }; title: string };
 const mocks = vi.hoisted(() => ({
   collab: undefined as unknown, settings: {} as Record<string, unknown>, params: {} as unknown, on: {} as Record<string, ((v: unknown) => void)[]>, active: new Set<(on: boolean) => void>(),
@@ -40,9 +41,9 @@ for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as cons
 HTMLCanvasElement.prototype.getContext = (() => new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 7 }) : () => {}), set: () => true })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
 globalThis.ResizeObserver = class { constructor(private cb: () => void) {} observe() { this.cb(); } disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
 
-const OPEN = "schedule.time.open.v1", ADD = "schedule.event.create.v1", UNDO = "schedule.event.undo.v1", LIST = "schedule.about.list.v1";
+const OPEN = "schedule.time.open.v1", ADD = "schedule.event.create.v1", UNDO = "schedule.event.undo.v1", LIST = "schedule.about.list.v1", FROM = "schedule.from.list.v1";
 const TASK = "go=s:1&ws=ws_1";
-let events: Ev[], installed: string[], answer: Record<string, unknown>, hold: Promise<void> | undefined, net: ReturnType<typeof relay>;
+let events: Ev[], team: TeamEv[], installed: string[], answer: Record<string, unknown>, hold: Promise<void> | undefined, net: ReturnType<typeof relay>;
 const pad = (n: number) => String(n).padStart(2, "0");
 /** A time `days` from now, as Schedule writes it. */
 const stamp = (days: number, hour: number) => { const d = new Date(); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(hour)}:00`; };
@@ -76,7 +77,7 @@ const back = async () => { await tick(1010); await act(async () => { window.disp
 const plan = async () => { await menu(50); await pick("Plan time…"); await eventually(() => expect(panel()?.textContent).toContain("Tomorrow 9:00 – 10:00 AM")); await inPanel("Tomorrow 9:00"); await eventually(() => expect(notice()?.textContent).toContain("Set aside tomorrow")); };
 
 beforeEach(() => {
-  net = relay(); events = []; installed = [OPEN, ADD, UNDO, LIST]; answer = {}; hold = undefined;
+  net = relay(); events = []; team = []; installed = [OPEN, ADD, UNDO, LIST]; answer = {}; hold = undefined;
   net.entries.set("s:1", { value: sticky(0, "Launch ideas\nAsk Ben about the venue"), seq: 1, by: "usr_ben" });
   net.entries.set("s:2", { value: sticky(200, ""), seq: 2, by: "usr_ben" });
   mocks.kv.clear(); mocks.on = {}; mocks.active.clear(); mocks.params = {}; mocks.settings = { labsBoardTime: true };
@@ -87,6 +88,7 @@ beforeEach(() => {
     if (action in answer) return answer[action];
     if (action === OPEN) return { status: "ok", output: { times: [{ start: stamp(1, 9), end: stamp(1, 9 + input.minutes / 60) }, { start: stamp(2, 13), end: stamp(2, 13 + input.minutes / 60) }] } };
     if (action === LIST) return { status: "ok", output: { events: events.filter((e) => input.tasks.includes(e.task)) } };
+    if (action === FROM) return { status: "ok", output: { events: team } };
     if (action === ADD) { events.push({ task: input.about.task, eventId: "e1", start: `${input.date}T${input.time}`, end: `${input.date}T${pad(Number(input.time.slice(0, 2)) + input.minutes / 60)}:00` }); return { status: "ok", output: { created: true, id: "e1", version: 7 } }; }
     if (action === UNDO) { events = events.filter((e) => e.eventId !== input.id); return { status: "ok", output: { removed: true } }; }
     throw new Error(`unexpected ${action}`);
@@ -244,4 +246,103 @@ it("follows the way back from Schedule as it follows any link", async () => {
   await eventually(() => expect(notice()?.textContent).toContain(LINK_GONE));
   await send("go=s:1&ws=ws_2");
   await eventually(() => expect(notice()?.textContent).toContain(LINK_ELSEWHERE));
+}, 20_000);
+
+// ---- an event for everyone
+const teamEv = (days: number, hour: number, o: Partial<TeamEv> = {}): TeamEv => ({ back: { view: "main", params: { go: "s:1", ws: "ws_1" } }, eventId: "t1", day: stamp(days, hour).slice(0, 10), start: stamp(days, hour), end: stamp(days, hour + 1), ...o });
+const openPlan = async (x = 50, row = "Plan time…") => { await menu(x); await pick(row); await eventually(() => expect(panel()?.textContent).toContain("Tomorrow 9:00")); };
+const MAKE = "Make an event for everyone…", OPEN_IT = "Open its event in Schedule";
+
+it("opens Schedule's form for an event for everyone, filled in from the note, and saves nothing", async () => {
+  installed.push(FROM);
+  const before = structuredClone(net.entries.get("s:1")?.value);
+  await open();
+  await openPlan();
+  const rows = [...(panel()?.querySelectorAll("button.mi") ?? [])].map((b) => b.textContent);
+  expect(rows.slice(-2)).toEqual(["Pick a time in Schedule", MAKE]);
+  await inPanel("2 hours");
+  await eventually(() => expect(panel()?.textContent).toContain("Tomorrow 9:00 – 11:00 AM"));
+  await inPanel(MAKE);
+  const at = (hour: number) => { const d = new Date(); d.setDate(d.getDate() + 1); return d.setHours(hour, 0, 0, 0); };
+  expect(mocks.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.schedule", view: "main", params: {
+    intent: "create.event", from: "dev.mini.canvas", at: expect.any(Number),
+    data: { title: "Launch ideas", notes: "Ask Ben about the venue", start: at(9), end: at(11), everyone: true, back: { view: "main", params: { go: "s:1", ws: "ws_1" } } },
+  } });
+  expect(asked(ADD)).toEqual([]);
+  expect(net.entries.get("s:1")?.value).toEqual(before);
+  expect(panel()).toBeNull();
+}, 20_000);
+
+it("shows everyone when the event is, a viewer too, follows it, and opens it", async () => {
+  installed.push(FROM);
+  team = [teamEv(1, 15), teamEv(2, 9, { eventId: "other", back: { view: "main", params: { go: "s:1", ws: "ws_2" } } }), teamEv(2, 9, { eventId: "gone", back: { view: "main", params: { go: "s:77", ws: "ws_1" } } })];
+  await open("viewer");
+  await eventually(() => expect(words()).toEqual(["Tomorrow 3:00 PM"]));
+  expect(asked(FROM)).toEqual([{}]);
+  expect(marks()[0]?.classList.contains("team-mark")).toBe(true);
+  expect(marks()[0]?.getAttribute("aria-label")).toBe("Event for everyone from “Launch ideas”: Tomorrow 3:00 – 4:00 PM. Open it in Schedule");
+  await click(marks()[0], "the mark");
+  expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.schedule", view: "main", params: { eventId: "t1", day: stamp(1, 15).slice(0, 10) } });
+  await openPlan();
+  expect(panel()?.textContent).toContain(OPEN_IT);
+  expect(panel()?.textContent).not.toContain(MAKE);
+  await inPanel(OPEN_IT);
+  expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.schedule", view: "main", params: { eventId: "t1", day: stamp(1, 15).slice(0, 10) } });
+  team = [teamEv(1, 17)];
+  await back();
+  expect(words()).toEqual(["Tomorrow 5:00 PM"]);
+  // Over: it says that it was, and someone who only looks is not offered another.
+  team = [teamEv(-1, 10, { past: true })];
+  await back();
+  expect(words()[0]).toMatch(/^Was \w{3}, \w{3} \d+$/);
+  await openPlan();
+  expect(panel()?.textContent).not.toMatch(/everyone|its event/);
+  await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  answer[FROM] = { status: "error" };
+  await back();
+  expect(words()).toEqual([]);
+}, 20_000);
+
+it("keeps the team's event and the person's own time apart, by icon and by name", async () => {
+  installed.push(FROM);
+  mocks.kv.set(PLANS_KEY, { v: 1, rows: [{ task: TASK, at: Date.now() }] });
+  events = [{ task: TASK, eventId: "e1", start: stamp(1, 9), end: stamp(1, 10) }];
+  team = [teamEv(1, 15)];
+  await open();
+  await eventually(() => expect(words()).toEqual(["Tomorrow 3:00 PM", "Tomorrow 9:00 AM"]));
+  const [all, own] = marks();
+  expect(all?.getAttribute("aria-label")).toMatch(/^Event for everyone/);
+  expect(own?.getAttribute("aria-label")).toContain("Only you see this");
+  expect(all?.querySelector("svg")?.innerHTML).not.toBe(own?.querySelector("svg")?.innerHTML);
+  expect(all?.parentElement?.className).toBe("pin-at");
+}, 20_000);
+
+it("asks for no team event with the switch off, or of a Schedule that cannot say", async () => {
+  team = [teamEv(1, 15)];
+  await open();
+  await openPlan();
+  expect(panel()?.textContent).not.toContain("everyone");
+  expect(asked(FROM)).toEqual([]);
+  await act(async () => { render(null, el); });
+  mocks.settings = {}; installed.push(FROM); mocks.invoke.mockClear();
+  await open();
+  await back();
+  expect(mocks.invoke).not.toHaveBeenCalled();
+  expect(marks()).toEqual([]);
+}, 20_000);
+
+it("a frame made for a meeting has its event: no second one is offered, and no second mark", async () => {
+  installed.push(FROM);
+  net.entries.set("s:3", { value: { ...sticky(0, "Weekly planning"), kind: "frame", y: 200, w: 300, h: 200, fill: "none" }, seq: 3, by: "usr_ben" });
+  team = [teamEv(1, 15, { back: { view: "main", params: { go: "s:3", ws: "ws_1" } } })];
+  const start = Date.now() + 86_400_000;
+  net.room("canvas-meetings").entries.set("canvas:e9", { value: { kind: "meeting", key: "e9", title: "Weekly planning", start, end: start + 3_600_000, name: "Ben", state: "made", frame: "s:3" }, seq: 1, by: "usr_ben" });
+  await open();
+  await eventually(() => expect(asked(FROM)).toHaveLength(1));
+  await tick(100);
+  expect(marks()).toEqual([]);
+  net.room("canvas-meetings").entries.clear();
+  await act(async () => { render(null, el); });
+  await open();
+  await eventually(() => expect(words()).toEqual(["Tomorrow 3:00 PM"]));
 }, 20_000);

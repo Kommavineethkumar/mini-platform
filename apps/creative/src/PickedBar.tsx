@@ -10,6 +10,8 @@ import { cardsText, pickedSaid } from "./picked";
 import "./picked.css";
 
 const MENU_WIDTH = 200, SESSIONS_WIDTH = 280, TAKE_WIDTH = 232;
+/** What the selected cards become: stickies on a board, slides there, a page in Notes, or a list for any other app. */
+export type SendPicked = "board" | "slides" | "note" | "app";
 export const COPY_TO = "Copy to another session";
 const COPIED_MS = 1500;
 
@@ -42,7 +44,7 @@ function useFold(bar: { current: HTMLElement | null }, steps: number, now: strin
   return Math.min(fold, Math.max(0, steps - 1));
 }
 
-export function PickedBar({ count, lanes, readonly, sessions = [], voted, left, onMove, onCopyTo, onTake, onLabel, onTasks, onVote, onCopy, onDelete, onClear }: {
+export function PickedBar({ count, lanes, readonly, sessions = [], voted, left, onMove, onCopyTo, onTake, onLabel, onSend, onTasks, onVote, onCopy, onDelete, onClear }: {
   count: number;
   /** Where they can go: the lanes that not all of them are in already. */
   lanes: readonly { value: string; label: string }[];
@@ -54,6 +56,8 @@ export function PickedBar({ count, lanes, readonly, sessions = [], voted, left, 
   /** Take to another project (Labs, carry.ts); absent while the lab is off. */
   onTake?: () => void;
   onLabel: (label: Label | null) => void;
+  /** Where the cards can be sent as a list; absent while the session may not be copied out of. */
+  onSend?: (to: SendPicked) => void;
   /** Make tasks: the sheet What next opens, with these cards (MakeTasks.tsx). */
   onTasks?: () => void;
   /** This person has voted for every selected card, so Vote takes the votes back; and how many votes they have left, null for no limit. */
@@ -64,22 +68,22 @@ export function PickedBar({ count, lanes, readonly, sessions = [], voted, left, 
   onDelete: () => void;
   onClear: () => void;
 }) {
-  const [menu, setMenu] = useState<{ of: "move" | "label" | "sessions" | "more"; /** The label choices were opened from More. */ more?: boolean; x: number; y: number } | null>(null);
-  const open = (of: "move" | "label" | "more") => (e: MouseEvent) => {
+  const [menu, setMenu] = useState<{ of: "move" | "label" | "sessions" | "send" | "more"; /** The label choices, or the places to send to, were opened from More. */ more?: boolean; x: number; y: number } | null>(null);
+  const open = (of: "move" | "label" | "send" | "more") => (e: MouseEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setMenu(menu ? null : { of, x: r.left, y: r.top - 4 });
   };
   const pick = (run: () => void) => () => { setMenu(null); run(); };
   // Label, chosen from More, shows its choices in the same menu, with a way back.
-  const labelRow = useRef<HTMLSpanElement>(null), fromMore = menu?.more === true;
-  const showLabels = (on: boolean) => () => { switched.current = true; setMenu((m) => m && { ...m, of: on ? "label" : "more", more: on }); };
+  const labelRow = useRef<HTMLSpanElement>(null), sendRow = useRef<HTMLSpanElement>(null), cameFrom = useRef<"label" | "send">("label"), fromMore = menu?.more === true;
+  const showFromMore = (of: "label" | "send", on: boolean) => () => { switched.current = true; cameFrom.current = of; setMenu((m) => m && { ...m, of: on ? of : "more", more: on }); };
   // The list of sessions replaces the lanes in the same menu: the keyboard goes on to its first row, and back to the row that opened it.
   const copyRow = useRef<HTMLSpanElement>(null), first = useRef<HTMLSpanElement>(null), switched = useRef(false);
   const showSessions = (on: boolean) => () => { switched.current = true; setMenu((m) => m && { ...m, of: on ? "sessions" : "move" }); };
   useLayoutEffect(() => {
     if (!switched.current || !menu) return;
     switched.current = false;
-    (menu.of === "sessions" || menu.of === "label" ? first : menu.of === "more" ? labelRow : copyRow).current?.closest<HTMLElement>('[role="menuitem"]')?.focus();
+    (menu.of === "sessions" || menu.of === "label" || menu.of === "send" ? first : menu.of === "more" ? (cameFrom.current === "send" ? sendRow : labelRow) : copyRow).current?.closest<HTMLElement>('[role="menuitem"]')?.focus();
   }, [menu]);
   const [copied, setCopied] = useState(false);
   const alive = useRef(true);
@@ -106,7 +110,7 @@ export function PickedBar({ count, lanes, readonly, sessions = [], voted, left, 
     !readonly && { key: "move", button: <Button size="sm" kind="ghost" icon="move" haspopup="menu" expanded={menu?.of === "move" || menu?.of === "sessions"} onClick={open("move")}>Move to</Button>, row: null },
     !readonly && {
       key: "label", button: <Button size="sm" kind="ghost" icon="tag" haspopup="menu" expanded={menu?.of === "label"} onClick={open("label")}>Label</Button>,
-      row: <MenuItem icon="tag" onClick={showLabels(true)}><span ref={labelRow}>Label</span></MenuItem>,
+      row: <MenuItem icon="tag" onClick={showFromMore("label", true)}><span ref={labelRow}>Label</span></MenuItem>,
     },
     !readonly && !!onTasks && {
       key: "tasks", button: <Button size="sm" kind="ghost" icon={TASK_ICON} haspopup="dialog" onClick={onTasks}>Make tasks</Button>,
@@ -115,6 +119,10 @@ export function PickedBar({ count, lanes, readonly, sessions = [], voted, left, 
     !readonly && {
       key: "vote", button: <Button size="sm" kind="ghost" icon="up" pressed={voted} title={voteTitle} onClick={onVote}>{voted ? "Voted" : "Vote"}</Button>,
       row: <MenuItem icon="up" check={voted} onClick={pick(onVote)}>{voted ? "Voted" : "Vote"}</MenuItem>,
+    },
+    !!onSend && {
+      key: "send", button: <Button size="sm" kind="ghost" icon="send" haspopup="menu" expanded={menu?.of === "send"} onClick={open("send")}>Send to</Button>,
+      row: <MenuItem icon="send" onClick={showFromMore("send", true)}><span ref={sendRow}>Send to</span></MenuItem>,
     },
     {
       key: "copy", button: <Button size="sm" kind="ghost" icon={copied ? "check" : "copy"} onClick={copy}>{copied ? "Copied" : "Copy"}</Button>,
@@ -139,19 +147,26 @@ export function PickedBar({ count, lanes, readonly, sessions = [], voted, left, 
       {rest.length > 0 && <IconButton icon={copied && rest.some((x) => x.key === "copy") ? "check" : "more"} label="More for the selected cards" haspopup="menu" expanded={menu?.of === "more" || fromMore} onClick={open("more")} />}
       <IconButton icon="x" size={14} label="Clear the selection" onClick={onClear} />
       {menu && (
-        <Popover x={menu.x} y={menu.y} up width={menu.of === "sessions" ? SESSIONS_WIDTH : menu.of === "move" && onTake ? TAKE_WIDTH : MENU_WIDTH} label={menu.of === "move" ? "Move the selected cards to" : menu.of === "sessions" ? "Copy the selected cards to" : menu.of === "more" ? "More for the selected cards" : "Label the selected cards"} onClose={() => setMenu(null)}>
+        <Popover x={menu.x} y={menu.y} up width={menu.of === "sessions" || menu.of === "send" ? SESSIONS_WIDTH : menu.of === "move" && onTake ? TAKE_WIDTH : MENU_WIDTH} label={menu.of === "move" ? "Move the selected cards to" : menu.of === "send" ? "Send the selected cards to" : menu.of === "sessions" ? "Copy the selected cards to" : menu.of === "more" ? "More for the selected cards" : "Label the selected cards"} onClose={() => setMenu(null)}>
           {menu.of === "move"
             ? <>
               {lanes.map((l) => <MenuItem key={l.value} icon={LANE_ICON[l.value] ?? "move"} onClick={pick(() => onMove(l.value))}>{l.label}</MenuItem>)}
               {((sessions.length > 0 && onCopyTo) || onTake) && <MenuSep />}
               {sessions.length > 0 && onCopyTo && <MenuItem icon="copy" onClick={showSessions(true)}><span ref={copyRow}>{COPY_TO}</span></MenuItem>}
               {onTake && <MenuItem icon="popout" onClick={pick(onTake)}>{TAKE_CARDS}</MenuItem>}
+            </> : menu.of === "send" ? <>
+              {fromMore && <><MenuItem icon="left" onClick={showFromMore("send", false)}><span ref={first}>Back</span></MenuItem><MenuSep /></>}
+              <MenuItem icon="lay1" sub="A sticky note each, in Canvas" onClick={pick(() => onSend?.("board"))}>A board</MenuItem>
+              <MenuItem icon="play" sub="A frame each, to present from Canvas" onClick={pick(() => onSend?.("slides"))}>Slides</MenuItem>
+              <MenuItem icon="note" sub="One list, in Notes" onClick={pick(() => onSend?.("note"))}>A note</MenuItem>
+              <MenuSep />
+              <MenuItem icon="send" onClick={pick(() => onSend?.("app"))}>Another app…</MenuItem>
             </> : menu.of === "sessions" ? <>
               <MenuItem icon="left" onClick={showSessions(false)}><span ref={first}>Back</span></MenuItem>
               <MenuSep />
               {sessions.map((s) => <MenuItem key={s.session} icon={KIND_ICON[s.kind]} sub={lastDay(s.at)} onClick={pick(() => onCopyTo?.(s))}>{s.title}</MenuItem>)}
             </> : menu.of === "more" ? rest.map((x) => <Fragment key={x.key}>{x.key === "delete" && rest.length > 1 && <MenuSep />}{x.row}</Fragment>) : <>
-              {fromMore && <><MenuItem icon="left" onClick={showLabels(false)}><span ref={first}>Back</span></MenuItem><MenuSep /></>}
+              {fromMore && <><MenuItem icon="left" onClick={showFromMore("label", false)}><span ref={first}>Back</span></MenuItem><MenuSep /></>}
               {LABELS.map((l) => <MenuItem key={l} icon={LABEL_ICON[l]} onClick={pick(() => onLabel(l))}>{LABEL_TEXT[l]}</MenuItem>)}
               <MenuSep />
               <MenuItem icon="x" onClick={pick(() => onLabel(null))}>No label</MenuItem>

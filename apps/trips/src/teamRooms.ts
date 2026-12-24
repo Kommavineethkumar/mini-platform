@@ -5,7 +5,7 @@
 import type { CollabOp, CollabRoom, CollabScope, MiniCollab } from "@mini/sdk";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { didWords } from "./did";
-import { problem, type Contents, type Teammate, type Trip, type TripTeam } from "./core";
+import { PLAN_MAX, problem, type Contents, type Teammate, type Trip, type TripTeam } from "./core";
 import { allTrips, dropCopy, keepCopy, newId, openTrip, putInPlace, type TeamWriter } from "./store";
 import { changesFrom, fromRoom, goingIn, goingRow, isForAll, isId, isPersons, leftWith, LIST_ROOM, listedFrom, listProblem, type Listed, onDay, readListed, reads, roomOf, rowsFor, shownOf, thingOf, toOwn, toShare, tripProblem, unreadCopy, votesOf, votesRow, type Vote, type Whole } from "./team";
 
@@ -470,8 +470,9 @@ export class TeamTrips {
         if (!r.get(goingRow(self).id)) throw refuse("Say that you are going first.");
       }
       // Their Mini on another computer can write at the same moment: then it is read once more.
+      // What was deleted keeps their word, for when it is brought back, as long as there is room.
       for (let again = false; ; again = true) {
-        const there = r.get(votesRow(vote, self, []).id), had = votesOf(there?.value).filter((x) => r.get(kind + x)), { id: row, value } = votesRow(vote, self, [...had.filter((x) => x !== item), ...(yes ? [item] : [])]);
+        const there = r.get(votesRow(vote, self, []).id), all = votesOf(there?.value), had = all.length < PLAN_MAX ? all : all.filter((x) => r.get(kind + x)), { id: row, value } = votesRow(vote, self, [...had.filter((x) => x !== item), ...(yes ? [item] : [])]);
         try { if (had.includes(item) !== yes) await this.send(r, [{ op: "set", id: row, value: { ...there?.value, ...value }, ...(there?.pending ? {} : { ifSeq: there?.seq ?? 0 }) }]); break; } catch (e) { if (again || codeOf(e) !== "collab_conflict") throw e; }
       }
       if (yes && !quiet) this.did(r, id, { w: "picked an idea", c: "said which dates suit them", s: "sits something out", e: "finished something to do" }[vote]);

@@ -275,6 +275,10 @@ The owner's rule: a team sees only what someone presses Share on, one thing at a
   press to add it. It is never put in by itself.
 * **Its pages together.** The project's menu closes its open pages, with one Undo, and opens the closed ones again. They stay in the
   project either way, and a pinned page is left open. See "Picked up as it was left".
+* **Its widgets.** "Widgets for this project…" in its menu keeps a set of sidebar widgets for it, set to the project's own board, note
+  and event where Board, Notes and Schedule offer that. They show while the person is in the project, and what was there comes back when
+  they leave. A set they have can be given to a project too, beside its set times (CONTRACT § 3.7). The set keeps the project's id, and
+  the one made here also its name, in Mini's settings.
 * **Asking the Agent.** "Ask the Agent about it" in the project's menu, or in the palette, opens the Agent with the project as a
   chip in its composer: its name, what it is for, and the names and addresses of up to 60 things in it. It is only made on that
   press, the person sees it before anything is sent, and it says nothing of what is inside a thing: the Agent asks for that as
