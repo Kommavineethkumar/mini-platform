@@ -1,5 +1,5 @@
 // Add a habit, or change one: a name and how often. The amount and the start date are for those who need them.
-import { Button, BusyButton, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, NumberField, Radio, Segmented, Select, useListMotion } from "@mini/kit";
+import { Button, BusyButton, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, NumberField, Radio, Segmented, Select, useListMotion } from "@mini/kit";
 import { Fragment } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { type Every, type HabitView, NAME_MAX, type Ticker, UNIT_MAX } from "./core";
@@ -15,14 +15,16 @@ const TICKS: Record<Ticker, { label: string; field: string; placeholder: string;
 };
 const TIMES = ["1", "2", "3", "4", "5", "6", "7"].map((n) => ({ value: n, label: n }));
 
-/** `save` answers what went wrong, or nothing when it is saved. */
-export function HabitForm({ habit, today, save, onClose }: { habit?: HabitView; today: string; save: (d: Details) => Promise<string>; onClose: () => void }) {
+/** `save` answers what went wrong, or nothing when it is saved. `team` is there for a new habit where the person can keep one together
+ *  with others: `whose` are the people who keep one of that name there already, whom they would join. */
+export function HabitForm({ habit, today, team, save, onClose }: { habit?: HabitView; today: string; team?: { place: string; whose: (name: string) => string }; save: (d: Details, together: boolean) => Promise<string>; onClose: () => void }) {
   const [name, setName] = useState(habit?.name ?? ""), [every, setEvery] = useState<Every>(habit?.every ?? "day");
   const [days, setDays] = useState<DayId[]>(habit?.days.length ? habit.days : ["mon", "wed", "fri"]), [times, setTimes] = useState(String(habit?.times || 3));
   const [amount, setAmount] = useState<number | null>(habit?.amount ?? 1), [unit, setUnit] = useState(habit?.unit ?? ""), [from, setFrom] = useState(habit?.from ?? today);
   const there = useTickers(), had = habit?.ticksWith?.app, tickers = (Object.keys(TICKS) as Ticker[]).filter((t) => t === had || there.includes(t));
   const [ticker, setTicker] = useState<Ticker | "none">(had ?? "none"), [only, setOnly] = useState(habit?.ticksWith?.name ?? "");
   const [nameError, setNameError] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const [together, setTogether] = useState(false), whose = team && together ? team.whose(name.trim()) : "";
   const form = useRef<HTMLFormElement>(null), often = useRef<HTMLFieldSetElement>(null);
   // What a choice asks for next comes in under it, and the rest of the form makes room.
   useListMotion(often, every === "day" ? [] : [every], { selector: ".often-more" });
@@ -33,7 +35,7 @@ export function HabitForm({ habit, today, save, onClose }: { habit?: HabitView; 
     try { cleanName(name); } catch (e) { setNameError(explain(e)); form.current?.querySelector("input")?.focus(); return; }
     if (every === "days" && !days.length) { setError("Choose at least one day of the week."); return; }
     setBusy(true);
-    const wrong = await save({ name, every, ...(every === "days" ? { days } : {}), ...(every === "week" ? { times: Number(times) } : {}), amount: amount ?? 1, unit, from, ...(ticker !== "none" ? { ticksWith: { app: ticker, name: only } } : had ? { ticksWith: { app: ticker } } : {}) });
+    const wrong = await save({ name, every, ...(every === "days" ? { days } : {}), ...(every === "week" ? { times: Number(times) } : {}), amount: amount ?? 1, unit, from, ...(ticker !== "none" ? { ticksWith: { app: ticker, name: only } } : had ? { ticksWith: { app: ticker } } : {}) }, !!team && together);
     if (wrong) { setBusy(false); setError(wrong); }
   }
   const flip = (d: DayId) => setDays((was) => (was.includes(d) ? was.filter((x) => x !== d) : [...was, d]));
@@ -41,7 +43,7 @@ export function HabitForm({ habit, today, save, onClose }: { habit?: HabitView; 
   const onKeyDown = (e: KeyboardEvent) => { if (e.key === "Enter" && !e.isComposing && e.target instanceof HTMLInputElement) { e.preventDefault(); void submit(); } };
 
   return (
-    <Dialog title={habit ? "Edit habit" : "Add a habit"} width={420} typed={[name, every, [...days].sort(), times, amount, unit, from, ticker, only]} onClose={onClose}
+    <Dialog title={habit ? "Edit habit" : "Add a habit"} width={420} typed={[name, every, [...days].sort(), times, amount, unit, from, ticker, only, together]} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void submit()}>{habit ? "Save changes" : "Add habit"}</BusyButton></>}>
       <form ref={form} class="form" onSubmit={(e) => { e.preventDefault(); void submit(); }} onKeyDown={onKeyDown}>
         <Field label="Name" value={name} autoFocus required placeholder="Read" error={nameError || undefined} onInput={(v) => { setName([...v].slice(0, NAME_MAX).join("")); setNameError(""); }} />
@@ -55,6 +57,7 @@ export function HabitForm({ habit, today, save, onClose }: { habit?: HabitView; 
             </Fragment>
           ))}
         </fieldset>
+        {team && <Checkbox checked={together} onChange={setTogether} label={`Keep it together with people in ${team.place}`} sub={!together ? undefined : whose ? `${whose} already. You join in, and they see the days you do it from today on.` : "They see its name, how often it is, that you keep it, and the days you do it from today on."} />}
         <Disclosure title="More details" defaultOpen={!!habit && (habit.amount > 1 || !!habit.unit || habit.from > today || !!had)}>
           <div class="more-fields">
             <div class="pair">
