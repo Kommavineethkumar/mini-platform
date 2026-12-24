@@ -97,9 +97,16 @@ export function BuildStage({ step, detail, plan, press, quiet }: { step?: BuildS
   );
 }
 
-/** The stage with nothing to show yet and nothing running. `asked`: Builder is waiting for an answer first. `docked`: the box to ask is under the app, not in a chat beside it. */
-export function EmptyStage({ asked, docked }: { asked?: boolean; docked?: boolean }) {
+/** The stage with nothing to show yet and nothing running. `asked`: Builder is waiting for an answer first. `stopped`: the person stopped the first version. `docked`: the box to ask is under the app, not in a chat beside it. */
+export function EmptyStage({ asked, stopped, docked }: { asked?: boolean; stopped?: boolean; docked?: boolean }) {
   const where = docked ? "below" : "in the chat";
+  if (stopped && !asked) {
+    return (
+      <section class="bd-build" aria-label="Your app">
+        <Empty icon="window" title="You stopped before there was an app" sub="Your words are back in the box. Send them again, or change them first." />
+      </section>
+    );
+  }
   return (
     <section class="bd-build" aria-label="Your app">
       <Empty icon="window" title="Your app will show here" sub={asked ? `Builder has one question first. Answer it ${where}, or let Builder choose.` : `Describe it ${where}. The first version appears in this space, ready to try.`} />

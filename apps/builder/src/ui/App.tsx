@@ -342,6 +342,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [running, setRunning] = useState<ThreadRun | undefined>(undefined);
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [unsent, setUnsent] = useState<{ ask: string; message: string } | null>(null);
+  /** The new app whose first version the person stopped, so the empty stage says that and not that nothing was asked. */
+  const [stoppedFirst, setStoppedFirst] = useState<string | undefined>(undefined);
   // Plan first: the one question Builder asked in place of making the app. The next thing sent answers it.
   const [newChat, setNewChat] = useState<{ id: string; project?: string } | null>(null);
   const [planAsk, setPlanAsk] = useState<{ ask: string; question: string; project?: string } | null>(null);
@@ -901,6 +903,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const live = () => runCtl.current === ctl;
     setRunning({ ask });
     setUnsent(null);
+    setStoppedFirst(undefined);
     setPlanAsk(null);
     outcome.current = null;
     declined.current = false;
@@ -1208,6 +1211,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     runCtl.current = null;
     ctl?.abort();
     if (ctl) outcome.current = "stopped";
+    if (ctl && !currentDraft.current?.app) setStoppedFirst(currentDraft.current?.projectId);
     setRunning(undefined);
     // Build together: a stop of the session's turn, from Builder's own Stop or from the stage, tells the session.
     if (ctl && tg.current?.ctl === ctl) endTogether(tg.current, "stopped");
@@ -2129,7 +2133,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                 : unsent
                   ? <FailedStage message={unsent.message} retry={() => send(unsent.ask)}
                       edit={() => fillBox(splitPointed(unsent.ask).said)} />
-                  : <EmptyStage asked={Boolean(planAsk)} docked={docked} />}
+                  : <EmptyStage asked={Boolean(planAsk)} stopped={stoppedFirst !== undefined && stoppedFirst === draft.projectId} docked={docked} />}
           </div>
           {/* App first: the row under the app. The box to ask is in the middle of it (Thread, docked). */}
           {appFirst && versions > 0 && (

@@ -702,6 +702,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
           <article class="bd-turn bd-turn-unsent" role="status">
             <p class="bd-turn-ask">{splitPointed(unsent.ask).said}</p>
             <PointedLine names={splitPointed(unsent.ask).pointed} />
+            {/* No app yet: the stage says what happened, with the ways on. Under it the box only keeps the words. */}
             {unsent.onRetry ? (
               <div class="bd-turn-problem">
                 <p class="bd-turn-line"><span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={14} /></span><span><b>That change didn't go through.</b> {plainFailure(unsent.message)}</span></p>
@@ -710,7 +711,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
                   <Button kind="ghost" size="sm" onClick={() => fill({ id: "follow-up", ask: splitPointed(unsent.ask).said, why: "" })}>Change what I asked</Button>
                 </div>
               </div>
-            ) : <p class="bd-turn-line muted"><span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={14} /></span><span>This didn't work, so there is no app yet.</span></p>}
+            ) : !docked && <p class="bd-turn-line muted"><span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={14} /></span><span>This didn't work, so there is no app yet.</span></p>}
           </article>
         )}
         {lineUp && <LineView line={lineUp} running={running !== undefined} />}
