@@ -122,7 +122,7 @@ describe("Use this app", () => {
     expect(draft.app?.turns[0]).toMatchObject({ ask: readyAsk("Project tracker"), status: "done" });
     expect(draft.app?.turns[0].plan).toContain("APP: Project tracker");
     // Nothing on the screen is held back; one line says what asking needs.
-    expect(root.textContent).toContain("Connect a model to change this app in words.");
+    expect(root.textContent).toContain("Changing this app in words needs a model.");
     expect(button("Publish")?.disabled).toBeFalsy();
   });
 
