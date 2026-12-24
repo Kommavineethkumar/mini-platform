@@ -21,7 +21,8 @@ describe("searchSettings", () => {
     expect(searchSettings(all, "lens").map((h) => h.value)).toContain("appearance");
     expect(searchSettings(all, "relay running")[0]).toMatchObject({ value: "appearance", row: "topbar-relay" });
     expect(searchSettings(all, "account settings")[0]).toMatchObject({ value: "accounts", row: "account" });
-    expect(searchSettings(all, "join an organisation")[0]).toMatchObject({ value: "accounts", row: "account" });
+    for (const w of ["join an organisation", "join an organization"]) expect(searchSettings(all, w)[0], w).toMatchObject({ value: "accounts", row: "connect-portal" });
+    expect(searchSettings(all, "connect a portal")[0]).toMatchObject({ value: "accounts", row: "connect-portal", match: "Join an organisation" });
     expect(searchSettings(all, "engine options")[0]).toMatchObject({ value: "engine", row: "engines-list" });
     expect(searchSettings(all, "how mini browses")[0]).toMatchObject({ value: "engine", row: "engines-list" });
     for (const w of ["Clear caches", "Open cache folder", "Show as table", "Measure disk", "Technical details", "Event loop lag"]) expect(searchSettings(all, w)[0], w).toMatchObject({ value: "diagnostics", row: "system-monitor" });

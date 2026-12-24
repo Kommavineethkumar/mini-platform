@@ -1938,7 +1938,7 @@ export const LABS: readonly Lab[] = [
     id: "door",
     name: "See an organisation before you join",
     sentence: "Before you join an organisation from an invite, Mini shows its door: the organisation's name, who invited you, your role, and three equal lists of what it will be able to manage, see and never see, taken from the invite and Portal's own role matrix, with anything Mini cannot know said plainly. Nothing changes until you press Accept and step inside; then a lobby shows what is being set up.",
-    where: "Settings › Accounts › Connect a portal › I have an invite, and the Join step of setup",
+    where: "Settings › Accounts › Join an organisation › I have an invite, and the Join step of setup",
     switch: { kind: "core", key: "labs.door" },
     place: "start",
   },

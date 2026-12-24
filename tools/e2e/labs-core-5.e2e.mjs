@@ -112,7 +112,7 @@ const quickStyle = async (open) => {
 };
 const inviteForm = async () => {
   await settings("Accounts and organisations");
-  await page.getByRole("button", { name: "Connect a portal", exact: true }).first().click();
+  await page.getByRole("button", { name: "Join an organisation", exact: true }).first().click();
   await page.locator('[aria-label="How to connect"]').getByText("I have an invite", { exact: true }).click();
   await page.locator('input[name="invite"]').fill(INVITE);
   await page.locator('input[name="name"]').fill("Ana Ruiz");
