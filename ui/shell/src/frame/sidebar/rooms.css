@@ -57,7 +57,7 @@
 .rm-badge { flex: none; padding: 1px var(--sp-15); border-radius: var(--c-badge-r, var(--r-pill)); background: var(--c-badge-c, var(--sb-fill2)); color: var(--sb-label2); font-size: var(--fs-micro); }
 .rm-rename { flex: 1; min-width: 0; font: inherit; color: var(--sb-label); background: var(--sb-fill2); border: 0; border-radius: var(--r-sm); padding: 1px var(--sp-1); box-shadow: inset 0 0 0 1px var(--sb-accent); }
 
-.rm-save, .rm-ghost, .rm-add, .rm-all, .rm-link { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 22px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); font-size: var(--fs-meta); }
+.rm-save, .rm-ghost, .rm-add, .rm-all, .rm-link { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm, 24px); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); font-size: var(--fs-meta); }
 .rm-save { background: var(--accent-fill); color: var(--on-accent); }
 .rm-save:hover { filter: brightness(1.07); }
 .rm-ghost, .rm-add, .rm-all { background: transparent; color: var(--sb-label2); }
@@ -88,7 +88,7 @@
 .rm-words .rm-why { color: var(--sb-label2); font-size: var(--fs-meta); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rm-order { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; margin: 0 var(--sp-2); padding: 0 var(--sp-1); border: 0; }
 .rm-order-t { flex: 1; color: var(--sb-label3); font-size: var(--fs-meta); }
-.rm-order-b { min-height: 22px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label2); font-size: var(--fs-meta); }
+.rm-order-b { min-height: var(--hit-sm, 24px); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label2); font-size: var(--fs-meta); }
 .rm-order-b:hover { background: var(--sb-fill2); color: var(--sb-label); }
 .rm-order-b[aria-pressed="true"] { background: var(--sb-fill2); color: var(--sb-label); font-weight: 550; }
 .rm-order-b:focus-visible { outline: none; box-shadow: inset 0 0 0 var(--bw-md) var(--sb-accent); }
