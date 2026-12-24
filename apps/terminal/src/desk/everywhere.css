@@ -7,7 +7,7 @@
 .term .histpick .every-cmd { font-family: var(--mono); }
 .term .every-risk { display: flex; flex: none; align-items: baseline; gap: var(--sp-15); margin: 0; padding-inline: var(--sp-1); color: var(--warn-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .term .every-risk > svg { flex: none; align-self: center; }
-.term .every-projects { min-width: 0; margin: 0; padding: 0 var(--sp-1); border: 0; }
+.term .every-projects { min-width: 0; margin: 0; padding: 0 var(--sp-1) var(--sp-1); border: 0; } /* the room below is for the last tick, which else makes the list scroll */
 .term .every-projects > .mini-check { padding-block: var(--sp-1); }
 .term .every-projects > .mini-check > span:last-child { min-width: 0; }
 .term .every-project { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
