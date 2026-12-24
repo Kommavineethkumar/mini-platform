@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { type Recipe, KEY } from "../core";
 import { ENOUGH_RUN, groupRecipes, missingApps, promiseOf, recipesRun, startWith, usesAgent } from "../gallery";
 import { inWords, startWords } from "../routineWords";
+import { needsModel } from "../needs";
 import { nextRunOf } from "../skip";
 import type { ActionInfo, RoutineRow } from "./api";
 import { focusFell } from "./focus";
@@ -39,10 +40,10 @@ function useStartHere(recipes: readonly Recipe[], actions: readonly ActionInfo[]
 
 interface Section { id: string; label: string; recipes: Recipe[] }
 
-export function Gallery({ recipes, q, searching, actions, routines, routinesOf, installed, catalogue, tz, dry, sharing, onOpen }: {
+export function Gallery({ recipes, q, searching, actions, routines, routinesOf, installed, catalogue, model = null, tz, dry, sharing, onOpen }: {
   /** All of them, or what the search found. */
   recipes: readonly Recipe[]; q: string; searching: boolean; actions: readonly ActionInfo[]; routines: readonly RoutineRow[] | null; routinesOf: ReadonlyMap<string, RoutineRow[]>;
-  installed: Set<string>; catalogue?: CatalogueStatus; tz: number; /** The recipe a dry run in the bar is about. */ dry: string | null; /** What a card says of its sharing with the team. */ sharing: (r: Recipe) => string; onOpen: (r: Recipe) => void;
+  installed: Set<string>; catalogue?: CatalogueStatus; /** Is there a model for the agent? Null: not known. */ model?: boolean | null; tz: number; /** The recipe a dry run in the bar is about. */ dry: string | null; /** What a card says of its sharing with the team. */ sharing: (r: Recipe) => string; onOpen: (r: Recipe) => void;
 }) {
   const start = useStartHere(recipes, actions, routines);
   const [allOwn, setAllOwn] = useState(false);
@@ -80,7 +81,7 @@ export function Gallery({ recipes, q, searching, actions, routines, routinesOf, 
             )}
             <div class="rc-grid">
               {s.recipes.map((r, i) => (
-                <RecipeCard key={r.id} r={r} tabIndex={grid.tabIndex(first + i)} start={s.id === "start"} routines={routinesOf.get(r.id) ?? []} installed={installed} catalogue={catalogue} tz={tz} dry={dry === r.id} sharing={sharing(r)} onOpen={() => onOpen(r)} />
+                <RecipeCard key={r.id} r={r} tabIndex={grid.tabIndex(first + i)} start={s.id === "start"} routines={routinesOf.get(r.id) ?? []} installed={installed} catalogue={catalogue} noModel={needsModel(r, model)} tz={tz} dry={dry === r.id} sharing={sharing(r)} onOpen={() => onOpen(r)} />
               ))}
             </div>
             {s.id === "yours" && more > 0 && <div><LinkButton onClick={() => { setAllOwn(true); toCard(first + YOURS_FEW); }}>Show all {more} of yours</LinkButton></div>}
@@ -91,7 +92,7 @@ export function Gallery({ recipes, q, searching, actions, routines, routinesOf, 
   );
 }
 
-function RecipeCard({ r, routines, installed, catalogue, tz, dry, sharing, start, tabIndex, onOpen }: { r: Recipe; tabIndex: number; routines: RoutineRow[]; installed: Set<string>; catalogue?: CatalogueStatus; tz: number; dry?: boolean; sharing: string; /** One of the few to start with. */ start?: boolean; onOpen: () => void }) {
+function RecipeCard({ r, routines, installed, catalogue, noModel, tz, dry, sharing, start, tabIndex, onOpen }: { r: Recipe; /** Its part for the agent has no model yet. */ noModel?: boolean; tabIndex: number; routines: RoutineRow[]; installed: Set<string>; catalogue?: CatalogueStatus; tz: number; dry?: boolean; sharing: string; /** One of the few to start with. */ start?: boolean; onOpen: () => void }) {
   const now = Date.now();
   const fresh = isNewRecipe(r, now);
   const missing = missingApps(r, installed);
@@ -108,7 +109,7 @@ function RecipeCard({ r, routines, installed, catalogue, tz, dry, sharing, start
       {/* Only what is worth knowing before opening it: that it runs by itself, what it still needs, or that it uses the Agent. */}
       <div class="meta" id={`recipe-${r.id}-meta`}>
         {itself && <span class="itself"><Icon name="clock" size={11} />{itself}</span>}
-        {missing.length > 0 ? <span>Needs {missing.join(" and ")}</span> : usesAgent(r) && !itself && <span><Icon name="agent" size={11} />Uses the Agent</span>}
+        {missing.length > 0 ? <span>Needs {missing.join(" and ")}</span> : noModel ? <span><Icon name="agent" size={11} />Needs a model</span> : usesAgent(r) && !itself && <span><Icon name="agent" size={11} />Uses the Agent</span>}
         {lastRun && <span title={new Date(lastRun.at).toLocaleString()}>{lastRun.text}</span>}
         {sharing && <span class="rt-who"><Icon name="users" size={11} /><span>{sharing}</span></span>}
         {start && <span class="open" aria-hidden="true">Open<Icon name="right" size={11} /></span>}

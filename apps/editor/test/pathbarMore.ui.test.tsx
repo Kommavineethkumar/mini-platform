@@ -114,7 +114,8 @@ it("pins and unpins from the More menu, the row checked while the file is pinned
 it("welcomes with one primary step, Open a file", () => {
   const welcome = root.querySelector(".welcome");
   expect(welcome).toBeTruthy();
-  const buttons = welcome?.querySelectorAll("button") ?? [];
+  // Under it, while nothing was opened here yet, stand the folder's own files (WelcomeFiles.tsx).
+  const buttons = welcome?.querySelectorAll("button:not(.welcome-rf)") ?? [];
   expect(buttons).toHaveLength(1);
   expect(buttons[0]?.classList.contains("primary")).toBe(true);
   expect(buttons[0]?.textContent).toContain("Open a file");

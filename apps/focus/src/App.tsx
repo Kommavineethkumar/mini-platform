@@ -27,6 +27,8 @@ import { quietTitle, stepped } from "./quietDial";
 import { KeptPages, SitesRow, useSitesWait } from "./SitesWait";
 import { FaceChoice, QuietFaceView, usePeek, useTimerFace, type TimerFace } from "./QuietDialView";
 import { TimeByTask } from "./TimeByTask";
+import { FocusSuggestions } from "./FocusSuggestions";
+import { hourPreset } from "./suggest";
 import { TaskAfterBlock } from "./TaskAfterBlock";
 import { useFocusNotes } from "./useFocusNotes";
 import { useFocusTogether } from "./useFocusTogether";
@@ -227,6 +229,7 @@ export function App() {
   const [recent, setRecent] = useState<Digest[]>([]), [celebration, setCelebration] = useState("");
   const [dayStats, setDayStats] = useState({ minutesToday: 0, minutesWeek: 0, streak: 0 });
   const [week, setWeek] = useState<FocusDay[]>([]);
+  const [digestRead, setDigestRead] = useState(false);
   const [breakUntil, setBreakUntil] = useState<number>();
   const [breakLength, setBreakLength] = useState(BREAK_MIN);
   const workspace = useRef(mini.context?.workspace);
@@ -273,6 +276,7 @@ export function App() {
       setDayStats(dayStatsOf(r));
       setWeek(Array.isArray(r?.days) ? r.days.slice(-7) : []);
       setDigestError("");
+      setDigestRead(true);
     } catch (e) {
       if (current()) setDigestError(errorText(e) || "Recent focus is unavailable.");
     } finally {
@@ -462,7 +466,7 @@ export function App() {
       if (workspace.current !== mini.context?.workspace) {
         workspace.current = mini.context?.workspace; generation.current++;
         setDraftWorkspace(workspace.current);
-        setState(undefined); setDeadline(undefined); setRecent([]); setDayStats({ minutesToday: 0, minutesWeek: 0, streak: 0 }); setWeek([]); setBreakUntil(undefined); setPresets([]); setPresetStatus("loading");
+        setState(undefined); setDeadline(undefined); setRecent([]); setDigestRead(false); setDayStats({ minutesToday: 0, minutesWeek: 0, streak: 0 }); setWeek([]); setBreakUntil(undefined); setPresets([]); setPresetStatus("loading");
         setAnnouncement(""); setCelebration(""); setError(""); setPresetError(""); setStatusError(""); setDigestError(""); setCheckingDigest(false); request();
       }
     });
@@ -503,6 +507,17 @@ export function App() {
   useEffect(() => { setAddingBlock(false); }, [state?.session?.startedAt, plan.planning]);
   /** The intention, changed by the person: typed, "Again", a task or a next step. */
   const intend = (patch: Partial<SetupDraft> & { title: string }) => { nextStep.edited(); updateDraft(patch); };
+  /** "Focus for an hour" (`startWith: "hour"`): an hour is set and the caret waits in the intention. Nothing starts, and a block
+   *  that runs or words already written are left as they are. */
+  const [forHour, setForHour] = useState(false), [hourAsked, setHourAsked] = useState(false);
+  useEffect(() => {
+    if (!hourAsked || !state || presetStatus !== "loaded" || draftWorkspace !== mini.context?.workspace) return;
+    setHourAsked(false);
+    if (state.status === "active" || state.status === "paused") return;
+    const hour = hourPreset(presets);
+    if (hour) { presetChoiceRevision.current++; updateDraft({ chosen: hour }); }
+    intentionInput.current?.focus();
+  }, [hourAsked, state, presetStatus, draftWorkspace]);
   // "Focus on this" from a task elsewhere in Mini: its title becomes the intention and the block will be linked to it. Nothing
   // starts. It is written for the workspace in front now, which may have come with the hand-off and not be drawn yet.
   const takeTask = useRef<(params: unknown) => void>(() => {});
@@ -519,7 +534,11 @@ export function App() {
   };
   useEffect(() => {
     // An earlier document of this window already took what it was opened with.
-    try { return mini.onViewParams((params, h) => { if (!h.resume) takeTask.current(params); }); } catch { return undefined; }
+    try { return mini.onViewParams((params, h) => {
+      if (h.resume) return;
+      if (params.startWith === "hour") { setForHour(true); setHourAsked(true); }
+      takeTask.current(params);
+    }); } catch { return undefined; }
   }, []);
   const heading = focusTitle(state);
   const paused = state?.status === "paused", active = state?.status === "active" || paused;
@@ -686,6 +705,8 @@ export function App() {
     mini.ui.openView({ app: "dev.mini.capital", view: "main", params: { closeHourId: linkedHourId } });
   };
   const today = state?.todayCount ?? 0;
+  // Nobody who has finished a block is offered anything new here.
+  const firstTime = digestRead && recent.length === 0 && today === 0;
   // The bar knows the pane: a dry run of starting or changing a block, drawn from what the view already holds (BarDryRun.tsx).
   const dryRun = useBarDryRun(() => {
     const now = Date.now();
@@ -825,6 +846,8 @@ export function App() {
           }}
           onKeyDown={e => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && composingIntentionAt.current !== generation.current) { e.preventDefault(); if (e.repeat) return; if (planning) addToPlan(); else start(); } }} />
       </label>}
+      {composing && !tasksLab && !planning && state && !completed && (forHour || (firstTime && !checkingDigest)) && <FocusSuggestions key={draftWorkspace} title={title.trim()} disabled={starting}
+        onPick={(s, place) => { if (s.task) taskLink.pick({ ...s.task, title: s.title }, place); intend({ title: s.title }); setAnnouncement(`${s.title} is the intention. Press Start when you are ready.`); }} />}
       {composing && presets.length > 0 && <Durations presets={presets} index={index} disabled={starting} onChoose={p => { presetChoiceRevision.current++; updateDraft({ chosen: p }); }} />}
       {planning
         ? composing && !plan.full && <button type="button" class={plan.canStart ? "sec-btn" : "btn primary cta"} onClick={addToPlan} disabled={starting}><Icon name="plus" size={14} stroke={1.6} />Add to plan</button>

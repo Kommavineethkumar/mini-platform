@@ -92,6 +92,7 @@ import { unseenSeeds } from "./talkAgain";
 import { SessionPins } from "./PinBoard";
 import { DoorKnocks, DoorScreen, useDoor } from "./KnockDoor";
 import { playHop, takeHop } from "./hop";
+import { useFirstField } from "./firstField";
 import { isGuest } from "./door";
 
 /** No moments: what Occasions adds while its lab is off. */
@@ -3221,6 +3222,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     };
   }, [dragging]);
   const writable = room !== null && !rs.readOnly;
+  // Opened from the list with nothing on it yet: the first card can be written at once.
+  useFirstField({ on: enter, writable, cards: rs.status !== "loading" && rs.room === room ? board.cards : null, lanes: lanesRef });
   useEffect(() => {
     if (!writable) return;
     const onKey = (e: KeyboardEvent) => {
