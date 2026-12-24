@@ -98,7 +98,7 @@ import { useIndent } from "./indent/useIndent";
 import { BranchCount } from "./commit/BranchCount";
 import { type CommitView, useCommit } from "./commit/useCommit";
 import { RunStatus } from "./run/RunStatus";
-import { useRun } from "./run/useRun";
+import { type Run, useRun } from "./run/useRun";
 import { NameActions, NamesBack, NamesPanel } from "./names/NamesViews";
 import { useNames } from "./names/useNames";
 import { afterComeBack, cameBack, FOLDER_CAP, folderTakenBanner, folderTakenLine, type AccessWord, type Held, libraryTarget, nextTaken, STORAGE_CAP, storageTakenLine } from "./accessTaken";
@@ -516,8 +516,9 @@ export function App() {
   /** Keep a second file in view (Labs, ./twofiles): a file beside the one being edited, read only. */
   const two = useTwoFiles({ area: bodyRef, tabs, taken: folderGone, view, active: activeRef, docOf: (p) => stateOf(p)?.doc });
   const neighbours = useNeighbours();
-  /** The scripts a package.json, a Makefile or a file like them names, each one press from Terminal's prompt (./scripts). */
-  const scripts = useScripts(view, activeRef, frontFile, neighbours, !folderGone);
+  /** The scripts a package.json, a Makefile or a file like them names, and a test file's tests, each one press from running (./scripts). */
+  const runCommand = useRef<Run["pick"] | null>(null);
+  const scripts = useScripts(view, activeRef, frontFile, neighbours, !folderGone, runCommand);
   const fileMenu = useFileMenu(neighbours.look);
 
   const newState = (core: EditorCore, doc: string | Text, lang: Lang, path: string): EditorState => {
@@ -1993,9 +1994,10 @@ export function App() {
     view, front: activeRef, tabs: tabsRef, states, saved, shows: textShows, save: (path) => save(false, path, true), open: openFile, ask: (s) => { void askAbout("fix", s); },
     refusal: () => (noWorkspace ? "There is no workspace folder yet, so there is nothing to run." : folderTaken() ? "The Editor can't save or read this folder until access comes back, so nothing was run." : null),
   }, active, quick || find !== null || parts !== null);
-  /** Errors from your last run, in the code (Labs, ./runerrors): what the last command in Terminal named, marked in the files. One that Run and fix started is its own to show. */
+  /** Errors from your last run, in the code (Labs, ./runerrors): what the last command in Terminal named, marked in the files. With Run and fix on too, the run that finished last is the one shown. */
   const runErrors = useRunErrors({ view, active: activeRef, front: active, files: tabs, desk: run.desk, saved: (p) => saved.current.get(p), docOf: (p) => stateOf(p)?.doc, open: (p, at) => openFile(p, at) });
   runSaved.current = run.saved;
+  runCommand.current = run.pick;
 
   /** What the window-level handlers call: always the functions of the latest render. */
   const act = useRef({ openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename });
@@ -2635,7 +2637,10 @@ export function App() {
     <p key="stain" class="ed-stain-here" role="note" title={isMd ? "The Agent wrote these here from web pages. Switch to Preview to see each one." : "The Agent wrote these here from web pages."}>{stainHere}</p>,
   );
   // Rows of More that other places offer as well (a shortcut, the status bar, the file list). With the rows about git there they wait behind one row, so the menu stays short.
+  /** A test's row goes with the rarer ones, where the menu has that part. */
+  const testHere = !!scriptHere && scriptHere.what !== "script";
   const rare = moreMenu ? {
+    run: scriptHere && <MenuItem icon={scripts.runs(scriptHere) ? "play" : "term"} sub={scripts.sub(scriptHere)} onClick={() => { setMoreMenu(null); scripts.start(scriptHere); }}>{scripts.words(scriptHere)}</MenuItem>,
     steps: showEditor && changes.on && changes.count.now() > 0 && <>
       <MenuItem shortcut={formatShortcut("Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(1); }}>Next change</MenuItem>
       <MenuItem shortcut={formatShortcut("Shift+Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(-1); }}>Previous change</MenuItem>
@@ -2824,11 +2829,11 @@ export function App() {
         <div class="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
           {commits.on && !folderGone && <BranchCount view={commits} />}
           {showEditor ? <><CursorPos tracker={cursor} />{KindItems && <KindItems key={tab.path} tab={tab} now={indents.now()?.now(tab.path) ?? null} view={() => view.current} crlf={crlf.current.has(tab.path)} onIndent={(to) => indents.now()?.choose(tab.path, to)} onLang={(lang) => { speak(tab.path, lang); }} />}<ProblemCount problems={problems} onGo={() => problems.step(1)} /><ChangeCount changes={changes} /><NamesBack names={names} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : shown === "log" ? <span class="sb">Log · read-only</span> : isText ? <span class="sb">{shown === "diff" ? "Diff" : shown === "outline" ? "Outline" : "Preview"} · read-only</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
-          <LastRunStatus runs={runErrors} />
+          <LastRunStatus runs={runErrors} onPick={run.on ? run.openPicker : undefined} />
           {comments && <LazyCommentCount desk={comments} />}
           <span class="grow" />
           {git.look.paused !== null && !git.look.on && !git.shown && !commits.open && <button type="button" class="sb ed-changes-count" onClick={git.look.resume}>Back to review</button>}
-          <RunStatus run={run} />
+          <RunStatus run={run} held={runErrors.shown} />
           {tab && isText && shown !== "log" && (dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
         </div>
         {git.look.on && <LazyReviewPane git={git} unsaved={dirtyPaths} onCommit={goCommit} onEdit={(f, line) => { git.look.pause(); void openChanged(f, line); }} />}
@@ -2853,7 +2858,7 @@ export function App() {
           {showEditor && <MenuItem shortcut={formatShortcut("Mod+G")} onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.gotoLine(v); } }}>Go to line</MenuItem>}
           {placeBack && <MenuItem icon="left" shortcut={formatShortcut(backKey())} sub={placeWords(placeBack)} onClick={() => { setMoreMenu(null); void trail.go(-1); }}>Back</MenuItem>}
           {placeAhead && <MenuItem icon="right" shortcut={formatShortcut(forwardKey())} sub={placeWords(placeAhead)} onClick={() => { setMoreMenu(null); void trail.go(1); }}>Forward</MenuItem>}
-          {scriptHere && <MenuItem icon="term" sub={`${scriptHere.command}, to run with Enter`} onClick={() => { setMoreMenu(null); scripts.put(scriptHere); }}>Put this script in Terminal</MenuItem>}
+          {!(git.ready && testHere) && rare.run}
           {partsLab && isText && shown !== "preview" && shown !== "diff" && shown !== "outline" && shown !== "log" && <MenuItem icon="list" shortcut={formatShortcut("Mod+Shift+O")} onClick={() => { openParts(); }}>Go to a part</MenuItem>}
           {showEditor && isText && canFormat(tab.lang) && <MenuItem shortcut={formatShortcut("Shift+Alt+F")} onClick={() => { setMoreMenu(null); formatDocument(); }}>Format document</MenuItem>}
           {showEditor && problems.on && problems.told.now().count > 0 && <MenuItem icon="warn" shortcut={formatShortcut("F8")} onClick={() => { setMoreMenu(null); problems.step(1); }}>Next problem</MenuItem>}
@@ -2878,7 +2883,7 @@ export function App() {
             <MenuItem icon="pin" check={pinnedNow} onClick={() => { setMoreMenu(null); void togglePin(); }}>{pinnedNow ? "Unpin this file" : "Pin this file"}</MenuItem>
           </>}
           {!git.ready && rare.keys}
-          {git.ready && <MoreRows>{rare.steps}{rare.create}{rare.keys}</MoreRows>}
+          {git.ready && <MoreRows>{testHere && rare.run}{rare.steps}{rare.create}{rare.keys}</MoreRows>}
           {runnable.length > 0 && <MenuSep />}
           {runnable.length > ROWS_INLINE
             ? <MenuItem icon="plus" sub={String(runnable.length)} onClick={() => { setAddOnMenu(moreMenu); setMoreMenu(null); }}>Commands from add-ons…</MenuItem>
