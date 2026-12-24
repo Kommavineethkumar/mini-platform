@@ -11,6 +11,7 @@ import { type ForThing, recipesFor } from "../src/forThing";
 import { recipesForAll } from "../src/forThings";
 import { practise } from "../src/practice";
 import { previewLine, whatFound, wouldWrite } from "../src/previewWords";
+import { EVERYDAY } from "../src/ready/everyday";
 import { TIDY } from "../src/ready/tidy";
 import { needOf, wholePath } from "../src/stepEach";
 import worker from "../src/worker";
@@ -204,5 +205,38 @@ describe("fitInput", () => {
     expect(fitted({ files: "{{steps.0.output.files}}", text: "{{steps.0.output.files}}" }, vars)).toEqual({ files: [{ a: 1 }], text: '[{"a":1}]' });
     expect(fitted({ files: "x {{steps.0.output.files}}" }, vars)).toEqual({ files: 'x [{"a":1}]' });
     expect(fitInput({ a: "1" }, undefined)).toEqual({ a: "1" });
+  });
+});
+
+describe("the ones for the everyday apps that had none", () => {
+  const LIST = ACTIONS.map(({ id, appId, sideEffect, title, input }) => ({ id, appId, sideEffect, title, input }));
+  const get = (id: string): Recipe => { const r = EVERYDAY.find((x) => x.id === id); if (!r) throw new Error(id); return r; };
+  const run = async (id: string, inputs: Record<string, string>, answers: Record<string, unknown>) => {
+    const f = fakeCtx({ actions: LIST, invoke: (a) => { if (!(a in answers)) throw new Error(`not expected: ${a}`); return answers[a]; } });
+    return { out: await worker["recipes.run.v1"]({ id, inputs } as never, f.ctx) as RunRecord, invoked: f.invoked };
+  };
+  const line = async (id: string, answers: Record<string, unknown>) => {
+    const got = await practise(get(id), resolveInputs(get(id), { note: "n_1" }), { now: Date.UTC(2026, 11, 24, 9), tz: 0, signal: new AbortController().signal, explain: String, list: async () => [...LIST, ...OWN_ACTIONS], call: async (action) => answers[action] });
+    return previewLine(got.steps, got.agent, got.stopped, [...LIST, ...OWN_ACTIONS] as never);
+  };
+  it("need no AI, wait for nobody, and each says in its preview what it would do", async () => {
+    for (const r of EVERYDAY) { expect(r.prompt, r.id).toBe(""); expect(r.mode).toBe("ask"); expect(r.steps.some((s) => s.ask), r.id).toBe(false); expect(Object.keys(ICONS), r.id).toContain(r.icon); }
+    expect(await line("note-to-flashcards", { "notes.get.v1": { note: { text: "T\na - b", title: "T" } }, "flashcards.cards.read.v1": { deck: "T", cards: [{ front: "a", back: "b" }, { front: "c", back: "d" }], count: 2, left: 0 } })).toBe("Would add 2 flashcards. Nothing has changed yet.");
+    expect(await line("flashcards-ready", { "flashcards.due.v1": { ready: 3 } })).toBe("Would show 1 message. Nothing has changed yet.");
+    expect(await line("spending-to-file", { "spending.export.v1": { name: "spending.csv", csv: "a", rows: 1 } })).toBe("Would write 1 file. Nothing has changed yet.");
+    expect(await line("who-owes-whom", { "sharedcosts.owed.v1": { groups: [], count: 0, text: "" } })).toBe("There is nothing to do now. Nothing has changed yet.");
+  });
+  it("hand on whole lists and texts, and leave nothing behind where there is nothing", async () => {
+    const cards = Array.from({ length: 150 }, (_, i) => ({ front: `f ${i}`, back: "x".repeat(300) })), text = "y".repeat(60_000);
+    const made = await run("note-to-flashcards", { note: "n_1" }, { "notes.get.v1": { note: { text, title: "Words" } }, "flashcards.cards.read.v1": { deck: "Words", cards, count: 150, left: 0 }, "flashcards.cards.add.v1": { deck: {}, added: 150, skipped: [] } });
+    expect(made.out.status).toBe("ok");
+    expect(made.invoked[1]?.input).toEqual({ text, title: "Words" });
+    expect(made.invoked[2]?.input).toEqual({ deck: "Words", cards });
+    const none = await run("note-to-flashcards", { note: "n_1" }, { "notes.get.v1": { note: { text: "Hello", title: "Hello" } }, "flashcards.cards.read.v1": { deck: "Hello", cards: [], count: 0, left: 0 } });
+    expect(none.out.summary).toMatch(/^Nothing to do/);
+    const file = await run("belongings-to-file", {}, { "belongings.insurance.v1": { count: 2, csv: text }, "files.write.many.v1": { path: "x" } });
+    expect(file.invoked[1]?.input).toEqual({ folder: "Backups/Belongings", files: [{ name: expect.stringMatching(/^Belongings \d{4}-\d\d-\d\d\.csv$/), content: text }] });
+    const habits = await run("habits-in-log", {}, { "habits.today.v1": { text: "1 of 2 done", habits: [{ name: "Read", today: { state: "done" } }, { name: "Walk", today: { state: "open" } }] }, "notes.append.v1": { id: "n", created: true } });
+    expect(habits.invoked[1]?.input.text).toMatch(/^- \d\d:\d\d Habits, 1 of 2 done\n {2}- Read$/);
   });
 });
