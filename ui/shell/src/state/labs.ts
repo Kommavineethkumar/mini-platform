@@ -11,7 +11,7 @@ import type { LabGuestApp, LabPart } from "./labPlaces";
 import { hyperKeys, osOf } from "./shortcutsModel";
 import { appById, appInventoryRefresh, boot, eventTaps, isAuxiliaryWindow, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "helperstory" | "annotate" | "wipe" | "review" | "diagram" | "boardtalk" | "flow" | "lantern" | "ports" | "loops" | "tallies" | "gaps" | "sprout" | "turn" | "borrow" | "cursorchat" | "laser" | "edgemarks" | "follow" | "spotlight" | "rollcall" | "framehop" | "mapfaces" | "cheer" | "peek" | "boardtimer" | "measure" | "focusframe" | "dotvote" | "tidyup" | "boardfind" | "listnotes" | "speakernotes" | "boardthings" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "nocode" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "invite" | "lightup" | "catchmeup" | "catchup" | "pins" | "reactions" | "stacks" | "marks" | "round" | "play" | "occasions" | "helper" | "holdmove" | "together" | "lanelife" | "thumbreach" | "pour" | "pourcreative" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "routineweek" | "rundetail" | "recipefile" | "stepfails" | "recipeideas" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "practice" | "pagechecks" | "pagemarkup" | "pageguide" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "cmdlist" | "openerrors" | "afterfail" | "stickycmd" | "localsite" | "outputfilter" | "coversecrets" | "termsetups" | "scripts" | "termsay" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "look" | "ideas" | "another" | "apppics" | "appnotes" | "otherways" | "versions" | "askabout" | "allsizes" | "lineup" | "wherechanged" | "watchwork" | "plansteps" | "timesplit" | "planactual" | "costsplit" | "awayrecap" | "spendpace" | "liveboard" | "outsideboards" | "boardkits" | "projects" | "closedtabs" | "sitecards" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "togetherbuilder" | "molt" | "trailcanvas" | "trailcreative" | "trailbuilder" | "unfold" | "tabcards" | "tilt" | "fledge" | "study" | "studyreview" | "pdfchanges" | "keyfacts" | "termsexplained" | "pagebeside" | "copytable" | "pdfreferences" | "pdfreviewmarks" | "teammarks" | "jsonview" | "logview" | "liveahead" | "findtime" | "holdfocus" | "secondclock" | "focustasks" | "parkthought" | "besthours" | "walkboard" | "whohasroom" | "quietcards" | "leftoff" | "blockersstay" | "healthweeks" | "todos" | "todaynote" | "quickinsert" | "outline" | "filepreviews" | "filetables" | "pickseveral" | "filespace" | "grid" | "parts" | "bothviews" | "filechanges" | "gitchanges" | "runerrors" | "codeleftoff" | "roundup" | "whosin" | "sayitshort" | "nextstep" | "blockplan" | "quietdial" | "siteswait" | "plannednext" | "typeevent" | "dayload" | "endearly" | "wrapup" | "lookcloser" | "calmboard" | "sinceyou" | "tasksfromlist" | "columnroom" | "severaltasks" | "dueahead" | "plantoday" | "inboxbrief" | "messagesbrief" | "findnote" | "relatednotes" | "noteconnections" | "followup" | "notetables" | "asknotes" | "notetemplates" | "notepictures" | "picknotes" | "tidytags" | "noteparts" | "noteformat" | "comparefiles" | "foldernote" | "tidyfolder" | "filenames" | "clearcopies" | "filetree" | "sharedfiles" | "askfolder" | "editpicture" | "morekinds" | "filefinder" | "picturesready" | "zipfiles" | "cleanpapers" | "twofiles" | "fileproblems" | "replacefiles" | "filelines" | "filesgit" | "linecomments" | "codeguides" | "commitfiles" | "runandfix" | "findnames" | "sharefree" | "everyonesday" | "whatholds" | "dayparts" | "notetodos" | "player" | "translate" | "comparepages" | "plannednext" | "saidanddone" | "nexttotasks" | "dayparts" | "notetodos" | "newsshort" | "plandayhours" | "fittasks" | "widgetglance" | "repeatweek" | "weekwent";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "helperstory" | "annotate" | "wipe" | "review" | "diagram" | "boardtalk" | "flow" | "lantern" | "ports" | "loops" | "tallies" | "gaps" | "sprout" | "turn" | "borrow" | "cursorchat" | "laser" | "edgemarks" | "follow" | "spotlight" | "rollcall" | "framehop" | "mapfaces" | "cheer" | "peek" | "boardtimer" | "measure" | "focusframe" | "dotvote" | "tidyup" | "boardfind" | "listnotes" | "speakernotes" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "nocode" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "invite" | "lightup" | "catchmeup" | "catchup" | "pins" | "reactions" | "stacks" | "marks" | "round" | "play" | "occasions" | "helper" | "holdmove" | "together" | "lanelife" | "thumbreach" | "pour" | "pourcreative" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "routineweek" | "rundetail" | "recipefile" | "stepfails" | "recipeideas" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "practice" | "pagemarkup" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "cmdlist" | "openerrors" | "afterfail" | "stickycmd" | "localsite" | "outputfilter" | "coversecrets" | "termsetups" | "termsay" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "look" | "ideas" | "another" | "apppics" | "appnotes" | "otherways" | "versions" | "askabout" | "allsizes" | "lineup" | "wherechanged" | "watchwork" | "plansteps" | "timesplit" | "planactual" | "costsplit" | "awayrecap" | "spendpace" | "liveboard" | "outsideboards" | "boardkits" | "projects" | "closedtabs" | "sitecards" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "togetherbuilder" | "molt" | "trailcanvas" | "trailcreative" | "trailbuilder" | "unfold" | "tabcards" | "tilt" | "fledge" | "study" | "studyreview" | "pdfchanges" | "keyfacts" | "termsexplained" | "pagebeside" | "copytable" | "pdfreferences" | "liveahead" | "findtime" | "holdfocus" | "secondclock" | "focustasks" | "parkthought" | "besthours" | "walkboard" | "whohasroom" | "quietcards" | "leftoff" | "blockersstay" | "healthweeks" | "todos" | "todaynote" | "quickinsert" | "outline" | "filepreviews" | "filetables" | "pickseveral" | "filespace" | "grid" | "parts" | "bothviews" | "filechanges" | "gitchanges" | "roundup" | "whosin" | "sayitshort" | "nextstep" | "blockplan" | "quietdial" | "typeevent" | "dayload" | "endearly" | "wrapup" | "lookcloser" | "calmboard" | "sinceyou" | "tasksfromlist" | "columnroom" | "severaltasks" | "dueahead" | "inboxbrief" | "messagesbrief" | "findnote" | "relatednotes" | "followup" | "notetables" | "notepictures" | "comparefiles" | "foldernote" | "tidyfolder" | "filenames" | "clearcopies" | "filetree" | "sharedfiles" | "askfolder" | "twofiles" | "fileproblems" | "replacefiles" | "filelines" | "linecomments" | "edittogether" | "codeguides" | "commitfiles" | "runandfix" | "findnames" | "sharefree" | "everyonesday" | "whatholds" | "dayparts" | "notetodos" | "bring" | "plannednext" | "saidanddone" | "nexttotasks" | "fittasks" | "plantoday" | "plandayhours" | "fillhours" | "pdfreviewmarks" | "teammarks" | "scripts" | "runerrors" | "codeleftoff" | "noteconnections" | "asknotes" | "notetemplates" | "filesgit" | "player" | "translate" | "comparepages" | "newsshort" | "pagechecks" | "pageguide" | "jsonview" | "logview" | "siteswait" | "picturesready" | "zipfiles" | "cleanpapers" | "widgetglance" | "repeatweek" | "weekwent" | "picknotes" | "tidytags" | "noteparts" | "noteformat" | "editpicture" | "morekinds" | "filefinder" | "focusgoal" | "pagewatch" | "sessionnote" | "comparesources" | "recipeshere" | "repeatrun" | "printnote" | "teamnote" | "foldercheckpoint" | "boardthings";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -1174,6 +1174,14 @@ export const LABS: readonly Lab[] = [
     where: "Capital, Today: Plan the day",
     switch: { kind: "app", app: CAPITAL_APP, key: "labsPlanDayHours" },
   },
+  // Lives in Capital (fillDay.ts, FillHours.tsx, useDayTook.ts). Schedule, Focus and the Board are only read, and only with the switch on.
+  {
+    id: "fillhours",
+    name: "Fill in hours from your day",
+    sentence: "A quiet line on Capital's Today says which hours are not here yet, from the meetings on your Schedule, the blocks Focus kept and the tasks you finished on the Board; in the morning it says so for yesterday. It opens a short list, an hour to a line: tick, change or leave out, give a value if you like, then add them with one press and one Undo. Private events come without their name and stay out unless you tick them. Nothing is added without your press.",
+    where: "Capital, Today: Fill them in",
+    switch: { kind: "app", app: CAPITAL_APP, key: "labsFillHours" },
+  },
   // Apps hub: The day as a river (apps.html, "The day as a river"). Lives entirely in Schedule (river.ts, RiverView.tsx), so the
   // switch is Schedule's own setting. It reads only Schedule's events and the Team board tasks Schedule already shows, and a
   // planned block is an Only me event on this device: nobody is invited, told or emailed, and events with guests are never changed.
@@ -1411,6 +1419,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: FOCUS_APP, key: "labsPlannedNext" },
   },
   {
+    id: "focusgoal",
+    name: "A focus goal for the week",
+    sentence: "Set how many hours you want to focus this week, and hours for up to three things. One quiet line under the timer says how much is done and what it takes from here, and pressing it opens the week by day.",
+    where: "Focus, one line under the Start button",
+    switch: { kind: "app", app: FOCUS_APP, key: "labsFocusGoal" },
+  },
+  {
     id: "findtime",
     name: "Find a time",
     sentence: "When an event has people on it, the form offers the next working hours when nobody on it is busy on this schedule, and says who is busy at the time you chose.",
@@ -1503,6 +1518,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsWeekWent" },
   },
   {
+    id: "bring",
+    name: "Have things ready for a meeting",
+    sentence: "Put notes, files, pages and apps on an event and open them all with one press when it starts. Only you see the list, also on a team's event. For a repeating event, a thing can come every time.",
+    where: "Schedule, in an event: \"Have ready\"",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsBring" },
+  },
+  {
     id: "todos",
     name: "To-dos in one place",
     sentence: "Every open checkbox from all your notes on one page, grouped by the date in the line. Tick one there and it is ticked in its note, with Undo for a few seconds; press its words to open the note at that line.",
@@ -1569,7 +1591,7 @@ export const LABS: readonly Lab[] = [
     id: "asknotes",
     name: "Ask your notes",
     sentence: "Ask a question in the search box and get an answer made only from your notes, each sentence beside the line it came from. When they don't say, it says so. Your question and the lines that may answer it go to the model you chose in Settings › Models, only when you ask.",
-    where: "Notes list: type in the search box, then \"Ask your notes\" or Cmd+Enter",
+    get where() { return `Notes list: type in the search box, then "Ask your notes" or ${formatShortcut("Mod+Enter")}`; },
     switch: { kind: "app", app: NOTES_APP, key: "labsAsk" },
   },
   {
@@ -1613,6 +1635,20 @@ export const LABS: readonly Lab[] = [
     sentence: "Choose some words in a note and a small bar offers bold, italic, a link, a list, a to-do or a heading. The usual keys work too. Press again to take it off, and Undo works as always.",
     where: "Open note: choose some words",
     switch: { kind: "app", app: NOTES_APP, key: "labsFormat" },
+  },
+  {
+    id: "printnote",
+    name: "Print a note",
+    sentence: "Print the open note, or save it as a PDF from the print window. Headings, to-dos, tables and pictures come out in black on white, with a page number and none of Mini around them.",
+    where: "Notes: a note's More, \"Print or save as PDF\", or Mod+P",
+    switch: { kind: "app", app: NOTES_APP, key: "labsPrint" },
+  },
+  {
+    id: "teamnote",
+    name: "A team note for today",
+    sentence: "Adds Today to a team's notes: everyone who presses it lands in the same note, titled with the date. Write my line puts your name at the end, ready to type, and arrows walk between the days.",
+    where: "Notes in a team workspace or project, top of the list: \"Today\"",
+    switch: { kind: "app", app: NOTES_APP, key: "labsTeamToday" },
   },
   {
     id: "filepreviews",
@@ -1725,6 +1761,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Say what you still know: the kind of file, when it changed, how big it was, or a word inside it. Files looks through every folder and shows what fits, newest first. Keep a search to run it again.",
     where: "Files: the folder's More, \"Find a file…\"",
     switch: { kind: "app", app: FILES_APP, key: "labsFinder" },
+  },
+  {
+    id: "foldercheckpoint",
+    name: "Keep a folder as it is now",
+    sentence: "Keep a copy of a whole folder, pictures and subfolders too. Later see which files changed, are gone or are new, and put back the ones you tick. What they replace goes to Trash, and one Undo takes it all back.",
+    where: "Files: More, \"Keep or put back this folder…\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsFolderCheckpoint" },
   },
   {
     id: "picturesready",
@@ -1846,6 +1889,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: EDITOR_APP, key: "labsComments" },
   },
   {
+    id: "edittogether",
+    name: "Edit together",
+    sentence: "Let teammates open the text file you have in front and type in it with you, each with a named cursor. They get its name and all of its text until you stop. Only you save the file.",
+    where: "Editor, in a team workspace: More, \"Edit together…\"",
+    switch: { kind: "app", app: EDITOR_APP, key: "labsTogether" },
+  },
+  {
     id: "codeguides",
     name: "See how code is nested",
     sentence: "Faint lines show each step of indentation, a little stronger for the block you are in. Inside a long function, its name and the class around it stay at the top, and a press takes you there. Stray spaces and mixed tabs are marked only on lines you are on or have changed.",
@@ -1855,7 +1905,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "commitfiles",
     name: "Review and commit",
-    sentence: "In a folder that is a git repository, the status bar says the branch and how many files changed. Press it to read each change, tick what goes in, write a message and commit. You can put a file back as it was, with Undo. Commits go to GitHub only when you press Send.",
+    sentence: "In a folder that is a git repository, the status bar says the branch and how many files changed. Press it to read each change, tick what goes in, write a message and commit. You can put a file back as it was, with Undo. Commits go to GitHub only when you press Send. With Changes since your last commit on too, both share this one list, and it says what you looked at.",
     where: "Editor status bar: \"main, 3 changed\"",
     switch: { kind: "app", app: EDITOR_APP, key: "labsCommit" },
   },
@@ -2043,6 +2093,20 @@ export const LABS: readonly Lab[] = [
     sentence: "Recipes notices the actions you do again and again, and offers them as a recipe to look over. It reads only which actions you used, on this device, and nothing is saved until you press Save.",
     where: "Recipes, a fold above the recipes when something repeats",
     switch: { kind: "app", app: RECIPES_APP, key: "labsRecipeIdeas" },
+  },
+  {
+    id: "recipeshere",
+    name: "Recipes for the app you're in",
+    sentence: "Open the command bar over an app and pick from the recipes that use it, yours and ready-made.",
+    where: "Command bar over an app such as Browser or Notes, Recipes for Browser",
+    switch: { kind: "app", app: RECIPES_APP, key: "labsRecipesHere" },
+  },
+  {
+    id: "pagewatch",
+    name: "Check a web page by itself",
+    sentence: "Make “Watch a web page” a routine: it opens the page at the times you choose and tells you what changed. Browser has to be open. Not yet seen in Mini's own window.",
+    where: "Recipes, Watch a web page: Make it a routine",
+    switch: { kind: "app", app: RECIPES_APP, key: "labsPageWatch" },
   },
   // Hub: "From sentence to app" (portal.html#sentence). It lives entirely in Builder, so its switch is Builder's own setting.
   {
@@ -2493,11 +2557,27 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: TERMINAL_APP, key: "labsSetups" },
   },
   {
+    id: "sessionnote",
+    name: "Save a session as a note",
+    sentence: "Choose the commands to keep from a terminal session, see the exact text with values that look like secrets taken out, and open it in Notes to save.",
+    where: "Terminal, More › Save this session as a note…",
+    switch: { kind: "app", app: TERMINAL_APP, key: "labsSessionNote" },
+  },
+  {
     id: "scripts",
     name: "Run a project's scripts",
     sentence: "See what your project can run (package.json scripts, make targets, just recipes, cargo commands and others) and run one with a press. Every row shows the exact command, and how it ended the last time. The files are read only when you open the list, and nothing leaves this computer.",
     get where() { return `Terminal, More › Run a script…, or ${formatShortcut("Mod+Shift+J")}`; },
     switch: { kind: "app", app: TERMINAL_APP, key: "labsScripts" },
+  },
+  // Terminal: one command again after each save (apps/terminal/src/repeat*.ts), from one press until Stop. The Editor says that a file
+  // was saved (`editor.saved`), and the host's watch says it for other editors.
+  {
+    id: "repeatrun",
+    name: "Run again when you save",
+    sentence: "After a command ends, have it run again each time you save in the Editor or a file changes in its folder, so a check stays up to date while you type. It runs that one command in that one session until you press Stop, and it stops when you type there. Commands that delete, publish or reach other computers are not offered.",
+    where: "Terminal, More › Run this again when files are saved, and a right-click in the terminal",
+    switch: { kind: "app", app: TERMINAL_APP, key: "labsRepeat" },
   },
   // Terminal: a command from plain words, and plain words for a failure (apps/terminal/src/sayit). What it finds in the person's own
   // commands, and its answers to common failures, need no model. The model is asked only by a press, after saying once what is sent.
@@ -2553,6 +2633,15 @@ export const LABS: readonly Lab[] = [
     sentence: "The Agent can put a small form, a set of choices or a short table in the chat, and what you press or fill in goes back to it as your answer. It is built only from Mini's own parts, so nothing in it can load or run anything.",
     where: "Agent chat",
     switch: { kind: "app", app: AGENT_APP, key: "labsGenUi" },
+  },
+  // Compare sources (docs/design/agent-compare-sources.md): a table over a message's attachments whose quotes are looked for
+  // on the device. Off: nothing is offered and a message is only a message (apps/agent/src/core/compare.ts, src/ui/CompareCard.tsx).
+  {
+    id: "comparesources",
+    name: "Compare sources",
+    sentence: "Attach 2 to 6 pages, PDFs or notes to a message in the Agent and press Compare these. Your questions are answered in a table with a column for each source, and each answer shows the source's own words. Mini looks for those words in the source on this device: press them to open it there, and any that are not there say so.",
+    where: "Agent: the message box, beside two or more attachments",
+    switch: { kind: "app", app: AGENT_APP, key: "labsCompare" },
   },
   {
     id: "rapid",
@@ -2796,7 +2885,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "projects",
     name: "Projects",
-    sentence: "Group pages, notes, chats and anything else you have open into projects, and turn the sidebar into the one you are working on. A project only points at things: nothing moves, one thing can be in several projects, and deleting a project deletes nothing in it. Private tabs never go in. What you group stays on this device: your team sees only a thing you press Share on, and by itself the Agent, with the AI model you chose, sees only names.",
+    sentence: "Group pages, notes, chats and anything else you have open into projects, and turn the sidebar into the one you are working on. A project only points at things: nothing moves, one thing can be in several projects, and deleting a project deletes nothing in it. Private tabs never go in. What you group stays on this device: your team sees only a thing you press Share on, and by itself the Agent, with the AI model you chose, sees only names. A chat in one project may ask another once you allow those two.",
     where: "Sidebar: Projects, above the list",
     switch: { kind: "core", key: "labs.projects" },
     place: "sidebar",

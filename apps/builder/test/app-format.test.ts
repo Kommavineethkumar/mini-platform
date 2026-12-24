@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isGlyph } from "../src/core/appIcon";
-import { ICON_ALIASES, type ParsedReply, parseBlocks, parseReply } from "../src/core/app/format";
+import { DESCRIPTION_MAX, ICON_ALIASES, joinReply, namingLines, type ParsedReply, parseBlocks, parseReply } from "../src/core/app/format";
 
 const DOC = `<!doctype html>
 <html lang="en">
@@ -185,5 +185,70 @@ describe("parseBlocks", () => {
 
   it("reports text with no blocks as no-blocks", () => {
     expect(parseBlocks("nothing here")).toMatchObject({ code: "no-blocks" });
+  });
+});
+
+describe("a new description with a change", () => {
+  it("is one line above the edits, cut like the header's, and can be the whole reply", () => {
+    expect(parseReply("@@ABOUT “Track laptops and mobiles.”")).toMatchObject({ kind: "edits", description: "Track laptops and mobiles.", blocks: [] });
+    const long = namingLines(`@@ABOUT ${"word ".repeat(60)}`).description ?? "";
+    expect([...long].length).toBeLessThanOrEqual(DESCRIPTION_MAX);
+    expect(long.endsWith("…")).toBe(true);
+    // An empty line says nothing, and a line of the app that looks like one is left alone.
+    expect(namingLines("@@ABOUT  ").description).toBeUndefined();
+    const inside = "<<<<<<< SEARCH\n@@ABOUT us\n=======\n@@ABOUT them\n>>>>>>> REPLACE";
+    expect(parseReply(inside)).toMatchObject({ kind: "edits", blocks: [{ search: "@@ABOUT us", replace: "@@ABOUT them" }] });
+    expect(namingLines(inside).description).toBeUndefined();
+  });
+});
+
+describe("joinReply", () => {
+  const whole = `${header(HABIT)}${DOC}`;
+  const cut = (mark: string): [string, string] => { const at = whole.indexOf(mark) + mark.length; return [whole.slice(0, at), whole.slice(at)]; };
+
+  it("puts an exact continuation back, wherever the reply stopped", () => {
+    for (let at = whole.indexOf("<!doctype") + 20; at < whole.length - 1; at += 1) expect(joinReply(whole.slice(0, at), whole.slice(at)), whole.slice(at - 20, at)).toBe(whole);
+  });
+
+  it("takes what was said again once: lines, the line that was cut, or the word", () => {
+    const [have, rest] = cut("getElementById('app').textCon");
+    for (const again of ["textCon", "  (function(){ document.getElementById('app').textCon", "(function(){ document.getElementById('app').textCon", "<script>\n(function(){ document.getElementById('app').textCon"])
+      expect(joinReply(have, again + rest), again).toBe(whole);
+  });
+
+  it("takes off a fence and words before the rest, and Windows line ends", () => {
+    const [have, rest] = cut("<main id=\"app\">");
+    expect(joinReply(have, `\`\`\`html\n${rest}`)).toBe(whole);
+    expect(joinReply(have, `Here is the rest of the file:\n${rest}`)).toBe(whole);
+    expect(joinReply(have, `Continuing from where it stopped:\n${rest}`)).toBe(whole);
+    expect(joinReply(have.replace(/\n/g, "\r\n"), rest.replace(/\n/g, "\r\n"))).toBe(whole);
+    expect(joinReply(have, `<think>where was I</think>${rest}`)).toBe(whole);
+  });
+
+  it("does not take code that only looks alike for the same place", () => {
+    expect(joinReply("<!doctype html><p>a</p>\n});", "});\n</html>")).toBe("<!doctype html><p>a</p>\n});});\n</html>");
+    expect(joinReply("<!doctype html><script>f(a, b)", ")")).toBe("<!doctype html><script>f(a, b))");
+    expect(joinReply("<!doctype html>\n    </div>\n  ", "  </div>\n</div>")).toBe("<!doctype html>\n    </div>\n    </div>\n</div>");
+    // The end of one line and the start of the next are the same place, however short.
+    expect(joinReply("<!doctype html><script>\n});\nco", "});\nconst a = 1;")).toBe("<!doctype html><script>\n});\nconst a = 1;");
+  });
+
+  it("takes a file that was started over when it is complete, with the header it had, and nothing else", () => {
+    const [have] = cut("(function(){ doc");
+    expect(joinReply(have, whole)).toBe(whole);
+    expect(joinReply(have, DOC)).toBe(whole);
+    expect(joinReply(have, `@@SAY Again.\n${whole}`)).toBe(`@@SAY Again.\n${whole}`);
+    expect(joinReply(have, whole.slice(0, -40))).toBeNull();
+    expect(joinReply(have, " \n")).toBeNull();
+    // A document the app writes from its own script is no new start.
+    expect(joinReply("<!doctype html><script>const page = `", "<!doctype html><p>Report</p></html>`;</script></html>")).toBe("<!doctype html><script>const page = `<!doctype html><p>Report</p></html>`;</script></html>");
+  });
+
+  it("starts an open edit again when the model does, and keeps the ones before it", () => {
+    const one = "<<<<<<< SEARCH\na\n=======\nb\n>>>>>>> REPLACE\n";
+    const two = "<<<<<<< SEARCH\nc\n=======\nd\n>>>>>>> REPLACE";
+    expect(joinReply(`${one}<<<<<<< SEARCH\nc\n===`, two)).toBe(one + two);
+    expect(joinReply(one, two)).toBe(one + two);
+    expect(joinReply(`${one}<<<<<<< SEARCH\nc\n===`, "====\nd\n>>>>>>> REPLACE")).toBe(one + two);
   });
 });
