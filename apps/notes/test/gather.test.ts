@@ -41,6 +41,9 @@ describe("a row's words", () => {
     expect(g.words).toBe(LONG.slice(0, 296).trim());
     expect(g.cut).toBe(true);
     expect(blockOf(g, false)).toContain(`${g.words}…\n\n> — Source: [Quay](${QUAY}) · via Browser`);
+    // Opened again from the note, the page is searched for the words alone.
+    const [cite] = citesOf(blockOf(g, false));
+    expect(cite && atQuote(cite, cite.quotes[0] as never).quote).toBe(g.words);
   });
   it("a bookmark is a place alone; a skill or a document with nothing to quote is not offered; private words an app can give in full are", () => {
     expect(bookmark).toMatchObject({ words: "", title: "Tide calendar" });
